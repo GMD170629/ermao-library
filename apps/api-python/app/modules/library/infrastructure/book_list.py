@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from concurrent.futures import Future
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime
 from threading import Lock
+from time import monotonic
 from typing import Any, cast
+from weakref import WeakKeyDictionary
 
 from sqlalchemy import (
     ColumnElement,
@@ -421,7 +423,18 @@ def _project_books(
 
 
 _PageKeys = tuple[int, tuple[str, ...]]
-_pending_pages: dict[tuple[Engine, AuthorizationContext, BookListQuery], Future[_PageKeys]] = {}
+
+
+@dataclass(frozen=True, slots=True)
+class _PageSnapshot:
+    context: AuthorizationContext
+    query: BookListQuery
+    keys: _PageKeys
+    completed_at: float
+
+
+_pending_pages: dict[tuple[Engine, AuthorizationContext, BookListQuery], Future[_PageSnapshot]] = {}
+_recent_pages: WeakKeyDictionary[Engine, dict[str, _PageSnapshot]] = WeakKeyDictionary()
 _pending_lock = Lock()
 
 
@@ -432,23 +445,45 @@ def _matching_page(
         rows = db.execute(statement).all()
         return int(rows[0].total), tuple(str(row.id) for row in rows if row.id is not None)
 
-    # Only overlap identical paged reads. Explicit transaction connections
+    # Only combine identical paged reads. Explicit transaction connections
     # and pending ORM changes must read their own state. Never share a
     # session, ORM row, reader progress or hydrated response across requests.
     bind = db.get_bind()
     if not isinstance(bind, Engine) or query.requested_page_size is None or db.new or db.dirty or db.deleted:
         return read()
     key = bind, context, query
+    slot = "search" if query.search else "title"
     with _pending_lock:
+        recent = _recent_pages.get(bind, {}).get(slot)
+        if (
+            recent is not None and recent.context == context and recent.query == query
+            and monotonic() - recent.completed_at < 1.0
+        ):
+            return recent.keys
         pending = _pending_pages.get(key)
         if pending is None:
-            owner: Future[_PageKeys] = Future()
+            owner: Future[_PageSnapshot] = Future()
             _pending_pages[key] = owner
     if pending is not None:
-        return pending.result()
+        snapshot = pending.result()
+        total, ids = snapshot.keys
+        # Only a burst with at least two overlapping readers earns reuse.
+        # Retain at most the last title and search page per engine. Hits
+        # never extend freshness. Hydration reapplies scope and filters.
+        if (
+            query.projection in {"bookshelf", "search"} and query.visibility == "active"
+            and (query.sort == "title" or (query.search and query.sort in {"recent_import", "updated"}))
+            and ids and total > len(ids)
+        ):
+            with _pending_lock:
+                pages = _recent_pages.setdefault(bind, {})
+                previous = pages.get(slot)
+                if previous is None or previous.completed_at < snapshot.completed_at:
+                    pages[slot] = snapshot
+        return snapshot.keys
     try:
         result = read()
-        owner.set_result(result)
+        owner.set_result(_PageSnapshot(context, query, result, monotonic()))
         return result
     except BaseException as error:
         capture_exception(error, persist=False)

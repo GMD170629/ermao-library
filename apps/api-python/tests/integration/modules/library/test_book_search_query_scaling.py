@@ -30,7 +30,8 @@ from tests.integration.modules.library.test_dashboard_query_scaling import (
 
 
 @pytest.mark.parametrize("fail", [False, True])
-def test_overlapping_pages_share_only_inflight_keys_and_release_on_error(db_session, monkeypatch, fail):
+@pytest.mark.parametrize("projection", ["bookshelf", "import-status", "search"])
+def test_overlapping_pages_recheck_visibility_expire_and_release_on_error(db_session, monkeypatch, fail, projection):
     from sqlalchemy.orm import Session
 
     _seed_manual_library(db_session, book_count=20)
@@ -38,7 +39,12 @@ def test_overlapping_pages_share_only_inflight_keys_and_release_on_error(db_sess
         db_session.add(User(id=role, email=f"{role}@example.test", name=role, role=role, password_hash="test"))
     db_session.commit()
     engine = db_session.get_bind()
-    query = BookListQuery(1, 10, sort="title", projection="import-status")
+    query = BookListQuery(
+        1, 10, sort="updated" if projection == "search" else "title",
+        search="scale" if projection == "search" else None, projection=projection,
+    )
+    now = 100.0
+    monkeypatch.setattr(book_list, "monotonic", lambda: now)
     started, waiting, release = Event(), Event(), Event()
     pages = []
 
@@ -84,7 +90,18 @@ def test_overlapping_pages_share_only_inflight_keys_and_release_on_error(db_sess
                         job.result(timeout=5)
             else:
                 assert first.result(timeout=5) == second.result(timeout=5)
-        assert request("admin").total == 20
+        if not fail and projection != "import-status":
+            now += 0.9
+            hidden = first.result().books[0]["id"]
+            db_session.get(LibraryBook, hidden).visibility_state = "HIDDEN"
+            db_session.commit()
+            refreshed = request("admin")
+            assert hidden not in {book["id"] for book in refreshed.books}
+            assert len(pages) == 2
+            now = 101.0
+            assert request("admin").total == 19
+        else:
+            assert request("admin").total == 20
         assert len(pages) == 3
     finally:
         sa.event.remove(engine, "before_cursor_execute", hold_first)
