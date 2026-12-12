@@ -925,6 +925,45 @@ test('Readium settings expose scrolling, auto spread and publisher styles with t
   await page.screenshot({ path: 'test-results/reader-settings-publisher-master.png' });
 });
 
+test('reader night and black palettes reach the toolbar, panel and publication', async ({ page }, testInfo) => {
+  await installReaderRoutes(page);
+  await page.goto('/reader/epub-resource');
+  const frame = await visibleReadiumFrame(page);
+  await revealReaderControls(page);
+  await page.getByRole('button', { name: '外观' }).click();
+  const shell = page.locator('[data-reader-shell="v3"]');
+  for (const [label, canvas, text, surface] of [
+    ['夜间', 'rgb(15, 23, 42)', 'rgb(226, 232, 240)', 'rgb(30, 41, 59)'],
+    ['纯黑', 'rgb(0, 0, 0)', 'rgb(248, 250, 252)', 'rgb(10, 10, 10)']
+  ] as const) {
+    await page.getByRole('button', { name: label }).click();
+    await expect(shell).toHaveCSS('color-scheme', 'dark');
+    await expect(shell).toHaveCSS('background-color', canvas);
+    await expect(shell.locator('[data-reader-top-bar]')).toHaveCSS('background-color', surface);
+    await expect(shell.locator('[data-reader-top-bar]')).toHaveCSS('color', text);
+    await expect(shell.locator('[data-reader-panel-surface]')).toHaveCSS('color', text);
+    await expect(frame.contentFrame().locator('body')).toHaveCSS('background-color', canvas);
+    await expect(frame.contentFrame().locator('body')).toHaveCSS('color', text);
+    const theme = await shell.getAttribute('data-reader-theme');
+    await page.screenshot({ path: testInfo.outputPath(`reader-${theme}.png`), animations: 'disabled' });
+  }
+  await page.reload();
+  await visibleReadiumFrame(page);
+  await expect(shell).toHaveAttribute('data-reader-theme', 'black');
+  await revealReaderControls(page);
+  await page.getByRole('button', { name: '外观' }).click();
+  await page.getByText('跟随系统明暗', { exact: true }).click();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(shell).toHaveAttribute('data-reader-theme', 'night');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(shell).toHaveAttribute('data-reader-theme', 'day');
+  await expect(shell).toHaveCSS('color-scheme', 'light');
+  await expect(shell.locator('[data-reader-top-bar]')).toHaveCSS('color', 'rgb(28, 25, 23)');
+  const day = await visibleReadiumFrame(page);
+  await expect(day.contentFrame().locator('body')).toHaveCSS('background-color', 'rgb(247, 247, 244)');
+  await page.screenshot({ path: testInfo.outputPath('reader-day.png'), animations: 'disabled' });
+});
+
 test('Readium applies reader themes inside the publication without persisting a reflow as progress', async ({ page }) => {
   const writes = await installReaderRoutes(page);
   await page.goto('/reader/epub-resource');

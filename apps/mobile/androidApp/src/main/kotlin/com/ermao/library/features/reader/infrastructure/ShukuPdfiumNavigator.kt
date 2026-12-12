@@ -113,7 +113,7 @@ internal class ShukuPdfiumDocumentFragment(
         container: ViewGroup?,
         savedInstanceState: Bundle?,
     ): View = FrameLayout(inflater.context).apply {
-        setBackgroundColor(android.graphics.Color.BLACK)
+        // Leave the page margins transparent so the Reader canvas follows theme changes.
         imageView = AppCompatImageView(context).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES

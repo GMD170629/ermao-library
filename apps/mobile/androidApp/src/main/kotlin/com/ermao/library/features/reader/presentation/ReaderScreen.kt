@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -353,7 +354,7 @@ internal fun ReaderScreen(
     }
 
     KeepScreenAwake(preferences.interaction.keepScreenAwake)
-    ReaderWarmPageTheme(preferences.appearance.theme, preferences.appearance.themeMode) {
+    ReaderWarmPageTheme(preferences.appearance.resolvedTheme(isSystemInDarkTheme())) {
         val colors = WarmPageThemeValues.colors
         ReaderSystemBarAppearance(colors.canvas)
         BoxWithConstraints(Modifier.fillMaxSize().background(colors.canvas).windowInsetsPadding(WindowInsets.displayCutout)) {
@@ -1509,7 +1510,7 @@ private fun ReaderCatalogSetting(
                 if (setting.id == "theme") {
                     ReaderThemeChoices(
                         setting,
-                        value,
+                        preferences.appearance.resolvedTheme(isSystemInDarkTheme()).wireValue,
                         chinese,
                         available,
                         ::change,
@@ -1619,7 +1620,7 @@ private fun ReaderCompactToggle(
                 Modifier
                     .offset(x = if (checked) 22.dp else 2.dp, y = 2.dp)
                     .size(20.dp)
-                    .background(Color.White, CircleShape),
+                    .background(if (checked) theme.colors.onAction else Color.White, CircleShape),
             )
         }
     }

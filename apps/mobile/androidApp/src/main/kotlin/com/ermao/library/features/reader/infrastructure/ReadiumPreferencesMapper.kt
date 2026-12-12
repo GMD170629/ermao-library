@@ -12,7 +12,6 @@ import com.ermao.library.shared.modules.reader.ReaderReadingProgression as Share
 import com.ermao.library.shared.modules.reader.ReaderSpreadMode
 import com.ermao.library.shared.modules.reader.ReaderTextAlignment
 import com.ermao.library.shared.modules.reader.ReaderTheme
-import com.ermao.library.shared.modules.reader.ReaderThemeMode
 import com.ermao.library.shared.modules.reader.ReaderWritingMode
 import org.readium.r2.navigator.epub.EpubPreferences
 import org.readium.r2.navigator.preferences.Color
@@ -74,11 +73,7 @@ internal class ReadiumPreferencesMapper(private val resources: Resources) {
     }
 
     fun effectiveTheme(preferences: ReaderPreferences): ReaderTheme =
-        if (preferences.appearance.themeMode == ReaderThemeMode.System) {
-            if (resources.configuration.isNightMode) ReaderTheme.Night else ReaderTheme.Day
-        } else {
-            preferences.appearance.theme
-        }
+        preferences.appearance.resolvedTheme(resources.configuration.isNightMode)
 
     private fun fontFamily(value: ReaderFontFamily): FontFamily = FontFamily(
         when (value) {

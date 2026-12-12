@@ -7,6 +7,15 @@ import kotlin.test.assertTrue
 
 class ReaderPreferencesTest {
     @Test
+    fun systemAppearanceDoesNotReplaceManualBlack() {
+        val manual = ReaderPreferences().appearance.copy(theme = ReaderTheme.Black)
+        val system = manual.copy(themeMode = ReaderThemeMode.System)
+        assertEquals(ReaderTheme.Night, system.resolvedTheme(systemDark = true))
+        assertEquals(ReaderTheme.Day, system.resolvedTheme(systemDark = false))
+        assertEquals(ReaderTheme.Black, system.copy(themeMode = ReaderThemeMode.Manual).resolvedTheme(false))
+    }
+
+    @Test
     fun readingModeSurvivesReopeningV6PreferencesInBothDirections() {
         val setting = ReaderSettingsCatalog.settings.single { it.id == "textFlow" }
         var current = ReaderPreferences()

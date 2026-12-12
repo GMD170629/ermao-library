@@ -135,7 +135,12 @@ enum class ReaderTextAlignment(val wireValue: String) {
 data class ReaderAppearancePreferences(
     val theme: ReaderTheme = ReaderTheme.Warm,
     val themeMode: ReaderThemeMode = ReaderThemeMode.Manual,
-)
+) {
+    fun resolvedTheme(systemDark: Boolean): ReaderTheme = when (themeMode) {
+        ReaderThemeMode.Manual -> theme
+        ReaderThemeMode.System -> if (systemDark) ReaderTheme.Night else ReaderTheme.Day
+    }
+}
 
 @Serializable
 data class ReaderDisplayPreferences(

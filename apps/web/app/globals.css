@@ -335,6 +335,7 @@ html[data-audio-mini-player='reader'] .shuku-pwa-bottom-overlay {
 }
 
 [data-reader-shell='v3'] {
+  color-scheme: var(--visual-reader-color-scheme);
   --shuku-reader-accent: var(--visual-reader-accent);
   --shuku-reader-control-border: var(--visual-reader-divider);
 }
@@ -355,7 +356,11 @@ html[data-audio-mini-player='reader'] .shuku-pwa-bottom-overlay {
 .shuku-reader-accent-solid {
   background: var(--shuku-reader-accent);
   border-color: var(--shuku-reader-accent);
-  color: white;
+  color: var(--visual-reader-on-accent);
+}
+
+.shuku-reader-accent-toggle [data-reader-toggle-knob] {
+  background: var(--visual-reader-on-accent);
 }
 
 .shuku-reader-accent-toggle {

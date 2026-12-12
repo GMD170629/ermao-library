@@ -827,7 +827,7 @@ export function ReaderShell({ readerType, progress, progressExtra = {}, controls
       <div
         className={cn(
           'pointer-events-none absolute inset-x-0 top-0 z-20 px-3 py-2 transition duration-200 motion-reduce:transition-none md:px-5',
-          dark ? 'text-slate-100' : 'text-stone-900'
+          dark ? 'text-[color:var(--visual-reader-text-primary)]' : 'text-stone-900'
         )}
         style={{
           paddingTop: 'calc(0.5rem + var(--shuku-safe-area-top))',
@@ -841,7 +841,7 @@ export function ReaderShell({ readerType, progress, progressExtra = {}, controls
         onClick={stopControlEvent}
       >
         <div
-          className={cn('shuku-reader-control-border pointer-events-auto relative mx-auto flex h-12 w-full max-w-5xl items-center justify-between rounded-full border px-1 shadow-sm backdrop-blur-xl', dark ? 'bg-slate-950/75' : 'bg-white/80')}
+          className={cn('shuku-reader-control-border pointer-events-auto relative mx-auto flex h-12 w-full max-w-5xl items-center justify-between rounded-full border px-1 shadow-sm backdrop-blur-xl', dark ? 'bg-[var(--visual-reader-surface)]' : 'bg-white/80')}
           data-reader-top-bar="true"
         >
           <button
@@ -896,7 +896,7 @@ export function ReaderShell({ readerType, progress, progressExtra = {}, controls
         className={cn(
           'shuku-reader-bottom-bleed shuku-reader-bottom-console pointer-events-none absolute inset-x-0 px-3 pt-2 md:px-5',
           panel ? 'z-40' : 'z-20',
-          dark ? 'text-slate-100' : 'text-stone-900'
+          dark ? 'text-[color:var(--visual-reader-text-primary)]' : 'text-stone-900'
         )}
         style={{
           paddingBottom: 'calc(0.75rem + var(--shuku-safe-area-bottom))',
@@ -1206,7 +1206,7 @@ export function ReaderShell({ readerType, progress, progressExtra = {}, controls
             </div>
 
       {bookmarkNotice ? (
-        <div role="status" className={cn('shuku-reader-control-border pointer-events-none absolute inset-x-0 z-30 mx-auto w-fit rounded-full border px-4 py-2 text-xs font-medium shadow-lg backdrop-blur-xl', dark ? 'bg-slate-950/90' : 'bg-white/90')} style={{ bottom: 'calc(6rem + var(--shuku-safe-area-bottom))' }}>
+        <div role="status" className={cn('shuku-reader-control-border pointer-events-none absolute inset-x-0 z-30 mx-auto w-fit rounded-full border px-4 py-2 text-xs font-medium shadow-lg backdrop-blur-xl', dark ? 'bg-[var(--visual-reader-surface)]' : 'bg-white/90')} style={{ bottom: 'calc(6rem + var(--shuku-safe-area-bottom))' }}>
           {bookmarkNotice}
         </div>
       ) : null}

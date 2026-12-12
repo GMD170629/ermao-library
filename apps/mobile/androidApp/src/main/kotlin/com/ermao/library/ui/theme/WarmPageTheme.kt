@@ -1,6 +1,5 @@
 package com.ermao.library.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -11,7 +10,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import com.ermao.library.design.GeneratedDesignTokens
 import com.ermao.library.shared.modules.reader.ReaderTheme
-import com.ermao.library.shared.modules.reader.ReaderThemeMode
 
 private val LightError = colorOf(GeneratedDesignTokens.App.Danger)
 private val LightOnError = colorOf(GeneratedDesignTokens.App.OnDanger)
@@ -108,16 +106,9 @@ fun WarmPageTheme(
 
 @Composable
 fun ReaderWarmPageTheme(
-    readerTheme: ReaderTheme,
-    themeMode: ReaderThemeMode = ReaderThemeMode.Manual,
+    effectiveTheme: ReaderTheme,
     content: @Composable () -> Unit,
 ) {
-    val systemDark = isSystemInDarkTheme()
-    val effectiveTheme = if (themeMode == ReaderThemeMode.System) {
-        if (systemDark) ReaderTheme.Night else ReaderTheme.Day
-    } else {
-        readerTheme
-    }
     val usesNightPalette = effectiveTheme == ReaderTheme.Night || effectiveTheme == ReaderTheme.Black
     val colors = readerColors(effectiveTheme)
     val materialColors = readerMaterialColorScheme(colors, usesNightPalette)
