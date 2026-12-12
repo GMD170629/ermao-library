@@ -479,19 +479,32 @@ def _title_totals(
 ) -> CTE:
     # For K authorized books out of N, at worst we skip N-K other titles
     # before finding offset+limit authorized titles. Otherwise sorting only
-    # the K scoped keys costs fewer lookups. SQLite can count each complete
-    # table by index pages. Skip even that for empty, full and past-end pages.
-    total = func.count()
-    books = select(func.count()).select_from(LibraryBook).scalar_subquery()
-    counts = select(
-        total.label("total"), case((total > max(limit, offset), books)).label("books"),
-    ).select_from(LibraryBook).where(*scope).cte("title_counts").prefix_with("MATERIALIZED")
-    cheaper = counts.c.books - counts.c.total + offset + limit <= counts.c.total
+    # the K scoped keys costs fewer lookups. Count only the excess over K
+    # on the same visibility index, stopping once the title plan loses.
+    counts = select(func.count().label("total")).select_from(LibraryBook).where(
+        *scope
+    ).cte("title_counts").prefix_with("MATERIALIZED")
+    total = select(counts.c.total).scalar_subquery()
+    budget = total - offset - limit
+    tail = select(LibraryBook.library_id).order_by(
+        LibraryBook.library_id, LibraryBook.visibility_state
+    ).offset(total).limit(budget + 1).subquery()
+    checked = select(
+        counts.c.total,
+        case(
+            (counts.c.total > max(limit, offset + limit - 1), select(func.count()).select_from(tail).scalar_subquery()),
+        ).label("excess"),
+    ).cte("title_scope").prefix_with("MATERIALIZED")
     # Metadata has a unique, non-null FK to Book. A missing row means NULL
     # belongs in the ordering, so the title index alone cannot supply the page.
-    metadata = select(func.count()).select_from(LibraryBookMetadata).scalar_subquery()
+    # Counting the non-null title uses the ordered cover. COUNT(*) on
+    # SQLite 3.40 reads the unrelated, often fragmented primary key.
+    metadata = select(func.count(LibraryBookMetadata.title)).scalar_subquery()
     return select(
-        counts.c.total, case((cheaper, counts.c.books == metadata), else_=False).label("indexed"),
+        checked.c.total, case(
+            (checked.c.excess <= checked.c.total - offset - limit, checked.c.total + checked.c.excess == metadata),
+            else_=False,
+        ).label("indexed"),
     ).cte("matching_total").prefix_with("MATERIALIZED")
 
 
