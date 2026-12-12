@@ -93,6 +93,11 @@ class ErmaoLibraryApplication : Application() {
         private set
     lateinit var audioTransportRegistry: AndroidAudioTransportRegistry
         private set
+    internal val readerPlayback by lazy {
+        com.ermao.library.features.reader.infrastructure.ReaderPlayback(
+            this, { audioPlaybackRuntime.output }, { audioPlaybackRuntime.yieldToSpeech() },
+        )
+    }
     lateinit var audioPlaybackRuntime: AndroidAudioPlaybackRuntime
         private set
 
@@ -127,6 +132,9 @@ class ErmaoLibraryApplication : Application() {
             lifecycleHandler.post {
                 val current = mobileRuntime.currentSession as? com.ermao.library.shared.modules.auth.domain.AppSession.Authenticated
                 val key = current?.identity?.namespace?.let { "${it.serverIdentity}|${it.userId}|${it.authorizationVersion}" }
+                readerPlayback.sessionChanged(current?.identity?.namespace?.let {
+                    com.ermao.library.shared.modules.reader.ReaderSyncNamespace(it.serverIdentity, it.userId, it.authorizationVersion)
+                })
                 if (key != downloadsNamespace) downloadsInstance?.let(::releaseAccountDownloads)
             }
         }
@@ -136,6 +144,7 @@ class ErmaoLibraryApplication : Application() {
         downloadsObservation?.cancel()
         lifecycleHandler.removeCallbacksAndMessages(null)
         downloadsViewModelStore.clear()
+        readerPlayback.close()
         audioPlaybackRuntime.close()
         audioTransportRegistry.clear()
         mobileRuntime.close()

@@ -1,0 +1,301 @@
+@file:OptIn(org.readium.r2.shared.ExperimentalReadiumApi::class)
+
+package com.ermao.library.features.reader.infrastructure
+
+import android.app.Application
+import android.app.PendingIntent
+import android.content.Intent
+import com.ermao.library.features.audio.PlaybackOutput
+import com.ermao.library.features.reader.ReadAloud
+import com.ermao.library.features.reader.SpeechDisplay
+import com.ermao.library.shared.modules.reader.ReaderPositionSyncCoordinator
+import com.ermao.library.shared.modules.reader.ReaderSyncNamespace
+import com.ermao.library.shared.modules.tts.*
+import java.io.File
+import java.util.logging.Level
+import java.util.logging.Logger
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import org.readium.navigator.media.tts.TtsNavigator
+import org.readium.navigator.media.tts.TtsNavigatorFactory
+import org.readium.navigator.media.tts.android.AndroidTtsEngine
+import org.readium.navigator.media.tts.android.AndroidTtsPreferences
+import org.readium.navigator.media.tts.android.AndroidTtsSettings
+import org.readium.r2.shared.publication.Locator
+import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.util.getOrElse
+
+private typealias SpeechEngine = TtsNavigator<AndroidTtsSettings, AndroidTtsPreferences, AndroidTtsEngine.Error, AndroidTtsEngine.Voice>
+
+/** Application lifetime, no Activity or WebView references. A candidate cannot evict the playing book. */
+internal class ReaderPlayback(
+    val app: Application,
+    val output: () -> PlaybackOutput?,
+    val yieldAudio: () -> Unit,
+) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val current = MutableStateFlow<ReadiumSpeechBook?>(null)
+    var candidate: ReadiumSpeechBook? = null
+
+    fun sessionChanged(namespace: ReaderSyncNamespace?) {
+        listOfNotNull(candidate, current.value).forEach {
+            if (it.accountBound && it.session.namespace != namespace) it.stop()
+        }
+    }
+
+    fun close() {
+        candidate?.stop()
+        current.value?.stop()
+        scope.cancel()
+    }
+}
+
+internal class ReadiumSpeechBook(
+    private val runtime: ReaderPlayback,
+    val session: TtsSession,
+    val accountBound: Boolean,
+    override val title: String,
+    val file: File,
+    val publication: Publication,
+    val writer: ReadiumPositionWriter,
+    val coordinator: ReaderPositionSyncCoordinator?,
+    private val readerIntent: Intent,
+    private val safety: ReaderSafetyFailureSink?,
+    private val releasePublication: () -> Unit,
+) : ReadAloud {
+    private val core = TtsSessionController()
+    private val mapper = ReadiumLocatorMapper()
+    private val mutable = MutableStateFlow(SpeechDisplay())
+    override val display = mutable.asStateFlow()
+    private val preferences = runtime.app.getSharedPreferences("reader-speech", 0)
+    private val originalLength = file.length()
+    private val originalModified = file.lastModified()
+    private var readers = 1
+    private var released = false
+    private var initializing = 0
+    private var token: TtsPlaybackToken? = null
+    private var engine: SpeechEngine? = null
+    private var observation: Job? = null
+    private var lastSpoken: Locator? = null
+    var manual = false
+        private set
+
+    fun retain() { check(!released); readers++ }
+    fun detach() {
+        readers--
+        closeIfUnused()
+    }
+
+    private fun closeIfUnused() {
+        if (readers == 0 && token == null && initializing == 0 && !released) {
+            released = true
+            releasePublication()
+        }
+    }
+
+    private fun publish(change: TtsTransition) {
+        mutable.value = mutable.value.copy(state = change.state)
+        if (change.effects.any { it is TtsStop }) releaseEngine()
+    }
+
+    fun start(locator: Locator) {
+        if (released) return
+        if (token != null) {
+            resume()
+            return
+        }
+        runtime.candidate?.stop()
+        runtime.candidate = this
+        manual = false
+        core.open(session, mapper.opaqueLocator(locator))
+        val change = core.play()
+        val expected = (change.effects.single() as TtsStart).token
+        token = expected
+        publish(change)
+        if (locator.locations["cssSelector"] !is String) {
+            fail(expected, "TTS_POSITION")
+            return
+        }
+        initializing++
+        runtime.scope.launch {
+            try {
+                val factory = TtsNavigatorFactory(runtime.app, publication)
+                    ?: return@launch fail(expected, "TTS_CONTENT")
+                val created = factory.createNavigator(
+                    listener = object : TtsNavigator.Listener {
+                        override fun onStopRequested() { if (token === expected) stop() }
+                    },
+                    initialLocator = locator,
+                ).getOrElse { error ->
+                    return@launch fail(expected, if (error is TtsNavigatorFactory.Error.UnsupportedPublication) "TTS_CONTENT" else "TTS_ENGINE")
+                }
+                if (token !== expected) {
+                    created.close()
+                    return@launch
+                }
+                engine = created
+                val voices = created.voices.map {
+                    TtsVoice(it.id.value, it.language.code, it.requiresNetwork)
+                }.sortedWith(compareBy({ it.language }, { it.id }))
+                val range = factory.createPreferencesEditor(AndroidTtsPreferences()).speed.supportedRange
+                mutable.value = mutable.value.copy(voices = voices, speeds = range.start..range.endInclusive)
+                val voiceId = preferences.getString("voice", null)
+                val voice = voices.firstOrNull { it.id == voiceId }
+                if (voiceId != null && voice == null) {
+                    preferences.edit().remove("voice").apply()
+                    return@launch fail(expected, "TTS_VOICE")
+                }
+                configure(TtsPreferences(preferences.getFloat("speed", 1f).toDouble().coerceIn(display.value.speeds), voice))
+                val host = runtime.output() ?: return@launch fail(expected, "TTS_ENGINE")
+                val pending = PendingIntent.getActivity(runtime.app, session.readerSessionId.hashCode(), readerIntent,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                safety?.throwIfPresent()
+                runtime.yieldAudio()
+                host.selectSpeech(created.asMedia3Player(), pending, ::stop)
+                runtime.candidate = null
+                runtime.current.value = this@ReadiumSpeechBook
+                created.play()
+                observe(created, expected)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                LOGGER.log(Level.WARNING, "reader_tts_setup_failed", error)
+                fail(expected, "TTS_ENGINE")
+            } finally {
+                initializing--
+                closeIfUnused()
+            }
+        }
+    }
+
+    private fun observe(active: SpeechEngine, expected: TtsPlaybackToken) {
+        observation = runtime.scope.launch {
+            active.playback.combine(active.location.map { it.utteranceLocator }.distinctUntilChanged()) { playback, locator ->
+                playback to locator
+            }.collect { (playback, locator) ->
+                if (token !== expected) return@collect
+                when (val state = playback.state) {
+                    is TtsNavigator.State.Failure -> {
+                        val code = when (val error = state.error) {
+                            is TtsNavigator.Error.ContentError -> "TTS_READ"
+                            is TtsNavigator.Error.EngineError<*> -> when (error.cause) {
+                                is AndroidTtsEngine.Error.LanguageMissingData -> "TTS_VOICE"
+                                else -> "TTS_ENGINE"
+                            }
+                        }
+                        fail(expected, code)
+                    }
+                    TtsNavigator.State.Ended -> {
+                        if (core.snapshot().playbackState == TtsPlaybackState.Playing) publish(core.engineCompleted(expected))
+                        else stop()
+                    }
+                    TtsNavigator.State.Ready -> {
+                        if (playback.playWhenReady) manual = false
+                        publish(core.mediaPlayingChanged(expected, playback.playWhenReady))
+                        if (!playback.playWhenReady || locator == lastSpoken) return@collect
+                        try {
+                            safety?.throwIfPresent()
+                            if (!validFile()) return@collect fail(expected, "TTS_READ")
+                            lastSpoken = locator
+                            val report = writer.positionReport(locator)
+                            mutable.value = mutable.value.copy(
+                                state = core.enginePositionChanged(expected, mapper.opaqueLocator(locator)).state,
+                                chapter = report.presentation.chapter?.title,
+                                progress = report.presentation.totalProgression,
+                            )
+                            withContext(NonCancellable) { writer.spoken(locator) }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            LOGGER.log(Level.WARNING, "reader_tts_position_failed", error)
+                            fail(expected, "TTS_READ")
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    fun validFile() = file.isFile && file.length() == originalLength && file.lastModified() == originalModified
+
+    fun beginManualNavigation() {
+        if (token != null) pause()
+        manual = true
+        lastSpoken = null
+        writer.returnToPage()
+        mutable.value = mutable.value.copy(chapter = null)
+    }
+
+    fun movePaused(locator: Locator) {
+        if (manual && locator.locations["cssSelector"] is String) engine?.go(locator)
+    }
+
+    override fun resume() {
+        if (engine != null && token != null && runtime.current.value === this) {
+            manual = false
+            engine?.play()
+        }
+    }
+
+    override fun pause() {
+        val expected = token ?: return
+        val active = engine
+        if (active == null || core.snapshot().playbackState == TtsPlaybackState.Starting) {
+            stop()
+            return
+        }
+        active.pause()
+        publish(core.mediaPlayingChanged(expected, false))
+    }
+
+    override fun stop() {
+        if (token == null) return
+        publish(core.stop())
+    }
+
+    override fun skip(forward: Boolean) {
+        if (forward) engine?.skipToNextUtterance() else engine?.skipToPreviousUtterance()
+        resume()
+    }
+
+    override fun configure(preferences: TtsPreferences) {
+        val active = engine ?: return
+        val selected = active.voices.firstOrNull { it.id.value == preferences.voice?.id }
+        active.submitPreferences(AndroidTtsPreferences(
+            speed = preferences.speed,
+            language = selected?.language,
+            voices = selected?.let { mapOf(it.language to it.id, it.language.removeRegion() to it.id) },
+        ))
+        this.preferences.edit().putFloat("speed", preferences.speed.toFloat())
+            .putString("voice", preferences.voice?.id).apply()
+        mutable.value = mutable.value.copy(preferences = preferences)
+    }
+
+    override fun showReader() = runtime.app.startActivity(Intent(readerIntent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+    private fun fail(expected: TtsPlaybackToken, code: String) {
+        if (token !== expected) return
+        publish(core.engineFailed(expected, TtsFailure(code)))
+    }
+
+    private fun releaseEngine() {
+        token = null
+        if (runtime.candidate === this) runtime.candidate = null
+        if (runtime.current.value === this) runtime.current.value = null
+        observation?.cancel()
+        observation = null
+        lastSpoken = null
+        val active = engine
+        engine = null
+        if (active != null) {
+            runtime.output()?.releaseSpeech(active.asMedia3Player())
+            active.close()
+        }
+        closeIfUnused()
+    }
+
+    private companion object {
+        val LOGGER = Logger.getLogger("ReaderSpeech")
+    }
+}

@@ -415,7 +415,12 @@ class ReaderActivity : AppCompatActivity() {
         accountObservation?.cancel()
         if (isChangingConfigurations) downloadObservation?.cancel() else cancelLaunchDownload()
         openJob?.cancel()
-        lifecycleScope.launch { progressCoordinator?.cancelWorker() }
+        val playback = (application as ErmaoLibraryApplication).readerPlayback
+        val coordinator = progressCoordinator
+        if (coordinator != null && playback.current.value?.coordinator !== coordinator &&
+            playback.candidate?.coordinator !== coordinator) {
+            playback.scope.launch { coordinator.cancelWorker() }
+        }
         session?.release()
         session = null
         super.onDestroy()
@@ -596,7 +601,7 @@ class ReaderActivity : AppCompatActivity() {
                         applicationContext,
                         authenticated.profile,
                     )
-                    val coordinator = ReaderPositionSyncCoordinator(database, progressServer, lifecycleScope)
+                    val coordinator = positionCoordinator(namespace, source.resourceId, database, progressServer)
                     val syncingStore = LocalFirstReaderPositionStore(
                         database,
                         result.bootstrap.target,
@@ -914,7 +919,7 @@ class ReaderActivity : AppCompatActivity() {
             ReaderLocalProgressIdentity(namespace, clientId, request.bookId, source.resourceId),
         )
         val progressServer = createAndroidReaderPositionSyncPort(applicationContext, activeSession.profile)
-        val coordinator = ReaderPositionSyncCoordinator(database, progressServer, lifecycleScope)
+        val coordinator = positionCoordinator(namespace, source.resourceId, database, progressServer)
         val syncingStore = LocalFirstReaderPositionStore(database, target, coordinator)
         val durableState = database.loadPositionSyncState()
         progressEtag = readerProgressEtag(durableState.confirmedRevision)
@@ -989,6 +994,18 @@ class ReaderActivity : AppCompatActivity() {
             ),
             remoteSnapshot = null,
         )
+    }
+
+    private fun positionCoordinator(
+        namespace: ReaderSyncNamespace,
+        resourceId: String,
+        database: AndroidReaderV5Database,
+        server: com.ermao.library.shared.modules.reader.ReaderPositionServerPort,
+    ): ReaderPositionSyncCoordinator {
+        val playback = (application as ErmaoLibraryApplication).readerPlayback
+        return playback.current.value?.takeIf {
+            it.session.namespace == namespace && it.session.resourceId == resourceId
+        }?.coordinator ?: ReaderPositionSyncCoordinator(database, server, playback.scope)
     }
 
     private fun clearProgressRuntime() {
@@ -1167,6 +1184,11 @@ class ReaderActivity : AppCompatActivity() {
         val localSource = source as? LocalReaderSource
             ?: throw ReaderOpenFailure(ReaderError(ReaderErrorCode.UnsupportedFormat))
         return ReadiumEpubSession(
+            playbackNamespace = namespace ?: ReaderSyncNamespace(LOCAL_READER_SERVER, LOCAL_READER_USER, 0),
+            returnIntent = Intent(intent).apply {
+                removeExtra("reader.initialTarget")
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
             source = localSource,
             publicationStore = AndroidReaderPublicationStore(applicationContext, namespace, completedPublication),
             progressStore = progressStore,
