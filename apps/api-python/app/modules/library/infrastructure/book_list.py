@@ -461,6 +461,10 @@ def list_books(
             identities = book_ids_statement(predicates)
             if date_sort:
                 identities = identities.add_columns(order_date.label("ordered_at"))
+            elif query.sort == "title" and query.requested_page_size is not None:
+                # Read the title cover in key order even when the scope scan
+                # uses a date index. Only the final page is in display order.
+                identities = identities.order_by(LibraryBook.id)
             matches = identities.cte("matching_books").prefix_with("MATERIALIZED")
         totals = select(func.count().label("total")).select_from(matches).cte("matching_total")
         limit = resolve_page_size(query.requested_page_size, 0) if query.requested_page_size is not None else None
