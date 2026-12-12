@@ -245,6 +245,8 @@
   "出版方样式": "Publisher Styles",
   "出版方样式开启时由出版物控制": "Controlled by the publication while Publisher Styles is on",
   "出版年份": "Year published",
+  "副标题": "Subtitle",
+  "墨水屏模式": "E-ink mode",
   "出版社": "Press",
   "出版时间": "Publication date",
   "出版物包含无法在当前安全隔离边界内处理的外部访问或风险行为。": "The publication contains external access or unsafe behavior that cannot be safely isolated.",

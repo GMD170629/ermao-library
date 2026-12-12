@@ -455,7 +455,7 @@ def get_resource(db: Session, resource_id: str | None) -> dict[str, Any] | None:
         "id": resource.id,
         "format": resource.format,
         "coverPath": metadata.cover_path if metadata else None,
-        "publishedAt": metadata.published_at if metadata else None,
+        "publishedAt": (metadata.published_partial or metadata.published_at) if metadata else None,
         "language": metadata.language if metadata else None,
         "isbn": metadata.isbn if metadata else None,
     }
@@ -522,6 +522,8 @@ def update_resource(db: Session, resource_id: str, patch: dict[str, Any]) -> Non
     }
     if not values:
         return
+    if "published_at" in values:
+        values["published_partial"] = None
     db.execute(
         update(LibraryReadableResourceMetadata)
         .where(LibraryReadableResourceMetadata.resource_id == resource_id)

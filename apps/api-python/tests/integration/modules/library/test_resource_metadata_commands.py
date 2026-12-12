@@ -132,3 +132,23 @@ def test_resource_metadata_update_preserves_identity_owned_fields(
     assert updated.publisher == "Publisher"
     assert updated.title == "Resource 1"
     assert updated.resource_index == 1
+
+
+def test_subtitle_and_reduced_dates_are_editable_and_protected(client, db_session: Session) -> None:
+    _login_admin(client, db_session)
+    book, resources = _resource_graph(db_session)
+    db_session.commit()
+    url = f"/api/books/{book.id}/resources/{resources[0].id}"
+    for date in ("2018", "2018-05", "2018-05-20", None):
+        patch = {"subtitle": "副标题" if date else None, "publishedAt": date}
+        response = client.patch(url, json=patch)
+        assert response.status_code == 200, response.text
+        db_session.expire_all()
+        row = db_session.get(LibraryReadableResourceMetadata, resources[0].id)
+        assert row.subtitle == patch["subtitle"]
+        assert "subtitle" in row.protected_fields and "published_at" in row.protected_fields
+        assert row.published_partial == (date if date and len(date) < 10 else None)
+        assert (row.published_at.date().isoformat() if row.published_at else None) == (
+            date if date and len(date) == 10 else None
+        )
+    assert client.patch(url, json={"publishedAt": "2018-13"}).status_code >= 400

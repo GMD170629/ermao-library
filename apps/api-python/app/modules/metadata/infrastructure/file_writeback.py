@@ -151,6 +151,7 @@ def _publication(
         if payload.get("volumeIndex") is not None
         else None,
         language=str(payload.get("language") or "").strip() or None,
+        subtitle=str(payload.get("subtitle") or "").strip() or None,
         publisher=str(payload.get("publisher") or "").strip() or None,
         published_at=str(payload.get("publishedAt") or "").strip() or None,
         identifier=str(payload.get("identifier") or "").strip() or None,
@@ -250,6 +251,10 @@ def _replace_package_metadata(
         "group-position",
         "cover",
     }
+    title_refs = {
+        f"#{node.get('id')}" for node in package_metadata
+        if isinstance(node.tag, str) and etree.QName(node).localname == "title" and node.get("id")
+    }
     for child in list(package_metadata):
         local = etree.QName(child).localname
         name = str(child.get("name") or child.get("property") or "").casefold()
@@ -259,6 +264,7 @@ def _replace_package_metadata(
         managed_narrator = local == "contributor" and role in {"nrt", "narrator"}
         if (
             local in managed
+            or (local == "meta" and child.get("refines") in title_refs)
             or managed_narrator
             or (local == "meta" and name in managed_meta)
         ):

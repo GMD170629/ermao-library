@@ -23,7 +23,7 @@ from app.contracts.reader_safety_policy_generated import (
     READER_SAFETY_AUDIO_PROFILE,
     READER_SAFETY_COMIC_PROFILE,
 )
-from app.core.publication_date import publication_datetime
+from app.core.publication_date import parse_publication_date
 from app.core.library_lifecycle import library_is_active
 from app.core.natural_sort import natural_sort_key
 from app.infrastructure.local_metadata_policy import SqlAlchemyLocalMetadataPriority
@@ -1047,13 +1047,13 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
             resource_metadata.description = metadata.description
         if "language" not in protected:
             resource_metadata.language = metadata.language
+        if "subtitle" not in protected:
+            resource_metadata.subtitle = metadata.subtitle
         if "publisher" not in protected:
             resource_metadata.publisher = metadata.publisher
         if "published_at" not in protected:
-            resource_metadata.published_at = (
-                publication_datetime(metadata.published_at)
-                if metadata.published_at
-                else None
+            resource_metadata.set_publication_date(
+                parse_publication_date(metadata.published_at)
             )
         if "identifier" not in protected:
             resource_metadata.identifier = metadata.identifier

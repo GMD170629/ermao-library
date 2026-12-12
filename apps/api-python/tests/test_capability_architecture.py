@@ -544,6 +544,7 @@ def test_readable_resource_migrations_are_linear_and_baseline_is_self_contained(
         "0056_resource_identity_cover.py",
         "0057_book_substring_search.py",
         "0058_search_candidate_covers.py",
+        "0059_publication_details.py",
     ]
     path = versions_dir / "0001_library_topology_baseline.py"
     source = path.read_text(encoding="utf-8")

@@ -200,6 +200,8 @@ class SqlAlchemyRecognizedMetadata(RecognizedMetadataPort, RecognizedCoverMetada
                 resource_metadata.protected_fields, set(resource_changes) - set(generated_fields)
             )
             resource_metadata.generated_fields = json.dumps(sorted((set(json.loads(resource_metadata.generated_fields or "[]")) - set(resource_changes)) | (set(resource_changes) & set(generated_fields))))
+            if "published_at" in resource_changes:
+                resource_metadata.published_partial = None
             for field, value in resource_changes.items():
                 setattr(resource_metadata, field, value)
             resource_metadata.updated_at = now

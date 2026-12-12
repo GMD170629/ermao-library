@@ -273,6 +273,8 @@ def restore_resource_metadata(db: Session, row: dict[str, Any]) -> None:
         "description": "description",
         "publisher": "publisher",
         "language": "language",
+        "subtitle": "subtitle",
+        "publishedPartial": "published_partial",
         "publishedAt": "published_at",
         "identifier": "identifier",
         "isbn": "isbn",

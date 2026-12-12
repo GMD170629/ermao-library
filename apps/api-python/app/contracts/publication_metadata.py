@@ -27,6 +27,8 @@ class PublicationMetadata:
     cover_href: str | None = None
     unparsed_values: tuple[tuple[str, str], ...] = ()
 
+    subtitle: str | None = None
+
     @property
     def author(self) -> str | None:
         return " / ".join(self.authors) if self.authors else None
@@ -35,6 +37,7 @@ class PublicationMetadata:
     def populated_fields(self) -> tuple[str, ...]:
         values: tuple[tuple[str, object], ...] = (
             ("title", self.title),
+            ("subtitle", self.subtitle),
             ("volumeTitle", self.volume_title),
             ("author", self.authors),
             ("narrator", self.narrators),

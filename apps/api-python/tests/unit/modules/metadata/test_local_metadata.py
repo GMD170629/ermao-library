@@ -52,3 +52,11 @@ def test_resolution_honors_non_default_field_and_cover_priority(tmp_path) -> Non
 
     assert resolved.metadata.title == "内嵌"
     assert resolved.cover == b"embedded"
+
+
+def test_opf_subtitle_keeps_its_own_source_and_year_precision():
+    from app.modules.metadata.application.opf import parse_opf_metadata, serialize_opf_metadata
+
+    data = PublicationMetadata(title="作品", subtitle="副标题 & 更多", published_at="2018")
+    parsed = parse_opf_metadata(serialize_opf_metadata(data))
+    assert (parsed.title, parsed.subtitle, parsed.published_at) == ("作品", data.subtitle, "2018")

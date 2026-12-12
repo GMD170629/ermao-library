@@ -28,8 +28,9 @@ class ResourceContext:
 class ResourceMetadataChanges(TypedDict, total=False):
     title: NotRequired[str]
     description: NotRequired[str | None]
+    subtitle: NotRequired[str | None]
     publisher: NotRequired[str | None]
-    published_at: NotRequired[datetime | None]
+    published_at: NotRequired[datetime | str | None]
     language: NotRequired[str | None]
     identifier: NotRequired[str | None]
     isbn: NotRequired[str | None]

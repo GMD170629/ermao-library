@@ -42,6 +42,8 @@ class MetadataWritebackResourceProjection:
     identifier: str | None
     isbn: str | None
     cover_path: str | None
+    subtitle: str | None = None
+    published_partial: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,7 +139,8 @@ def prepare_metadata_writeback_intents(
                     "abridged": resource.abridged,
                     "language": resource.language,
                     "publisher": resource.publisher,
-                    "publishedAt": (
+                    "subtitle": resource.subtitle,
+                    "publishedAt": resource.published_partial or (
                         resource.published_at.isoformat()
                         if resource.published_at
                         else None

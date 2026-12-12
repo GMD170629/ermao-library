@@ -54,6 +54,7 @@ export type ReadableResourceView = Readonly<{
   sortOrder: number;
   format: ResourceFormat;
   readerType: ReaderType;
+  subtitle?: string | null;
   publisher: string | null;
   publishedAt: string | null;
   language: string | null;

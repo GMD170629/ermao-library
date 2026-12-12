@@ -168,7 +168,22 @@ def parse_opf_metadata(content: bytes) -> PublicationMetadata:
         raise OpfMetadataError("OPF 缺少 package 或 metadata 根元素")
 
     metadata = _meta_values(root)
-    titles = _text_nodes(root, "title")
+    subtitle_refs = {
+        node.get("refines") for node in root.iter()
+        if isinstance(node.tag, str) and _local_name(node) == "meta"
+        and node.get("property") == "title-type"
+        and (node.text or "").strip().lower() == "subtitle"
+    }
+    titles = []
+    subtitle = None
+    for node in root.iter():
+        if not isinstance(node.tag, str) or _local_name(node) != "title":
+            continue
+        text = _clean("".join(node.itertext()))
+        if text and node.get("id") and f"#{node.get('id')}" in subtitle_refs:
+            subtitle = subtitle or text
+        elif text:
+            titles.append(text)
     authors = _people(root, "creator", frozenset({"", "aut", "author"}))
     identifiers = _text_nodes(root, "identifier")
     series_name = metadata.get("calibre:series")
@@ -213,6 +228,7 @@ def parse_opf_metadata(content: bytes) -> PublicationMetadata:
     )
     return PublicationMetadata(
         title=publication_titles.work_title,
+        subtitle=subtitle,
         volume_title=publication_titles.volume_title,
         authors=authors,
         narrators=_people(root, "contributor", frozenset({"nrt", "narrator"})),
@@ -245,6 +261,11 @@ def serialize_opf_metadata(metadata: PublicationMetadata) -> bytes:
         f'<package xmlns={quoteattr(OPF_NAMESPACE)} xmlns:dc={quoteattr(DC_NAMESPACE)} version="3.0" unique-identifier="book-id">\n',
         "  <metadata>\n",
         element("title", metadata.volume_title or metadata.title),
+        (
+            f'    <dc:title id="ermao-subtitle">{escape(metadata.subtitle)}</dc:title>\n'
+            '    <meta refines="#ermao-subtitle" property="title-type">subtitle</meta>\n'
+            if metadata.subtitle else ""
+        ),
         *(element("creator", author) for author in metadata.authors),
         *(
             f'    <dc:contributor opf:role="nrt" xmlns:opf={quoteattr(OPF_NAMESPACE)}>{escape(narrator)}</dc:contributor>\n'

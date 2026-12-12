@@ -313,6 +313,8 @@ def load_metadata_writeback_projection(
                 abridged=resource_metadata_by_id[resource.id].abridged,
                 language=resource_metadata_by_id[resource.id].language,
                 publisher=resource_metadata_by_id[resource.id].publisher,
+                subtitle=resource_metadata_by_id[resource.id].subtitle,
+                published_partial=resource_metadata_by_id[resource.id].published_partial,
                 published_at=resource_metadata_by_id[resource.id].published_at,
                 identifier=resource_metadata_by_id[resource.id].identifier,
                 isbn=resource_metadata_by_id[resource.id].isbn,

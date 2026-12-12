@@ -122,6 +122,7 @@ export function mapReadableResourceView(value: unknown): ReadableResourceView | 
     sortOrder: finiteNumber(item.sortOrder),
     format,
     readerType: readerType(item.readerType, format),
+    subtitle: nullableString(item.subtitle),
     publisher: nullableString(item.publisher),
     publishedAt: nullableString(item.publishedAt),
     language: nullableString(item.language),

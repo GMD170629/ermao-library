@@ -251,6 +251,7 @@ def resolve_local_metadata(
     sources: dict[str, LocalMetadataSource | Literal["REQUESTED"]] = {}
     fields = (
         "title",
+        "subtitle",
         "volume_title",
         "authors",
         "narrators",
@@ -295,6 +296,7 @@ def resolve_local_metadata(
 
     metadata = PublicationMetadata(
         title=cast(str | None, values.get("title")),
+        subtitle=cast(str | None, values.get("subtitle")),
         volume_title=cast(str | None, values.get("volume_title")),
         authors=cast(tuple[str, ...], values.get("authors", ())),
         narrators=cast(tuple[str, ...], values.get("narrators", ())),

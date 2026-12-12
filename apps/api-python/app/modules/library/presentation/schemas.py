@@ -5,7 +5,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
+
+from app.core.publication_date import parse_publication_date
 
 from app.contracts.http import HttpContractModel, SuccessEnvelope
 from app.contracts.library_views import (
@@ -338,15 +340,27 @@ class UpdateBookRequest(HttpContractModel):
 
 class UpdateResourceRequest(HttpContractModel):
     title: str | None = None
+    subtitle: str | None = None
     description: str | None = None
     publisher: str | None = None
-    published_at: datetime | None = Field(default=None, alias="publishedAt")
+    published_at: datetime | str | None = Field(default=None, alias="publishedAt")
     language: str | None = None
     identifier: str | None = None
     isbn: str | None = None
     narrator: str | None = None
     abridged: bool | None = None
     resource_index: float | None = Field(default=None, alias="resourceIndex")
+
+
+    @field_validator("published_at")
+    @classmethod
+    def validate_publication_date(cls, value: datetime | str | None) -> datetime | str | None:
+        if isinstance(value, str):
+            parsed = parse_publication_date(value)
+            if parsed is None:
+                raise ValueError("Invalid publication date")
+            return parsed
+        return value
 
 
 class BookImportStatusSummary(HttpContractModel):

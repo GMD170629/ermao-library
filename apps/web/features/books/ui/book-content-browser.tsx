@@ -65,7 +65,7 @@ function ResourceCard({ book, resource, position, canManage, onOpen, onBrowseCon
     <div className="mt-2 flex items-start gap-1">
       <button type="button" onClick={onOpen} disabled={!resource.readable} className="min-w-0 flex-1 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-200 disabled:cursor-not-allowed">
         <span data-i18n-skip className="block line-clamp-2 text-sm font-medium leading-5 text-stone-900">{resource.title}</span>
-        <span className="mt-1 block truncate text-xs text-stone-500" data-i18n-skip>{[resource.format, resource.publisher, resource.language, resource.narrator].filter(Boolean).join(' · ')}</span>
+        <span className="mt-1 block truncate text-xs text-stone-500" data-i18n-skip>{[resource.subtitle, resource.format, resource.publisher, resource.publishedAt?.slice(0, 10), resource.language, resource.narrator].filter(Boolean).join(' · ')}</span>
       </button>
       {onBrowseContents ? <button type="button" onClick={onBrowseContents} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-400 hover:bg-stone-100 hover:text-stone-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-200" aria-label={t('浏览 {value0} 的下级资源', { value0: resource.title })}><ChevronRight size={16} /></button> : null}
     </div>

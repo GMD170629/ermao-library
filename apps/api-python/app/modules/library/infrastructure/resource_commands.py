@@ -124,6 +124,7 @@ class SqlAlchemyResourceMetadata:
         metadata_fields = {
             "title",
             "description",
+            "subtitle",
             "publisher",
             "published_at",
             "language",
@@ -139,7 +140,9 @@ class SqlAlchemyResourceMetadata:
         )
         metadata.generated_fields = json.dumps(sorted(set(json.loads(metadata.generated_fields or "[]")) - set(changes)))
         for field, value in changes.items():
-            if field in metadata_fields:
+            if field == "published_at":
+                metadata.set_publication_date(changes["published_at"])
+            elif field in metadata_fields:
                 setattr(metadata, field, value)
         if "cover_path" in changes:
             metadata.cover_status = "READY" if changes["cover_path"] else "PENDING"

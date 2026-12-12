@@ -54,8 +54,9 @@ class ResourceView(HttpContractModel):
         alias="readerType"
     )
     kindle_send_available: bool = Field(alias="kindleSendAvailable")
+    subtitle: str | None = None
     publisher: str | None = None
-    published_at: datetime | None = Field(default=None, alias="publishedAt")
+    published_at: datetime | str | None = Field(default=None, alias="publishedAt")
     language: str | None = None
     isbn: str | None = None
     identifier: str | None = None

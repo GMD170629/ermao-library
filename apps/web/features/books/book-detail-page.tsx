@@ -66,6 +66,7 @@ type ResourceForm = Readonly<{
   title: string;
   resourceIndex: string;
   description: string;
+  subtitle: string;
   publisher: string;
   publishedAt: string;
   language: string;
@@ -103,6 +104,7 @@ function formForResource(resource: ReadableResourceView): ResourceForm {
     title: resource.title,
     resourceIndex: resource.resourceIndex === null ? '' : String(resource.resourceIndex),
     description: resource.description ?? '',
+    subtitle: resource.subtitle ?? '',
     publisher: resource.publisher ?? '',
     publishedAt: resource.publishedAt?.slice(0, 10) ?? '',
     language: resource.language ?? '',
@@ -150,8 +152,9 @@ function ResourceEditor({
         title: form.title.trim(),
         resourceIndex: form.resourceIndex.trim() ? Number(form.resourceIndex) : null,
         description: form.description.trim() || null,
+        ...(form.subtitle !== (resource.subtitle ?? '') && { subtitle: form.subtitle.trim() || null }),
         publisher: form.publisher.trim() || null,
-        publishedAt: form.publishedAt.trim() || null,
+        ...(form.publishedAt !== (resource.publishedAt?.slice(0, 10) ?? '') && { publishedAt: form.publishedAt.trim() || null }),
         language: form.language.trim() || null,
         isbn: form.isbn.trim() || null,
         identifier: form.identifier.trim() || null,
@@ -174,8 +177,9 @@ function ResourceEditor({
         <label className="text-sm text-[var(--visual-color-app-text-secondary)]"><I18nText>卷标题</I18nText><input value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} className="mt-1.5 w-full rounded-xl border border-[var(--visual-color-app-divider)] px-3 py-2.5" /></label>
         <label className="text-sm text-[var(--visual-color-app-text-secondary)]"><I18nText>卷号</I18nText><input type="number" step="any" value={form.resourceIndex} onChange={(event) => setForm({ ...form, resourceIndex: event.target.value })} className="mt-1.5 w-full rounded-xl border border-[var(--visual-color-app-divider)] px-3 py-2.5 tabular-nums" /></label>
         <label className="text-sm text-[var(--visual-color-app-text-secondary)] sm:col-span-2"><I18nText>简介</I18nText><textarea rows={4} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} className="mt-1.5 w-full resize-y rounded-xl border border-[var(--visual-color-app-divider)] px-3 py-2.5" /></label>
+        <label className="text-sm text-[var(--visual-color-app-text-secondary)]"><I18nText>副标题</I18nText><input value={form.subtitle} onChange={(event) => setForm({ ...form, subtitle: event.target.value })} className="mt-1.5 w-full rounded-xl border border-[var(--visual-color-app-divider)] px-3 py-2.5" /></label>
         <label className="text-sm text-[var(--visual-color-app-text-secondary)]"><I18nText>出版社</I18nText><input value={form.publisher} onChange={(event) => setForm({ ...form, publisher: event.target.value })} className="mt-1.5 w-full rounded-xl border border-[var(--visual-color-app-divider)] px-3 py-2.5" /></label>
-        <label className="text-sm text-[var(--visual-color-app-text-secondary)]"><I18nText>出版时间</I18nText><input type="date" value={form.publishedAt} onChange={(event) => setForm({ ...form, publishedAt: event.target.value })} className="mt-1.5 w-full rounded-xl border border-[var(--visual-color-app-divider)] px-3 py-2.5" /></label>
+        <label className="text-sm text-[var(--visual-color-app-text-secondary)]"><I18nText>出版时间</I18nText><input placeholder="YYYY / YYYY-MM / YYYY-MM-DD" value={form.publishedAt} onChange={(event) => setForm({ ...form, publishedAt: event.target.value })} className="mt-1.5 w-full rounded-xl border border-[var(--visual-color-app-divider)] px-3 py-2.5" /></label>
         <label className="text-sm text-[var(--visual-color-app-text-secondary)]"><I18nText>语言</I18nText><input value={form.language} onChange={(event) => setForm({ ...form, language: event.target.value })} className="mt-1.5 w-full rounded-xl border border-[var(--visual-color-app-divider)] px-3 py-2.5" /></label>
         <label className="text-sm text-[var(--visual-color-app-text-secondary)]"><I18nText>ISBN</I18nText><input value={form.isbn} onChange={(event) => setForm({ ...form, isbn: event.target.value })} className="mt-1.5 w-full rounded-xl border border-[var(--visual-color-app-divider)] px-3 py-2.5" /></label>
         <label className="text-sm text-[var(--visual-color-app-text-secondary)]"><I18nText>标识符</I18nText><input value={form.identifier} onChange={(event) => setForm({ ...form, identifier: event.target.value })} className="mt-1.5 w-full rounded-xl border border-[var(--visual-color-app-divider)] px-3 py-2.5" /></label>
@@ -640,6 +644,10 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
         <div className="flex min-w-0 flex-col py-1">
           {book.completed ? <span className="inline-flex w-fit items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700"><CheckCircle2 size={14} /><I18nText>已完成</I18nText></span> : null}
           <h1 data-i18n-skip className="mt-2 line-clamp-2 text-3xl font-semibold leading-[1.15] tracking-tight text-[var(--visual-color-app-text-primary)] sm:text-[34px]">{book.title}</h1>
+          {requestedResource?.subtitle && <p data-i18n-skip className="mt-1 text-lg text-[var(--visual-color-app-text-secondary)]">{requestedResource.subtitle}</p>}
+          {requestedResource && (requestedResource.publisher || requestedResource.publishedAt) && (
+            <p data-i18n-skip className="mt-1 text-sm text-[var(--visual-color-app-text-secondary)]">{[requestedResource.publisher, requestedResource.publishedAt?.slice(0, 10)].filter(Boolean).join(' · ')}</p>
+          )}
           {book.resourceImportSummary.failed > 0 ? <p role="status" className="text-sm">{t('部分文件导入失败，已保留可用内容')}</p> : null}
 
           {authorName ? <p data-i18n-skip className="mt-3 text-base text-[var(--visual-color-app-text-secondary)]">

@@ -630,6 +630,15 @@ class LibraryReadableResourceMetadata(Base):
     title: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     language: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    subtitle: Mapped[str | None] = mapped_column(Text, nullable=True)
+    published_partial: Mapped[str | None] = mapped_column(
+        "publishedPartial", Text, nullable=True
+    )
+
+    def set_publication_date(self, value: datetime | str | None) -> None:
+        self.published_at = value if isinstance(value, datetime) else None
+        self.published_partial = value if isinstance(value, str) else None
+
     publisher: Mapped[str | None] = mapped_column(Text, nullable=True)
     published_at: Mapped[datetime | None] = mapped_column(
         "publishedAt", TimestampMilliseconds(), nullable=True
