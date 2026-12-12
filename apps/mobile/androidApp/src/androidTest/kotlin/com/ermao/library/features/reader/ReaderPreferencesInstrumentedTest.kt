@@ -1,6 +1,7 @@
 package com.ermao.library.features.reader
 
 import android.content.res.Configuration
+import androidx.core.content.edit
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ermao.library.features.reader.infrastructure.AndroidReaderPreferencesStore
@@ -9,6 +10,8 @@ import com.ermao.library.shared.modules.reader.ReaderEpubPreferences
 import com.ermao.library.shared.modules.reader.ReaderComicSpreadMode
 import com.ermao.library.shared.modules.reader.ReaderPdfFit
 import com.ermao.library.shared.modules.reader.ReaderPreferences
+import com.ermao.library.shared.modules.reader.ReaderSpeechPreferences
+import com.ermao.library.shared.modules.reader.ReaderSpeechVoice
 import com.ermao.library.shared.modules.reader.ReaderSpreadMode
 import com.ermao.library.shared.modules.reader.ReaderTheme
 import com.ermao.library.shared.modules.reader.ReaderThemeMode
@@ -25,6 +28,29 @@ import org.readium.r2.navigator.preferences.ReadingProgression
 @OptIn(ExperimentalReadiumApi::class)
 @RunWith(AndroidJUnit4::class)
 class ReaderPreferencesInstrumentedTest {
+    @Test
+    fun legacySpeechIsClaimedOnceAndResetWithTheAccountPreferences() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val server = UUID.randomUUID().toString()
+        val legacy = context.getSharedPreferences(server, 0)
+        val first = AndroidReaderPreferencesStore(context, server, "first", legacy)
+        val original = ReaderPreferences(epub = ReaderEpubPreferences(fontSize = 21))
+        first.save(original)
+        legacy.edit {
+            putFloat("speed", 1.3f)
+            putString("voice", "test")
+            putString("voiceLanguage", "zh-CN")
+        }
+        val migrated = original.copy(speech = ReaderSpeechPreferences(1.3, ReaderSpeechVoice("test", "zh-CN")))
+        assertEquals(migrated, first.load())
+        assertEquals(true, legacy.all.isEmpty())
+        assertEquals(migrated, AndroidReaderPreferencesStore(context, server, "first").load())
+        assertEquals(ReaderPreferences(), AndroidReaderPreferencesStore(context, server, "second", legacy).load())
+        assertEquals(ReaderPreferences(), AndroidReaderPreferencesStore(context, "$server-other", "first", legacy).load())
+        first.reset()
+        assertEquals(ReaderPreferences(), first.load())
+    }
+
     @Test
     fun systemThemeUsesDeviceAppearanceWithoutOverwritingTheRememberedTheme() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
