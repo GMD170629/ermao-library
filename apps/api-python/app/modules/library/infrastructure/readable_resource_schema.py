@@ -322,7 +322,7 @@ class LibrarySourceNodeInterpretation(Base):
 class LibraryBook(Base):
     __tablename__ = "LibraryBook"
     __table_args__ = (
-        Index("LibraryBook_identity_scope_cover_idx", "id", "visibilityState", "libraryId"),
+        Index("LibraryBook_identity_scope_cover_idx", "id", "visibilityState", "libraryId", "createdAt", "updatedAt"),
         UniqueConstraint("sourceNodeId", name="LibraryBook_sourceNodeId_key"),
         UniqueConstraint(
             "id",

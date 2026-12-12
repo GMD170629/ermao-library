@@ -239,6 +239,9 @@ def test_metadata_search_is_a_covering_scan_not_per_book_heap_lookups(db_session
         assert f'."{field}" LIKE' in count_statement[0] or f".{field} LIKE" in count_statement[0]
     assert not any("SCAN LibraryBookMetadata" in r[3] for r in plan)
     assert all("COVERING INDEX" in r[3] for r in plan if "SEARCH LibraryBookMetadata" in r[3])
+    assert 'authorized_selected_books JOIN "LibraryBook"' not in count_statement[0]
+    book_reads = [r[3] for r in plan if "SEARCH LibraryBook " in r[3]]
+    assert len(book_reads) == 1 and "COVERING INDEX LibraryBook_identity_scope_cover_idx" in book_reads[0], plan
     if match_count <= 10:
         hydration_plan = db.connection().exec_driver_sql("EXPLAIN QUERY PLAN " + hydration_statement[0], hydration_statement[1]).all()
         assert "authorized_selected_books" in hydration_statement[0]
@@ -288,9 +291,23 @@ def test_candidate_cover_migration_preserves_restart_and_columns(tmp_path, parti
         with engine.begin() as connection:
             for name, table, columns in indexes[:partial]:
                 Operations(MigrationContext.configure(connection)).create_index(name, table, columns)
-        command.upgrade(config, "head")
-        command.upgrade(config, "head")
+        command.upgrade(config, "0060_filename_template")
         for name, table, columns in indexes:
             assert next(i for i in sa.inspect(engine).get_indexes(table) if i["name"] == name)["column_names"] == columns
+        name, table, columns = indexes[0]
+        if partial:
+            with engine.begin() as connection:
+                operations = Operations(MigrationContext.configure(connection))
+                operations.drop_index(name, table_name=table)
+                if partial == 2:
+                    operations.create_index(name, table, [*columns, "createdAt", "updatedAt"])
+        for target, expected in [
+            ("head", [*columns, "createdAt", "updatedAt"]),
+            ("0060_filename_template", columns),
+            ("head", [*columns, "createdAt", "updatedAt"]),
+        ]:
+            migrate = command.upgrade if target == "head" else command.downgrade
+            migrate(config, target)
+            assert next(i for i in sa.inspect(engine).get_indexes(table) if i["name"] == name)["column_names"] == expected
     finally:
         engine.dispose()

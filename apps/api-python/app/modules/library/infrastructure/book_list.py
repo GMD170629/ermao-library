@@ -438,7 +438,6 @@ def list_books(
         matching_search_book_ids(term)
         if query.visibility != "ignored" and term and term.strip("%") else None
     )
-    identities = book_ids_statement(predicates, candidates=candidates)
     hydration_predicates = (
         [*predicates, book_matches_search(LibraryBook.id, term)] if candidates is not None else predicates
     )
@@ -453,11 +452,16 @@ def list_books(
         # Count and page the same authorized set, retaining only required sort
         # keys. Display metadata is read after selecting the page.
         date_sort = query.sort not in {"title", "recent_read"}
-        if date_sort:
-            identities = identities.add_columns((
-                LibraryBook.created_at if query.sort == "recent_import" else LibraryBook.updated_at
-            ).label("ordered_at"))
-        matches = identities.cte("matching_books").prefix_with("MATERIALIZED")
+        order_date = LibraryBook.created_at if query.sort == "recent_import" else LibraryBook.updated_at
+        if candidates is not None:
+            matches = selected_book_ids_statement(
+                candidates, predicates, order_date=order_date if date_sort else None,
+            ).prefix_with("MATERIALIZED")
+        else:
+            identities = book_ids_statement(predicates)
+            if date_sort:
+                identities = identities.add_columns(order_date.label("ordered_at"))
+            matches = identities.cte("matching_books").prefix_with("MATERIALIZED")
         totals = select(func.count().label("total")).select_from(matches).cte("matching_total")
         limit = resolve_page_size(query.requested_page_size, 0) if query.requested_page_size is not None else None
         if date_sort:
@@ -503,7 +507,7 @@ def list_books(
         # Reuse counting to return only a complete, page-sized identity set.
         # A selective search must not walk the full date index to find its
         # oldest matching book. Large searches still return only the count.
-        matches = identities.cte("matching_books").prefix_with("MATERIALIZED")
+        matches = book_ids_statement(predicates, candidates=candidates).cte("matching_books").prefix_with("MATERIALIZED")
         totals = select(func.count().label("total")).select_from(matches).cte("matching_total")
         count_rows = db.execute(
             select(totals.c.total, matches.c.id)
@@ -512,6 +516,7 @@ def list_books(
         total = int(count_rows[0].total)
         complete_match_ids = tuple(str(row.id) for row in count_rows if row.id is not None)
     else:
+        identities = book_ids_statement(predicates, candidates=candidates)
         total = int(db.scalar(select(func.count()).select_from(identities.subquery())) or 0)
     page_size = resolve_page_size(query.requested_page_size, total)
     offset = (page - 1) * page_size

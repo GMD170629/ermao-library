@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Collection
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
@@ -18,7 +19,7 @@ from sqlalchemy import (
 )
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import values as sql_values
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import InstrumentedAttribute, Session
 from sqlalchemy.sql import visitors
 from sqlalchemy.sql.elements import ClauseElement
 from sqlalchemy.sql.selectable import CTE, ScalarSelect, SelectBase
@@ -59,10 +60,11 @@ def book_ids_statement(
         statement = select(LibraryBook.id).where(*predicates)
     else:
         selected = selected_book_ids_statement(candidates, predicates)
+        if not order:
+            return select(selected.c.id)
         statement = select(LibraryBook.id).select_from(selected).join(
             LibraryBook, LibraryBook.id == selected.c.id
         )
-
 
     needs_metadata = any(
         _needs_outer_metadata(expression) for expression in (
@@ -78,12 +80,16 @@ def book_ids_statement(
 
 def selected_book_ids_statement(
     book_ids: Collection[str] | Select[tuple[str]], predicates: Collection[ColumnElement[bool]],
+    *,
+    order_date: InstrumentedAttribute[datetime] | None = None,
 ) -> CTE:
     """Recheck scope per supplied identity without scanning a library index."""
-    dynamic = isinstance(book_ids, Select)
     if isinstance(book_ids, Select):
         source = book_ids.subquery()
-        selected = select(source.c[0].label("id")).cte("selected_book_ids").prefix_with("MATERIALIZED")
+        # Visit adjacent pages of the identity cover together on cold storage.
+        selected = select(source.c[0].label("id")).order_by(source.c[0]).cte(
+            "selected_book_ids"
+        ).prefix_with("MATERIALIZED")
     else:
         selected = sql_values(column("id", String())).data(
             [(book_id,) for book_id in dict.fromkeys(book_ids)]
@@ -99,16 +105,19 @@ def selected_book_ids_statement(
                 key = getattr(expression, "key", None)
                 if isinstance(key, str) and key in table.c:
                     fields[key] = table.c[key]
-    scoped = select(*fields.values()).select_from(selected).join(
+    projection = select(*fields.values())
+    if order_date is not None:
+        projection = projection.add_columns(order_date.label("ordered_at"))
+    scoped = projection.select_from(selected).join(
         LibraryBook, LibraryBook.id.between(selected.c.id, selected.c.id),
     ).cte("selected_book_scope").prefix_with("MATERIALIZED")
     adapter = ClauseAdapter(scoped)
     query = select(scoped.c.id)
+    if order_date is not None:
+        query = query.add_columns(scoped.c.ordered_at)
     if any(_needs_outer_metadata(predicate) for predicate in predicates):
         query = query.outerjoin(LibraryBookMetadata, LibraryBookMetadata.book_id == scoped.c.id)
-    authorized = query.where(*(adapter.traverse(predicate) for predicate in predicates)).cte("authorized_selected_books")
-
-    return authorized.prefix_with("MATERIALIZED") if dynamic else authorized
+    return query.where(*(adapter.traverse(predicate) for predicate in predicates)).cte("authorized_selected_books")
 
 
 @dataclass(frozen=True, slots=True)
