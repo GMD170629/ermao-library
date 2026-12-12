@@ -790,8 +790,18 @@ class ScanLibrarySourceTree:
                                 relative, kind, size, mtime, self._clock.now()
                             )
                         )
-                    for offset in range(0, len(entries), 200):
-                        batch = tuple(entries[offset : offset + 200])
+                    # A standalone file can create a book, metadata, a resource
+                    # and queued work under one SQLite writer. Commit complete
+                    # groups within the enumeration page, retaining its single
+                    # seen generation and the existing bulk path for members.
+                    creates_books = owner is None and any(
+                        entry.physical_kind is SourceNodePhysicalKind.REGULAR_FILE
+                        and match_file_adapters(entry.relative_path.name)
+                        for entry in entries
+                    )
+                    write_batch_size = 4 if creates_books else 200
+                    for offset in range(0, len(entries), write_batch_size):
+                        batch = tuple(entries[offset : offset + write_batch_size])
                         self._uow.release_before_io()
                         file_contexts = (
                             {}

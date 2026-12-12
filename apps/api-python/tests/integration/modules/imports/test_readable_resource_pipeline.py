@@ -1571,6 +1571,37 @@ def test_single_consumer_processes_by_created_at_order(tmp_path: Path) -> None:
         engine.dispose()
 
 
+def test_file_discovery_releases_writer_between_complete_book_groups(tmp_path: Path) -> None:
+    engine = _bootstrap(tmp_path)
+    root = tmp_path / "books"
+    try:
+        with Session(engine) as db:
+            _add_library(db, root)
+            for index in range(17):
+                (root / f"book-{index:03}.txt").write_text("readable text")
+            db.commit()
+            pipeline, _ = _pipeline(db)
+            pipeline.continue_import.execute(ContinueLibraryImport("lib-1"))
+            committed: list[int] = []
+
+            @event.listens_for(db, "after_commit")
+            def observe_committed_books(_session):
+                with Session(engine) as reader:
+                    books = reader.scalar(select(func.count()).select_from(LibraryBook))
+                    tasks = reader.scalar(select(func.count()).select_from(LibraryImportTask).where(
+                        LibraryImportTask.kind == "IMPORT_BOOK",
+                        LibraryImportTask.state == "QUEUED",
+                    ))
+                    assert books == tasks
+                    committed.append(books)
+
+            assert build_readable_resource_worker(pipeline).process_once() == "scan"
+            assert committed[-1] == 17
+            assert max(b - a for a, b in zip([0, *committed], committed)) <= 4
+    finally:
+        engine.dispose()
+
+
 def test_discovery_registers_books_without_running_them_mid_scan(
     tmp_path: Path, monkeypatch
 ) -> None:
