@@ -61,6 +61,7 @@ class ReaderPreferencesInstrumentedTest {
         val stored = ReaderPreferences(
             appearance = ReaderPreferences().appearance.copy(theme = ReaderTheme.Green),
             epub = ReaderEpubPreferences(
+                flow = ReaderReadingMode.ContinuousScroll,
                 fontSize = 22,
                 lineHeight = 2.2,
                 spreadMode = ReaderSpreadMode.Double,
@@ -72,10 +73,15 @@ class ReaderPreferencesInstrumentedTest {
 
         // The shared comic engine supports double spreads. Persistence must preserve
         // the requested preference; effective layout is decided by the engine.
-        assertEquals(
-            stored,
-            AndroidReaderPreferencesStore(context, "server-$suffix", "user-a").load(),
-        )
+        val restored = AndroidReaderPreferencesStore(context, "server-$suffix", "user-a").load()
+        assertEquals(stored, restored)
+        val mapper = ReadiumPreferencesMapper(context.resources)
+        assertEquals(true, mapper.toReadium(restored, supportsTextLayout = true).scroll)
+        val paged = restored.copy(epub = restored.epub.copy(flow = ReaderReadingMode.Paged))
+        AndroidReaderPreferencesStore(context, "server-$suffix", "user-a").save(paged)
+        val reopened = AndroidReaderPreferencesStore(context, "server-$suffix", "user-a").load()
+        assertEquals(paged, reopened)
+        assertEquals(false, mapper.toReadium(reopened, supportsTextLayout = true).scroll)
         assertEquals(
             ReaderPreferences(),
             AndroidReaderPreferencesStore(context, "server-$suffix", "user-b").load(),

@@ -806,6 +806,52 @@ test('whole-publication percentage is display-only and never an automatic restor
   expect(locator.locations.progression).not.toBe(0.88);
 });
 
+test('reader keeps scrolling and paging across logout and login on this device', async ({ page }) => {
+  await installReaderRoutes(page);
+  let signedIn = true;
+  await page.route('**/api/auth/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/auth/setup/status') return route.fulfill({ json: { ok: true, data: { initialized: true } } });
+    if (path === '/api/auth/me' && !signedIn) return route.fulfill({ status: 401, json: { ok: false } });
+    if (path === '/api/auth/logout' || path === '/api/auth/login') {
+      signedIn = path === '/api/auth/login';
+      return route.fulfill({
+        headers: { 'Set-Cookie': signedIn ? 'shuku_session=renewed; Path=/' : 'shuku_session=; Max-Age=0; Path=/' },
+        json: { ok: true }
+      });
+    }
+    return route.fallback();
+  });
+
+  const book = '/reader/epub-resource';
+  await page.goto(book);
+  for (const [choice, view] of [['滚动', 'readium-scroll-on'], ['分页', 'readium-paged-on']] as const) {
+    await visibleReadiumFrame(page);
+    await revealReaderControls(page);
+    await page.getByRole('button', { name: '阅读设置', exact: true }).click();
+    const option = page.getByRole('group', { name: '阅读方式' }).getByRole('button', { name: choice, exact: true });
+    await option.click();
+    await expect(option).toHaveAttribute('aria-pressed', 'true');
+    await page.goto('/settings');
+    await page.getByRole('button', { name: '退出登录' }).click();
+    await expect(page.getByLabel('邮箱', { exact: true })).toBeVisible();
+    expect(signedIn).toBe(false);
+    await page.getByLabel('邮箱', { exact: true }).fill('e2e@example.com');
+    await page.getByLabel('密码').fill('test-password');
+    await page.getByRole('button', { name: '登录', exact: true }).click();
+    await page.waitForURL('**/library');
+    expect(signedIn).toBe(true);
+    await page.goto(book);
+    const frame = await visibleReadiumFrame(page);
+    await expect.poll(() => frame.contentFrame().locator('html').evaluate(
+      (root) => root.style.getPropertyValue('--USER__view')
+    )).toBe(view);
+  }
+  // Leave the reader while the test API still handles the pagehide progress flush.
+  await page.goto('/settings');
+  await expect(page.getByRole('button', { name: '退出登录' })).toBeVisible();
+});
+
 test('Readium settings expose scrolling, auto spread and publisher styles with truthful context states', async ({ page }) => {
   await installReaderRoutes(page, null, 0, undefined, null);
   await page.goto('/reader/epub-resource');

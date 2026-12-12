@@ -228,6 +228,7 @@ final class ReaderPersistenceTests: XCTestCase {
         let digest = SHA256.hash(data: Data("server-a\0alice".utf8))
         let key = "reader.preferences." + digest.map { String(format: "%02x", $0) }.joined()
         var preferences = IosReaderPreferences()
+        preferences.readingMode = .continuousScroll
         preferences.fontSize = 20
         preferences.lineHeight = 1.85
         preferences.letterSpacing = 0.03
@@ -236,6 +237,12 @@ final class ReaderPersistenceTests: XCTestCase {
         preferences.pdfZoom = 1.3
         XCTAssertTrue(store.save(preferences))
         XCTAssertEqual(store.load(), preferences)
+        let reopened = IosReaderPreferencesStore(serverIdentity: "server-a", userID: "alice", defaults: defaults)
+        XCTAssertEqual(reopened.load().readium(for: .light).scroll, true)
+        preferences.readingMode = .paged
+        XCTAssertTrue(reopened.save(preferences))
+        XCTAssertEqual(store.load(), preferences)
+        XCTAssertEqual(store.load().readium(for: .light).scroll, false)
         let stored = try XCTUnwrap(defaults.data(forKey: key))
         XCTAssertEqual(other.load(), IosReaderPreferences())
         let document = try XCTUnwrap(JSONSerialization.jsonObject(with: stored) as? [String: Any])

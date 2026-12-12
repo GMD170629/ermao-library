@@ -7,6 +7,18 @@ import kotlin.test.assertTrue
 
 class ReaderPreferencesTest {
     @Test
+    fun readingModeSurvivesReopeningV6PreferencesInBothDirections() {
+        val setting = ReaderSettingsCatalog.settings.single { it.id == "textFlow" }
+        var current = ReaderPreferences()
+        for (value in listOf("scrolled", "paginated")) {
+            val edited = setting.change(current, value)
+            current = ReaderPreferencesJson.decode(ReaderPreferencesJson.encode(edited))
+            assertEquals(value, setting.value(current))
+            assertEquals(ReaderReadingMode.Paged, current.comic.flow)
+        }
+    }
+
+    @Test
     fun queuedChangesKeepLatestValuesFromOtherControls() {
         val base = ReaderPreferences()
         val first = base.copy(epub = base.epub.copy(fontSize = 24))
