@@ -173,8 +173,14 @@ internal class ReadiumEpubSession(
     private lateinit var sourceFile: java.io.File
 
     override fun stopTts() {
+        val owner = speech ?: return
         speechJob?.cancel()
-        speech?.stop()
+        owner.stop()
+        // Explicit toolbar stop gives the viewport ownership immediately, even without another turn.
+        manualOrigin = null
+        browsing.value = false
+        writer.returnToPage()
+        bookmarkScope?.launch(Dispatchers.Main.immediate) { flush() }
     }
 
     override fun playTts() {
@@ -186,7 +192,8 @@ internal class ReadiumEpubSession(
         }
         if (speechJob?.isActive == true || owner.display.value.state.playbackState in
             setOf(TtsPlaybackState.Playing, TtsPlaybackState.Starting)) return
-        followTts()
+        browsing.value = false
+        manualOrigin = null
         owner.prepare(active.currentLocator.value)
         speechJob = bookmarkScope?.launch {
             firstPageReady.await()
@@ -204,11 +211,6 @@ internal class ReadiumEpubSession(
         }
     }
 
-    override suspend fun speakChapter(entry: ReaderTocEntry): Boolean {
-        val target = locatorMapper.navigationLocator(entry.target, publication ?: return false) ?: return false
-        return seekSpeech(target, play = false)
-    }
-
     private suspend fun visibleSpeechTarget(active: EpubNavigatorFragment): Locator? = try {
         active.firstVisibleElementLocator()
     } catch (cancelled: CancellationException) {
@@ -218,29 +220,9 @@ internal class ReadiumEpubSession(
         null
     }
 
-    override suspend fun speakFromHere(): Boolean {
-        val active = navigator ?: return false
-        val current = active.currentLocator.value
-        val visible = visibleSpeechTarget(active) ?: return false
-        if (navigator !== active || current != active.currentLocator.value) return false
-        return seekSpeech(visible, play = true)
-    }
-
-    private suspend fun seekSpeech(target: Locator, play: Boolean): Boolean {
-        val owner = speech ?: return false
-        if (!owner.seek(target, play)) return false
-        followTts()
-        return true
-    }
-
     private val browsing = MutableStateFlow(false)
     override val browsingWhileListening = browsing.asStateFlow()
     private var manualOrigin: Locator? = null
-
-    override fun followTts() {
-        manualOrigin = null
-        browsing.value = false
-    }
 
     // A gesture is only intent. Readium can consume it without turning a page.
     private fun manualNavigation() {
@@ -270,17 +252,15 @@ internal class ReadiumEpubSession(
                 if (navigator !== active) return@collectLatest
                 val (listening, detached) = mode
                 val locator = json?.let { Locator.fromJSON(org.json.JSONObject(it)) }
-                // On exit, keep the exact spoken anchor until the next real user movement.
-                val restore = !listening && detached
-                if (locator != null && (restore || (listening && !detached)) && !isLocatorVisible(active, locator)) {
+                if (locator != null && listening && !detached && !isLocatorVisible(active, locator)) {
+                    if (!book.display.value.active || browsing.value) return@collectLatest
                     manualOrigin = null
                     val different = active.currentLocator.value.href != locator.href
                     if (active.go(locator, animated = false) && different) {
                         active.currentLocator.first { it.href == locator.href }
-                        if (manualOrigin == null) active.go(locator, animated = false)
+                        if (manualOrigin == null && book.display.value.active && !browsing.value) active.go(locator, animated = false)
                     }
                 }
-                if (restore) followTts()
                 val mark = locator?.takeIf { listening && !detached && it.locations["cssSelector"] is String }
                     ?.let { Decoration("current-paragraph", it.copy(text = Locator.Text()),
                         Decoration.Style.Highlight(color)) }

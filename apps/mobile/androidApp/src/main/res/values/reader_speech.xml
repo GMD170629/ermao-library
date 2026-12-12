@@ -1,30 +1,21 @@
 <resources>
     <string name="reader_tts_title">Listen</string>
     <string name="reader_tts_stop">End listening</string>
-    <string name="reader_tts_pause">Pause</string>
-    <string name="reader_tts_play">Resume</string>
-    <string name="reader_tts_collapse">Collapse</string>
+    <string name="reader_tts_play">Resume listening</string>
+    <string name="reader_tts_cancel">Cancel voice preparation</string>
     <string name="reader_tts_playing">Reading aloud</string>
     <string name="reader_tts_paused">Paused</string>
-    <string name="reader_tts_starting">Preparing speech…</string>
     <string name="reader_tts_empty">No readable text here</string>
     <string name="reader_tts_read_error">Check the local book and retry</string>
     <string name="reader_tts_position_error">Cannot locate this paragraph. Turn the page and retry.</string>
     <string name="reader_tts_voice_error">Voice unavailable. Check installed voices and retry.</string>
     <string name="reader_tts_engine_error">Check the system speech engine and retry</string>
-    <string name="reader_tts_speed">Speed</string>
     <string name="reader_tts_default_voice">Default voice</string>
     <string name="reader_tts_network">Network required</string>
     <string name="reader_tts_network_error">Check your connection or choose another voice.</string>
     <string name="reader_tts_slower">Decrease speed</string>
-    <string name="reader_tts_normal">Reset to normal speed</string>
     <string name="reader_tts_faster">Increase speed</string>
     <string name="reader_tts_more">More</string>
-    <string name="reader_tts_settings">Listening settings</string>
-    <string name="reader_tts_voice">Voice</string>
-    <string name="reader_tts_follow">Back to narration</string>
-    <string name="reader_tts_here">Listen from here</string>
-    <string name="reader_tts_listening">Listening · %1$s</string>
     <string name="reader_tts_retry">Retry</string>
     <string name="reader_tts_rate">%1$s×</string>
 </resources>

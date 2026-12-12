@@ -5,9 +5,9 @@ import android.view.ViewTreeObserver
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
-import androidx.compose.ui.layout.onSizeChanged
-import com.ermao.library.features.reader.SpeechDisplay
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Pause
+import com.ermao.library.shared.modules.tts.TtsPlaybackState
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
@@ -242,19 +242,16 @@ internal fun ReaderScreen(
         supportsVolumeKeys = true,
         supportsCustomFonts = false,
     )
-    val speech by controller?.speech?.display?.collectAsStateWithLifecycle()
-        ?: remember { mutableStateOf(SpeechDisplay()) }
-    val chapterId = if (speech.active) speech.chapterId else currentNavigationEntryId
     var panel by remember { mutableStateOf<ReaderPanel?>(null) }
     var panelTrigger by remember { mutableStateOf<ReaderPanel?>(null) }
     val panelFocus = remember { ReaderPanel.entries.associateWith { FocusRequester() } }
     val morphology = controller?.morphology ?: ReaderMorphology.Reflowable
     var adjacentChapters by remember(controller) { mutableStateOf(ReaderAdjacentChapters()) }
-    LaunchedEffect(controller, chapterId, controlsVisible) {
+    LaunchedEffect(controller, currentNavigationEntryId, controlsVisible) {
         val activeController = controller
         adjacentChapters = if (controlsVisible && activeController?.morphology == ReaderMorphology.Reflowable) {
             try {
-                resolveAdjacentChapters(activeController.loadTableOfContents(), chapterId)
+                resolveAdjacentChapters(activeController.loadTableOfContents(), currentNavigationEntryId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -317,6 +314,23 @@ internal fun ReaderScreen(
         )
     }
     val snackbarHostState = remember { SnackbarHostState() }
+    val speechState = controller?.speech?.display?.collectAsStateWithLifecycle()?.value?.state
+    val speechFailure = speechState?.failure?.code
+    val speechError = speechFailure?.let {
+        stringResource(when (it) {
+            "TTS_CONTENT" -> R.string.reader_tts_empty
+            "TTS_READ" -> R.string.reader_tts_read_error
+            "TTS_POSITION" -> R.string.reader_tts_position_error
+            "TTS_VOICE" -> R.string.reader_tts_voice_error
+            "TTS_NETWORK" -> R.string.reader_tts_network_error
+            else -> R.string.reader_tts_engine_error
+        })
+    }
+    LaunchedEffect(speechError) {
+        if (speechError != null) snackbarHostState.showFeedback(
+            speechError, OperationFeedbackKind.Failure, duration = SnackbarDuration.Short,
+        )
+    }
     val bookmarkAddedMessage = stringResource(R.string.reader_bookmark_added)
     val bookmarkRemovedMessage = stringResource(R.string.reader_bookmark_removed)
     val undoLabel = stringResource(R.string.undo_action)
@@ -514,17 +528,13 @@ internal fun ReaderScreen(
                         }
                     },
                     onToggleBookmark = toggleCurrentBookmark,
-                    speech = speech,
-                    onSpeak = { panel = null; controller?.playTts() },
-                    onListen = { entry ->
-                        controller?.let { active ->
-                            coroutineScope.launch {
-                                val success = navigationMutex.withLock {
-                                    if (entry == null) active.speakFromHere() else active.speakChapter(entry)
-                                }
-                                if (!success) snackbarHostState.showFeedback(
-                                    navigationFailedMessage, OperationFeedbackKind.Failure, duration = SnackbarDuration.Short,
-                                )
+                    speechPhase = speechState?.playbackState,
+                    onToggleSpeech = {
+                        panel = null
+                        controller?.let { reader ->
+                            when (reader.speech?.display?.value?.state?.playbackState) {
+                                TtsPlaybackState.Playing, TtsPlaybackState.Ready, TtsPlaybackState.Starting -> reader.stopTts()
+                                else -> reader.playTts()
                             }
                         }
                     },
@@ -670,9 +680,8 @@ private fun ReaderControlOverlay(
     onDismissPanel: () -> Unit,
     panelContent: @Composable (Boolean) -> Unit,
     onToggleBookmark: () -> Unit,
-    onSpeak: () -> Unit,
-    speech: SpeechDisplay,
-    onListen: (ReaderTocEntry?) -> Unit,
+    speechPhase: TtsPlaybackState?,
+    onToggleSpeech: () -> Unit,
     panelFocus: Map<ReaderPanel, FocusRequester>,
     onClose: () -> Unit,
     onPanel: (ReaderPanel) -> Unit,
@@ -709,12 +718,32 @@ private fun ReaderControlOverlay(
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.textPrimary,
                 )
-                if (controller?.speech != null && !speech.active) {
-                    TextButton(onClick = onSpeak, enabled = location != null,
-                        modifier = Modifier.testTag("reader-tts-open")) {
-                        Icon(Icons.Filled.Headphones, null)
-                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                        Text(stringResource(R.string.reader_tts_title))
+                if (speechPhase != null) {
+                    val preparing = speechPhase == TtsPlaybackState.Ready || speechPhase == TtsPlaybackState.Starting
+                    val playing = speechPhase == TtsPlaybackState.Playing
+                    IconButton(
+                        onClick = onToggleSpeech,
+                        enabled = preparing || playing || location != null,
+                        modifier = Modifier.testTag(when {
+                            preparing -> "reader-tts-cancel"
+                            playing -> "reader-tts-stop"
+                            else -> "reader-tts-open"
+                        }),
+                    ) {
+                        if (preparing) {
+                            val cancel = stringResource(R.string.reader_tts_cancel)
+                            CircularProgressIndicator(
+                                Modifier.size(ButtonDefaults.IconSize).semantics { contentDescription = cancel },
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(if (playing) Icons.Filled.Pause else Icons.Filled.Headphones,
+                                stringResource(when (speechPhase) {
+                                    TtsPlaybackState.Playing -> R.string.reader_tts_stop
+                                    TtsPlaybackState.Paused -> R.string.reader_tts_play
+                                    else -> R.string.reader_tts_title
+                                }))
+                        }
                     }
                 }
                 run {
@@ -757,8 +786,6 @@ private fun ReaderControlOverlay(
             onPanel,
             onSeek,
             onNavigateChapter,
-            speech,
-            onListen,
             panelFocus,
             Modifier.fillMaxSize(),
         )
@@ -778,8 +805,6 @@ private fun ReaderBottomConsole(
     onPanel: (ReaderPanel) -> Unit,
     onSeek: (Double) -> Boolean,
     onNavigateChapter: (ReaderTocEntry) -> Unit,
-    speech: SpeechDisplay,
-    onListen: (ReaderTocEntry?) -> Unit,
     panelFocus: Map<ReaderPanel, FocusRequester>,
     modifier: Modifier = Modifier,
 ) {
@@ -873,12 +898,6 @@ private fun ReaderBottomConsole(
         }
     }
 
-    val showSpeech = speech.active || speech.state.failure != null
-    val browsing by controller?.browsingWhileListening?.collectAsStateWithLifecycle()
-        ?: remember { mutableStateOf(false) }
-    var more by remember(controller, panel, showSpeech) { mutableStateOf(false) }
-    var speechHeight by remember { mutableStateOf(0.dp) }
-    val density = LocalDensity.current
     val hasPanel by rememberUpdatedState(panel != null)
     val sheetState = rememberStandardBottomSheetState(
         confirmValueChange = { target -> target != SheetValue.Expanded || hasPanel },
@@ -889,12 +908,7 @@ private fun ReaderBottomConsole(
     }
     BoxWithConstraints(modifier.navigationBarsPadding()) {
         val compactHeight = READER_HOME_CONTENT_HEIGHT + 1.dp + READER_ANDROID_TOUCH_TARGET
-        val peekHeight = when {
-            panel != null -> maxHeight / 2
-            showSpeech -> (READER_NAVIGATION_HEIGHT + READER_ANDROID_TOUCH_TARGET + 1.dp +
-                speechHeight + if (more) 0.dp else READER_HOME_PROGRESS_HEIGHT).coerceAtMost(maxHeight)
-            else -> compactHeight
-        }
+        val peekHeight = if (panel == null) compactHeight else maxHeight / 2
         BottomSheetScaffold(
             modifier = Modifier.fillMaxSize(),
             scaffoldState = scaffoldState,
@@ -915,16 +929,10 @@ private fun ReaderBottomConsole(
                                 Box(Modifier.fillMaxWidth().weight(1f).testTag(READER_PANEL_WORKSPACE_TEST_TAG)) {
                                     panelContent(sheetState.currentValue == sheetState.targetValue)
                                 }
-                            } else if (showSpeech && controller?.speech != null) {
-                                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
-                                    .onSizeChanged { speechHeight = with(density) { it.height.toDp() } }) {
-                                    SpeechPanel(controller, checkNotNull(controller.speech), speech,
-                                        adjacentChapters, browsing, more, { more = it }, onListen)
-                                }
                             } else {
                                 Spacer(Modifier.weight(1f))
                             }
-                            if (panel == null && !more) {
+                            if (panel == null) {
                                 Row(
                                     Modifier
                                         .fillMaxWidth()
@@ -932,7 +940,7 @@ private fun ReaderBottomConsole(
                                         .padding(horizontal = 8.dp, vertical = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    if (!showSpeech) IconButton(onClick = goLeft, enabled = leftEnabled) {
+                                    IconButton(onClick = goLeft, enabled = leftEnabled) {
                                         Icon(Icons.Default.ChevronLeft, stringResource(leftDescription))
                                     }
                                     ReaderSlider(
@@ -954,10 +962,7 @@ private fun ReaderBottomConsole(
                                             .semantics { contentDescription = progressDescription }
                                             .testTag(READER_PROGRESS_TEST_TAG),
                                     )
-                                    if (showSpeech) {
-                                        Text(java.text.NumberFormat.getPercentInstance().format(sliderProgress),
-                                            style = WarmPageThemeValues.typography.caption)
-                                    } else IconButton(onClick = goRight, enabled = rightEnabled) {
+                                    IconButton(onClick = goRight, enabled = rightEnabled) {
                                         Icon(Icons.Default.ChevronRight, stringResource(rightDescription))
                                     }
                                 }

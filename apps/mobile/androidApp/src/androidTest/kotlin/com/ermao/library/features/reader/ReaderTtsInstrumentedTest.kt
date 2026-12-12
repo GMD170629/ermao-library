@@ -4,7 +4,6 @@ import androidx.activity.compose.setContent
 import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import com.ermao.library.shared.modules.reader.ReaderTheme
 import com.ermao.library.shared.modules.reader.ReaderThemeMode
 import com.ermao.library.shared.modules.reader.ReaderReadingMode
@@ -72,8 +71,8 @@ class ReaderTtsInstrumentedTest {
             listening.keepReaderTestFixtureVisible()
             await("direct listen") { runtime.current.value?.display?.value?.hasSpokenPosition == true }
             val book = checkNotNull(runtime.current.value)
-            assertEquals(second.id, book.display.value.chapterId)
-            composeRule.onNodeWithTag("reader-tts-play-pause").performClick()
+            assertEquals(second.title, book.display.value.chapter)
+            listening.onActivity { book.pause() }
             assertEquals(TtsPlaybackState.Paused, book.display.value.state.playbackState)
             listening.recreate()
             await("reader rebound") {
@@ -87,39 +86,27 @@ class ReaderTtsInstrumentedTest {
     }
 
     @Test
-    fun consoleChangesTheSpokenChapterWhileBrowsingAndEndRestoresIt() = withReader { scenario, reader, _ ->
+    fun toolbarStopCommitsVisiblePageAndRestartUsesIt() = withReader { scenario, reader, source ->
         val book = checkNotNull(reader.speech)
         scenario.onActivity { it.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE)) }
+        val before = composeRule.onNodeWithTag("reader-progress").fetchSemanticsNode().boundsInRoot
         composeRule.onNodeWithTag("reader-tts-open").performClick()
         await("first speech") { book.display.value.hasSpokenPosition }
+        assertEquals(before, composeRule.onNodeWithTag("reader-progress").fetchSemanticsNode().boundsInRoot)
         val chapters = runBlocking { reader.loadTableOfContents() }
-        composeRule.onNodeWithTag("reader-tts-previous").assertIsNotEnabled()
         scenario.onActivity { assertTrue(reader.goTo(chapters.last().location)) }
         await("other page") { reader.browsingWhileListening?.value == true }
-        composeRule.onNodeWithTag("reader-tts-here").assertIsDisplayed()
         capture("browse")
-        composeRule.onNodeWithTag("reader-tts-next").performClick()
-        composeRule.waitUntil(20_000) {
-            book.display.value.chapterId == chapters.last().id &&
-                book.display.value.state.playbackState == TtsPlaybackState.Playing
-        }
-        composeRule.onNodeWithTag("reader-tts-next").assertIsNotEnabled()
-        composeRule.onNodeWithTag("reader-tts-play-pause").performClick()
-        composeRule.onNodeWithTag("reader-tts-previous").performClick()
-        composeRule.waitUntil(20_000) {
-            book.display.value.chapterId == chapters.first().id &&
-                (reader.currentLocation.value as? ReflowReaderLocation)?.resourceKey == "text/chapter-0001.xhtml"
-        }
-        assertEquals(TtsPlaybackState.Paused, book.display.value.state.playbackState)
-        scenario.onActivity { assertTrue(reader.goTo(chapters.last().location)) }
-        await("browse while paused") { reader.browsingWhileListening?.value == true }
-        composeRule.onNodeWithTag("reader-tts-more").performClick()
         composeRule.onNodeWithTag("reader-tts-stop").performClick()
-        await("return on end") {
+        await("visible position takes over") {
             book.display.value.state.playbackState == TtsPlaybackState.Stopped &&
-                (reader.currentLocation.value as? ReflowReaderLocation)?.resourceKey == "text/chapter-0001.xhtml"
+                runBlocking { loadLocalReaderV5Position(context, source) }?.position?.presentation?.currentHref == "text/chapter-0002.xhtml"
         }
-        composeRule.onNodeWithTag("reader-tts-open").assertIsDisplayed()
+        assertNull(runtime.current.value)
+        assertEquals("text/chapter-0002.xhtml", (reader.currentLocation.value as ReflowReaderLocation).resourceKey)
+        composeRule.onNodeWithTag("reader-tts-open").performClick()
+        await("restarted here") { book.display.value.hasSpokenPosition && book.display.value.chapter == chapters.last().title }
+        composeRule.onNodeWithTag("reader-tts-stop").performClick()
     }
 
     @OptIn(ExperimentalReadiumApi::class)
@@ -160,7 +147,7 @@ class ReaderTtsInstrumentedTest {
         try {
             gesture(.5f, .4f)
             await("tap shows listening controls") { controlsVisible() }
-            composeRule.onNodeWithTag("reader-tts-play-pause").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader-tts-stop").assertIsDisplayed()
             gesture(.5f, .4f)
             await("tap hides controls") { !controlsVisible() }
             assertEquals(false, reader.browsingWhileListening?.value)
@@ -178,11 +165,13 @@ class ReaderTtsInstrumentedTest {
             await("page turned") { reader.browsingWhileListening?.value == true }
             assertEquals(TtsPlaybackState.Playing, book.display.value.state.playbackState)
             scenario.onActivity {
-                reader.followTts()
+                reader.stopTts()
                 reader.updatePreferences(original.copy(epub = original.epub.copy(flow = ReaderReadingMode.ContinuousScroll)))
             }
             composeRule.waitForIdle()
             SystemClock.sleep(900)
+            scenario.onActivity { reader.playTts() }
+            await("scroll mode listening") { book.display.value.hasSpokenPosition }
             gesture(.5f, .75f, .25f)
             await("manual scroll") { reader.browsingWhileListening?.value == true }
             val position = book.display.value.state.locator
@@ -201,27 +190,20 @@ class ReaderTtsInstrumentedTest {
         composeRule.onNodeWithTag("reader-tts-open").performClick()
         await("speech") { book.display.value.hasSpokenPosition }
         try {
-            composeRule.onNodeWithTag("reader-tts-next").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader-progress").assertIsDisplayed()
             capture("listen")
-            composeRule.onNodeWithTag("reader-tts-play-pause").performClick()
             for ((theme, eink) in listOf(ReaderTheme.Day to false, ReaderTheme.Night to false,
                 ReaderTheme.Black to false, ReaderTheme.Black to true)) {
                 scenario.onActivity {
                     reader.updatePreferences(original.copy(appearance = original.appearance.copy(
                         theme = theme, themeMode = ReaderThemeMode.Manual, eInk = eink)))
                 }
-                composeRule.onNodeWithTag("reader-tts-previous").assertIsDisplayed()
-                composeRule.onNodeWithTag("reader-tts-play-pause").assertIsDisplayed()
-                composeRule.onNodeWithTag("reader-tts-next").assertIsDisplayed()
+                composeRule.onNodeWithTag("reader-settings").assertIsDisplayed()
+                composeRule.onNodeWithTag("reader-tts-stop").assertIsDisplayed()
+                composeRule.onNodeWithTag("reader-progress").assertIsDisplayed()
                 capture(if (eink) "ink" else theme.wireValue)
             }
             scenario.onActivity { reader.updatePreferences(original) }
-            composeRule.onNodeWithTag("reader-tts-more").performClick()
-            composeRule.onNodeWithTag("reader-tts-stop").assertIsDisplayed()
-            capture("settings")
-            composeRule.onNodeWithTag("reader-tts-voice").performClick()
-            capture("voices")
-            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             // ActivityScenario launches a new task and destroys the existing reader.
             // Keep the same controller and apply a local type scale without changing the phone.
             scenario.onActivity { activity ->
@@ -237,8 +219,8 @@ class ReaderTtsInstrumentedTest {
                     }
                 }
             }
-            composeRule.onNodeWithTag("reader-tts-next").assertIsDisplayed()
-            composeRule.onNodeWithTag("reader-tts-play-pause").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader-progress").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader-tts-stop").assertIsDisplayed()
             capture("large")
         } finally {
             scenario.onActivity { reader.stopTts(); reader.updatePreferences(original) }
@@ -305,7 +287,7 @@ class ReaderTtsInstrumentedTest {
         composeRule.onNodeWithTag("reader-tts-open").performClick()
         await("first speech sentence") { book.display.value.hasSpokenPosition }
         android.util.Log.i("ReaderTtsTest", "speech_panel_ready")
-        composeRule.onNodeWithTag("reader-tts-more").assertExists()
+        composeRule.onNodeWithTag("reader-progress").assertExists()
         val first = book.display.value.state.locator
         await("playback advanced with controls shown") { book.display.value.state.locator != first }
         scenario.close()
@@ -427,7 +409,7 @@ class ReaderTtsInstrumentedTest {
     }
 
     @Test
-    fun browsingKeepsSpeechAndDurablePositionUntilExplicitFollow() = withReader { scenario, reader, source ->
+    fun browsingKeepsSpeechAndDurablePositionUntilStop() = withReader { scenario, reader, source ->
         val book = checkNotNull(reader.speech)
         scenario.onActivity { reader.playTts() }
         await("first spoken position") { book.display.value.hasSpokenPosition }
@@ -442,32 +424,6 @@ class ReaderTtsInstrumentedTest {
         scenario.onActivity { book.pause(); book.resume() }
         await("still browsing") { book.display.value.state.playbackState == TtsPlaybackState.Playing }
         assertTrue(reader.browsingWhileListening?.value == true)
-        scenario.onActivity { reader.followTts() }
-        await("back at speech") { (reader.currentLocation.value as? ReflowReaderLocation)?.resourceKey == "text/chapter-0001.xhtml" }
-        scenario.onActivity { reader.stopTts() }
-    }
-
-    @Test
-    fun chapterSeekKeepsPauseAndExplicitHereStartsReading() = withReader { scenario, reader, source ->
-        val book = checkNotNull(reader.speech)
-        scenario.onActivity { reader.playTts() }
-        await("first speech") { book.display.value.hasSpokenPosition }
-        val chapters = runBlocking { reader.loadTableOfContents() }
-        scenario.onActivity { book.pause() }
-        assertTrue(runBlocking(Dispatchers.Main) { reader.speakChapter(chapters.last()) })
-        await("second chapter paused") {
-            book.display.value.chapterId == chapters.last().id &&
-                (reader.currentLocation.value as? ReflowReaderLocation)?.resourceKey == "text/chapter-0002.xhtml"
-        }
-        assertEquals(TtsPlaybackState.Paused, book.display.value.state.playbackState)
-        assertEquals("text/chapter-0002.xhtml", runBlocking { loadLocalReaderV5Position(context, source) }?.position?.presentation?.currentHref)
-        scenario.onActivity { assertTrue(reader.goTo(chapters.first().location)) }
-        await("browsing first") { reader.browsingWhileListening?.value == true }
-        assertTrue(runBlocking(Dispatchers.Main) { reader.speakFromHere() })
-        await("first chapter restarted") {
-            book.display.value.chapterId == chapters.first().id && book.display.value.state.playbackState == TtsPlaybackState.Playing
-        }
-        assertEquals(false, reader.browsingWhileListening?.value)
         scenario.onActivity { reader.stopTts() }
     }
 
@@ -537,24 +493,11 @@ class ReaderTtsInstrumentedTest {
         composeRule.onNodeWithTag("reader-tts-open").performClick()
         await("toolbar play") { state.value.state.playbackState == TtsPlaybackState.Playing || state.value.state.failure != null }
         assertEquals(TtsPlaybackState.Playing, state.value.state.playbackState)
-        composeRule.onNodeWithTag("reader-tts-more").performClick()
-        composeRule.onNodeWithTag("reader-tts-voice").assertExists()
-        val settings = state.value.preferences
-        try {
-            composeRule.onNodeWithTag("reader-tts-faster").performClick()
-            assertTrue(state.value.preferences.speed > settings.speed)
-            composeRule.onNodeWithTag("reader-tts-slower").performClick()
-            assertEquals(settings.speed, state.value.preferences.speed, 0.001)
-        } finally {
-            scenario.onActivity { reader.speech?.configure(settings) }
-            composeRule.onNodeWithTag("reader-tts-more").performClick()
-        }
-        composeRule.onNodeWithTag("reader-tts-play-pause").performClick()
+        scenario.onActivity { reader.speech?.pause() }
         assertEquals(TtsPlaybackState.Paused, state.value.state.playbackState)
-        composeRule.onNodeWithTag("reader-tts-play-pause").performClick()
+        composeRule.onNodeWithTag("reader-tts-open").performClick()
         await("toolbar resume") { state.value.state.playbackState == TtsPlaybackState.Playing || state.value.state.failure != null }
         assertEquals(TtsPlaybackState.Playing, state.value.state.playbackState)
-        composeRule.onNodeWithTag("reader-tts-more").performClick()
         composeRule.onNodeWithTag("reader-tts-stop").performClick()
         assertEquals(TtsPlaybackState.Stopped, state.value.state.playbackState)
     }
@@ -595,16 +538,15 @@ class ReaderTtsInstrumentedTest {
         val spokenSelector = JSONObject(checkNotNull(state.value.state.locator).canonicalJson)
             .getJSONObject("locations").getString("cssSelector")
         assertEquals(spokenSelector, probe.getString("selector"))
-        composeRule.onNodeWithTag("reader-tts-play-pause").performClick()
+        scenario.onActivity { reader.speech?.pause() }
         await("paused highlight") { state.value.state.playbackState == TtsPlaybackState.Paused }
         assertTrue(decorationProbe(scenario).getBoolean("visible"))
-        composeRule.onNodeWithTag("reader-tts-play-pause").performClick()
+        composeRule.onNodeWithTag("reader-tts-open").performClick()
         await("resumed highlight") { state.value.state.playbackState == TtsPlaybackState.Playing }
         scenario.moveToState(Lifecycle.State.CREATED)
         assertEquals(TtsPlaybackState.Playing, state.value.state.playbackState)
         scenario.moveToState(Lifecycle.State.RESUMED)
         await("highlight on return") { decorationProbe(scenario).getBoolean("visible") }
-        composeRule.onNodeWithTag("reader-tts-more").performClick()
         composeRule.onNodeWithTag("reader-tts-stop").performClick()
         await("removed speech decoration") {
             val stopped = decorationProbe(scenario)
@@ -612,8 +554,8 @@ class ReaderTtsInstrumentedTest {
         }
         assertEquals(TtsPlaybackState.Stopped, state.value.state.playbackState)
         assertEquals(visual, reader.currentLocation.value)
-        await("durable spoken locator") {
-            runBlocking { loadLocalReaderV5Position(context, source) }?.position?.locator == state.value.state.locator
+        await("durable visible position") {
+            runBlocking { loadLocalReaderV5Position(context, source) }?.position?.locator == saved.position.locator
         }
     }
 

@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.StateFlow
 internal data class SpeechDisplay(
     val state: TtsState = TtsState(),
     val chapter: String? = null,
-    val chapterId: String? = null,
     val progress: Double = 0.0,
     val hasSpokenPosition: Boolean = false,
     val voices: List<TtsVoice> = emptyList(),
@@ -16,6 +15,7 @@ internal data class SpeechDisplay(
     val speeds: ClosedFloatingPointRange<Double> = 1.0..1.0,
 ) {
     val active: Boolean get() = when (state.playbackState) {
+        com.ermao.library.shared.modules.tts.TtsPlaybackState.Ready,
         com.ermao.library.shared.modules.tts.TtsPlaybackState.Starting,
         com.ermao.library.shared.modules.tts.TtsPlaybackState.Playing,
         com.ermao.library.shared.modules.tts.TtsPlaybackState.Paused -> true

@@ -121,15 +121,6 @@ class TtsSessionController {
         return transition()
     }
 
-    /** A prepared seek can replace the current sentence even while output stays paused. */
-    fun seekCommitted(token: TtsPlaybackToken, locator: ReaderOpaqueLocator): TtsTransition {
-        if ((activeToken === token && state.playbackState == TtsPlaybackState.Playing) ||
-            (pausedToken === token && state.playbackState == TtsPlaybackState.Paused)) {
-            state = state.copy(locator = locator)
-        }
-        return transition()
-    }
-
     /** A MediaSession controller already executed the command. Do not echo it to the engine. */
     fun mediaPlayingChanged(token: TtsPlaybackToken, playing: Boolean): TtsTransition {
         if (playing && pausedToken === token) {
