@@ -38,12 +38,12 @@ class CurrentLibraryApiContractFixtureTest {
     )
 
     @Test
-    fun resourcePaginationAcceptsGenerationMetadata() = runBlocking {
+    fun resourcePaginationAcceptsSubtitleAndGenerationMetadata() = runBlocking {
         val management = createWorkManagementContext(
             "profile", "Test", "https://library.example", "server", false, "user", 1,
         )
         val response = RESOURCES_FIXTURE.replace(
-            "\"resourceIndex\":", "\"generatedFields\":[],\"generationSource\":null,\"resourceIndex\":",
+            "\"resourceIndex\":", "\"subtitle\":\"Volume one\",\"generatedFields\":[],\"generationSource\":null,\"resourceIndex\":",
         )
         val repository = KtorContentRepository { profile ->
             ApiClient(profile, HttpClient(MockEngine { request ->

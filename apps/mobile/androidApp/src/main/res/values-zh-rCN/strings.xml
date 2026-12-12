@@ -198,6 +198,7 @@
     <string name="facet_series_sort_summary">按系列顺序</string>
     <string name="facet_author_sort_summary">按最近阅读排序</string>
     <string name="work_detail_loading_message">正在加载作品详情和媒介。</string>
+    <string name="work_detail_error_message">图书详情加载失败，请稍后重试。</string>
     <string name="work_unavailable_title">内容不可访问</string>
     <string name="work_unavailable_message">作品不存在，或你已经没有访问权限。</string>
     <string name="work_no_readable_resources">当前媒介没有可阅读的资源。</string>

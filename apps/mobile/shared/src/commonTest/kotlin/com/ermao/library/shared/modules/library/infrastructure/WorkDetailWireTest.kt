@@ -13,6 +13,19 @@ class WorkDetailWireTest {
     private val decoder = ApiEnvelopeDecoder(Json { ignoreUnknownKeys = false })
 
     @Test
+    fun acceptsNullableResourceSubtitleWithoutChangingTheResourceTitle() {
+        for (subtitle in listOf("null", "\"Volume one\"")) {
+            val response = BOOK_DETAIL_FIXTURE.replace(
+                "\"title\":\"Resource 1\",",
+                "\"title\":\"Resource 1\",\"subtitle\":$subtitle,",
+            )
+            val result = decoder.decode(200, response, BookPayloadWire.serializer())
+            val payload = assertIs<ApiResult.Success<BookPayloadWire>>(result).value
+            assertEquals("Resource 1", payload.toDomain().resources.single().title)
+        }
+    }
+
+    @Test
     fun acceptsGenerationMetadataOnBooksAndNestedResources() {
         for (metadata in listOf(
             "\"generatedFields\":[],\"generationSource\":null,",
@@ -34,6 +47,7 @@ class WorkDetailWireTest {
         for (metadata in listOf(
             "\"generatedFields\":{},",
             "\"generationSource\":{},",
+            "\"subtitle\":{},",
             "\"unexpectedField\":true,",
         )) {
             for (title in listOf("Book 1", "Resource 1")) {

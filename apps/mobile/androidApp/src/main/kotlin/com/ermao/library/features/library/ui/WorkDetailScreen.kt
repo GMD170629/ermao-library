@@ -396,13 +396,16 @@ fun WorkDetailScreen(
                     message = stringResource(R.string.work_detail_loading_message),
                     modifier = Modifier.padding(padding).fillMaxSize(),
                 )
-                state.content == null -> WarmPageErrorState(
-                    title = stringResource(R.string.work_unavailable_title),
-                    message = stringResource(R.string.work_unavailable_message),
-                    modifier = Modifier.padding(padding).fillMaxSize(),
-                    retryLabel = stringResource(R.string.retry_action),
-                    onRetry = onRetry,
-                )
+                state.content == null -> {
+                    val inaccessible = state.errorCode == "CONTENT_NOT_ACCESSIBLE"
+                    WarmPageErrorState(
+                        title = stringResource(if (inaccessible) R.string.work_unavailable_title else R.string.content_error_title),
+                        message = stringResource(if (inaccessible) R.string.work_unavailable_message else R.string.work_detail_error_message),
+                        modifier = Modifier.padding(padding).fillMaxSize(),
+                        retryLabel = stringResource(R.string.retry_action),
+                        onRetry = onRetry,
+                    )
+                }
                 else -> WorkDetailBody(
                     state = state,
                     repository = repository,

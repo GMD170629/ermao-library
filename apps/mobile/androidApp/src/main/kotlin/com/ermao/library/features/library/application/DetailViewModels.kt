@@ -555,7 +555,7 @@ class WorkDetailViewModel(
                             isLoading = false,
                             isSurfaceLoading = false,
                             content = if (inaccessible) null else it.content,
-                            errorCode = result.error.code,
+                            errorCode = if (inaccessible) "CONTENT_NOT_ACCESSIBLE" else result.error.code,
                             surfaceErrorCode = result.error.code,
                         )
                     }

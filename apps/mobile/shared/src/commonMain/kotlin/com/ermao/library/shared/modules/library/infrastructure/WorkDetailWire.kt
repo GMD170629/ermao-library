@@ -65,6 +65,7 @@ data class ResourceWire(
     val format: String,
     val readerType: String,
     val kindleSendAvailable: Boolean = false,
+    val subtitle: String? = null,
     val publisher: String? = null,
     val publishedAt: String? = null,
     val language: String? = null,

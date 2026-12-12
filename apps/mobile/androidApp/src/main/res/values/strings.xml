@@ -204,6 +204,7 @@
     <string name="facet_series_sort_summary">In series order</string>
     <string name="facet_author_sort_summary">Recently read first</string>
     <string name="work_detail_loading_message">Loading work details and media.</string>
+    <string name="work_detail_error_message">Book details couldn’t be loaded. Please try again later.</string>
     <string name="work_unavailable_title">Content unavailable</string>
     <string name="work_unavailable_message">This work doesn’t exist or you no longer have access.</string>
     <string name="work_no_readable_resources">No readable resources are available for this media type.</string>
