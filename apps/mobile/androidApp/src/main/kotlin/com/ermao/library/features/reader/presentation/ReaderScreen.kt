@@ -1800,9 +1800,22 @@ private fun ReaderNumberSetting(
     description: String? = null,
 ) {
     val theme = WarmPageThemeValues
-    if (setting.id.endsWith("PageWidth")) {
-        val presentedNumber = if (available) number else setting.minimum
-        var sliderValue by remember(presentedNumber) { mutableFloatStateOf(presentedNumber.toFloat()) }
+    val pageWidth = setting.id.endsWith("PageWidth")
+    val fontSize = setting.id == "fontSize"
+    val presentedNumber = if (pageWidth && !available) setting.minimum else number
+    var sliderValue by remember(presentedNumber) { mutableFloatStateOf(presentedNumber.toFloat()) }
+    val slider: @Composable (Modifier) -> Unit = { modifier ->
+        ReaderSlider(
+            value = sliderValue,
+            onValueChange = { sliderValue = it },
+            onValueChangeFinished = { onChange(numberSettingValue(setting, sliderValue.toDouble())) },
+            valueRange = setting.minimum.toFloat()..setting.maximum.toFloat(),
+            steps = ((setting.maximum - setting.minimum) / setting.step).roundToInt().minus(1).coerceAtLeast(0),
+            enabled = available,
+            modifier = modifier.semantics { contentDescription = label },
+        )
+    }
+    if (pageWidth) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -1832,17 +1845,7 @@ private fun ReaderNumberSetting(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                ReaderSlider(
-                    value = sliderValue,
-                    onValueChange = { sliderValue = it },
-                    onValueChangeFinished = { onChange(numberSettingValue(setting, sliderValue.toDouble())) },
-                    valueRange = setting.minimum.toFloat()..setting.maximum.toFloat(),
-                    steps = ((setting.maximum - setting.minimum) / setting.step).roundToInt().minus(1).coerceAtLeast(0),
-                    enabled = available,
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { contentDescription = label },
-                )
+                slider(Modifier.weight(1f))
                 Text(
                     "${sliderValue.roundToInt()}px",
                     Modifier.width(56.dp),
@@ -1891,7 +1894,7 @@ private fun ReaderNumberSetting(
             Text(
                 when {
                     setting.id.endsWith("Zoom") -> "${(number * 100).roundToInt()}%"
-                    setting.id == "fontSize" -> "${java.text.NumberFormat.getNumberInstance().format(number)}px"
+                    fontSize -> "${java.text.NumberFormat.getNumberInstance().format(sliderValue)}px"
                     else -> java.text.NumberFormat.getNumberInstance().format(number)
                 },
                 Modifier.width(64.dp),
@@ -1905,6 +1908,7 @@ private fun ReaderNumberSetting(
                 modifier = Modifier.semantics { contentDescription = "${label} +" },
             ) { Icon(Icons.Default.Add, null, Modifier.size(theme.components.controls.iconSize)) }
         }
+        if (fontSize) slider(Modifier.fillMaxWidth().padding(horizontal = theme.spacing.two))
         description?.let {
             Text(
                 it,
