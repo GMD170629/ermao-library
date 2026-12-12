@@ -84,7 +84,9 @@ def test_substring_index_migration_backfills_and_restarts(tmp_path, partial):
         command.upgrade(config, "0056_resource_identity_cover")
         from app.models import Library
         with Session(engine) as db:
-            db.add(Library(id="test-library", name="Test", root_path="/test", organization_mode="FLAT"))
+            db.execute(sa.insert(Library), [
+                dict(id="test-library", name="Test", root_path="/test", organization_mode="FLAT")
+            ])
             db.commit()
             _seed_manual_library(db, book_count=2)
         if partial:

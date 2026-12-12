@@ -43,6 +43,13 @@ def seed_delete_graph(db, library_id, *, record_prefix=None):
     graph = _book_graph(book_id=f"{prefix}-book", library_id=library_id,
                         title=record_prefix or "Book")
     for row in graph:
+        if isinstance(row, LibraryReadableResourceMetadata):
+            # Insert only the populated fields, including on schemas before 0059.
+            db.execute(sa.insert(LibraryReadableResourceMetadata), [{
+                attr.key: getattr(row, attr.key)
+                for attr in sa.inspect(row).mapper.column_attrs if attr.key in vars(row)
+            }])
+            continue
         db.add(row)
         db.flush()
     node, book, _, _, resource, _, asset = graph
@@ -97,13 +104,15 @@ def seed_delete_graph(db, library_id, *, record_prefix=None):
 
 
 def graph_snapshot(db):
-    tables = [sa.Table("Library", sa.MetaData(), autoload_with=db.connection()), *[sa.inspect(model).local_table for model in (
-        LibraryBook, LibraryBookMetadata, LibraryReadableResource, LibraryReadableResourceMetadata,
+    tables = [sa.Table(name, sa.MetaData(), autoload_with=db.connection())
+              for name in ("Library", "LibraryReadableResourceMetadata")]
+    tables.extend(sa.inspect(model).local_table for model in (
+        LibraryBook, LibraryBookMetadata, LibraryReadableResource,
         LibraryResourceAsset, LibrarySourceNode,
         LibraryImportTask, OrganizeJob, MetadataLookupTask, MetadataProviderExecution,
         MetadataSuggestion, MetadataWritebackOperation, MetadataWritebackPreparation,
         MetadataWritebackTarget, DownloadTask, KindleSendTask,
-    )]]
+    ))
     return {table.name: sorted(
         [dict(row) for row in db.execute(sa.select(table)).mappings()],
         key=lambda row: tuple(row[column.name] for column in table.primary_key),

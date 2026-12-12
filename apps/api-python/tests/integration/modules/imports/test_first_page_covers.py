@@ -441,9 +441,9 @@ def test_import_phase_counts_and_finalization_rollback(
             counts["aggregate_assets"] += result
         return result
 
-    def merge(self, resource_id):
+    def merge(self, resource_id, priority):
         counts["metadata_merges"] += 1
-        return original_merge(self, resource_id)
+        return original_merge(self, resource_id, priority)
 
     def save(**kwargs):
         nonlocal phase

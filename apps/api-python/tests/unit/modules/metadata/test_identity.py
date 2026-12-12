@@ -326,13 +326,15 @@ def test_generated_field_migration_adds_only_marker_columns(tmp_path):
             # Empty existing metadata schemas acquire only the two marker columns.
             before = MetaData();before.reflect(connection, only=["LibraryBookMetadata", "LibraryReadableResourceMetadata"])
             assert all("generatedFields" not in table.c for table in before.tables.values())
-        command.upgrade(config, "head")
-        command.upgrade(config, "head")
+        command.upgrade(config, "0039_generated_metadata_fields")
+        command.upgrade(config, "0039_generated_metadata_fields")
         with engine.connect() as connection:
             after = MetaData();after.reflect(connection, only=["LibraryBookMetadata", "LibraryReadableResourceMetadata"])
             for name in ("LibraryBookMetadata", "LibraryReadableResourceMetadata"):
                 table = after.tables[name]
                 assert set(table.c.keys()) - set(before.tables[name].c.keys()) == {"generatedFields"}
                 assert table.c.generatedFields.server_default.arg.text == "'[]'"
+        command.upgrade(config, "head")
+        command.upgrade(config, "head")
     finally:
         engine.dispose()
