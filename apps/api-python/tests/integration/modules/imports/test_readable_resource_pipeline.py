@@ -12,6 +12,7 @@ from collections import Counter
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from uuid import UUID
 from zipfile import ZipFile
 
 import pytest
@@ -762,6 +763,41 @@ def test_book_run_identifies_its_book_while_library_discovery_is_queued(
             assert metadata.metadata_pending is False
             assert metadata.metadata_state == "COMPLETED"
             assert db.get(LibraryImportTask, requested.id).state == "QUEUED"
+    finally:
+        engine.dispose()
+
+
+def test_import_keys_share_time_prefix_without_colliding_or_replacing_existing_ids(
+    tmp_path: Path, monkeypatch
+) -> None:
+    engine = _bootstrap(tmp_path)
+    root = tmp_path / "books"
+    millis = 1_790_000_000_000
+    monkeypatch.setattr("app.models.common.time_ns", lambda: millis * 1_000_000)
+    try:
+        with Session(engine) as db:
+            _add_library(db, root)
+            db.commit()
+            for index in range(8):
+                (root / f"new-{index}.txt").write_text("readable text")
+            pipeline, _ = _pipeline(db)
+            pipeline.scan_library_source_tree.execute_library("lib-1")
+            keys = [
+                key
+                for model in (LibrarySourceNode, LibraryBook, LibraryReadableResource, LibraryImportTask)
+                for key in db.scalars(select(model.id))
+            ]
+            assert len(keys) == len(set(keys)) == 32
+            for key in keys:
+                assert key.startswith("py_") and len(key) == 35
+                value = UUID(hex=key[3:])
+                assert value.version == 7 and value.int >> 80 == millis
+            millis += 1
+            (root / "later.txt").write_text("later")
+            pipeline.scan_library_source_tree.execute_library("lib-1")
+            book_ids = set(db.scalars(select(LibraryBook.id)))
+            assert len(book_ids.intersection(keys)) == 8
+            assert len(book_ids) == 9 and max(book_ids) > max(keys)
     finally:
         engine.dispose()
 

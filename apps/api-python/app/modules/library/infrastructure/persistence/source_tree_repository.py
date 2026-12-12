@@ -27,7 +27,7 @@ from app.core.library_lifecycle import library_is_active
 from app.core.natural_sort import natural_sort_key
 from app.core.publication_date import parse_publication_date
 from app.infrastructure.local_metadata_policy import SqlAlchemyLocalMetadataPriority
-from app.models.common import cuid
+from app.models.common import import_row_id
 from app.models.library import Library, ReadableResourceNavigationUnit
 from app.modules.library.application.commands.manage_ports import (
     ManagedBookSourceTarget,
@@ -336,7 +336,7 @@ class SqlAlchemySourceNodeRepository(SourceNodeRepositoryPort):
             )
             if row is None:
                 row = LibrarySourceNode(
-                    id=cuid(),
+                    id=import_row_id(),
                     library_id=library_id,
                     parent_id=parent_id,
                     parent_physical_kind="DIRECTORY" if parent_id else None,
@@ -483,7 +483,7 @@ class SqlAlchemySourceNodeRepository(SourceNodeRepositoryPort):
             )
 
         row = LibrarySourceNode(
-            id=cuid(),
+            id=import_row_id(),
             library_id=library_id,
             parent_id=parent_id,
             parent_physical_kind="DIRECTORY" if parent_id is not None else None,
@@ -708,7 +708,7 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
                     detail=existing.id,
                 )
             return existing.id
-        book_id = cuid()
+        book_id = import_row_id()
         self._session.add(
             LibraryBook(
                 id=book_id,
@@ -845,7 +845,7 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
             )
 
         row = LibraryReadableResource(
-            id=cuid(),
+            id=import_row_id(),
             library_id=library_id,
             book_id=book_id,
             source_node_id=source_node_id,
@@ -1174,7 +1174,7 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
         )
         if row is None:
             row = LibraryResourceAsset(
-                id=cuid(),
+                id=import_row_id(),
                 library_id=library_id,
                 resource_id=resource_id,
                 source_node_id=source_node_id,
@@ -1468,7 +1468,7 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
                 raise ValueError("DIRECTORY_INPUT_CHANGED")
             assets.append(
                 {
-                    "id": cuid(),
+                    "id": import_row_id(),
                     "library_id": library_id,
                     "resource_id": resource_id,
                     "source_node_id": node.id,
@@ -1597,7 +1597,7 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
                 for unit in result.units:
                     chapters.append(
                         {
-                            "id": cuid(),
+                            "id": import_row_id(),
                             "resource_id": resource_id,
                             "asset_id": ids[result.node.id],
                             "unit_type": unit.unit_type,
@@ -1836,7 +1836,7 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
                 insert(ReadableResourceNavigationUnit).values(
                     [
                         {
-                            "id": cuid(),
+                            "id": import_row_id(),
                             "resource_id": resource_id,
                             "asset_id": asset_id,
                             "unit_type": unit.unit_type,

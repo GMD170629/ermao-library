@@ -26,7 +26,7 @@ from app.models import (
     LibraryResourceAsset,
     LibrarySourceNode,
 )
-from app.models.common import cuid
+from app.models.common import import_row_id
 from app.modules.imports.application.readable_resource.book_work import (
     BookWork,
     decode_book_work,
@@ -166,7 +166,7 @@ class SqlAlchemyLibraryImportTaskQueue(
                 raise ValueError("RESOURCE_OUTSIDE_BOOK")
 
         row = LibraryImportTask(
-            id=cuid(),
+            id=import_row_id(),
             kind="IMPORT_BOOK",
             book_id=book_id,
             library_id=book.library_id,
@@ -559,7 +559,7 @@ class SqlAlchemyLibraryImportTaskQueue(
         if not lock_active_library(self._session, library_id):
             raise LookupError(library_id)
         row = LibraryImportTask(
-            id=cuid(),
+            id=import_row_id(),
             kind=kind,
             library_id=library_id,
             resource_id=resource_id,
@@ -595,7 +595,7 @@ class SqlAlchemyLibraryImportTaskQueue(
             raise LookupError(library_id)
         # A scan request owns its scope; historical and running scans are immutable.
         row = LibraryImportTask(
-            id=cuid(),
+            id=import_row_id(),
             kind="SCAN_LIBRARY",
             library_id=library_id,
             state="QUEUED",
