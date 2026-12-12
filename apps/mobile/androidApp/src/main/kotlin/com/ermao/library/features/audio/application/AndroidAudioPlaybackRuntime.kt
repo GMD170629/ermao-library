@@ -123,6 +123,8 @@ class AndroidAudioPlaybackRuntime private constructor(
         publishProgressUpdate = publishProgressUpdate,
     )
 
+    internal var output: com.ermao.library.features.audio.PlaybackOutput? = null
+
     private val mainExecutor: Executor? = appContext?.let(ContextCompat::getMainExecutor)
     private val generation = AtomicLong(0)
     private val sharedStateMachine = AudioPlaybackStateMachine()
@@ -476,7 +478,11 @@ class AndroidAudioPlaybackRuntime private constructor(
     }
 
     /** App-owned stop: save first, then release the current queue and clear the mini player. */
-    fun stop() {
+    fun stop() = retireAudio(false)
+
+    internal fun yieldToSpeech() = retireAudio(true)
+
+    private fun retireAudio(switchingToSpeech: Boolean) {
         generation.incrementAndGet()
         localLaunchToken = null
         activeSeek = null
@@ -488,7 +494,8 @@ class AndroidAudioPlaybackRuntime private constructor(
         activeIntent = null
         remoteLaunch = null
         stopPlaybackTickers()
-        controller?.run {
+        output?.cancelAudioPreparation()
+        controller?.takeUnless { switchingToSpeech || output?.speaking == true }?.run {
             stop()
             clearMediaItems()
         }
@@ -774,6 +781,18 @@ class AndroidAudioPlaybackRuntime private constructor(
         if (generation.get() != launchGeneration || activeIntent !== intent) return
         val mediaItems = mediaItemsForLaunch(intent)
         val selectedIndex = intent.tracks.indexOfFirst { it.assetId == intent.assetId }.takeIf { it >= 0 } ?: 0
+        val host = output
+        if (host?.speaking == true) {
+            host.prepareAudio(mediaItems, selectedIndex, intent.positionMillis, intent.autoplay) {
+                if (launchGeneration == generation.get()) {
+                    lastError = AndroidAudioError("AUDIO_PLAYBACK_FAILED", true)
+                    _snapshot.value = intent.toSnapshot(AndroidAudioPhase.Error).copy(error = lastError)
+                }
+            }
+            pendingLaunch = null
+            if (intent.autoplay) startPlaybackTickers()
+            return
+        }
         controller.setMediaItems(mediaItems, selectedIndex, intent.positionMillis)
         controller.setPlaybackRate(DEFAULT_PLAYBACK_RATE)
         controller.prepare()
@@ -940,7 +959,7 @@ class AndroidAudioPlaybackRuntime private constructor(
         },
     ) {
         val current = _snapshot.value
-        if (!current.hasSession || current.phase == AndroidAudioPhase.Idle) return
+        if (output?.speaking == true || !current.hasSession || current.phase == AndroidAudioPhase.Idle) return
         val context = activeProgress
         if (context == null) {
             progressSink.capture(current, immediate)
@@ -1113,6 +1132,7 @@ class AndroidAudioPlaybackRuntime private constructor(
     }
 
     private fun publishFromController(captureLifecycleProgress: Boolean = true) {
+        if (output?.speaking == true) return
         val controller = controller ?: return
         if (activeSeek != null) return
         val previousPhase = _snapshot.value.phase
@@ -1255,10 +1275,12 @@ class AndroidAudioPlaybackRuntime private constructor(
         }
 
         override fun onPlaybackRateChanged(rate: Float) {
+            if (output?.speaking == true) return
             _snapshot.value = _snapshot.value.copy(playbackRate = rate)
         }
 
         override fun onPlayerError(code: String) {
+            if (output?.speaking == true) return
             val pendingSeek = activeSeek
             val wasSeeking = pendingSeek != null
             val error = AndroidAudioError(
