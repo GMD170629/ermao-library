@@ -78,6 +78,25 @@ class SqlAlchemyImportedBookMetadata:
         self._resolve_cover_path = resolve_cover_path
         self._priority = SqlAlchemyLocalMetadataPriority(db)
 
+    def _sole_resource_observations(self, book_id: str) -> tuple[LocalMetadataObservation, ...]:
+        # Even failed enabled volumes count when deciding whether the book
+        # may inherit its sole resource's observations.
+        resources = self._db.scalars(
+            select(LibraryReadableResource.id).where(
+                LibraryReadableResource.book_id == book_id,
+                LibraryReadableResource.enablement_state == "ENABLED",
+            ).limit(2)
+        ).all()
+        if len(resources) != 1:
+            return ()
+        asset = LibraryResourceAsset
+        candidates = self._db.scalars(
+            select(asset.local_metadata_candidates)
+            .where(asset.resource_id == resources[0], asset.import_state == "READY")
+            .order_by(asset.sequence_index.asc().nulls_last(), func.lower(asset.sort_key), asset.id)
+        )
+        return tuple(item for raw in candidates for item in decode_observations(raw))
+
     def load(
         self, source_node_id: str, *, ignore_import_activity: bool = False
     ) -> ImportedBookSnapshot | None:
@@ -99,33 +118,7 @@ class SqlAlchemyImportedBookMetadata:
         ).one_or_none()
         if row is None or (not ignore_import_activity and not self._idle_check(row.book_id)):
             return None
-        # Even failed enabled volumes count when deciding whether the book
-        # may inherit its sole resource's observations.
-        resources = self._db.scalars(
-            select(LibraryReadableResource.id).where(
-                LibraryReadableResource.book_id == row.book_id,
-                LibraryReadableResource.enablement_state == "ENABLED",
-            ).limit(2)
-        ).all()
-        observations: tuple[LocalMetadataObservation, ...] = ()
-        if len(resources) == 1:
-            assets = self._db.scalars(
-                select(LibraryResourceAsset.local_metadata_candidates)
-                .where(
-                    LibraryResourceAsset.resource_id == resources[0],
-                    LibraryResourceAsset.import_state == "READY",
-                )
-                .order_by(
-                    LibraryResourceAsset.sequence_index.asc().nulls_last(),
-                    func.lower(LibraryResourceAsset.sort_key),
-                    LibraryResourceAsset.id,
-                )
-            )
-            observations = tuple(
-                candidate
-                for candidates in assets
-                for candidate in decode_observations(candidates)
-            )
+        observations = self._sole_resource_observations(row.book_id)
         cover = self._db.scalar(
             select(LibraryReadableResourceMetadata.cover_path).where(
                 LibraryReadableResourceMetadata.resource_id

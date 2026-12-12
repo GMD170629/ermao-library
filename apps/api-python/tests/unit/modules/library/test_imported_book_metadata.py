@@ -29,13 +29,13 @@ class _Repository:
         self.stale = stale
         self.title = "Original"
 
-    def load(self, source_node_id: str) -> ImportedBookSnapshot:
+    def load(self, source_node_id: str, *, ignore_import_activity: bool = False) -> ImportedBookSnapshot:
         return self.snapshot
 
     def inspect(self, snapshot: ImportedBookSnapshot) -> IdentifiedBookMetadata:
         return IdentifiedBookMetadata(PublicationMetadata(title="New"), _png("blue"))
 
-    def still_current(self, snapshot: ImportedBookSnapshot) -> bool:
+    def still_current(self, snapshot: ImportedBookSnapshot, *, ignore_import_activity: bool = False) -> bool:
         return not self.stale
 
     def apply(
@@ -172,7 +172,7 @@ def test_identification_rechecks_state_after_file_publication(tmp_path):
     class ChangingRepository(_Repository):
         checks = 0
 
-        def still_current(self, snapshot):
+        def still_current(self, snapshot, *, ignore_import_activity=False):
             self.checks += 1
             return self.checks == 1
 

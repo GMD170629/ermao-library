@@ -63,10 +63,6 @@ class _StaleIdentificationError(Exception):
     pass
 
 
-def _book_run_is_current(callback: Callable[[], bool] | None) -> bool:
-    return callback is None or callback()
-
-
 class IdentifyImportedBook:
     def __init__(
         self,
@@ -85,11 +81,12 @@ class IdentifyImportedBook:
         book_run_current: Callable[[], bool] | None = None,
         filename_only: bool = False,
     ) -> str:
-        if not _book_run_is_current(book_run_current):
+        if book_run_current is not None and not book_run_current():
             return "stale"
-        snapshot = self._load_snapshot(
+        snapshot = self._repository.load(
             source_node_id, ignore_import_activity=book_run_current is not None
         )
+        self._uow.commit()
         if snapshot is None:
             return "stale"
         if filename_only:
@@ -100,47 +97,16 @@ class IdentifyImportedBook:
             if result.cover and not snapshot.cover_protected
             else None
         )
-        # Only publishing a file needs a preflight and a transaction break.
-        # Keep the final task guard through the metadata write in both cases.
-        if prepared is not None:
-            try:
-                current = self._current(snapshot, book_run_current)
-            except Exception as _caught_error:
-                capture_exception(_caught_error)
-                self._discard_stale(prepared)
-                raise
-            if not current:
-                self._discard_stale(prepared)
-                return "stale"
-            self._uow.rollback()
         return self._persist_identification(snapshot, result, prepared, book_run_current)
 
     def _current(
         self, snapshot: ImportedBookSnapshot, book_run_current: Callable[[], bool] | None
     ) -> bool:
-        if book_run_current is None:
-            return self._repository.still_current(snapshot)
-        return book_run_current() and self._repository.still_current(
-            snapshot, ignore_import_activity=True
+        if book_run_current is not None and not book_run_current():
+            return False
+        return self._repository.still_current(
+            snapshot, ignore_import_activity=book_run_current is not None
         )
-
-    def _load_snapshot(
-        self, source_node_id: str, *, ignore_import_activity: bool
-    ) -> ImportedBookSnapshot | None:
-        snapshot = (
-            self._repository.load(source_node_id, ignore_import_activity=True)
-            if ignore_import_activity
-            else self._repository.load(source_node_id)
-        )
-        self._uow.commit()
-        return snapshot
-
-    def _discard_stale(self, prepared: PreparedSourceNodeCover | None) -> None:
-        try:
-            self._uow.rollback()
-        finally:
-            if prepared is not None:
-                self._covers.discard(prepared)
 
     def _persist_identification(
         self,
@@ -152,6 +118,11 @@ class IdentifyImportedBook:
         published = None
         try:
             if prepared is not None:
+                # Release the writer for file I/O, then recheck the task and
+                # metadata in the transaction that saves the result.
+                if not self._current(snapshot, book_run_current):
+                    raise _StaleIdentificationError
+                self._uow.rollback()
                 published = self._covers.publish(
                     prepared, previous_stored_path=snapshot.previous_cover_path
                 )
@@ -161,18 +132,13 @@ class IdentifyImportedBook:
                 snapshot, result, prepared.stored_path if prepared else None
             )
             self._uow.commit()
-        except _StaleIdentificationError as _caught_error:
-            # diagnostics-control-flow: A changed import snapshot is an expected CAS rejection, not an operation failure.
-            capture_exception(_caught_error)
+        except Exception as error:
+            capture_exception(error)
             self._uow.rollback()
             if published is not None:
                 self._covers.revert(published)
-            return "stale"
-        except Exception as _caught_error:
-            capture_exception(_caught_error)
-            self._uow.rollback()
-            if published is not None:
-                self._covers.revert(published)
+            if isinstance(error, _StaleIdentificationError):
+                return "stale"
             raise
         finally:
             if prepared is not None and published is None:
