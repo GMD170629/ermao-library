@@ -145,10 +145,10 @@ def _running_book() -> ColumnElement[bool]:
     task = LibraryImportTask
     return (
         active_library(task.library_id.expression)
-        & (task.id == bindparam("run_id"))
+        & (task.id == bindparam("task_id"))
         & (task.kind == "IMPORT_BOOK")
         & (task.state == "RUNNING")
-        & (task.execution_version == bindparam("run_version"))
+        & (task.execution_version == bindparam("expected_version"))
     )
 
 
@@ -372,7 +372,7 @@ class SqlAlchemyLibraryImportTaskQueue(
     ) -> bool:
         return self._session.scalar(
             _check_book_run(require_latest_request, for_update),
-            {"run_id": task_id, "run_version": execution_version},
+            {"task_id": task_id, "expected_version": execution_version},
         ) is not None
 
     def advance_book_resource_cursor(
@@ -503,7 +503,7 @@ class SqlAlchemyLibraryImportTaskQueue(
     def finish_book_run(
         self, task_id: str, *, execution_version: int, finished_at: datetime
     ) -> BookImportTaskRecord | None:
-        params = {"run_id": task_id, "run_version": execution_version}
+        params = {"task_id": task_id, "expected_version": execution_version}
         row = self._session.execute(_finish_book(), {**params, "completed_at": finished_at}).one_or_none()
         if row is not None:
             return self._book_record(row)
