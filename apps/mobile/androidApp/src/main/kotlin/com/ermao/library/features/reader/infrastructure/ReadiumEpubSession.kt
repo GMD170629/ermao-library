@@ -70,7 +70,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
+import org.readium.r2.navigator.extensions.normalizeLocator
+import org.readium.r2.shared.DelicateReadiumApi
 import org.readium.r2.shared.ExperimentalReadiumApi
+import org.readium.r2.shared.publication.firstWithHref
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Publication
@@ -159,6 +162,8 @@ internal class ReadiumEpubSession(
         nowEpochMillis, presentationNamespaceKey, publishProgressUpdate)
     private fun positionReport(locator: Locator) = writer.positionReport(locator)
     private suspend fun persist(locator: Locator, report: ReaderPositionReport = positionReport(locator)) {
+        // Opening or closing on the publication's default page must not replace a failed restore.
+        if (_contentError.value?.code == ReaderErrorCode.LocationRestoreFailed) return
         if (writer.speechLocator == null) writer.persist(locator, report)
     }
     private val viewportNavigationMutex = Mutex()
@@ -179,6 +184,7 @@ internal class ReadiumEpubSession(
         // Explicit toolbar stop gives the viewport ownership immediately, even without another turn.
         manualOrigin = null
         browsing.value = false
+        if (writer.speechLocator != null) clearRestoreWarning()
         writer.returnToPage()
         bookmarkScope?.launch(Dispatchers.Main.immediate) { flush() }
     }
@@ -226,8 +232,12 @@ internal class ReadiumEpubSession(
 
     // A gesture is only intent. Readium can consume it without turning a page.
     private fun manualNavigation() {
-        if (speech == null) return
+        if (speech == null && _contentError.value == null) return
         if (manualOrigin == null) manualOrigin = navigator?.currentLocator?.value
+    }
+
+    private fun clearRestoreWarning() {
+        if (_contentError.value?.code == ReaderErrorCode.LocationRestoreFailed) _contentError.value = null
     }
 
     private fun confirmManualMovement(locator: Locator) {
@@ -235,6 +245,7 @@ internal class ReadiumEpubSession(
         if (origin.href == locator.href && origin.locations.progression == locator.locations.progression &&
             origin.locations.position == locator.locations.position) return
         manualOrigin = null
+        clearRestoreWarning()
         if (speech?.display?.value?.active == true) {
             browsing.value = true
         } else {
@@ -531,9 +542,9 @@ internal class ReadiumEpubSession(
         val initialLocator = when {
             explicitLocator != null -> explicitLocator
             writer.speechLocator != null -> writer.speechLocator
-            localPosition != null -> positionLocator(localPosition.position)
+            localPosition != null -> restoreLocator(openedPublication, localPosition.position)
             startupPositionSource == ReaderStartupPositionSource.ServerSnapshot && remoteSnapshot != null ->
-                positionLocator(remoteSnapshot.position)
+                restoreLocator(openedPublication, remoteSnapshot.position)
             else -> null
         }
         if (localPosition != null && initialLocator != null) {
@@ -1049,6 +1060,18 @@ internal class ReadiumEpubSession(
         chapterLabel = snapshot.position.presentation.chapter?.title,
         pageNumber = snapshot.position.presentation.page?.number,
     )
+
+    @OptIn(DelicateReadiumApi::class)
+    private fun restoreLocator(opened: Publication, position: ReaderPositionReport): Locator? {
+        val locator = positionLocator(position)
+        // Readium 3.3 enters Loading before looking up the initial href. If no page matches,
+        // go() still returns true but no page can complete loading or unblock speech.
+        if (locator != null && opened.readingOrder.firstWithHref(opened.normalizeLocator(locator).href) != null) {
+            return locator
+        }
+        publishReaderRestoreWarning(_contentError, source.format.name, "initial_locator")
+        return null
+    }
 
     private fun positionLocator(position: ReaderPositionReport): Locator? = runCatching {
         Locator.fromJSON(org.json.JSONObject(position.locator.canonicalJson))

@@ -3,6 +3,7 @@ package com.ermao.library.features.reader.infrastructure
 import com.ermao.library.design.GeneratedDesignTokens
 import com.ermao.library.shared.modules.reader.domain.ReaderSafetyResourceRole
 import com.ermao.library.shared.modules.reader.domain.ReaderSafetyPolicy
+import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -98,6 +99,21 @@ class EpubContentSecurityPolicyTest {
     }
 
     @Test
+    fun mobiRendererReceivesStandaloneXmlWithoutAnEntityDictionary() {
+        val source = """<html><head><title>A&nbsp;B</title></head>
+            <body><p id="one" title="&copy;">甲&nbsp;乙 &amp;nbsp; &#160;</p>
+            <p><![CDATA[&nbsp;]]></p></body></html>"""
+        val bytes = EpubContentSecurityPolicy.decorateMobiHtml(source.encodeToByteArray())
+        // Parse the final renderer bytes directly. Another pass through the facade would hide the defect.
+        val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(bytes.inputStream())
+        assertEquals("A\u00a0B", document.getElementsByTagName("title").item(0).textContent)
+        val paragraphs = document.getElementsByTagName("p")
+        assertEquals("©", paragraphs.item(0).attributes.getNamedItem("title").nodeValue)
+        assertEquals("甲\u00a0乙 &nbsp; \u00a0", paragraphs.item(0).textContent)
+        assertEquals("&nbsp;", paragraphs.item(1).textContent)
+    }
+
+    @Test
     fun locatorProjectionMatchesV4GoldenSemantics() {
         val markup = checkNotNull(javaClass.getResource("/normalization-v4/chapter.xhtml"))
             .readText()
@@ -153,7 +169,8 @@ class EpubContentSecurityPolicyTest {
 
         assertEquals("Chapter One", projection.last()["text"])
         assertTrue(!decorated.contains("<!DOCTYPE"))
-        assertTrue(decorated.contains("Chapter&nbsp;One"))
+        val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(decorated.byteInputStream())
+        assertEquals("Chapter\u00a0One", document.getElementsByTagName("h1").item(0).textContent)
     }
 
     @Test

@@ -34,6 +34,10 @@ import com.ermao.library.shared.modules.reader.LocalReaderSource
 import com.ermao.library.shared.modules.reader.ReaderSourceFormat
 import com.ermao.library.shared.modules.reader.ReflowReaderLocation
 import com.ermao.library.shared.modules.reader.ReaderPositionLocalState
+import com.ermao.library.shared.modules.reader.ReaderErrorCode
+import com.ermao.library.shared.modules.reader.ReaderOpaqueLocator
+import com.ermao.library.shared.modules.reader.ReaderPositionPresentation
+import com.ermao.library.shared.modules.reader.ReaderPositionReport
 import com.ermao.library.shared.modules.tts.TtsPlaybackState
 import java.io.ByteArrayInputStream
 import java.util.UUID
@@ -61,6 +65,53 @@ class ReaderTtsInstrumentedTest {
     private val store = AndroidReaderPublicationStore(context)
 
     private val runtime get() = (context.applicationContext as com.ermao.library.ErmaoLibraryApplication).readerPlayback
+
+    @Test
+    fun mobiWithUnresolvableSavedHrefPreservesProgressUntilToolbarSpeechStarts() = runBlocking {
+        val id = "tts-mobi-${UUID.randomUUID()}"
+        val source = InstrumentationRegistry.getInstrumentation().context.assets.open("01-basic-mobi6.mobi").use {
+            store.publishLocalPublication(id, "MOBI speech", it, sourceFormat = ReaderSourceFormat.Mobi)
+        }
+        val saved = ReaderPositionReport(
+            ReaderOpaqueLocator.parse("""{"href":"mobi/resource-3.xhtml","type":"application/xhtml+xml","locations":{"position":6}}"""),
+            ReaderPositionPresentation(25.0, 0.25, "mobi/resource-3.xhtml", null, null, null),
+        )
+        try {
+            saveLocalReaderV5Position(context, source, saved, System.currentTimeMillis())
+            ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+                scenario.keepReaderTestFixtureVisible()
+                var controller: ReaderScreenController? = null
+                await("MOBI visible") {
+                    scenario.onActivity { controller = it.controllerForTesting }
+                    (controller?.currentLocation?.value as? ReflowReaderLocation)?.position != null
+                }
+                val reader = checkNotNull(controller)
+                assertEquals(ReaderErrorCode.LocationRestoreFailed, reader.contentError?.value?.code)
+                withContext(Dispatchers.Main) { reader.flush() }
+                assertEquals(saved, loadLocalReaderV5Position(context, source)?.position)
+                val visibleHref = (reader.currentLocation.value as ReflowReaderLocation).resourceKey
+                scenario.onActivity { it.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE)) }
+                composeRule.onNodeWithTag("reader-tts-open").performClick()
+                val display = checkNotNull(reader.speech).display
+                await("MOBI speech at the visible resource") {
+                    display.value.hasSpokenPosition || display.value.state.failure != null
+                }
+                assertEquals(TtsPlaybackState.Playing, display.value.state.playbackState)
+                assertEquals(visibleHref, JSONObject(checkNotNull(display.value.state.locator).canonicalJson).getString("href"))
+                composeRule.onNodeWithTag("reader-tts-stop").performClick()
+                await("new position after listening") {
+                    runBlocking { loadLocalReaderV5Position(context, source) }?.position?.presentation?.currentHref == visibleHref
+                }
+            }
+        } finally {
+            withContext(Dispatchers.Main) {
+                runtime.current.value?.takeIf { it.session.resourceId == id }?.stop()
+                runtime.candidate?.takeIf { it.session.resourceId == id }?.stop()
+            }
+            deleteLocalReaderV5Position(context, source)
+            store.delete(id)
+        }
+    }
 
     @Test
     fun listenLaunchRestoresChapterAndDoesNotRestartOnRecreation() = withReader { scenario, reader, source ->

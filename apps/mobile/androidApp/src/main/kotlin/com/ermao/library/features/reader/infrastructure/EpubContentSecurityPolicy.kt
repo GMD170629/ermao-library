@@ -426,7 +426,8 @@ internal object EpubContentSecurityPolicy {
             .map(children::item)
             .filterIsInstance<Element>()
             .single { localName(it) == "body" }
-        return ValidatedMarkup(sanitized.markup, projectElement(body, "/body[1]"))
+        // WebView parses XHTML without the original DTD. Deliver the same entity-safe XML we validated.
+        return ValidatedMarkup(parserMarkup, projectElement(body, "/body[1]"))
     }
 
     private fun requireSafeMarkup(markup: String, sourceByteCount: Long? = null): ReaderSanitizedMarkup =

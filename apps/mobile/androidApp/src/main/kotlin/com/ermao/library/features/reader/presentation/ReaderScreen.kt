@@ -232,7 +232,8 @@ internal fun ReaderScreen(
         ?: remember { mutableStateOf<Double?>(null) }
     val contentError by controller?.contentError?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf<ReaderError?>(null) }
-    val displayedError = openError ?: contentError
+    val restoreWarning = contentError?.code == ReaderErrorCode.LocationRestoreFailed
+    val displayedError = openError ?: contentError.takeUnless { restoreWarning }
     val resumeNotice by controller?.resumeNotice?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf<com.ermao.library.features.reader.application.ReaderResumeNotice?>(null) }
     val resumeActionFailed by controller?.resumeActionFailed?.collectAsStateWithLifecycle()
@@ -318,6 +319,12 @@ internal fun ReaderScreen(
         )
     }
     val snackbarHostState = remember { SnackbarHostState() }
+    val restoreFailedMessage = stringResource(R.string.reader_error_location)
+    LaunchedEffect(controller, restoreWarning) {
+        if (restoreWarning) snackbarHostState.showFeedback(
+            restoreFailedMessage, OperationFeedbackKind.Failure, duration = SnackbarDuration.Short,
+        )
+    }
     val speechState = controller?.speech?.display?.collectAsStateWithLifecycle()?.value?.state
     val speechFailure = speechState?.failure?.code
     val speechError = speechFailure?.let {
