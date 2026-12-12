@@ -10,8 +10,8 @@ from typing import Any, cast
 from sqlalchemy import (
     ColumnElement,
     Select,
+    case,
     exists,
-    false,
     func,
     select,
     true,
@@ -464,17 +464,20 @@ def list_books(
                 latest_read.asc() if (query.sort_direction or "desc").lower() == "asc" else latest_read.desc(),
                 matches.c.id.asc(),
             )
-        else:
+        elif limit is not None:
+            # A covering lookup yields NULL for missing metadata. Sort on it
+            # directly instead of indexing and joining a second copy of every
+            # match. A single-page result is already sorted during hydration.
             title = select(LibraryBookMetadata.title).where(
                 LibraryBookMetadata.book_id.between(matches.c.id, matches.c.id),
             ).correlate(matches).scalar_subquery()
-            titles = select(matches.c.id.label("book_id"), title.label("title")).where(
-                select(totals.c.total).scalar_subquery() > limit if limit is not None else false(),
-            ).cte("matching_titles").prefix_with("MATERIALIZED")
-            title_order = titles.c.title.desc() if (query.sort_direction or "").lower() == "desc" else titles.c.title.asc()
-            page_query = select(matches.c.id).select_from(
-                matches.outerjoin(titles, titles.c.book_id == matches.c.id)
-            ).order_by(title_order, matches.c.id.asc())
+            sort_key = case((select(totals.c.total).scalar_subquery() > limit, title))
+            page_query = select(matches.c.id).order_by(
+                sort_key.desc() if (query.sort_direction or "").lower() == "desc" else sort_key.asc(),
+                matches.c.id.asc(),
+            )
+        else:
+            page_query = select(matches.c.id)
         page_ids = (
             page_query
             .limit(limit)
