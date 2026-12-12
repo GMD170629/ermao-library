@@ -81,7 +81,7 @@ class ResourceImportRunPort(Protocol):
     @property
     def operation_id(self) -> str: ...
 
-    def is_current(self) -> bool: ...
+    def is_current(self, *, preparing: bool = False) -> bool: ...
 
     def directory_cursor(self, resource_id: str) -> str | None: ...
 
@@ -142,7 +142,8 @@ class _QueuedResourceImportRun:
     def advance_directory_cover_cursor(self, resource_id: str, asset_id: str) -> None:
         return None
 
-    def is_current(self) -> bool:
+    def is_current(self, *, preparing: bool = False) -> bool:
+        # Legacy resource tasks can change state during preparation.
         return self.queue.lock_task_if_current(self.operation_id)
 
     def start(self, *, started_at: datetime) -> None:
@@ -297,7 +298,7 @@ class ProcessReadableResourceImportTask:
         run: ResourceImportRunPort,
     ) -> ResourceImportContext | ProcessTaskResult:
         task_id = run.operation_id
-        if not run.is_current():
+        if not run.is_current(preparing=True):
             return ProcessTaskResult(task_id=task_id, outcome="cancelled")
         context = self.load_resource_context(
             resource_id=resource_id, source_node_id=source_node_id
@@ -1122,10 +1123,10 @@ class ProcessReadableResourceImportTask:
         """Read immutable import inputs; callers close the read scope before I/O."""
         resource = self._books_resources.get_resource(resource_id)
         node = self._source_nodes.get(source_node_id)
-        resource_node = (
-            self._source_nodes.get(resource.source_node_id) if resource else None
-        )
-        if resource is None or node is None or resource_node is None:
+        if resource is None or node is None:
+            return None
+        resource_node = node if resource.source_node_id == node.id else self._source_nodes.get(resource.source_node_id)
+        if resource_node is None:
             return None
         library = self._libraries.get_library(resource.library_id)
         return ResourceImportContext(

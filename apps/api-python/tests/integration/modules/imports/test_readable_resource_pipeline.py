@@ -505,7 +505,7 @@ class _RecordingResourceRun:
     def advance_directory_cover_cursor(self, resource_id: str, asset_id: str) -> None:
         return None
 
-    def is_current(self) -> bool:
+    def is_current(self, *, preparing: bool = False) -> bool:
         return self.current
 
     def start(self, *, started_at: datetime) -> None:
@@ -625,8 +625,17 @@ def test_book_resource_step_keeps_request_added_during_parse(tmp_path: Path) -> 
             assert claimed.execution_version is not None
             db.commit()
 
+            task_writes: list[str] = []
+            before_parse: list[str] = []
+
+            @event.listens_for(engine, "before_cursor_execute")
+            def observe_task_writes(_conn, _cursor, sql, _params, _ctx, _many):
+                if sql.startswith('UPDATE "LibraryImportTask"'):
+                    task_writes.append(sql)
+
             class RequestDuringParse(StubAlwaysOkAdapter):
                 def parse_file(self, *, absolute_path, adapter, role, **kwargs):
+                    before_parse.extend(task_writes)
                     pipeline.queue.request_book_work(
                         book_id=resource.book_id,
                         work=BookWork(identify=True),
@@ -646,6 +655,8 @@ def test_book_resource_step_keeps_request_added_during_parse(tmp_path: Path) -> 
                 clock=pipeline.clock,
             )
             assert step.execute(claimed).outcome == "ok"
+            assert not before_parse
+            assert task_writes
             assert pipeline.queue.get_book_task(requested.id).state == "RUNNING"
             new_requests = db.scalars(
                 select(LibraryImportTask).where(

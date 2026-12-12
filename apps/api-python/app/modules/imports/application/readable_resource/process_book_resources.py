@@ -44,9 +44,9 @@ class _BookResourceRun:
     def can_yield_directory(self) -> bool:
         return True
 
-    def is_current(self) -> bool:
+    def is_current(self, *, preparing: bool = False) -> bool:
         if not self.queue.book_run_is_current(
-            self.operation_id, execution_version=self.execution_version
+            self.operation_id, execution_version=self.execution_version, for_update=not preparing
         ):
             return False
         return self.resources.resource_matches_owner(
@@ -57,8 +57,9 @@ class _BookResourceRun:
         )
 
     def start(self, *, started_at: datetime) -> None:
-        if not self.is_current():
-            raise RuntimeError("BOOK_RUN_STALE")
+        # The worker claimed this Book before resource preparation. Each
+        # result transaction will lock and recheck the run after file I/O.
+        return None
 
     def directory_cursor(self, resource_id: str) -> str | None:
         task = self.queue.get_book_task(self.operation_id)
@@ -147,12 +148,12 @@ class ProcessBookResources:
                 return BookResourceBatchResult("yielded", first_error)
             processed += 1
             with self._uow.transaction():
-                if not self._queue.book_run_is_current(
-                    task.id, execution_version=task.execution_version
-                ):
-                    return BookResourceBatchResult("cancelled")
                 resource = self._resources.get_resource(resource_id)
                 if resource is None:
+                    if not self._queue.book_run_is_current(
+                        task.id, execution_version=task.execution_version
+                    ):
+                        return BookResourceBatchResult("cancelled")
                     if (
                         task.work.resource_ids is not None
                         and not self._queue.advance_book_resource_cursor(
@@ -169,6 +170,10 @@ class ProcessBookResources:
                     resource.book_id != task.book_id
                     or resource.library_id != task.library_id
                 ):
+                    if not self._queue.book_run_is_current(
+                        task.id, execution_version=task.execution_version, for_update=False
+                    ):
+                        return BookResourceBatchResult("cancelled")
                     return BookResourceBatchResult("failed", "RESOURCE_OUTSIDE_BOOK")
                 source_node_id = resource.source_node_id
             run = _BookResourceRun(

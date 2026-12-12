@@ -160,6 +160,7 @@ class BookImportTaskQueuePort(Protocol):
         *,
         execution_version: int,
         require_latest_request: bool = False,
+        for_update: bool = True,
     ) -> bool: ...
 
     def advance_book_resource_cursor(

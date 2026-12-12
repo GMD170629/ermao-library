@@ -226,16 +226,18 @@ class SqlAlchemyLibraryImportTaskQueue(
         return self._book_record(row) if row is not None and row.kind == "IMPORT_BOOK" else None
 
     def book_requires_scan(self, book_id: str) -> bool:
-        book = self._session.get(LibraryBook, book_id)
-        if book is None or not library_is_active(self._session, book.library_id):
+        row = self._session.execute(
+            select(LibrarySourceNode.relative_path, LibraryImportScanGap.scopes)
+            .select_from(LibraryBook)
+            .join(LibrarySourceNode, LibrarySourceNode.id == LibraryBook.source_node_id)
+            .outerjoin(LibraryImportScanGap, LibraryImportScanGap.library_id == LibraryBook.library_id)
+            .where(LibraryBook.id == book_id, active_library(LibraryBook.library_id.expression))
+        ).one_or_none()
+        if row is None:
             return True
-        node = self._session.get(LibrarySourceNode, book.source_node_id)
-        gap = self._session.get(LibraryImportScanGap, book.library_id)
-        if node is None:
-            return True
+        path, scopes = row
         return any(
-            scope_covers_path(scope, node.relative_path)
-            for scope in (decode_scan_scopes(gap.scopes) or () if gap else ())
+            scope_covers_path(scope, path) for scope in (decode_scan_scopes(scopes) or ())
         )
 
     def book_identification_complete(self, book_id: str) -> bool:
@@ -255,6 +257,7 @@ class SqlAlchemyLibraryImportTaskQueue(
         *,
         execution_version: int,
         require_latest_request: bool = False,
+        for_update: bool = True,
     ) -> bool:
         conditions = [
             active_library(LibraryImportTask.library_id),
@@ -265,6 +268,8 @@ class SqlAlchemyLibraryImportTaskQueue(
         ]
         if require_latest_request:
             conditions.append(LibraryImportTask.request_version == execution_version)
+        if not for_update:
+            return self._session.scalar(select(LibraryImportTask.id).where(*conditions)) is not None
         return self._session.scalar(
             update(LibraryImportTask).where(*conditions)
             .values(execution_version=LibraryImportTask.execution_version)
