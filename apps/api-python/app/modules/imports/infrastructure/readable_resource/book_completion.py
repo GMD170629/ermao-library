@@ -19,18 +19,19 @@ from app.models import (
     LibraryReadableResource,
     LibrarySourceNode,
 )
+from app.modules.imports.application.readable_resource.ports import BookImportTaskRecord
 
 
 class BookImportCompletion:
     def __init__(self, session: Session) -> None:
         self._db = session
 
-    def affected_books(self, task: LibraryImportTask) -> Select[tuple[str]]:
+    def affected_books(self, task: LibraryImportTask | BookImportTaskRecord) -> Select[tuple[str]]:
         query = select(LibraryBook.id).where(LibraryBook.library_id == task.library_id)
+        if isinstance(task, BookImportTaskRecord) or (task.kind == "IMPORT_BOOK" and task.book_id):
+            return query.where(LibraryBook.id == task.book_id)
         if task.kind == "SCAN_LIBRARY":
             return query
-        if task.kind == "IMPORT_BOOK" and task.book_id:
-            return query.where(LibraryBook.id == task.book_id)
         if task.kind in {"IMPORT_RESOURCE", "IMPORT_ASSET"} and task.resource_id:
             return query.where(
                 LibraryBook.id.in_(
@@ -64,8 +65,8 @@ class BookImportCompletion:
             )
         return query.where(under)
 
-    def dirty(self, task: LibraryImportTask) -> None:
-        if task.kind in {"IDENTIFY_BOOK", "SCAN_LIBRARY", "CONTINUE_SOURCE"}:
+    def dirty(self, task: LibraryImportTask | BookImportTaskRecord) -> None:
+        if isinstance(task, LibraryImportTask) and task.kind in {"IDENTIFY_BOOK", "SCAN_LIBRARY", "CONTINUE_SOURCE"}:
             return
         self._db.execute(
             update(LibraryBookMetadata)

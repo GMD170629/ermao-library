@@ -18,14 +18,14 @@ from app.models.organize import MetadataWritebackTarget
 def writeback_has_live_lease(
     status: SQLColumnExpression[str],
     lease_expires_at: SQLColumnExpression[datetime | None],
-    now: datetime,
+    now: datetime | SQLColumnExpression[datetime],
 ) -> ColumnElement[bool]:
     return and_(status.in_(("RUNNING", "PREPARED")), lease_expires_at > now)
 
 
 def standard_write_blocks_library(
     library_id: SQLColumnExpression[str],
-    now: datetime,
+    now: datetime | SQLColumnExpression[datetime],
 ) -> ColumnElement[bool]:
     queue = aliased(MetadataWritebackTarget)
     return (
@@ -41,7 +41,7 @@ def standard_write_blocks_library(
 
 def file_operation_blocks_library(
     library_id: SQLColumnExpression[str],
-    now: datetime | None = None,
+    now: datetime | SQLColumnExpression[datetime] | None = None,
 ) -> ColumnElement[bool]:
     targets = (
         func.json_each(FileDeletePlanRow.payload, "$.targets")
@@ -82,5 +82,5 @@ def file_operation_blocks_library(
         deletion,
         replacement,
         LibraryFileMoveOperation.blocks_library(library_id),
-        standard_write_blocks_library(library_id, now or datetime.now(UTC)),
+        standard_write_blocks_library(library_id, now if now is not None else datetime.now(UTC)),
     )

@@ -159,13 +159,16 @@ class ReadableResourceWorkerProcessor:
         succeeded = error_summary is None
         try:
             with self._uow.transaction():
-                current = self._queue.get_task(task.id)
-                if current is None or current.state != "RUNNING":
-                    return "cancelled"
+                # Successful Book completion checks the active library, task
+                # version and pending metadata together in the final UPDATE.
+                if not (succeeded and isinstance(task, BookImportTaskRecord)):
+                    current = self._queue.get_task(task.id)
+                    if current is None or current.state != "RUNNING":
+                        return "cancelled"
                 if isinstance(task, BookImportTaskRecord):
                     if self._book_queue is None or task.execution_version is None:
                         raise RuntimeError("BOOK_WORKER_INCOMPLETE_CONFIGURATION")
-                    if succeeded:
+                    if error_summary is None:
                         written = self._book_queue.finish_book_run(
                             task.id, execution_version=task.execution_version,
                             finished_at=self._clock.now(),
@@ -178,8 +181,12 @@ class ReadableResourceWorkerProcessor:
                             partial_failure=outcome == "book_partial_failure",
                         )
                     if written is None:
+                        if succeeded:
+                            current = self._queue.get_task(task.id)
+                            if current is None or current.state != "RUNNING":
+                                return "cancelled"
                         raise ValueError("BOOK_TERMINAL_STATE_CONFLICT")
-                elif succeeded:
+                elif error_summary is None:
                     self._queue.mark_succeeded(task.id, finished_at=self._clock.now())
                 else:
                     self._queue.mark_failed(
@@ -247,7 +254,8 @@ class ReadableResourceWorkerProcessor:
         queue = self._book_queue
         if queue is None or self._process_book_resources is None:
             raise RuntimeError("Book worker is not configured")
-        assert book.execution_version is not None
+        execution_version = book.execution_version
+        assert execution_version is not None
         with deferred_exception_persistence(
         ):
             work = book.work
@@ -280,7 +288,7 @@ class ReadableResourceWorkerProcessor:
                     phase = "RESOURCES" if work.resource_ids != () else "IDENTIFY"
                     with self._uow.transaction():
                         if not queue.advance_book_phase(
-                            book.id, execution_version=book.execution_version,
+                            book.id, execution_version=execution_version,
                             phase=phase,
                         ):
                             return "cancelled", "BOOK_RUN_STALE"
@@ -303,7 +311,7 @@ class ReadableResourceWorkerProcessor:
                     return "cancelled", "BOOK_RESOURCE_STALE"
                 with self._uow.transaction():
                     if not queue.advance_book_phase(
-                        book.id, execution_version=book.execution_version,
+                        book.id, execution_version=execution_version,
                         phase="IDENTIFY",
                     ):
                         return "cancelled", "BOOK_RUN_STALE"
@@ -312,7 +320,7 @@ class ReadableResourceWorkerProcessor:
 
             def run_current() -> bool:
                 return queue.book_run_is_current(
-                    book.id, execution_version=book.execution_version,
+                    book.id, execution_version=execution_version,
                     require_latest_request=True,
                 )
 

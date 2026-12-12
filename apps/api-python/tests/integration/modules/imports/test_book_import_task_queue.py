@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 
 from app.db.base import Base
@@ -105,6 +105,54 @@ def db(tmp_path: Path):
             yield session
     finally:
         engine.dispose()
+
+
+def test_worker_reads_only_queue_inputs_and_returns_transitions_without_refresh(db: Session) -> None:
+    queue = SqlAlchemyLibraryImportTaskQueue(db)
+    request = queue.request_book_work(
+        book_id="book-one", work=BookWork(identify=True), requested_at=_NOW
+    )
+    db.commit()
+    statements: list[str] = []
+
+    @event.listens_for(db.get_bind(), "before_cursor_execute")
+    def record(_conn, _cursor, sql, _params, _context, _many):
+        statements.append(sql)
+
+    head = queue.next_queued()
+    assert head is not None and head.id == request.id
+    assert len(statements) == 1
+    assert '"bookWork"' not in statements[0]
+    statements.clear()
+    running = queue.claim_book_task(head.id, started_at=_NOW)
+    assert running is not None and running.phase == "IDENTIFY"
+    assert running.work == request.work and running.execution_version == 1
+    # Read/validate the durable work, claim, and mark its metadata dirty.
+    assert len(statements) == 3
+    assert not any('"scanScopes"' in sql for sql in statements)
+    db.commit()
+    statements.clear()
+    done = queue.finish_book_run(head.id, execution_version=1, finished_at=_NOW)
+    assert done is not None and done.state == "SUCCEEDED" and done.phase == "FINALIZE"
+    assert done.work == request.work
+    assert len(statements) == 1 and statements[0].startswith("UPDATE")
+    assert '"scanScopes"' not in statements[0]
+
+
+def test_deleted_library_rejects_book_completion(db: Session) -> None:
+    queue = SqlAlchemyLibraryImportTaskQueue(db)
+    request = queue.request_book_work(
+        book_id="book-one", work=BookWork(identify=True), requested_at=_NOW
+    )
+    assert queue.claim_book_task(request.id, started_at=_NOW) is not None
+    db.commit()
+    with Session(db.get_bind()) as other:
+        library = other.get(Library, "library")
+        assert library is not None
+        library.deletion_requested_at = _NOW
+        other.commit()
+    assert queue.finish_book_run(request.id, execution_version=1, finished_at=_NOW) is None
+    assert db.get(LibraryImportTask, request.id).state == "RUNNING"
 
 
 def test_book_requests_keep_independent_tasks_and_running_scope(db: Session) -> None:

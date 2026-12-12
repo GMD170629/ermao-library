@@ -272,7 +272,7 @@ def test_worker_checks_real_grant_revocation_before_any_file_change(
 
 
 def test_standard_write_and_scan_claims_exclude_each_other(db_session, tmp_path):
-    from datetime import UTC, datetime
+    from unittest.mock import patch
 
     from app.modules.imports.infrastructure.readable_resource.task_queue import (
         SqlAlchemyLibraryImportTaskQueue,
@@ -295,8 +295,14 @@ def test_standard_write_and_scan_claims_exclude_each_other(db_session, tmp_path)
     scans.enqueue(kind="SCAN_LIBRARY", library_id="test-library")
     db_session.commit()
     assert scans.next_queued() is None
-    # A retained uncertain result does not own an execution slot.
     queue = db_session.get(MetadataWritebackTarget, claimed["id"])
+    # Reusing a statement must never freeze the writeback lease check.
+    assert queue.lease_expires_at is not None
+    with patch("app.modules.imports.infrastructure.readable_resource.task_queue.datetime") as clock:
+        clock.now.return_value = queue.lease_expires_at
+        assert scans.next_queued() is not None
+    assert scans.next_queued() is None
+    # A retained uncertain result does not own an execution slot.
     queue.status = "REVIEW"
     db_session.commit()
     ready = scans.next_queued()
