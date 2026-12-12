@@ -483,6 +483,9 @@ class ProcessReadableResourceImportTask:
                 return ProcessTaskResult(task_id=task_id, outcome="failed")
 
         current_observation = self._filesystem.observe_readable_file(absolute)
+        # A Book run advances its resource cursor with the asset. The legacy
+        # resource task instead writes a terminal state after the asset commits.
+        legacy_task = isinstance(run, _QueuedResourceImportRun)
         import_succeeded = False
         outcome = "cancelled"
         try:
@@ -561,6 +564,8 @@ class ProcessReadableResourceImportTask:
                             finished_at=self._clock.now(),
                             result_persisted=True,
                         )
+                    elif not legacy_task:
+                        run.succeed(finished_at=self._clock.now())
         except Exception as _caught_error:
             capture_exception(_caught_error)
             if self._covers is not None:
@@ -585,8 +590,9 @@ class ProcessReadableResourceImportTask:
             prepared_cover = None
 
         if import_succeeded:
-            with self._uow.transaction():
-                run.succeed(finished_at=self._clock.now())
+            if legacy_task:
+                with self._uow.transaction():
+                    run.succeed(finished_at=self._clock.now())
             self._sidecar.schedule_after_commit(resource_id)
         self._log.emit(
             "readable_resource.task.finished",

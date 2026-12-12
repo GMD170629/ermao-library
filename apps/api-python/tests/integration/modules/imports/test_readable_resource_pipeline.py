@@ -3793,6 +3793,54 @@ def test_new_request_survives_partial_failure_without_replaying_old_task(
         engine.dispose()
 
 
+@pytest.mark.parametrize("fail_cursor", [False, True])
+def test_single_file_result_and_book_cursor_commit_together(
+    tmp_path: Path, monkeypatch, fail_cursor: bool
+) -> None:
+    engine = _bootstrap(tmp_path)
+    root = tmp_path / "books"
+    try:
+        with Session(engine) as db:
+            _add_library(db, root)
+            (root / "one.epub").write_bytes(b"book")
+            db.commit()
+            pipeline, sidecar = _pipeline(db)
+            pipeline.scan_library_source_tree.execute_library("lib-1")
+            resource_id = db.scalar(select(LibraryReadableResource.id))
+            assert resource_id is not None
+            observed = []
+
+            @event.listens_for(db, "after_commit")
+            def observe_result(_session):
+                with Session(engine) as reader:
+                    observed.append((
+                        reader.scalar(select(LibraryResourceAsset.resource_id)),
+                        reader.scalar(select(LibraryReadableResource.import_state)),
+                        reader.scalar(select(LibraryImportTask.resource_cursor).where(
+                            LibraryImportTask.kind == "IMPORT_BOOK"
+                        )),
+                    ))
+
+            if fail_cursor:
+                advance = pipeline.queue.advance_book_resource_cursor
+
+                def interrupt_advance(*args, **kwargs):
+                    assert advance(*args, **kwargs)
+                    raise RuntimeError("injected after advancing cursor")
+
+                monkeypatch.setattr(pipeline.queue, "advance_book_resource_cursor", interrupt_advance)
+
+            outcome = build_readable_resource_worker(pipeline).process_once()
+            assert outcome == ("failed" if fail_cursor else "book")
+            pending = (None, "PENDING", None)
+            complete = (resource_id, "READY", resource_id)
+            assert set(observed) == ({pending} if fail_cursor else {pending, complete})
+            assert observed[-1] == (pending if fail_cursor else complete)
+            assert sidecar.scheduled == ([] if fail_cursor else [resource_id])
+    finally:
+        engine.dispose()
+
+
 def test_book_cursor_does_not_advance_when_asset_save_rolls_back(
     tmp_path: Path,
 ) -> None:
