@@ -48,6 +48,29 @@ class ReadiumTtsContentInstrumentedTest {
     }
 
     @Test
+    fun generatedTxtKeepsBlockIdsEscapedTextAndReverseNavigation() = runBlocking {
+        val escaped = "A & B <not-a-tag>"
+        val text = "$escaped\nnext line\n\n第二段。\n\n第三段。"
+        withOriginal("txt", text.encodeToByteArray()) { file ->
+            val publication = TxtReadiumPublicationFactory().open(file, "Title")
+            try {
+                val blocks = textElements(publication)
+                assertEquals(listOf("Title", "$escaped next line", "第二段。", "第三段。"), blocks.map { it.text })
+                assertEquals("#block-000002", blocks[2].locator.locations["cssSelector"])
+                val iterator = checkNotNull(publication.content(blocks[2].locator)).iterator()
+                assertTrue(iterator.hasNext())
+                assertEquals(blocks[2].locator, iterator.next().locator)
+                assertTrue(iterator.hasPrevious())
+                assertEquals(blocks[1].locator, iterator.previous().locator)
+                assertTrue(iterator.hasNext())
+                assertEquals(blocks[2].locator, iterator.next().locator)
+            } finally {
+                publication.close()
+            }
+        }
+    }
+
+    @Test
     fun fb2ContentTraversesTheExistingReadingOrderAndKeepsMarkupAsText() = runBlocking {
         val xml = """
             <?xml version="1.0" encoding="UTF-8"?>

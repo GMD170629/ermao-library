@@ -3,7 +3,6 @@ package com.ermao.library.features.reader.infrastructure
 import org.readium.r2.streamer.parser.epub.EpubPositionsService
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.services.content.DefaultContentService
-import org.readium.r2.shared.publication.services.content.iterators.HtmlResourceContentIterator
 
 import com.ermao.library.chapter.infrastructure.ChapterCore
 import com.ermao.library.shared.modules.reader.NormalizedTxtResource
@@ -90,7 +89,7 @@ internal class TxtReadiumPublicationFactory {
             servicesBuilder = Publication.ServicesBuilder(
                 positions = EpubPositionsService.createFactory(),
                 content = DefaultContentService.createFactory(
-                    resourceContentIteratorFactories = listOf(HtmlResourceContentIterator.Factory()),
+                    resourceContentIteratorFactories = listOf(TxtBlockIteratorFactory),
                 ),
             ),
         )
