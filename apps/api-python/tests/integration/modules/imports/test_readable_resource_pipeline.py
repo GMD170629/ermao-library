@@ -1648,6 +1648,11 @@ def test_resource_step_reads_only_import_inputs_and_rechecks_version_once(tmp_pa
                 for sql in statements[statements.index(inputs[0]) + 1 : statements.index(inputs[1])]
             )
             assert not any('"LibraryResourceAssetMetadata"' in sql for sql in statements)
+            ownership = [sql for sql in statements if '"LibraryBookMetadata"' in sql]
+            assert len(ownership) == 1
+            assert '"LibraryReadableResourceMetadata"' in ownership[0]
+            assert '"generatedFields"' not in ownership[0]
+            assert '"chapterCount"' not in ownership[0]
             saved = pipeline.books_resources.resource_import_inputs(
                 resource_id=resource_id, source_node_id=node_id
             )

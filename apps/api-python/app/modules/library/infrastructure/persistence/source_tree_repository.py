@@ -21,7 +21,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from sqlalchemy.orm import Session, load_only
+from sqlalchemy.orm import InstrumentedAttribute, Session, load_only
 
 from app.contracts.local_metadata import LocalMetadataSource
 from app.contracts.local_metadata_snapshot import (
@@ -1069,22 +1069,26 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
 
     def refresh_resource_local_metadata(self, resource_id: str, priority: tuple[LocalMetadataSource, ...]) -> None:
         """Resolve persisted ready-asset observations in canonical resource order."""
-        resource = self._session.get(LibraryReadableResource, resource_id)
-        if resource is None:
+        resource = LibraryReadableResource
+        asset = LibraryResourceAsset
+        assets = list(self._session.execute(
+            select(
+                resource.format, asset.id, asset.sort_key,
+                asset.local_metadata_candidates, asset.local_cover_path,
+            )
+            .select_from(resource)
+            .outerjoin(asset, and_(
+                asset.resource_id == resource.id, asset.import_state == "READY",
+            ))
+            .where(resource.id == resource_id)
+            .order_by(asset.sequence_index.asc().nulls_last(), func.lower(asset.sort_key), asset.id)
+        ))
+        if not assets:
             raise LookupError(resource_id)
-        assets = self._session.scalars(
-            select(LibraryResourceAsset)
-            .where(
-                LibraryResourceAsset.resource_id == resource_id,
-                LibraryResourceAsset.import_state == "READY",
-            )
-            .order_by(
-                LibraryResourceAsset.sequence_index.asc().nulls_last(),
-                func.lower(LibraryResourceAsset.sort_key),
-                LibraryResourceAsset.id,
-            )
-        ).all()
-        if resource.format == "IMAGE_DIR":
+        # A resource without a ready asset still receives the empty observation set.
+        if assets[0].id is None:
+            assets.clear()
+        elif assets[0].format == "IMAGE_DIR":
             assets.sort(
                 key=lambda item: (natural_sort_key(item.sort_key or ""), item.id)
             )
@@ -1116,20 +1120,33 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
         cover_path: str | None = None,
         filename_only: bool = False,
     ) -> None:
-        resource = self._session.get(LibraryReadableResource, resource_id)
-        if resource is None:
+        resource = LibraryReadableResource
+        local = LibraryReadableResourceMetadata
+        columns: list[InstrumentedAttribute[Any]] = [
+            local.protected_fields, local.title, local.subtitle, local.publisher,
+            local.published_at, local.published_partial,
+        ]
+        if not filename_only:
+            columns.extend((
+                local.description, local.language, local.identifier, local.isbn, local.narrator,
+                local.abridged, local.resource_index, local.cover_path, local.cover_status,
+            ))
+        row = self._session.execute(
+            select(resource.book_id, LibraryBookMetadata.title, local)
+            .select_from(resource)
+            .outerjoin(LibraryBook, LibraryBook.id == resource.book_id)
+            .outerjoin(LibraryBookMetadata, LibraryBookMetadata.book_id == LibraryBook.id)
+            .outerjoin(local, local.resource_id == resource.id)
+            .options(load_only(*columns))
+            .where(resource.id == resource_id)
+            .execution_options(populate_existing=True)
+        ).one_or_none()
+        if row is None:
             raise LookupError(resource_id)
-        book = self._session.get(LibraryBook, resource.book_id)
-        if book is None:
-            raise LookupError(resource.book_id)
-        book_metadata = self._session.get(LibraryBookMetadata, resource.book_id)
-        if book_metadata is None:
-            raise LookupError(resource.book_id)
-
-        resource_metadata = self._session.get(
-            LibraryReadableResourceMetadata, resource_id
-        )
-        resource_title = metadata.volume_title or metadata.title or book_metadata.title
+        book_id, book_title, resource_metadata = row
+        if book_title is None:
+            raise LookupError(book_id)
+        resource_title = metadata.volume_title or metadata.title or book_title
         if resource_metadata is None:
             resource_metadata = LibraryReadableResourceMetadata(
                 resource_id=resource_id,
