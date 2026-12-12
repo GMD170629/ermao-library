@@ -325,11 +325,6 @@ internal class ReadiumSpeechBook(
         publish(core.stop())
     }
 
-    override fun skip(forward: Boolean) {
-        if (forward) engine?.skipToNextUtterance() else engine?.skipToPreviousUtterance()
-        resume()
-    }
-
     override fun stepSpeed(faster: Boolean) {
         val prefs = display.value.preferences
         val factory = TtsNavigatorFactory(runtime.app, publication) ?: return

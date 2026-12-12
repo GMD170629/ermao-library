@@ -97,10 +97,9 @@ class ReaderTtsInstrumentedTest {
         val book = checkNotNull(reader.speech)
         scenario.onActivity { it.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE)) }
         composeRule.onNodeWithTag("reader-tts-open").performClick()
-        composeRule.onNodeWithTag("reader-tts-play-pause").performClick()
         await("first speech sentence") { book.display.value.hasSpokenPosition }
         android.util.Log.i("ReaderTtsTest", "speech_panel_ready")
-        composeRule.onNodeWithTag("reader-tts-voice").assertExists()
+        composeRule.onNodeWithTag("reader-tts-more").assertExists()
         val first = book.display.value.state.locator
         await("playback advanced with controls shown") { book.display.value.state.locator != first }
         scenario.close()
@@ -299,7 +298,7 @@ class ReaderTtsInstrumentedTest {
     }
 
     @Test
-    fun followsAcrossChaptersAndAppliesVoiceSpeedAndSkip() = withReader(
+    fun followsAcrossChaptersAndAppliesVoiceAndSpeed() = withReader(
         "Chapter 1: Start\n你好，Reader。\n\nChapter 2: Next\n" +
             (1..150).joinToString("\n\n") { "第 $it 段。Read aloud, one more sentence." },
     ) { scenario, reader, source ->
@@ -318,12 +317,6 @@ class ReaderTtsInstrumentedTest {
                     runBlocking { loadLocalReaderV5Position(context, source) }?.position?.presentation?.currentHref == "text/chapter-0002.xhtml"
             }
             await("second chapter highlighted") { decorationProbe(scenario).getBoolean("visible") }
-            val before = book.display.value.state.locator
-            scenario.onActivity { book.skip(true) }
-            await("next utterance") { book.display.value.state.locator != before }
-            val next = book.display.value.state.locator
-            scenario.onActivity { book.skip(false) }
-            await("previous utterance") { book.display.value.state.locator != next }
             scenario.onActivity { book.pause() }
             assertEquals(TtsPlaybackState.Paused, book.display.value.state.playbackState)
         } finally {
@@ -336,9 +329,10 @@ class ReaderTtsInstrumentedTest {
         val state = checkNotNull(reader.speech?.display)
         scenario.onActivity { it.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE)) }
         composeRule.onNodeWithTag("reader-tts-open").performClick()
-        composeRule.onNodeWithTag("reader-tts-play-pause").performClick()
         await("toolbar play") { state.value.state.playbackState == TtsPlaybackState.Playing || state.value.state.failure != null }
         assertEquals(TtsPlaybackState.Playing, state.value.state.playbackState)
+        composeRule.onNodeWithTag("reader-tts-more").performClick()
+        composeRule.onNodeWithTag("reader-tts-voice").assertExists()
         val settings = state.value.preferences
         try {
             composeRule.onNodeWithTag("reader-tts-faster").performClick()
@@ -347,12 +341,14 @@ class ReaderTtsInstrumentedTest {
             assertEquals(settings.speed, state.value.preferences.speed, 0.001)
         } finally {
             scenario.onActivity { reader.speech?.configure(settings) }
+            composeRule.onNodeWithTag("reader-tts-more").performClick()
         }
         composeRule.onNodeWithTag("reader-tts-play-pause").performClick()
         assertEquals(TtsPlaybackState.Paused, state.value.state.playbackState)
         composeRule.onNodeWithTag("reader-tts-play-pause").performClick()
         await("toolbar resume") { state.value.state.playbackState == TtsPlaybackState.Playing || state.value.state.failure != null }
         assertEquals(TtsPlaybackState.Playing, state.value.state.playbackState)
+        composeRule.onNodeWithTag("reader-tts-more").performClick()
         composeRule.onNodeWithTag("reader-tts-stop").performClick()
         assertEquals(TtsPlaybackState.Stopped, state.value.state.playbackState)
     }
@@ -385,7 +381,6 @@ class ReaderTtsInstrumentedTest {
         val state = checkNotNull(reader.speech?.display)
         scenario.onActivity { it.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE)) }
         composeRule.onNodeWithTag("reader-tts-open").performClick()
-        composeRule.onNodeWithTag("reader-tts-play-pause").performClick()
         await("rendered speech paragraph highlight") {
             state.value.state.playbackState == TtsPlaybackState.Playing && decorationProbe(scenario).getBoolean("visible")
         }
@@ -403,6 +398,7 @@ class ReaderTtsInstrumentedTest {
         assertEquals(TtsPlaybackState.Playing, state.value.state.playbackState)
         scenario.moveToState(Lifecycle.State.RESUMED)
         await("highlight on return") { decorationProbe(scenario).getBoolean("visible") }
+        composeRule.onNodeWithTag("reader-tts-more").performClick()
         composeRule.onNodeWithTag("reader-tts-stop").performClick()
         await("removed speech decoration") {
             val stopped = decorationProbe(scenario)

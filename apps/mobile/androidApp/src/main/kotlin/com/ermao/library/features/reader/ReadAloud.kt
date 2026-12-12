@@ -29,7 +29,6 @@ internal interface ReadAloud {
     fun resume()
     fun pause()
     fun stop()
-    fun skip(forward: Boolean)
     fun stepSpeed(faster: Boolean)
     fun configure(preferences: TtsPreferences)
     fun showReader()

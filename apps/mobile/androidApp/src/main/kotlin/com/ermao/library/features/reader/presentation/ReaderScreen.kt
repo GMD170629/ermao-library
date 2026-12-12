@@ -5,6 +5,8 @@ import android.view.ViewTreeObserver
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.layout.onSizeChanged
+import com.ermao.library.features.reader.SpeechDisplay
 import androidx.compose.material.icons.filled.Headphones
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
@@ -240,18 +242,19 @@ internal fun ReaderScreen(
         supportsVolumeKeys = true,
         supportsCustomFonts = false,
     )
-    var speechPanel by remember(controller) { mutableStateOf(false) }
-    var speakSelection by remember(controller) { mutableStateOf(false) }
+    val speech by controller?.speech?.display?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(SpeechDisplay()) }
+    val chapterId = if (speech.active) speech.chapterId else currentNavigationEntryId
     var panel by remember { mutableStateOf<ReaderPanel?>(null) }
     var panelTrigger by remember { mutableStateOf<ReaderPanel?>(null) }
     val panelFocus = remember { ReaderPanel.entries.associateWith { FocusRequester() } }
     val morphology = controller?.morphology ?: ReaderMorphology.Reflowable
     var adjacentChapters by remember(controller) { mutableStateOf(ReaderAdjacentChapters()) }
-    LaunchedEffect(controller, currentNavigationEntryId, controlsVisible) {
+    LaunchedEffect(controller, chapterId, controlsVisible) {
         val activeController = controller
         adjacentChapters = if (controlsVisible && activeController?.morphology == ReaderMorphology.Reflowable) {
             try {
-                resolveAdjacentChapters(activeController.loadTableOfContents(), currentNavigationEntryId)
+                resolveAdjacentChapters(activeController.loadTableOfContents(), chapterId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -362,18 +365,6 @@ internal fun ReaderScreen(
     ReaderWarmPageTheme(preferences.appearance.resolvedTheme(isSystemInDarkTheme()), preferences.appearance.eInk) {
         val colors = WarmPageThemeValues.colors
         ReaderSystemBarAppearance(colors.canvas)
-        if (speechPanel && controller?.speech != null) {
-            SpeechPanel(controller, checkNotNull(controller.speech),
-                onClose = { speechPanel = false },
-                onChapters = {
-                    speechPanel = false
-                    speakSelection = true
-                    navigationFailed = false
-                    requestContents()
-                    panel = ReaderPanel.Contents
-                },
-            )
-        }
         BoxWithConstraints(Modifier.fillMaxSize().background(colors.canvas).windowInsetsPadding(WindowInsets.displayCutout)) {
             val requestedPageWidth = when (morphology) {
                 ReaderMorphology.Reflowable -> preferences.epub.pageWidth
@@ -464,13 +455,7 @@ internal fun ReaderScreen(
                                             navigationMutex.withLock {
                                                 pendingNavigationId = entry.id
                                                 navigationFailed = false
-                                                if (speakSelection) {
-                                                    if (activeController.speakChapter(entry)) {
-                                                        speakSelection = false
-                                                        panel = null
-                                                        speechPanel = true
-                                                    } else navigationFailed = true
-                                                } else if (activeController.navigateTo(entry) is ReaderNavigationCompleted) {
+                                                if (activeController.navigateTo(entry) is ReaderNavigationCompleted) {
                                                     panel = null
                                                 } else {
                                                     navigationFailed = true
@@ -529,11 +514,23 @@ internal fun ReaderScreen(
                         }
                     },
                     onToggleBookmark = toggleCurrentBookmark,
-                    onSpeak = { panel = null; speechPanel = true },
+                    speech = speech,
+                    onSpeak = { panel = null; controller?.playTts() },
+                    onListen = { entry ->
+                        controller?.let { active ->
+                            coroutineScope.launch {
+                                val success = navigationMutex.withLock {
+                                    if (entry == null) active.speakFromHere() else active.speakChapter(entry)
+                                }
+                                if (!success) snackbarHostState.showFeedback(
+                                    navigationFailedMessage, OperationFeedbackKind.Failure, duration = SnackbarDuration.Short,
+                                )
+                            }
+                        }
+                    },
                     onClose = { coroutineScope.launch { navigationMutex.withLock { onClose() } } },
                     panelFocus = panelFocus,
                     onPanel = {
-                        speakSelection = false
                         val nextPanel = if (panel == it) null else it
                         if (nextPanel != null) panelTrigger = nextPanel
                         if (nextPanel == ReaderPanel.Contents) {
@@ -674,6 +671,8 @@ private fun ReaderControlOverlay(
     panelContent: @Composable (Boolean) -> Unit,
     onToggleBookmark: () -> Unit,
     onSpeak: () -> Unit,
+    speech: SpeechDisplay,
+    onListen: (ReaderTocEntry?) -> Unit,
     panelFocus: Map<ReaderPanel, FocusRequester>,
     onClose: () -> Unit,
     onPanel: (ReaderPanel) -> Unit,
@@ -710,11 +709,13 @@ private fun ReaderControlOverlay(
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.textPrimary,
                 )
-                if (controller?.speech != null) {
-                    com.ermao.library.ui.components.WarmPageIconAction(
-                        Icons.Filled.Headphones, stringResource(R.string.reader_tts_title), onSpeak,
-                        Modifier.testTag("reader-tts-open"), enabled = location != null,
-                    )
+                if (controller?.speech != null && !speech.active) {
+                    TextButton(onClick = onSpeak, enabled = location != null,
+                        modifier = Modifier.testTag("reader-tts-open")) {
+                        Icon(Icons.Filled.Headphones, null)
+                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                        Text(stringResource(R.string.reader_tts_title))
+                    }
                 }
                 run {
                     val activeBookmark = currentBookmark(bookmarks, location)
@@ -756,6 +757,8 @@ private fun ReaderControlOverlay(
             onPanel,
             onSeek,
             onNavigateChapter,
+            speech,
+            onListen,
             panelFocus,
             Modifier.fillMaxSize(),
         )
@@ -775,6 +778,8 @@ private fun ReaderBottomConsole(
     onPanel: (ReaderPanel) -> Unit,
     onSeek: (Double) -> Boolean,
     onNavigateChapter: (ReaderTocEntry) -> Unit,
+    speech: SpeechDisplay,
+    onListen: (ReaderTocEntry?) -> Unit,
     panelFocus: Map<ReaderPanel, FocusRequester>,
     modifier: Modifier = Modifier,
 ) {
@@ -868,6 +873,12 @@ private fun ReaderBottomConsole(
         }
     }
 
+    val showSpeech = speech.active || speech.state.failure != null
+    val browsing by controller?.browsingWhileListening?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(false) }
+    var more by remember(controller, panel, showSpeech) { mutableStateOf(false) }
+    var speechHeight by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
     val hasPanel by rememberUpdatedState(panel != null)
     val sheetState = rememberStandardBottomSheetState(
         confirmValueChange = { target -> target != SheetValue.Expanded || hasPanel },
@@ -878,7 +889,12 @@ private fun ReaderBottomConsole(
     }
     BoxWithConstraints(modifier.navigationBarsPadding()) {
         val compactHeight = READER_HOME_CONTENT_HEIGHT + 1.dp + READER_ANDROID_TOUCH_TARGET
-        val peekHeight = if (panel == null) compactHeight else maxHeight / 2
+        val peekHeight = when {
+            panel != null -> maxHeight / 2
+            showSpeech -> (READER_NAVIGATION_HEIGHT + READER_ANDROID_TOUCH_TARGET + 1.dp +
+                speechHeight + if (more) 0.dp else READER_HOME_PROGRESS_HEIGHT).coerceAtMost(maxHeight)
+            else -> compactHeight
+        }
         BottomSheetScaffold(
             modifier = Modifier.fillMaxSize(),
             scaffoldState = scaffoldState,
@@ -899,10 +915,16 @@ private fun ReaderBottomConsole(
                                 Box(Modifier.fillMaxWidth().weight(1f).testTag(READER_PANEL_WORKSPACE_TEST_TAG)) {
                                     panelContent(sheetState.currentValue == sheetState.targetValue)
                                 }
+                            } else if (showSpeech && controller?.speech != null) {
+                                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+                                    .onSizeChanged { speechHeight = with(density) { it.height.toDp() } }) {
+                                    SpeechPanel(controller, checkNotNull(controller.speech), speech,
+                                        adjacentChapters, browsing, more, { more = it }, onListen)
+                                }
                             } else {
                                 Spacer(Modifier.weight(1f))
                             }
-                            if (panel == null) {
+                            if (panel == null && !more) {
                                 Row(
                                     Modifier
                                         .fillMaxWidth()
@@ -910,7 +932,7 @@ private fun ReaderBottomConsole(
                                         .padding(horizontal = 8.dp, vertical = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    IconButton(onClick = goLeft, enabled = leftEnabled) {
+                                    if (!showSpeech) IconButton(onClick = goLeft, enabled = leftEnabled) {
                                         Icon(Icons.Default.ChevronLeft, stringResource(leftDescription))
                                     }
                                     ReaderSlider(
@@ -932,7 +954,10 @@ private fun ReaderBottomConsole(
                                             .semantics { contentDescription = progressDescription }
                                             .testTag(READER_PROGRESS_TEST_TAG),
                                     )
-                                    IconButton(onClick = goRight, enabled = rightEnabled) {
+                                    if (showSpeech) {
+                                        Text(java.text.NumberFormat.getPercentInstance().format(sliderProgress),
+                                            style = WarmPageThemeValues.typography.caption)
+                                    } else IconButton(onClick = goRight, enabled = rightEnabled) {
                                         Icon(Icons.Default.ChevronRight, stringResource(rightDescription))
                                     }
                                 }
