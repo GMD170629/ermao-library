@@ -122,10 +122,19 @@ class _StatementTrace:
     operation_record: dict[str, object] | None = None
 
 
+@dataclass(slots=True)
+class _TimingJSON:
+    """Keep the trace intact, encoding it only if a handler renders the record."""
+
+    fields: dict[str, object]
+
+    def __str__(self) -> str:
+        return json.dumps(self.fields, ensure_ascii=False, default=str, separators=(",", ":"))
+
+
 def _log_timing(event_name: str, *, level: int = logging.INFO, **fields: object) -> None:
     logger.log(
-        level, "%s %s", event_name,
-        json.dumps(fields, ensure_ascii=False, default=str, separators=(",", ":")),
+        level, "%s %s", event_name, _TimingJSON(fields),
         # The exception entry includes failed-statement timing and its full
         # transaction trace. Do not append a second file record for that error.
         extra={"unified_diagnostic": event_name == "database_statement_failed"},
@@ -149,6 +158,10 @@ def _finish_transaction(info: dict[str, Any], *, outcome: str, boundary_ms: floa
     if not isinstance(trace, _TransactionTrace):
         return
     elapsed_ms = (monotonic() - trace.started_at) * 1000
+    threshold = info.get("database_slow_write_threshold_seconds")
+    slow_write = trace.first_write_at is not None and threshold is not None and elapsed_ms > threshold * 1000
+    if not slow_write and not logger.isEnabledFor(logging.INFO):
+        return
     fields = {
         "outcome": outcome,
         "started_utc": trace.started_utc,
@@ -163,9 +176,8 @@ def _finish_transaction(info: dict[str, Any], *, outcome: str, boundary_ms: floa
         "slowest_statement_ms": round(trace.slowest_statement_ms, 2),
         **_usage_delta(trace.usage_started),
     }
-    _log_timing("database_transaction_finished", **fields)
-    threshold = info.get("database_slow_write_threshold_seconds")
-    if trace.first_write_at is not None and threshold is not None and elapsed_ms > threshold * 1000:
+    _log_timing("database_transaction_finished", level=logging.INFO, **fields)
+    if slow_write:
         _log_timing("database_write_transaction_slow", level=logging.WARNING, **fields)
         if isinstance(session_info, dict) and not session_info.get("diagnostics_storage"):
             session_info.setdefault("database_slow_transactions", []).append(
@@ -331,7 +343,7 @@ class _StatementBudgetCursor(sqlite3.Cursor):
                 _attach_database_trace(error, fields)
                 _log_timing("database_fetch_failed", level=logging.ERROR, **{key: value for key, value in fields.items() if key != "transaction_statements"})
             raise
-        if statement is not None:
+        if statement is not None and logger.isEnabledFor(logging.INFO):
             _log_timing(
                 "database_fetch_finished", phase=method,
                 duration_ms=round((monotonic() - started) * 1000, 2),
@@ -500,11 +512,10 @@ def create_sqlite_engine(
         if isinstance(cursor, _StatementBudgetCursor) and trace.operation_record is not None:
             cursor._diagnostic_statement = fields
             cursor._diagnostic_transaction = transaction if isinstance(transaction, _TransactionTrace) else None
-        _log_timing(
-            "database_statement_finished" if error is None else "database_statement_failed",
-            level=logging.ERROR if error is not None else logging.INFO,
-            **fields,
-        )
+        if error is not None:
+            _log_timing("database_statement_failed", level=logging.ERROR, **fields)
+        elif logger.isEnabledFor(logging.INFO):
+            _log_timing("database_statement_finished", level=logging.INFO, **fields)
         if error is not None and isinstance(transaction, _TransactionTrace):
             return {**fields, "transaction_statements": transaction.statements}
         return fields

@@ -29,18 +29,24 @@ class DailyFileHandler(logging.Handler):
         if getattr(record, "unified_diagnostic", False):
             return
         try:
-            from app.modules.system.infrastructure.log_files import append_log_event
+            from app.modules.system.infrastructure.log_files import (
+                append_runtime_log_event,
+            )
 
             level = "error" if record.levelno >= logging.ERROR else "warning" if record.levelno >= logging.WARNING else "info" if record.levelno >= logging.INFO else "debug"
-            metadata = {}
-            if record.exc_info and record.exc_info[1] is not None:
-                metadata["diagnostics"] = format_exception_diagnostics(record.exc_info[1])
-            append_log_event({
-                "id": f"log_{uuid4().hex}", "level": level, "source": record.name,
-                "actorType": "system", "actorId": None, "action": "runtime.message",
-                "message": record.getMessage(), "metadata": metadata,
-                "createdAt": datetime.fromtimestamp(record.created, UTC).isoformat(),
-            })
+
+            def render() -> dict[str, object]:
+                metadata = {}
+                if record.exc_info and record.exc_info[1] is not None:
+                    metadata["diagnostics"] = format_exception_diagnostics(record.exc_info[1])
+                return {
+                    "id": f"log_{uuid4().hex}", "level": level, "source": record.name,
+                    "actorType": "system", "actorId": None, "action": "runtime.message",
+                    "message": record.getMessage(), "metadata": metadata,
+                    "createdAt": datetime.fromtimestamp(record.created, UTC).isoformat(),
+                }
+
+            append_runtime_log_event(level, render)
         except Exception as error:  # noqa: BLE001 - isolate physical log output failure
             emergency_diagnostic("logging.file_handler_failed", error)
 

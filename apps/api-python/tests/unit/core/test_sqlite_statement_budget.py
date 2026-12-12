@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 import sqlalchemy as sa
@@ -31,6 +33,79 @@ from tests.support.log_events import log_records, one_log
 def test_statement_budget_and_lock_wait_share_thirty_second_cap() -> None:
     assert SQLITE_LOCK_WAIT_SECONDS == 30.0
     assert SQLITE_STATEMENT_TIMEOUT_SECONDS == 30.0
+
+
+def test_filtered_sql_timings_are_not_formatted_until_the_level_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    from app.core import logging_config
+    from app.db import sqlite
+    from app.modules.system.infrastructure import log_files
+
+    # In the API and worker the file handler accepts DEBUG records. The
+    # settings file, rather than Logger.isEnabledFor(), filters INFO.
+    monkeypatch.setattr(sqlite.logger, "handlers", [DailyFileHandler()])
+    monkeypatch.setattr(sqlite.logger, "propagate", False)
+    dumps = Mock(wraps=json.dumps)
+    monkeypatch.setattr(sqlite, "json", Mock(dumps=dumps))
+    new_id = Mock(wraps=logging_config.uuid4)
+    monkeypatch.setattr(logging_config, "uuid4", new_id)
+    engine = create_sqlite_engine(tmp_path / "logging.sqlite3")
+    try:
+        with caplog.at_level(logging.DEBUG, logger=sqlite.logger.name), engine.connect() as db:
+            row = sa.select(sa.literal("书"))
+            db.execute(row).all()
+            db.commit()
+            assert not dumps.called
+            assert not new_id.called
+            log_files.save_log_settings(3, "info")
+            assert db.execute(row).all() == [("书",)]
+            db.commit()
+            messages = [entry["message"] for entry in log_files.read_log_events()]
+            assert {message.split(" ", 1)[0] for message in messages} == {
+                "database_statement_started", "database_statement_finished",
+                "database_fetch_finished", "database_transaction_finished",
+            }
+            finished = next(m for m in messages if m.startswith("database_statement_finished "))
+            assert json.loads(finished.split(" ", 1)[1])["outcome"] == "ok"
+    finally:
+        engine.dispose()
+
+
+def test_log_settings_are_reread_only_on_file_change(monkeypatch, capsys) -> None:
+    from app.modules.system.infrastructure import log_files
+
+    log_files.save_log_settings(3, "error")
+    path = log_files.log_directory() / "settings.json"
+    reads = []
+    read_text = Path.read_text
+
+    def tracked_read(file, *args, **kwargs):
+        if file == path:
+            reads.append(file)
+        return read_text(file, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", tracked_read)
+    event = {"level": "info", "message": "source text"}
+    for _ in range(5):
+        assert not log_files.append_log_event(event)
+    assert len(reads) <= 1
+    # Simulate another process atomically publishing an equal-size file
+    # within the same timestamp tick.
+    replacement = path.with_suffix(".tmp")
+    timestamp = path.stat().st_mtime_ns
+    replacement.write_text(read_text(path).replace("error", "debug"), encoding="utf-8")
+    os.utime(replacement, ns=(timestamp, timestamp))
+    replacement.replace(path)
+    assert log_files.append_log_event(event)
+    path.write_text("{", encoding="utf-8")
+    assert not log_files.append_log_event(event)
+    stderr = capsys.readouterr().err
+    assert "JSONDecodeError" in stderr and "source text" in stderr
+    log_files.save_log_settings(3, "info")
+    assert log_files.append_log_event(event)
+    path.unlink()
+    assert not log_files.append_log_event(event)
 
 
 @pytest.mark.parametrize("migration", [False, True])

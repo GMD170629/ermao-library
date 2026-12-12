@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import heapq
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 from tempfile import SpooledTemporaryFile
 from time import monotonic, sleep
@@ -42,6 +43,21 @@ def log_settings() -> dict[str, Any]:
     path = log_directory() / "settings.json"
     if not path.is_file():
         return {"retentionDays": DEFAULT_RETENTION_DAYS, "minimumLevel": "error"}
+    # API and Worker publish via atomic replacement. Recheck identity on
+    # every operation, even within one timestamp tick, without a time window.
+    stat = path.stat()
+    version = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+    if not stat.st_ino:
+        return _read_settings(path)
+    return _settings_for_version(path, version).copy()
+
+
+@lru_cache(maxsize=1)
+def _settings_for_version(path: Path, version: tuple[int, ...]) -> dict[str, Any]:
+    return _read_settings(path)
+
+
+def _read_settings(path: Path) -> dict[str, Any]:
     value = json.loads(path.read_text(encoding="utf-8"))
     validate_log_retention_days(value["retentionDays"])
     if value["minimumLevel"] not in LOG_LEVELS:
@@ -101,13 +117,23 @@ def prune_log_files(*, today: date | None = None) -> int:
 
 
 def append_log_event(event: dict[str, Any]) -> bool:
+    return append_runtime_log_event(event.get("level", ""), lambda: event)
+
+
+def append_runtime_log_event(level: str, render: Callable[[], dict[str, Any]]) -> bool:
     """Isolate all outlet failures, preserving the operation's result."""
     if _writing.get():
         return False
     token = _writing.set(True)
+    event = None
     try:
         settings = log_settings()
-        if LOG_LEVELS.index(event["level"]) < LOG_LEVELS.index(settings["minimumLevel"]):
+        if LOG_LEVELS.index(level) < LOG_LEVELS.index(settings["minimumLevel"]):
+            return False
+        try:
+            event = render()
+        except Exception as error:  # noqa: BLE001 - rendering is isolated from the caller
+            emergency_diagnostic("logging.file_handler_failed", error)
             return False
         now = datetime.now().astimezone()
         path = log_directory() / "api" / f"{now.date().isoformat()}.jsonl"
@@ -123,6 +149,8 @@ def append_log_event(event: dict[str, Any]) -> bool:
     except Exception as error:  # noqa: BLE001 - never recurse into the failed outlet
         emergency_diagnostic("system.log_file_write_failed", error)
         # Preserve the original complete record even when its file cannot be written.
+        if event is None:
+            event = render()
         emergency_diagnostic("system.log_file_original", RuntimeError(json.dumps(event, ensure_ascii=False, default=str)))
         return False
     finally:
