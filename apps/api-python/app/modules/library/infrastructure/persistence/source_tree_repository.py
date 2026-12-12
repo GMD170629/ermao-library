@@ -813,11 +813,13 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
     ) -> ResourceImportInputs | None:
         resource = LibraryReadableResource
         node = LibrarySourceNode
+        asset = LibraryResourceAsset
         row = self._session.execute(
             self._import_version_query(resource_id, source_node_id).add_columns(
                 resource.book_id, resource.source_node_id, resource.adapter_id, resource.format,
                 node.relative_path, node.physical_kind, Library.root_path,
-            )
+                asset.import_state.label("asset_state"), asset.processed_source_version,
+            ).outerjoin(asset, and_(asset.resource_id == resource.id, asset.source_node_id == node.id))
         ).one_or_none()
         if row is None:
             return None
@@ -837,6 +839,8 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
             relative_path=row.relative_path, resource_relative_path=anchor_path,
             root_path=Path(row.root_path), version=version,
             metadata_priority=SqlAlchemyLocalMetadataPriority(self._session).load(),
+            asset_ready=row.asset_state == AssetImportState.READY.value,
+            processed_source_version=row.processed_source_version,
         )
 
     def regular_file_import_version(
@@ -1063,22 +1067,6 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
             return False
         return resource.format == "PDF"
 
-    def save_asset_local_metadata(
-        self,
-        *,
-        resource_id: str,
-        asset_id: str,
-        observations: tuple[LocalMetadataObservation, ...],
-        cover_path: str | None,
-    ) -> None:
-        """Save observations for this asset without resolving the resource."""
-        asset = self._session.get(LibraryResourceAsset, asset_id)
-        if asset is None or asset.resource_id != resource_id:
-            raise LookupError(asset_id)
-        asset.local_metadata_candidates = encode_observations(observations)
-        asset.local_cover_path = cover_path
-        self._session.flush()
-
     def refresh_resource_local_metadata(self, resource_id: str, priority: tuple[LocalMetadataSource, ...]) -> None:
         """Resolve persisted ready-asset observations in canonical resource order."""
         resource = self._session.get(LibraryReadableResource, resource_id)
@@ -1216,6 +1204,8 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
         failure_reason: str | None,
         metadata: ResourceAssetMetadataInput | None = None,
         processed_source_version: str | None = None,
+        observations: tuple[LocalMetadataObservation, ...] | None = None,
+        cover_path: str | None = None,
     ) -> str:
         # Keep the existing port field for compatibility, but persist the canonical
         # SourceNode path computed below instead of adapter-provided ordering hints.
@@ -1267,6 +1257,7 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
                 LibraryResourceAsset.source_node_id == source_node_id,
             )
         )
+        new_asset = row is None
         if row is None:
             row = LibraryResourceAsset(
                 id=import_row_id(),
@@ -1289,9 +1280,12 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
         ):
             row.processed_source_version = processed_source_version
         row.failure_reason = failure_reason
+        if observations is not None:
+            row.local_metadata_candidates = encode_observations(observations)
+            row.local_cover_path = cover_path
         self._session.flush()
         if metadata is not None:
-            metadata_row = self._session.get(LibraryResourceAssetMetadata, row.id)
+            metadata_row = None if new_asset else self._session.get(LibraryResourceAssetMetadata, row.id)
             if metadata_row is None:
                 metadata_row = LibraryResourceAssetMetadata(asset_id=row.id)
                 self._session.add(metadata_row)
@@ -1748,40 +1742,6 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
                         previous.cover_path or candidate.cover_path,
                     )
         return tuple(merged.values())
-
-    def asset_has_processed_version(
-        self,
-        *,
-        resource_id: str,
-        source_node_id: str,
-        version: str,
-    ) -> bool:
-        return (
-            self._session.scalar(
-                select(LibraryResourceAsset.id).where(
-                    LibraryResourceAsset.resource_id == resource_id,
-                    LibraryResourceAsset.source_node_id == source_node_id,
-                    LibraryResourceAsset.import_state == "READY",
-                    LibraryResourceAsset.processed_source_version == version,
-                )
-            )
-            is not None
-        )
-
-    def asset_was_imported(self, *, resource_id: str, source_node_id: str) -> bool:
-        return (
-            self._session.scalar(
-                select(LibraryResourceAsset.id).where(
-                    LibraryResourceAsset.resource_id == resource_id,
-                    LibraryResourceAsset.source_node_id == source_node_id,
-                    (
-                        LibraryResourceAsset.processed_source_version.is_not(None)
-                        | (LibraryResourceAsset.import_state == AssetImportState.READY.value)
-                    ),
-                )
-            )
-            is not None
-        )
 
     def count_ready_assets(self, resource_id: str) -> int:
         return int(

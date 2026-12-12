@@ -1641,6 +1641,17 @@ def test_resource_step_reads_only_import_inputs_and_rechecks_version_once(tmp_pa
             assert all('"ignorePatterns"' not in sql and '"scanContextVersion"' not in sql for sql in inputs)
             assert '"rootPath"' in inputs[0] and '"rootPath"' not in inputs[1]
             assert '"relativePath"' not in inputs[1]
+            assert '"processedSourceVersion"' in inputs[0]
+            assert '"LibraryResourceAsset"' not in inputs[1]
+            assert not any(
+                '"LibraryResourceAsset"' in sql
+                for sql in statements[statements.index(inputs[0]) + 1 : statements.index(inputs[1])]
+            )
+            assert not any('"LibraryResourceAssetMetadata"' in sql for sql in statements)
+            saved = pipeline.books_resources.resource_import_inputs(
+                resource_id=resource_id, source_node_id=node_id
+            )
+            assert saved is not None and saved.asset_ready and saved.processed_source_version
     finally:
         engine.dispose()
 

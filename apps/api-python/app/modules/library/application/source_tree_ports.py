@@ -155,6 +155,8 @@ class ResourceImportInputs:
     root_path: Path
     version: ResourceImportVersion
     metadata_priority: tuple[LocalMetadataSource, ...] = DEFAULT_LOCAL_METADATA_PRIORITY
+    asset_ready: bool = False
+    processed_source_version: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -409,16 +411,6 @@ class BookResourceRepositoryPort(Protocol):
     ) -> bool:
         """Whether this source is the first registered page and cover is unprotected."""
 
-    def save_asset_local_metadata(
-        self,
-        *,
-        resource_id: str,
-        asset_id: str,
-        observations: tuple[LocalMetadataObservation, ...],
-        cover_path: str | None,
-    ) -> None:
-        """Persist one asset's observations; do not merge resource metadata."""
-
     def refresh_resource_local_metadata(self, resource_id: str, priority: tuple[LocalMetadataSource, ...]) -> None: ...
 
     def apply_local_metadata(
@@ -447,19 +439,9 @@ class BookResourceRepositoryPort(Protocol):
         failure_reason: str | None,
         metadata: ResourceAssetMetadataInput | None = None,
         processed_source_version: str | None = None,
+        observations: tuple[LocalMetadataObservation, ...] | None = None,
+        cover_path: str | None = None,
     ) -> str: ...
-
-    def asset_has_processed_version(
-        self,
-        *,
-        resource_id: str,
-        source_node_id: str,
-        version: str,
-    ) -> bool: ...
-
-    def asset_was_imported(self, *, resource_id: str, source_node_id: str) -> bool:
-        """Whether this source has a successful import, including invalidated assets."""
-        ...
 
     def count_ready_assets(self, resource_id: str) -> int: ...
 

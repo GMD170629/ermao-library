@@ -375,27 +375,21 @@ class ProcessReadableResourceImportTask:
         if resource_is_directory:
             return self._execute_directory(task_id, context, run=run)
         # Rescans invalidate state but retain the last successful source version.
-        previously_imported = self._books_resources.asset_was_imported(
-            resource_id=resource_id, source_node_id=source_node_id
-        )
-        self._uow.release_before_io()
+        last_version = context.resource.processed_source_version
+        previously_imported = context.resource.asset_ready or last_version is not None
         absolute = self._filesystem.resolve_under_root(root_path, relative_path)
         resource_absolute = self._filesystem.resolve_under_root(
             root_path, resource_relative_path
         )
         observation = self._filesystem.observe_readable_file(absolute)
         processed_version = self._processed_version(context, observation)
-        if processed_version is not None:
-            already_processed = self._books_resources.asset_has_processed_version(
-                resource_id=resource_id,
-                source_node_id=source_node_id,
-                version=processed_version,
+        if (
+            context.resource.asset_ready and processed_version is not None
+            and processed_version == last_version and not run.force_reimport
+        ):
+            return self._refresh_single_file_metadata(
+                task_id, context, resource_absolute, run=run
             )
-            self._uow.release_before_io()
-            if already_processed and not run.force_reimport:
-                return self._refresh_single_file_metadata(
-                    task_id, context, resource_absolute, run=run
-                )
         # Admission applies only to new source files. Existing imported originals
         # remain readable and may refresh metadata even when above today's limit.
         try:
@@ -1232,6 +1226,11 @@ class ProcessReadableResourceImportTask:
         The existing repository remains the authority for topology validation.
         """
         if parsed.ok and parsed.asset is not None:
+            if observations is None and parsed.local_metadata is not None:
+                observations = tuple(
+                    LocalMetadataObservation(candidate.source, candidate.metadata, None)
+                    for candidate in parsed.local_metadata.candidates
+                )
             asset_id = self._books_resources.upsert_asset(
                 library_id=library_id,
                 resource_id=resource_id,
@@ -1242,6 +1241,8 @@ class ProcessReadableResourceImportTask:
                 sort_key=sort_key,
                 failure_reason=None,
                 processed_source_version=processed_source_version,
+                observations=observations,
+                cover_path=cover_path,
                 metadata=ResourceAssetMetadataInput(
                     title=parsed.asset.title,
                     mime_type=parsed.asset.mime_type,
@@ -1259,24 +1260,6 @@ class ProcessReadableResourceImportTask:
                 asset_id=asset_id,
                 units=parsed.asset.navigation_units,
             )
-            if parsed.local_metadata is not None or observations is not None:
-                self._books_resources.save_asset_local_metadata(
-                    resource_id=resource_id,
-                    asset_id=asset_id,
-                    observations=(
-                        observations
-                        if observations is not None
-                        else tuple(
-                            LocalMetadataObservation(
-                                candidate.source, candidate.metadata, None
-                            )
-                            for candidate in parsed.local_metadata.candidates
-                        )
-                        if parsed.local_metadata is not None
-                        else ()
-                    ),
-                    cover_path=cover_path,
-                )
             return asset_id
 
         summary = parsed.error_summary or parsed.error_code or "PARSE_FAILED"
