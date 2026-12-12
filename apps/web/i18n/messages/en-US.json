@@ -2446,6 +2446,7 @@
   "留空使用默认识别。模板只补充书内和 OPF 缺少的字段，未匹配时保留原名。更改后下次扫描会更新已有图书。": "Leave blank for default detection. Templates fill gaps in embedded and OPF metadata. Unmatched names are kept as is. Changes apply to existing books on the next scan.",
   "使用示例": "Use example",
   "预览文件名或目录名": "Preview a filename or folder name",
+  "三体.黑暗森林[重庆出版社][2008].epub": "Three-Body.The Dark Forest[Chongqing Publishing House][2008].epub",
   "按目录名预览": "Preview as a folder name",
   "正在预览…": "Generating preview…",
   "预览失败，请重试": "Preview failed. Try again.",

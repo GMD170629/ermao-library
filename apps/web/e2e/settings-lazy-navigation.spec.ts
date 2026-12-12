@@ -414,6 +414,11 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
     await expect(forms).toHaveCount(2);
     const create = forms.nth(0);
     const edit = forms.nth(1);
+    await create.getByRole('button', { name: chinese ? /使用示例/ : /Use example/ }).click();
+    const previewName = create.getByLabel(chinese ? '预览文件名或目录名' : 'Preview a filename or folder name');
+    const sample = chinese ? '三体.黑暗森林[重庆出版社][2008].epub' : 'Three-Body.The Dark Forest[Chongqing Publishing House][2008].epub';
+    await expect(previewName).toHaveValue(sample);
+    await expect(previewName).toHaveAttribute('placeholder', sample);
     const name = edit.getByRole('textbox', { name: chinese ? '名称' : 'Name', exact: true });
     await expect(name).toHaveValue('Existing library');
     await expect(edit.getByRole('combobox')).toHaveValue('/library');
