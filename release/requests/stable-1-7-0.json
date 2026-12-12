@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "stable-1-7-0",
+  "sourceCommit": "12ef48ee696fd2151955b767823967f5a956401c",
+  "channel": "stable",
+  "targets": [
+    "android"
+  ],
+  "versions": {
+    "android": "1.7.0"
+  },
+  "promoteLatest": true,
+  "notes": {
+    "zh-CN": "## 新增：\n\n1. Android 支持朗读可重排的 EPUB、TXT、FB2、MOBI、AZW、AZW3 和 PRC 图书。在图书详情点「听书」即可从上次阅读位置开播，也可以点阅读页右上角的耳机图标，从当前可见段落开始听。\n2. 朗读时自动翻页并高亮当前段落。手动翻页或跳转目录时声音继续播放。点顶部暂停图标可结束听书并停留在当前页面，再点耳机即可从这里起听。\n3. 离开阅读页或锁屏后仍可继续收听。迷你播放器和系统媒体控件支持暂停、继续和返回朗读位置。\n4. 阅读器的「设置」中新增「听书」分组，可在播放前或播放中调整语速、选择系统音色。需要联网的音色会单独标注。\n\n## 修复：\n\n1. 修复 Android 上部分图书因副标题字段导致详情或分卷列表加载失败的问题。\n2. 图书详情加载失败时会提示重试，只有内容不存在或无权访问时才显示「内容不可访问」。",
+    "en-US": "## Added:\n\n1. Android can now read reflowable EPUB, TXT, FB2, MOBI, AZW, AZW3, and PRC books aloud. Tap Listen on the book details page to start at your last reading position, or tap the headphones in the reader to start at the first visible paragraph.\n2. The reader turns pages automatically and highlights the current paragraph. You can browse other pages or chapters while listening. Tap the pause icon in the toolbar to end listening and keep your place on screen. Tap the headphones again to start from there.\n3. Listening continues when you leave the reader or lock your screen. Use the mini player or system media controls to pause, resume, or return to the passage being read.\n4. Adjust the speed and choose a system voice in the new Listening section of reader settings, before or during playback. Voices that require a network connection are labeled.\n\n## Fixed:\n\n1. Fixed an issue where the subtitle field could prevent some book details or volume lists from loading on Android.\n2. Book details now prompt you to retry after a loading error. The content unavailable message only appears when the book is missing or you no longer have access."
+  },
+  "android": {
+    "destination": "github-apk",
+    "buildNumber": 21
+  }
+}
