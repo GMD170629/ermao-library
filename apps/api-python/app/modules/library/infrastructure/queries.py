@@ -30,10 +30,7 @@ from app.models.auth import User
 from app.modules.library.application.filter_ast import FilterCondition, FilterExpression
 from app.modules.library.application.queries import SmartShelfCriteria
 from app.modules.library.infrastructure.books import book_ids_statement
-from app.modules.library.infrastructure.filter_query import (
-    compile_filter_expression,
-    resolve_library_roots,
-)
+from app.modules.library.infrastructure.filter_query import compile_filter_expression
 from app.modules.reader.public import ReaderV5LibraryPresentationQueryPort
 
 
@@ -155,9 +152,6 @@ class SqlAlchemyLibraryQueries:
                 user_id=user_id,
                 shelf_owner_user_id=user_id,
                 reader_queries=self._reader_queries,
-                library_roots=resolve_library_roots(
-                    self._db, criteria.filters, context
-                ),
             )
             if dynamic is not None:
                 predicates.append(dynamic)

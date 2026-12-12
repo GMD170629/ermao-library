@@ -10,6 +10,7 @@ from app.db.runner import alembic_config_for_engine
 from app.db.sqlite import create_sqlite_engine
 from app.models import LibraryBook, LibraryBookMetadata, LibrarySourceNode, User
 from app.modules.library.application.book_list import BookListQuery
+from app.modules.library.application.filter_ast import FilterCondition, FilterExpression
 from app.modules.library.infrastructure.book_list import list_books
 from app.modules.library.infrastructure.books import book_ids_statement
 from app.modules.reader.infrastructure.v5_library_queries import (
@@ -30,7 +31,8 @@ def test_identity_query_joins_metadata_only_for_used_expressions(metadata):
 
 
 @pytest.mark.parametrize("page", [1, 1000])
-def test_book_count_is_metadata_free_and_page_hydration_is_bounded(db_session, page):
+@pytest.mark.parametrize("scoped_sort", [None, "updated", "recent_import"])
+def test_book_count_is_metadata_free_and_page_hydration_is_bounded(db_session, page, scoped_sort):
     db = db_session
     now = datetime.now(UTC)
     user = User(
@@ -66,6 +68,7 @@ def test_book_count_is_metadata_free_and_page_hydration_is_bounded(db_session, p
                     "library_id": "test-library",
                     "source_node_id": f"node-{i:06d}",
                     "visibility_state": "VISIBLE",
+                    "created_at": now,
                     "updated_at": now,
                 }
                 for i in range(start, start + 1000)
@@ -100,7 +103,14 @@ def test_book_count_is_metadata_free_and_page_hydration_is_bounded(db_session, p
         result = list_books(
             db,
             user,
-            BookListQuery(page=page, requested_page_size=20),
+            BookListQuery(
+                page=page,
+                requested_page_size=20,
+                sort=scoped_sort or "updated",
+                filter_expression=FilterExpression(
+                    "ALL", (FilterCondition("library", "equals", "test-library"),)
+                ) if scoped_sort else None,
+            ),
             reader_queries=SqlAlchemyReaderV5LibraryPresentationQueries(db),
         )
     finally:
@@ -111,6 +121,7 @@ def test_book_count_is_metadata_free_and_page_hydration_is_bounded(db_session, p
     assert [b["id"] for b in result.books] == [
         f"book-{i:06d}" for i in range(20000 - (page - 1) * 20 - 1, 20000 - page * 20 - 1, -1)
     ]
+    assert not any("rootPath" in record["sql"] for record in records)
     assert "LibraryBookMetadata" not in records[0]["sql"]
     assert "LEFT OUTER JOIN" in records[1]["sql"]
     assert records[1]["steps"] < 30_000
@@ -121,11 +132,18 @@ def test_book_count_is_metadata_free_and_page_hydration_is_bounded(db_session, p
         )
         .all()
     )
-    assert any(
-        "LibraryBook_visible_updated_page_idx" in row[3]
-        or "LibraryBook_library_updated_page_idx" in row[3]
-        for row in plan
-    )
+    if scoped_sort:
+        key = "imported" if scoped_sort == "recent_import" else "updated"
+        assert any(f"LibraryBook_library_{key}_page_idx" in row[3] for row in plan), plan
+        # The outer projection may reorder the current page only.
+        assert sum("TEMP B-TREE FOR ORDER BY" in row[3] for row in plan) <= 1, plan
+        assert "ORDER BY" not in records[0]["sql"]
+    else:
+        assert any(
+            "LibraryBook_visible_updated_page_idx" in row[3]
+            or "LibraryBook_library_updated_page_idx" in row[3]
+            for row in plan
+        )
 
 
 @pytest.mark.parametrize("partial", [False, True])

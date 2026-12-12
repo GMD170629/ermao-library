@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from typing import cast as typing_cast
@@ -20,14 +19,13 @@ from sqlalchemy import (
     select,
     true,
 )
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import aliased
 
 from app.core.authorization import (
     AuthorizationContext,
     resource_visibility_predicate,
 )
 from app.models import (
-    Library,
     LibraryBook,
     LibraryBookFacet,
     LibraryBookMetadata,
@@ -177,43 +175,6 @@ def _relation_text(
     return not_(predicate) if negative else predicate
 
 
-def resolve_library_roots(
-    db: Session,
-    expression: FilterExpression,
-    context: AuthorizationContext,
-) -> dict[str, str]:
-    conditions = tuple(c for c in expression.conditions if c.field == "library")
-    if not conditions:
-        return {}
-    include_all = any(c.operator in {"is_empty", "is_not_empty"} for c in conditions)
-    requested_ids = {str(c.value) for c in conditions if c.value is not None}
-    statement = select(Library.id, Library.root_path).where(Library.deletion_requested_at.is_(None))
-    if not context.is_admin:
-        statement = statement.where(Library.id.in_(context.library_ids))
-    if not include_all:
-        if not requested_ids:
-            return {}
-        statement = statement.where(Library.id.in_(requested_ids))
-    return {
-        str(library_id): _normalized_library_root(str(root_path))
-        for library_id, root_path in db.execute(statement).all()
-        if _normalized_library_root(str(root_path))
-    }
-
-
-def _normalized_library_root(root_path: str) -> str:
-    normalized = root_path.strip()
-    if normalized in {"/", "\\"}:
-        return normalized
-    if (
-        len(normalized) >= 3
-        and normalized[1] == ":"
-        and set(normalized[2:]).issubset({"/", "\\"})
-    ):
-        return normalized[:3]
-    return normalized.rstrip("/\\")
-
-
 def reading_status_predicate(
     context: AuthorizationContext,
     user_id: str,
@@ -265,10 +226,8 @@ def _condition(
     context: AuthorizationContext,
     user_id: str | None,
     shelf_owner_user_id: str | None,
-    library_roots: Mapping[str, str],
     reader_queries: ReaderV5LibraryPresentationQueryPort,
 ) -> ColumnElement[bool]:
-    del library_roots
     field = condition.field
     if field == "readingStatus" and user_id:
         return _reading_status(
@@ -383,7 +342,6 @@ def compile_filter_expression(
     context: AuthorizationContext,
     user_id: str | None = None,
     shelf_owner_user_id: str | None = None,
-    library_roots: Mapping[str, str] | None = None,
     reader_queries: ReaderV5LibraryPresentationQueryPort,
 ) -> ColumnElement[bool] | None:
     predicates = [
@@ -392,7 +350,6 @@ def compile_filter_expression(
             context=context,
             user_id=user_id,
             shelf_owner_user_id=shelf_owner_user_id,
-            library_roots=library_roots or {},
             reader_queries=reader_queries,
         )
         for condition in expression.conditions

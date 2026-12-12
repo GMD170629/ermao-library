@@ -19,10 +19,7 @@ from app.modules.library.application.filter_options import (
     FILTER_FIELD_DEFINITIONS,
     LibraryFilterFieldDefinition,
 )
-from app.modules.library.infrastructure.filter_query import (
-    compile_filter_expression,
-    resolve_library_roots,
-)
+from app.modules.library.infrastructure.filter_query import compile_filter_expression
 from app.modules.reader.public import ReaderV5LibraryPresentationQueryPort
 
 
@@ -132,7 +129,6 @@ def compile_filter_predicate(
         return None, str(exc)
     context = _authorization_context_for_user(db, user_id)
     try:
-        library_roots = resolve_library_roots(db, expression, context)
         return (
             compile_filter_expression(
                 expression,
@@ -140,7 +136,6 @@ def compile_filter_predicate(
                 user_id=user_id,
                 shelf_owner_user_id=shelf_owner_user_id,
                 reader_queries=reader_queries,
-                library_roots=library_roots,
             ),
             None,
         )

@@ -55,7 +55,6 @@ from app.modules.library.infrastructure.books import (
 from app.modules.library.infrastructure.filter_query import (
     compile_filter_expression,
     reading_status_predicate,
-    resolve_library_roots,
 )
 from app.modules.reader.public import (
     ReaderV5LibraryPresentationQueryPort,
@@ -88,7 +87,6 @@ def _resource_exists(
 
 
 def _predicates(
-    db: Session,
     context: AuthorizationContext,
     user: User,
     query: BookListQuery,
@@ -151,7 +149,6 @@ def _predicates(
             user_id=user.id,
             shelf_owner_user_id=user.id,
             reader_queries=reader_queries,
-            library_roots=resolve_library_roots(db, query.filter_expression, context),
         )
         if dynamic is not None:
             predicates.append(dynamic)
@@ -416,7 +413,7 @@ def list_books(
     reader_queries: ReaderV5LibraryPresentationQueryPort,
 ) -> BookListResult:
     context = authorization_context(db, user)
-    predicates = _predicates(db, context, user, query, reader_queries)
+    predicates = _predicates(context, user, query, reader_queries)
     term = (query.search or query.keyword or "").strip().casefold()
     # Preserve the ignored view and wildcard-only behavior, including Books
     # without metadata. Other searches drive identity lookup from their index.
@@ -430,9 +427,18 @@ def list_books(
     )
     page = max(1, query.page)
     complete_match_ids: tuple[str, ...] = ()
+    # A single library equality leaves the date index in page order. Reuse
+    # the indexed count and nearer-end traversal instead of sorting every ID.
+    filters = query.filter_expression
+    single_library = (
+        filters is not None
+        and len(filters.conditions) == 1
+        and filters.conditions[0].field == "library"
+        and filters.conditions[0].operator == "equals"
+    )
     if query.sort == "title" or (query.sort == "recent_read" and bool(query.search)) or (
         query.sort in {"recent_import", "updated"}
-        and (query.search or query.keyword or query.filter_expression is not None)
+        and (query.search or query.keyword or (filters is not None and not single_library))
     ):
         # Count and page the same authorized set, retaining only required sort
         # keys. Display metadata is read after selecting the page.
