@@ -167,9 +167,7 @@ def build_readable_resource_pipeline(
         covers=FilesystemLocalCoverPublication(runtime_settings.resolved_storage_root),
     )
     process_import = ProcessReadableResourceImportTask(
-        libraries=libraries,
         filesystem=filesystem,
-        source_nodes=source_nodes,
         books_resources=books_resources,
         adapters=adapters,
         queue=queue,

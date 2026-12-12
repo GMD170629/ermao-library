@@ -25,17 +25,13 @@ from app.modules.imports.application.readable_resource.ports import (
     BookResourceRepositoryPort,
     ClockPort,
     FileParseResult,
-    LibraryConfigPort,
     LibraryImportTaskQueuePort,
     LocalCoverPublicationPort,
     PipelineLogPort,
     PreparedLocalCover,
-    ReadableResourceRecord,
     RegularFileObservation,
     ResourceAdapterExecutorPort,
     SidecarWritebackPort,
-    SourceNodeRecord,
-    SourceNodeRepositoryPort,
     SourceTreeFilesystemPort,
     UnitOfWorkPort,
 )
@@ -50,6 +46,7 @@ from app.modules.library.public import (
     DirectoryImportMember,
     DirectoryMemberPage,
     ResourceAssetMetadataInput,
+    ResourceImportInputs,
     ResourceNavigationUnitInput,
     SourceNodePhysicalKind,
 )
@@ -177,13 +174,13 @@ class _QueuedResourceImportRun:
 
 @dataclass(frozen=True, slots=True)
 class ResourceImportContext:
-    resource: ReadableResourceRecord
-    node: SourceNodeRecord
-    resource_node: SourceNodeRecord
-    root_path: Path
+    resource: ResourceImportInputs
     adapter: ResourceAdapterSpec | None
     local_metadata_priority: tuple[LocalMetadataSource, ...]
-    filename_template: str | None = None
+
+    @property
+    def filename_template(self) -> str | None:
+        return self.resource.version.filename_template
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,9 +194,7 @@ class ProcessReadableResourceImportTask:
     def __init__(
         self,
         *,
-        libraries: LibraryConfigPort,
         filesystem: SourceTreeFilesystemPort,
-        source_nodes: SourceNodeRepositoryPort,
         books_resources: BookResourceRepositoryPort,
         adapters: ResourceAdapterExecutorPort,
         queue: LibraryImportTaskQueuePort,
@@ -210,9 +205,7 @@ class ProcessReadableResourceImportTask:
         covers: LocalCoverPublicationPort | None = None,
         first_page_covers: FirstPageCoverPort | None = None,
     ) -> None:
-        self._libraries = libraries
         self._filesystem = filesystem
-        self._source_nodes = source_nodes
         self._books_resources = books_resources
         self._adapters = adapters
         self._queue = queue
@@ -334,8 +327,8 @@ class ProcessReadableResourceImportTask:
         }
         if (
             (adapter.is_directory_adapter and not resource_is_directory)
-            or context.node.id != context.resource.source_node_id
-            or context.node.physical_kind
+            or context.resource.node_id != context.resource.source_node_id
+            or context.resource.physical_kind
             is not (
                 SourceNodePhysicalKind.DIRECTORY
                 if resource_is_directory
@@ -366,11 +359,10 @@ class ProcessReadableResourceImportTask:
         task_id = run.operation_id
         resource_id = context.resource.id
         library_id = context.resource.library_id
-        source_node_id = context.node.id
-        node = context.node
-        relative_path = node.relative_path
-        resource_relative_path = context.resource_node.relative_path
-        root_path = context.root_path
+        source_node_id = context.resource.node_id
+        relative_path = context.resource.relative_path
+        resource_relative_path = context.resource.resource_relative_path
+        root_path = context.resource.root_path
         adapter = context.adapter
         assert adapter is not None
         role = adapter.asset_role
@@ -494,19 +486,10 @@ class ProcessReadableResourceImportTask:
                 task_was_cancelled = not run.is_current()
                 input_changed = False
                 if not task_was_cancelled:
-                    current_context = self.load_resource_context(
-                        resource_id=resource_id, source_node_id=source_node_id
-                    )
-                    task_was_cancelled = current_context is None
-                    input_changed = current_context is not None and (
-                        current_observation != observation
-                        or current_context.filename_template != context.filename_template
-                        or current_context.node.observed_size_bytes
-                        != context.node.observed_size_bytes
-                        or current_context.node.observed_mtime_ns
-                        != context.node.observed_mtime_ns
-                        or current_context.resource.adapter_version
-                        != context.resource.adapter_version
+                    current_version = self._books_resources.regular_file_import_version(context.resource)
+                    task_was_cancelled = current_version is None
+                    input_changed = current_version is not None and (
+                        current_observation != observation or current_version != context.resource.version
                     )
                     if input_changed:
                         run.fail(
@@ -521,7 +504,7 @@ class ProcessReadableResourceImportTask:
                         resource_id=resource_id,
                         source_node_id=source_node_id,
                         role=role,
-                        sort_key=node.relative_path,
+                        sort_key=relative_path,
                         processed_source_version=processed_version,
                         observations=tuple(
                             LocalMetadataObservation(
@@ -745,7 +728,7 @@ class ProcessReadableResourceImportTask:
         assert adapter is not None
         resource_id = context.resource.id
         absolute = self._filesystem.resolve_under_root(
-            context.root_path, context.node.relative_path
+            context.resource.root_path, context.resource.relative_path
         )
         changed = False
         batch: list[DirectoryAssetResult] = []
@@ -775,7 +758,7 @@ class ProcessReadableResourceImportTask:
             if Path(member.node.name).suffix.lower() not in adapter.file_extensions:
                 continue
             path = self._filesystem.resolve_under_root(
-                context.root_path, member.node.relative_path
+                context.resource.root_path, member.node.relative_path
             )
             before = self._filesystem.observe_readable_file(path)
             version = self._processed_version(context, before)
@@ -989,7 +972,7 @@ class ProcessReadableResourceImportTask:
                                 continue
                             cover_content = self._first_page_covers.extract(
                                 path=self._filesystem.resolve_under_root(
-                                    context.root_path, cover_candidate.node.relative_path
+                                    context.resource.root_path, cover_candidate.node.relative_path
                                 ),
                                 source_format="IMAGE_DIR",
                             )
@@ -1111,7 +1094,7 @@ class ProcessReadableResourceImportTask:
                 context.resource.adapter_id,
                 context.adapter.adapter_version
                 if context.adapter is not None
-                else context.resource.adapter_version,
+                else context.resource.version.adapter_version,
                 context.resource.format,
             ],
             separators=(",", ":"),
@@ -1121,23 +1104,16 @@ class ProcessReadableResourceImportTask:
         self, *, resource_id: str, source_node_id: str
     ) -> ResourceImportContext | None:
         """Read immutable import inputs; callers close the read scope before I/O."""
-        resource = self._books_resources.get_resource(resource_id)
-        node = self._source_nodes.get(source_node_id)
-        if resource is None or node is None:
+        resource = self._books_resources.resource_import_inputs(
+            resource_id=resource_id, source_node_id=source_node_id,
+        )
+        if resource is None:
             return None
-        resource_node = node if resource.source_node_id == node.id else self._source_nodes.get(resource.source_node_id)
-        if resource_node is None:
-            return None
-        library = self._libraries.get_library(resource.library_id)
         return ResourceImportContext(
             resource=resource,
-            node=node,
-            resource_node=resource_node,
-            root_path=library.root_path,
-            filename_template=library.filename_template,
             adapter=self._resolve_adapter(resource.adapter_id),
             local_metadata_priority=filename_source_order(
-                library.metadata_priority, library.filename_template,
+                resource.metadata_priority, resource.version.filename_template,
             ),
         )
 
@@ -1153,7 +1129,7 @@ class ProcessReadableResourceImportTask:
         """Prepare resource artwork outside the persistence transaction."""
         resource = context.resource
         resource_id = resource.id
-        source_node_id = context.node.id
+        source_node_id = context.resource.node_id
         local_metadata_priority = context.local_metadata_priority
         prepared_covers: dict[LocalMetadataSource, PreparedLocalCover] = {}
         prepared_by_digest: dict[bytes, PreparedLocalCover] = {}

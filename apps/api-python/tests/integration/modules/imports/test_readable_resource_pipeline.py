@@ -95,7 +95,6 @@ from app.modules.library.domain.readable_resource_states import AssetRole
 from app.modules.library.infrastructure.books import resource_import_summaries
 from app.modules.library.infrastructure.persistence.source_tree_repository import (
     SqlAlchemyBookResourceRepository,
-    SqlAlchemyLibraryConfigAdapter,
     SqlAlchemySourceNodeRepository,
 )
 from app.modules.library.infrastructure.readable_resource_schema import (
@@ -242,9 +241,7 @@ def _pipeline(
     adapters: ResourceAdapterExecutorPort | None = None,
 ) -> tuple[ReadableResourcePipeline, InMemorySidecarWriteback]:
     base = build_readable_resource_pipeline(db)
-    libraries = SqlAlchemyLibraryConfigAdapter(db)
     filesystem = OsSourceTreeFilesystem()
-    source_nodes = SqlAlchemySourceNodeRepository(db)
     books_resources = SqlAlchemyBookResourceRepository(db)
     queue = SqlAlchemyLibraryImportTaskQueue(db)
     uow = SqlAlchemyUnitOfWork(db)
@@ -252,9 +249,7 @@ def _pipeline(
     log = StructuredPipelineLog()
     sidecar = InMemorySidecarWriteback()
     process = ProcessReadableResourceImportTask(
-        libraries=libraries,
         filesystem=filesystem,
-        source_nodes=source_nodes,
         books_resources=books_resources,
         adapters=adapters or StubAlwaysOkAdapter(),
         queue=queue,
@@ -1539,8 +1534,9 @@ def test_resource_step_discards_late_result_without_a_resource_task_row(
         engine.dispose()
 
 
+@pytest.mark.parametrize("changed", ["file", "template", "size", "mtime", "adapter"])
 def test_resource_step_rejects_changed_input_without_follow_up_task(
-    tmp_path: Path,
+    tmp_path: Path, changed: str,
 ) -> None:
     engine = _bootstrap(tmp_path)
     root = tmp_path / "books"
@@ -1550,11 +1546,23 @@ def test_resource_step_rejects_changed_input_without_follow_up_task(
             result = super().parse_file(**kwargs)
             absolute = kwargs["absolute_path"]
             assert isinstance(absolute, Path)
-            absolute.write_bytes(b"epub-changed-during-parse")
+            if changed == "file":
+                absolute.write_bytes(b"epub-changed-during-parse")
+            else:
+                with Session(engine) as other:
+                    if changed == "template":
+                        other.get(Library, "lib-1").filename_template = "{title}"
+                    elif changed == "adapter":
+                        other.get(LibraryReadableResource, resource.id).adapter_version = "next"
+                    elif changed == "size":
+                        other.get(LibrarySourceNode, node.id).observed_size_bytes += 1
+                    else:
+                        other.get(LibrarySourceNode, node.id).observed_mtime_ns += 1
+                    other.commit()
             return result
 
     try:
-        with Session(engine) as db:
+        with Session(engine, expire_on_commit=False) as db:
             _add_library(db, root)
             db.commit()
             (root / "one.epub").write_bytes(b"epub")
@@ -1562,6 +1570,10 @@ def test_resource_step_rejects_changed_input_without_follow_up_task(
             pipeline.scan_library_source_tree.execute_library("lib-1")
             resource = db.scalar(select(LibraryReadableResource))
             assert resource is not None
+            # Keep the previous ORM objects alive, just as a worker can.
+            node = db.get(LibrarySourceNode, resource.source_node_id)
+            library = db.get(Library, "lib-1")
+            assert node is not None and library is not None
             db.execute(
                 delete(LibraryImportTask).where(
                     LibraryImportTask.kind == "IMPORT_RESOURCE"
@@ -1589,6 +1601,93 @@ def test_resource_step_rejects_changed_input_without_follow_up_task(
                     LibraryImportTask.kind == "IMPORT_RESOURCE"
                 )
             ) == 0
+    finally:
+        engine.dispose()
+
+
+def test_resource_step_reads_only_import_inputs_and_rechecks_version_once(tmp_path: Path) -> None:
+    engine = _bootstrap(tmp_path)
+    root = tmp_path / "books"
+    statements: list[str] = []
+
+    def record(_conn, _cursor, sql, _params, _context, _many):
+        if sql.startswith("SELECT"):
+            statements.append(sql)
+
+    try:
+        with Session(engine) as db:
+            _add_library(db, root)
+            db.commit()
+            (root / "one.txt").write_text("Chapter one\nReading", encoding="utf-8")
+            pipeline = build_readable_resource_pipeline(db)
+            pipeline.scan_library_source_tree.execute_library("lib-1")
+            resource_id, node_id = db.execute(
+                select(LibraryReadableResource.id, LibraryReadableResource.source_node_id)
+            ).one()
+            event.listen(engine, "before_cursor_execute", record)
+            try:
+                result = pipeline.process_import_task.process_resource(
+                    library_id="lib-1", resource_id=resource_id, source_node_id=node_id,
+                    run=_RecordingResourceRun(),
+                )
+            finally:
+                event.remove(engine, "before_cursor_execute", record)
+            assert result.outcome == "ok"
+            assert not any('"SystemSetting"' in sql for sql in statements)
+            assert sum('"OrganizePolicy"' in sql for sql in statements) == 1
+            inputs = [sql for sql in statements if '"filenameTemplate"' in sql]
+            assert len(inputs) == 2
+            assert all('"LibraryReadableResource"' in sql and '"LibrarySourceNode"' in sql for sql in inputs)
+            assert all('"ignorePatterns"' not in sql and '"scanContextVersion"' not in sql for sql in inputs)
+            assert '"rootPath"' in inputs[0] and '"rootPath"' not in inputs[1]
+            assert '"relativePath"' not in inputs[1]
+    finally:
+        engine.dispose()
+
+
+def test_resource_import_projection_preserves_target_errors(tmp_path: Path) -> None:
+    engine = _bootstrap(tmp_path)
+    root = tmp_path / "books"
+    try:
+        with Session(engine) as db:
+            _add_library(db, root)
+            db.commit()
+            (root / "one.txt").write_text("One", encoding="utf-8")
+            (root / "two.txt").write_text("Two", encoding="utf-8")
+            pipeline = build_readable_resource_pipeline(db)
+            pipeline.scan_library_source_tree.execute_library("lib-1")
+            (resource, node), (_, other_node) = db.execute(
+                select(LibraryReadableResource.id, LibraryReadableResource.source_node_id)
+            ).all()
+            process = pipeline.process_import_task
+            for library_id, resource_id, node_id, outcome in (
+                ("lib-1", "missing", node, "missing_targets"),
+                ("lib-1", resource, "missing", "missing_targets"),
+                ("lib-1", resource, other_node, "invalid_task"),
+                ("other", resource, node, "invalid_task"),
+            ):
+                run = _RecordingResourceRun()
+                result = process.process_resource(
+                    library_id=library_id, resource_id=resource_id, source_node_id=node_id, run=run,
+                )
+                assert result.outcome == outcome
+                assert run.started == 0 and len(run.failures) == 1
+            inputs = pipeline.books_resources.resource_import_inputs(
+                resource_id=resource, source_node_id=node,
+            )
+            assert inputs is not None
+            assert pipeline.books_resources.regular_file_import_version(
+                replace(inputs, library_id="other")
+            ) is None
+            assert pipeline.books_resources.regular_file_import_version(
+                replace(inputs, node_id=other_node)
+            ) is None
+            db.get(Library, "lib-1").deletion_requested_at = datetime.now(UTC)
+            db.commit()
+            with pytest.raises(LookupError, match="lib-1"):
+                process.load_resource_context(resource_id=resource, source_node_id=node)
+            with pytest.raises(LookupError, match="lib-1"):
+                pipeline.books_resources.regular_file_import_version(inputs)
     finally:
         engine.dispose()
 

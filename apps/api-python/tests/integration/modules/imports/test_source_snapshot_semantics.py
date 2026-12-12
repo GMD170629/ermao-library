@@ -145,9 +145,7 @@ class StubOkAdapter(ResourceAdapterExecutorPort):
 def _pipeline(db: Session) -> ReadableResourcePipeline:
     base = build_readable_resource_pipeline(db)
     process = ProcessReadableResourceImportTask(
-        libraries=SqlAlchemyLibraryConfigAdapter(db),
         filesystem=base.filesystem,
-        source_nodes=SqlAlchemySourceNodeRepository(db),
         books_resources=SqlAlchemyBookResourceRepository(db),
         adapters=StubOkAdapter(),
         queue=base.queue,

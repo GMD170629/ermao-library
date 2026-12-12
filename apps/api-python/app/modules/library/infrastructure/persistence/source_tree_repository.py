@@ -6,8 +6,20 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
-from sqlalchemy import and_, collate, delete, func, insert, or_, select, update
+from sqlalchemy import (
+    Row,
+    Select,
+    and_,
+    collate,
+    delete,
+    func,
+    insert,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session, load_only
 
@@ -51,6 +63,8 @@ from app.modules.library.application.source_tree_ports import (
     ReadableResourceRecord,
     ResourceAssetMetadataInput,
     ResourceCoverState,
+    ResourceImportInputs,
+    ResourceImportVersion,
     ResourceNavigationUnitInput,
     SourceNodeRecord,
     SourceNodeRepositoryPort,
@@ -98,6 +112,13 @@ from app.modules.library.infrastructure.readable_resource_schema import (
 from app.modules.metadata.public import LocalMetadataCandidate, resolve_local_metadata
 
 
+def _organization_mode(value: str) -> TargetLibraryOrganizationMode:
+    mode = parse_target_organization_mode(value)
+    if not isinstance(mode, TargetLibraryOrganizationMode):
+        raise TypeError(f"unsupported library organization mode: {value}")
+    return mode
+
+
 class SqlAlchemyLibraryConfigAdapter(LibraryConfigPort):
     def __init__(
         self,
@@ -112,15 +133,10 @@ class SqlAlchemyLibraryConfigAdapter(LibraryConfigPort):
         library = self._session.get(Library, library_id)
         if library is None or not library_is_active(self._session, library_id):
             raise LookupError(library_id)
-        mode = parse_target_organization_mode(library.organization_mode)
-        if not isinstance(mode, TargetLibraryOrganizationMode):
-            raise TypeError(
-                f"unsupported library organization mode: {library.organization_mode}"
-            )
         return LibrarySourceTreeConfig(
             library_id=library.id,
             root_path=Path(library.root_path),
-            organization_mode=mode,
+            organization_mode=_organization_mode(library.organization_mode),
             ignore_hidden=bool(library.ignore_hidden),
             allow_empty_library_cleanup=bool(library.allow_empty_library_cleanup),
             ignore_patterns=library.ignore_patterns,
@@ -756,6 +772,85 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
     def get_resource(self, resource_id: str) -> ReadableResourceRecord | None:
         row = self._session.get(LibraryReadableResource, resource_id)
         return None if row is None else self._to_resource(row)
+
+    @staticmethod
+    def _import_version_query(
+        resource_id: str, source_node_id: str
+    ) -> Select[tuple[str, int | None, int, str | None, str, str]]:
+        # Select scalars so a worker retaining ORM objects across file I/O
+        # always compares against the current persisted version.
+        resource = LibraryReadableResource
+        node = LibrarySourceNode
+        return (
+            select(
+                resource.adapter_version, node.observed_size_bytes, node.observed_mtime_ns,
+                Library.filename_template, Library.organization_mode, resource.library_id,
+            )
+            .select_from(resource)
+            .join(node, node.id == source_node_id)
+            .outerjoin(Library, and_(
+                Library.id == resource.library_id, Library.deletion_requested_at.is_(None),
+            ))
+            .where(resource.id == resource_id)
+        )
+
+    @staticmethod
+    def _import_version(row: Row[Any]) -> ResourceImportVersion:
+        # Missing resources/nodes are handled by the caller. A removed
+        # library retains get_library's explicit lookup failure.
+        if row.organization_mode is None:
+            raise LookupError(row.library_id)
+        _organization_mode(row.organization_mode)
+        return ResourceImportVersion(
+            adapter_version=row.adapter_version,
+            observed_size_bytes=row.observed_size_bytes,
+            observed_mtime_ns=row.observed_mtime_ns,
+            filename_template=row.filename_template,
+        )
+
+    def resource_import_inputs(
+        self, *, resource_id: str, source_node_id: str
+    ) -> ResourceImportInputs | None:
+        resource = LibraryReadableResource
+        node = LibrarySourceNode
+        row = self._session.execute(
+            self._import_version_query(resource_id, source_node_id).add_columns(
+                resource.book_id, resource.source_node_id, resource.adapter_id, resource.format,
+                node.relative_path, node.physical_kind, Library.root_path,
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        # Directory asset callers may supply a member rather than its anchor.
+        anchor_path = row.relative_path
+        if row.source_node_id != source_node_id:
+            anchor_path = self._session.scalar(
+                select(node.relative_path).where(node.id == row.source_node_id)
+            )
+            if anchor_path is None:
+                return None
+        version = self._import_version(row)
+        return ResourceImportInputs(
+            id=resource_id, library_id=row.library_id, book_id=row.book_id,
+            source_node_id=row.source_node_id, adapter_id=row.adapter_id, format=row.format,
+            node_id=source_node_id, physical_kind=SourceNodePhysicalKind(row.physical_kind),
+            relative_path=row.relative_path, resource_relative_path=anchor_path,
+            root_path=Path(row.root_path), version=version,
+            metadata_priority=SqlAlchemyLocalMetadataPriority(self._session).load(),
+        )
+
+    def regular_file_import_version(
+        self, inputs: ResourceImportInputs
+    ) -> ResourceImportVersion | None:
+        resource = LibraryReadableResource
+        row = self._session.execute(
+            self._import_version_query(inputs.id, inputs.node_id).where(
+                resource.source_node_id == inputs.node_id,
+                resource.library_id == inputs.library_id,
+                resource.book_id == inputs.book_id,
+            )
+        ).one_or_none()
+        return None if row is None else self._import_version(row)
 
     def page_book_resources(
         self, *, book_id: str, after_id: str | None, limit: int

@@ -133,6 +133,31 @@ class ReadableResourceRecord:
 
 
 @dataclass(frozen=True, slots=True)
+class ResourceImportVersion:
+    adapter_version: str
+    observed_size_bytes: int | None
+    observed_mtime_ns: int
+    filename_template: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ResourceImportInputs:
+    id: str
+    library_id: str
+    book_id: str
+    source_node_id: str
+    adapter_id: str
+    format: str
+    node_id: str
+    physical_kind: SourceNodePhysicalKind
+    relative_path: str
+    resource_relative_path: str
+    root_path: Path
+    version: ResourceImportVersion
+    metadata_priority: tuple[LocalMetadataSource, ...] = DEFAULT_LOCAL_METADATA_PRIORITY
+
+
+@dataclass(frozen=True, slots=True)
 class DirectoryImportMember:
     node: SourceNodeRecord
     processed_version: str | None
@@ -313,6 +338,14 @@ class BookResourceRepositoryPort(Protocol):
     ) -> ReadableResourceRecord | None: ...
 
     def get_resource(self, resource_id: str) -> ReadableResourceRecord | None: ...
+
+    def resource_import_inputs(
+        self, *, resource_id: str, source_node_id: str
+    ) -> ResourceImportInputs | None: ...
+
+    def regular_file_import_version(
+        self, inputs: ResourceImportInputs
+    ) -> ResourceImportVersion | None: ...
 
     def page_book_resources(
         self, *, book_id: str, after_id: str | None, limit: int

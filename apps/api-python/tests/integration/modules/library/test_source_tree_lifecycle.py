@@ -768,15 +768,11 @@ def test_delete_then_continue_import_rediscovers_with_new_source_node_id(
             )
             from app.modules.library.infrastructure.persistence.source_tree_repository import (
                 SqlAlchemyBookResourceRepository,
-                SqlAlchemyLibraryConfigAdapter,
-                SqlAlchemySourceNodeRepository,
             )
 
             base = build_readable_resource_pipeline(db)
             process = ProcessReadableResourceImportTask(
-                libraries=SqlAlchemyLibraryConfigAdapter(db),
                 filesystem=base.filesystem,
-                source_nodes=SqlAlchemySourceNodeRepository(db),
                 books_resources=SqlAlchemyBookResourceRepository(db),
                 adapters=StubOkAdapter(),
                 queue=base.queue,

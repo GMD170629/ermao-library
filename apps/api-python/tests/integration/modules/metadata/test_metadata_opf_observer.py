@@ -10,14 +10,12 @@ from app.modules.imports.application.readable_resource.ports import (
     BookResourceRepositoryPort,
     ClockPort,
     FileParseResult,
-    LibraryConfigPort,
     LibraryImportTaskQueuePort,
     LibraryImportTaskRecord,
     ParsedAssetPayload,
     PipelineLogPort,
     ResourceAdapterExecutorPort,
     SidecarWritebackPort,
-    SourceNodeRepositoryPort,
     SourceTreeFilesystemPort,
     UnitOfWorkPort,
 )
@@ -29,17 +27,13 @@ from app.modules.imports.infrastructure.readable_resource.support import (
     BestEffortSidecarWriteback,
     InMemorySidecarWriteback,
 )
-from app.modules.library.domain.organization_modes import TargetLibraryOrganizationMode
 from app.modules.library.domain.readable_resource_states import (
     AssetRole,
-    ResourceEnablementState,
-    ResourceImportState,
 )
 from app.modules.library.public import (
-    LibrarySourceTreeConfig,
-    ReadableResourceRecord,
+    ResourceImportInputs,
+    ResourceImportVersion,
     SourceNodePhysicalKind,
-    SourceNodeRecord,
 )
 
 
@@ -65,84 +59,22 @@ class _Uow(UnitOfWorkPort):
         return None
 
 
-class _Libraries(LibraryConfigPort):
-    def get_library(self, library_id: str) -> LibrarySourceTreeConfig:
-        return LibrarySourceTreeConfig(
-            library_id=library_id,
-            root_path=Path("/library"),
-            organization_mode=TargetLibraryOrganizationMode.FLAT,
-            ignore_hidden=True,
-            ignore_patterns=None,
-            global_ignore_patterns="",
-            probe_sample_limit=10,
-            probe_max_entries=100,
-            probe_max_depth=4,
-            probe_time_budget_ms=1000,
-        )
-
-    def source_node_count(self, library_id: str) -> int:
-        return 1
-
-    def update_organization_mode(self, library_id, mode):
-        return None
-
-    def update_root_path(self, library_id, root_path):
-        return None
-
-    def root_path_conflicts(self, root_path, *, exclude_library_id):
-        return False
-
-
-class _SourceNodes(SourceNodeRepositoryPort):
-    def __init__(self, node: SourceNodeRecord) -> None:
-        self.node = node
-
-    def get(self, source_node_id: str) -> SourceNodeRecord | None:
-        return self.node if source_node_id == self.node.id else None
-
-    def get_by_path_key(self, library_id, path_key):
-        return None
-
-    def insert_if_absent(self, *, library_id, parent_id, entry):
-        raise AssertionError("not used by asset import")
-
-    def list_subtree_ids(self, source_node_id):
-        return (source_node_id,)
-
-    def delete_subtree(self, source_node_id):
-        return None
-
-    def get_interpretation(self, source_node_id):
-        return None
-
-    def upsert_interpretation(self, **kwargs):
-        return None
-
-
 class _LibrariesResources(BookResourceRepositoryPort):
-    def __init__(self, resource: ReadableResourceRecord) -> None:
+    def __init__(self, resource: ResourceImportInputs) -> None:
         self.resource = resource
         self.asset_ready = 0
         self.resource_ready = False
         self.failed = False
 
-    def get_resource(self, resource_id: str) -> ReadableResourceRecord | None:
-        return self.resource if resource_id == self.resource.id else None
-
-    def get_resource_by_source_node(self, source_node_id):
-        return self.resource if source_node_id == self.resource.source_node_id else None
-
-    def ensure_book(self, **kwargs):
-        return self.resource.book_id
-
-    def get_book_id_for_source_node(self, source_node_id):
-        return self.resource.book_id
-
-    def create_pending_resource(self, **kwargs):
-        return self.resource
-
-    def set_enablement(self, resource_id, state):
+    def resource_import_inputs(
+        self, *, resource_id: str, source_node_id: str
+    ) -> ResourceImportInputs | None:
+        if resource_id == self.resource.id and source_node_id == self.resource.node_id:
+            return self.resource
         return None
+
+    def regular_file_import_version(self, inputs: ResourceImportInputs) -> ResourceImportVersion:
+        return self.resource.version
 
     def mark_resource_ready(self, *, resource_id, title=None):
         self.resource_ready = True
@@ -249,28 +181,16 @@ class _Log(PipelineLogPort):
 
 def _pipeline(source: Path, sidecar: SidecarWritebackPort, uow: _Uow):
     adapter = ADAPTER_SPECS[2]
-    node = SourceNodeRecord(
-        id="sidecar-node",
-        library_id="test-library",
-        parent_id=None,
-        relative_path="books/sidecar.txt",
-        path_key="v1:" + "b" * 64,
-        name="sidecar.txt",
+    resource = ResourceImportInputs(
+        id="sidecar-resource", library_id="test-library", book_id="sidecar-book",
+        source_node_id="sidecar-node", node_id="sidecar-node",
+        adapter_id=adapter.adapter_id.value, format=adapter.format_label,
         physical_kind=SourceNodePhysicalKind.REGULAR_FILE,
-        observed_size_bytes=source.stat().st_size,
-        observed_mtime_ns=source.stat().st_mtime_ns,
-        observed_at=datetime.now(UTC),
-    )
-    resource = ReadableResourceRecord(
-        id="sidecar-resource",
-        library_id="test-library",
-        book_id="sidecar-book",
-        source_node_id=node.id,
-        adapter_id=adapter.adapter_id.value,
-        adapter_version=adapter.adapter_version,
-        format=adapter.format_label,
-        enablement_state=ResourceEnablementState.ENABLED,
-        import_state=ResourceImportState.PENDING,
+        relative_path="books/sidecar.txt", resource_relative_path="books/sidecar.txt",
+        root_path=Path("/library"),
+        version=ResourceImportVersion(
+            adapter.adapter_version, source.stat().st_size, source.stat().st_mtime_ns, None,
+        ),
     )
     task = LibraryImportTaskRecord(
         id="sidecar-task",
@@ -278,16 +198,14 @@ def _pipeline(source: Path, sidecar: SidecarWritebackPort, uow: _Uow):
         library_id="test-library",
         state="QUEUED",
         resource_id=resource.id,
-        source_node_id=node.id,
+        source_node_id=resource.node_id,
         role=AssetRole.PRIMARY,
         error_summary=None,
     )
     queue = _Queue(task)
     resources = _LibrariesResources(resource)
     pipeline = ProcessReadableResourceImportTask(
-        libraries=_Libraries(),
         filesystem=_Filesystem(source),
-        source_nodes=_SourceNodes(node),
         books_resources=resources,
         adapters=_Adapters(),
         queue=queue,

@@ -34,13 +34,9 @@ from app.modules.imports.domain.scan_policy import MissingEntryPolicy
 from app.modules.imports.infrastructure.readable_resource.worker import (
     ReadableResourceWorkerProcessor,
 )
-from app.modules.library.application.source_tree_ports import (
-    LibrarySourceTreeConfig,
-    SourceNodeRecord,
-)
-from app.modules.library.domain.organization_modes import TargetLibraryOrganizationMode
 from app.modules.library.domain.readable_resource_states import AssetRole
 from app.modules.library.domain.source_nodes import SourceNodePhysicalKind
+from app.modules.library.public import ResourceImportInputs, ResourceImportVersion
 
 
 class RecordingUoW:
@@ -319,36 +315,6 @@ class CancelDuringParseAdapters(ParseFailAdapters):
         return result
 
 
-class FakeLibraries:
-    def get_library(self, library_id: str) -> LibrarySourceTreeConfig:
-        return LibrarySourceTreeConfig(
-            library_id=library_id,
-            root_path=Path("/tmp/lib"),
-            organization_mode=TargetLibraryOrganizationMode.FLAT,
-            ignore_hidden=True,
-            ignore_patterns=None,
-            global_ignore_patterns="",
-            probe_sample_limit=100,
-            probe_max_entries=10_000,
-            probe_max_depth=8,
-            probe_time_budget_ms=5_000,
-        )
-
-    def source_node_count(self, library_id: str) -> int:
-        del library_id
-        return 0
-
-    def update_organization_mode(self, library_id: str, mode: object) -> None:
-        raise NotImplementedError
-
-    def update_root_path(self, library_id: str, root_path: Path) -> None:
-        raise NotImplementedError
-
-    def root_path_conflicts(self, root_path: Path, *, exclude_library_id: str) -> bool:
-        del root_path, exclude_library_id
-        return False
-
-
 class FakeFilesystem:
     def observe_readable_file(self, path: Path) -> None:
         return None
@@ -368,40 +334,6 @@ class FakeFilesystem:
         return True
 
 
-class FakeSourceNodes:
-    def get(self, source_node_id: str) -> SourceNodeRecord:
-        return SourceNodeRecord(
-            id=source_node_id,
-            library_id="lib-1",
-            parent_id=None,
-            relative_path="book.epub",
-            path_key="key",
-            name="book.epub",
-            physical_kind=SourceNodePhysicalKind.REGULAR_FILE,
-            observed_size_bytes=1,
-            observed_mtime_ns=1,
-            observed_at=datetime(2024, 1, 1, tzinfo=UTC),
-        )
-
-    def get_by_path_key(self, library_id: str, path_key: str) -> None:
-        del library_id, path_key
-
-    def insert_if_absent(self, **kwargs: object) -> None:
-        raise NotImplementedError
-
-    def list_subtree_ids(self, source_node_id: str) -> tuple[str, ...]:
-        return (source_node_id,)
-
-    def delete_subtree(self, source_node_id: str) -> None:
-        raise NotImplementedError
-
-    def get_interpretation(self, source_node_id: str) -> None:
-        del source_node_id
-
-    def upsert_interpretation(self, **kwargs: object) -> None:
-        return None
-
-
 class FakeResource:
     def __init__(self) -> None:
         self.id = "res-1"
@@ -413,6 +345,20 @@ class FakeResource:
 
 
 class FakeBooks:
+    def resource_import_inputs(
+        self, *, resource_id: str, source_node_id: str
+    ) -> ResourceImportInputs:
+        return ResourceImportInputs(
+            id=resource_id, library_id="lib-1", book_id="book-1",
+            source_node_id="node-1", adapter_id="epub", format="EPUB",
+            node_id=source_node_id, physical_kind=SourceNodePhysicalKind.REGULAR_FILE,
+            relative_path="book.epub", resource_relative_path="book.epub",
+            root_path=Path("/tmp/lib"), version=ResourceImportVersion("1", 1, 1, None),
+        )
+
+    def regular_file_import_version(self, inputs: ResourceImportInputs) -> ResourceImportVersion:
+        return inputs.version
+
     def get_resource(self, resource_id: str) -> FakeResource:
         del resource_id
         return FakeResource()
@@ -564,9 +510,7 @@ def _process(
     queue: FakeQueue,
 ) -> ProcessReadableResourceImportTask:
     return ProcessReadableResourceImportTask(
-        libraries=FakeLibraries(),
         filesystem=FakeFilesystem(),
-        source_nodes=FakeSourceNodes(),
         books_resources=FakeBooks(),
         adapters=adapters,
         queue=queue,
