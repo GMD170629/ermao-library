@@ -1,6 +1,8 @@
 from pathlib import Path
+from threading import Event
 from time import monotonic, sleep
 
+import pytest
 from watchdog.events import (
     DirCreatedEvent,
     FileCreatedEvent,
@@ -27,6 +29,16 @@ def _wait_until_ready(buffer: LibraryEventBuffer, timeout: float = 3.0) -> bool:
     return False
 
 
+def _reconcile(watcher, libraries, *, enabled=True):
+    deadline = monotonic() + 3
+    while monotonic() < deadline:
+        result = watcher.reconcile(libraries, enabled=enabled)
+        if result is not None:
+            return result
+        sleep(0.01)
+    pytest.fail("watch registration did not finish")
+
+
 def test_event_buffer_coalesces_without_acknowledging_newer_events() -> None:
     buffer = LibraryEventBuffer(quiet_seconds=5)
     buffer.mark_changed("library", (ScanScope("a"),), observed_at=10)
@@ -48,9 +60,7 @@ def test_real_watcher_reports_create_and_existing_file_modify(
     buffer = LibraryEventBuffer(quiet_seconds=0.1)
     watcher = LibraryScanWatcher(buffer)
     try:
-        watcher.reconcile(
-            (WatchedLibrary("library", tmp_path.resolve()),), enabled=True
-        )
+        _reconcile(watcher, (WatchedLibrary("library", tmp_path.resolve()),))
         existing.write_bytes(b"after")
         assert _wait_until_ready(buffer)
         pending = buffer.ready()[0]
@@ -70,21 +80,93 @@ def test_changing_roots_keeps_existing_recursive_watch(tmp_path: Path) -> None:
     buffer = LibraryEventBuffer(quiet_seconds=0.1)
     watcher = LibraryScanWatcher(buffer)
     try:
-        assert watcher.reconcile((first,), enabled=True)
+        assert _reconcile(watcher, (first,))
         observer = watcher._observer
         assert observer is not None
         emitter, = observer.emitters
-        assert watcher.reconcile((first, alias, second), enabled=True)
-        assert not watcher.reconcile((second, alias, first), enabled=True)
-        assert watcher.reconcile((first,), enabled=True)
+        assert _reconcile(watcher, (first, alias, second))
+        assert not _reconcile(watcher, (second, alias, first))
+        assert _reconcile(watcher, (first,))
         assert watcher._observer is observer and observer.emitters == {emitter}
         (first.root_path / "new.epub").write_bytes(b"book")
         assert _wait_until_ready(buffer)
         assert [event.library_id for event in buffer.ready()] == ["first"]
-        assert watcher.reconcile((first,), enabled=False)
+        assert _reconcile(watcher, (first,), enabled=False)
         assert not observer.is_alive() and not emitter.is_alive()
     finally:
         watcher.shutdown()
+
+
+def test_registration_does_not_block_imports_or_queue_obsolete_roots(tmp_path, monkeypatch):
+    watcher = LibraryScanWatcher(LibraryEventBuffer(quiet_seconds=0))
+    library = WatchedLibrary("a", tmp_path)
+    started, release = Event(), Event()
+    installs = []
+    install = watcher._install
+
+    def slow(libraries):
+        installs.append(libraries)
+        started.set()
+        assert release.wait(3)
+        return install(libraries)
+
+    monkeypatch.setattr(watcher, "_install", slow)
+    try:
+        assert watcher.reconcile((library,), enabled=True) is None
+        assert started.wait(1)
+        assert watcher.reconcile((WatchedLibrary("b", tmp_path),), enabled=True) is None
+        release.set()
+        assert _reconcile(watcher, (library,), enabled=False)
+        assert installs == [(library,), ()]
+        assert watcher._observer is None and not watcher._watches
+    finally:
+        release.set()
+        watcher.shutdown()
+
+
+def test_registration_failure_is_observed_and_retried(tmp_path, monkeypatch):
+    watcher = LibraryScanWatcher(LibraryEventBuffer(quiet_seconds=0))
+    library = WatchedLibrary("a", tmp_path)
+    try:
+        with monkeypatch.context() as patch:
+            def fail(*args, **kwargs):
+                raise OSError("registration failed")
+
+            patch.setattr("watchdog.observers.api.BaseObserver.schedule", fail)
+            with pytest.raises(OSError, match="registration failed"):
+                _reconcile(watcher, (library,))
+        assert watcher._observer is None and not watcher._watches
+        assert _reconcile(watcher, (library,))
+    finally:
+        watcher.shutdown()
+
+
+def test_stop_during_recursive_registration_releases_observer(tmp_path, monkeypatch):
+    from watchdog.observers.api import BaseObserver
+
+    watcher = LibraryScanWatcher(LibraryEventBuffer(quiet_seconds=0))
+    entered, resume = Event(), Event()
+    schedule = BaseObserver.schedule
+    observers = []
+
+    def register(observer, *args, **kwargs):
+        observers.append(observer)
+        entered.set()
+        assert resume.wait(3)
+        return schedule(observer, *args, **kwargs)
+
+    monkeypatch.setattr(BaseObserver, "schedule", register)
+    try:
+        roots = (WatchedLibrary("a", tmp_path), WatchedLibrary("b", tmp_path))
+        assert watcher.reconcile(roots, enabled=True) is None
+        assert entered.wait(1)
+        watcher.request_stop()
+    finally:
+        resume.set()
+        watcher.shutdown()
+    observer, = observers
+    assert not observer.is_alive() and not observer.emitters
+    assert watcher._registration is None and watcher._observer is None
 
 
 def test_event_paths_cover_both_move_parents_and_new_subtrees(tmp_path: Path) -> None:

@@ -109,6 +109,28 @@ def _coordinator(db, request):
     return coordinator
 
 
+@pytest.mark.parametrize("disable_during_registration", [False, True])
+def test_startup_scan_waits_for_current_watches_and_rechecks_settings(
+    db_session, disable_during_registration
+):
+    request = Mock()
+    coordinator = _coordinator(db_session, request)
+    coordinator._watcher.reconcile.side_effect = [None, True]
+    coordinator._watcher.registration_done = False
+    coordinator.tick()
+    coordinator.tick()
+    request.execute.assert_not_called()
+    assert not db_session.in_transaction()
+    if disable_during_registration:
+        update_library_scan_settings(db_session, LibraryScanSettings(interval_minutes=0))
+    coordinator._watcher.registration_done = True
+    coordinator.tick()
+    coordinator.tick()
+    assert [call.args[0].trigger for call in request.execute.call_args_list] == (
+        [] if disable_during_registration else ["STARTUP"]
+    )
+
+
 @pytest.mark.parametrize("stored_minutes", [None, 0, 5, 30, 60, 1440])
 def test_existing_settings_only_schedule_at_twenty_four_hours(
     db_session, test_settings, monkeypatch, stored_minutes

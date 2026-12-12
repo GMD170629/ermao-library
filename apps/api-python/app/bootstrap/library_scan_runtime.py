@@ -65,15 +65,20 @@ class LibraryScanCoordinator:
         self._next_periodic_at: datetime | None = None
         self._stopping = False
         self._started = False
+        self._registering = False
 
     def tick(self) -> None:
         if self._stopping:
             return
         monotonic_now = time.monotonic()
         now = datetime.now(UTC)
-        if monotonic_now >= self._next_refresh_at:
+        if monotonic_now >= self._next_refresh_at or (
+            self._registering and self._watcher.registration_done
+        ):
             self._refresh(now)
             self._next_refresh_at = monotonic_now + self._refresh_seconds
+        if self._registering:
+            return
 
         for pending in self._buffer.ready(observed_at=monotonic_now):
             if self._request(pending.library_id, "WATCHER", pending.scopes):
@@ -124,8 +129,6 @@ class LibraryScanCoordinator:
 
         libraries_changed = libraries != self._libraries
         settings_changed = token != self._settings_token
-        self._libraries = libraries
-        self._buffer.retain({library.library_id for library in libraries})
         self._settings_token = token
         if settings_changed or self._next_periodic_at is None:
             self._next_periodic_at = next_periodic_scan_at(
@@ -141,6 +144,13 @@ class LibraryScanCoordinator:
             capture_exception(error, persist=False)
             rebuilt = False
             record_exception(logger, "library_scan.watcher_unavailable", error)
+        # Re-read the current settings and roots on completion. Do not
+        # enqueue a startup scan before the corresponding watches are live.
+        self._registering = rebuilt is None
+        if self._registering:
+            return
+        self._libraries = libraries
+        self._buffer.retain({library.library_id for library in libraries})
         if scan_settings.interval_minutes != 0 and (
             not self._started or libraries_changed or rebuilt
         ):

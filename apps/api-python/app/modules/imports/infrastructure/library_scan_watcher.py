@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import threading
 import time
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -147,16 +148,44 @@ class LibraryScanWatcher:
         self._observer: BaseObserver | None = None
         self._signature: frozenset[WatchedLibrary] | None = None
         self._watches: dict[WatchedLibrary, tuple[ObservedWatch, _LibraryEventHandler]] = {}
+        self._installer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="library-watch")
+        self._registration: Future[bool] | None = None
+        self._stopping = threading.Event()
+
+    @property
+    def registration_done(self) -> bool:
+        return self._registration is not None and self._registration.done()
 
     def reconcile(
         self, libraries: tuple[WatchedLibrary, ...], *, enabled: bool
-    ) -> bool:
+    ) -> bool | None:
+        """Return None while watchdog recursively registers the requested roots."""
+        if self._stopping.is_set():
+            return None
         signature = frozenset(libraries) if enabled else frozenset()
+        if self._registration is not None:
+            if not self._registration.done():
+                return None
+            completed, self._registration = self._registration, None
+            rebuilt = completed.result()
+            if signature == self._signature:
+                return rebuilt
+        # Only one installation owns the observer. While it walks a large
+        # tree, do not queue stale configurations or share the worker Session.
         changed = signature != self._signature
         if not changed and (not signature or self._observer is not None):
             return False
+        if not signature and self._observer is None:
+            self._signature = signature
+            return changed
+        self._registration = self._installer.submit(self._install, libraries if enabled else ())
+        return None
+
+    def _install(self, libraries: tuple[WatchedLibrary, ...]) -> bool:
+        signature = frozenset(libraries)
+        changed = signature != self._signature
         if not signature:
-            self.shutdown()
+            self._close_observer()
             self._signature = signature
             return changed
 
@@ -173,6 +202,8 @@ class LibraryScanWatcher:
             else:
                 observer.unschedule(watch)
         for library in libraries:
+            if self._stopping.is_set():
+                return False
             if library in self._watches or not library.root_path.is_dir():
                 continue
             handler = _LibraryEventHandler(library, self._buffer)
@@ -181,19 +212,30 @@ class LibraryScanWatcher:
             except (OSError, RuntimeError) as error:
                 # A failed emitter start can leave a partially registered handler.
                 capture_exception(error, persist=False)
-                self.shutdown()
+                self._close_observer()
                 raise
             self._watches[library] = (watch, handler)
         if not self._watches:
-            self.shutdown()
+            self._close_observer()
         self._signature = signature
         return changed
 
     def request_stop(self) -> None:
-        if self._observer is not None:
+        self._stopping.set()
+        if self._registration is None and self._observer is not None:
             self._observer.stop()
 
     def shutdown(self) -> None:
+        self.request_stop()
+        self._installer.shutdown(wait=True)
+        try:
+            if self._registration is not None:
+                completed, self._registration = self._registration, None
+                completed.result()
+        finally:
+            self._close_observer()
+
+    def _close_observer(self) -> None:
         observer = self._observer
         self._observer = None
         self._watches.clear()
