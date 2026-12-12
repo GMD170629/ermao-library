@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "stable-1-7-1-r2",
+  "sourceCommit": "8e1bf4997a876ce69d2b36a1c118b961fb562bf8",
+  "channel": "stable",
+  "targets": [
+    "android"
+  ],
+  "versions": {
+    "android": "1.7.1"
+  },
+  "promoteLatest": true,
+  "notes": {
+    "zh-CN": "## 修复：\n\n1. 大书库按书名、导入时间或更新时间排序时翻页更快，搜索命中大量图书时也能更快看到结果。\n2. 批量导入期间，浏览书架、搜索图书和保存阅读进度更顺畅。修复了监听大型目录时，已排队的图书迟迟不开始导入的问题。\n3. 修复 Android 上部分 EPUB 和 MOBI 图书因不换行空格、版权符号等特殊字符导致正文显示异常的问题。\n4. Android 无法恢复上次阅读位置时，仍可打开图书并从当前页开始朗读。直接关闭图书会保留原进度，翻页或开始朗读后再记录新位置。",
+    "en-US": "## Fixed:\n\n1. In large libraries, pages load faster when sorted by title, import date, or last update. Searches that match many books also return results faster.\n2. Browsing, searching, and saving your reading progress are more responsive during bulk imports. Queued imports no longer have to wait for the app to finish setting up monitoring for large folders.\n3. Fixed a display issue on Android that affected some EPUB and MOBI books containing special characters such as nonbreaking spaces and copyright symbols.\n4. If Android cannot restore your last reading position, you can still open the book and start listening from the visible page. Closing the book immediately preserves your previous position. Turning a page or starting playback saves a new one."
+  },
+  "android": {
+    "destination": "github-apk",
+    "buildNumber": 22
+  }
+}
