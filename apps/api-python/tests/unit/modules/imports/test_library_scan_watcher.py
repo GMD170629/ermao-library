@@ -61,6 +61,32 @@ def test_real_watcher_reports_create_and_existing_file_modify(
         watcher.shutdown()
 
 
+def test_changing_roots_keeps_existing_recursive_watch(tmp_path: Path) -> None:
+    first = WatchedLibrary("first", tmp_path / "a")
+    second = WatchedLibrary("second", tmp_path / "b")
+    alias = WatchedLibrary("alias", first.root_path)
+    first.root_path.mkdir()
+    second.root_path.mkdir()
+    buffer = LibraryEventBuffer(quiet_seconds=0.1)
+    watcher = LibraryScanWatcher(buffer)
+    try:
+        assert watcher.reconcile((first,), enabled=True)
+        observer = watcher._observer
+        assert observer is not None
+        emitter, = observer.emitters
+        assert watcher.reconcile((first, alias, second), enabled=True)
+        assert not watcher.reconcile((second, alias, first), enabled=True)
+        assert watcher.reconcile((first,), enabled=True)
+        assert watcher._observer is observer and observer.emitters == {emitter}
+        (first.root_path / "new.epub").write_bytes(b"book")
+        assert _wait_until_ready(buffer)
+        assert [event.library_id for event in buffer.ready()] == ["first"]
+        assert watcher.reconcile((first,), enabled=False)
+        assert not observer.is_alive() and not emitter.is_alive()
+    finally:
+        watcher.shutdown()
+
+
 def test_event_paths_cover_both_move_parents_and_new_subtrees(tmp_path: Path) -> None:
     buffer = LibraryEventBuffer(quiet_seconds=0)
     handler = _LibraryEventHandler(WatchedLibrary("library", tmp_path), buffer)

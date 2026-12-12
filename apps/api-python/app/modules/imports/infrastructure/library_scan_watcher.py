@@ -15,7 +15,7 @@ from watchdog.events import (
     FileSystemMovedEvent,
 )
 from watchdog.observers import Observer
-from watchdog.observers.api import BaseObserver
+from watchdog.observers.api import BaseObserver, ObservedWatch
 
 from app.core.exception_diagnostics import capture_exception
 from app.modules.imports.domain.scan_policy import ScanScope, merge_scan_scopes
@@ -140,44 +140,53 @@ class _LibraryEventHandler(FileSystemEventHandler):
 
 
 class LibraryScanWatcher:
-    """Own one observer thread and replace it atomically when roots change."""
+    """Keep recursive watches for unchanged roots across configuration refreshes."""
 
     def __init__(self, buffer: LibraryEventBuffer) -> None:
         self._buffer = buffer
         self._observer: BaseObserver | None = None
-        self._signature: tuple[tuple[str, str], ...] = ()
-        self._configured = False
+        self._signature: frozenset[WatchedLibrary] | None = None
+        self._watches: dict[WatchedLibrary, tuple[ObservedWatch, _LibraryEventHandler]] = {}
 
     def reconcile(
         self, libraries: tuple[WatchedLibrary, ...], *, enabled: bool
     ) -> bool:
-        signature = (
-            tuple(sorted((item.library_id, str(item.root_path)) for item in libraries))
-            if enabled
-            else ()
-        )
-        changed = not self._configured or signature != self._signature
+        signature = frozenset(libraries) if enabled else frozenset()
+        changed = signature != self._signature
         if not changed and (not signature or self._observer is not None):
             return False
-        self.shutdown()
-        self._signature = signature
-        self._configured = True
         if not signature:
+            self.shutdown()
+            self._signature = signature
             return changed
-        observer = Observer()
-        scheduled = 0
-        for library in libraries:
-            if not library.root_path.is_dir():
-                continue
-            observer.schedule(
-                _LibraryEventHandler(library, self._buffer),
-                str(library.root_path),
-                recursive=True,
-            )
-            scheduled += 1
-        if scheduled:
+
+        if self._observer is None:
+            observer = Observer()
             observer.start()
             self._observer = observer
+        observer = self._observer
+        for removed in self._watches.keys() - signature:
+            watch, handler = self._watches.pop(removed)
+            # Watchdog shares one emitter for all handlers of the same path.
+            if any(other == watch for other, _ in self._watches.values()):
+                observer.remove_handler_for_watch(handler, watch)
+            else:
+                observer.unschedule(watch)
+        for library in libraries:
+            if library in self._watches or not library.root_path.is_dir():
+                continue
+            handler = _LibraryEventHandler(library, self._buffer)
+            try:
+                watch = observer.schedule(handler, str(library.root_path), recursive=True)
+            except (OSError, RuntimeError) as error:
+                # A failed emitter start can leave a partially registered handler.
+                capture_exception(error, persist=False)
+                self.shutdown()
+                raise
+            self._watches[library] = (watch, handler)
+        if not self._watches:
+            self.shutdown()
+        self._signature = signature
         return changed
 
     def request_stop(self) -> None:
@@ -187,6 +196,7 @@ class LibraryScanWatcher:
     def shutdown(self) -> None:
         observer = self._observer
         self._observer = None
+        self._watches.clear()
         if observer is None:
             return
         observer.stop()
