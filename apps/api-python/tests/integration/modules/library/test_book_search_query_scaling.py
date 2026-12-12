@@ -1,4 +1,6 @@
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime
+from threading import Event
 
 import pytest
 import sqlalchemy as sa
@@ -11,6 +13,7 @@ from app.db.sqlite import create_sqlite_engine
 from app.models import LibraryBook, LibraryBookMetadata, LibrarySourceNode, User
 from app.modules.library.application.book_list import BookListQuery
 from app.modules.library.application.filter_ast import FilterCondition, FilterExpression
+from app.modules.library.infrastructure import book_list
 from app.modules.library.infrastructure.book_list import list_books
 from app.modules.library.infrastructure.book_search import (
     book_matches_search,
@@ -24,6 +27,67 @@ from tests.integration.modules.library.test_dashboard_query_scaling import (
     _seed_manual_library,
     _sqlite_vm_steps,
 )
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_overlapping_pages_share_only_inflight_keys_and_release_on_error(db_session, monkeypatch, fail):
+    from sqlalchemy.orm import Session
+
+    _seed_manual_library(db_session, book_count=20)
+    for role in ("admin", "member"):
+        db_session.add(User(id=role, email=f"{role}@example.test", name=role, role=role, password_hash="test"))
+    db_session.commit()
+    engine = db_session.get_bind()
+    query = BookListQuery(1, 10, sort="title", projection="import-status")
+    started, waiting, release = Event(), Event(), Event()
+    pages = []
+
+    class WaitingFuture(Future):
+        def result(self, timeout=None):
+            waiting.set()
+            return super().result(timeout)
+
+    monkeypatch.setattr(book_list, "Future", WaitingFuture)
+
+    def hold_first(_c, _cursor, sql, _params, _context, _many):
+        if "matching_page AS" not in sql:
+            return
+        pages.append(sql)
+        if len(pages) == 1:
+            started.set()
+            assert release.wait(10)
+            if fail:
+                raise RuntimeError("page failed")
+
+    def request(role):
+        with Session(engine) as db:
+            return list_books(
+                db, db.get(User, role), query,
+                reader_queries=SqlAlchemyReaderV5LibraryPresentationQueries(db),
+            )
+
+    sa.event.listen(engine, "before_cursor_execute", hold_first)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(request, "admin")
+            try:
+                assert started.wait(5)
+                second = pool.submit(request, "admin")
+                assert waiting.wait(5)
+                assert request("member").total == 0
+                assert len(pages) == 2
+            finally:
+                release.set()
+            if fail:
+                for job in (first, second):
+                    with pytest.raises(RuntimeError, match="page failed"):
+                        job.result(timeout=5)
+            else:
+                assert first.result(timeout=5) == second.result(timeout=5)
+        assert request("admin").total == 20
+        assert len(pages) == 3
+    finally:
+        sa.event.remove(engine, "before_cursor_execute", hold_first)
 
 
 @pytest.mark.parametrize("sort", ["title", "recent_read"])

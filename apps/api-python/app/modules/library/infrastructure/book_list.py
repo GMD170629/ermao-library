@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from concurrent.futures import Future
 from dataclasses import replace
 from datetime import datetime
+from threading import Lock
 from typing import Any, cast
 
 from sqlalchemy import (
@@ -16,6 +18,7 @@ from sqlalchemy import (
     select,
     true,
 )
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import InstrumentedAttribute, Session, load_only
 
 from app.core.authorization import (
@@ -25,6 +28,7 @@ from app.core.authorization import (
     resource_visibility_predicate,
     visible_library_ids_statement,
 )
+from app.core.exception_diagnostics import capture_exception
 from app.models import (
     Library,
     LibraryBook,
@@ -416,6 +420,45 @@ def _project_books(
     return projected
 
 
+_PageKeys = tuple[int, tuple[str, ...]]
+_pending_pages: dict[tuple[Engine, AuthorizationContext, BookListQuery], Future[_PageKeys]] = {}
+_pending_lock = Lock()
+
+
+def _matching_page(
+    db: Session, context: AuthorizationContext, query: BookListQuery, statement: Select[Any],
+) -> _PageKeys:
+    def read() -> _PageKeys:
+        rows = db.execute(statement).all()
+        return int(rows[0].total), tuple(str(row.id) for row in rows if row.id is not None)
+
+    # Only overlap identical paged reads. Explicit transaction connections
+    # and pending ORM changes must read their own state. Never share a
+    # session, ORM row, reader progress or hydrated response across requests.
+    bind = db.get_bind()
+    if not isinstance(bind, Engine) or query.requested_page_size is None or db.new or db.dirty or db.deleted:
+        return read()
+    key = bind, context, query
+    with _pending_lock:
+        pending = _pending_pages.get(key)
+        if pending is None:
+            owner: Future[_PageKeys] = Future()
+            _pending_pages[key] = owner
+    if pending is not None:
+        return pending.result()
+    try:
+        result = read()
+        owner.set_result(result)
+        return result
+    except BaseException as error:
+        capture_exception(error, persist=False)
+        owner.set_exception(error)
+        raise
+    finally:
+        with _pending_lock:
+            del _pending_pages[key]
+
+
 def list_books(
     db: Session,
     user: User,
@@ -502,11 +545,10 @@ def list_books(
             .offset((page - 1) * (limit if limit is not None else select(totals.c.total).scalar_subquery()))
             .cte("matching_page")
         )
-        count_rows = db.execute(select(totals.c.total, page_ids.c.id).select_from(
-            totals.outerjoin(page_ids, true())
-        )).all()
-        total = int(count_rows[0].total)
-        complete_match_ids = tuple(str(row.id) for row in count_rows if row.id is not None)
+        total, complete_match_ids = _matching_page(
+            db, context, query,
+            select(totals.c.total, page_ids.c.id).select_from(totals.outerjoin(page_ids, true())),
+        )
     elif query.search and page == 1 and query.requested_page_size is not None:
         # Reuse counting to return only a complete, page-sized identity set.
         # A selective search must not walk the full date index to find its
