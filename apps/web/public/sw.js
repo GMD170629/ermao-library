@@ -1,4 +1,4 @@
-const FRONTEND_RESOURCE_VERSION = '1.6.6';
+const FRONTEND_RESOURCE_VERSION = '1.7.0';
 const VERSION = `shuku-pwa-v${FRONTEND_RESOURCE_VERSION}`;
 const SHELL_CACHE = `${VERSION}-app-shell`;
 const STATIC_CACHE = `${VERSION}-static`;
