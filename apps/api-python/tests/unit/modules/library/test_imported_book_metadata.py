@@ -108,6 +108,57 @@ def test_failed_or_stale_identification_keeps_original_book_and_cover(
     assert tuple(old.final_path.parent.iterdir()) == (old.final_path,)
 
 
+@pytest.mark.parametrize("stale", [False, True])
+def test_no_cover_keeps_the_task_check_and_write_in_one_transaction(tmp_path, stale):
+    snapshot = ImportedBookSnapshot(
+        "book", "root", 1, "[]", str(tmp_path), "Book", True,
+        ("SIDECAR_OPF", "EMBEDDED", "PATH"), (), None, None, False,
+    )
+    events = []
+
+    class NoCoverRepository(_Repository):
+        def load(self, source_node_id, *, ignore_import_activity=False):
+            assert ignore_import_activity
+            return self.snapshot
+
+        def inspect(self, snapshot):
+            events.append("inspect")
+            return IdentifiedBookMetadata(PublicationMetadata(title="New"), None)
+
+        def still_current(self, snapshot, *, ignore_import_activity=False):
+            assert ignore_import_activity
+            events.append("metadata")
+            return not self.stale
+
+        def apply(self, snapshot, result, cover_path):
+            events.append("write")
+            super().apply(snapshot, result, cover_path)
+
+    class UnitOfWork(_UnitOfWork):
+        def commit(self):
+            events.append("commit")
+            super().commit()
+
+        def rollback(self):
+            events.append("rollback")
+            super().rollback()
+
+    def current():
+        events.append("task")
+        return True
+
+    repository = NoCoverRepository(snapshot, stale)
+    use_case = IdentifyImportedBook(
+        repository, FilesystemSourceNodeCoverPublication(tmp_path), UnitOfWork(repository, False)
+    )
+    outcome = use_case.execute("root", book_run_current=current)
+    assert events == ["task", "commit", "inspect", "task", "metadata"] + (
+        ["rollback"] if stale else ["write", "commit"]
+    )
+    assert outcome == ("stale" if stale else "identified")
+    assert repository.title == ("Original" if stale else "New")
+
+
 def test_identification_rechecks_state_after_file_publication(tmp_path):
     covers = FilesystemSourceNodeCoverPublication(tmp_path)
     old = covers.prepare(source_node_id="root", content=_png("red"))

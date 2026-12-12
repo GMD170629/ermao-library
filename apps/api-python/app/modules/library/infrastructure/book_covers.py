@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from sqlalchemy import ColumnElement, and_, case, exists, func, select
+from sqlalchemy import ColumnElement, Select, and_, case, exists, func, select
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from app.models import (
@@ -85,6 +85,12 @@ __all__ = [
 def first_readable_resource_id(
     db: Session, book_id: str, resource_ids: tuple[str, ...] | None = None
 ) -> str | None:
+    return db.scalar(first_readable_resource_query(book_id, resource_ids))
+
+
+def first_readable_resource_query(
+    book_id: str, resource_ids: tuple[str, ...] | None = None
+) -> Select[tuple[str]]:
     """Select identity before inspecting its cover; missing artwork cannot skip it."""
     query = (
         select(LibraryReadableResource.id)
@@ -110,4 +116,4 @@ def first_readable_resource_id(
     )
     if resource_ids is not None:
         query = query.where(LibraryReadableResource.id.in_(resource_ids))
-    return db.scalar(query)
+    return query

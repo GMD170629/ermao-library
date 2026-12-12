@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, literal, select, update
 from sqlalchemy.orm import Session
 
 from app.contracts.library_layout import LibraryOrganizationMode
@@ -19,6 +19,7 @@ from app.contracts.local_metadata_snapshot import (
     merge_observations,
 )
 from app.core.exception_diagnostics import capture_exception, record_exception
+from app.core.time import TimestampMilliseconds
 from app.infrastructure.local_metadata_policy import SqlAlchemyLocalMetadataPriority
 from app.models import (
     Library,
@@ -30,14 +31,17 @@ from app.models import (
     LibrarySourceNode,
     LibrarySourceNodeMetadata,
 )
-from app.modules.library.application.facet_sync import prepare_book_facet
+from app.modules.library.application.facet_sync import (
+    BookFacetProjection,
+    prepare_book_facet,
+)
 from app.modules.library.application.imported_book_metadata import (
     IdentifiedBookMetadata,
     ImportedBookSnapshot,
 )
 from app.modules.library.application.metadata_ownership import protected_fields
 from app.modules.library.domain.facets import normalize_facet_name
-from app.modules.library.infrastructure.book_covers import first_readable_resource_id
+from app.modules.library.infrastructure.book_covers import first_readable_resource_query
 from app.modules.library.infrastructure.facet_sync import (
     execute_book_facet_write,
     load_book_facet_projections,
@@ -78,30 +82,35 @@ class SqlAlchemyImportedBookMetadata:
         self, source_node_id: str, *, ignore_import_activity: bool = False
     ) -> ImportedBookSnapshot | None:
         row = self._db.execute(
-            select(LibraryBook, LibraryBookMetadata, LibrarySourceNode, Library)
+            select(
+                LibraryBook.id.label("book_id"), LibrarySourceNode.relative_path,
+                LibrarySourceNode.physical_kind, Library.root_path,
+                Library.organization_mode, Library.filename_template,
+            )
+            .select_from(LibraryBook)
             .join(LibraryBookMetadata)
             .join(LibrarySourceNode, LibrarySourceNode.id == LibraryBook.source_node_id)
             .join(Library, Library.id == LibraryBook.library_id)
-        .where(Library.deletion_requested_at.is_(None))
-            .where(LibraryBook.source_node_id == source_node_id)
+            .where(
+                Library.deletion_requested_at.is_(None),
+                LibraryBook.source_node_id == source_node_id,
+                LibraryBookMetadata.metadata_pending.is_(True),
+            )
         ).one_or_none()
-        if row is None:
+        if row is None or (not ignore_import_activity and not self._idle_check(row.book_id)):
             return None
-        book, metadata, node, library = row
-        if not metadata.metadata_pending or (
-            not ignore_import_activity and not self._idle_check(book.id)
-        ):
-            return None
+        # Even failed enabled volumes count when deciding whether the book
+        # may inherit its sole resource's observations.
         resources = self._db.scalars(
             select(LibraryReadableResource.id).where(
-                LibraryReadableResource.book_id == book.id,
+                LibraryReadableResource.book_id == row.book_id,
                 LibraryReadableResource.enablement_state == "ENABLED",
-            )
+            ).limit(2)
         ).all()
         observations: tuple[LocalMetadataObservation, ...] = ()
         if len(resources) == 1:
             assets = self._db.scalars(
-                select(LibraryResourceAsset)
+                select(LibraryResourceAsset.local_metadata_candidates)
                 .where(
                     LibraryResourceAsset.resource_id == resources[0],
                     LibraryResourceAsset.import_state == "READY",
@@ -114,30 +123,49 @@ class SqlAlchemyImportedBookMetadata:
             )
             observations = tuple(
                 candidate
-                for asset in assets
-                for candidate in decode_observations(asset.local_metadata_candidates)
+                for candidates in assets
+                for candidate in decode_observations(candidates)
             )
-        first = first_readable_resource_id(self._db, book.id)
-        cover = self._db.get(LibraryReadableResourceMetadata, first) if first else None
-        metadata.metadata_state = "RUNNING"
-        self._db.flush()
-        self._db.refresh(metadata)
+        cover = self._db.scalar(
+            select(LibraryReadableResourceMetadata.cover_path).where(
+                LibraryReadableResourceMetadata.resource_id
+                == first_readable_resource_query(row.book_id).scalar_subquery(),
+                LibraryReadableResourceMetadata.cover_status == "READY",
+            )
+        )
+        model = LibraryBookMetadata
+        metadata = self._db.execute(
+            update(model)
+            .where(model.book_id == row.book_id, model.metadata_pending.is_(True))
+            .values(
+                metadata_state="RUNNING",
+                updated_at=case(
+                    (model.metadata_state == "RUNNING", model.updated_at),
+                    else_=literal(datetime.now(UTC), type_=TimestampMilliseconds()),
+                ),
+            )
+            .returning(
+                model.import_revision, model.protected_fields, model.cover_path, model.updated_at,
+            )
+        ).one_or_none()
+        if metadata is None:
+            return None
         return ImportedBookSnapshot(
-            book.id,
-            node.id,
+            row.book_id,
+            source_node_id,
             metadata.import_revision,
             metadata.protected_fields,
-            library.root_path,
-            node.relative_path,
-            node.physical_kind == "DIRECTORY",
+            row.root_path,
+            row.relative_path,
+            row.physical_kind == "DIRECTORY",
             self._priority.load(),
             observations,
-            cover.cover_path if cover and cover.cover_status == "READY" else None,
+            cover,
             metadata.cover_path,
             "cover_path" in protected_fields(metadata.protected_fields),
             metadata.updated_at,
-            LibraryOrganizationMode(library.organization_mode),
-            library.filename_template,
+            LibraryOrganizationMode(row.organization_mode),
+            row.filename_template,
         )
 
     def inspect(self, snapshot: ImportedBookSnapshot) -> IdentifiedBookMetadata:
@@ -273,10 +301,13 @@ class SqlAlchemyImportedBookMetadata:
             "series_name": result.metadata.series_name,
             "series_index": result.metadata.series_index,
         }
+        replaced = (values.keys() | {"tags"}) - protected
+        if replaced:
+            generated = set(json.loads(metadata.generated_fields or "[]"))
+            metadata.generated_fields = json.dumps(sorted(generated - replaced))
         for field, value in values.items():
-            if field not in protected:
+            if field in replaced:
                 setattr(metadata, field, value)
-                metadata.generated_fields = json.dumps(sorted(set(json.loads(metadata.generated_fields or "[]")) - {field}))
         metadata.normalized_title = normalize_facet_name(metadata.title)
         metadata.normalized_author = (
             normalize_facet_name(metadata.author) if metadata.author else None
@@ -295,12 +326,14 @@ class SqlAlchemyImportedBookMetadata:
         metadata.metadata_pending = False
         metadata.metadata_state = "COMPLETED"
         self._db.flush()
-        projection = load_book_facet_projections(self._db, (snapshot.book_id,))[0]
-        if "tags" not in protected:
-            metadata.generated_fields = json.dumps(sorted(set(json.loads(metadata.generated_fields or "[]")) - {"tags"}))
-            projection = replace(
-                projection,
+        if "tags" in protected:
+            projection = load_book_facet_projections(self._db, (snapshot.book_id,))[0]
+        else:
+            projection = BookFacetProjection(
+                book_id=snapshot.book_id,
+                author=metadata.author,
                 tags_source=json.dumps(result.metadata.subjects, ensure_ascii=False),
+                series_name=metadata.series_name,
             )
         execute_book_facet_write(
             self._db,
