@@ -1,5 +1,6 @@
 package com.ermao.library.features.shell
 
+import androidx.compose.material.icons.filled.Headphones
 import com.ermao.library.shared.modules.reader.ReaderFormatSupport
 import com.ermao.library.shared.modules.reader.ReaderDeliveryMode
 
@@ -259,6 +260,7 @@ fun MainShell(
     val appContext = LocalContext.current.applicationContext
     val application = appContext as com.ermao.library.ErmaoLibraryApplication
     val audioRuntime = application.audioPlaybackRuntime
+    val speech by application.readerPlayback.current.collectAsStateWithLifecycle()
     val activity = LocalActivity.current
     val audioSnapshot by audioRuntime.snapshot.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -582,7 +584,26 @@ fun MainShell(
         modifier = modifier,
         showNavigationChrome = selectedTab != TabId.Me || meBackStack.lastOrNull() == MeRoot,
         bottomAccessory = {
-            if (audioMiniPlayerVisible) {
+            val book: com.ermao.library.features.reader.ReadAloud? = speech
+            if (book != null) {
+                val display by book.display.collectAsStateWithLifecycle()
+                val playing = display.state.playbackState == com.ermao.library.shared.modules.tts.TtsPlaybackState.Playing
+                com.ermao.library.features.audio.ui.MediaMiniPlayer(
+                    title = book.title,
+                    chapter = display.chapter ?: stringResource(R.string.reader_tts_title),
+                    status = stringResource(if (playing) R.string.reader_tts_playing else R.string.reader_tts_paused),
+                    progress = display.progress.toFloat(),
+                    playing = playing,
+                    playPauseEnabled = true,
+                    onOpen = book::showReader,
+                    onPlayPause = { if (playing) book.pause() else book.resume() },
+                    onStop = book::stop,
+                ) {
+                    androidx.compose.material3.Icon(
+                        androidx.compose.material.icons.Icons.Filled.Headphones, null,
+                    )
+                }
+            } else if (audioMiniPlayerVisible) {
                 AudioMiniPlayer(
                     snapshot = audioSnapshot,
                     repository = contentRepository,

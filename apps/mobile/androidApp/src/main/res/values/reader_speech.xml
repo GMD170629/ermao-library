@@ -1,0 +1,23 @@
+<resources>
+    <string name="reader_tts_title">Read aloud</string>
+    <string name="reader_tts_stop">Stop reading aloud</string>
+    <string name="reader_tts_pause">Pause reading aloud</string>
+    <string name="reader_tts_play">Play or resume reading aloud</string>
+    <string name="reader_tts_collapse">Hide read aloud controls</string>
+    <string name="reader_tts_previous">Previous sentence</string>
+    <string name="reader_tts_next">Next sentence</string>
+    <string name="reader_tts_playing">Reading aloud</string>
+    <string name="reader_tts_paused">Paused</string>
+    <string name="reader_tts_starting">Preparing speech…</string>
+    <string name="reader_tts_hint">Start at the visible paragraph</string>
+    <string name="reader_tts_end">Playback ended</string>
+    <string name="reader_tts_empty">No readable text here</string>
+    <string name="reader_tts_read_error">Check the local book and retry</string>
+    <string name="reader_tts_position_error">Cannot locate this paragraph. Turn the page and retry.</string>
+    <string name="reader_tts_voice_error">Voice unavailable. Check installed voices and retry.</string>
+    <string name="reader_tts_engine_error">Check the system speech engine and retry</string>
+    <string name="reader_tts_speed">Speed  %1$s×</string>
+    <string name="reader_tts_default_voice">Default system voice</string>
+    <string name="reader_tts_network">Network required</string>
+    <string name="reader_tts_local">On device</string>
+</resources>

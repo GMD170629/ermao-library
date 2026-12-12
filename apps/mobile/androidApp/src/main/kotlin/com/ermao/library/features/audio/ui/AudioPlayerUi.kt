@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandMore
@@ -127,20 +128,40 @@ fun AudioMiniPlayer(
     modifier: Modifier = Modifier,
 ) {
     if (!snapshot.hasSession || snapshot.phase == AndroidAudioPhase.Idle) return
-    val theme = WarmPageThemeValues
     val title = snapshot.title ?: stringResource(R.string.audio_unknown_title)
     val chapter = snapshot.chapterTitle ?: stringResource(R.string.audio_no_chapter)
     val status = audioStatusLabel(snapshot.phase)
-    val progressLabel = stringResource(R.string.audio_progress)
-    val playPauseLabel = if (snapshot.phase == AndroidAudioPhase.Playing) {
-        stringResource(R.string.audio_pause)
-    } else {
-        stringResource(R.string.audio_play)
+    MediaMiniPlayer(title, chapter, status, snapshot.progress, snapshot.phase == AndroidAudioPhase.Playing,
+        snapshot.phase !in setOf(AndroidAudioPhase.Loading, AndroidAudioPhase.Error),
+        onOpen, onPlayPause, modifier) {
+            AudioArtwork(
+                contentId = snapshot.bookId ?: snapshot.resourceId ?: title,
+                title = title,
+                coverUrl = snapshot.artworkApiPath.orEmpty(),
+                repository = repository,
+                context = context,
+                modifier = Modifier.size(48.dp),
+            )
     }
-    val playPauseEnabled = snapshot.phase !in setOf(
-        AndroidAudioPhase.Loading,
-        AndroidAudioPhase.Error,
-    )
+}
+
+@Composable
+internal fun MediaMiniPlayer(
+    title: String,
+    chapter: String,
+    status: String,
+    progress: Float,
+    playing: Boolean,
+    playPauseEnabled: Boolean,
+    onOpen: () -> Unit,
+    onPlayPause: () -> Unit,
+    modifier: Modifier = Modifier,
+    onStop: (() -> Unit)? = null,
+    artwork: @Composable () -> Unit,
+) {
+    val theme = WarmPageThemeValues
+    val progressLabel = stringResource(R.string.audio_progress)
+    val playPauseLabel = stringResource(if (playing) R.string.audio_pause else R.string.audio_play)
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -156,14 +177,7 @@ fun AudioMiniPlayer(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(theme.spacing.one),
         ) {
-            AudioArtwork(
-                contentId = snapshot.bookId ?: snapshot.resourceId ?: title,
-                title = title,
-                coverUrl = snapshot.artworkApiPath.orEmpty(),
-                repository = repository,
-                context = context,
-                modifier = Modifier.size(48.dp),
-            )
+            artwork()
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(theme.spacing.half),
@@ -191,7 +205,7 @@ fun AudioMiniPlayer(
                     .semantics { contentDescription = "$playPauseLabel · $title" },
             ) {
                 Icon(
-                    imageVector = if (snapshot.phase == AndroidAudioPhase.Playing) {
+                    imageVector = if (playing) {
                         Icons.Filled.Pause
                     } else {
                         Icons.Filled.PlayArrow
@@ -204,14 +218,19 @@ fun AudioMiniPlayer(
                     },
                 )
             }
+            if (onStop != null) {
+                com.ermao.library.ui.components.WarmPageIconAction(
+                    Icons.Filled.Stop, stringResource(R.string.reader_tts_stop), onStop,
+                )
+            }
         }
         LinearProgressIndicator(
-            progress = { snapshot.progress },
+            progress = { progress },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(2.dp)
                 .semantics {
-                    progressBarRangeInfo = ProgressBarRangeInfo(snapshot.progress, 0f..1f)
+                    progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f)
                     contentDescription = progressLabel
                 },
             color = theme.colors.brandAccent,
