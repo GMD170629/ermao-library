@@ -142,7 +142,7 @@ test('legacy tag and branch entries do not inherit an Android selection', async 
 });
 
 
-test('tag selection validates admitted request identity, source contents, version and native build number', async t => {
+function androidReleaseRepository(t) {
   const { root, put, commit, git } = repository(t);
   const files = ['package.json', 'apps/web/package.json', 'packages/reader-core/package.json',
     'packages/reader-contracts/package.json', 'apps/readium-web-poc/package.json',
@@ -161,6 +161,11 @@ test('tag selection validates admitted request identity, source contents, versio
   request.android.buildNumber = Number(androidBuild.match(/versionCode = (\d+)/)[1]);
   request.id = `stable-${version.replaceAll('.', '-')}`;
   request.sourceCommit = commit();
+  return { root, put, commit, git, request };
+}
+
+test('tag selection validates admitted request identity, source contents, version and native build number', async t => {
+  const { root, put, commit, git, request } = androidReleaseRepository(t);
   await assert.rejects(validateRequestVersions({ ...request, android: { ...request.android, buildNumber: request.android.buildNumber + 1 } }, { root }), /buildNumber differs/);
   await assert.rejects(validateRequestVersions({ ...request, versions: { android: '9.9.9' } }, { root }), /version differs/);
   const path = `release/requests/${request.id}.json`;
@@ -174,5 +179,28 @@ test('tag selection validates admitted request identity, source contents, versio
   git('reset', '--hard', 'HEAD^');
   request.android.buildNumber += 1;
   put(path, JSON.stringify(request)); commit(); git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  await assert.rejects(workflowAndroidSelection({ root, env }), /immutable/);
+});
+
+test('a corrected tag selects only the revision admitted by that tag commit', async t => {
+  const { root, put, commit, git, request } = androidReleaseRepository(t);
+  const env = { GITHUB_EVENT_NAME: 'push', GITHUB_REF_TYPE: 'tag', RELEASE_MODE: 'full' };
+  const original = `release/requests/${request.id}.json`;
+  put(original, JSON.stringify(request)); commit();
+  put('messages.json', '{"label":"Listening"}');
+  const corrected = { ...request, id: request.id + '-r2', sourceCommit: commit() };
+  const path = `release/requests/${corrected.id}.json`;
+  put(path, JSON.stringify(corrected)); commit();
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  assert.deepEqual(await workflowAndroidSelection({ root, env }), {
+    version: request.versions.android, buildAndroid: true, reason: 'request:' + corrected.id,
+  });
+  await assert.rejects(workflowAndroidSelection({ root, env: { ...env, GITHUB_EVENT_NAME: 'workflow_dispatch', BUILD_ANDROID_INPUT: 'true' } }), /conflict/);
+  put('README.md', 'not an admission'); commit();
+  await assert.rejects(workflowAndroidSelection({ root, env }), /source differs/);
+  put(original, JSON.stringify({ ...request, promoteLatest: true }));
+  const third = { ...request, id: request.id + '-r3', sourceCommit: commit() };
+  put(`release/requests/${third.id}.json`, JSON.stringify(third)); commit();
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   await assert.rejects(workflowAndroidSelection({ root, env }), /immutable/);
 });

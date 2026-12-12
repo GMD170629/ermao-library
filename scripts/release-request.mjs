@@ -198,11 +198,25 @@ export function selectAndroidBuild({ request, input, eventName, mode = 'full' } 
   return selected;
 }
 
+// A corrected, unpublished version can admit a new request without rewriting the
+// original. Only the tag commit itself can select a revision, never directory order.
+function stableRequestPath(root, version) {
+  const prefix = `release/requests/stable-${version.replaceAll('.', '-')}`;
+  const original = `${prefix}.json`;
+  const added = gitRead(root, ['diff-tree', '--root', '--no-commit-id', '--diff-filter=A', '-r', '--name-only', 'HEAD', '--', 'release/requests'])
+    .split('\n').filter(path => path.startsWith(`${prefix}-r`) && /^\d+\.json$/.test(path.slice(prefix.length + 2)));
+  if (!added.length) return original;
+  requireValue(added.length === 1, 'Ambiguous release request revision');
+  const previous = validateRequest(JSON.parse(readFileSync(resolve(root, original), 'utf8')), original);
+  validateSource(previous, { root, requestPath: original, accepted: true });
+  return added[0];
+}
+
 export async function workflowAndroidSelection({ root = process.cwd(), env = process.env } = {}) {
   const version = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).version;
   // Version-specific, never the latest request or the previous run's selection.
-  const requestPath = `release/requests/stable-${version.replaceAll('.', '-')}.json`;
   const formal = env.GITHUB_REF_TYPE === 'tag' && env.GITHUB_EVENT_NAME !== 'pull_request';
+  const requestPath = formal ? stableRequestPath(root, version) : undefined;
   let request;
   if (formal && existsSync(resolve(root, requestPath))) {
     request = validateRequest(JSON.parse(readFileSync(resolve(root, requestPath), 'utf8')), requestPath);
@@ -212,7 +226,7 @@ export async function workflowAndroidSelection({ root = process.cwd(), env = pro
     requireValue(!request.targets.includes('ios'), 'The legacy stable workflow does not deliver iOS');
     // Admission necessarily follows the frozen source commit. Only this request may differ.
     const changed = gitRead(root, ['diff', '--name-only', request.sourceCommit, 'HEAD']).split('\n').filter(Boolean);
-    requireValue(changed.every(file => file === requestPath), 'Release source differs from accepted request');
+    requireValue(changed.length === 1 && changed[0] === requestPath, 'Release source differs from accepted request');
     await validateRequestVersions(request, { root });
     validateMode(request, { root });
     if (request.server) requireValue((request.server.mode === 'code-only') === (env.RELEASE_MODE === 'code-only'), 'Request and committed server mode conflict');
