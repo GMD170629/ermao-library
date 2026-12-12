@@ -179,12 +179,13 @@ internal class ReadiumEpubSession(
     override fun playTts() {
         val owner = speech ?: return
         val active = navigator ?: return
-        if (owner.display.value.state.playbackState == TtsPlaybackState.Paused && !owner.manual) {
+        if (owner.display.value.state.playbackState == TtsPlaybackState.Paused) {
             owner.resume()
             return
         }
         if (speechJob?.isActive == true || owner.display.value.state.playbackState in
             setOf(TtsPlaybackState.Playing, TtsPlaybackState.Starting)) return
+        followTts()
         owner.prepare(active.currentLocator.value)
         speechJob = bookmarkScope?.launch {
             try {
@@ -204,7 +205,6 @@ internal class ReadiumEpubSession(
                 null
             }
             if (navigator !== active || current != active.currentLocator.value) return@launch
-            if (owner.manual && visible != null) owner.movePaused(visible)
             owner.start(visible ?: current)
         }
     }
@@ -215,31 +215,55 @@ internal class ReadiumEpubSession(
         return moved
     }
 
+    private val browsing = MutableStateFlow(false)
+    override val browsingWhileListening = browsing.asStateFlow()
+    private var manualOrigin: Locator? = null
+
+    override fun followTts() {
+        manualOrigin = null
+        browsing.value = false
+    }
+
+    // A gesture is only intent. Readium can consume it without turning a page.
     private fun manualNavigation() {
-        speechJob?.cancel()
-        speech?.beginManualNavigation()
+        if (speech == null) return
+        if (manualOrigin == null) manualOrigin = navigator?.currentLocator?.value
+    }
+
+    private fun confirmManualMovement(locator: Locator) {
+        val origin = manualOrigin ?: return
+        if (origin.href == locator.href && origin.locations.progression == locator.locations.progression &&
+            origin.locations.position == locator.locations.position) return
+        manualOrigin = null
+        if (speech?.display?.value?.active == true) {
+            browsing.value = true
+        } else {
+            writer.returnToPage()
+        }
     }
 
     private fun followSpeech(scope: CoroutineScope, active: EpubNavigatorFragment, book: ReadiumSpeechBook) {
         followJob = scope.launch {
-            book.display.combine(preferences) { display, preferences ->
-                val color = preferencesMapper.speechHighlight(preferences)
-                val state = display.state
-                val json = if (!display.following || state.playbackState !in
-                    setOf(TtsPlaybackState.Playing, TtsPlaybackState.Paused)) null else state.locator?.canonicalJson
-                json to color
-            }.flowWithLifecycle(active.lifecycle, Lifecycle.State.STARTED).distinctUntilChanged().collectLatest { (json, color) ->
+            combine(book.display, preferences, browsing) { display, prefs, detached ->
+                Triple(if (display.hasSpokenPosition) display.state.locator?.canonicalJson else null,
+                    preferencesMapper.speechHighlight(prefs), display.active to detached)
+            }.flowWithLifecycle(active.lifecycle, Lifecycle.State.STARTED).distinctUntilChanged()
+                .collectLatest { (json, color, mode) ->
                 if (navigator !== active) return@collectLatest
+                val (listening, detached) = mode
                 val locator = json?.let { Locator.fromJSON(org.json.JSONObject(it)) }
-                if (locator != null && !isLocatorVisible(active, locator)) {
+                // On exit, keep the exact spoken anchor until the next real user movement.
+                val restore = !listening && detached
+                if (locator != null && (restore || (listening && !detached)) && !isLocatorVisible(active, locator)) {
+                    manualOrigin = null
                     val different = active.currentLocator.value.href != locator.href
-                    active.go(locator, animated = false)
-                    if (different) {
+                    if (active.go(locator, animated = false) && different) {
                         active.currentLocator.first { it.href == locator.href }
-                        if (!book.manual) active.go(locator, animated = false)
+                        if (manualOrigin == null) active.go(locator, animated = false)
                     }
                 }
-                val mark = locator?.takeIf { !book.manual && it.locations["cssSelector"] is String }
+                if (restore) followTts()
+                val mark = locator?.takeIf { listening && !detached && it.locations["cssSelector"] is String }
                     ?.let { Decoration("current-paragraph", it.copy(text = Locator.Text()),
                         Decoration.Style.Highlight(color)) }
                 if (active.supportsDecorationStyle(Decoration.Style.Highlight::class)) {
@@ -442,7 +466,7 @@ internal class ReadiumEpubSession(
             writer = retained.writer
             tableOfContents = writer.tableOfContents
             contentsLoaded = true
-            if (initialTarget != null) manualNavigation()
+            browsing.value = initialTarget != null
         }
         val openedPublication = retained?.publication ?: openLocalPublication()
         openingSafetyFailureSink?.throwIfPresent()
@@ -592,11 +616,8 @@ internal class ReadiumEpubSession(
                 if (_resumeNotice.value != null) {
                     hideResumeNotice()
                 }
-                if (writer.speechLocator != null) return@collect
-                val owner = speech
-                if (owner?.manual == true && owner.display.value.state.playbackState == TtsPlaybackState.Paused) {
-                    navigator?.firstVisibleElementLocator()?.let(owner::movePaused)
-                }
+                confirmManualMovement(locator)
+                if (writer.speechLocator != null || speech?.display?.value?.active == true) return@collect
                 currentPageUnreadable = isUnreadablePage(mapped)
                 if (!currentPageUnreadable) persist(locator, eventReport)
             }
@@ -899,6 +920,7 @@ internal class ReadiumEpubSession(
         _preferences.value = supported
         val target = preferencesMapper.toReadium(supported, capabilities.supportsWritingMode)
         if (target != preferencesMapper.toReadium(previous, capabilities.supportsWritingMode)) {
+            manualOrigin = null
             suppressNextPreferenceLocation = true
             active.submitPreferences(target)
         }
@@ -953,7 +975,7 @@ internal class ReadiumEpubSession(
     }
 
     override suspend fun flush() {
-        if (suppressNextPreferenceLocation || writer.speechLocator != null) return
+        if (suppressNextPreferenceLocation || writer.speechLocator != null || speech?.display?.value?.active == true) return
         val locator = lastObservedLocator ?: return
         val location = locatorMapper.toDomain(locator)
         _currentLocation.value = location

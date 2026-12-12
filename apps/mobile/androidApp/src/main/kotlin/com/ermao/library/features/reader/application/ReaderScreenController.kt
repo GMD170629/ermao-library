@@ -50,6 +50,8 @@ internal class ReaderPreferenceSaveFailure(cause: Throwable? = null) : RuntimeEx
 
 internal interface ReaderScreenController {
     val speech: com.ermao.library.features.reader.ReadAloud? get() = null
+    val browsingWhileListening: StateFlow<Boolean>? get() = null
+    fun followTts() = Unit
     fun playTts() = Unit
     fun stopTts() = Unit
     suspend fun speakChapter(entry: ReaderTocEntry): Boolean = false

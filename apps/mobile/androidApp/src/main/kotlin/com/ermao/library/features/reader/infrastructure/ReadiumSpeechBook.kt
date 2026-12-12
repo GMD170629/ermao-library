@@ -87,8 +87,6 @@ internal class ReadiumSpeechBook(
             }
         }
     }
-    var manual = false
-        private set
 
     fun retain() { check(!released); readers++ }
     fun detach() {
@@ -120,7 +118,7 @@ internal class ReadiumSpeechBook(
         }
         runtime.candidate?.stop()
         runtime.candidate = this
-        manual = false
+        mutable.value = mutable.value.copy(hasSpokenPosition = false, chapter = null, progress = 0.0)
         core.open(session, mapper.opaqueLocator(locator))
         val change = core.play()
         val expected = (change.effects.single() as TtsStart).token
@@ -209,7 +207,6 @@ internal class ReadiumSpeechBook(
                         else stop()
                     }
                     TtsNavigator.State.Ready -> {
-                        if (playback.playWhenReady) manual = false
                         publish(core.mediaPlayingChanged(expected, playback.playWhenReady))
                         if (!playback.playWhenReady || locator == lastSpoken) return@collect
                         try {
@@ -219,7 +216,7 @@ internal class ReadiumSpeechBook(
                             val report = writer.positionReport(locator)
                             mutable.value = mutable.value.copy(
                                 state = core.enginePositionChanged(expected, mapper.opaqueLocator(locator)).state,
-                                following = true,
+                                hasSpokenPosition = true,
                                 chapter = report.presentation.chapter?.title,
                                 progress = report.presentation.totalProgression,
                             )
@@ -239,22 +236,8 @@ internal class ReadiumSpeechBook(
 
     fun validFile() = file.isFile && file.length() == originalLength && file.lastModified() == originalModified
 
-    fun beginManualNavigation() {
-        if (token != null) pause()
-        manual = true
-        lastSpoken = null
-        writer.returnToPage()
-        mutable.value = mutable.value.copy(chapter = null, following = false)
-    }
-
-    fun movePaused(locator: Locator) {
-        if (!manual || locator.locations["cssSelector"] !is String) return
-        engine?.go(locator)
-    }
-
     override fun resume() {
         if (engine != null && token != null && runtime.current.value === this) {
-            manual = false
             engine?.play()
         }
     }

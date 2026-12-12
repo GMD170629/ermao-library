@@ -69,7 +69,7 @@ class ReaderTtsInstrumentedTest {
     fun miniPlayerControlsTheSameSessionAfterReaderExit() = withReader { scenario, reader, _ ->
         val book = checkNotNull(reader.speech)
         scenario.onActivity { reader.playTts() }
-        await("playing before leaving reader") { book.display.value.following }
+        await("playing before leaving reader") { book.display.value.hasSpokenPosition }
         scenario.close()
         ActivityScenario.launch(androidx.activity.ComponentActivity::class.java).use { host ->
             host.onActivity { activity ->
@@ -98,7 +98,7 @@ class ReaderTtsInstrumentedTest {
         scenario.onActivity { it.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE)) }
         composeRule.onNodeWithTag("reader-tts-open").performClick()
         composeRule.onNodeWithTag("reader-tts-play-pause").performClick()
-        await("first speech sentence") { book.display.value.following }
+        await("first speech sentence") { book.display.value.hasSpokenPosition }
         android.util.Log.i("ReaderTtsTest", "speech_panel_ready")
         composeRule.onNodeWithTag("reader-tts-voice").assertExists()
         val first = book.display.value.state.locator
@@ -173,7 +173,7 @@ class ReaderTtsInstrumentedTest {
         val pssBefore = android.os.Debug.getPss()
         val started = SystemClock.elapsedRealtime()
         scenario.onActivity { reader.playTts() }
-        await("first speech locator") { book.display.value.following }
+        await("first speech locator") { book.display.value.hasSpokenPosition }
         val elapsed = SystemClock.elapsedRealtime() - started
         android.util.Log.i("ReaderTtsTest", "long_txt_first_locator_ms=$elapsed before_kib=$pssBefore after_kib=${android.os.Debug.getPss()}")
         val control = androidx.media3.session.MediaController.Builder(context,
@@ -222,22 +222,23 @@ class ReaderTtsInstrumentedTest {
     }
 
     @Test
-    fun manualNavigationPausesAndStartsAtNewPage() = withReader { scenario, reader, source ->
+    fun browsingKeepsSpeechAndDurablePositionUntilExplicitFollow() = withReader { scenario, reader, source ->
         val book = checkNotNull(reader.speech)
         scenario.onActivity { reader.playTts() }
-        await("playing") { book.display.value.state.playbackState == TtsPlaybackState.Playing }
+        await("first spoken position") { book.display.value.hasSpokenPosition }
         val second = runBlocking { reader.loadTableOfContents() }.last()
         scenario.onActivity { assertTrue(reader.goTo(second.location)) }
-        await("manual chapter written") {
-            book.display.value.state.playbackState == TtsPlaybackState.Paused &&
-                runBlocking { loadLocalReaderV5Position(context, source) }?.position?.presentation?.currentHref == "text/chapter-0002.xhtml"
-        }
-        scenario.onActivity { reader.playTts() }
-        await("new speech position") {
-            val state = book.display.value.state
-            state.playbackState == TtsPlaybackState.Playing &&
-                state.locator?.canonicalJson?.let { JSONObject(it).getString("href") } == "text/chapter-0002.xhtml"
-        }
+        await("independent viewport") { reader.browsingWhileListening?.value == true }
+        val anchor = book.display.value.state.locator
+        await("speech advances while browsing") { book.display.value.state.locator != anchor }
+        assertEquals(TtsPlaybackState.Playing, book.display.value.state.playbackState)
+        assertEquals("text/chapter-0002.xhtml", (reader.currentLocation.value as ReflowReaderLocation).resourceKey)
+        assertEquals("text/chapter-0001.xhtml", runBlocking { loadLocalReaderV5Position(context, source) }?.position?.presentation?.currentHref)
+        scenario.onActivity { book.pause(); book.resume() }
+        await("still browsing") { book.display.value.state.playbackState == TtsPlaybackState.Playing }
+        assertTrue(reader.browsingWhileListening?.value == true)
+        scenario.onActivity { reader.followTts() }
+        await("back at speech") { (reader.currentLocation.value as? ReflowReaderLocation)?.resourceKey == "text/chapter-0001.xhtml" }
         scenario.onActivity { reader.stopTts() }
     }
 
