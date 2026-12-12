@@ -55,7 +55,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.map
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.flowWithLifecycle
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.readium.r2.navigator.Decoration
 import com.ermao.library.shared.modules.tts.TtsPlaybackState
@@ -183,6 +185,7 @@ internal class ReadiumEpubSession(
         }
         if (speechJob?.isActive == true || owner.display.value.state.playbackState in
             setOf(TtsPlaybackState.Playing, TtsPlaybackState.Starting)) return
+        owner.prepare(active.currentLocator.value)
         speechJob = bookmarkScope?.launch {
             try {
                 loadTableOfContents()
@@ -192,15 +195,24 @@ internal class ReadiumEpubSession(
                 LOGGER.log(Level.WARNING, "reader_tts_contents_failed", error)
             }
             val current = active.currentLocator.value
-            val visible = active.firstVisibleElementLocator()
+            val visible = try {
+                active.firstVisibleElementLocator()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                LOGGER.log(Level.WARNING, "reader_tts_locator_failed", error)
+                null
+            }
             if (navigator !== active || current != active.currentLocator.value) return@launch
             if (owner.manual && visible != null) owner.movePaused(visible)
             owner.start(visible ?: current)
         }
     }
 
-    override suspend fun speakChapter(entry: ReaderTocEntry) {
-        if (navigateTo(entry) is ReaderNavigationCompleted) playTts()
+    override suspend fun speakChapter(entry: ReaderTocEntry): Boolean {
+        val moved = navigateTo(entry) is ReaderNavigationCompleted
+        if (moved) playTts()
+        return moved
     }
 
     private fun manualNavigation() {
@@ -210,11 +222,13 @@ internal class ReadiumEpubSession(
 
     private fun followSpeech(scope: CoroutineScope, active: EpubNavigatorFragment, book: ReadiumSpeechBook) {
         followJob = scope.launch {
-            book.display.map { display ->
+            book.display.combine(preferences) { display, preferences ->
+                val color = preferencesMapper.speechHighlight(preferences)
                 val state = display.state
-                if (book.manual || state.playbackState !in setOf(TtsPlaybackState.Playing, TtsPlaybackState.Paused)) null
-                else state.locator?.canonicalJson
-            }.distinctUntilChanged().collectLatest { json ->
+                val json = if (!display.following || state.playbackState !in
+                    setOf(TtsPlaybackState.Playing, TtsPlaybackState.Paused)) null else state.locator?.canonicalJson
+                json to color
+            }.flowWithLifecycle(active.lifecycle, Lifecycle.State.STARTED).distinctUntilChanged().collectLatest { (json, color) ->
                 if (navigator !== active) return@collectLatest
                 val locator = json?.let { Locator.fromJSON(org.json.JSONObject(it)) }
                 if (locator != null && !isLocatorVisible(active, locator)) {
@@ -227,7 +241,7 @@ internal class ReadiumEpubSession(
                 }
                 val mark = locator?.takeIf { !book.manual && it.locations["cssSelector"] is String }
                     ?.let { Decoration("current-paragraph", it.copy(text = Locator.Text()),
-                        Decoration.Style.Highlight(android.graphics.Color.rgb(255, 193, 7))) }
+                        Decoration.Style.Highlight(color)) }
                 if (active.supportsDecorationStyle(Decoration.Style.Highlight::class)) {
                     active.applyDecorations(listOfNotNull(mark), "reader-tts")
                 }

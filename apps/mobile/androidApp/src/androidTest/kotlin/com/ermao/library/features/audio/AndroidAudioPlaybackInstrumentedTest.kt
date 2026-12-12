@@ -535,22 +535,6 @@ class AndroidAudioPlaybackInstrumentedTest {
         (Json.parseToJsonElement(position.position.locator.canonicalJson).jsonObject
             .getValue("locations").jsonObject.getValue("time").jsonPrimitive.double * 1000).toLong()
 
-    private fun writeSilentPcm(destination: File, durationSeconds: Int = 12) {
-        val sampleRate = 16_000
-        val pcmBytes = sampleRate * 2 * durationSeconds
-        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
-            put("RIFF".toByteArray(Charsets.US_ASCII)); putInt(36 + pcmBytes)
-            put("WAVEfmt ".toByteArray(Charsets.US_ASCII)); putInt(16)
-            putShort(1); putShort(1); putInt(sampleRate); putInt(sampleRate * 2)
-            putShort(2); putShort(16)
-            put("data".toByteArray(Charsets.US_ASCII)); putInt(pcmBytes)
-        }
-        destination.outputStream().use { output ->
-            output.write(header.array())
-            output.write(ByteArray(pcmBytes))
-        }
-    }
-
     private fun hash(source: File): List<Byte> =
         MessageDigest.getInstance("SHA-256").digest(source.readBytes()).toList()
 }
@@ -601,4 +585,20 @@ private class AudioPersistenceContext(
     override fun openOrCreateDatabase(
         name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?, errorHandler: DatabaseErrorHandler?,
     ): SQLiteDatabase = baseContext.openOrCreateDatabase(getDatabasePath(name).absolutePath, mode, factory, errorHandler)
+}
+
+internal fun writeSilentPcm(destination: File, durationSeconds: Int = 12) {
+    val sampleRate = 16_000
+    val pcmBytes = sampleRate * 2 * durationSeconds
+    val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+        put("RIFF".toByteArray(Charsets.US_ASCII)); putInt(36 + pcmBytes)
+        put("WAVEfmt ".toByteArray(Charsets.US_ASCII)); putInt(16)
+        putShort(1); putShort(1); putInt(sampleRate); putInt(sampleRate * 2)
+        putShort(2); putShort(16)
+        put("data".toByteArray(Charsets.US_ASCII)); putInt(pcmBytes)
+    }
+    destination.outputStream().use { output ->
+        output.write(header.array())
+        output.write(ByteArray(pcmBytes))
+    }
 }

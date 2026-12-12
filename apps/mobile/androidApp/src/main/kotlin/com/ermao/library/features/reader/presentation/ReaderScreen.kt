@@ -465,10 +465,11 @@ internal fun ReaderScreen(
                                                 pendingNavigationId = entry.id
                                                 navigationFailed = false
                                                 if (speakSelection) {
-                                                    activeController.speakChapter(entry)
-                                                    speakSelection = false
-                                                    panel = null
-                                                    speechPanel = true
+                                                    if (activeController.speakChapter(entry)) {
+                                                        speakSelection = false
+                                                        panel = null
+                                                        speechPanel = true
+                                                    } else navigationFailed = true
                                                 } else if (activeController.navigateTo(entry) is ReaderNavigationCompleted) {
                                                     panel = null
                                                 } else {

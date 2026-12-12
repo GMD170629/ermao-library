@@ -3,6 +3,8 @@
 package com.ermao.library.features.reader.infrastructure
 
 import android.app.Application
+import android.os.FileObserver
+import androidx.core.content.edit
 import android.app.PendingIntent
 import android.content.Intent
 import com.ermao.library.features.audio.PlaybackOutput
@@ -77,6 +79,14 @@ internal class ReadiumSpeechBook(
     private var engine: SpeechEngine? = null
     private var observation: Job? = null
     private var lastSpoken: Locator? = null
+    @Suppress("DEPRECATION") // File constructor requires API 29.
+    private val fileObserver = object : FileObserver(file.absolutePath, DELETE_SELF or MOVE_SELF or CLOSE_WRITE) {
+        override fun onEvent(event: Int, path: String?) {
+            runtime.scope.launch {
+                token?.let { fail(it, "TTS_READ") }
+            }
+        }
+    }
     var manual = false
         private set
 
@@ -98,6 +108,10 @@ internal class ReadiumSpeechBook(
         if (change.effects.any { it is TtsStop }) releaseEngine()
     }
 
+    fun prepare(locator: Locator) {
+        if (!released && token == null) publish(core.open(session, mapper.opaqueLocator(locator)))
+    }
+
     fun start(locator: Locator) {
         if (released) return
         if (token != null) {
@@ -116,6 +130,8 @@ internal class ReadiumSpeechBook(
             fail(expected, "TTS_POSITION")
             return
         }
+        fileObserver.startWatching()
+        if (!validFile()) return fail(expected, "TTS_READ")
         initializing++
         runtime.scope.launch {
             try {
@@ -142,7 +158,7 @@ internal class ReadiumSpeechBook(
                 val voiceId = preferences.getString("voice", null)
                 val voice = voices.firstOrNull { it.id == voiceId }
                 if (voiceId != null && voice == null) {
-                    preferences.edit().remove("voice").apply()
+                    preferences.edit { remove("voice") }
                     return@launch fail(expected, "TTS_VOICE")
                 }
                 configure(TtsPreferences(preferences.getFloat("speed", 1f).toDouble().coerceIn(display.value.speeds), voice))
@@ -173,13 +189,16 @@ internal class ReadiumSpeechBook(
             active.playback.combine(active.location.map { it.utteranceLocator }.distinctUntilChanged()) { playback, locator ->
                 playback to locator
             }.collect { (playback, locator) ->
-                if (token !== expected) return@collect
+                if (token !== expected || playback != active.playback.value) return@collect
                 when (val state = playback.state) {
                     is TtsNavigator.State.Failure -> {
                         val code = when (val error = state.error) {
                             is TtsNavigator.Error.ContentError -> "TTS_READ"
                             is TtsNavigator.Error.EngineError<*> -> when (error.cause) {
-                                is AndroidTtsEngine.Error.LanguageMissingData -> "TTS_VOICE"
+                                is AndroidTtsEngine.Error.LanguageMissingData,
+                                is AndroidTtsEngine.Error.NotInstalledYet -> "TTS_VOICE"
+                                is AndroidTtsEngine.Error.Network,
+                                is AndroidTtsEngine.Error.NetworkTimeout -> "TTS_NETWORK"
                                 else -> "TTS_ENGINE"
                             }
                         }
@@ -200,6 +219,7 @@ internal class ReadiumSpeechBook(
                             val report = writer.positionReport(locator)
                             mutable.value = mutable.value.copy(
                                 state = core.enginePositionChanged(expected, mapper.opaqueLocator(locator)).state,
+                                following = true,
                                 chapter = report.presentation.chapter?.title,
                                 progress = report.presentation.totalProgression,
                             )
@@ -224,11 +244,12 @@ internal class ReadiumSpeechBook(
         manual = true
         lastSpoken = null
         writer.returnToPage()
-        mutable.value = mutable.value.copy(chapter = null)
+        mutable.value = mutable.value.copy(chapter = null, following = false)
     }
 
     fun movePaused(locator: Locator) {
-        if (manual && locator.locations["cssSelector"] is String) engine?.go(locator)
+        if (!manual || locator.locations["cssSelector"] !is String) return
+        engine?.go(locator)
     }
 
     override fun resume() {
@@ -250,7 +271,6 @@ internal class ReadiumSpeechBook(
     }
 
     override fun stop() {
-        if (token == null) return
         publish(core.stop())
     }
 
@@ -259,16 +279,26 @@ internal class ReadiumSpeechBook(
         resume()
     }
 
+    override fun stepSpeed(faster: Boolean) {
+        val prefs = display.value.preferences
+        val factory = TtsNavigatorFactory(runtime.app, publication) ?: return
+        val editor = factory.createPreferencesEditor(AndroidTtsPreferences(speed = prefs.speed))
+        if (faster) editor.speed.increment() else editor.speed.decrement()
+        editor.preferences.speed?.let { configure(prefs.copy(speed = it)) }
+    }
+
     override fun configure(preferences: TtsPreferences) {
-        val active = engine ?: return
-        val selected = active.voices.firstOrNull { it.id.value == preferences.voice?.id }
-        active.submitPreferences(AndroidTtsPreferences(
+        val active = engine
+        val selected = active?.voices?.firstOrNull { it.id.value == preferences.voice?.id }
+        active?.submitPreferences(AndroidTtsPreferences(
             speed = preferences.speed,
             language = selected?.language,
             voices = selected?.let { mapOf(it.language to it.id, it.language.removeRegion() to it.id) },
         ))
-        this.preferences.edit().putFloat("speed", preferences.speed.toFloat())
-            .putString("voice", preferences.voice?.id).apply()
+        this.preferences.edit {
+            putFloat("speed", preferences.speed.toFloat())
+            putString("voice", preferences.voice?.id)
+        }
         mutable.value = mutable.value.copy(preferences = preferences)
     }
 
@@ -276,11 +306,14 @@ internal class ReadiumSpeechBook(
 
     private fun fail(expected: TtsPlaybackToken, code: String) {
         if (token !== expected) return
-        publish(core.engineFailed(expected, TtsFailure(code)))
+        val error = TtsFailure(code)
+        publish(if (core.snapshot().playbackState == TtsPlaybackState.Paused) core.pauseFailed(expected, error)
+            else core.engineFailed(expected, error))
     }
 
     private fun releaseEngine() {
         token = null
+        fileObserver.stopWatching()
         if (runtime.candidate === this) runtime.candidate = null
         if (runtime.current.value === this) runtime.current.value = null
         observation?.cancel()
@@ -288,11 +321,17 @@ internal class ReadiumSpeechBook(
         lastSpoken = null
         val active = engine
         engine = null
-        if (active != null) {
-            runtime.output()?.releaseSpeech(active.asMedia3Player())
-            active.close()
+        try {
+            if (active != null) {
+                try {
+                    runtime.output()?.releaseSpeech(active.asMedia3Player())
+                } finally {
+                    active.close()
+                }
+            }
+        } finally {
+            closeIfUnused()
         }
-        closeIfUnused()
     }
 
     private companion object {

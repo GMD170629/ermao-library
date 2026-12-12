@@ -586,23 +586,7 @@ fun MainShell(
         bottomAccessory = {
             val book: com.ermao.library.features.reader.ReadAloud? = speech
             if (book != null) {
-                val display by book.display.collectAsStateWithLifecycle()
-                val playing = display.state.playbackState == com.ermao.library.shared.modules.tts.TtsPlaybackState.Playing
-                com.ermao.library.features.audio.ui.MediaMiniPlayer(
-                    title = book.title,
-                    chapter = display.chapter ?: stringResource(R.string.reader_tts_title),
-                    status = stringResource(if (playing) R.string.reader_tts_playing else R.string.reader_tts_paused),
-                    progress = display.progress.toFloat(),
-                    playing = playing,
-                    playPauseEnabled = true,
-                    onOpen = book::showReader,
-                    onPlayPause = { if (playing) book.pause() else book.resume() },
-                    onStop = book::stop,
-                ) {
-                    androidx.compose.material3.Icon(
-                        androidx.compose.material.icons.Icons.Filled.Headphones, null,
-                    )
-                }
+                SpeechMiniPlayer(book)
             } else if (audioMiniPlayerVisible) {
                 AudioMiniPlayer(
                     snapshot = audioSnapshot,
@@ -1092,3 +1076,24 @@ private val TabId.presentation: TabPresentation
         )
         TabId.Me -> TabPresentation(R.string.tab_me, Icons.Filled.Person, Icons.Outlined.Person)
     }
+
+@Composable
+internal fun SpeechMiniPlayer(book: com.ermao.library.features.reader.ReadAloud) {
+    val display by book.display.collectAsStateWithLifecycle()
+    val playing = display.state.playbackState == com.ermao.library.shared.modules.tts.TtsPlaybackState.Playing
+    com.ermao.library.features.audio.ui.MediaMiniPlayer(
+        title = book.title,
+        chapter = display.chapter ?: stringResource(R.string.reader_tts_title),
+        status = stringResource(if (playing) R.string.reader_tts_playing else R.string.reader_tts_paused),
+        progress = display.progress.toFloat(),
+        playing = playing,
+        playPauseEnabled = true,
+        onOpen = book::showReader,
+        onPlayPause = { if (playing) book.pause() else book.resume() },
+        onStop = book::stop,
+    ) {
+        androidx.compose.material3.Icon(
+            androidx.compose.material.icons.Icons.Filled.Headphones, null,
+        )
+    }
+}

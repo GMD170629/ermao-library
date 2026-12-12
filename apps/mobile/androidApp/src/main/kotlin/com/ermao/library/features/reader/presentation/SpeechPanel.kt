@@ -42,6 +42,7 @@ internal fun SpeechPanel(
         "TTS_READ" -> R.string.reader_tts_read_error
         "TTS_POSITION" -> R.string.reader_tts_position_error
         "TTS_VOICE" -> R.string.reader_tts_voice_error
+        "TTS_NETWORK" -> R.string.reader_tts_network_error
         "TTS_ENGINE" -> R.string.reader_tts_engine_error
         else -> when (phase) {
             TtsPlaybackState.Starting -> R.string.reader_tts_starting
@@ -91,17 +92,21 @@ internal fun SpeechPanel(
                 WarmPageIconAction(Icons.Filled.Stop, stringResource(R.string.reader_tts_stop),
                     controller::stopTts, Modifier.testTag("reader-tts-stop"), enabled = ready || starting)
             }
-            if (ready) {
+            if (ready || (!starting && display.voices.isNotEmpty())) {
                 HorizontalDivider(color = theme.colors.divider)
-                var speed by remember(prefs.speed) { mutableFloatStateOf(prefs.speed.toFloat()) }
-                val formatted = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 }.format(speed)
-                Text(stringResource(R.string.reader_tts_speed, formatted), style = theme.typography.headline)
-                Slider(
-                    value = speed, onValueChange = { speed = it },
-                    valueRange = display.speeds.start.toFloat()..display.speeds.endInclusive.toFloat(),
-                    onValueChangeFinished = { speech.configure(prefs.copy(speed = speed.toDouble())) },
-                    modifier = Modifier.testTag("reader-tts-speed"),
-                )
+                val formatted = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 }.format(prefs.speed)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.reader_tts_speed, formatted),
+                        Modifier.weight(1f), style = theme.typography.headline)
+                    WarmPageIconAction(Icons.Filled.Remove, stringResource(R.string.reader_tts_slower),
+                        { speech.stepSpeed(false) }, Modifier.testTag("reader-tts-slower"),
+                        enabled = prefs.speed > display.speeds.start)
+                    WarmPageIconAction(Icons.Filled.RestartAlt, stringResource(R.string.reader_tts_normal),
+                        { speech.configure(prefs.copy(speed = 1.0)) }, enabled = prefs.speed != 1.0)
+                    WarmPageIconAction(Icons.Filled.Add, stringResource(R.string.reader_tts_faster),
+                        { speech.stepSpeed(true) }, Modifier.testTag("reader-tts-faster"),
+                        enabled = prefs.speed < display.speeds.endInclusive)
+                }
                 var expanded by remember { mutableStateOf(false) }
                 Box {
                     OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().testTag("reader-tts-voice")) {

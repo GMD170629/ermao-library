@@ -201,6 +201,7 @@ internal fun MediaMiniPlayer(
                 onClick = onPlayPause,
                 enabled = playPauseEnabled,
                 modifier = Modifier
+                    .testTag("audio.miniPlayer.playPause")
                     .size(theme.components.controls.minimumTouchTarget)
                     .semantics { contentDescription = "$playPauseLabel · $title" },
             ) {
@@ -220,7 +221,7 @@ internal fun MediaMiniPlayer(
             }
             if (onStop != null) {
                 com.ermao.library.ui.components.WarmPageIconAction(
-                    Icons.Filled.Stop, stringResource(R.string.reader_tts_stop), onStop,
+                    Icons.Filled.Stop, stringResource(R.string.reader_tts_stop), onStop, Modifier.testTag("audio.miniPlayer.stop"),
                 )
             }
         }

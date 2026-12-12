@@ -78,6 +78,18 @@ internal class ReadiumPreferencesMapper(private val resources: Resources) {
         if (preferences.appearance.eInk) ReaderTheme.Day
         else preferences.appearance.resolvedTheme(resources.configuration.isNightMode)
 
+    fun speechHighlight(preferences: ReaderPreferences): Int {
+        val accent = if (preferences.appearance.eInk) GeneratedDesignTokens.Reader.EInk.Accent
+        else when (effectiveTheme(preferences)) {
+            ReaderTheme.Day -> GeneratedDesignTokens.Reader.Day.Accent
+            ReaderTheme.Warm -> GeneratedDesignTokens.Reader.Warm.Accent
+            ReaderTheme.Green -> GeneratedDesignTokens.Reader.Green.Accent
+            ReaderTheme.Night -> GeneratedDesignTokens.Reader.Night.Accent
+            ReaderTheme.Black -> GeneratedDesignTokens.Reader.Black.Accent
+        }
+        return accent.toColorInt()
+    }
+
     private fun fontFamily(value: ReaderFontFamily): FontFamily = FontFamily(
         when (value) {
             ReaderFontFamily.Pingfang -> "Shuku Sans"

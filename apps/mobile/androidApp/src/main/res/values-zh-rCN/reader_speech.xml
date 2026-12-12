@@ -20,4 +20,8 @@
     <string name="reader_tts_default_voice">系统默认音色</string>
     <string name="reader_tts_network">需要联网</string>
     <string name="reader_tts_local">本机语音</string>
+    <string name="reader_tts_network_error">联网语音不可用，请检查网络或切换本机音色后重试</string>
+    <string name="reader_tts_slower">减慢语速</string>
+    <string name="reader_tts_normal">恢复正常语速</string>
+    <string name="reader_tts_faster">加快语速</string>
 </resources>

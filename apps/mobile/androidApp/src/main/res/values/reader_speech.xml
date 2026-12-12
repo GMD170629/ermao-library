@@ -20,4 +20,8 @@
     <string name="reader_tts_default_voice">Default system voice</string>
     <string name="reader_tts_network">Network required</string>
     <string name="reader_tts_local">On device</string>
+    <string name="reader_tts_network_error">Network voice unavailable. Check your connection or select an on-device voice and retry.</string>
+    <string name="reader_tts_slower">Decrease speed</string>
+    <string name="reader_tts_normal">Reset to normal speed</string>
+    <string name="reader_tts_faster">Increase speed</string>
 </resources>

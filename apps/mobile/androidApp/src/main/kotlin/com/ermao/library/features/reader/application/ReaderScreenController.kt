@@ -52,7 +52,7 @@ internal interface ReaderScreenController {
     val speech: com.ermao.library.features.reader.ReadAloud? get() = null
     fun playTts() = Unit
     fun stopTts() = Unit
-    suspend fun speakChapter(entry: ReaderTocEntry) = Unit
+    suspend fun speakChapter(entry: ReaderTocEntry): Boolean = false
     val requestedNavigationTarget: com.ermao.library.shared.modules.reader.ReaderNavigationTarget? get() = null
     val morphology: ReaderMorphology
     val capabilities: ReaderCapabilities
