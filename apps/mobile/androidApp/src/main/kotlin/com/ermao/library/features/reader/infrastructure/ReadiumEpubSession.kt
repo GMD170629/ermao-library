@@ -198,15 +198,8 @@ internal class ReadiumEpubSession(
                 LOGGER.log(Level.WARNING, "reader_tts_contents_failed", error)
             }
             val current = active.currentLocator.value
-            val visible = try {
-                active.firstVisibleElementLocator()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                LOGGER.log(Level.WARNING, "reader_tts_locator_failed", error)
-                null
-            }
-            if (navigator !== active || current != active.currentLocator.value) return@launch
+            val visible = visibleSpeechTarget(active)
+            if (navigator !== active) return@launch
             owner.start(visible ?: current)
         }
     }
@@ -216,9 +209,20 @@ internal class ReadiumEpubSession(
         return seekSpeech(target, play = false)
     }
 
+    private suspend fun visibleSpeechTarget(active: EpubNavigatorFragment): Locator? = try {
+        active.firstVisibleElementLocator()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        LOGGER.log(Level.WARNING, "reader_tts_locator_failed", error)
+        null
+    }
+
     override suspend fun speakFromHere(): Boolean {
         val active = navigator ?: return false
-        val visible = active.firstVisibleElementLocator() ?: return false
+        val current = active.currentLocator.value
+        val visible = visibleSpeechTarget(active) ?: return false
+        if (navigator !== active || current != active.currentLocator.value) return false
         return seekSpeech(visible, play = true)
     }
 

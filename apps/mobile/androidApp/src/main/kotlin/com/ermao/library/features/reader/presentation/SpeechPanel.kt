@@ -125,9 +125,15 @@ private fun SpeechSettings(display: SpeechDisplay, speech: ReadAloud, stop: () -
     val showLanguage = remember(display.voices) { display.voices.distinctBy { it.language }.size > 1 }
     fun name(voice: TtsVoice?): String {
         if (voice == null) return default
-        val language = Locale.forLanguageTag(voice.language).getDisplayName(locale)
-        return listOfNotNull(voice.id, language.takeIf { showLanguage && it.isNotEmpty() },
-            network.takeIf { voice.requiresNetwork }).joinToString(" · ")
+        val tag = Locale.forLanguageTag(voice.language)
+        val language = tag.getDisplayName(locale)
+        val name = when {
+            language.isEmpty() -> voice.id
+            voice.id.equals(tag.language, true) || voice.id.equals(tag.toLanguageTag(), true) -> language
+            showLanguage -> "${voice.id} · $language"
+            else -> voice.id
+        }
+        return if (voice.requiresNetwork) "$name · $network" else name
     }
     if (display.voices.isNotEmpty() || display.hasSpokenPosition) {
         Row(verticalAlignment = Alignment.CenterVertically) {

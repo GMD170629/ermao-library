@@ -149,9 +149,15 @@ internal class ReadiumSpeechBook(
                 val range = factory.createPreferencesEditor(AndroidTtsPreferences()).speed.supportedRange
                 mutable.value = mutable.value.copy(voices = voices, speeds = range.start..range.endInclusive)
                 val voiceId = preferences.getString("voice", null)
-                val voice = voices.firstOrNull { it.id == voiceId }
+                val voiceLanguage = preferences.getString("voiceLanguage", null)
+                val voice = voices.firstOrNull {
+                    it.id == voiceId && (voiceLanguage == null || it.language == voiceLanguage)
+                }
                 if (voiceId != null && voice == null) {
-                    preferences.edit { remove("voice") }
+                    preferences.edit {
+                        remove("voice")
+                        remove("voiceLanguage")
+                    }
                     return@launch fail(expected, "TTS_VOICE")
                 }
                 configure(TtsPreferences(preferences.getFloat("speed", 1f).toDouble().coerceIn(display.value.speeds), voice))
@@ -334,7 +340,9 @@ internal class ReadiumSpeechBook(
     }
 
     private fun applyVoice(active: SpeechEngine, preferences: TtsPreferences) {
-        val selected = active.voices.firstOrNull { it.id.value == preferences.voice?.id }
+        val selected = preferences.voice?.let { preferred ->
+            active.voices.firstOrNull { it.id.value == preferred.id && it.language.code == preferred.language }
+        }
         active.submitPreferences(AndroidTtsPreferences(
             speed = preferences.speed,
             language = selected?.language,
@@ -347,6 +355,7 @@ internal class ReadiumSpeechBook(
         this.preferences.edit {
             putFloat("speed", preferences.speed.toFloat())
             putString("voice", preferences.voice?.id)
+            putString("voiceLanguage", preferences.voice?.language)
         }
         mutable.value = mutable.value.copy(preferences = preferences)
     }

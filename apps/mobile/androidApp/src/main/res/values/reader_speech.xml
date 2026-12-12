@@ -7,7 +7,6 @@
     <string name="reader_tts_playing">Reading aloud</string>
     <string name="reader_tts_paused">Paused</string>
     <string name="reader_tts_starting">Preparing speech…</string>
-    <string name="reader_tts_end">Playback ended</string>
     <string name="reader_tts_empty">No readable text here</string>
     <string name="reader_tts_read_error">Check the local book and retry</string>
     <string name="reader_tts_position_error">Cannot locate this paragraph. Turn the page and retry.</string>

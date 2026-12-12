@@ -66,6 +66,7 @@ class DirectoryContentPresentationTest(private val resourceCount: Int, private v
         var downloadsOpened = 0
         var shelvesOpened = 0
         var openedResource: String? = null
+        var listeningResource: String? = null
         var readingStatusScope: BookDetailActionScope? = null
         var downloadedResource: String? = null
         composeRule.setContent {
@@ -102,6 +103,7 @@ class DirectoryContentPresentationTest(private val resourceCount: Int, private v
                     onViewShelves = {}, onOpenFacet = { _, _ -> }, onRetry = {},
                     onOpenMultiDownload = { downloadsOpened++ },
                     onOpenSelectedResource = { openedResource = it.id },
+                    onListen = { listeningResource = it.id },
                     onSelectReadingStatus = { scope, _ -> readingStatusScope = scope },
                     onDownloadResource = { downloadedResource = it },
                 )
@@ -109,6 +111,7 @@ class DirectoryContentPresentationTest(private val resourceCount: Int, private v
             }
         }
         composeRule.onNodeWithText("50%").assertDoesNotExist()
+        if (!isRoot || resourceCount == 0) composeRule.onNodeWithTag("work-listen-action").assertDoesNotExist()
         if (isRoot) {
             composeRule.onNodeWithTag("work-reader-action").assertIsDisplayed()
             if (resourceCount == 0) composeRule.onNodeWithTag("work-reader-action").assertIsNotEnabled()
@@ -116,6 +119,8 @@ class DirectoryContentPresentationTest(private val resourceCount: Int, private v
                 composeRule.onNodeWithTag("work-book-reading-resource").assertIsDisplayed()
                 composeRule.onNodeWithTag("work-reader-action").performClick()
                 composeRule.runOnIdle { assertEquals("resource-$resourceCount", openedResource) }
+                composeRule.onNodeWithTag("work-listen-action").assertIsDisplayed().performClick()
+                composeRule.runOnIdle { assertEquals(openedResource, listeningResource) }
             }
             composeRule.onNodeWithTag("work-identity").assertIsDisplayed()
             composeRule.onNodeWithText("Author").assertIsDisplayed()
