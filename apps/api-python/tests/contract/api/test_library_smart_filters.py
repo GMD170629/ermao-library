@@ -228,6 +228,40 @@ def test_search_candidates_keep_member_library_scope(client, db_session):
     assert response.json()['data']['total']==1
 
 
+@pytest.mark.parametrize("role", ["member", "admin"])
+def test_single_library_scope_respects_access_and_visibility(client, db_session, role):
+    user = _login(client, db_session)
+    user.role = role
+    db_session.add_all([
+        Library(id="other", name="Other", root_path="/other", organization_mode="FLAT"),
+        Library(id="removed", name="Removed", root_path="/removed", organization_mode="FLAT",
+                deletion_requested_at=datetime.now(UTC)),
+    ])
+    db_session.flush()
+    if role == "member":
+        db_session.add(UserLibraryAccess(user_id=user.id, library_id="test-library"))
+    for library_id in ("test-library", "other", "removed"):
+        _book(db_session, book_id=library_id, library_id=library_id, title="Scope", author=None)
+    _book(db_session, book_id="hidden", title="Scope", author=None, visibility_state="HIDDEN")
+    db_session.commit()
+
+    for library_id in ("test-library", "other", "removed", "unknown"):
+        expected = [library_id] if library_id == "test-library" or (
+            library_id == "other" and role == "admin"
+        ) else []
+        for search in ("", "Scope"):
+            response = client.get("/api/books", params={
+                "view": "bookshelf", "sort": "recent_import", "search": search,
+                "filters": json.dumps({"combinator": "ANY", "conditions": [
+                    {"field": "library", "operator": "equals", "value": library_id}
+                ]}),
+            })
+            assert response.status_code == 200, response.text
+            data = response.json()["data"]
+            assert data["total"] == len(expected)
+            assert [item["id"] for item in data["books"]] == expected
+
+
 def _book(
     db: Session,
     *,

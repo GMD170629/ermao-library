@@ -23,8 +23,10 @@ from app.core.authorization import (
     authorization_context,
     book_visibility_predicate,
     resource_visibility_predicate,
+    visible_library_ids_statement,
 )
 from app.models import (
+    Library,
     LibraryBook,
     LibraryBookFacet,
     LibraryBookMetadata,
@@ -91,16 +93,25 @@ def _predicates(
     user: User,
     query: BookListQuery,
     reader_queries: ReaderV5LibraryPresentationQueryPort,
+    single_library_id: str | None,
 ) -> list[ColumnElement[bool]]:
-    predicates: list[ColumnElement[bool]] = [
-        LibraryBook.visibility_state == "VISIBLE",
-        book_visibility_predicate(context),
-    ]
     if query.visibility == "ignored":
         return [
             LibraryBook.visibility_state == "HIDDEN",
             book_visibility_predicate(context),
         ]
+    # Resolve the requested ID inside the authorized library set once. An
+    # absent or unauthorized library yields NULL and cannot match a book.
+    scope = (
+        LibraryBook.library_id == visible_library_ids_statement(context)
+        .where(Library.id == single_library_id)
+        .scalar_subquery()
+        if single_library_id is not None else book_visibility_predicate(context)
+    )
+    predicates: list[ColumnElement[bool]] = [
+        LibraryBook.visibility_state == "VISIBLE",
+        scope,
+    ]
     if query.status:
         predicates.append(
             reading_status_predicate(
@@ -142,7 +153,7 @@ def _predicates(
                 )
             )
         )
-    if query.filter_expression is not None:
+    if query.filter_expression is not None and single_library_id is None:
         dynamic = compile_filter_expression(
             query.filter_expression,
             context=context,
@@ -413,7 +424,13 @@ def list_books(
     reader_queries: ReaderV5LibraryPresentationQueryPort,
 ) -> BookListResult:
     context = authorization_context(db, user)
-    predicates = _predicates(context, user, query, reader_queries)
+    filters = query.filter_expression
+    single_library_id = None
+    if filters is not None and len(filters.conditions) == 1:
+        condition = filters.conditions[0]
+        if condition.field == "library" and condition.operator == "equals" and isinstance(condition.value, str):
+            single_library_id = condition.value
+    predicates = _predicates(context, user, query, reader_queries, single_library_id)
     term = (query.search or query.keyword or "").strip().casefold()
     # Preserve the ignored view and wildcard-only behavior, including Books
     # without metadata. Other searches drive identity lookup from their index.
@@ -429,16 +446,9 @@ def list_books(
     complete_match_ids: tuple[str, ...] = ()
     # A single library equality leaves the date index in page order. Reuse
     # the indexed count and nearer-end traversal instead of sorting every ID.
-    filters = query.filter_expression
-    single_library = (
-        filters is not None
-        and len(filters.conditions) == 1
-        and filters.conditions[0].field == "library"
-        and filters.conditions[0].operator == "equals"
-    )
     if query.sort == "title" or (query.sort == "recent_read" and bool(query.search)) or (
         query.sort in {"recent_import", "updated"}
-        and (query.search or query.keyword or (filters is not None and not single_library))
+        and (query.search or query.keyword or (filters is not None and single_library_id is None))
     ):
         # Count and page the same authorized set, retaining only required sort
         # keys. Display metadata is read after selecting the page.
