@@ -618,6 +618,8 @@ typealias NormalizedTxtResource = com.ermao.library.shared.modules.reader.domain
 fun renderTxtXhtml(title: String, bodyText: String): String =
     com.ermao.library.shared.modules.reader.domain.renderTxtXhtml(title, bodyText)
 typealias ReaderLocation = com.ermao.library.shared.modules.reader.domain.ReaderLocation
+typealias ReaderSpeechPreferences = com.ermao.library.shared.modules.reader.domain.ReaderSpeechPreferences
+typealias ReaderSpeechVoice = com.ermao.library.shared.modules.reader.domain.ReaderSpeechVoice
 typealias ReaderPreferences = com.ermao.library.shared.modules.reader.domain.ReaderPreferences
 typealias ReaderAppearancePreferences = com.ermao.library.shared.modules.reader.domain.ReaderAppearancePreferences
 typealias ReaderDisplayPreferences = com.ermao.library.shared.modules.reader.domain.ReaderDisplayPreferences

@@ -4,6 +4,10 @@ package com.ermao.library.shared.modules.reader.domain
 fun mergeReaderPreferenceChanges(base: ReaderPreferences, requested: ReaderPreferences, current: ReaderPreferences): ReaderPreferences {
     fun <T> select(before: T, after: T, latest: T): T = if (before == after) latest else after
     return current.copy(
+        speech = current.speech.copy(
+            speed = select(base.speech.speed, requested.speech.speed, current.speech.speed),
+            voice = select(base.speech.voice, requested.speech.voice, current.speech.voice),
+        ),
         appearance = current.appearance.copy(
             theme = select(base.appearance.theme, requested.appearance.theme, current.appearance.theme),
             eInk = select(base.appearance.eInk, requested.appearance.eInk, current.appearance.eInk),

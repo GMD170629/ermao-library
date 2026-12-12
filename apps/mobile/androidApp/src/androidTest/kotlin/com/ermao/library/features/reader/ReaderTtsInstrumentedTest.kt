@@ -18,6 +18,8 @@ import android.view.KeyEvent
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -36,6 +38,8 @@ import com.ermao.library.shared.modules.tts.TtsPlaybackState
 import java.io.ByteArrayInputStream
 import java.util.UUID
 import org.json.JSONObject
+import com.ermao.library.shared.modules.reader.ReaderSpeechPreferences
+import com.ermao.library.shared.modules.reader.ReaderSpeechVoice
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -460,6 +464,49 @@ class ReaderTtsInstrumentedTest {
     }
 
     @Test
+    fun settingsAdjustSpeedAndVoiceBeforePlaybackWithoutStartingMedia() = withReader { scenario, reader, _ ->
+        val original = reader.preferences.value
+        val page = reader.currentLocation.value
+        scenario.onActivity { it.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE)) }
+        composeRule.onNodeWithTag("reader-settings").performClick()
+        composeRule.onNodeWithTag("reader-tts-faster").performScrollTo().performClick()
+        composeRule.waitUntil(10_000) { reader.preferences.value.speech.speed > original.speech.speed }
+        composeRule.onNodeWithTag("reader-tts-voice").performScrollTo()
+        capture("settings")
+        composeRule.onNodeWithTag("reader-tts-voice").performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithTag("reader-tts-voice-1").fetchSemanticsNodes().isNotEmpty()
+        }
+        capture("voices")
+        composeRule.onNodeWithTag("reader-tts-voice-1").performClick()
+        composeRule.waitUntil(10_000) { reader.preferences.value.speech.voice != null }
+        assertNull(runtime.current.value)
+        assertNull(runtime.candidate)
+        assertEquals(page, reader.currentLocation.value)
+        composeRule.onNodeWithTag("reader-setting-control-reset").performScrollTo().performClick()
+        composeRule.waitUntil(10_000) { reader.preferences.value.speech == ReaderSpeechPreferences() }
+    }
+
+    @Test
+    fun missingVoiceAllowsRetryWithDefault() = withReader { scenario, reader, _ ->
+        val speech = checkNotNull(reader.speech)
+        val original = reader.preferences.value
+        scenario.onActivity {
+            reader.updatePreferences(original.copy(speech = ReaderSpeechPreferences(
+                voice = ReaderSpeechVoice(UUID.randomUUID().toString(), "zh-CN"))))
+            reader.playTts()
+        }
+        await("missing voice") { speech.display.value.state.failure?.code == "TTS_VOICE" }
+        assertNull(runtime.current.value)
+        scenario.onActivity {
+            reader.updatePreferences(original)
+            reader.playTts()
+        }
+        await("default voice") { speech.display.value.hasSpokenPosition }
+        scenario.onActivity { reader.stopTts() }
+    }
+
+    @Test
     fun followsAcrossChaptersAndAppliesVoiceAndSpeed() = withReader(
         "Chapter 1: Start\n你好，Reader。\n\nChapter 2: Next\n" +
             (1..150).joinToString("\n\n") { "第 $it 段。Read aloud, one more sentence." },
@@ -467,13 +514,14 @@ class ReaderTtsInstrumentedTest {
         val book = checkNotNull(reader.speech)
         scenario.onActivity { reader.playTts() }
         await("speech startup") { book.display.value.state.playbackState == TtsPlaybackState.Playing }
-        val initial = book.display.value.preferences
+        val initial = reader.preferences.value
         try {
-            val speed = 1.25.coerceIn(book.display.value.speeds)
-            val voice = book.display.value.voices.firstOrNull { !it.requiresNetwork && it.language.startsWith("zh") }
-            scenario.onActivity { book.configure(initial.copy(speed = speed, voice = voice)) }
-            assertEquals(speed, book.display.value.preferences.speed, 0.001)
-            assertEquals(voice, book.display.value.preferences.voice)
+            val voice = runBlocking(Dispatchers.Main) { book.availableVoices() }
+                .firstOrNull { !it.requiresNetwork && it.language.startsWith("zh") }
+                ?.let { ReaderSpeechVoice(it.id, it.language) }
+            val updated = initial.copy(speech = ReaderSpeechPreferences(1.25, voice))
+            scenario.onActivity { reader.updatePreferences(updated) }
+            assertEquals(updated, reader.preferences.value)
             await("automatic chapter follow") {
                 (reader.currentLocation.value as? ReflowReaderLocation)?.resourceKey == "text/chapter-0002.xhtml" &&
                     runBlocking { loadLocalReaderV5Position(context, source) }?.position?.presentation?.currentHref == "text/chapter-0002.xhtml"
@@ -482,7 +530,7 @@ class ReaderTtsInstrumentedTest {
             scenario.onActivity { book.pause() }
             assertEquals(TtsPlaybackState.Paused, book.display.value.state.playbackState)
         } finally {
-            scenario.onActivity { book.configure(initial); book.stop() }
+            scenario.onActivity { reader.updatePreferences(initial); book.stop() }
         }
     }
 

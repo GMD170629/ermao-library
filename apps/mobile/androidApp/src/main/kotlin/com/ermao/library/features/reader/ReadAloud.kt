@@ -1,6 +1,5 @@
 package com.ermao.library.features.reader
 
-import com.ermao.library.shared.modules.tts.TtsPreferences
 import com.ermao.library.shared.modules.tts.TtsState
 import com.ermao.library.shared.modules.tts.TtsVoice
 import kotlinx.coroutines.flow.StateFlow
@@ -10,9 +9,6 @@ internal data class SpeechDisplay(
     val chapter: String? = null,
     val progress: Double = 0.0,
     val hasSpokenPosition: Boolean = false,
-    val voices: List<TtsVoice> = emptyList(),
-    val preferences: TtsPreferences = TtsPreferences(),
-    val speeds: ClosedFloatingPointRange<Double> = 1.0..1.0,
 ) {
     val active: Boolean get() = when (state.playbackState) {
         com.ermao.library.shared.modules.tts.TtsPlaybackState.Ready,
@@ -29,7 +25,7 @@ internal interface ReadAloud {
     fun resume()
     fun pause()
     fun stop()
-    fun stepSpeed(faster: Boolean)
-    fun configure(preferences: TtsPreferences)
+    fun steppedSpeed(current: Double, faster: Boolean): Double
+    suspend fun availableVoices(): List<TtsVoice>
     fun showReader()
 }

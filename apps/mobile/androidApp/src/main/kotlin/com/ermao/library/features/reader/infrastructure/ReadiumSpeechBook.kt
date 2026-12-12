@@ -4,7 +4,8 @@ package com.ermao.library.features.reader.infrastructure
 
 import android.app.Application
 import android.os.FileObserver
-import androidx.core.content.edit
+import com.ermao.library.shared.modules.reader.ReaderSpeechPreferences
+import org.readium.navigator.media.tts.android.AndroidTtsEngineProvider
 import android.app.PendingIntent
 import android.content.Intent
 import com.ermao.library.features.audio.PlaybackOutput
@@ -39,6 +40,12 @@ internal class ReaderPlayback(
     val current = MutableStateFlow<ReadiumSpeechBook?>(null)
     var candidate: ReadiumSpeechBook? = null
 
+    fun preferencesChanged(namespace: ReaderSyncNamespace, value: ReaderSpeechPreferences) {
+        listOfNotNull(current.value, candidate).forEach {
+            if (it.session.namespace == namespace) it.applyPreferences(value)
+        }
+    }
+
     fun sessionChanged(namespace: ReaderSyncNamespace?) {
         listOfNotNull(candidate, current.value).forEach {
             if (it.accountBound && it.session.namespace != namespace) it.stop()
@@ -69,7 +76,7 @@ internal class ReadiumSpeechBook(
     private val mapper = ReadiumLocatorMapper()
     private val mutable = MutableStateFlow(SpeechDisplay())
     override val display = mutable.asStateFlow()
-    private val preferences = runtime.app.getSharedPreferences("reader-speech", 0)
+    private var preferences = ReaderSpeechPreferences()
     private val originalLength = file.length()
     private val originalModified = file.lastModified()
     private var readers = 1
@@ -110,13 +117,14 @@ internal class ReadiumSpeechBook(
         if (!released && token == null) publish(core.open(session, mapper.opaqueLocator(locator)))
     }
 
-    fun start(locator: Locator) {
+    fun start(locator: Locator, initial: ReaderSpeechPreferences) {
         if (released) return
         if (token != null) {
             resume()
             return
         }
         runtime.candidate?.stop()
+        preferences = initial
         runtime.candidate = this
         mutable.value = mutable.value.copy(hasSpokenPosition = false, chapter = null, progress = 0.0)
         core.open(session, mapper.opaqueLocator(locator))
@@ -148,24 +156,7 @@ internal class ReadiumSpeechBook(
                     return@launch
                 }
                 engine = created
-                val voices = created.voices.map {
-                    TtsVoice(it.id.value, it.language.code, it.requiresNetwork)
-                }.sortedWith(compareBy({ it.language }, { it.id }))
-                val range = factory.createPreferencesEditor(AndroidTtsPreferences()).speed.supportedRange
-                mutable.value = mutable.value.copy(voices = voices, speeds = range.start..range.endInclusive)
-                val voiceId = preferences.getString("voice", null)
-                val voiceLanguage = preferences.getString("voiceLanguage", null)
-                val voice = voices.firstOrNull {
-                    it.id == voiceId && (voiceLanguage == null || it.language == voiceLanguage)
-                }
-                if (voiceId != null && voice == null) {
-                    preferences.edit {
-                        remove("voice")
-                        remove("voiceLanguage")
-                    }
-                    return@launch fail(expected, "TTS_VOICE")
-                }
-                configure(TtsPreferences(preferences.getFloat("speed", 1f).toDouble().coerceIn(display.value.speeds), voice))
+                if (!submitPreferences(created)) return@launch fail(expected, "TTS_VOICE")
                 val host = runtime.output() ?: return@launch fail(expected, "TTS_ENGINE")
                 safety?.throwIfPresent()
                 runtime.yieldAudio()
@@ -267,33 +258,54 @@ internal class ReadiumSpeechBook(
         publish(core.stop())
     }
 
-    override fun stepSpeed(faster: Boolean) {
-        val prefs = display.value.preferences
-        val factory = TtsNavigatorFactory(runtime.app, publication) ?: return
-        val editor = factory.createPreferencesEditor(AndroidTtsPreferences(speed = prefs.speed))
+    override fun steppedSpeed(current: Double, faster: Boolean): Double {
+        val editor = AndroidTtsEngineProvider(runtime.app)
+            .createPreferencesEditor(publication, AndroidTtsPreferences(speed = current))
         if (faster) editor.speed.increment() else editor.speed.decrement()
-        editor.preferences.speed?.let { configure(prefs.copy(speed = it)) }
+        return editor.preferences.speed ?: current
     }
 
-    private fun applyVoice(active: SpeechEngine, preferences: TtsPreferences) {
+    override suspend fun availableVoices(): List<TtsVoice> {
+        fun options(voices: Collection<AndroidTtsEngine.Voice>) = voices.map {
+            TtsVoice(it.id.value, it.language.code, it.requiresNetwork)
+        }.sortedWith(compareBy({ it.language }, { it.id }))
+        engine?.let { return options(it.voices) }
+        // Readium initialization suspends. Always close the probe even if the settings UI goes away.
+        retain()
+        try {
+            return withContext(NonCancellable) {
+                val probe = AndroidTtsEngineProvider(runtime.app)
+                    .createEngine(publication, AndroidTtsPreferences())
+                    .getOrElse { error("TTS_ENGINE") }
+                try {
+                    options(probe.voices)
+                } finally {
+                    probe.close()
+                }
+            }
+        } finally {
+            detach()
+        }
+    }
+
+    fun applyPreferences(value: ReaderSpeechPreferences) {
+        if (value == preferences) return
+        preferences = value
+        val active = engine ?: return
+        if (!submitPreferences(active)) token?.let { fail(it, "TTS_VOICE") }
+    }
+
+    private fun submitPreferences(active: SpeechEngine): Boolean {
         val selected = preferences.voice?.let { preferred ->
             active.voices.firstOrNull { it.id.value == preferred.id && it.language.code == preferred.language }
+                ?: return false
         }
         active.submitPreferences(AndroidTtsPreferences(
             speed = preferences.speed,
             language = selected?.language,
             voices = selected?.let { mapOf(it.language to it.id, it.language.removeRegion() to it.id) },
         ))
-    }
-
-    override fun configure(preferences: TtsPreferences) {
-        engine?.let { applyVoice(it, preferences) }
-        this.preferences.edit {
-            putFloat("speed", preferences.speed.toFloat())
-            putString("voice", preferences.voice?.id)
-            putString("voiceLanguage", preferences.voice?.language)
-        }
-        mutable.value = mutable.value.copy(preferences = preferences)
+        return true
     }
 
     override fun showReader() = runtime.app.startActivity(Intent(readerIntent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

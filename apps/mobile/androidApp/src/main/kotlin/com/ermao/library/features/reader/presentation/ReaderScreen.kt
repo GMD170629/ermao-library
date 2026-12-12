@@ -103,6 +103,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -175,6 +176,9 @@ import com.ermao.library.shared.modules.reader.ReaderProgressStyle
 import com.ermao.library.shared.modules.reader.ReaderReadingProgression
 import com.ermao.library.shared.modules.reader.ReaderSettingDefinition
 import com.ermao.library.shared.modules.reader.ReaderSettingState
+import com.ermao.library.features.reader.ReadAloud
+import com.ermao.library.shared.modules.reader.ReaderSpeechVoice
+import com.ermao.library.shared.modules.tts.TtsVoice
 import com.ermao.library.shared.modules.reader.ReaderSettingsCatalog
 import com.ermao.library.shared.modules.reader.ReaderTheme
 import com.ermao.library.shared.modules.reader.ReaderThemeMode
@@ -515,6 +519,7 @@ internal fun ReaderScreen(
                             )
                             ReaderPanel.Appearance,
                             ReaderPanel.Settings -> ReaderPreferencePanel(
+                                speech = controller?.speech,
                                 panel = panel ?: ReaderPanel.Settings,
                                 preferences = preferences,
                                 morphology = controller?.morphology ?: ReaderMorphology.Reflowable,
@@ -1265,6 +1270,7 @@ private fun rememberClock(enabled: Boolean): String? {
 
 @Composable
 private fun ReaderPreferencePanel(
+    speech: ReadAloud?,
     panel: ReaderPanel,
     preferences: ReaderPreferences,
     morphology: ReaderMorphology,
@@ -1274,15 +1280,27 @@ private fun ReaderPreferencePanel(
     onUpdate: (ReaderPreferences) -> Unit,
     onDismiss: () -> Unit,
 ){
+    var choosingVoice by remember(panel, speech) { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    if (choosingVoice && speech != null) {
+        BackHandler { choosingVoice = false }
+        ReaderPanelWorkspace(title = R.string.reader_tts_voice, onDismiss = { choosingVoice = false }) {
+            ReaderVoiceOptions(speech, preferences.speech.voice) { voice ->
+                choosingVoice = false
+                if (voice != preferences.speech.voice) onUpdate(preferences.copy(speech = preferences.speech.copy(voice = voice)))
+            }
+        }
+        return
+    }
     ReaderPanelWorkspace(
         title = if (panel == ReaderPanel.Appearance) R.string.reader_appearance else R.string.reader_settings_title,
         onDismiss = onDismiss,
     ) {
-        val scroll = rememberScrollState()
     val chinese = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "zh"
     val theme = WarmPageThemeValues
     var advanced by remember { mutableStateOf(false) }
-    val sections = com.ermao.library.shared.modules.reader.ReaderSettingsCatalog.sections.filter {
+    val sections = ReaderSettingsCatalog.androidSections.filter {
+        if (it.id == "speech" && speech == null) return@filter false
         it.panel == if (panel == ReaderPanel.Appearance) "appearance" else "settings"
     }
     val populatedSections = sections.mapNotNull { section ->
@@ -1317,6 +1335,8 @@ private fun ReaderPreferencePanel(
                 negativeLetterSpacingEnabled,
                 chinese,
                 onUpdate,
+                speech = speech,
+                onChooseVoice = { choosingVoice = true },
             )
         }
         if (advancedSections.isNotEmpty()) {
@@ -1411,6 +1431,8 @@ private fun ReaderPreferenceSection(
     negativeLetterSpacingEnabled: Boolean,
     chinese: Boolean,
     onUpdate: (ReaderPreferences) -> Unit,
+    speech: ReadAloud? = null,
+    onChooseVoice: () -> Unit = {},
 ) {
     val theme = WarmPageThemeValues
     val settingsWithState = settings.map { it to settingState(it) }
@@ -1469,14 +1491,18 @@ private fun ReaderPreferenceSection(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     settingsWithState.forEach { (setting, state) ->
-                        ReaderCatalogSetting(
-                            setting,
-                            preferences,
-                            state,
-                            negativeLetterSpacingEnabled,
-                            chinese,
-                            onUpdate,
-                        )
+                        val label = if (chinese) setting.chinese else setting.english
+                        when (setting.kind) {
+                            "voice" -> ReaderVoiceSetting(label, preferences.speech.voice, onChooseVoice)
+                            "stepper" -> ReaderNumberSetting(
+                                setting, label, preferences.speech.speed, true,
+                                onChange = { onUpdate(setting.change(preferences, it)) },
+                                speech = requireNotNull(speech),
+                            )
+                            else -> ReaderCatalogSetting(
+                                setting, preferences, state, negativeLetterSpacingEnabled, chinese, onUpdate,
+                            )
+                        }
                     }
                 }
             }
@@ -1887,6 +1913,98 @@ private fun readerThemeSwatchForeground(value: String): Color =
         ?.textPrimary
         ?: Color.Transparent
 
+internal fun ReaderSpeechVoice.displayName(locale: java.util.Locale, showLanguage: Boolean = true): String {
+    val tag = java.util.Locale.forLanguageTag(language)
+    val name = tag.getDisplayName(locale)
+    return when {
+        name.isBlank() || name == id -> id
+        id.equals(tag.language, true) || id.equals(tag.toLanguageTag(), true) -> name
+        showLanguage -> "$id · $name"
+        else -> id
+    }
+}
+
+@Composable
+private fun ReaderVoiceSetting(label: String, voice: ReaderSpeechVoice?, onChoose: () -> Unit) {
+    val theme = WarmPageThemeValues
+    val shape = RoundedCornerShape(theme.radii.control)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = READER_ANDROID_TOUCH_TARGET)
+            .background(readerSettingBackground(), shape)
+            .border(1.dp, theme.colors.divider, shape)
+            .testTag("reader-tts-voice").clickable(role = Role.Button, onClick = onChoose)
+            .padding(horizontal = theme.spacing.two),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(theme.spacing.two),
+    ) {
+        Text(label, style = theme.typography.body, color = theme.colors.textPrimary)
+        val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+        Text(voice?.displayName(locale) ?: stringResource(R.string.reader_tts_default_voice), Modifier.weight(1f),
+            style = theme.typography.label, color = theme.colors.textPrimary,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Icon(Icons.Default.ChevronRight, null, tint = theme.colors.textSecondary)
+    }
+}
+
+@Composable
+private fun ReaderVoiceOptions(speech: ReadAloud, selected: ReaderSpeechVoice?, onChoose: (ReaderSpeechVoice?) -> Unit) {
+    val theme = WarmPageThemeValues
+    var attempt by remember { mutableIntStateOf(0) }
+    var voices by remember(speech) { mutableStateOf<List<TtsVoice>?>(null) }
+    LaunchedEffect(speech, attempt) {
+        voices = null
+        voices = try {
+            speech.availableVoices()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            java.util.logging.Logger.getLogger("ReaderSpeech").log(java.util.logging.Level.WARNING, "reader_voice_query_failed", error)
+            emptyList()
+        }
+    }
+    val available = voices.orEmpty()
+    val multilingual = remember(available) { available.map { it.language }.distinct().size > 1 }
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val shape = RoundedCornerShape(theme.radii.task)
+    LazyColumn(Modifier.fillMaxWidth().background(readerSettingBackground(), shape)
+        .border(1.dp, theme.colors.divider, shape).padding(theme.spacing.two)) {
+        itemsIndexed(listOf(null) + available) { index, voice ->
+            val value = voice?.let { ReaderSpeechVoice(it.id, it.language) }
+            val checked = selected == value
+            val background = when {
+                !checked -> Color.Transparent
+                LocalReaderEInk.current -> theme.colors.actionAccent
+                else -> theme.colors.actionAccent.copy(alpha = 0.12f)
+            }
+            val foreground = when {
+                !checked -> theme.colors.textPrimary
+                LocalReaderEInk.current -> theme.colors.onAction
+                else -> theme.colors.actionAccent
+            }
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = READER_ANDROID_TOUCH_TARGET)
+                    .testTag("reader-tts-voice-$index")
+                    .background(background, RoundedCornerShape(theme.radii.control))
+                    .selectable(checked, role = Role.RadioButton) { onChoose(value) }
+                    .padding(theme.spacing.two),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val name = if (voice == null) stringResource(R.string.reader_tts_default_voice) else {
+                    val label = requireNotNull(value).displayName(locale, multilingual)
+                    if (voice.requiresNetwork) "$label · " + stringResource(R.string.reader_tts_network) else label
+                }
+                Text(name, Modifier.weight(1f), style = theme.typography.body, color = foreground)
+                if (checked) Icon(Icons.Default.Check, null, tint = foreground)
+            }
+        }
+        if (voices == null) item { CircularProgressIndicator(Modifier.padding(theme.spacing.two)) }
+        else if (available.isEmpty()) item {
+            Text(stringResource(R.string.reader_tts_engine_error), color = theme.colors.textSecondary)
+            TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.reader_tts_retry)) }
+        }
+    }
+}
+
 @Composable
 private fun ReaderNumberSetting(
     setting: com.ermao.library.shared.modules.reader.ReaderSettingDefinition,
@@ -1895,6 +2013,7 @@ private fun ReaderNumberSetting(
     available: Boolean,
     onChange: (String) -> Unit,
     description: String? = null,
+    speech: ReadAloud? = null,
 ) {
     val theme = WarmPageThemeValues
     val pageWidth = setting.id.endsWith("PageWidth")
@@ -1963,6 +2082,8 @@ private fun ReaderNumberSetting(
             )
         }
     } else {
+        val lower = remember(speech, number, setting) { speech?.steppedSpeed(number, false) }
+        val higher = remember(speech, number, setting) { speech?.steppedSpeed(number, true) }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -1984,12 +2105,15 @@ private fun ReaderNumberSetting(
                 color = theme.colors.textPrimary,
             )
             IconButton(
-                onClick = { onChange(numberSettingValue(setting, number - setting.step)) },
-                enabled = available && number > setting.minimum,
-                modifier = Modifier.semantics { contentDescription = "${label} −" },
-            ) { Icon(Icons.Default.Remove, null, Modifier.size(theme.components.controls.iconSize)) }
+                onClick = { onChange(lower?.toString() ?: numberSettingValue(setting, number - setting.step)) },
+                enabled = available && number > (lower ?: setting.minimum),
+                modifier = if (speech != null) Modifier.testTag("reader-tts-slower") else Modifier.semantics { contentDescription = "${label} −" },
+            ) { Icon(Icons.Default.Remove, if (speech != null) stringResource(R.string.reader_tts_slower) else null,
+                Modifier.size(theme.components.controls.iconSize)) }
             Text(
                 when {
+                    speech != null -> stringResource(R.string.reader_tts_rate,
+                        java.text.NumberFormat.getNumberInstance().apply { minimumFractionDigits = 1 }.format(number))
                     setting.id.endsWith("Zoom") -> "${(number * 100).roundToInt()}%"
                     fontSize -> "${java.text.NumberFormat.getNumberInstance().format(sliderValue)}px"
                     else -> java.text.NumberFormat.getNumberInstance().format(number)
@@ -2000,10 +2124,11 @@ private fun ReaderNumberSetting(
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,
             )
             IconButton(
-                onClick = { onChange(numberSettingValue(setting, number + setting.step)) },
-                enabled = available && number < setting.maximum,
-                modifier = Modifier.semantics { contentDescription = "${label} +" },
-            ) { Icon(Icons.Default.Add, null, Modifier.size(theme.components.controls.iconSize)) }
+                onClick = { onChange(higher?.toString() ?: numberSettingValue(setting, number + setting.step)) },
+                enabled = available && number < (higher ?: setting.maximum),
+                modifier = if (speech != null) Modifier.testTag("reader-tts-faster") else Modifier.semantics { contentDescription = "${label} +" },
+            ) { Icon(Icons.Default.Add, if (speech != null) stringResource(R.string.reader_tts_faster) else null,
+                Modifier.size(theme.components.controls.iconSize)) }
         }
         if (fontSize) slider(Modifier.fillMaxWidth().padding(horizontal = theme.spacing.two))
         description?.let {

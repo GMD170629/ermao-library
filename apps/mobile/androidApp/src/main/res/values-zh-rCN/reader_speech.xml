@@ -10,6 +10,7 @@
     <string name="reader_tts_position_error">无法定位当前段落，请翻页后重试</string>
     <string name="reader_tts_voice_error">语音不可用，请检查系统语音包后重试</string>
     <string name="reader_tts_engine_error">无法朗读，请检查系统语音引擎后重试</string>
+    <string name="reader_tts_voice">音色</string>
     <string name="reader_tts_default_voice">默认音色</string>
     <string name="reader_tts_network">需联网</string>
     <string name="reader_tts_network_error">联网音色不可用，请检查网络或更换音色</string>

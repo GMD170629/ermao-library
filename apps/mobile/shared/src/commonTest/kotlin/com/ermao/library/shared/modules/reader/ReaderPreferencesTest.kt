@@ -7,6 +7,27 @@ import kotlin.test.assertTrue
 
 class ReaderPreferencesTest {
     @Test
+    fun speechIsOptionalScopedToAndroidAndMergedWithoutLosingOtherEdits() {
+        val sections = ReaderSettingsCatalog.androidSections.map { it.id }
+        val index = sections.indexOf("layout")
+        assertEquals(listOf("layout", "speech", "optimization"), sections.subList(index, index + 3))
+        assertFalse(ReaderSettingsCatalog.sections.any { it.id == "speech" })
+        assertFalse(ReaderSettingsCatalog.settings.any { it.section == "speech" })
+        val settings = ReaderSettingsCatalog.androidSettings.filter { it.section == "speech" }
+        assertEquals(listOf("speechSpeed", "speechVoice"), settings.map { it.id })
+        assertTrue(settings.all { it.formats == listOf(ReaderMorphology.Reflowable) })
+        val base = ReaderPreferencesJson.decode("""{"schemaVersion":6}""")
+        assertFalse("speech" in ReaderPreferencesJson.encode(base))
+        val voice = ReaderSpeechVoice("zh", "zh-Hant")
+        val changed = mergeReaderPreferenceChanges(
+            base, settings.first().change(base, "1.25"), base.copy(speech = base.speech.copy(voice = voice)),
+        )
+        assertEquals(ReaderSpeechPreferences(1.25, voice), changed.speech)
+        assertEquals(changed, ReaderPreferencesJson.decode(ReaderPreferencesJson.encode(changed)))
+        assertEquals(base, ReaderSettingsCatalog.androidSettings.single { it.id == "reset" }.change(changed, ""))
+    }
+
+    @Test
     fun androidEInkIsAnOptionalOverlayOnTheExistingV6Record() {
         val setting = ReaderSettingsCatalog.androidSettings.single { it.id == "eInk" }
         assertFalse(ReaderSettingsCatalog.settings.any { it.id == setting.id })

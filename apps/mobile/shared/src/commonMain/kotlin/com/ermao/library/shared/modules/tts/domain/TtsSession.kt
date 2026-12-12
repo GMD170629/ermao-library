@@ -23,10 +23,6 @@ data class TtsSession(
 
 data class TtsVoice(val id: String, val language: String, val requiresNetwork: Boolean)
 
-data class TtsPreferences(val speed: Double = 1.0, val voice: TtsVoice? = null) {
-    init { require(speed.isFinite() && speed > 0) }
-}
-
 enum class TtsPlaybackState {
     Idle,
     Ready,

@@ -207,7 +207,7 @@ internal class ReadiumEpubSession(
             val current = active.currentLocator.value
             val visible = visibleSpeechTarget(active)
             if (navigator !== active) return@launch
-            owner.start(visible ?: current)
+            owner.start(visible ?: current, _preferences.value.speech)
         }
     }
 

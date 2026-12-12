@@ -10,6 +10,7 @@
     <string name="reader_tts_position_error">Cannot locate this paragraph. Turn the page and retry.</string>
     <string name="reader_tts_voice_error">Voice unavailable. Check installed voices and retry.</string>
     <string name="reader_tts_engine_error">Check the system speech engine and retry</string>
+    <string name="reader_tts_voice">Voice</string>
     <string name="reader_tts_default_voice">Default voice</string>
     <string name="reader_tts_network">Network required</string>
     <string name="reader_tts_network_error">Check your connection or choose another voice.</string>

@@ -13,6 +13,7 @@ data class ReaderSettingDefinition(
     fun value(preferences: ReaderPreferences): String = when (id) {
         "theme" -> preferences.appearance.theme.wireValue
         "themeMode" -> preferences.appearance.themeMode.wireValue
+        "speechSpeed" -> preferences.speech.speed.toString()
         "eInk" -> preferences.appearance.eInk.toString()
         "fontSize" -> preferences.epub.fontSize.toString()
         "quickFontSize" -> preferences.epub.fontSize.toString()
@@ -63,6 +64,7 @@ data class ReaderSettingDefinition(
     fun change(preferences: ReaderPreferences, value: String): ReaderPreferences = when (id) {
         "theme" -> preferences.copy(appearance = preferences.appearance.copy(theme = ReaderTheme.entries.first { it.wireValue == value }))
         "themeMode" -> preferences.copy(appearance = preferences.appearance.copy(themeMode = ReaderThemeMode.entries.first { it.wireValue == value }))
+        "speechSpeed" -> preferences.copy(speech = preferences.speech.copy(speed = value.toDouble()))
         "eInk" -> preferences.copy(appearance = preferences.appearance.copy(eInk = value.toBooleanStrict()))
         "fontSize" -> preferences.copy(epub = preferences.epub.copy(fontSize = value.toInt()))
         "quickFontSize" -> preferences.copy(epub = preferences.epub.copy(fontSize = value.toInt()))
@@ -204,7 +206,7 @@ object ReaderSettingsCatalog {
         }
     }
 
-    val sections: List<ReaderSettingSection> = listOf(
+    val androidSections: List<ReaderSettingSection> = listOf(
         ReaderSettingSection("top", "appearance", "reader.catalog.section.top", "", "", false),
         ReaderSettingSection("textAppearance", "appearance", "reader.catalog.section.textAppearance", "文字外观", "Text Appearance", false),
         ReaderSettingSection("comicAppearance", "appearance", "reader.catalog.section.comicAppearance", "画面外观", "Image Appearance", false),
@@ -212,6 +214,7 @@ object ReaderSettingsCatalog {
         ReaderSettingSection("interface", "settings", "reader.catalog.section.interface", "阅读界面", "Reader Interface", false),
         ReaderSettingSection("turning", "settings", "reader.catalog.section.turning", "翻页设置", "Page Turning", false),
         ReaderSettingSection("layout", "settings", "reader.catalog.section.layout", "排版", "Layout", false),
+        ReaderSettingSection("speech", "settings", "reader.catalog.section.speech", "听书", "Listening", false),
         ReaderSettingSection("optimization", "settings", "reader.catalog.section.optimization", "智能优化", "Smart Optimization", false),
         ReaderSettingSection("textLayoutAdvanced", "settings", "reader.catalog.section.textLayoutAdvanced", "文字排版", "Text Layout", true),
         ReaderSettingSection("paragraph", "settings", "reader.catalog.section.paragraph", "段落与内容样式", "Paragraph and Content Styles", true),
@@ -219,6 +222,7 @@ object ReaderSettingsCatalog {
         ReaderSettingSection("operations", "settings", "reader.catalog.section.operations", "操作方式", "Controls", true),
         ReaderSettingSection("reset", "settings", "reader.catalog.section.reset", "", "", false),
     )
+    val sections = androidSections.filterNot { it.id in setOf("speech") }
     val availabilityReasons: Map<String, ReaderAvailabilityReasonDefinition> = mapOf(
         "engineNotReady" to ReaderAvailabilityReasonDefinition("engineNotReady", "reader.catalog.reason.engineNotReady", "阅读引擎尚未就绪", "The reader engine is not ready yet"),
         "notImplemented" to ReaderAvailabilityReasonDefinition("notImplemented", "reader.catalog.reason.notImplemented", "当前平台尚未实现", "Not implemented on this platform"),
@@ -235,6 +239,8 @@ object ReaderSettingsCatalog {
     val androidSettings: List<ReaderSettingDefinition> = listOf(
         ReaderSettingDefinition("theme", "reader.catalog.theme", "top", "choice", "主题", "Theme", ReaderControl.Theme, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(ReaderSettingOption("day", "reader.catalog.option.READER_THEME_OPTIONS.day", "白天", "Light"), ReaderSettingOption("warm", "reader.catalog.option.READER_THEME_OPTIONS.warm", "暖色", "Warm"), ReaderSettingOption("green", "reader.catalog.option.READER_THEME_OPTIONS.green", "护眼绿", "Sage green"), ReaderSettingOption("night", "reader.catalog.option.READER_THEME_OPTIONS.night", "夜间", "Dark"), ReaderSettingOption("black", "reader.catalog.option.READER_THEME_OPTIONS.black", "纯黑", "Black")), 0.0, 0.0, 0.0, setOf()),
         ReaderSettingDefinition("themeMode", "reader.catalog.themeMode", "top", "toggle", "跟随系统明暗", "Follow System Appearance", ReaderControl.SystemTheme, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("speechSpeed", "reader.catalog.speechSpeed", "speech", "stepper", "语速", "Speed", null, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("speechVoice", "reader.catalog.speechVoice", "speech", "voice", "音色", "Voice", null, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 0.0, 0.0, setOf()),
         ReaderSettingDefinition("eInk", "reader.catalog.eInk", "top", "toggle", "墨水屏模式", "E Ink mode", ReaderControl.Theme, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
         ReaderSettingDefinition("fontSize", "reader.catalog.fontSize", "textAppearance", "number", "字号", "Font Size", ReaderControl.FontSize, listOf(ReaderMorphology.Reflowable), listOf(), 14.0, 30.0, 1.0, setOf()),
         ReaderSettingDefinition("quickFontSize", "reader.catalog.quickFontSize", "textAppearance", "choice", "快捷字号", "Quick Font Size", ReaderControl.FontSize, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("16", "reader.catalog.option.READER_FONT_SIZE_OPTIONS.16", "小", "Small"), ReaderSettingOption("18", "reader.catalog.option.READER_FONT_SIZE_OPTIONS.18", "中", "Medium"), ReaderSettingOption("22", "reader.catalog.option.READER_FONT_SIZE_OPTIONS.22", "大", "Large")), 0.0, 0.0, 0.0, setOf()),
@@ -280,5 +286,5 @@ object ReaderSettingsCatalog {
         ReaderSettingDefinition("volumeKeyPageTurn", "reader.catalog.volumeKeyPageTurn", "operations", "toggle", "音量键翻页", "Volume Key Page Turning", ReaderControl.VolumeKeys, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
         ReaderSettingDefinition("reset", "reader.catalog.reset", "reset", "action", "恢复阅读默认设置", "Restore Default Reading Settings", null, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
     )
-    val settings = androidSettings.filterNot { it.id in setOf("eInk") }
+    val settings = androidSettings.filterNot { it.id in setOf("speechSpeed", "speechVoice", "eInk") }
 }

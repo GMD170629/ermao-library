@@ -245,6 +245,22 @@ data class ReaderPdfPreferences(
 }
 
 @Serializable
+data class ReaderSpeechVoice(
+    val id: String,
+    val language: String,
+) {
+    init { require(id.isNotBlank() && language.isNotBlank()) }
+}
+
+@Serializable
+data class ReaderSpeechPreferences(
+    val speed: Double = 1.0,
+    val voice: ReaderSpeechVoice? = null,
+) {
+    init { require(speed.isFinite() && speed > 0) }
+}
+
+@Serializable
 data class ReaderPreferences(
     val schemaVersion: Int = SCHEMA_VERSION,
     val appearance: ReaderAppearancePreferences = ReaderAppearancePreferences(),
@@ -253,6 +269,9 @@ data class ReaderPreferences(
     val epub: ReaderEpubPreferences = ReaderEpubPreferences(),
     val comic: ReaderComicPreferences = ReaderComicPreferences(),
     val pdf: ReaderPdfPreferences = ReaderPdfPreferences(),
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val speech: ReaderSpeechPreferences = ReaderSpeechPreferences(),
 ) {
     init {
         require(schemaVersion == SCHEMA_VERSION) { "Unsupported reader preferences schema" }

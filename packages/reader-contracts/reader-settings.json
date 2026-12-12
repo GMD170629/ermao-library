@@ -89,6 +89,16 @@
       "advanced": false
     },
     {
+      "id": "speech",
+      "platform": "android",
+      "panel": "settings",
+      "label": {
+        "zh-CN": "听书",
+        "en-US": "Listening"
+      },
+      "advanced": false
+    },
+    {
       "id": "optimization",
       "panel": "settings",
       "label": {
@@ -769,6 +779,30 @@
         "comic",
         "pdf"
       ],
+      "limits": null
+    },
+    {
+      "id": "speechSpeed",
+      "platform": "android",
+      "label": {"zh-CN": "语速", "en-US": "Speed"},
+      "section": "speech",
+      "path": "speech.speed",
+      "control": null,
+      "kind": "stepper",
+      "options": null,
+      "formats": ["reflowable"],
+      "limits": null
+    },
+    {
+      "id": "speechVoice",
+      "platform": "android",
+      "label": {"zh-CN": "音色", "en-US": "Voice"},
+      "section": "speech",
+      "path": "speech.voice",
+      "control": null,
+      "kind": "voice",
+      "options": null,
+      "formats": ["reflowable"],
       "limits": null
     },
     {

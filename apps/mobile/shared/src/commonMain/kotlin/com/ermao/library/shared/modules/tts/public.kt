@@ -1,7 +1,6 @@
 package com.ermao.library.shared.modules.tts
 
 typealias TtsVoice = com.ermao.library.shared.modules.tts.domain.TtsVoice
-typealias TtsPreferences = com.ermao.library.shared.modules.tts.domain.TtsPreferences
 typealias TtsSession = com.ermao.library.shared.modules.tts.domain.TtsSession
 typealias TtsState = com.ermao.library.shared.modules.tts.domain.TtsState
 typealias TtsPlaybackState = com.ermao.library.shared.modules.tts.domain.TtsPlaybackState

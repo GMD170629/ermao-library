@@ -552,6 +552,7 @@ class ReaderActivity : AppCompatActivity() {
             applicationContext,
             namespace.serverIdentity,
             namespace.userId,
+            getSharedPreferences("reader-speech", MODE_PRIVATE),
         )
         val serverGateway = createAndroidReaderBootstrapGateway(applicationContext)
         val bootstrapper = BootstrapReaderPublication(bootstrapGateway = serverGateway)
@@ -797,6 +798,7 @@ class ReaderActivity : AppCompatActivity() {
             applicationContext,
             readerNamespace.serverIdentity,
             readerNamespace.userId,
+            getSharedPreferences("reader-speech", MODE_PRIVATE),
         )
         val localFile = application.downloadFiles.resolveLocalReference(request.localReference)
         val exactSourceFormat = ReaderSourceFormat.fromWireValue(request.sourceFormat)
@@ -1108,6 +1110,12 @@ class ReaderActivity : AppCompatActivity() {
         namespace: ReaderSyncNamespace? = null,
     ): AndroidReaderNavigatorSession {
         val sourceFormat = requireNotNull(source.sourceFormat) { "Reader source format is missing" }
+        val playbackNamespace = namespace ?: ReaderSyncNamespace(LOCAL_READER_SERVER, LOCAL_READER_USER, 0)
+        val playback = (application as ErmaoLibraryApplication).readerPlayback
+        val persist: (com.ermao.library.shared.modules.reader.ReaderPreferences) -> Unit = { updated ->
+            preferencesStore?.save(updated)
+            playback.preferencesChanged(playbackNamespace, updated.speech)
+        }
         if (source is LocalReaderSource && !sourceFormat.isComic) {
             try {
                 AndroidReaderCapabilities.registry.requireOpenable(sourceFormat)
@@ -1151,7 +1159,7 @@ class ReaderActivity : AppCompatActivity() {
                 progressCoordinator = progressCoordinator,
                 initialPreferences = runCatching { preferencesStore?.load() }.getOrNull()
                     ?: com.ermao.library.shared.modules.reader.ReaderPreferences(),
-                persistPreferences = { preferences -> preferencesStore?.save(preferences) },
+                persistPreferences = persist,
                 bookmarkStore = requireNotNull(bookmarkStore) {
                     "Reader bookmark store is missing for comic session"
                 },
@@ -1177,7 +1185,7 @@ class ReaderActivity : AppCompatActivity() {
                 progressCoordinator = progressCoordinator,
                 initialPreferences = runCatching { preferencesStore?.load() }.getOrNull()
                     ?: com.ermao.library.shared.modules.reader.ReaderPreferences(),
-                persistPreferences = { preferences -> preferencesStore?.save(preferences) },
+                persistPreferences = persist,
                 bookmarkStore = requireNotNull(bookmarkStore) {
                     "Reader bookmark store is missing for PDF session"
                 },
@@ -1191,7 +1199,7 @@ class ReaderActivity : AppCompatActivity() {
         val localSource = source as? LocalReaderSource
             ?: throw ReaderOpenFailure(ReaderError(ReaderErrorCode.UnsupportedFormat))
         return ReadiumEpubSession(
-            playbackNamespace = namespace ?: ReaderSyncNamespace(LOCAL_READER_SERVER, LOCAL_READER_USER, 0),
+            playbackNamespace = playbackNamespace,
             returnIntent = Intent(intent).apply {
                 removeExtra("reader.initialTarget")
                 flags = Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -1209,7 +1217,7 @@ class ReaderActivity : AppCompatActivity() {
             progressCoordinator = progressCoordinator,
             initialPreferences = runCatching { preferencesStore?.load() }.getOrNull()
                 ?: com.ermao.library.shared.modules.reader.ReaderPreferences(),
-            persistPreferences = { preferences -> preferencesStore?.save(preferences) },
+            persistPreferences = persist,
             bookmarkStore = bookmarkStore,
             bookmarkSyncPort = bookmarkSyncPort,
             bookmarkSyncTarget = bookmarkSyncTarget,
