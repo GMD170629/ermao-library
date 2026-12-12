@@ -271,6 +271,40 @@ class ReaderEpubInstrumentedTest {
     }
 
     @Test
+    fun eInkOverridesBlackAndRestoresItWithoutReopening() {
+        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+            scenario.keepReaderTestFixtureVisible()
+            waitForReader(scenario)
+            val controller = controller(scenario)
+            val initial = controller.preferences.value
+            val black = initial.copy(appearance = initial.appearance.copy(theme = ReaderTheme.Black))
+            for (enabled in listOf(false, true, false)) {
+                val updated = black.copy(appearance = black.appearance.copy(eInk = enabled))
+                runBlocking {
+                    withContext(Dispatchers.Main) {
+                        assertEquals(com.ermao.library.shared.modules.reader.ReaderCommandCompleted, controller.applyPreferences(updated))
+                    }
+                }
+                val background = if (enabled) "rgb(255, 255, 255)" else "rgb(0, 0, 0)"
+                val foreground = if (enabled) "rgb(0, 0, 0)" else "rgb(248, 250, 252)"
+                waitUntilValue("rendered E Ink = $enabled") {
+                    evaluateJavascript(
+                        scenario,
+                        """
+                        (() => {
+                          const paragraph = document.querySelector('p');
+                          return !!paragraph && getComputedStyle(paragraph).color === '$foreground' &&
+                            getComputedStyle(document.documentElement).backgroundColor === '$background';
+                        })()
+                        """.trimIndent(),
+                    ) == "true"
+                }
+                assertEquals(updated, controller.preferences.value)
+            }
+        }
+    }
+
+    @Test
     fun continuousScrollSupportsViewportTurnsAndPreservesThePagedSpreadPreference() {
         ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
             scenario.keepReaderTestFixtureVisible()

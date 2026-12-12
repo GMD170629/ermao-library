@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.Fragment
+import com.ermao.library.features.reader.application.readerAnimationsEnabled
 import com.ermao.library.shared.modules.reader.ComicNavigationCommand
 import com.ermao.library.shared.modules.reader.ComicPresentationInput
 import com.ermao.library.shared.modules.reader.ComicPresentationPlan
@@ -131,7 +132,7 @@ internal class ComicNavigatorFragment : Fragment() {
                 currentPageIndex = focusedPageIndex,
                 viewport = viewport,
                 resourceHrefs = pages.map(ReaderComicPage::resourceHref),
-                reducedMotion = !ValueAnimator.areAnimatorsEnabled(),
+                reducedMotion = !preferences.readerAnimationsEnabled(ValueAnimator.areAnimatorsEnabled()),
             ),
         )
         publishPlan(requireNotNull(runtime).plan)
@@ -143,6 +144,7 @@ internal class ComicNavigatorFragment : Fragment() {
         val updated = current.update(
             preferences = preferences.comic,
             viewport = viewport,
+            reducedMotion = !preferences.readerAnimationsEnabled(ValueAnimator.areAnimatorsEnabled()),
         )
         publishPlan(updated)
     }
@@ -279,7 +281,7 @@ internal class ComicNavigatorFragment : Fragment() {
             val width = maxWidth.value.toInt().coerceAtLeast(1)
             val height = maxHeight.value.toInt().coerceAtLeast(1)
             val wide = maxWidth > 640.dp
-            val reducedMotion = !ValueAnimator.areAnimatorsEnabled()
+            val reducedMotion = !preferences.readerAnimationsEnabled(ValueAnimator.areAnimatorsEnabled())
             LaunchedEffect(width, height, wide, reducedMotion) {
                 fragment.updateViewport(width, height, wide, reducedMotion)
             }

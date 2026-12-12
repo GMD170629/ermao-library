@@ -1,4 +1,4 @@
-// Generated from packages/design-contracts/visual-tokens.json v1.2.0 sha256:6c227fd3b5f91064d9b3ea97736cd6ad70ec1ff64e1e2f14f271d35fd30d31cb. Do not edit.
+// Generated from packages/design-contracts/visual-tokens.json v1.2.0 sha256:bfaef6a656c4eac975586fd3d4085ff1139e328bf742c2f6a6f3d256ea01b8c5. Do not edit.
 export const visualTokens = {
     "accessibility": {
         "minimumTouchTarget": {
@@ -92,6 +92,20 @@ export const visualTokens = {
         "task": 16
     },
     "reader": {
+        "eInk": {
+            "accent": "#000000",
+            "accentSoft": "#E0E0E0",
+            "canvas": "#FFFFFF",
+            "colorScheme": "light",
+            "divider": "#404040",
+            "link": "#000000",
+            "onAccent": "#FFFFFF",
+            "surface": "#FFFFFF",
+            "surfaceRaised": "#FFFFFF",
+            "textPrimary": "#000000",
+            "textSecondary": "#303030",
+            "textTertiary": "#505050"
+        },
         "themes": {
             "black": {
                 "accent": "#F59E0B",

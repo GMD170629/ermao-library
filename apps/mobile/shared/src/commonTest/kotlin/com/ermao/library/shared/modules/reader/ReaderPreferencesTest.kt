@@ -7,6 +7,26 @@ import kotlin.test.assertTrue
 
 class ReaderPreferencesTest {
     @Test
+    fun androidEInkIsAnOptionalOverlayOnTheExistingV6Record() {
+        val setting = ReaderSettingsCatalog.androidSettings.single { it.id == "eInk" }
+        assertFalse(ReaderSettingsCatalog.settings.any { it.id == setting.id })
+        val defaults = ReaderPreferences()
+        val original = defaults.copy(appearance = defaults.appearance.copy(theme = ReaderTheme.Black))
+        val oldRecord = ReaderPreferencesJson.encode(original)
+        assertFalse(oldRecord.contains("eInk"))
+        assertFalse(ReaderPreferencesJson.decode(oldRecord).appearance.eInk)
+        val enabled = setting.change(original, "true")
+        assertEquals(setOf(ReaderControl.Theme), changedReaderControls(original, enabled))
+        val reopened = ReaderPreferencesJson.decode(ReaderPreferencesJson.encode(enabled))
+        assertTrue(reopened.appearance.eInk)
+        assertEquals(original, setting.change(reopened, "false"))
+        val resized = original.copy(epub = original.epub.copy(fontSize = 22))
+        assertEquals(setting.change(resized, "true"), mergeReaderPreferenceChanges(original, enabled, resized))
+        assertEquals(setting.change(resized, "true"), mergeReaderPreferenceChanges(original, resized, enabled))
+        assertEquals(defaults, ReaderSettingsCatalog.settings.single { it.id == "reset" }.change(enabled, ""))
+    }
+
+    @Test
     fun systemAppearanceDoesNotReplaceManualBlack() {
         val manual = ReaderPreferences().appearance.copy(theme = ReaderTheme.Black)
         val system = manual.copy(themeMode = ReaderThemeMode.System)

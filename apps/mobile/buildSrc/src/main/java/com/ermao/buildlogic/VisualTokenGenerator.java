@@ -78,13 +78,16 @@ final class VisualTokenGenerator {
         // is a product decision, not a contrast-threshold constraint on token generation.
 
         Map<String, Object> reader = map(root, "reader");
-        requireExactKeys(reader, "reader", Set.of("themes"));
+        requireExactKeys(reader, "reader", Set.of("themes", "eInk"));
         Map<String, Object> themes = map(reader, "themes");
         requireExactKeys(themes, "reader.themes", Set.copyOf(READER_THEMES));
-        for (String name : READER_THEMES) {
-            Map<String, Object> palette = map(themes, name);
-            requireExactKeys(palette, "reader.themes." + name, READER_PALETTE_KEYS);
-            validateColors(palette, "reader.themes." + name, Set.of("colorScheme"));
+        Map<String, Object> palettes = new LinkedHashMap<>(themes);
+        palettes.put("eInk", map(reader, "eInk"));
+        for (String name : palettes.keySet()) {
+            Map<String, Object> palette = map(palettes, name);
+            String path = name.equals("eInk") ? "reader.eInk" : "reader.themes." + name;
+            requireExactKeys(palette, path, READER_PALETTE_KEYS);
+            validateColors(palette, path, Set.of("colorScheme"));
             require(Set.of("light", "dark").contains(string(palette, "colorScheme")),
                 "Invalid reader colorScheme: " + name);
             require(contrast(string(palette, "textPrimary"), string(palette, "canvas")) >= 4.5,
@@ -182,6 +185,7 @@ final class VisualTokenGenerator {
         line(out, "    const val ContractSha256 = \"" + digest + "\"");
         appendKotlinObject(out, "App", map(map(root, "colors"), "app"), 4);
         line(out, "    object Reader {");
+        appendKotlinObject(out, "EInk", map(map(root, "reader"), "eInk"), 8);
         Map<String, Object> themes = map(map(root, "reader"), "themes");
         for (String theme : READER_THEMES) {
             appendKotlinObject(out, identifier(theme), map(themes, theme), 8);

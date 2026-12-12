@@ -1,5 +1,7 @@
 package com.ermao.library.shared.modules.reader.domain
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -135,6 +137,9 @@ enum class ReaderTextAlignment(val wireValue: String) {
 data class ReaderAppearancePreferences(
     val theme: ReaderTheme = ReaderTheme.Warm,
     val themeMode: ReaderThemeMode = ReaderThemeMode.Manual,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val eInk: Boolean = false,
 ) {
     fun resolvedTheme(systemDark: Boolean): ReaderTheme = when (themeMode) {
         ReaderThemeMode.Manual -> theme

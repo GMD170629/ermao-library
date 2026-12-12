@@ -32,6 +32,20 @@
     }
   },
   "reader": {
+    "eInk": {
+      "canvas": "#FFFFFF",
+      "surface": "#FFFFFF",
+      "surfaceRaised": "#FFFFFF",
+      "textPrimary": "#000000",
+      "textSecondary": "#303030",
+      "textTertiary": "#505050",
+      "divider": "#404040",
+      "link": "#000000",
+      "accent": "#000000",
+      "accentSoft": "#E0E0E0",
+      "onAccent": "#FFFFFF",
+      "colorScheme": "light"
+    },
     "themes": {
       "day": {
         "canvas": "#F7F7F4",

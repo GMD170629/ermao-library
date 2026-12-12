@@ -36,8 +36,9 @@
     "reader": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["themes"],
+      "required": ["themes", "eInk"],
       "properties": {
+        "eInk": { "$ref": "#/$defs/readerPalette" },
         "themes": {
           "type": "object",
           "additionalProperties": false,

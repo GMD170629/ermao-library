@@ -772,6 +772,21 @@
       "limits": null
     },
     {
+      "id": "eInk",
+      "platform": "android",
+      "label": {
+        "zh-CN": "墨水屏模式",
+        "en-US": "E Ink mode"
+      },
+      "section": "top",
+      "path": "appearance.eInk",
+      "control": "Theme",
+      "kind": "toggle",
+      "options": null,
+      "formats": ["reflowable", "comic", "pdf"],
+      "limits": null
+    },
+    {
       "id": "fontSize",
       "label": {
         "zh-CN": "字号",

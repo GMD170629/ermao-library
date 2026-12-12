@@ -13,6 +13,7 @@ data class ReaderSettingDefinition(
     fun value(preferences: ReaderPreferences): String = when (id) {
         "theme" -> preferences.appearance.theme.wireValue
         "themeMode" -> preferences.appearance.themeMode.wireValue
+        "eInk" -> preferences.appearance.eInk.toString()
         "fontSize" -> preferences.epub.fontSize.toString()
         "quickFontSize" -> preferences.epub.fontSize.toString()
         "lineHeight" -> preferences.epub.lineHeight.toString()
@@ -62,6 +63,7 @@ data class ReaderSettingDefinition(
     fun change(preferences: ReaderPreferences, value: String): ReaderPreferences = when (id) {
         "theme" -> preferences.copy(appearance = preferences.appearance.copy(theme = ReaderTheme.entries.first { it.wireValue == value }))
         "themeMode" -> preferences.copy(appearance = preferences.appearance.copy(themeMode = ReaderThemeMode.entries.first { it.wireValue == value }))
+        "eInk" -> preferences.copy(appearance = preferences.appearance.copy(eInk = value.toBooleanStrict()))
         "fontSize" -> preferences.copy(epub = preferences.epub.copy(fontSize = value.toInt()))
         "quickFontSize" -> preferences.copy(epub = preferences.epub.copy(fontSize = value.toInt()))
         "lineHeight" -> preferences.copy(epub = preferences.epub.copy(lineHeight = value.toDouble()))
@@ -230,9 +232,10 @@ object ReaderSettingsCatalog {
         "zoomUnavailable" to ReaderAvailabilityReasonDefinition("zoomUnavailable", "reader.catalog.reason.zoomUnavailable", "当前阅读器不支持可配置缩放", "The current reader does not support configurable zoom"),
         "verticalWritingMode" to ReaderAvailabilityReasonDefinition("verticalWritingMode", "reader.catalog.reason.verticalWritingMode", "竖排模式使用滚动阅读", "Vertical text uses scrolling mode"),
     )
-    val settings: List<ReaderSettingDefinition> = listOf(
+    val androidSettings: List<ReaderSettingDefinition> = listOf(
         ReaderSettingDefinition("theme", "reader.catalog.theme", "top", "choice", "主题", "Theme", ReaderControl.Theme, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(ReaderSettingOption("day", "reader.catalog.option.READER_THEME_OPTIONS.day", "白天", "Light"), ReaderSettingOption("warm", "reader.catalog.option.READER_THEME_OPTIONS.warm", "暖色", "Warm"), ReaderSettingOption("green", "reader.catalog.option.READER_THEME_OPTIONS.green", "护眼绿", "Sage green"), ReaderSettingOption("night", "reader.catalog.option.READER_THEME_OPTIONS.night", "夜间", "Dark"), ReaderSettingOption("black", "reader.catalog.option.READER_THEME_OPTIONS.black", "纯黑", "Black")), 0.0, 0.0, 0.0, setOf()),
         ReaderSettingDefinition("themeMode", "reader.catalog.themeMode", "top", "toggle", "跟随系统明暗", "Follow System Appearance", ReaderControl.SystemTheme, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("eInk", "reader.catalog.eInk", "top", "toggle", "墨水屏模式", "E Ink mode", ReaderControl.Theme, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
         ReaderSettingDefinition("fontSize", "reader.catalog.fontSize", "textAppearance", "number", "字号", "Font Size", ReaderControl.FontSize, listOf(ReaderMorphology.Reflowable), listOf(), 14.0, 30.0, 1.0, setOf()),
         ReaderSettingDefinition("quickFontSize", "reader.catalog.quickFontSize", "textAppearance", "choice", "快捷字号", "Quick Font Size", ReaderControl.FontSize, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("16", "reader.catalog.option.READER_FONT_SIZE_OPTIONS.16", "小", "Small"), ReaderSettingOption("18", "reader.catalog.option.READER_FONT_SIZE_OPTIONS.18", "中", "Medium"), ReaderSettingOption("22", "reader.catalog.option.READER_FONT_SIZE_OPTIONS.22", "大", "Large")), 0.0, 0.0, 0.0, setOf()),
         ReaderSettingDefinition("lineHeight", "reader.catalog.lineHeight", "textAppearance", "choice", "行距", "Line Height", ReaderControl.LineHeight, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("1.6", "reader.catalog.option.READER_LINE_HEIGHT_OPTIONS.1.6", "小", "Small"), ReaderSettingOption("1.9", "reader.catalog.option.READER_LINE_HEIGHT_OPTIONS.1.9", "中", "Medium"), ReaderSettingOption("2.2", "reader.catalog.option.READER_LINE_HEIGHT_OPTIONS.2.2", "大", "Large")), 1.4, 2.4, 0.1, setOf("publisherStylesOff")),
@@ -277,4 +280,5 @@ object ReaderSettingsCatalog {
         ReaderSettingDefinition("volumeKeyPageTurn", "reader.catalog.volumeKeyPageTurn", "operations", "toggle", "音量键翻页", "Volume Key Page Turning", ReaderControl.VolumeKeys, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
         ReaderSettingDefinition("reset", "reader.catalog.reset", "reset", "action", "恢复阅读默认设置", "Restore Default Reading Settings", null, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
     )
+    val settings = androidSettings.filterNot { it.id in setOf("eInk") }
 }

@@ -77,6 +77,21 @@ val ReaderPaperColors = WarmPageColors(
     onAction = colorOf(GeneratedDesignTokens.Reader.Warm.OnAccent),
 )
 
+internal val ReaderEInkColors = with(GeneratedDesignTokens.Reader.EInk) {
+    readerPalette(
+        canvas = Canvas,
+        surface = Surface,
+        surfaceRaised = SurfaceRaised,
+        textPrimary = TextPrimary,
+        textSecondary = TextSecondary,
+        textTertiary = TextTertiary,
+        divider = Divider,
+        accent = Accent,
+        accentSoft = AccentSoft,
+        onAccent = OnAccent,
+    )
+}
+
 val ReaderNightColors = WarmPageColors(
     canvas = colorOf(GeneratedDesignTokens.Reader.Night.Canvas),
     surface = colorOf(GeneratedDesignTokens.Reader.Night.Surface),

@@ -165,6 +165,12 @@ class ReaderControlsVisualInstrumentedTest {
         )
         val epubRequests = listOf(
             CaptureRequest("epub-controls.png", ReaderPanelCapture.Controls, ReaderTheme.Warm),
+            CaptureRequest("epub-controls-day.png", ReaderPanelCapture.Controls, ReaderTheme.Day),
+            CaptureRequest("epub-controls-night.png", ReaderPanelCapture.Controls, ReaderTheme.Night),
+            CaptureRequest("epub-controls-black.png", ReaderPanelCapture.Controls, ReaderTheme.Black),
+            CaptureRequest("epub-controls-eink.png", ReaderPanelCapture.Controls, ReaderTheme.Black, eInk = true),
+            CaptureRequest("epub-appearance-eink.png", ReaderPanelCapture.Appearance, ReaderTheme.Black, eInk = true),
+            CaptureRequest("epub-settings-eink.png", ReaderPanelCapture.Settings, ReaderTheme.Black, eInk = true),
             CaptureRequest("epub-contents.png", ReaderPanelCapture.Contents, ReaderTheme.Warm),
             CaptureRequest("epub-notes.png", ReaderPanelCapture.Notes, ReaderTheme.Warm),
             CaptureRequest("epub-appearance.png", ReaderPanelCapture.Appearance, ReaderTheme.Warm),
@@ -607,7 +613,7 @@ class ReaderControlsVisualInstrumentedTest {
                     val controller = checkNotNull(activity.controllerForTesting)
                     controller.updatePreferences(
                         controller.preferences.value.copy(
-                            appearance = controller.preferences.value.appearance.copy(theme = request.theme),
+                            appearance = controller.preferences.value.appearance.copy(theme = request.theme, eInk = request.eInk),
                             display = controller.preferences.value.display.copy(
                                 showClock = request.panel == ReaderPanelCapture.PassiveStatus,
                             ),
@@ -785,6 +791,7 @@ private data class CaptureRequest(
     val outputName: String,
     val panel: ReaderPanelCapture,
     val theme: ReaderTheme,
+    val eInk: Boolean = false,
 )
 
 private enum class ReaderPanelCapture {

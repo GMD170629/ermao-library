@@ -30,7 +30,9 @@ internal class ReadiumPreferencesMapper(private val resources: Resources) {
     ): EpubPreferences {
         val epub = preferences.epub
         val theme = effectiveTheme(preferences)
-        val colors = theme.colors
+        val colors = if (preferences.appearance.eInk) {
+            ThemeColors(GeneratedDesignTokens.Reader.EInk.Canvas, GeneratedDesignTokens.Reader.EInk.TextPrimary)
+        } else theme.colors
         return EpubPreferences(
             backgroundColor = color(colors.background),
             columnCount = when (epub.spreadMode) {
@@ -73,7 +75,8 @@ internal class ReadiumPreferencesMapper(private val resources: Resources) {
     }
 
     fun effectiveTheme(preferences: ReaderPreferences): ReaderTheme =
-        preferences.appearance.resolvedTheme(resources.configuration.isNightMode)
+        if (preferences.appearance.eInk) ReaderTheme.Day
+        else preferences.appearance.resolvedTheme(resources.configuration.isNightMode)
 
     private fun fontFamily(value: ReaderFontFamily): FontFamily = FontFamily(
         when (value) {

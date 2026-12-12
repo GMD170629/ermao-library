@@ -32,6 +32,13 @@ internal object ReadiumPublicationVisualStyle {
           --RS__linkColor: ${GeneratedDesignTokens.Reader.Green.Link} !important;
           --RS__visitedColor: ${GeneratedDesignTokens.Reader.Green.Link} !important;
         }
+        :root[style*="${GeneratedDesignTokens.Reader.EInk.Canvas}" i] {
+          --RS__linkColor: ${GeneratedDesignTokens.Reader.EInk.Link} !important;
+          --RS__visitedColor: ${GeneratedDesignTokens.Reader.EInk.Link} !important;
+        }
+        :root[style*="${GeneratedDesignTokens.Reader.EInk.Canvas}" i] a[href] {
+          text-decoration: underline !important;
+        }
         </style>
     """.trimIndent()
 }

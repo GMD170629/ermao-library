@@ -8,6 +8,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.compositionLocalOf
 import com.ermao.library.design.GeneratedDesignTokens
 import com.ermao.library.shared.modules.reader.ReaderTheme
 
@@ -104,16 +105,20 @@ fun WarmPageTheme(
     content: @Composable () -> Unit,
 ) = WarmPageTheme(content)
 
+internal val LocalReaderEInk = compositionLocalOf { false }
+
 @Composable
 fun ReaderWarmPageTheme(
     effectiveTheme: ReaderTheme,
+    eInk: Boolean,
     content: @Composable () -> Unit,
 ) {
-    val usesNightPalette = effectiveTheme == ReaderTheme.Night || effectiveTheme == ReaderTheme.Black
-    val colors = readerColors(effectiveTheme)
+    val usesNightPalette = !eInk && (effectiveTheme == ReaderTheme.Night || effectiveTheme == ReaderTheme.Black)
+    val colors = if (eInk) ReaderEInkColors else readerColors(effectiveTheme)
     val materialColors = readerMaterialColorScheme(colors, usesNightPalette)
 
     CompositionLocalProvider(
+        LocalReaderEInk provides eInk,
         LocalWarmPageColors provides colors,
         LocalWarmPageSpacing provides WarmPageSpacingTokens,
         LocalWarmPageRadii provides WarmPageRadiusTokens,

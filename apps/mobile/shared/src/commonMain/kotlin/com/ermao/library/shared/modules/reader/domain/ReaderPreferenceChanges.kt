@@ -6,6 +6,7 @@ fun mergeReaderPreferenceChanges(base: ReaderPreferences, requested: ReaderPrefe
     return current.copy(
         appearance = current.appearance.copy(
             theme = select(base.appearance.theme, requested.appearance.theme, current.appearance.theme),
+            eInk = select(base.appearance.eInk, requested.appearance.eInk, current.appearance.eInk),
             themeMode = select(base.appearance.themeMode, requested.appearance.themeMode, current.appearance.themeMode),
         ),
         display = current.display.copy(
@@ -68,7 +69,7 @@ fun mergeReaderPreferenceChanges(base: ReaderPreferences, requested: ReaderPrefe
 }
 
 fun changedReaderControls(before: ReaderPreferences, after: ReaderPreferences): Set<ReaderControl> = buildSet {
-    if (before.appearance.theme != after.appearance.theme) add(ReaderControl.Theme)
+    if (before.appearance.theme != after.appearance.theme || before.appearance.eInk != after.appearance.eInk) add(ReaderControl.Theme)
     if (before.appearance.themeMode != after.appearance.themeMode) add(ReaderControl.SystemTheme)
     if (before.display.progressStyle != after.display.progressStyle) add(ReaderControl.ProgressStyle)
     if (before.display.showClock != after.display.showClock) add(ReaderControl.Clock)

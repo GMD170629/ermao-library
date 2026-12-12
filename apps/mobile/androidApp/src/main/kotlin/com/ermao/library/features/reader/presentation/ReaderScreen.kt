@@ -8,7 +8,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +16,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -50,6 +50,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -181,6 +182,7 @@ import com.ermao.library.shared.core.feedback.OperationFeedbackKind
 import com.ermao.library.ui.components.showFeedback
 import com.ermao.library.ui.components.WarmPageSnackbarHost
 import com.ermao.library.ui.components.WarmSettingsInlineMessage
+import com.ermao.library.ui.theme.LocalReaderEInk
 import com.ermao.library.ui.theme.ReaderWarmPageTheme
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import com.ermao.library.ui.theme.readerColors
@@ -354,7 +356,7 @@ internal fun ReaderScreen(
     }
 
     KeepScreenAwake(preferences.interaction.keepScreenAwake)
-    ReaderWarmPageTheme(preferences.appearance.resolvedTheme(isSystemInDarkTheme())) {
+    ReaderWarmPageTheme(preferences.appearance.resolvedTheme(isSystemInDarkTheme()), preferences.appearance.eInk) {
         val colors = WarmPageThemeValues.colors
         ReaderSystemBarAppearance(colors.canvas)
         BoxWithConstraints(Modifier.fillMaxSize().background(colors.canvas).windowInsetsPadding(WindowInsets.displayCutout)) {
@@ -419,7 +421,7 @@ internal fun ReaderScreen(
                 )
             }
 
-            ReaderControlsVisibility(controlsVisible) {
+            ReaderControlsVisibility(controlsVisible, preferences) {
                 ReaderControlOverlay(
                     title = title,
                     controller = controller,
@@ -663,11 +665,11 @@ private fun ReaderControlOverlay(
                 .align(Alignment.TopCenter)
                 .padding(horizontal = 12.dp, vertical = 8.dp)
                 .fillMaxWidth(),
-            color = colors.surface.copy(alpha = 0.96f),
+            color = if (LocalReaderEInk.current) colors.surface else colors.surface.copy(alpha = 0.96f),
             contentColor = colors.textPrimary,
             shape = RoundedCornerShape(WarmPageThemeValues.radii.task),
             border = BorderStroke(1.dp, colors.divider),
-            shadowElevation = 4.dp,
+            shadowElevation = if (LocalReaderEInk.current) 0.dp else 4.dp,
         ) {
             Row(
                 Modifier.height(52.dp).padding(horizontal = 4.dp),
@@ -1062,7 +1064,7 @@ private fun ReaderSlider(
             shape = CircleShape,
             color = if (enabled) colors.actionAccent else colors.divider,
             border = BorderStroke(2.dp, colors.surface),
-            shadowElevation = if (enabled) 2.dp else 0.dp,
+            shadowElevation = if (enabled && !LocalReaderEInk.current) 2.dp else 0.dp,
         ) {}
     }
 }
@@ -1106,7 +1108,11 @@ private fun RowScope.ReaderNavAction(
         shape = RoundedCornerShape(WarmPageThemeValues.radii.control),
         contentPadding = PaddingValues(4.dp),
         colors = ButtonDefaults.textButtonColors(
-            contentColor = if (selected) WarmPageThemeValues.colors.actionAccent else WarmPageThemeValues.colors.textPrimary,
+            contentColor = when {
+                !selected -> WarmPageThemeValues.colors.textPrimary
+                LocalReaderEInk.current -> WarmPageThemeValues.colors.onAction
+                else -> WarmPageThemeValues.colors.actionAccent
+            },
             disabledContentColor = WarmPageThemeValues.colors.textTertiary,
         ),
     ) {
@@ -1116,7 +1122,8 @@ private fun RowScope.ReaderNavAction(
                 .then(
                     if (selected) {
                         Modifier.background(
-                            WarmPageThemeValues.colors.actionAccent.copy(alpha = 0.12f),
+                            if (LocalReaderEInk.current) WarmPageThemeValues.colors.actionAccent
+                            else WarmPageThemeValues.colors.actionAccent.copy(alpha = 0.12f),
                             RoundedCornerShape(15.dp),
                         )
                     } else {
@@ -1138,8 +1145,10 @@ private fun RowScope.ReaderNavAction(
     }
 }
 
+@Composable
 private fun readerSliderInactiveTrack(colors: com.ermao.library.ui.theme.WarmPageColors): Color =
-    if (colors.canvas.luminance() >= SYSTEM_BAR_LIGHT_SURFACE_LUMINANCE) {
+    if (LocalReaderEInk.current) colors.textTertiary
+    else if (colors.canvas.luminance() >= SYSTEM_BAR_LIGHT_SURFACE_LUMINANCE) {
         Color(0xFFEFEFEF)
     } else {
         colors.textSecondary.copy(alpha = 0.42f)
@@ -1217,7 +1226,7 @@ private fun ReaderPreferencePanel(
         it.panel == if (panel == ReaderPanel.Appearance) "appearance" else "settings"
     }
     val populatedSections = sections.mapNotNull { section ->
-        val settings = com.ermao.library.shared.modules.reader.ReaderSettingsCatalog.settings.filter {
+        val settings = ReaderSettingsCatalog.androidSettings.filter {
             it.section == section.id && morphology in it.formats
         }
         if (settings.isEmpty()) null else section to settings
@@ -1368,7 +1377,7 @@ private fun ReaderPreferenceSection(
                 .fillMaxWidth()
                 .testTag("reader-setting-section-card-${section.id}"),
             shape = RoundedCornerShape(theme.radii.task),
-            color = theme.colors.surfaceRaised.copy(alpha = 0.45f),
+            color = if (LocalReaderEInk.current) theme.colors.surfaceRaised else theme.colors.surfaceRaised.copy(alpha = 0.45f),
             border = BorderStroke(theme.components.dividerThickness, theme.colors.divider),
             tonalElevation = 0.dp,
             shadowElevation = 0.dp,
@@ -1553,6 +1562,13 @@ private fun ReaderCatalogSetting(
     }
 }
 
+@Composable
+private fun readerSettingBackground(enabled: Boolean = true): Color {
+    val colors = WarmPageThemeValues.colors
+    return if (LocalReaderEInk.current) colors.surface
+    else colors.textPrimary.copy(alpha = if (enabled) 0.055f else 0.025f)
+}
+
 private data class ReaderCompactOption(
     val value: String,
     val label: String,
@@ -1573,16 +1589,17 @@ private fun ReaderCompactToggle(
         modifier
             .fillMaxWidth()
             .heightIn(min = READER_ANDROID_TOUCH_TARGET)
-            .alpha(if (enabled) 1f else 0.42f)
+            .alpha(if (enabled || LocalReaderEInk.current) 1f else 0.42f)
             .background(
-                color = theme.colors.surfaceRaised.copy(alpha = if (enabled) 0.55f else 0.35f),
+                color = if (LocalReaderEInk.current) theme.colors.surfaceRaised else theme.colors.surfaceRaised.copy(alpha = if (enabled) 0.55f else 0.35f),
                 shape = RoundedCornerShape(theme.radii.control),
             )
             .border(1.dp, theme.colors.divider, RoundedCornerShape(theme.radii.control))
-            .clickable(
+            .toggleable(
+                value = checked,
                 enabled = enabled,
                 role = Role.Switch,
-                onClick = { onCheckedChange(!checked) },
+                onValueChange = onCheckedChange,
             )
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1611,7 +1628,11 @@ private fun ReaderCompactToggle(
                 .width(44.dp)
                 .height(24.dp)
                 .background(
-                    if (checked) theme.colors.actionAccent else theme.colors.textPrimary.copy(alpha = 0.1f),
+                    when {
+                        checked -> theme.colors.actionAccent
+                        LocalReaderEInk.current -> theme.colors.surface
+                        else -> theme.colors.textPrimary.copy(alpha = 0.1f)
+                    },
                     CircleShape,
                 )
                 .border(1.dp, if (checked) theme.colors.actionAccent else theme.colors.divider, CircleShape),
@@ -1620,7 +1641,14 @@ private fun ReaderCompactToggle(
                 Modifier
                     .offset(x = if (checked) 22.dp else 2.dp, y = 2.dp)
                     .size(20.dp)
-                    .background(if (checked) theme.colors.onAction else Color.White, CircleShape),
+                    .background(
+                        when {
+                            checked -> theme.colors.onAction
+                            LocalReaderEInk.current -> theme.colors.textPrimary
+                            else -> Color.White
+                        },
+                        CircleShape,
+                    ),
             )
         }
     }
@@ -1638,7 +1666,7 @@ private fun ReaderCompactOptions(
 ) {
     val theme = WarmPageThemeValues
     Column(
-        modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.42f),
+        modifier.fillMaxWidth().alpha(if (enabled || LocalReaderEInk.current) 1f else 0.42f),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(
@@ -1662,7 +1690,7 @@ private fun ReaderCompactOptions(
                     .fillMaxHeight()
                     .border(1.dp, theme.colors.divider, RoundedCornerShape(theme.radii.control))
                     .background(
-                        theme.colors.textPrimary.copy(alpha = if (enabled) 0.055f else 0.025f),
+                        readerSettingBackground(enabled),
                         RoundedCornerShape(theme.radii.control),
                     )
                     .padding(4.dp),
@@ -1681,7 +1709,11 @@ private fun ReaderCompactOptions(
                                 onClick = { onChange(option.value) },
                             )
                             .background(
-                                if (selected) theme.colors.surfaceRaised else Color.Transparent,
+                                when {
+                                    !selected -> Color.Transparent
+                                    LocalReaderEInk.current -> theme.colors.actionAccent
+                                    else -> theme.colors.surfaceRaised
+                                },
                                 RoundedCornerShape(8.dp),
                             ),
                         contentAlignment = Alignment.Center,
@@ -1689,7 +1721,11 @@ private fun ReaderCompactOptions(
                         Text(
                             option.label,
                             style = theme.typography.caption,
-                            color = if (selected) theme.colors.actionAccent else theme.colors.textPrimary,
+                            color = when {
+                                !selected -> theme.colors.textPrimary
+                                LocalReaderEInk.current -> theme.colors.onAction
+                                else -> theme.colors.actionAccent
+                            },
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -1725,7 +1761,7 @@ private fun ReaderThemeChoices(
             Modifier
                 .fillMaxWidth()
                 .background(
-                    WarmPageThemeValues.colors.textPrimary.copy(alpha = 0.055f),
+                    readerSettingBackground(),
                     RoundedCornerShape(WarmPageThemeValues.radii.control),
                 )
                 .border(
@@ -1821,7 +1857,7 @@ private fun ReaderNumberSetting(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = theme.components.settings.rowMinimumHeight)
-                .alpha(if (available) 1f else 0.55f),
+                .alpha(if (available || LocalReaderEInk.current) 1f else 0.55f),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1838,7 +1874,7 @@ private fun ReaderNumberSetting(
                     .weight(1f)
                     .height(READER_COMPACT_CONTROL_HEIGHT)
                     .background(
-                        theme.colors.textPrimary.copy(alpha = if (available) 0.055f else 0.025f),
+                        readerSettingBackground(available),
                         RoundedCornerShape(theme.radii.control),
                     )
                     .border(1.dp, theme.colors.divider, RoundedCornerShape(theme.radii.control))
@@ -1871,9 +1907,9 @@ private fun ReaderNumberSetting(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = READER_COMPACT_CONTROL_HEIGHT)
-                .alpha(if (available) 1f else 0.42f)
+                .alpha(if (available || LocalReaderEInk.current) 1f else 0.42f)
                 .background(
-                    theme.colors.textPrimary.copy(alpha = 0.055f),
+                    readerSettingBackground(),
                     RoundedCornerShape(theme.radii.control),
                 )
                 .border(1.dp, theme.colors.divider, RoundedCornerShape(theme.radii.control))
@@ -2058,7 +2094,7 @@ private fun ReaderNotesTabs(
         Modifier
             .fillMaxWidth()
             .height(READER_COMPACT_CONTROL_HEIGHT)
-            .background(theme.colors.textPrimary.copy(alpha = 0.055f), RoundedCornerShape(theme.radii.control))
+            .background(readerSettingBackground(), RoundedCornerShape(theme.radii.control))
             .border(1.dp, theme.colors.divider, RoundedCornerShape(theme.radii.control))
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -2079,7 +2115,11 @@ private fun ReaderNotesTabs(
                         onClick = { onSelect(value) },
                     )
                     .background(
-                        if (selectedOption) theme.colors.surfaceRaised else Color.Transparent,
+                        when {
+                            !selectedOption -> Color.Transparent
+                            LocalReaderEInk.current -> theme.colors.actionAccent
+                            else -> theme.colors.surfaceRaised
+                        },
                         RoundedCornerShape(8.dp),
                     ),
                 contentAlignment = Alignment.Center,
@@ -2089,6 +2129,7 @@ private fun ReaderNotesTabs(
                     style = theme.typography.caption,
                     color = when {
                         !enabled -> theme.colors.textTertiary
+                        selectedOption && LocalReaderEInk.current -> theme.colors.onAction
                         selectedOption -> theme.colors.actionAccent
                         else -> theme.colors.textPrimary
                     },

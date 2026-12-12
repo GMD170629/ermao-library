@@ -14,6 +14,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.ermao.library.features.reader.application.readerAnimationsEnabled
+import com.ermao.library.shared.modules.reader.ReaderPreferences
 
 internal data class ReaderControlMotionSpec(
     val enterDurationMillis: Int,
@@ -39,9 +41,10 @@ internal fun readerControlMotionSpec(systemAnimationsEnabled: Boolean): ReaderCo
 @Composable
 internal fun ReaderControlsVisibility(
     visible: Boolean,
+    preferences: ReaderPreferences,
     content: @Composable () -> Unit,
 ) {
-    val motion = readerControlMotionSpec(ValueAnimator.areAnimatorsEnabled())
+    val motion = readerControlMotionSpec(preferences.readerAnimationsEnabled(ValueAnimator.areAnimatorsEnabled()))
     val translationPixels = with(LocalDensity.current) { motion.translationDp.dp.roundToPx() }
     val enter = if (motion.enterDurationMillis == 0) {
         EnterTransition.None

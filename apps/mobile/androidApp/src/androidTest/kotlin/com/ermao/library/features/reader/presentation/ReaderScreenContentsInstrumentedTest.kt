@@ -7,6 +7,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -911,6 +916,49 @@ class ReaderScreenContentsInstrumentedTest {
 
         compose.onNodeWithText(reset).performScrollTo().performClick()
         compose.waitUntil { controller.preferences.value == ReaderPreferences() }
+    }
+
+    @Test
+    fun eInkSwitchKeepsThePreviousThemeAndFontControls() {
+        val defaults = ReaderPreferences()
+        val black = defaults.copy(appearance = defaults.appearance.copy(
+            theme = com.ermao.library.shared.modules.reader.ReaderTheme.Black,
+        ))
+        val controller = DeferredContentsController(initialPreferences = black)
+        compose.setContent {
+            ReaderScreen(
+                title = "E Ink fixture",
+                controller = controller,
+                opening = false,
+                openError = null,
+                controlsVisible = true,
+                onControlsVisibleChange = {},
+                onClose = {},
+                onNavigatorContainerReady = {},
+            )
+        }
+        showTestHostOverKeyguard()
+        compose.onNodeWithTag("reader-appearance").performClick()
+        val toggle = compose.onNodeWithTag("reader-setting-control-eInk")
+        toggle.performScrollTo().assertIsOff().performClick()
+        compose.waitUntil { controller.preferences.value.appearance.eInk }
+        toggle.assertIsOn()
+        val settings = com.ermao.library.shared.modules.reader.ReaderSettingsCatalog.androidSettings
+        val large = settings.single { it.id == "quickFontSize" }.options.single { it.value == "22" }
+        compose.onNode(
+            hasText(localized(large.chinese, large.english)) and
+                hasAnyAncestor(hasTestTag("reader-setting-control-quickFontSize")),
+        ).performScrollTo().performClick()
+        compose.waitUntil { controller.preferences.value.epub.fontSize == 22 }
+        val slider = settings.single { it.id == "fontSize" }
+        compose.onNodeWithContentDescription(localized(slider.chinese, slider.english))
+            .performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(30f) }
+        compose.waitUntil { controller.preferences.value.epub.fontSize == 30 }
+        toggle.performScrollTo().performClick()
+        compose.waitUntil { !controller.preferences.value.appearance.eInk }
+        toggle.assertIsOff()
+        assertEquals(black.copy(epub = black.epub.copy(fontSize = 30)), controller.preferences.value)
     }
 
     @Test

@@ -461,6 +461,12 @@ wider layouts only the Navigator content container is centered and constrained
 to `min(availableWidth, savedWidth)`; controls, gestures and safe areas retain
 the full viewport. The surrounding canvas uses the active Reader palette.
 
+Android's optional E Ink mode is a local appearance override for the Reader and its
+controls. It uses the high-contrast palette and suppresses app-owned animations.
+It defaults to off and preserves the selected theme, system mode and page-turn
+preferences. The generated Android catalog includes this switch. Web and iOS
+retain the common settings. Existing V6 records remain valid.
+
 The five themes and Web option values remain authoritative. Appearance contains
 text typography or comic/PDF page width and zoom; Settings contains interface,
 page turning, format layout, text optimization and the unified advanced groups.
