@@ -1233,7 +1233,7 @@ def test_directory_member_budget_edges(tmp_path: Path, member_count: int) -> Non
                 LibraryReadableResource.format == "IMAGE_DIR"
             ))
             assert resource is not None
-            resource_id = resource.id
+            resource_id, anchor_id = resource.id, resource.source_node_id
             db.execute(delete(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK"))
             pipeline.queue.request_book_work(
                 book_id=resource.book_id,
@@ -1241,11 +1241,15 @@ def test_directory_member_budget_edges(tmp_path: Path, member_count: int) -> Non
                 requested_at=datetime.now(UTC),
             )
             db.commit()
-            member_queries: list[str] = []
+            member_queries: list[tuple[str, tuple[object, ...]]] = []
+            anchor_queries: list[tuple[str, tuple[object, ...]]] = []
 
             def observe_member_query(conn, cursor, statement, parameters, context, executemany):
                 if "processedSourceVersion" in statement and "LibrarySourceNode" in statement:
-                    member_queries.append(statement)
+                    # Preparation reads one asset by resource and anchor. Only
+                    # the member scan starts from the source node table.
+                    queries = member_queries if 'FROM "LibrarySourceNode"' in statement else anchor_queries
+                    queries.append((statement, parameters))
 
             event.listen(engine, "before_cursor_execute", observe_member_query)
             try:
@@ -1253,7 +1257,16 @@ def test_directory_member_budget_edges(tmp_path: Path, member_count: int) -> Non
             finally:
                 event.remove(engine, "before_cursor_execute", observe_member_query)
             assert outcomes == ["book"]
-            assert member_queries and all("LIMIT" in sql for sql in member_queries)
+            assert anchor_queries
+            for sql, params in anchor_queries:
+                assert 'JOIN "LibrarySourceNode" ON "LibrarySourceNode".id = ?' in sql
+                assert 'WHERE "LibraryReadableResource".id = ?' in sql
+                assert params == (anchor_id, resource_id)
+            # A full page resumes once more, even at the exact boundary.
+            assert len(member_queries) == member_count // 128 + 1
+            for sql, params in member_queries:
+                before, limit, _ = sql.partition("LIMIT ?")
+                assert limit and params[before.count("?")] == 128
             assert db.scalar(select(func.count()).select_from(LibraryResourceAsset).where(
                 LibraryResourceAsset.resource_id == resource_id,
                 LibraryResourceAsset.import_state == "READY",
