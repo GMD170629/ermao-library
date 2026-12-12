@@ -119,6 +119,7 @@ def test_substring_index_preserves_like_unicode_null_and_wildcard_semantics(db_s
     samples = [
         "ASCII ABC", "École café", "中文阅读器💡", "Straße", "a%b_c", "Other",
         'a"b OR c*d', "abc bcd cde", "abcde", '"""', "abcabc", "abc",
+        "Kelvin", "Kelvin", "abc\0tail",
     ]
     _seed_manual_library(db, book_count=len(samples))
     for index, title in enumerate(samples):
@@ -131,7 +132,7 @@ def test_substring_index_preserves_like_unicode_null_and_wildcard_semantics(db_s
     for term in [
         "ABC", "école", "café", "阅读器", "中文", "💡", "straße", "strasse",
         "%b_c", "a%b", "_", "%%", "abc\0", 'a"b', '"""', 'b OR c*', "abcde",
-        "abc%def", "abc_bcd", "abcabc", "Writer ABC", "Series", "Description",
+        "abc%def", "abc_bcd", "abcabc", "Writer ABC", "Series", "Description", "kel", "tail",
     ]:
         term = term.casefold()
         pattern = f"%{term}%"
@@ -141,7 +142,12 @@ def test_substring_index_preserves_like_unicode_null_and_wildcard_semantics(db_s
                 LibraryBookMetadata.author, LibraryBookMetadata.series_name, LibraryBookMetadata.description,
             )),
         ))))
-        assert set(db.scalars(matching_search_book_ids(term))) == expected, term
+        candidates = matching_search_book_ids(term)
+        assert sorted(db.scalars(candidates)) == sorted(expected), term
+        selected = book_ids_statement([LibraryBook.library_id == "test-library"], candidates=candidates)
+        assert sorted(db.scalars(selected)) == sorted(expected), term
+        if term in ("中文", "abc\0"):
+            assert "GROUP BY" not in str(selected)
         assert set(db.scalars(sa.select(LibraryBook.id).where(book_matches_search(LibraryBook.id, term)))) == expected, term
     metadata = db.get(LibraryBookMetadata, "scale-book-000000")
     metadata.title = "replacement unique"
@@ -152,6 +158,28 @@ def test_substring_index_preserves_like_unicode_null_and_wildcard_semantics(db_s
     db.delete(db.get(LibraryBookMetadata, "scale-book-000001"))
     db.commit()
     assert not list(db.scalars(matching_search_book_ids("writer")))
+
+
+def test_grouped_candidates_keep_sparse_authorized_pages_and_title_ties(db_session):
+    db = db_session
+    _seed_manual_library(db, book_count=500)
+    actor = User(id="scoped", email="scoped@example.test", name="Scoped", role="member", password_hash="test")
+    db.add_all([actor, Library(id="small", name="Small", root_path="/small", organization_mode="FLAT")])
+    db.flush()
+    db.add(UserLibraryAccess(user_id=actor.id, library_id="small"))
+    for key in ("c", "b", "a"):
+        title = "Scale 中文阅读" + ("2" if key == "c" else "1")
+        _book(db, book_id=key, title=title, author=title, library_id="small")
+    _book(db, book_id="hidden", title="Scale 中文阅读3", author=None, library_id="small", visibility_state="HIDDEN")
+    db.commit()
+
+    for term in ("scale", "中文", "中文阅读", "Scale%阅读_", "Scale_中文%"):
+        for page, expected in ((1, ["c", "a"]), (2, ["b"]), (3, [])):
+            query = BookListQuery(
+                page, 2, sort="title", sort_direction="desc", search=term, projection="import-status",
+            )
+            result = list_books(db, actor, query, reader_queries=SqlAlchemyReaderV5LibraryPresentationQueries(db))
+            assert result.total == 3 and [b["id"] for b in result.books] == expected, term
 
 
 @pytest.mark.parametrize("partial", [False, True])
@@ -388,6 +416,10 @@ def test_metadata_search_is_a_covering_scan_not_per_book_heap_lookups(db_session
     )
     scans = [r[3] for r in plan if "LibraryBookSearch VIRTUAL TABLE INDEX" in r[3]]
     assert len(scans) == 1 and ":M" in scans[0], plan
+    # SQLite 3.40 drops a plain ORDER BY in a joined, materialized CTE.
+    # Confirm candidate grouping runs before the identity lookups.
+    operations = [row[3] for row in plan]
+    assert "USE TEMP B-TREE FOR GROUP BY" in operations[:operations.index("SCAN selected_book_ids")], plan
     for field in ("title", "author", "seriesName", "description"):
         assert f'."{field}" LIKE' in count_statement[0] or f".{field} LIKE" in count_statement[0]
     assert not any("SCAN LibraryBookMetadata" in r[3] for r in plan)

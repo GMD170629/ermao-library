@@ -33,6 +33,7 @@ from app.models import (
     LibraryImportTask,
     LibraryReadableResource,
     LibraryResourceAsset,
+    book_search_index,
 )
 from app.modules.library.application.metadata_ownership import protect_fields
 from app.modules.library.domain.facets import normalize_facet_name
@@ -86,10 +87,13 @@ def selected_book_ids_statement(
     """Recheck scope per supplied identity without scanning a library index."""
     if isinstance(book_ids, Select):
         source = book_ids.subquery()
-        # Visit adjacent pages of the identity cover together on cold storage.
-        selected = select(source.c[0].label("id")).order_by(source.c[0]).cte(
-            "selected_book_ids"
-        ).prefix_with("MATERIALIZED")
+        identities = select(source.c[0].label("id")).order_by(source.c[0])
+        # SQLite 3.40 drops a bare ORDER BY in this joined CTE. Group FTS
+        # hits so adjacent lookups share pages of the identity index. The
+        # short-term metadata cover already yields IDs in bookId order.
+        if source.c[0].shares_lineage(book_search_index.c.bookId):
+            identities = identities.group_by(source.c[0])
+        selected = identities.cte("selected_book_ids").prefix_with("MATERIALIZED")
     else:
         selected = sql_values(column("id", String())).data(
             [(book_id,) for book_id in dict.fromkeys(book_ids)]
