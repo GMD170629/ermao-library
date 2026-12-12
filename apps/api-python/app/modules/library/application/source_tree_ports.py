@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from app.contracts.local_metadata import LocalMetadataSource
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
+from app.contracts.local_metadata import (
+    DEFAULT_LOCAL_METADATA_PRIORITY,
+    LocalMetadataSource,
+)
 from app.contracts.local_metadata_snapshot import LocalMetadataObservation
 from app.contracts.publication_metadata import PublicationMetadata
 from app.modules.library.domain.organization_modes import TargetLibraryOrganizationMode
@@ -78,7 +81,7 @@ class LibrarySourceTreeConfig:
     probe_max_depth: int
     probe_time_budget_ms: int
     allow_empty_library_cleanup: bool = False
-    metadata_priority: tuple[str, ...] = ()
+    metadata_priority: tuple[LocalMetadataSource, ...] = DEFAULT_LOCAL_METADATA_PRIORITY
     filename_template: str | None = None
 
 
@@ -126,6 +129,7 @@ class ReadableResourceRecord:
     format: str
     enablement_state: ResourceEnablementState
     import_state: ResourceImportState
+    scan_context_version: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -262,6 +266,10 @@ class SourceNodeRepositoryPort(Protocol):
 
 
 class BookResourceRepositoryPort(Protocol):
+    def current_resource_template(
+        self, resource_id: str, template: str | None
+    ) -> bool: ...
+
     def refresh_scan_context(self, resource_id: str, version: str) -> bool: ...
 
     def page_directory_members(
@@ -386,6 +394,7 @@ class BookResourceRepositoryPort(Protocol):
         resource_id: str,
         metadata: PublicationMetadata,
         cover_path: str | None = None,
+        filename_only: bool = False,
     ) -> None: ...
 
     def clear_local_cover(self, *, resource_id: str, expected_path: str) -> None: ...

@@ -36,6 +36,7 @@ class _BookResourceRun:
     resource_id: str
     source_node_id: str
     force_reimport: bool = False
+    filename_only: bool = False
     error_summary: str | None = None
     position_complete: bool = False
 
@@ -181,6 +182,7 @@ class ProcessBookResources:
                 resource_id=resource_id,
                 source_node_id=source_node_id,
                 force_reimport="FORCE_REIMPORT" in task.work.reasons,
+                filename_only=task.work.filename_only,
             )
             result = self._process_resource.process_resource(
                 library_id=task.library_id,

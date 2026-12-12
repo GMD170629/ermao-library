@@ -1,7 +1,7 @@
 """Identify a completed Book without re-running its asset imports."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Protocol
 
@@ -34,6 +34,7 @@ class ImportedBookSnapshot:
     metadata_updated_at: datetime | None = None
     organization_mode: LibraryOrganizationMode = LibraryOrganizationMode.VOLUMES
     filename_template: str | None = None
+    filename_only: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +83,7 @@ class IdentifyImportedBook:
         source_node_id: str,
         *,
         book_run_current: Callable[[], bool] | None = None,
+        filename_only: bool = False,
     ) -> str:
         if not _book_run_is_current(book_run_current):
             return "stale"
@@ -90,6 +92,8 @@ class IdentifyImportedBook:
         )
         if snapshot is None:
             return "stale"
+        if filename_only:
+            snapshot = replace(snapshot, filename_only=True, cover_protected=True)
         result = self._repository.inspect(snapshot)
         prepared = (
             self._covers.prepare(source_node_id=source_node_id, content=result.cover)

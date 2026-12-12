@@ -802,3 +802,31 @@ test('AI completion switch starts off and saves through the existing provider co
   await page.getByRole('region', { name: '数据源配置', exact: true }).getByRole('button', { name: '配置', exact: true }).click();
   await expect(toggle).toBeChecked();
 });
+
+
+test('filename template previews fields and persists only the template', async ({ page }) => {
+  const template = '{title}.{subtitle}[{publisher}][{year}]';
+  const example = '变形金刚.组合金刚之战[浙江科学技术出版社][2018].epub';
+  await page.route('**/api/libraries/filename-preview', async route => {
+    const input = route.request().postDataJSON();
+    const data = input.template !== template ? { status: 'invalid' } : input.name !== example ? { status: 'unmatched' }
+      : { status: 'matched', title: '变形金刚', subtitle: '组合金刚之战', publisher: '浙江科学技术出版社', year: '2018' };
+    await route.fulfill({ json: { ok: true, data } });
+  });
+  await page.goto('/settings/library');
+  await page.getByRole('tab', { name: '书库', exact: true }).click();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  const field = page.getByRole('textbox', { name: '文件名元数据模板' });
+  await field.fill('{oops}');
+  await expect(page.getByText(/请使用示例中的字段/)).toBeVisible();
+  await page.getByRole('button', { name: /使用示例/ }).click();
+  await expect(field).toHaveValue(template);
+  await expect(page.getByText(/未匹配，请检查/)).toBeVisible();
+  await page.getByLabel('预览文件名或目录名').fill(example);
+  await expect(page.locator('fieldset dd')).toHaveText(['变形金刚', '组合金刚之战', '浙江科学技术出版社', '2018']);
+  const submission = page.waitForRequest(request => request.method() === 'PATCH' && request.url().endsWith('/api/libraries/library-1'));
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  const body = (await submission).postDataJSON();
+  expect(body.filenameTemplate).toBe(template);
+  expect(JSON.stringify(body)).not.toContain(example);
+});

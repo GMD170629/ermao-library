@@ -105,7 +105,6 @@ __all__ = [
     "load_metadata_writeback_projection",
     "match_filename_template",
     "metadata_from_source_name",
-    "validate_filename_template",
     "metadata_writeback_enabled",
     "parse_opf_metadata",
     "persist_metadata_writeback_intents",
@@ -115,4 +114,5 @@ __all__ = [
     "resolve_local_metadata",
     "search_with_metadata_provider",
     "serialize_opf_metadata",
+    "validate_filename_template",
 ]

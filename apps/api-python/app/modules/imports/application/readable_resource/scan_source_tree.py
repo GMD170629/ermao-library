@@ -92,6 +92,14 @@ class SourceScanCancelledError(SourceScanStartUnavailableError):
     code = "SOURCE_SCAN_CANCELLED"
 
 
+def _only_template_changed(previous: str | None, current: str | None) -> bool:
+    # The base hash includes sidecars and source order, the suffix only naming.
+    return bool(
+        previous and current and previous != current
+        and previous.partition(":")[0] == current.partition(":")[0]
+    )
+
+
 class ScanLibrarySourceTree:
     """Execute SCAN_LIBRARY / CONTINUE_SOURCE work for one consumer."""
 
@@ -599,6 +607,12 @@ class ScanLibrarySourceTree:
                 if initial_owner
                 else None
             )
+        # Keep the historical JSON byte-for-byte for unconfigured libraries.
+        # Names affect the metadata context, never source identity or file bytes.
+        template_suffix = (
+            ":" + hashlib.sha256(config.filename_template.encode()).hexdigest()
+            if config.filename_template else ""
+        )
         owner_anchors = (
             {initial_owner.id: initial_anchor.relative_path}
             if initial_owner and initial_anchor
@@ -726,7 +740,7 @@ class ScanLibrarySourceTree:
                         ],
                         sort_keys=True,
                     ).encode()
-                ).hexdigest()
+                ).hexdigest() + template_suffix
                 # Only the anchor owns directory metadata; child listings still contribute
                 # member changes through the same durable resource task.
                 owner_refresh_requested = False
@@ -754,6 +768,9 @@ class ScanLibrarySourceTree:
                             resource_id=owner.id,
                             source_node_id=owner.source_node_id,
                             changed=changed,
+                            filename_only=not missing_cover and _only_template_changed(
+                                owner.scan_context_version, context_version
+                            ),
                         )
                         tasks_enqueued += int(task is not None)
                         owner_refresh_requested = task is not None
@@ -793,7 +810,7 @@ class ScanLibrarySourceTree:
                                             ),
                                         ]
                                     ).encode()
-                                ).hexdigest()
+                                ).hexdigest() + template_suffix
                                 for entry in batch
                                 if entry.physical_kind
                                 is SourceNodePhysicalKind.REGULAR_FILE
@@ -1291,6 +1308,9 @@ class ScanLibrarySourceTree:
                     resource_id=existing.id,
                     source_node_id=existing.source_node_id,
                     changed=True,
+                    filename_only=_only_template_changed(
+                        existing.scan_context_version, context_version
+                    ),
                 )
                 return (0, 1)
             if adapter_changed or observation_changed:

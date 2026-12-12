@@ -143,6 +143,9 @@ def test_subtitle_and_reduced_dates_are_editable_and_protected(client, db_sessio
         patch = {"subtitle": "副标题" if date else None, "publishedAt": date}
         response = client.patch(url, json=patch)
         assert response.status_code == 200, response.text
+        data = response.json()["data"]["resource"]
+        assert data["subtitle"] == patch["subtitle"]
+        assert (data["publishedAt"] or "")[:10] == (date or "")
         db_session.expire_all()
         row = db_session.get(LibraryReadableResourceMetadata, resources[0].id)
         assert row.subtitle == patch["subtitle"]

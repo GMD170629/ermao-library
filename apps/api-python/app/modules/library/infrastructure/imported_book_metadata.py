@@ -18,7 +18,6 @@ from app.contracts.local_metadata_snapshot import (
     decode_observations,
     merge_observations,
 )
-from app.contracts.publication_metadata import PublicationMetadata
 from app.core.exception_diagnostics import capture_exception, record_exception
 from app.infrastructure.local_metadata_policy import SqlAlchemyLocalMetadataPriority
 from app.models import (
@@ -225,19 +224,22 @@ class SqlAlchemyImportedBookMetadata:
         self, snapshot: ImportedBookSnapshot, *, ignore_import_activity: bool = False
     ) -> bool:
         self._db.expire_all()
-        metadata = self._db.get(LibraryBookMetadata, snapshot.book_id)
+        current = self._db.scalar(
+            select(LibraryBookMetadata.book_id)
+            .join(LibraryBook, LibraryBook.id == LibraryBookMetadata.book_id)
+            .join(Library, Library.id == LibraryBook.library_id)
+            .where(
+                LibraryBookMetadata.book_id == snapshot.book_id,
+                LibraryBookMetadata.metadata_pending.is_(True),
+                LibraryBookMetadata.import_revision == snapshot.revision,
+                LibraryBookMetadata.protected_fields == snapshot.protected_fields,
+                LibraryBookMetadata.updated_at == snapshot.metadata_updated_at,
+                Library.filename_template == snapshot.filename_template,
+            )
+        )
         return bool(
-            metadata
-            and metadata.metadata_pending
-            and metadata.import_revision == snapshot.revision
-            and metadata.protected_fields == snapshot.protected_fields
-            and metadata.updated_at == snapshot.metadata_updated_at
+            current is not None
             and self._priority.load() == snapshot.priority
-            and self._db.scalar(
-                select(Library.filename_template)
-                .join(LibraryBook, LibraryBook.library_id == Library.id)
-                .where(LibraryBook.id == snapshot.book_id)
-            ) == snapshot.filename_template
             and (ignore_import_activity or self._idle_check(snapshot.book_id))
         )
 
@@ -251,6 +253,14 @@ class SqlAlchemyImportedBookMetadata:
         if metadata is None:
             raise LookupError(snapshot.book_id)
         protected = protected_fields(metadata.protected_fields)
+        if snapshot.filename_only:
+            # This refresh owns only the name-based fields. Keep enrichment
+            # even when an earlier automatic lookup did not mark it manual.
+            protected = protected.union({"description", "series_name", "series_index", "cover_path", "tags"})
+            if metadata.author and metadata.author != metadata_from_source_name(
+                Path(snapshot.relative_path).name, is_directory=snapshot.is_directory
+            ).author:
+                protected = protected.union({"author"})
         title = result.metadata.title or (
             Path(snapshot.relative_path).name
             if snapshot.is_directory

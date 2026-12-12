@@ -551,7 +551,8 @@ function LibraryEditor({
       event.preventDefault();
       if (saving || !folderName.trim() || !folderPath.trim()) return;
       void onSave(path, {
-        name: folderName.trim(), rootPath: folderPath, filenameTemplate: filenameTemplate || null, ignorePatterns: patterns,
+        name: folderName.trim(), rootPath: folderPath, ignorePatterns: patterns,
+        ...(filenameTemplate !== (path.filenameTemplate ?? '') && { filenameTemplate: filenameTemplate || null }),
         ignoreHidden: hidden, organizationMode: mode, allowEmptyLibraryCleanup,
         minFileSizeBytes: Math.max(0, Math.round(Number(minSizeKb || 0) * 1024))
       });

@@ -7,8 +7,6 @@ from typing import Annotated, Literal
 
 from pydantic import Field, field_validator
 
-from app.core.publication_date import parse_publication_date
-
 from app.contracts.http import HttpContractModel, SuccessEnvelope
 from app.contracts.library_views import (
     BookView,
@@ -17,6 +15,7 @@ from app.contracts.library_views import (
     ResourceView,
 )
 from app.contracts.reader_progress import ReaderV5Presentation
+from app.core.publication_date import parse_publication_date
 from app.modules.library.application.recognized_metadata import (
     MetadataTargetScope,
     RecognizedMetadataField,

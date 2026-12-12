@@ -474,6 +474,8 @@ def test_large_directory_resource_context_observes_late_sidecar(
 
 
 class _RecordingResourceRun:
+    filename_only = False
+
     def __init__(self) -> None:
         self.operation_id = "book-operation"
         self.current = True

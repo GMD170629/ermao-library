@@ -318,7 +318,7 @@ class ReadableResourceWorkerProcessor:
 
             self._uow.release_before_io()
             identified = self._identify_book.execute(
-                book.source_node_id, book_run_current=run_current
+                book.source_node_id, book_run_current=run_current, filename_only=work.filename_only
             )
             if identified == "stale" and not queue.book_identification_complete(book.book_id):
                 return "failed", "IDENTIFICATION_STALE"

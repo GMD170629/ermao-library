@@ -55,6 +55,10 @@ class BookWork:
             raise ValueError("DUPLICATE_BOOK_WORK_REASON")
 
     @property
+    def filename_only(self) -> bool:
+        return self.reasons == ("FILENAME_TEMPLATE",)
+
+    @property
     def is_empty(self) -> bool:
         return (
             self.scan_scopes == ()

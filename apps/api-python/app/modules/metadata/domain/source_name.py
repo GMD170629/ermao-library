@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import re
-from typing import Literal
 from dataclasses import dataclass, replace
+from typing import Literal
 
-from app.core.publication_date import validated_publication_date
 from app.contracts.publication_metadata import PublicationMetadata
 from app.contracts.publication_titles import titles_from_local_source
+from app.core.publication_date import validated_publication_date
 
 _AUTHOR = re.compile(r"(?:作者|(?<![A-Za-z])author)\s*[:：]", re.IGNORECASE)
 _BRACKETS = dict(zip("[［【(（《〈", "]］】)）》〉", strict=True))

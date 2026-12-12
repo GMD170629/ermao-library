@@ -38,8 +38,8 @@ def filename_source_order(
 
 
 __all__ = [
-    "filename_source_order",
     "DEFAULT_LOCAL_METADATA_PRIORITY",
     "LocalMetadataSource",
+    "filename_source_order",
     "validate_local_metadata_priority",
 ]

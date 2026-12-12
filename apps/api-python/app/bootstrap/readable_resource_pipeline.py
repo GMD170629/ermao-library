@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session
 
 from app.bootstrap.media import build_cover_url_resolver, first_page_covers
 from app.core.config import Settings, get_settings
-from app.infrastructure.local_metadata_policy import SqlAlchemyLocalMetadataPriority
 from app.models import LibraryBook
 from app.modules.imports.application.readable_resource.continue_import import (
     ContinueImport,
@@ -178,7 +177,6 @@ def build_readable_resource_pipeline(
         clock=clock,
         log=log,
         sidecar=sidecar,
-        metadata_priority=SqlAlchemyLocalMetadataPriority(session),
         covers=FilesystemLocalCoverPublication(runtime_settings.resolved_storage_root),
         first_page_covers=first_page_covers(),
     )

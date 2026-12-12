@@ -57,7 +57,6 @@ __all__ = [
     "LibraryImportTaskRecord",
     "LibrarySourceTreeConfig",
     "LocalCoverPublicationPort",
-    "LocalMetadataPriorityPort",
     "MissingEntryPolicy",
     "ObservedSourceEntry",
     "ParsedAssetPayload",
@@ -352,6 +351,7 @@ class LibraryImportTaskQueuePort(Protocol):
         source_node_id: str,
         changed: bool = False,
         force: bool = False,
+        filename_only: bool = False,
     ) -> LibraryImportTaskRecord | None:
         """Coalesce resource work; changes during execution survive completion."""
 
@@ -422,10 +422,6 @@ class ResourceAdapterExecutorPort(Protocol):
 
 class AudioMetadataInspectorPort(Protocol):
     def inspect(self, path: Path) -> AudioFileMetadata: ...
-
-
-class LocalMetadataPriorityPort(Protocol):
-    def load(self) -> tuple[LocalMetadataSource, ...]: ...
 
 
 class LocalCoverPublicationPort(Protocol):

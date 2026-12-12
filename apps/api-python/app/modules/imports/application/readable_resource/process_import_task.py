@@ -5,13 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
 from app.contracts.local_metadata import (
-    DEFAULT_LOCAL_METADATA_PRIORITY,
     LocalMetadataSource,
     filename_source_order,
 )
@@ -29,7 +28,6 @@ from app.modules.imports.application.readable_resource.ports import (
     LibraryConfigPort,
     LibraryImportTaskQueuePort,
     LocalCoverPublicationPort,
-    LocalMetadataPriorityPort,
     PipelineLogPort,
     PreparedLocalCover,
     ReadableResourceRecord,
@@ -97,6 +95,9 @@ class ResourceImportRunPort(Protocol):
     def can_yield_directory(self) -> bool: ...
 
     @property
+    def filename_only(self) -> bool: ...
+
+    @property
     def force_reimport(self) -> bool: ...
 
     def start(self, *, started_at: datetime) -> None: ...
@@ -119,6 +120,7 @@ class _QueuedResourceImportRun:
 
     queue: LibraryImportTaskQueuePort
     operation_id: str
+    filename_only: bool = False
 
     @property
     def can_yield_directory(self) -> bool:
@@ -204,7 +206,6 @@ class ProcessReadableResourceImportTask:
         clock: ClockPort,
         log: PipelineLogPort,
         sidecar: SidecarWritebackPort,
-        metadata_priority: LocalMetadataPriorityPort | None = None,
         covers: LocalCoverPublicationPort | None = None,
         first_page_covers: FirstPageCoverPort | None = None,
     ) -> None:
@@ -218,7 +219,6 @@ class ProcessReadableResourceImportTask:
         self._clock = clock
         self._log = log
         self._sidecar = sidecar
-        self._metadata_priority = metadata_priority
         self._covers = covers
         self._first_page_covers = first_page_covers
 
@@ -606,7 +606,12 @@ class ProcessReadableResourceImportTask:
         resource_id = context.resource.id
         observations = self._books_resources.resource_local_observations(resource_id)
         cover_state = self._books_resources.resource_cover_state(resource_id)
-        fallback_cover = self._books_resources.single_file_fallback_cover(resource_id)
+        if run.filename_only:
+            cover_state = replace(cover_state, protected=True)
+        fallback_cover = (
+            None if cover_state.protected
+            else self._books_resources.single_file_fallback_cover(resource_id)
+        )
         self._uow.release_before_io()
         assert context.adapter is not None
         metadata = self._adapters.inspect_resource_metadata(
@@ -704,12 +709,15 @@ class ProcessReadableResourceImportTask:
             with self._uow.transaction():
                 if (
                     not run.is_current()
-                    or self._books_resources.get_resource(resource_id) is None
+                    or not self._books_resources.current_resource_template(
+                        resource_id, context.filename_template
+                    )
                 ):
                     return ProcessTaskResult(task_id, "cancelled")
                 self._books_resources.apply_local_metadata(
                     resource_id=resource_id,
                     metadata=resolved.metadata,
+                    filename_only=run.filename_only,
                     cover_path=cover_path,
                 )
                 run.succeed(finished_at=self._clock.now())
@@ -890,6 +898,8 @@ class ProcessReadableResourceImportTask:
             if not run.is_current():
                 return ProcessTaskResult(task_id, "cancelled")
             cover_state = self._books_resources.resource_cover_state(resource_id)
+            if run.filename_only and not changed:
+                cover_state = replace(cover_state, protected=True)
         self._uow.release_before_io()
         metadata = self._adapters.inspect_resource_metadata(
             resource_absolute_path=absolute,
@@ -1011,7 +1021,9 @@ class ProcessReadableResourceImportTask:
                 self._covers.publish(prepared)
                 cover_path = prepared.stored_path
             with self._uow.transaction():
-                if not run.is_current():
+                if not run.is_current() or not self._books_resources.current_resource_template(
+                    resource_id, context.filename_template
+                ):
                     return ProcessTaskResult(task_id, "cancelled")
                 count = self._books_resources.count_ready_assets(resource_id)
                 if count:
@@ -1021,6 +1033,7 @@ class ProcessReadableResourceImportTask:
                 self._books_resources.apply_local_metadata(
                     resource_id=resource_id,
                     metadata=metadata.metadata,
+                    filename_only=run.filename_only and not changed,
                     cover_path=cover_path,
                 )
                 if adapter.asset_role is AssetRole.TRACK:
@@ -1117,10 +1130,7 @@ class ProcessReadableResourceImportTask:
             filename_template=library.filename_template,
             adapter=self._resolve_adapter(resource.adapter_id),
             local_metadata_priority=filename_source_order(
-                self._metadata_priority.load()
-                if self._metadata_priority is not None
-                else DEFAULT_LOCAL_METADATA_PRIORITY,
-                library.filename_template,
+                library.metadata_priority, library.filename_template,
             ),
         )
 

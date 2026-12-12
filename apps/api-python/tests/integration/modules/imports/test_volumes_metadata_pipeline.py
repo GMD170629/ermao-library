@@ -672,3 +672,102 @@ def test_template_only_fills_missing_embedded_and_opf_fields(
         "变形金刚": ("组合金刚之战", "浙江科学技术出版社", "2018"),
         "书内标题": ("副标题", "OPF 出版社", "2017-05"),
     }
+
+
+
+@pytest.mark.parametrize("mode", ["FLAT", "VOLUMES"])
+def test_template_refresh_preserves_wiki_topology_and_user_state(
+    db_session: Session, test_settings: Settings, tmp_path: Path, mode: str
+) -> None:
+    from datetime import UTC, datetime
+
+    from app.models.auth import User
+    from app.models.shelf import Shelf, ShelfBook
+    from app.modules.library.infrastructure.readable_resource_schema import (
+        LibraryResourceAsset,
+    )
+    from app.modules.reader.infrastructure.persistence.models import (
+        ReaderResourceProgressV5,
+    )
+
+    db = db_session
+    root = tmp_path / "library"
+    (root / "作品" / "子目录").mkdir(parents=True)
+    names = ["独立.一本[出版社][2018].txt", "作品/第一.上[甲][2019].txt", "作品/子目录/第二.下[乙][2020].txt"]
+    for name in names:
+        (root / name).write_text("sample", encoding="utf8")
+    comic = root / "漫画.合订[丙][2021]"
+    comic.mkdir()
+    for page in ("001.png", "002.png"):
+        (comic / page).write_bytes(_png((1, 2, 3)))
+    db.add(Library(id="lib", name="Library", root_path=str(root), organization_mode=mode,
+                   min_file_size_bytes=0))
+    db.commit()
+    _scan_and_finish(db, test_settings, "lib")
+
+    def graph():
+        return sorted(db.execute(
+            select(LibrarySourceNode.relative_path, LibraryBook.id, LibraryBook.source_node_id,
+                   LibraryReadableResource.id, LibraryResourceAsset.id)
+            .select_from(LibraryReadableResource)
+            .join(LibraryBook, LibraryBook.id == LibraryReadableResource.book_id)
+            .join(LibrarySourceNode, LibrarySourceNode.id == LibraryReadableResource.source_node_id)
+            .join(LibraryResourceAsset, LibraryResourceAsset.resource_id == LibraryReadableResource.id)
+        ).all())
+
+    initial = graph()
+    assert len(initial) == 5
+    assert len({row[1] for row in initial}) == (4 if mode == "FLAT" else 3)
+    assert len({row[3] for row in initial}) == 4
+    by_path = {row[0]: row for row in initial}
+    assert (by_path[names[1]][1] == by_path[names[2]][1]) == (mode == "VOLUMES")
+    _, book_id, _, resource_id, _ = by_path[names[0]]
+    db.add(User(id="user", name="Reader", email="test@example.com", password_hash="unused", role="admin"))
+    db.add(Shelf(id="shelf", name="Favorite"))
+    db.flush()
+    db.add(ShelfBook(shelf_id="shelf", book_id=book_id))
+    db.add(ReaderResourceProgressV5(
+        id="progress", user_id="user", resource_id=resource_id,
+        client_id="client", mutation_id="mutation", locator_json='{"href":"text"}',
+        presentation_json="{}", captured_at=datetime.now(UTC), revision=1, display_percent=42,
+    ))
+    # Existing automatic enrichment is not necessarily marked as manual.
+    db.get(LibraryBookMetadata, book_id).description = "历史自动简介"
+    db.get(LibraryReadableResourceMetadata, resource_id).isbn = "9781234567890"
+    manual = db.get(LibraryReadableResourceMetadata, by_path[names[1]][3])
+    manual.subtitle = None
+    manual.publisher = "手工出版社"
+    manual.protected_fields = '["subtitle","publisher"]'
+    db.commit()
+
+    for template, title, subtitle in [
+        (TEMPLATE, "独立", "一本"),
+        ("{subtitle}.{title}[{publisher}][{year}]", "一本", "独立"),
+        (None, "独立.一本", None),
+    ]:
+        db.get(Library, "lib").filename_template = template
+        db.commit()
+        _scan_and_finish(db, test_settings, "lib")
+        assert graph() == initial
+        assert len(db.scalars(select(LibraryBook)).all()) == (4 if mode == "FLAT" else 3)
+        book = db.get(LibraryBookMetadata, book_id)
+        assert book.title == title
+        resource = db.get(LibraryReadableResourceMetadata, resource_id)
+        assert book.description == "历史自动简介"
+        assert resource.isbn == "9781234567890"
+        assert resource.subtitle == subtitle
+        assert book.author == (None if template else "出版社")
+        assert resource.published_partial == ("2018" if template else None)
+        image = db.get(LibraryReadableResourceMetadata, by_path[comic.name][3])
+        assert image.published_partial == ("2021" if template else None)
+        assert manual.subtitle is None and manual.publisher == "手工出版社"
+        assert db.get(ShelfBook, ("shelf", book_id)) is not None
+        progress = db.get(ReaderResourceProgressV5, "progress")
+        assert (progress.resource_id, progress.display_percent) == (resource_id, 42)
+        if mode == "VOLUMES":
+            assert db.get(LibraryBookMetadata, by_path[names[1]][1]).title == "作品"
+        assert (root / names[0]).read_text(encoding="utf8") == "sample"
+        revision = book.processed_revision
+        _scan_and_finish(db, test_settings, "lib")
+        assert book.processed_revision == revision
+        assert graph() == initial

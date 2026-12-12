@@ -133,33 +133,28 @@ function ResourceEditor({
   onSaved
 }: {
   book: BookView;
-  resource: ReadableResourceView | null;
+  resource: ReadableResourceView;
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
   const feedback = useToast();
   const { t } = useI18n();
-  const [form, setForm] = useState<ResourceForm | null>(null);
+  // Anchor the draft to the opened resource across detail polling and navigation.
+  const [original] = useState(() => formForResource(resource));
+  const [form, setForm] = useState(original);
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => setForm(resource ? formForResource(resource) : null), [resource]);
-  if (!resource || !form) return null;
 
   const save = async () => {
     setSaving(true);
     try {
-      await updateResource(book.id, resource.id, {
-        title: form.title.trim(),
-        resourceIndex: form.resourceIndex.trim() ? Number(form.resourceIndex) : null,
-        description: form.description.trim() || null,
-        ...(form.subtitle !== (resource.subtitle ?? '') && { subtitle: form.subtitle.trim() || null }),
-        publisher: form.publisher.trim() || null,
-        ...(form.publishedAt !== (resource.publishedAt?.slice(0, 10) ?? '') && { publishedAt: form.publishedAt.trim() || null }),
-        language: form.language.trim() || null,
-        isbn: form.isbn.trim() || null,
-        identifier: form.identifier.trim() || null,
-        narrator: form.narrator.trim() || null
-      });
+      // Submitted fields become manually protected, including deliberate clears.
+      const changes: Partial<Record<keyof ResourceForm, string | number | null>> = {};
+      for (const key of Object.keys(form) as (keyof ResourceForm)[]) {
+        if (form[key] === original[key]) continue;
+        const value = form[key].trim();
+        changes[key] = !value ? null : key === 'resourceIndex' ? Number(value) : value;
+      }
+      if (Object.keys(changes).length) await updateResource(book.id, resource.id, changes);
       await onSaved();
       feedback.success(t('可读资源信息已保存'));
       onClose();
@@ -305,6 +300,7 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
     const local = localProgressByResource[resource.id];
     return local ? { ...resource, progress: local.position.presentation.displayPercent } : resource;
   }), [localProgressByResource, resources]);
+  const editingResource = resources.find(resource => resource.id === resourceEditorId);
   const singleReadableResource = book ? singleReadableResourceForBook(book) : null;
   const selectedBookResource = book
     ? displayedResources.find((resource) => resource.id === selectedResourceForBook(book, requestedResourceId)?.id) ?? null
@@ -793,7 +789,7 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
       onDeleted={() => { router.push(returnHref); }}
     />
 
-    <ResourceEditor book={book} resource={resources.find((resource) => resource.id === resourceEditorId) ?? null} onClose={() => setResourceEditorId(null)} onSaved={refresh} />
+    {editingResource && <ResourceEditor key={editingResource.id} book={book} resource={editingResource} onClose={() => setResourceEditorId(null)} onSaved={refresh} />}
     <SourceNodeMetadataEditor
       bookId={book.id}
       book={book}

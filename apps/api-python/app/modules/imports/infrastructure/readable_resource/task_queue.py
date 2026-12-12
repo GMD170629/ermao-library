@@ -632,6 +632,7 @@ class SqlAlchemyLibraryImportTaskQueue(
         source_node_id: str,
         changed: bool = False,
         force: bool = False,
+        filename_only: bool = False,
     ) -> LibraryImportTaskRecord | None:
         resource = self._session.get(LibraryReadableResource, resource_id)
         if (
@@ -677,7 +678,9 @@ class SqlAlchemyLibraryImportTaskQueue(
             work=BookWork(
                 resource_ids=None if self._discovery_owner is not None else (resource_id,),
                 identify=self._discovery_owner is not None,
-                reasons=("FORCE_REIMPORT",) if force else (),
+                reasons=("FORCE_REIMPORT",) if force else (
+                    ("FILENAME_TEMPLATE",) if filename_only else ()
+                ),
             ),
             requested_at=datetime.now(UTC),
         )

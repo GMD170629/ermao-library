@@ -506,3 +506,30 @@ test('manual metadata selection applies conflicting candidates and every availab
   await apply.click();
   await expect(dialog).toBeHidden();
 });
+
+
+test('resource subtitle and reduced date edit protects only changed fields', async ({ page }) => {
+  const resource = { ...epubResource, subtitle: '组合之战', publisher: '浙江出版社', publishedAt: '2018' };
+  let refreshed = false;
+  await page.route(/\/api\/books\/book-1(?:\?|$)/, route => route.fulfill({ json: { ok: true, data: { book: {
+    id: 'book-1', sourceNodeId: 'book-node', title: refreshed ? 'Updated book' : 'Resource detail book',
+    author: 'Author', metadataPending: true, resources: [resource]
+  } } } }));
+  await page.goto('/books/book-1');
+  await expect(page.getByText('组合之战', { exact: true })).toBeVisible();
+  await expect(page.getByText('浙江出版社 · 2018', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '管理 EPUB resource', exact: true }).click();
+  await page.getByRole('menuitem', { name: '编辑', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '编辑可读资源' });
+  await expect(dialog.getByLabel('出版时间')).toHaveValue('2018');
+  await dialog.getByLabel('出版时间').fill('2018-09');
+  await dialog.getByLabel('副标题').fill('');
+  refreshed = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('heading', { name: 'Updated book' })).toBeVisible();
+  await expect(dialog.getByLabel('出版时间')).toHaveValue('2018-09');
+  await expect(dialog.getByLabel('副标题')).toHaveValue('');
+  const request = page.waitForRequest(req => req.method() === 'PATCH' && req.url().endsWith('/resources/resource-epub'));
+  await dialog.getByRole('button', { name: '保存' }).click();
+  expect((await request).postDataJSON()).toEqual({ subtitle: null, publishedAt: '2018-09' });
+});

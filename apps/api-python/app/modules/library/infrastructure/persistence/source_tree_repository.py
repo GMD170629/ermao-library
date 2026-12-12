@@ -23,9 +23,9 @@ from app.contracts.reader_safety_policy_generated import (
     READER_SAFETY_AUDIO_PROFILE,
     READER_SAFETY_COMIC_PROFILE,
 )
-from app.core.publication_date import parse_publication_date
 from app.core.library_lifecycle import library_is_active
 from app.core.natural_sort import natural_sort_key
+from app.core.publication_date import parse_publication_date
 from app.infrastructure.local_metadata_policy import SqlAlchemyLocalMetadataPriority
 from app.models.common import cuid
 from app.models.library import Library, ReadableResourceNavigationUnit
@@ -741,6 +741,18 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
         )
         return None if row is None else self._to_resource(row)
 
+    def current_resource_template(
+        self, resource_id: str, template: str | None
+    ) -> bool:
+        return self._session.scalar(
+            select(LibraryReadableResource.id)
+            .join(Library, Library.id == LibraryReadableResource.library_id)
+            .where(
+                LibraryReadableResource.id == resource_id,
+                Library.filename_template == template,
+            )
+        ) is not None
+
     def get_resource(self, resource_id: str) -> ReadableResourceRecord | None:
         row = self._session.get(LibraryReadableResource, resource_id)
         return None if row is None else self._to_resource(row)
@@ -1019,6 +1031,7 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
         resource_id: str,
         metadata: PublicationMetadata,
         cover_path: str | None = None,
+        filename_only: bool = False,
     ) -> None:
         resource = self._session.get(LibraryReadableResource, resource_id)
         if resource is None:
@@ -1043,10 +1056,6 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
         protected = protected_fields(resource_metadata.protected_fields)
         if "title" not in protected:
             resource_metadata.title = resource_title
-        if "description" not in protected:
-            resource_metadata.description = metadata.description
-        if "language" not in protected:
-            resource_metadata.language = metadata.language
         if "subtitle" not in protected:
             resource_metadata.subtitle = metadata.subtitle
         if "publisher" not in protected:
@@ -1055,6 +1064,13 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
             resource_metadata.set_publication_date(
                 parse_publication_date(metadata.published_at)
             )
+        if filename_only:
+            self._session.flush()
+            return
+        if "description" not in protected:
+            resource_metadata.description = metadata.description
+        if "language" not in protected:
+            resource_metadata.language = metadata.language
         if "identifier" not in protected:
             resource_metadata.identifier = metadata.identifier
         if "isbn" not in protected:
@@ -1938,6 +1954,7 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
             adapter_id=row.adapter_id,
             adapter_version=row.adapter_version,
             format=row.format,
+            scan_context_version=row.scan_context_version,
             enablement_state=ResourceEnablementState(row.enablement_state),
             import_state=ResourceImportState(row.import_state),
         )
