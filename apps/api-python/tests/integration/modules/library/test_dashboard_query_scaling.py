@@ -202,6 +202,37 @@ def _sqlite_vm_steps(
     return result, callback_count * step_interval
 
 
+def test_indexed_pages_batch_count_and_offset_callbacks_only(db_session: Session) -> None:
+    db = db_session
+    _seed_manual_library(db, book_count=41)
+    user = User(id="pages", email="pages@example.test", name="Pages", role="admin", password_hash="test")
+    db.add(user)
+    db.commit()
+    reader = SqlAlchemyReaderV5LibraryPresentationQueries(db)
+    batched = []
+
+    def observe(_connection, _cursor, sql, _params, context, _many):
+        if context.execution_options.get("sqlite_bulk_read"):
+            batched.append(sql)
+
+    event.listen(db.get_bind(), "before_cursor_execute", observe)
+    try:
+        ids = []
+        for page, expected in [(1, 1), (2, 2), (3, 2), (4, 2), (5, 1), (6, 1)]:
+            batched.clear()
+            result = list_books(
+                db, user, BookListQuery(page, 10, sort="recent_import", projection="import-status"),
+                reader_queries=reader,
+            )
+            assert result.total == 41
+            assert len(batched) == expected
+            assert "count(" in batched[0].lower()
+            ids.extend(book["id"] for book in result.books)
+        assert len(ids) == len(set(ids)) == 41
+    finally:
+        event.remove(db.get_bind(), "before_cursor_execute", observe)
+
+
 def test_member_recent_import_listing_has_bounded_query_work(
     db_session: Session,
 ) -> None:

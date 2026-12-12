@@ -444,9 +444,7 @@ def _matching_page(
     db: Session, context: AuthorizationContext, query: BookListQuery, statement: Select[Any],
 ) -> _PageKeys:
     def read() -> _PageKeys:
-        bulk = bool(query.search or query.keyword or query.sort == "title")
-        page = statement.execution_options(sqlite_bulk_read=bulk)
-        rows = db.execute(page).all()
+        rows = db.execute(statement.execution_options(sqlite_bulk_read=True)).all()
         return int(rows[0].total), tuple(str(row.id) for row in rows if row.id is not None)
 
     # Only overlap identical paged reads. Explicit transaction connections
@@ -641,12 +639,14 @@ def list_books(
         count_rows = db.execute(
             select(totals.c.total, matches.c.id)
             .select_from(totals.outerjoin(matches, totals.c.total <= resolve_page_size(query.requested_page_size, 0)))
+            .execution_options(sqlite_bulk_read=True)
         ).all()
         total = int(count_rows[0].total)
         complete_match_ids = tuple(str(row.id) for row in count_rows if row.id is not None)
     else:
         identities = book_ids_statement(predicates, candidates=candidates)
-        total = int(db.scalar(select(func.count()).select_from(identities.subquery())) or 0)
+        count = select(func.count()).select_from(identities.subquery())
+        total = int(db.scalar(count.execution_options(sqlite_bulk_read=True)) or 0)
     page_size = resolve_page_size(query.requested_page_size, total)
     offset = (page - 1) * page_size
     if offset >= total:
@@ -726,6 +726,10 @@ def list_books(
         if query.projection == "management":
             book_columns.append(LibraryBook.created_at)
         row_query = row_query.options(load_only(*book_columns, raiseload=True))
+    # Indexed OFFSET still visits the skipped entries. When the page IDs
+    # are already known, this is just a lookup of the current detail rows.
+    if not complete_match_ids and (page_offset or candidates is not None):
+        row_query = row_query.execution_options(sqlite_bulk_read=True)
     rows = db.execute(row_query).all()
     normalized_rows = [(row[0], row[1]) for row in rows]
     cover_paths = (
