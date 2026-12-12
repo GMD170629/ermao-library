@@ -9,6 +9,7 @@ import logging
 import re
 import struct
 from dataclasses import replace
+from itertools import islice
 from pathlib import Path
 
 # lxml does not publish PEP 561 type metadata; values are validated at this
@@ -481,8 +482,10 @@ def _mobi_language(header: bytes) -> str | None:
 
 def _guess_text_language(value: str) -> str:
     sample = value[:100_000]
-    chinese = sum("\u4e00" <= character <= "\u9fff" for character in sample)
-    return "zh-CN" if chinese >= max(8, len(sample) // 100) else "en-US"
+    required = max(8, len(sample) // 100)
+    matches = re.finditer("[\u4e00-\u9fff]", sample)
+    threshold = next(islice(matches, required - 1, None), None)
+    return "zh-CN" if threshold is not None else "en-US"
 
 
 def _clean(value: object, *, limit: int = 500) -> str | None:

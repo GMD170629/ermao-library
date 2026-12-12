@@ -11,6 +11,19 @@ from app.modules.imports.infrastructure.reflowable_metadata import (
 )
 
 
+@pytest.mark.parametrize(("text", "expected"), [
+    ("\u4e00" * 7, "en-US"),
+    ("\u9fff" * 8, "zh-CN"),
+    ("\u4dff\ua000" * 500, "en-US"),
+    ("A" * 99_000 + "中" * 1_000, "zh-CN"),
+    ("A" * 99_001 + "中" * 1_000, "en-US"),
+], ids=["below-min", "at-min", "outside-range", "at-percent", "past-sample"])
+def test_txt_language_preserves_character_and_sample_boundaries(tmp_path: Path, text: str, expected: str) -> None:
+    source = tmp_path / "boundary.txt"
+    source.write_text(text, encoding="utf-8")
+    assert inspect_reflowable_book(source, "TXT").language == expected
+
+
 def test_txt_inspection_reads_metadata_without_generating_navigation(
     tmp_path: Path,
 ) -> None:
