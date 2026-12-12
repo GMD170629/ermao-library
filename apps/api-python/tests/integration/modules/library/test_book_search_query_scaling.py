@@ -10,7 +10,14 @@ from alembic.runtime.migration import MigrationContext
 
 from app.db.runner import alembic_config_for_engine
 from app.db.sqlite import create_sqlite_engine
-from app.models import LibraryBook, LibraryBookMetadata, LibrarySourceNode, User
+from app.models import (
+    Library,
+    LibraryBook,
+    LibraryBookMetadata,
+    LibrarySourceNode,
+    User,
+    UserLibraryAccess,
+)
 from app.modules.library.application.book_list import BookListQuery
 from app.modules.library.application.filter_ast import FilterCondition, FilterExpression
 from app.modules.library.infrastructure import book_list
@@ -23,6 +30,7 @@ from app.modules.library.infrastructure.books import book_ids_statement
 from app.modules.reader.infrastructure.v5_library_queries import (
     SqlAlchemyReaderV5LibraryPresentationQueries,
 )
+from tests.contract.api.test_library_smart_filters import _book
 from tests.integration.modules.library.test_dashboard_query_scaling import (
     _seed_manual_library,
     _sqlite_vm_steps,
@@ -153,10 +161,9 @@ def test_substring_index_migration_backfills_and_restarts(tmp_path, partial):
     try:
         config = alembic_config_for_engine(engine)
         command.upgrade(config, "0056_resource_identity_cover")
-        from app.models import Library
         with Session(engine) as db:
             db.execute(sa.insert(Library), [
-                dict(id="test-library", name="Test", root_path="/test", organization_mode="FLAT")
+                {"id": "test-library", "name": "Test", "root_path": "/test", "organization_mode": "FLAT"}
             ])
             db.commit()
             _seed_manual_library(db, book_count=2)
@@ -169,6 +176,88 @@ def test_substring_index_migration_backfills_and_restarts(tmp_path, partial):
             assert len(list(db.scalars(matching_search_book_ids("scale")) )) == 2
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_title_page_migration_restarts_and_downgrades(tmp_path, partial):
+    engine = create_sqlite_engine(tmp_path / "title.sqlite3")
+    name, table, columns = "LibraryBookMetadata_title_page_idx", "LibraryBookMetadata", ["title", "bookId"]
+    try:
+        config = alembic_config_for_engine(engine)
+        command.upgrade(config, "0061_search_date_cover")
+        if partial:
+            with engine.begin() as connection:
+                Operations(MigrationContext.configure(connection)).create_index(name, table, columns)
+        command.upgrade(config, "head")
+        command.upgrade(config, "head")
+        assert next(i for i in sa.inspect(engine).get_indexes(table) if i["name"] == name)["column_names"] == columns
+        command.downgrade(config, "0061_search_date_cover")
+        assert not any(i["name"] == name for i in sa.inspect(engine).get_indexes(table))
+    finally:
+        engine.dispose()
+
+
+def test_title_index_skips_other_libraries_and_keeps_sparse_pages_bounded(db_session):
+    db = db_session
+    _seed_manual_library(db, book_count=5000)
+    db.add(Library(id="small", name="Small", root_path="/small", organization_mode="FLAT"))
+    large = User(id="large", email="large@example.test", name="Large", role="member", password_hash="test")
+    small = User(id="small", email="small@example.test", name="Small", role="member", password_hash="test")
+    db.add_all([large, small])
+    db.flush()
+    db.add_all([
+        UserLibraryAccess(user_id=large.id, library_id="test-library"),
+        UserLibraryAccess(user_id=small.id, library_id="small"),
+    ])
+    for i in range(25):
+        _book(db, book_id=f"small-{i:02d}", title="ZZZ", author=None, library_id="small")
+    db.get(LibraryBookMetadata, "scale-book-000000").title = "ZZZ"
+    db.get(LibraryBookMetadata, "scale-book-000001").title = "ZZZ"
+    db.get(LibraryBookMetadata, "scale-book-000002").title = "ZZZZ"
+    db.get(LibraryBook, "scale-book-000002").visibility_state = "HIDDEN"
+    db.commit()
+
+    def load(actor, library_id, direction, page=1):
+        query = BookListQuery(
+            page, 10, sort="title", sort_direction=direction, projection="import-status",
+            filter_expression=FilterExpression("ALL", (FilterCondition("library", "equals", library_id),)),
+        )
+        # The production cursor installs its own progress handler for each
+        # execute/fetch. Read its counter after the page has been consumed.
+        cursors = []
+
+        def capture_page(_conn, cursor, sql, _params, _ctx, _many):
+            if "matching_page AS" in sql:
+                cursors.append(cursor)
+
+        sa.event.listen(db.get_bind(), "after_cursor_execute", capture_page)
+        try:
+            result = list_books(db, actor, query, reader_queries=SqlAlchemyReaderV5LibraryPresentationQueries(db))
+        finally:
+            sa.event.remove(db.get_bind(), "after_cursor_execute", capture_page)
+        cursor, = cursors
+        return result, cursor._progress_calls * 1000
+
+    for direction in ("asc", "desc"):
+        expected = list(db.scalars(
+            sa.select(LibraryBook.id).join(LibraryBookMetadata)
+            .where(LibraryBook.visibility_state == "VISIBLE", LibraryBook.library_id == "test-library")
+            .order_by(
+                LibraryBookMetadata.title.desc() if direction == "desc" else LibraryBookMetadata.title.asc(),
+                LibraryBook.id.asc(),
+            )
+        ))
+        for page in (1, 125, 500, 501):
+            result, steps = load(large, "test-library", direction, page)
+            assert result.total == 4999
+            assert [b["id"] for b in result.books] == expected[10 * (page - 1):10 * page]
+            if page in (1, 501):
+                assert 0 < steps < 50_000, steps
+        result, steps = load(small, "small", direction)
+        assert result.total == 25 and [b["id"] for b in result.books] == [f"small-{i:02d}" for i in range(10)]
+        assert steps < 15_000, steps
+        denied, steps = load(large, "small", direction)
+        assert denied.total == 0 and denied.books == [] and steps < 5_000
 
 
 @pytest.mark.parametrize("direction", ["asc", "desc"])

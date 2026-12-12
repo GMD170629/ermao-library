@@ -404,6 +404,7 @@ class LibraryBook(Base):
 class LibraryBookMetadata(Base):
     __tablename__ = "LibraryBookMetadata"
     __table_args__ = (
+        Index("LibraryBookMetadata_title_page_idx", "title", "bookId"),
         Index("LibraryBookMetadata_identity_title_cover_idx", "bookId", "title"),
         Index("LibraryBookMetadata_search_cover_idx", "bookId", "title", "author", "seriesName", "description"),
     )
