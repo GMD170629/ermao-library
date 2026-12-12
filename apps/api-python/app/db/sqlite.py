@@ -20,7 +20,7 @@ except ImportError as _caught_error:  # diagnostics-control-flow: Windows does n
     capture_exception(_caught_error)
     resource = None
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import Select, create_engine, event
 from sqlalchemy.engine import URL, Engine
 from sqlalchemy.schema import CreateIndex, DropIndex
 from sqlalchemy.sql.dml import Insert
@@ -35,6 +35,8 @@ logger = logging.getLogger(__name__)
 
 SQLITE_LOCK_WAIT_SECONDS = 30.0
 SQLITE_STATEMENT_TIMEOUT_SECONDS = 30.0
+_DEFAULT_PROGRESS_STEPS = 1_000
+_BULK_READ_PROGRESS_STEPS = 50_000
 
 
 def _utc_now() -> str:
@@ -205,6 +207,7 @@ class _StatementBudgetCursor(sqlite3.Cursor):
     _started_at: float = 0
     _budget_exhausted: bool = False
     _progress_calls: int = 0
+    _progress_steps: int = _DEFAULT_PROGRESS_STEPS
     _last_progress_at: float | None = None
     _last_call_elapsed_seconds: float = 0.0
     _diagnostic_statement: dict[str, object] | None = None
@@ -261,7 +264,7 @@ class _StatementBudgetCursor(sqlite3.Cursor):
                 self._last_call_elapsed_seconds = monotonic() - call_started
         self._started_at = call_started
         self._deadline = call_started + self._remaining_seconds
-        self.connection.set_progress_handler(self._on_progress, 1_000)
+        self.connection.set_progress_handler(self._on_progress, self._progress_steps)
         try:
             self._check_budget()
             result = operation()
@@ -580,6 +583,15 @@ def create_sqlite_engine(
                 trace.lease_wait_ms = (monotonic() - lease_started) * 1000
         if isinstance(cursor, _StatementBudgetCursor):
             compiled_statement = getattr(execution_context.compiled, "statement", None)
+            # Bulk indexed reads can re-enter Python thousands of times for
+            # a single page under contention. Keep the deadline and both
+            # DBAPI boundary checks, varying only the callback cadence.
+            cursor._progress_steps = (
+                _BULK_READ_PROGRESS_STEPS
+                if isinstance(compiled_statement, Select)
+                and execution_context.execution_options.get("sqlite_bulk_read")
+                else _DEFAULT_PROGRESS_STEPS
+            )
             cursor._migration_index_ddl = bool(
                 info.get("schema_migration_active")
                 and (

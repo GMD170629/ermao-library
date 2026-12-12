@@ -35,6 +35,34 @@ def test_statement_budget_and_lock_wait_share_thirty_second_cap() -> None:
     assert SQLITE_STATEMENT_TIMEOUT_SECONDS == 30.0
 
 
+def test_bulk_select_reduces_callbacks_and_still_interrupts_within_execution(tmp_path):
+    engine = create_sqlite_engine(tmp_path / "bulk.sqlite3", statement_time_budget_seconds=0.5)
+    try:
+        with engine.connect() as db:
+            start = sa.select(sa.literal(1).label("n")).cte("numbers", recursive=True)
+            numbers = start.union_all(
+                sa.select(start.c.n + 1).where(start.c.n < sa.bindparam("end"))
+            )
+            statement = sa.select(sa.func.sum(numbers.c.n))
+            bulk = statement.execution_options(sqlite_bulk_read=True)
+
+            def measure(query):
+                result = db.execute(query, {"end": 20000})
+                cursor = result.cursor
+                assert result.scalar_one() == 200010000
+                return cursor._progress_calls
+
+            normal = measure(statement)
+            assert 0 < measure(bulk) < normal // 10
+            assert measure(statement) == normal
+            with pytest.raises(OperationalError) as caught:
+                db.execute(bulk, {"end": 1000000000}).all()
+            assert is_database_operation_timeout(caught.value)
+            assert db.scalar(sa.select(sa.literal(1))) == 1
+    finally:
+        engine.dispose()
+
+
 def test_filtered_sql_timings_are_not_formatted_until_the_level_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
 ) -> None:

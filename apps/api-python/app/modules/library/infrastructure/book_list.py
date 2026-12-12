@@ -444,7 +444,8 @@ def _matching_page(
     db: Session, context: AuthorizationContext, query: BookListQuery, statement: Select[Any],
 ) -> _PageKeys:
     def read() -> _PageKeys:
-        rows = db.execute(statement).all()
+        page = statement.execution_options(sqlite_bulk_read=True) if query.search or query.keyword else statement
+        rows = db.execute(page).all()
         return int(rows[0].total), tuple(str(row.id) for row in rows if row.id is not None)
 
     # Only overlap identical paged reads. Explicit transaction connections
