@@ -5,11 +5,12 @@ import { I18nText, useI18n } from '../../i18n/provider';
 import { previewFilename, type FilenamePreview } from './api/filename-preview';
 
 const example = '{title}.{subtitle}[{publisher}][{year}]';
+const exampleFilename = '三体.黑暗森林[重庆出版社][2008].epub';
 const inputClass = 'mt-1.5 block h-11 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm focus:border-orange-400';
 
 export function FilenameTemplateField({ value, onChange }: { value: string; onChange: (next: string) => void }) {
   const { t } = useI18n();
-  const [name, setName] = useState('Sample.Title[Press][2018].epub');
+  const [name, setName] = useState(exampleFilename);
   const [directory, setDirectory] = useState(false);
   const [preview, setPreview] = useState<FilenamePreview | 'error' | null>(null);
   useEffect(() => {
@@ -35,7 +36,7 @@ export function FilenameTemplateField({ value, onChange }: { value: string; onCh
     </button>
     {value.trim() && <>
       <label className="block"><I18nText>预览文件名或目录名</I18nText>
-        <input className={inputClass} value={name} onChange={event => setName(event.target.value)} />
+        <input className={inputClass} placeholder={exampleFilename} value={name} onChange={event => setName(event.target.value)} />
       </label>
       <label className="flex items-center gap-2"><input type="checkbox" checked={directory} onChange={event => setDirectory(event.target.checked)} /><I18nText>按目录名预览</I18nText></label>
       <div role="status" className="rounded-xl bg-white p-3">

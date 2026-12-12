@@ -806,11 +806,11 @@ test('AI completion switch starts off and saves through the existing provider co
 
 test('filename template previews fields and persists only the template', async ({ page }) => {
   const template = '{title}.{subtitle}[{publisher}][{year}]';
-  const example = '变形金刚.组合金刚之战[浙江科学技术出版社][2018].epub';
+  const example = '三体.黑暗森林[重庆出版社][2008].epub';
   await page.route('**/api/libraries/filename-preview', async route => {
     const input = route.request().postDataJSON();
     const data = input.template !== template ? { status: 'invalid' } : input.name !== example ? { status: 'unmatched' }
-      : { status: 'matched', title: '变形金刚', subtitle: '组合金刚之战', publisher: '浙江科学技术出版社', year: '2018' };
+      : { status: 'matched', title: '三体', subtitle: '黑暗森林', publisher: '重庆出版社', year: '2008' };
     await route.fulfill({ json: { ok: true, data } });
   });
   await page.goto('/settings/library');
@@ -821,9 +821,14 @@ test('filename template previews fields and persists only the template', async (
   await expect(page.getByText(/请使用示例中的字段/)).toBeVisible();
   await page.getByRole('button', { name: /使用示例/ }).click();
   await expect(field).toHaveValue(template);
+  const filename = page.getByLabel('预览文件名或目录名');
+  await expect(filename).toHaveValue(example);
+  await expect(filename).toHaveAttribute('placeholder', example);
+  await expect(page.locator('fieldset dd')).toHaveText(['三体', '黑暗森林', '重庆出版社', '2008']);
+  await filename.fill('三体.epub');
   await expect(page.getByText(/未匹配，请检查/)).toBeVisible();
-  await page.getByLabel('预览文件名或目录名').fill(example);
-  await expect(page.locator('fieldset dd')).toHaveText(['变形金刚', '组合金刚之战', '浙江科学技术出版社', '2018']);
+  await filename.fill(example);
+  await expect(page.locator('fieldset dd')).toHaveText(['三体', '黑暗森林', '重庆出版社', '2008']);
   const submission = page.waitForRequest(request => request.method() === 'PATCH' && request.url().endsWith('/api/libraries/library-1'));
   await page.getByRole('button', { name: '保存', exact: true }).click();
   const body = (await submission).postDataJSON();
