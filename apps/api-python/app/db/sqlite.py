@@ -442,6 +442,10 @@ def create_sqlite_engine(
                     f"database reported {journal_mode or 'no journal mode'}"
                 )
             cursor.execute("PRAGMA synchronous = NORMAL")
+            # Small import transactions often rewrite the same index pages.
+            # Amortize passive checkpoints over ~32 MiB at 4 KiB per page.
+            # Every writer, including the API, participates in this policy.
+            cursor.execute("PRAGMA wal_autocheckpoint = 8192")
         finally:
             cursor.close()
         dbapi_connection.statement_time_budget_seconds = statement_time_budget_seconds

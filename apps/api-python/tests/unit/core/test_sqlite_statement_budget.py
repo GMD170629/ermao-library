@@ -246,11 +246,14 @@ def test_writer_waits_past_old_half_second_limit_and_uses_thirty_second_busy_tim
     try:
         with engine.connect() as holder:
             assert holder.exec_driver_sql("PRAGMA busy_timeout").scalar_one() == 30_000
+            assert holder.exec_driver_sql("PRAGMA wal_autocheckpoint").scalar_one() == 8192
+            assert holder.exec_driver_sql("PRAGMA synchronous").scalar_one() == 1
             holder.execute(sa.update(table).where(table.c.id == 0).values(value=1))
 
             def competing_write() -> float:
                 started = time.monotonic()
                 with engine.begin() as writer:
+                    assert writer.exec_driver_sql("PRAGMA wal_autocheckpoint").scalar_one() == 8192
                     writer.execute(sa.update(table).where(table.c.id == 1).values(value=2))
                 return time.monotonic() - started
 
