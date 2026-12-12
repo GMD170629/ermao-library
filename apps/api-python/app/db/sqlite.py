@@ -407,7 +407,6 @@ def create_sqlite_engine(
     timeout_seconds: float = SQLITE_LOCK_WAIT_SECONDS,
     statement_time_budget_seconds: float | None = SQLITE_STATEMENT_TIMEOUT_SECONDS,
     slow_write_threshold_seconds: float | None = 1.0,
-    prefer_periodic_checkpoints: bool = False,
 ) -> Engine:
     engine = create_engine(
         URL.create("sqlite+pysqlite", database=str(database_path)),
@@ -443,13 +442,6 @@ def create_sqlite_engine(
                     f"database reported {journal_mode or 'no journal mode'}"
                 )
             cursor.execute("PRAGMA synchronous = NORMAL")
-            if prefer_periodic_checkpoints:
-                # SQLite retries a passive checkpoint on every commit above
-                # the threshold, even if readers still pin earlier frames.
-                # Let the existing periodic writers reach their default
-                # threshold first. Keep auto-checkpointing on these connections
-                # as well, so a stopped consumer cannot disable it.
-                cursor.execute("PRAGMA wal_autocheckpoint = 32768")
         finally:
             cursor.close()
         dbapi_connection.statement_time_budget_seconds = statement_time_budget_seconds

@@ -12,12 +12,9 @@ from app.db.sqlite import (
 
 settings = get_settings()
 
-# Interactive requests and import transactions share the WAL with the
-# periodic heartbeat connections, which retain SQLite's default checkpoint.
-engine = create_sqlite_engine(settings.database_path, prefer_periodic_checkpoints=True)
+engine = create_sqlite_engine(settings.database_path)
 background_engine = create_sqlite_engine(
     settings.database_path,
-    prefer_periodic_checkpoints=True,
     timeout_seconds=SQLITE_LOCK_WAIT_SECONDS,
     statement_time_budget_seconds=SQLITE_STATEMENT_TIMEOUT_SECONDS,
 )

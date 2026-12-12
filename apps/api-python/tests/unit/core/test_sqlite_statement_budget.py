@@ -33,41 +33,6 @@ def test_statement_budget_and_lock_wait_share_thirty_second_cap() -> None:
     assert SQLITE_STATEMENT_TIMEOUT_SECONDS == 30.0
 
 
-def test_periodic_writer_checkpoints_the_import_log_without_holding_up_the_next_reader(tmp_path):
-    path = tmp_path / "checkpoint.sqlite3"
-    recurring = create_sqlite_engine(path)
-    imports = create_sqlite_engine(path, prefer_periodic_checkpoints=True)
-    records = sa.Table(
-        "checkpoint_data", sa.MetaData(),
-        sa.Column("id", sa.Integer, primary_key=True),
-        sa.Column("body", sa.LargeBinary),
-    )
-    try:
-        with recurring.connect() as pulse, imports.connect() as writer, imports.connect() as reader:
-            for connection in (writer, reader):
-                assert connection.exec_driver_sql("PRAGMA wal_autocheckpoint").scalar_one() == 32768
-                assert connection.exec_driver_sql("PRAGMA synchronous").scalar_one() == 1
-                assert connection.exec_driver_sql("PRAGMA busy_timeout").scalar_one() == 30_000
-            assert pulse.exec_driver_sql("PRAGMA wal_autocheckpoint").scalar_one() == 1000
-            page_size = writer.exec_driver_sql("PRAGMA page_size").scalar_one()
-            records.create(writer)
-            writer.commit()
-            initial = path.stat().st_size
-            writer.execute(records.insert().values(id=1, body=bytes(1024 * page_size)))
-            writer.commit()
-            assert path.stat().st_size == initial
-            count = sa.select(sa.func.count()).select_from(records)
-            assert reader.scalar(count) == 1
-            reader.commit()
-            pulse.execute(records.insert().values(id=2))
-            pulse.commit()
-            assert path.stat().st_size >= 1024 * page_size
-            assert reader.scalar(count) == 2
-    finally:
-        imports.dispose()
-        recurring.dispose()
-
-
 @pytest.mark.parametrize("migration", [False, True])
 def test_only_migration_index_build_can_exceed_statement_budget(tmp_path, migration):
     engine = create_sqlite_engine(
