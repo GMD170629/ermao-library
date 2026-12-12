@@ -83,10 +83,9 @@ class IdentifyImportedBook:
     ) -> str:
         if book_run_current is not None and not book_run_current():
             return "stale"
-        snapshot = self._repository.load(
+        snapshot = self._claim_snapshot(
             source_node_id, ignore_import_activity=book_run_current is not None
         )
-        self._uow.commit()
         if snapshot is None:
             return "stale"
         if filename_only:
@@ -98,6 +97,16 @@ class IdentifyImportedBook:
             else None
         )
         return self._persist_identification(snapshot, result, prepared, book_run_current)
+
+    def _claim_snapshot(
+        self, source_node_id: str, *, ignore_import_activity: bool
+    ) -> ImportedBookSnapshot | None:
+        snapshot = self._repository.load(
+            source_node_id, ignore_import_activity=ignore_import_activity
+        )
+        # Commit the RUNNING transition and release the writer before file inspection.
+        self._uow.commit()
+        return snapshot
 
     def _current(
         self, snapshot: ImportedBookSnapshot, book_run_current: Callable[[], bool] | None
