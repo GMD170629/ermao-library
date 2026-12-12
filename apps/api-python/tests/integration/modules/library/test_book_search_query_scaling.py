@@ -26,7 +26,10 @@ from app.modules.library.infrastructure.book_search import (
     book_matches_search,
     matching_search_book_ids,
 )
-from app.modules.library.infrastructure.books import book_ids_statement
+from app.modules.library.infrastructure.books import (
+    book_ids_statement,
+    selected_book_ids_statement,
+)
 from app.modules.reader.infrastructure.v5_library_queries import (
     SqlAlchemyReaderV5LibraryPresentationQueries,
 )
@@ -225,6 +228,33 @@ def test_title_page_migration_restarts_and_downgrades(tmp_path, partial):
         engine.dispose()
 
 
+def test_selected_pages_share_compilation_but_recheck_each_set_of_ids(db_session):
+    db = db_session
+    _seed_manual_library(db, book_count=4)
+    db.get(LibraryBook, "scale-book-000001").visibility_state = "HIDDEN"
+    db.commit()
+    hits = []
+
+    def observe(_connection, _cursor, sql, _parameters, context, _many):
+        if "selected_book_ids" in sql:
+            hits.append(context.cache_hit.name)
+
+    sa.event.listen(db.get_bind(), "after_cursor_execute", observe)
+    try:
+        def page(ids):
+            keys = selected_book_ids_statement(ids, (LibraryBook.visibility_state == "VISIBLE",))
+            return sorted(db.scalars(sa.select(keys.c.id)))
+
+        assert page(["scale-book-000000"]) == ["scale-book-000000"]
+        assert page([
+            "scale-book-000001", "scale-book-000002", "scale-book-000002", "unknown",
+        ]) == ["scale-book-000002"]
+        assert page([]) == []
+        assert len(hits) == 3 and hits[1:] == ["CACHE_HIT", "CACHE_HIT"]
+    finally:
+        sa.event.remove(db.get_bind(), "after_cursor_execute", observe)
+
+
 def test_title_index_skips_other_libraries_and_keeps_sparse_pages_bounded(db_session):
     db = db_session
     _seed_manual_library(db, book_count=5000)
@@ -250,21 +280,23 @@ def test_title_index_skips_other_libraries_and_keeps_sparse_pages_bounded(db_ses
             page, 10, sort="title", sort_direction=direction, projection="import-status",
             filter_expression=FilterExpression("ALL", (FilterCondition("library", "equals", library_id),)),
         )
-        # The production cursor installs its own progress handler for each
-        # execute/fetch. Read its counter after the page has been consumed.
+        # Measure these small fixtures at 1,000-step resolution. Production
+        # bulk callbacks alone would round the entire first page down to zero.
         cursors = []
 
         def capture_page(_conn, cursor, sql, _params, _ctx, _many):
             if "matching_page AS" in sql:
+                assert _ctx.execution_options.get("sqlite_bulk_read")
+                cursor._progress_steps = 1_000
                 cursors.append(cursor)
 
-        sa.event.listen(db.get_bind(), "after_cursor_execute", capture_page)
+        sa.event.listen(db.get_bind(), "before_cursor_execute", capture_page)
         try:
             result = list_books(db, actor, query, reader_queries=SqlAlchemyReaderV5LibraryPresentationQueries(db))
         finally:
-            sa.event.remove(db.get_bind(), "after_cursor_execute", capture_page)
+            sa.event.remove(db.get_bind(), "before_cursor_execute", capture_page)
         cursor, = cursors
-        return result, cursor._progress_calls * 1000
+        return result, cursor._progress_calls * cursor._progress_steps
 
     for direction in ("asc", "desc"):
         expected = list(db.scalars(

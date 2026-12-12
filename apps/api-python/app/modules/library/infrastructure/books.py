@@ -18,7 +18,6 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy import values as sql_values
 from sqlalchemy.orm import InstrumentedAttribute, Session
 from sqlalchemy.sql import visitors
 from sqlalchemy.sql.elements import ClauseElement
@@ -95,9 +94,13 @@ def selected_book_ids_statement(
             identities = identities.group_by(source.c[0])
         selected = identities.cte("selected_book_ids").prefix_with("MATERIALIZED")
     else:
-        selected = sql_values(column("id", String())).data(
-            [(book_id,) for book_id in dict.fromkeys(book_ids)]
-        ).cte("selected_book_ids")
+        # A page of VALUES rows disables SQLAlchemy's compilation cache for
+        # the whole authorization query. Bind the same unique IDs as one
+        # array so different page lengths reuse the statement, never its rows.
+        ids = func.json_each(json.dumps(list(dict.fromkeys(book_ids)))).table_valued(
+            column("value", String())
+        )
+        selected = select(ids.c.value.label("id")).cte("selected_book_ids")
     # Materialize only referenced identity fields before applying scope filters.
     # SQLite 3.40 otherwise prefers the unique primary-key index (heap fetches)
     # or a library/date scan despite the available covering identity index.
