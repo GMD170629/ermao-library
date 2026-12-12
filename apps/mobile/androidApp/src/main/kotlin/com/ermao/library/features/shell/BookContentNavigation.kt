@@ -54,6 +54,7 @@ internal fun BookContentNavigation(
     onViewShelves: () -> Unit,
     onOpenFacet: (LibraryScope, String) -> Unit,
     onOpenResource: (ResourceContent) -> Unit,
+    onListen: (ResourceContent) -> Unit,
     onOpenReadingUnit: (ResourceContent, ReadingUnit) -> Unit,
     onOpenDownload: (AndroidDownloadRecord) -> Unit,
 ) = key(context.namespace, bookId, sourceTab) {
@@ -147,6 +148,7 @@ internal fun BookContentNavigation(
                     onExecuteDownloadAction = { action, resourceIds, availableResourceIds, completion ->
                         downloads.performManagementAction(action, resourceIds, availableResourceIds, completion)
                     },
+                    onListen = onListen,
                     onOpenSelectedResource = onOpenResource, onOpenReadingUnit = onOpenReadingUnit,
                     onOpenDownloadedResource = onOpenDownload,
                     managementViewModel = management, canManageSystem = canManageSystem,

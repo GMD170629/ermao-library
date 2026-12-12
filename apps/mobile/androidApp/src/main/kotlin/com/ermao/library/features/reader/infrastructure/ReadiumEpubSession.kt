@@ -167,6 +167,7 @@ internal class ReadiumEpubSession(
     private val playback get() = (readium.application as com.ermao.library.ErmaoLibraryApplication).readerPlayback
     override var speech: ReadiumSpeechBook? = null
         private set
+    private val firstPageReady = kotlinx.coroutines.CompletableDeferred<Unit>()
     private var speechJob: Job? = null
     private var followJob: Job? = null
     private lateinit var sourceFile: java.io.File
@@ -188,6 +189,7 @@ internal class ReadiumEpubSession(
         followTts()
         owner.prepare(active.currentLocator.value)
         speechJob = bookmarkScope?.launch {
+            firstPageReady.await()
             try {
                 loadTableOfContents()
             } catch (cancelled: CancellationException) {
@@ -564,6 +566,11 @@ internal class ReadiumEpubSession(
                 supportsTextLayout = capabilities.supportsWritingMode,
             ),
             configuration = readerNavigatorConfiguration(),
+            paginationListener = object : EpubNavigatorFragment.PaginationListener {
+                override fun onPageChanged(pageIndex: Int, totalPages: Int, locator: Locator) {
+                    firstPageReady.complete(Unit)
+                }
+            },
             listener = object : EpubNavigatorFragment.Listener {
                 override fun onResourceLoadFailed(href: Url, error: ReadError) {
                     @Suppress("UNUSED_VARIABLE")

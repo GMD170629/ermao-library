@@ -69,6 +69,7 @@ import com.ermao.library.features.audio.ui.AudioMiniPlayer
 import com.ermao.library.features.audio.model.AndroidAudioPhase
 import com.ermao.library.features.audio.ui.AudioNowPlayingDialog
 import com.ermao.library.features.reader.presentation.ReaderActivity
+import com.ermao.library.features.reader.presentation.ReaderLaunchMode
 import com.ermao.library.shared.navigation.MobileNavigation
 import com.ermao.library.shared.modules.audio.AudioChromeEvent
 import com.ermao.library.shared.modules.audio.AudioChromeState
@@ -883,6 +884,11 @@ fun MainShell(
                                             openResource(appContext, session.profile.id, resource) { currentBackStack.add(it) }
                                         }
                                     },
+                                    onListen = { resource ->
+                                        openResource(appContext, session.profile.id, resource, mode = ReaderLaunchMode.Listen) {
+                                            currentBackStack.add(it)
+                                        }
+                                    },
                                     onOpenReadingUnit = { resource, unit ->
                                         if (resource.readerType.equals("audio", ignoreCase = true)) {
                                             openAudio(resource.id, resource.title, resource.coverUrl, unit)
@@ -947,11 +953,12 @@ private fun openResource(
     profileId: String,
     resource: ResourceContent,
     unit: com.ermao.library.shared.modules.library.domain.ReadingUnit? = null,
+    mode: ReaderLaunchMode = ReaderLaunchMode.Read,
     onUnavailable: (ReaderUnavailableRoute) -> Unit,
 ) {
     if (ReaderFormatSupport.deliveryMode(resource.readerType, resource.format) != ReaderDeliveryMode.Unsupported) {
         context.startActivity(ReaderActivity.createServerIntent(context, profileId, resource.id,
-            unit?.let { com.ermao.library.shared.modules.reader.readingUnitLaunchTarget(resource.readerType, it.href, it.metadata.pageNumber, it.metadata.navigationKey) }))
+            unit?.let { com.ermao.library.shared.modules.reader.readingUnitLaunchTarget(resource.readerType, it.href, it.metadata.pageNumber, it.metadata.navigationKey) }, mode))
     } else {
         onUnavailable(ReaderUnavailableRoute(resource.id, resource.readerType))
     }
@@ -1083,7 +1090,9 @@ internal fun SpeechMiniPlayer(book: com.ermao.library.features.reader.ReadAloud)
     val playing = display.state.playbackState == com.ermao.library.shared.modules.tts.TtsPlaybackState.Playing
     com.ermao.library.features.audio.ui.MediaMiniPlayer(
         title = book.title,
-        chapter = display.chapter ?: stringResource(R.string.reader_tts_title),
+        chapter = listOfNotNull(display.chapter ?: stringResource(R.string.reader_tts_title),
+            java.text.NumberFormat.getPercentInstance().format(display.progress).takeIf { display.hasSpokenPosition })
+            .joinToString(" · "),
         status = stringResource(if (playing) R.string.reader_tts_playing else R.string.reader_tts_paused),
         progress = display.progress.toFloat(),
         playing = playing,

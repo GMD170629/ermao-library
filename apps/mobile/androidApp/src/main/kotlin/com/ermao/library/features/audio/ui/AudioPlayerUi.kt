@@ -27,7 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandMore
@@ -220,9 +220,20 @@ internal fun MediaMiniPlayer(
                 )
             }
             if (onStop != null) {
-                com.ermao.library.ui.components.WarmPageIconAction(
-                    Icons.Filled.Stop, stringResource(R.string.reader_tts_stop), onStop, Modifier.testTag("audio.miniPlayer.stop"),
-                )
+                var expanded by remember(title) { mutableStateOf(false) }
+                Box {
+                    com.ermao.library.ui.components.WarmPageIconAction(
+                        Icons.Filled.MoreHoriz, stringResource(R.string.reader_tts_more),
+                        { expanded = true }, Modifier.testTag("audio.miniPlayer.more"),
+                    )
+                    DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.reader_tts_stop)) },
+                            modifier = Modifier.testTag("audio.miniPlayer.stop"),
+                            onClick = { expanded = false; onStop() },
+                        )
+                    }
+                }
             }
         }
         LinearProgressIndicator(

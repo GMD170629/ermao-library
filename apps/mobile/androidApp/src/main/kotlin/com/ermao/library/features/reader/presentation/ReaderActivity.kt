@@ -102,7 +102,10 @@ import java.util.logging.Level
 import java.util.logging.Logger
 import java.io.File
 
+enum class ReaderLaunchMode { Read, Listen }
+
 class ReaderActivity : AppCompatActivity() {
+    private var listenRequested = false
     private var controller by mutableStateOf<ReaderScreenController?>(null)
     private var opening by mutableStateOf(true)
     private var openError by mutableStateOf<ReaderError?>(null)
@@ -150,6 +153,10 @@ class ReaderActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // Sessions restore their exact locator; SDK navigator fragments must not be restored.
         super.onCreate(null)
+        listenRequested = savedInstanceState == null &&
+            intent.getStringExtra(EXTRA_MODE) == ReaderLaunchMode.Listen.name
+        // Reader return intents (including MediaSession) never carry an autoplay request.
+        intent.removeExtra(EXTRA_MODE)
         enableEdgeToEdge()
         val runtime = (application as ErmaoLibraryApplication).mobileRuntime
         accountObservation = runtime.observeSession {
@@ -1256,6 +1263,11 @@ class ReaderActivity : AppCompatActivity() {
         prepared.session.bind(lifecycleScope)
         navigatorAttachment.markBound(prepared)
         controller = prepared.session
+        if (listenRequested) {
+            listenRequested = false
+            controlsVisible = true
+            prepared.session.playTts()
+        }
         opening = false
         downloadTransition = null
         lifecycleScope.launch { recoverPendingProgressAndCheckRemote() }
@@ -1279,6 +1291,7 @@ class ReaderActivity : AppCompatActivity() {
     companion object {
         private val LOGGER = Logger.getLogger("MobileReader")
         private const val NAVIGATOR_FRAGMENT_TAG = "reader-epub-navigator"
+        private const val EXTRA_MODE = "reader.launch-mode"
         private const val EXTRA_RESOURCE_ID = "reader.resource-id"
         private const val EXTRA_TITLE = "reader.title"
         private const val EXTRA_SOURCE_FORMAT = "reader.source-format"
@@ -1301,12 +1314,14 @@ class ReaderActivity : AppCompatActivity() {
             comicPages: List<ReaderComicPage> = emptyList(),
             pdfPages: List<ReaderPdfPage> = emptyList(),
             pageCount: Int? = null,
+            mode: ReaderLaunchMode = ReaderLaunchMode.Read,
         ): Intent {
             require(source.format in setOf(ReaderFormat.Epub, ReaderFormat.Mobi, ReaderFormat.Text, ReaderFormat.Comic, ReaderFormat.Pdf)) {
                 "Reader accepts only supported local sources"
             }
             require(source.format == ReaderFormat.Comic || comicPages.isEmpty())
             return Intent(context, ReaderActivity::class.java)
+                .putExtra(EXTRA_MODE, mode.name)
                 .putExtra(EXTRA_RESOURCE_ID, source.resourceId)
                 .putExtra(EXTRA_TITLE, source.displayTitle)
                 .putExtra(EXTRA_SOURCE_FORMAT, source.sourceFormat?.wireValue ?: source.format.wireValue)
@@ -1327,10 +1342,13 @@ class ReaderActivity : AppCompatActivity() {
                 .putExtra(EXTRA_PAGE_COUNT, pageCount ?: -1)
         }
 
-        fun createServerIntent(context: Context, profileId: String, resourceId: String, initialTarget: com.ermao.library.shared.modules.reader.ReaderNavigationTarget? = null): Intent {
+        fun createServerIntent(context: Context, profileId: String, resourceId: String, initialTarget: com.ermao.library.shared.modules.reader.ReaderNavigationTarget? = null,
+            mode: ReaderLaunchMode = ReaderLaunchMode.Read,
+        ): Intent {
             require(profileId.isNotBlank() && resourceId.isNotBlank())
             return Intent(context, ReaderActivity::class.java)
                 .putExtra(EXTRA_SERVER_PROFILE_ID, profileId)
+                .putExtra(EXTRA_MODE, mode.name)
                 .putExtra(EXTRA_SERVER_RESOURCE_ID, resourceId)
                 .putExtra("reader.initialTarget", initialTarget?.let { com.ermao.library.shared.modules.reader.encodeReaderLaunchTarget(it) })
                 .addFlags(if (context is android.app.Activity) 0 else Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1345,6 +1363,7 @@ class ReaderActivity : AppCompatActivity() {
             displayTitle: String,
             localReference: String,
             sourceFormat: String,
+            mode: ReaderLaunchMode = ReaderLaunchMode.Read,
         ): Intent {
             require(
                 profileId.isNotBlank() && bookId.isNotBlank() && resourceId.isNotBlank() && assetId.isNotBlank() &&
@@ -1354,6 +1373,7 @@ class ReaderActivity : AppCompatActivity() {
             return Intent(context, ReaderActivity::class.java)
                 .putExtra(EXTRA_SERVER_PROFILE_ID, profileId)
                 .putExtra(EXTRA_BOOK_ID, bookId)
+                .putExtra(EXTRA_MODE, mode.name)
                 .putExtra(EXTRA_SERVER_RESOURCE_ID, resourceId)
                 .putExtra(EXTRA_ASSET_ID, assetId)
                 .putExtra(EXTRA_TITLE, displayTitle)

@@ -21,6 +21,7 @@ import androidx.test.runner.lifecycle.Stage
 import com.ermao.library.features.reader.application.ReaderScreenController
 import com.ermao.library.features.reader.infrastructure.AndroidReaderPublicationStore
 import com.ermao.library.features.reader.presentation.ReaderActivity
+import com.ermao.library.features.reader.presentation.ReaderLaunchMode
 import com.ermao.library.shared.modules.reader.LocalReaderSource
 import com.ermao.library.shared.modules.reader.ReaderSourceFormat
 import com.ermao.library.shared.modules.reader.ReflowReaderLocation
@@ -50,6 +51,33 @@ class ReaderTtsInstrumentedTest {
     private val store = AndroidReaderPublicationStore(context)
 
     private val runtime get() = (context.applicationContext as com.ermao.library.ErmaoLibraryApplication).readerPlayback
+
+    @Test
+    fun listenLaunchRestoresChapterAndDoesNotRestartOnRecreation() = withReader { scenario, reader, source ->
+        val second = runBlocking { reader.loadTableOfContents() }.last()
+        scenario.onActivity { assertTrue(reader.goTo(second.location)) }
+        await("saved second chapter") {
+            runBlocking { loadLocalReaderV5Position(context, source) }?.position?.presentation?.currentHref == "text/chapter-0002.xhtml"
+        }
+        scenario.close()
+        val intent = ReaderActivity.createIntent(context, source, mode = ReaderLaunchMode.Listen)
+        ActivityScenario.launch<ReaderActivity>(intent).use { listening ->
+            listening.keepReaderTestFixtureVisible()
+            await("direct listen") { runtime.current.value?.display?.value?.hasSpokenPosition == true }
+            val book = checkNotNull(runtime.current.value)
+            assertEquals(second.id, book.display.value.chapterId)
+            composeRule.onNodeWithTag("reader-tts-play-pause").performClick()
+            assertEquals(TtsPlaybackState.Paused, book.display.value.state.playbackState)
+            listening.recreate()
+            await("reader rebound") {
+                var bound = false
+                listening.onActivity { bound = it.controllerForTesting?.speech === book }
+                bound
+            }
+            assertEquals(TtsPlaybackState.Paused, book.display.value.state.playbackState)
+            listening.onActivity { book.stop() }
+        }
+    }
 
     @Test
     fun stopDuringSetupRejectsLatePlayback() = withReader { scenario, reader, _ ->
@@ -85,6 +113,7 @@ class ReaderTtsInstrumentedTest {
             await("mini pause") { book.display.value.state.playbackState == TtsPlaybackState.Paused }
             composeRule.onNodeWithTag("audio.miniPlayer.playPause").performClick()
             await("mini resume") { book.display.value.state.playbackState == TtsPlaybackState.Playing }
+            composeRule.onNodeWithTag("audio.miniPlayer.more").performClick()
             composeRule.onNodeWithTag("audio.miniPlayer.stop").performClick()
             assertNull(runtime.current.value)
         }

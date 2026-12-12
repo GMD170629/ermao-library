@@ -248,6 +248,7 @@ fun WorkDetailScreen(
         })
     },
     onOpenSelectedResource: (ResourceContent) -> Unit = {},
+    onListen: (ResourceContent) -> Unit = {},
     onOpenReadingUnit: (ResourceContent, com.ermao.library.shared.modules.library.domain.ReadingUnit) -> Unit = { _, _ -> },
     onOpenDownloadedResource: (AndroidDownloadRecord) -> Unit = {},
     onSelectReadingStatus: (BookDetailActionScope, WorkReadingStatus) -> Unit = { _, _ -> },
@@ -437,6 +438,7 @@ fun WorkDetailScreen(
                     downloadRecordsByResource = downloadRecordsByResource,
                     activeDownloadResourceIds = activeDownloadResourceIds,
                     onOpenSelectedResource = openResource,
+                    onListen = onListen,
                     onOpenReadingUnit = onOpenReadingUnit,
                     coverRefreshToken = coverRefreshToken,
                     listState = detailListState,
@@ -536,6 +538,7 @@ private fun WorkDetailBody(
     downloadRecordsByResource: Map<String, AndroidDownloadRecord>,
     activeDownloadResourceIds: Set<String>,
     onOpenSelectedResource: (ResourceContent) -> Unit,
+    onListen: (ResourceContent) -> Unit,
     onOpenReadingUnit: (ResourceContent, com.ermao.library.shared.modules.library.domain.ReadingUnit) -> Unit,
     coverRefreshToken: Int,
     listState: LazyListState,
@@ -629,6 +632,7 @@ private fun WorkDetailBody(
                 readingStatusBusy = readingStatusBusy,
                 onToggleReadingStatus = onToggleReadingStatus,
                 onOpenSelectedResource = onOpenSelectedResource,
+                onListen = onListen,
             )
         }
         if ((state.isBookRoot || state.presentation == BookDetailPresentation.ResourceDetail) && content.hasDescription) {
@@ -726,6 +730,7 @@ private fun WorkDetailActionRow(
     readingStatusBusy: Boolean,
     onToggleReadingStatus: () -> Unit,
     onOpenSelectedResource: (ResourceContent) -> Unit,
+    onListen: (ResourceContent) -> Unit,
 ) {
     val theme = WarmPageThemeValues
     val primaryAction = workDetailPrimaryActionPresentation(
@@ -774,21 +779,33 @@ private fun WorkDetailActionRow(
         )
     }
     Column(verticalArrangement = Arrangement.spacedBy(theme.spacing.one)) {
-        WarmPagePrimaryAction(
-            label = primaryLabel,
-            trailingIcon = if (selectedResource?.readerType.equals("audio", true)) Icons.Outlined.Headphones else Icons.Filled.PlayArrow,
-            onClick = {
-                selectedResource?.let { resource ->
-                    when (primaryAction.intent) {
-                        WorkDetailPrimaryActionIntent.OpenSelectedVolume -> onOpenSelectedResource(resource)
-                        WorkDetailPrimaryActionIntent.Unavailable,
-                        -> Unit
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(theme.spacing.one)) {
+            WarmPagePrimaryAction(
+                label = primaryLabel,
+                trailingIcon = if (selectedResource?.readerType.equals("audio", true)) Icons.Outlined.Headphones else Icons.Filled.PlayArrow,
+                onClick = {
+                    selectedResource?.let { resource ->
+                        when (primaryAction.intent) {
+                            WorkDetailPrimaryActionIntent.OpenSelectedVolume -> onOpenSelectedResource(resource)
+                            WorkDetailPrimaryActionIntent.Unavailable,
+                            -> Unit
+                        }
                     }
-                }
-            },
-            enabled = primaryAction.enabled,
-            modifier = Modifier.fillMaxWidth().testTag("work-reader-action"),
-        )
+                },
+                enabled = primaryAction.enabled,
+                modifier = Modifier.weight(1f).testTag("work-reader-action"),
+            )
+            if (selectedResource != null && selectedResource.readerType.equals("reflowable", true) &&
+                ReaderFormatSupport.canReadOriginal(selectedResource.readerType, selectedResource.format)) {
+                com.ermao.library.ui.components.WarmPageSecondaryAction(
+                    label = stringResource(R.string.reader_tts_title),
+                    leadingIcon = Icons.Outlined.Headphones,
+                    modifier = Modifier.testTag("work-listen-action"),
+                    enabled = primaryAction.enabled,
+                    onClick = { onListen(selectedResource) },
+                )
+            }
+        }
         Row(Modifier.fillMaxWidth().testTag("work-detail-actions")) {
             WorkDetailQuickAction(
                 icon = downloadIcon,
