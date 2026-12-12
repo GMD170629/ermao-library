@@ -1,11 +1,11 @@
-"""ORM persistence for non-import worker runtime heartbeats."""
+"""ORM persistence for worker runtime heartbeats."""
 
 from __future__ import annotations
 
 import logging
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from sqlalchemy import case, update
@@ -125,7 +125,7 @@ class QueueHeartbeatPump:
         self._heartbeat_interval = min(10.0, max(1.0, poll_interval_seconds))
         self._stop_event = threading.Event()
         self._write_lock = threading.Lock()
-        self._write_attempt = 0
+        self._pending_processed_at: int | None = None
         self._thread: threading.Thread | None = None
         self._status = "running"
         self._owner_thread: threading.Thread | None = None
@@ -148,7 +148,17 @@ class QueueHeartbeatPump:
         status: str | None = None,
     ) -> None:
         with self._write_lock:
-            self._write_attempt += 1
+            recorded_at = now_timestamp_ms()
+            # The import loop reports after every book. Its existing heartbeat
+            # thread can publish the last success without another writer per
+            # book. Status changes, errors and the periodic pulse write now.
+            if (
+                self._queue_name == "import" and status == self._status == "running"
+                and error is None and self._thread is not None and self._thread.is_alive()
+            ):
+                if processed:
+                    self._pending_processed_at = recorded_at
+                return
             with deferred_exception_persistence(
             ) as pending:
                 if status is not None:
@@ -157,15 +167,18 @@ class QueueHeartbeatPump:
                     queue_name=self._queue_name,
                     instance_id=self._instance_id,
                     poll_interval_seconds=self._poll_interval_seconds,
-                    recorded_at=now_timestamp_ms(),
+                    recorded_at=recorded_at,
                     processed=processed,
                     error=error,
                     status=self._status,
                 )
+                if prepared.processed_at is None and self._pending_processed_at is not None:
+                    prepared = replace(prepared, processed_at=self._pending_processed_at)
                 prepared_write = prepare_queue_heartbeat_write(prepared)
                 try:
                     with self._session_factory() as db, SystemWriteTransaction(db):
                         write_prepared_queue_runtime(db, prepared_write)
+                    self._pending_processed_at = None
                 # Heartbeat persistence is best-effort; contain adapter failures so
                 # they cannot terminate the worker loop.
                 except Exception as exc:  # noqa: BLE001
@@ -186,12 +199,13 @@ class QueueHeartbeatPump:
         self._stop_event.set()
         if self._thread is not None:
             self._thread.join(timeout=self._heartbeat_interval + 1)
-        prepared_stop = prepare_queue_stopped_write(
-            self._queue_name,
-            self._instance_id,
-            now=now_timestamp_ms(),
-        )
         with self._write_lock:
+            prepared_stop = prepare_queue_stopped_write(
+                self._queue_name,
+                self._instance_id,
+                now=now_timestamp_ms(),
+                processed_at=self._pending_processed_at,
+            )
             with deferred_exception_persistence(
             ) as pending:
                 try:
@@ -245,8 +259,9 @@ def prepare_queue_stopped_write(
     instance_id: str,
     *,
     now: int,
+    processed_at: int | None = None,
 ) -> PreparedQueueRuntimeWrite:
-    return PreparedQueueRuntimeWrite(
+    statement = (
         update(QueueRuntimeState)
         .where(
             QueueRuntimeState.queue_name == queue_name,
@@ -254,6 +269,9 @@ def prepare_queue_stopped_write(
         )
         .values(status="stopped", heartbeat_at=now, updated_at=now)
     )
+    if processed_at is not None:
+        statement = statement.values(last_processed_at=processed_at, last_error=None)
+    return PreparedQueueRuntimeWrite(statement)
 
 
 def queue_runtime_view(db: Session, queue_name: str) -> dict[str, Any] | None:
