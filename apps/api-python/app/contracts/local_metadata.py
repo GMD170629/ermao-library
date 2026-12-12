@@ -30,7 +30,15 @@ def validate_local_metadata_priority(
     return cast(tuple[LocalMetadataSource, ...], normalized)
 
 
+def filename_source_order(
+    order: tuple[LocalMetadataSource, ...], template: str | None
+) -> tuple[LocalMetadataSource, ...]:
+    """A custom filename fills gaps, preserving the configured OPF/embedded order."""
+    return (*[s for s in order if s != "PATH"], "PATH") if template else order
+
+
 __all__ = [
+    "filename_source_order",
     "DEFAULT_LOCAL_METADATA_PRIORITY",
     "LocalMetadataSource",
     "validate_local_metadata_priority",

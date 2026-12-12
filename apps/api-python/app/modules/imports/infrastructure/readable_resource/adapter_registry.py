@@ -161,6 +161,7 @@ class RegistryResourceAdapterExecutor(ResourceAdapterExecutorPort):
         resource_absolute_path: Path,
         adapter: ResourceAdapterSpec,
         local_metadata_priority: tuple[LocalMetadataSource, ...],
+        filename_template: str | None = None,
     ) -> ResolvedLocalMetadata | None:
         """Read directory-owned path/sidecar candidates separately from file results."""
         if not adapter.is_directory_adapter:
@@ -170,6 +171,7 @@ class RegistryResourceAdapterExecutor(ResourceAdapterExecutorPort):
                 resource_absolute_path,
                 source_format=adapter.format_label,
                 source_order=local_metadata_priority,
+                filename_template=filename_template,
             )
         # Cache only the current image resource within a scan round. A single
         # slot bounds memory; source revisions invalidate it even within a round.
@@ -183,6 +185,7 @@ class RegistryResourceAdapterExecutor(ResourceAdapterExecutorPort):
             )
             directory_key = (
                 resource_absolute_path,
+                filename_template,
                 local_metadata_priority,
                 tuple(
                     (item.stat().st_mtime_ns, item.stat().st_size)
@@ -205,6 +208,7 @@ class RegistryResourceAdapterExecutor(ResourceAdapterExecutorPort):
                 source_format=adapter.format_label,
                 resource_path=resource_absolute_path,
                 source_order=local_metadata_priority,
+                filename_template=filename_template,
             )
             if directory_key is not None:
                 self._directory_metadata_key = directory_key
@@ -221,6 +225,7 @@ class RegistryResourceAdapterExecutor(ResourceAdapterExecutorPort):
         local_metadata_priority: tuple[
             LocalMetadataSource, ...
         ] = DEFAULT_LOCAL_METADATA_PRIORITY,
+        filename_template: str | None = None,
     ) -> FileParseResult:
         if not absolute_path.is_file():
             return FileParseResult(
@@ -291,6 +296,7 @@ class RegistryResourceAdapterExecutor(ResourceAdapterExecutorPort):
                 embedded=embedded,
                 audio=local_audio_metadata,
                 source_order=local_metadata_priority,
+                filename_template=filename_template,
             )
             resolved = resolve_local_metadata(
                 tuple(c for c in file_metadata.candidates if c.source == "EMBEDDED"),
@@ -304,6 +310,7 @@ class RegistryResourceAdapterExecutor(ResourceAdapterExecutorPort):
                 embedded=embedded,
                 audio=local_audio_metadata,
                 source_order=local_metadata_priority,
+                filename_template=filename_template,
             )
         title = (
             resolved.metadata.volume_title

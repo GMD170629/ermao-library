@@ -2441,5 +2441,14 @@
   "TXT 解码器无法解码此文件。": "The TXT decoder could not decode this file.",
   "TXT 解析器未找到可读文本。": "The TXT parser found no readable text.",
   "URL 加 ?debug=0 可关闭持久开关": "URL plus ?debug=0 to close the persistent switch",
-  "useAudioPlayback 必须在 AudioPlaybackProvider 内使用": "Use AudioPlayback to use in AudioPlaybackProvider"
+  "useAudioPlayback 必须在 AudioPlaybackProvider 内使用": "Use AudioPlayback to use in AudioPlaybackProvider",
+  "文件名元数据模板": "Filename metadata template",
+  "留空使用默认识别。模板只补充书内和 OPF 缺少的字段，未匹配时保留原名。更改后下次扫描会更新已有图书。": "Leave blank for default detection. Templates fill gaps in embedded and OPF metadata. Unmatched names are kept as is. Changes apply to existing books on the next scan.",
+  "使用示例": "Use example",
+  "预览文件名或目录名": "Preview a filename or folder name",
+  "按目录名预览": "Preview as a folder name",
+  "正在预览…": "Generating preview…",
+  "预览失败，请重试": "Preview failed. Try again.",
+  "请使用示例中的字段，每个字段只写一次，字段之间加分隔符。": "Use the fields in the example once each, separated by literal text.",
+  "未匹配，请检查分隔符和年份。": "No match. Check the separators and year."
 }

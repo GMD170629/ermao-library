@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import re
 from typing import Literal
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
+from app.core.publication_date import validated_publication_date
 from app.contracts.publication_metadata import PublicationMetadata
 from app.contracts.publication_titles import titles_from_local_source
 
@@ -113,11 +114,66 @@ _EXTENSIONS = frozenset(
 )
 
 
+_PLACEHOLDER = re.compile(r"\{(title|subtitle|publisher|year)\}")
+
+
+def validate_filename_template(template: str) -> str:
+    """Placeholders are delimited by literal text, never user regex syntax."""
+    pieces = _PLACEHOLDER.split(template)
+    literals, names = pieces[::2], pieces[1::2]
+    if (
+        not names or len(names) != len(set(names))
+        or any("{" in text or "}" in text for text in literals)
+        or any(not text for text in literals[1:-1])
+    ):
+        raise ValueError("INVALID_FILENAME_TEMPLATE")
+    return template
+
+
+def match_filename_template(
+    name: str, template: str, *, is_directory: bool = False
+) -> PublicationMetadata | None:
+    """Match the entire stem. Internal separators split at the first occurrence."""
+    stem = _source_title(name, is_directory=is_directory)
+    parts = _PLACEHOLDER.split(validate_filename_template(template))
+    if not stem.startswith(parts[0]) or not stem.endswith(parts[-1]):
+        return None
+    start = len(parts[0])
+    values: dict[str, str] = {}
+    for index in range(1, len(parts), 2):
+        delimiter = parts[index + 1]
+        end = (
+            len(stem) - len(delimiter) if index + 2 == len(parts)
+            else stem.find(delimiter, start)
+        )
+        if end <= start:
+            return None
+        value = stem[start:end].strip()
+        if not value:
+            return None
+        values[parts[index]] = value
+        start = end + len(delimiter)
+    year = values.get("year")
+    if year and (len(year) != 4 or not validated_publication_date(year)):
+        return None
+    return PublicationMetadata(
+        title=values.get("title"), volume_title=values.get("title"),
+        subtitle=values.get("subtitle"), publisher=values.get("publisher"),
+        published_at=year,
+    )
+
+
 def metadata_from_source_name(
-    name: str, *, is_directory: bool, target: Literal["book", "resource"] = "book"
+    name: str, *, is_directory: bool, target: Literal["book", "resource"] = "book",
+    template: str | None = None,
 ) -> PublicationMetadata:
     """Interpret the anchor name only. Naming never determines Book placement."""
     raw = _source_title(name, is_directory=is_directory)
+    if template:
+        matched = match_filename_template(name, template, is_directory=is_directory)
+        if matched:
+            return replace(matched, title=matched.title or raw, volume_title=matched.volume_title or raw)
+        return PublicationMetadata(title=raw, volume_title=raw)
     parts = _name_parts(raw)
     explicit = _explicit_title_author(raw, parts) if parts else None
     title, author = explicit or (

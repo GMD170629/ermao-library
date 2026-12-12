@@ -404,6 +404,7 @@ class ResourceAdapterExecutorPort(Protocol):
         resource_absolute_path: Path,
         adapter: ResourceAdapterSpec,
         local_metadata_priority: tuple[LocalMetadataSource, ...],
+        filename_template: str | None = None,
     ) -> ResolvedLocalMetadata | None:
         """Read directory-owned metadata outside file extraction and transactions."""
 
@@ -415,6 +416,7 @@ class ResourceAdapterExecutorPort(Protocol):
         adapter: ResourceAdapterSpec,
         role: AssetRole,
         local_metadata_priority: tuple[LocalMetadataSource, ...],
+        filename_template: str | None = None,
     ) -> FileParseResult: ...
 
 

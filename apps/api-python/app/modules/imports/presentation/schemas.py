@@ -5,11 +5,12 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from app.contracts.http import HttpContractModel, SuccessEnvelope
 from app.contracts.http_errors import HttpContractError
 from app.modules.library.public import LibraryOrganizationMode
+from app.modules.metadata.public import validate_filename_template
 
 
 class Library(HttpContractModel):
@@ -21,6 +22,7 @@ class Library(HttpContractModel):
     root_path: str = Field(alias="rootPath")
     organization_mode: LibraryOrganizationMode = Field(alias="organizationMode")
     enabled: bool
+    filename_template: str | None = Field(default=None, alias="filenameTemplate")
     ignore_patterns: str | None = Field(default=None, alias="ignorePatterns")
     ignore_hidden: bool = Field(alias="ignoreHidden")
     min_file_size_bytes: int = Field(alias="minFileSizeBytes")
@@ -29,7 +31,33 @@ class Library(HttpContractModel):
     updated_at: datetime = Field(alias="updatedAt")
 
 
-class CreateLibraryRequest(HttpContractModel):
+class FilenameTemplateRequest(HttpContractModel):
+    filename_template: str | None = Field(default=None, alias="filenameTemplate")
+
+    @field_validator("filename_template")
+    @classmethod
+    def validate_template(cls, value: str | None) -> str | None:
+        return validate_filename_template(value) if value and value.strip() else None
+
+
+class FilenamePreviewRequest(HttpContractModel):
+    template: str
+    name: str
+    directory: bool = False
+
+
+class FilenamePreviewPayload(HttpContractModel):
+    status: Literal["invalid", "unmatched", "matched"]
+    title: str | None = None
+    subtitle: str | None = None
+    publisher: str | None = None
+    year: str | None = None
+
+
+FilenamePreviewResponse = SuccessEnvelope[FilenamePreviewPayload]
+
+
+class CreateLibraryRequest(FilenameTemplateRequest):
     allow_empty_library_cleanup: bool = Field(
         default=False, alias="allowEmptyLibraryCleanup"
     )
@@ -43,7 +71,7 @@ class CreateLibraryRequest(HttpContractModel):
     description: str | None = None
 
 
-class UpdateLibraryRequest(HttpContractModel):
+class UpdateLibraryRequest(FilenameTemplateRequest):
     allow_empty_library_cleanup: bool | None = Field(
         default=None, alias="allowEmptyLibraryCleanup"
     )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from app.contracts.local_metadata import LocalMetadataSource
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -78,6 +79,7 @@ class LibrarySourceTreeConfig:
     probe_time_budget_ms: int
     allow_empty_library_cleanup: bool = False
     metadata_priority: tuple[str, ...] = ()
+    filename_template: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -376,7 +378,7 @@ class BookResourceRepositoryPort(Protocol):
     ) -> None:
         """Persist one asset's observations; do not merge resource metadata."""
 
-    def refresh_resource_local_metadata(self, resource_id: str) -> None: ...
+    def refresh_resource_local_metadata(self, resource_id: str, priority: tuple[LocalMetadataSource, ...]) -> None: ...
 
     def apply_local_metadata(
         self,

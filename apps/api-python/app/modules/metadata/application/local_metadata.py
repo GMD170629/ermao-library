@@ -127,6 +127,7 @@ class FilesystemLocalMetadataInspector:
         embedded: LocalMetadataCandidate | None = None,
         sidecar: LocalMetadataCandidate | None = None,
         source_order: tuple[LocalMetadataSource, ...] = DEFAULT_LOCAL_METADATA_PRIORITY,
+        filename_template: str | None = None,
     ) -> ResolvedLocalMetadata:
         """Read and resolve local metadata for one source path.
 
@@ -159,6 +160,7 @@ class FilesystemLocalMetadataInspector:
             audio=resolved_audio,
             sidecar=sidecar,
             sidecar_reader=self._sidecar_reader,
+            filename_template=filename_template,
             source_order=source_order,
         )
 
@@ -173,6 +175,7 @@ def _parse_local_metadata(
     sidecar: LocalMetadataCandidate | None = None,
     sidecar_reader: _LocalSidecarCandidateReader | None = None,
     source_order: tuple[LocalMetadataSource, ...] = DEFAULT_LOCAL_METADATA_PRIORITY,
+    filename_template: str | None = None,
 ) -> ResolvedLocalMetadata:
     """Compose and resolve local metadata for one existing source.
 
@@ -228,7 +231,8 @@ def _parse_local_metadata(
         LocalMetadataCandidate(
             source="PATH",
             metadata=metadata_from_source_name(
-                metadata_source.name, is_directory=has_directory_path, target="resource"
+                metadata_source.name, is_directory=has_directory_path, target="resource",
+                template=filename_template,
             ),
         )
     ]

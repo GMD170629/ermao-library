@@ -40,6 +40,7 @@ def _library_view(row: Library) -> dict[str, object]:
         "rootPath": row.root_path,
         "organizationMode": row.organization_mode,
         "enabled": bool(row.enabled),
+        "filenameTemplate": row.filename_template,
         "ignorePatterns": row.ignore_patterns,
         "ignoreHidden": bool(row.ignore_hidden),
         "allowEmptyLibraryCleanup": bool(row.allow_empty_library_cleanup),

@@ -58,6 +58,8 @@ from app.modules.imports.application.library_paths import (
 from app.modules.imports.presentation.path_helpers import enabled_library_for_path
 from app.modules.imports.presentation.schemas import (
     CreateLibraryRequest,
+    FilenamePreviewRequest,
+    FilenamePreviewResponse,
     DeletedLibraryResponse,
     ImportBadRequestError,
     ImportConflictError,
@@ -76,6 +78,7 @@ from app.modules.imports.presentation.schemas import (
 from app.modules.imports.presentation.writes import router as writes_router
 from app.modules.imports.public import parse_release_title
 from app.modules.library.public import LibraryOrganizationMode
+from app.modules.metadata.public import match_filename_template
 from app.schemas.responses import fail, ok
 from app.services.system_events import prepare_system_event
 
@@ -293,6 +296,29 @@ def library_tree(
     return ok({"node": node})
 
 
+@router.post("/libraries/filename-preview", response_model=FilenamePreviewResponse)
+def preview_filename(
+    payload: FilenamePreviewRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> FilenamePreviewResponse | Response:
+    _, auth_error = _auth(db, request, settings)
+    if auth_error:
+        return auth_error
+    try:
+        match = match_filename_template(payload.name, payload.template, is_directory=payload.directory)
+    except ValueError as error:
+        capture_exception(error)
+        return ok({"status": "invalid"})
+    if match is None:
+        return ok({"status": "unmatched"})
+    return ok({
+        "status": "matched", "title": match.title, "subtitle": match.subtitle,
+        "publisher": match.publisher, "year": match.published_at,
+    })
+
+
 @router.post("/libraries", response_model=LibraryResponse)
 def create_library(
     payload: CreateLibraryRequest,
@@ -333,6 +359,7 @@ def create_library(
         "organizationMode": payload.organization_mode.value,
         "enabled": payload.enabled,
         "sortOrder": 0,
+        "filenameTemplate": payload.filename_template,
         "ignorePatterns": payload.ignore_patterns,
         "ignoreHidden": payload.ignore_hidden,
         "allowEmptyLibraryCleanup": payload.allow_empty_library_cleanup,

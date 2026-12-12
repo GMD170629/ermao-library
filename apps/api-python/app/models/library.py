@@ -58,6 +58,7 @@ class Library(Base):
         default=False,
         server_default="0",
     )
+    filename_template: Mapped[str | None] = mapped_column("filenameTemplate", Text, nullable=True)
     ignore_patterns: Mapped[str | None] = mapped_column(
         "ignorePatterns", Text, nullable=True
     )

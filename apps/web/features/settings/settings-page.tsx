@@ -8,6 +8,7 @@ import { useConfirm, useToast } from '../../components/ui/feedback';
 import { useI18n } from '../../i18n/provider';
 import { PageTitle } from '../../components/ui/page-title';
 import { Select } from '../../components/ui/select';
+import { FilenameTemplateField } from './filename-template-field';
 import * as backupsApi from './api/backups-client';
 import type { BackupItem } from './api/backups-client';
 import { I18nText } from '@/i18n/provider';
@@ -28,6 +29,7 @@ type Library = {
   name: string;
   rootPath: string;
   enabled: boolean;
+  filenameTemplate?: string | null;
   ignorePatterns?: string | null;
   ignoreHidden: boolean;
   minFileSizeBytes: number;
@@ -60,6 +62,7 @@ export function SettingsPage({ embedded = false, initialSection }: { embedded?: 
   const [backups, setBackups] = useState<BackupItem[]>([]);
   const [name, setName] = useState('我的书库');
   const [rootPath, setRootPath] = useState('');
+  const [filenameTemplate, setFilenameTemplate] = useState('');
   const [ignorePatterns, setIgnorePatterns] = useState('');
   const [ignoreHidden, setIgnoreHidden] = useState(true);
   const [allowEmptyLibraryCleanup, setAllowEmptyLibraryCleanup] = useState(false);
@@ -137,7 +140,7 @@ export function SettingsPage({ embedded = false, initialSection }: { embedded?: 
     const response = await fetch('/api/libraries', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, rootPath, organizationMode, enabled: true, ignorePatterns, ignoreHidden, allowEmptyLibraryCleanup, minFileSizeBytes: Math.max(0, Math.round(Number(minFileSizeKb || 0) * 1024)) })
+      body: JSON.stringify({ name, rootPath, organizationMode, enabled: true, filenameTemplate: filenameTemplate || null, ignorePatterns, ignoreHidden, allowEmptyLibraryCleanup, minFileSizeBytes: Math.max(0, Math.round(Number(minFileSizeKb || 0) * 1024)) })
     });
     const payload = (await response.json()) as { ok: boolean; error?: { message: string } };
     if (!payload.ok) {
@@ -151,6 +154,7 @@ export function SettingsPage({ embedded = false, initialSection }: { embedded?: 
     toast.success('书库已保存');
     await loadPaths();
     notifyLibrarySourcesChanged();
+    setFilenameTemplate('');
     setShowCreateFolder(false);
     setPathBusy('');
   }
@@ -236,7 +240,7 @@ export function SettingsPage({ embedded = false, initialSection }: { embedded?: 
     }
   }
 
-  async function saveFolderSettings(path: Library, updates: Pick<Library, 'name' | 'rootPath' | 'ignorePatterns' | 'ignoreHidden' | 'allowEmptyLibraryCleanup' | 'minFileSizeBytes' | 'organizationMode'>) {
+  async function saveFolderSettings(path: Library, updates: Pick<Library, 'name' | 'rootPath' | 'filenameTemplate' | 'ignorePatterns' | 'ignoreHidden' | 'allowEmptyLibraryCleanup' | 'minFileSizeBytes' | 'organizationMode'>) {
     setError('');
     setMessage('');
     setRuleBusy(path.id);
@@ -376,6 +380,7 @@ export function SettingsPage({ embedded = false, initialSection }: { embedded?: 
                 <LibraryFormFields
                   name={name} setName={setName} rootPath={rootPath} setRootPath={setRootPath}
                   organizationMode={organizationMode} setOrganizationMode={setOrganizationMode}
+                  filenameTemplate={filenameTemplate} setFilenameTemplate={setFilenameTemplate}
                   ignorePatterns={ignorePatterns} setIgnorePatterns={setIgnorePatterns}
                   ignoreHidden={ignoreHidden} setIgnoreHidden={setIgnoreHidden}
                   allowEmptyLibraryCleanup={allowEmptyLibraryCleanup} setAllowEmptyLibraryCleanup={setAllowEmptyLibraryCleanup}
@@ -517,12 +522,13 @@ function LibraryEditor({
 }: {
   path: Library;
   saving: boolean;
-  onSave: (path: Library, updates: Pick<Library, 'name' | 'rootPath' | 'ignorePatterns' | 'ignoreHidden' | 'allowEmptyLibraryCleanup' | 'minFileSizeBytes' | 'organizationMode'>) => Promise<void>;
+  onSave: (path: Library, updates: Pick<Library, 'name' | 'rootPath' | 'filenameTemplate' | 'ignorePatterns' | 'ignoreHidden' | 'allowEmptyLibraryCleanup' | 'minFileSizeBytes' | 'organizationMode'>) => Promise<void>;
   onClose: () => void;
 }) {
   const { t: i18nAttribute } = useAttributeI18n();
   const [folderName, setFolderName] = useState(path.name);
   const [folderPath, setFolderPath] = useState(path.rootPath);
+  const [filenameTemplate, setFilenameTemplate] = useState(path.filenameTemplate ?? '');
   const [patterns, setPatterns] = useState(path.ignorePatterns ?? '');
   const [hidden, setHidden] = useState(path.ignoreHidden);
   const [allowEmptyLibraryCleanup, setAllowEmptyLibraryCleanup] = useState(path.allowEmptyLibraryCleanup ?? false);
@@ -532,6 +538,7 @@ function LibraryEditor({
   useEffect(() => {
     setFolderName(path.name);
     setFolderPath(path.rootPath);
+    setFilenameTemplate(path.filenameTemplate ?? '');
     setPatterns(path.ignorePatterns ?? '');
     setHidden(path.ignoreHidden);
     setAllowEmptyLibraryCleanup(path.allowEmptyLibraryCleanup ?? false);
@@ -544,7 +551,7 @@ function LibraryEditor({
       event.preventDefault();
       if (saving || !folderName.trim() || !folderPath.trim()) return;
       void onSave(path, {
-        name: folderName.trim(), rootPath: folderPath, ignorePatterns: patterns,
+        name: folderName.trim(), rootPath: folderPath, filenameTemplate: filenameTemplate || null, ignorePatterns: patterns,
         ignoreHidden: hidden, organizationMode: mode, allowEmptyLibraryCleanup,
         minFileSizeBytes: Math.max(0, Math.round(Number(minSizeKb || 0) * 1024))
       });
@@ -558,6 +565,7 @@ function LibraryEditor({
       <LibraryFormFields
         name={folderName} setName={setFolderName} rootPath={folderPath} setRootPath={setFolderPath}
         organizationMode={mode} setOrganizationMode={setMode}
+        filenameTemplate={filenameTemplate} setFilenameTemplate={setFilenameTemplate}
         ignorePatterns={patterns} setIgnorePatterns={setPatterns}
         ignoreHidden={hidden} setIgnoreHidden={setHidden}
         allowEmptyLibraryCleanup={allowEmptyLibraryCleanup} setAllowEmptyLibraryCleanup={setAllowEmptyLibraryCleanup}
@@ -578,13 +586,14 @@ const libraryFormClassName = "grid w-full grid-cols-1 gap-5 rounded-[20px] borde
 
 function LibraryFormFields({
   name, setName, rootPath, setRootPath, organizationMode, setOrganizationMode,
-  ignorePatterns, setIgnorePatterns, ignoreHidden, setIgnoreHidden,
+  filenameTemplate, setFilenameTemplate, ignorePatterns, setIgnorePatterns, ignoreHidden, setIgnoreHidden,
   allowEmptyLibraryCleanup, setAllowEmptyLibraryCleanup,
   minFileSizeKb, setMinFileSizeKb, showRules, onToggleRules, rulesSummary
 }: {
   name: string; setName: (value: string) => void;
   rootPath: string; setRootPath: (value: string) => void;
   organizationMode: OrganizationMode; setOrganizationMode: (value: OrganizationMode) => void;
+  filenameTemplate: string; setFilenameTemplate: (value: string) => void;
   ignorePatterns: string; setIgnorePatterns: (value: string) => void;
   ignoreHidden: boolean; setIgnoreHidden: (value: boolean) => void;
   allowEmptyLibraryCleanup: boolean; setAllowEmptyLibraryCleanup: (value: boolean) => void;
@@ -628,6 +637,7 @@ function LibraryFormFields({
       </button>
       {showRules ? (
         <div className="grid min-w-0 grid-cols-1 gap-5 md:col-span-2 md:grid-cols-2 md:gap-6">
+          <FilenameTemplateField value={filenameTemplate} onChange={setFilenameTemplate} />
           <label className="min-w-0 md:col-span-2">
             <span className="text-sm font-medium text-slate-700"><I18nText>自定义忽略规则</I18nText></span>
             <textarea

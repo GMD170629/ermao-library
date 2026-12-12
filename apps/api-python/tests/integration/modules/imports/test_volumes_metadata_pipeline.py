@@ -621,3 +621,54 @@ def test_wiki_book_anchors_ignore_matching_titles(tmp_path: Path, mode: str) -> 
                 before = anchors
     finally:
         engine.dispose()
+
+
+TEMPLATE = "{title}.{subtitle}[{publisher}][{year}]"
+
+
+def _scan_and_finish(db: Session, settings: Settings, library_id: str) -> None:
+    pipeline = build_readable_resource_pipeline(db, settings)
+    pipeline.continue_import.execute(ContinueLibraryImport(library_id))
+    worker = build_readable_resource_worker(pipeline)
+    for _ in range(40):
+        outcome = worker.process_once()
+        assert outcome not in {"failed", "cancelled"}
+        if outcome == "idle":
+            db.expire_all()
+            return
+    pytest.fail("import did not finish")
+
+
+def test_template_only_fills_missing_embedded_and_opf_fields(
+    db_session: Session, test_settings: Settings, tmp_path: Path
+) -> None:
+    db = db_session
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "变形金刚.组合金刚之战[浙江科学技术出版社][2018].txt").write_text("正文", encoding="utf8")
+    epub = root / "文件标题.副标题[文件出版社][2018].epub"
+    _write_epub(epub, title="书内标题", author="作者", cover=_png((1, 2, 3)))
+    epub.with_suffix(".opf").write_text(
+        '<package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata>'
+        '<dc:publisher>OPF 出版社</dc:publisher><dc:date>2017-05</dc:date>'
+        '</metadata></package>', encoding="utf8"
+    )
+    db.add(Library(id="lib", name="Library", root_path=str(root), organization_mode="FLAT",
+                   min_file_size_bytes=0, filename_template=TEMPLATE))
+    policy = db.get(OrganizePolicy, "default")
+    if policy is None:
+        policy = OrganizePolicy(id="default")
+        db.add(policy)
+    policy.local_metadata_priority_json = '["PATH","SIDECAR_OPF","EMBEDDED"]'
+    db.commit()
+    _scan_and_finish(db, test_settings, "lib")
+    books = {m.title: m.author for m in db.scalars(select(LibraryBookMetadata))}
+    assert books == {"变形金刚": None, "书内标题": "作者"}
+    details = {
+        m.title: (m.subtitle, m.publisher, m.published_partial)
+        for m in db.scalars(select(LibraryReadableResourceMetadata))
+    }
+    assert details == {
+        "变形金刚": ("组合金刚之战", "浙江科学技术出版社", "2018"),
+        "书内标题": ("副标题", "OPF 出版社", "2017-05"),
+    }

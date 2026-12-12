@@ -33,6 +33,7 @@ class ImportedBookSnapshot:
     cover_protected: bool
     metadata_updated_at: datetime | None = None
     organization_mode: LibraryOrganizationMode = LibraryOrganizationMode.VOLUMES
+    filename_template: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

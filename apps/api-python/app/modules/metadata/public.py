@@ -14,7 +14,11 @@ from app.modules.metadata.application.standard_writeback import (
     StandardWritePlanStore,
     StandardWriteStatus,
 )
-from app.modules.metadata.domain.source_name import metadata_from_source_name
+from app.modules.metadata.domain.source_name import (
+    match_filename_template,
+    metadata_from_source_name,
+    validate_filename_template,
+)
 
 """Public metadata capability contracts."""
 
@@ -99,7 +103,9 @@ __all__ = [
     "cover_media_type",
     "enabled_metadata_provider_ids",
     "load_metadata_writeback_projection",
+    "match_filename_template",
     "metadata_from_source_name",
+    "validate_filename_template",
     "metadata_writeback_enabled",
     "parse_opf_metadata",
     "persist_metadata_writeback_intents",

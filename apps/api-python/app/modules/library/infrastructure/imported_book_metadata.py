@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.contracts.library_layout import LibraryOrganizationMode
+from app.contracts.local_metadata import filename_source_order
 from app.contracts.local_metadata_snapshot import (
     LocalMetadataObservation,
     decode_observations,
@@ -137,6 +138,7 @@ class SqlAlchemyImportedBookMetadata:
             "cover_path" in protected_fields(metadata.protected_fields),
             metadata.updated_at,
             LibraryOrganizationMode(library.organization_mode),
+            library.filename_template,
         )
 
     def inspect(self, snapshot: ImportedBookSnapshot) -> IdentifiedBookMetadata:
@@ -156,7 +158,8 @@ class SqlAlchemyImportedBookMetadata:
             )
         grouped = merge_observations(observations)
         grouped["PATH"] = metadata_from_source_name(
-            Path(snapshot.relative_path).name, is_directory=snapshot.is_directory
+            Path(snapshot.relative_path).name, is_directory=snapshot.is_directory,
+            template=snapshot.filename_template,
         )
         if snapshot.organization_mode is LibraryOrganizationMode.FLAT:
             # Local parsers retain the full publication title as volume_title
@@ -176,7 +179,9 @@ class SqlAlchemyImportedBookMetadata:
             for kind in snapshot.priority
             if kind in grouped
         )
-        result = resolve_local_metadata(candidates, snapshot.priority)
+        result = resolve_local_metadata(
+            candidates, filename_source_order(snapshot.priority, snapshot.filename_template)
+        )
         cover = valid_local_cover(result.cover)
         if cover is None and not snapshot.cover_protected:
             cover = self._read_cover(snapshot.resource_cover_path)
@@ -228,6 +233,11 @@ class SqlAlchemyImportedBookMetadata:
             and metadata.protected_fields == snapshot.protected_fields
             and metadata.updated_at == snapshot.metadata_updated_at
             and self._priority.load() == snapshot.priority
+            and self._db.scalar(
+                select(Library.filename_template)
+                .join(LibraryBook, LibraryBook.library_id == Library.id)
+                .where(LibraryBook.id == snapshot.book_id)
+            ) == snapshot.filename_template
             and (ignore_import_activity or self._idle_check(snapshot.book_id))
         )
 

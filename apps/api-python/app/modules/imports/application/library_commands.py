@@ -140,6 +140,7 @@ def prepare_library_update_values(
         "rootPath": "root_path",
         "organizationMode": "organization_mode",
         "enabled": "enabled",
+        "filenameTemplate": "filename_template",
         "ignorePatterns": "ignore_patterns",
         "ignoreHidden": "ignore_hidden",
         "allowEmptyLibraryCleanup": "allow_empty_library_cleanup",

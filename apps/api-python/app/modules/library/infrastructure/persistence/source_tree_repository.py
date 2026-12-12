@@ -124,6 +124,7 @@ class SqlAlchemyLibraryConfigAdapter(LibraryConfigPort):
             ignore_hidden=bool(library.ignore_hidden),
             allow_empty_library_cleanup=bool(library.allow_empty_library_cleanup),
             ignore_patterns=library.ignore_patterns,
+            filename_template=library.filename_template,
             global_ignore_patterns=(
                 self._global_ignore_patterns_loader()
                 if self._global_ignore_patterns_loader is not None
@@ -971,7 +972,7 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
         asset.local_cover_path = cover_path
         self._session.flush()
 
-    def refresh_resource_local_metadata(self, resource_id: str) -> None:
+    def refresh_resource_local_metadata(self, resource_id: str, priority: tuple[LocalMetadataSource, ...]) -> None:
         """Resolve persisted ready-asset observations in canonical resource order."""
         resource = self._session.get(LibraryReadableResource, resource_id)
         if resource is None:
@@ -999,7 +1000,6 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
                 for candidate in decode_observations(item.local_metadata_candidates)
             )
         )
-        priority = SqlAlchemyLocalMetadataPriority(self._session).load()
         metadata = resolve_local_metadata(
             tuple(
                 LocalMetadataCandidate(source=source, metadata=grouped[source])

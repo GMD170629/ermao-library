@@ -111,3 +111,35 @@ def test_reorder_libraries_requires_an_authenticated_session(client: TestClient)
 
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "UNAUTHORIZED"
+
+
+def test_filename_template_preview_and_library_settings(client: TestClient, tmp_path: Path) -> None:
+    _setup_admin(client)
+    template = "{title}.{subtitle}[{publisher}][{year}]"
+    sample = "变形金刚.组合金刚之战[浙江科学技术出版社][2018].epub"
+    url = "/api/libraries/filename-preview"
+    preview = client.post(url, json={"template": template, "name": sample})
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["data"] == {
+        "status": "matched", "title": "变形金刚", "subtitle": "组合金刚之战",
+        "publisher": "浙江科学技术出版社", "year": "2018",
+    }
+    for rule, name, status in [
+        ("{bad}", sample, "invalid"), (template, "其他.epub", "unmatched"),
+        (template, sample.replace("2018", "abc"), "unmatched"),
+    ]:
+        assert client.post(url, json={"template": rule, "name": name}).json()["data"]["status"] == status
+    root = tmp_path / "example"
+    root.mkdir()
+    response = client.post("/api/libraries", json={
+        "name": "A", "rootPath": str(root), "organizationMode": "FLAT",
+        "filenameTemplate": template,
+    })
+    assert response.status_code == 201, response.text
+    library = response.json()["data"]["library"]
+    assert library["filenameTemplate"] == template
+    target = "/api/libraries/" + library["id"]
+    assert client.patch(target, json={"filenameTemplate": "{oops}"}).status_code >= 400
+    assert client.patch(target, json={"name": "B"}).json()["data"]["library"]["filenameTemplate"] == template
+    updated = client.patch(target, json={"filenameTemplate": None})
+    assert updated.json()["data"]["library"]["filenameTemplate"] is None

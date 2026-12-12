@@ -13,6 +13,7 @@ from typing import Protocol
 from app.contracts.local_metadata import (
     DEFAULT_LOCAL_METADATA_PRIORITY,
     LocalMetadataSource,
+    filename_source_order,
 )
 from app.contracts.local_metadata_snapshot import (
     LocalMetadataObservation,
@@ -179,6 +180,7 @@ class ResourceImportContext:
     root_path: Path
     adapter: ResourceAdapterSpec | None
     local_metadata_priority: tuple[LocalMetadataSource, ...]
+    filename_template: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -423,12 +425,14 @@ class ProcessReadableResourceImportTask:
                 adapter=adapter,
                 role=role,
                 local_metadata_priority=local_metadata_priority,
+                filename_template=context.filename_template,
             )
         resource_metadata = (
             self._adapters.inspect_resource_metadata(
                 resource_absolute_path=resource_absolute,
                 adapter=adapter,
                 local_metadata_priority=local_metadata_priority,
+                filename_template=context.filename_template,
             )
             if parsed.ok and adapter.is_directory_adapter
             else None
@@ -492,6 +496,7 @@ class ProcessReadableResourceImportTask:
                     task_was_cancelled = current_context is None
                     input_changed = current_context is not None and (
                         current_observation != observation
+                        or current_context.filename_template != context.filename_template
                         or current_context.node.observed_size_bytes
                         != context.node.observed_size_bytes
                         or current_context.node.observed_mtime_ns
@@ -608,6 +613,7 @@ class ProcessReadableResourceImportTask:
             resource_absolute_path=absolute,
             adapter=context.adapter,
             local_metadata_priority=context.local_metadata_priority,
+            filename_template=context.filename_template,
         )
         assert metadata is not None
         embedded = tuple(
@@ -647,6 +653,7 @@ class ProcessReadableResourceImportTask:
                     adapter=context.adapter,
                     role=AssetRole.PRIMARY,
                     local_metadata_priority=context.local_metadata_priority,
+                    filename_template=context.filename_template,
                 )
                 if reparsed.ok and reparsed.local_metadata is not None:
                     embedded = tuple(
@@ -781,6 +788,7 @@ class ProcessReadableResourceImportTask:
                     adapter=adapter,
                     role=adapter.asset_role,
                     local_metadata_priority=context.local_metadata_priority,
+                    filename_template=context.filename_template,
                 )
                 if parsed.ok and parsed.asset is not None:
                     title, mime_type = parsed.asset.title, parsed.asset.mime_type
@@ -887,6 +895,7 @@ class ProcessReadableResourceImportTask:
             resource_absolute_path=absolute,
             adapter=adapter,
             local_metadata_priority=context.local_metadata_priority,
+            filename_template=context.filename_template,
         )
         if metadata is None:
             raise ValueError("DIRECTORY_METADATA_UNAVAILABLE")
@@ -1099,16 +1108,19 @@ class ProcessReadableResourceImportTask:
         )
         if resource is None or node is None or resource_node is None:
             return None
+        library = self._libraries.get_library(resource.library_id)
         return ResourceImportContext(
             resource=resource,
             node=node,
             resource_node=resource_node,
-            root_path=self._libraries.get_library(resource.library_id).root_path,
+            root_path=library.root_path,
+            filename_template=library.filename_template,
             adapter=self._resolve_adapter(resource.adapter_id),
-            local_metadata_priority=(
+            local_metadata_priority=filename_source_order(
                 self._metadata_priority.load()
                 if self._metadata_priority is not None
-                else DEFAULT_LOCAL_METADATA_PRIORITY
+                else DEFAULT_LOCAL_METADATA_PRIORITY,
+                library.filename_template,
             ),
         )
 
@@ -1327,7 +1339,9 @@ class ProcessReadableResourceImportTask:
                 if parsed.asset.role is AssetRole.TRACK:
                     self._books_resources.refresh_audio_resource_aggregates(resource_id)
             if local_metadata is not None:
-                self._books_resources.refresh_resource_local_metadata(resource_id)
+                self._books_resources.refresh_resource_local_metadata(
+                    resource_id, local_metadata.source_order
+                )
         else:
             if role is AssetRole.TRACK and ready_assets >= 1:
                 self._books_resources.refresh_audio_resource_aggregates(resource_id)
