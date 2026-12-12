@@ -577,3 +577,47 @@ def test_online_lookup_is_independent_and_uses_current_local_candidates(
             assert db.get(LibraryBookMetadata, book_id).title == "Updated OPF Title"
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize("mode", ["FLAT", "VOLUMES"])
+def test_wiki_book_anchors_ignore_matching_titles(tmp_path: Path, mode: str) -> None:
+    settings = Settings(storage_root=str(tmp_path / "storage"))
+    root = tmp_path / "library"
+    paths = ["散文集.epub", "长篇小说/01.epub", "长篇小说/下册/02.epub"]
+    for path in paths:
+        file = root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        _write_epub(file, title="相同书名", author="作者", cover=_png((1, 2, 3)))
+    engine = create_sqlite_engine(settings.database_path)
+    try:
+        bootstrap_database(engine, settings)
+        with Session(engine) as db:
+            db.add(Library(id="lib", name="Library", root_path=str(root),
+                           organization_mode=mode, min_file_size_bytes=0))
+            db.commit()
+            pipeline = build_readable_resource_pipeline(db, settings)
+            worker = build_readable_resource_worker(pipeline)
+            before = None
+            for _ in range(2):
+                pipeline.continue_import.execute(ContinueLibraryImport("lib"))
+                for _step in range(30):
+                    if worker.process_once() == "idle":
+                        break
+                anchors = dict(db.execute(
+                    select(LibrarySourceNode.relative_path, LibraryBook.id)
+                    .join(LibraryBook, LibraryBook.source_node_id == LibrarySourceNode.id)
+                ).all())
+                resources = dict(db.execute(
+                    select(LibrarySourceNode.relative_path, LibraryReadableResource.book_id)
+                    .join(LibraryReadableResource, LibraryReadableResource.source_node_id == LibrarySourceNode.id)
+                ).all())
+                assert set(anchors) == (set(paths) if mode == "FLAT" else {paths[0], "长篇小说"})
+                assert resources == {
+                    path: anchors[path if mode == "FLAT" else path.split("/")[0]]
+                    for path in paths
+                }
+                if before is not None:
+                    assert before == anchors
+                before = anchors
+    finally:
+        engine.dispose()

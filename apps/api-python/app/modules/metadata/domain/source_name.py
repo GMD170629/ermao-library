@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Literal
 from dataclasses import dataclass
 
 from app.contracts.publication_metadata import PublicationMetadata
@@ -56,18 +57,6 @@ def _name_parts(name: str) -> list[_NamePart] | None:
     if name[start:].strip():
         parts.append(_NamePart(start, name[start:]))
     return parts
-
-
-def _title_author(name: str) -> tuple[str, str | None] | None:
-    parts = _name_parts(name)
-    if parts is None:
-        return None
-    if not parts:
-        return name, None
-    explicit = _explicit_title_author(name, parts)
-    if explicit is not None:
-        return explicit
-    return parts[0].text.strip(), parts[1].text.strip() if len(parts) > 1 else None
 
 
 def _explicit_title_author(
@@ -124,33 +113,30 @@ _EXTENSIONS = frozenset(
 )
 
 
-def metadata_from_source_name(name: str, *, is_directory: bool) -> PublicationMetadata:
-    """Prefer explicit authors, otherwise use the first two structural parts."""
-    title = _source_title(name, is_directory=is_directory)
-    parsed = _title_author(title)
-    if parsed is None:
-        return PublicationMetadata(title=title)
-    title, author = parsed
+def metadata_from_source_name(
+    name: str, *, is_directory: bool, target: Literal["book", "resource"] = "book"
+) -> PublicationMetadata:
+    """Interpret the anchor name only. Naming never determines Book placement."""
+    raw = _source_title(name, is_directory=is_directory)
+    parts = _name_parts(raw)
+    explicit = _explicit_title_author(raw, parts) if parts else None
+    title, author = explicit or (
+        parts[0].text.strip() if parts else raw,
+        parts[1].text.strip() if parts and len(parts) > 1 else None,
+    )
+    if parts is None:
+        return PublicationMetadata(
+            title=raw, volume_title=raw if target == "resource" else None
+        )
     titles = titles_from_local_source(title)
+    volume_title = titles.volume_title
+    if target == "resource":
+        # A volume keeps its literal name unless it explicitly names an author.
+        volume_title, author = explicit or (raw, None)
     return PublicationMetadata(
         title=titles.work_title,
-        volume_title=titles.volume_title,
-        volume_index=titles.volume_index,
-        authors=(author,) if author else (),
-    )
-
-
-def metadata_from_volume_name(name: str, *, is_directory: bool) -> PublicationMetadata:
-    """Keep the complete volume name unless an explicit author is identified."""
-    title = _source_title(name, is_directory=is_directory)
-    parts = _name_parts(title)
-    explicit = _explicit_title_author(title, parts) if parts is not None else None
-    volume_title, author = explicit if explicit is not None else (title, None)
-    book = metadata_from_source_name(name, is_directory=is_directory)
-    return PublicationMetadata(
-        title=book.title,
         volume_title=volume_title,
-        volume_index=book.volume_index,
+        volume_index=titles.volume_index,
         authors=(author,) if author else (),
     )
 

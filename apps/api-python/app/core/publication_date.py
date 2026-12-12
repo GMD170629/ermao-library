@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import date, datetime
 
-from app.core.exception_diagnostics import capture_exception
+from app.core.exception_diagnostics import capture_exception, record_exception
 
 
 def validated_publication_date(value: str | None) -> str | None:
@@ -24,3 +25,12 @@ def validated_publication_date(value: str | None) -> str | None:
         capture_exception(_caught_error)
         return None
     return value
+
+
+def publication_datetime(value: str) -> datetime | None:
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError as error:
+        capture_exception(error, persist=False)
+        record_exception(logging.getLogger(__name__), "publication_date.invalid", error)
+        return None

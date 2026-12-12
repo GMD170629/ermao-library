@@ -3,7 +3,7 @@
 import json
 import logging
 from collections.abc import Callable
-from dataclasses import fields, replace
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
@@ -144,23 +144,17 @@ class SqlAlchemyImportedBookMetadata:
         source = (root / snapshot.relative_path).resolve()
         source.relative_to(root)
         sidecar = self._read_sidecar(source, directory=snapshot.is_directory)
-        grouped = merge_observations(
-            tuple(
-                candidate
-                for candidate in snapshot.observations
-                if candidate.source != "PATH"
-            )
+        # The Book owns its anchor. Only inherit non-path observations from
+        # the sole resource, with the anchor's own OPF taking precedence.
+        observations = tuple(
+            item for item in snapshot.observations if item.source != "PATH"
         )
         if sidecar is not None:
-            previous = grouped.get("SIDECAR_OPF", PublicationMetadata())
-            grouped["SIDECAR_OPF"] = replace(
-                sidecar.metadata,
-                **{
-                    field.name: getattr(previous, field.name)
-                    for field in fields(PublicationMetadata)
-                    if getattr(sidecar.metadata, field.name) in (None, "", ())
-                },
+            observations = (
+                LocalMetadataObservation("SIDECAR_OPF", sidecar.metadata),
+                *observations,
             )
+        grouped = merge_observations(observations)
         grouped["PATH"] = metadata_from_source_name(
             Path(snapshot.relative_path).name, is_directory=snapshot.is_directory
         )

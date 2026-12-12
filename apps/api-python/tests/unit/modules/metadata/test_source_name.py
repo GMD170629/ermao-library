@@ -2,7 +2,6 @@ import pytest
 
 from app.modules.metadata.domain.source_name import (
     metadata_from_source_name,
-    metadata_from_volume_name,
 )
 
 
@@ -110,7 +109,7 @@ def test_each_bracket_pair(opening, closing):
 )
 def test_volume_preserves_name_without_valid_explicit_author(name, directory):
     source = f"  {name}{'' if directory else '.EPUB'}  "
-    result = metadata_from_volume_name(source, is_directory=directory)
+    result = metadata_from_source_name(target="resource", name=source, is_directory=directory)
     assert result.volume_title == name
     assert result.authors == ()
     book = metadata_from_source_name(source, is_directory=directory)
@@ -123,13 +122,13 @@ def test_volume_extracts_only_explicit_author(marker, wrapped):
     title = "鬼吹灯I-1-精绝古城 (全50集)"
     author = f"{marker}天下霸唱"
     source = f"{title} {'[' + author + ']' if wrapped else author}.m4b"
-    result = metadata_from_volume_name(source, is_directory=False)
+    result = metadata_from_source_name(target="resource", name=source, is_directory=False)
     assert result.volume_title == title
     assert result.authors == ("天下霸唱",)
 
 
 def test_volume_directory_keeps_extension():
     assert (
-        metadata_from_volume_name("Book.epub", is_directory=True).volume_title
+        metadata_from_source_name(target="resource", name="Book.epub", is_directory=True).volume_title
         == "Book.epub"
     )

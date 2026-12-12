@@ -25,7 +25,7 @@ from app.contracts.publication_metadata import PublicationMetadata
 from app.contracts.publication_titles import (
     finalize_volume_title,
 )
-from app.modules.metadata.domain.source_name import metadata_from_volume_name
+from app.modules.metadata.domain.source_name import metadata_from_source_name
 
 _DIRECTORY_RESOURCE_FORMATS = frozenset(
     {"AUDIOBOOK_DIRECTORY", "AUDIOBOOK_DIR", "IMAGE_DIR"}
@@ -227,8 +227,8 @@ def _parse_local_metadata(
     candidates: list[LocalMetadataCandidate] = [
         LocalMetadataCandidate(
             source="PATH",
-            metadata=metadata_from_volume_name(
-                metadata_source.name, is_directory=has_directory_path
+            metadata=metadata_from_source_name(
+                metadata_source.name, is_directory=has_directory_path, target="resource"
             ),
         )
     ]

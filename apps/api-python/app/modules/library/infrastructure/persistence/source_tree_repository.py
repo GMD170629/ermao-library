@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, replace
 from datetime import datetime
@@ -24,7 +23,7 @@ from app.contracts.reader_safety_policy_generated import (
     READER_SAFETY_AUDIO_PROFILE,
     READER_SAFETY_COMIC_PROFILE,
 )
-from app.core.exception_diagnostics import capture_exception, record_exception
+from app.core.publication_date import publication_datetime
 from app.core.library_lifecycle import library_is_active
 from app.core.natural_sort import natural_sort_key
 from app.infrastructure.local_metadata_policy import SqlAlchemyLocalMetadataPriority
@@ -1000,13 +999,14 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
                 for candidate in decode_observations(item.local_metadata_candidates)
             )
         )
+        priority = SqlAlchemyLocalMetadataPriority(self._session).load()
         metadata = resolve_local_metadata(
             tuple(
                 LocalMetadataCandidate(source=source, metadata=grouped[source])
-                for source in SqlAlchemyLocalMetadataPriority(self._session).load()
+                for source in priority
                 if source in grouped
             ),
-            SqlAlchemyLocalMetadataPriority(self._session).load(),
+            priority,
         ).metadata
         cover_path = assets[0].local_cover_path if assets else None
         self.apply_local_metadata(
@@ -1051,7 +1051,7 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
             resource_metadata.publisher = metadata.publisher
         if "published_at" not in protected:
             resource_metadata.published_at = (
-                _parse_publication_datetime(metadata.published_at)
+                publication_datetime(metadata.published_at)
                 if metadata.published_at
                 else None
             )
@@ -1941,12 +1941,3 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
             enablement_state=ResourceEnablementState(row.enablement_state),
             import_state=ResourceImportState(row.import_state),
         )
-
-
-def _parse_publication_datetime(value: str) -> datetime | None:
-    try:
-        return datetime.fromisoformat(value)
-    except ValueError as error:
-        capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.library.infrastructure.persistence.source_tree_repository._parse_publication_datetime.failed", error)
-        return None
