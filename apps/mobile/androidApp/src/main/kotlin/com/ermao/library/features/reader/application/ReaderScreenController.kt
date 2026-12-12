@@ -55,6 +55,7 @@ internal interface ReaderScreenController {
     fun playTts() = Unit
     fun stopTts() = Unit
     suspend fun speakChapter(entry: ReaderTocEntry): Boolean = false
+    suspend fun speakFromHere(): Boolean = false
     val requestedNavigationTarget: com.ermao.library.shared.modules.reader.ReaderNavigationTarget? get() = null
     val morphology: ReaderMorphology
     val capabilities: ReaderCapabilities

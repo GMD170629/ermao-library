@@ -118,7 +118,7 @@ internal class ReadiumSpeechBook(
         }
         runtime.candidate?.stop()
         runtime.candidate = this
-        mutable.value = mutable.value.copy(hasSpokenPosition = false, chapter = null, progress = 0.0)
+        mutable.value = mutable.value.copy(hasSpokenPosition = false, chapter = null, chapterId = null, progress = 0.0)
         core.open(session, mapper.opaqueLocator(locator))
         val change = core.play()
         val expected = (change.effects.single() as TtsStart).token
@@ -135,12 +135,7 @@ internal class ReadiumSpeechBook(
             try {
                 val factory = TtsNavigatorFactory(runtime.app, publication)
                     ?: return@launch fail(expected, "TTS_CONTENT")
-                val created = factory.createNavigator(
-                    listener = object : TtsNavigator.Listener {
-                        override fun onStopRequested() { if (token === expected) stop() }
-                    },
-                    initialLocator = locator,
-                ).getOrElse { error ->
+                val created = createEngine(factory, locator).getOrElse { error ->
                     return@launch fail(expected, if (error is TtsNavigatorFactory.Error.UnsupportedPublication) "TTS_CONTENT" else "TTS_ENGINE")
                 }
                 if (token !== expected) {
@@ -161,11 +156,9 @@ internal class ReadiumSpeechBook(
                 }
                 configure(TtsPreferences(preferences.getFloat("speed", 1f).toDouble().coerceIn(display.value.speeds), voice))
                 val host = runtime.output() ?: return@launch fail(expected, "TTS_ENGINE")
-                val pending = PendingIntent.getActivity(runtime.app, session.readerSessionId.hashCode(), readerIntent,
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                 safety?.throwIfPresent()
                 runtime.yieldAudio()
-                host.selectSpeech(created.asMedia3Player(), pending, ::stop)
+                select(host, created)
                 runtime.candidate = null
                 runtime.current.value = this@ReadiumSpeechBook
                 created.play()
@@ -182,12 +175,95 @@ internal class ReadiumSpeechBook(
         }
     }
 
+    private suspend fun createEngine(
+        factory: org.readium.navigator.media.tts.AndroidTtsNavigatorFactory,
+        locator: Locator,
+    ): org.readium.r2.shared.util.Try<SpeechEngine, TtsNavigatorFactory.Error> {
+        var owner: SpeechEngine? = null
+        return factory.createNavigator(
+            listener = object : TtsNavigator.Listener {
+                override fun onStopRequested() { if (owner != null && engine === owner) stop() }
+            },
+            initialLocator = locator,
+        ).also { owner = it.getOrNull() }
+    }
+
+    private fun select(host: PlaybackOutput, next: SpeechEngine) {
+        val pending = PendingIntent.getActivity(runtime.app, session.readerSessionId.hashCode(), readerIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        host.selectSpeech(next.asMedia3Player(), pending) { if (engine === next) stop() }
+    }
+
+    // Readium 3.3 go() is asynchronous and does not publish the new utterance while paused.
+    // Prepare against the same Publication before handing off the single MediaSession.
+    suspend fun seek(target: Locator, play: Boolean): Boolean {
+        val expected = token ?: return false
+        val previous = engine ?: return false
+        val host = runtime.output() ?: return false
+        val factory = TtsNavigatorFactory(runtime.app, publication) ?: return false
+        val priorState = core.snapshot().playbackState
+        var pending: SpeechEngine? = null
+        initializing++
+        try {
+            val next = createEngine(factory, target).getOrElse { return false }
+            pending = next
+            currentCoroutineContext().ensureActive()
+            if (token !== expected || previous !== engine || runtime.current.value !== this ||
+                core.snapshot().playbackState != priorState || !validFile()) return false
+            val locator = next.location.value.utteranceLocator
+            if (locator.href != target.href || next.playback.value.state != TtsNavigator.State.Ready) return false
+            safety?.throwIfPresent()
+            applyVoice(next, display.value.preferences)
+            observation?.cancel()
+            engine = next
+            try {
+                select(host, next)
+            } catch (error: Exception) {
+                engine = previous
+                if (priorState == TtsPlaybackState.Playing) previous.play()
+                observe(previous, expected)
+                throw error
+            }
+            pending = null
+            previous.close()
+            if (play || priorState == TtsPlaybackState.Playing) next.play()
+            val moved = core.seekCommitted(expected, mapper.opaqueLocator(locator))
+            withContext(NonCancellable) {
+                recordPosition(locator, moved.state)
+                if (engine === next) observe(next, expected)
+            }
+            return true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            LOGGER.log(Level.WARNING, "reader_tts_seek_failed", error)
+            return false
+        } finally {
+            pending?.close()
+            initializing--
+            closeIfUnused()
+        }
+    }
+
+    private suspend fun recordPosition(locator: Locator, state: TtsState) {
+        lastSpoken = locator
+        val report = writer.positionReport(locator)
+        mutable.value = mutable.value.copy(
+            state = state,
+            hasSpokenPosition = true,
+            chapter = report.presentation.chapter?.title,
+            chapterId = report.presentation.chapter?.navigationKey,
+            progress = report.presentation.totalProgression,
+        )
+        withContext(NonCancellable) { writer.spoken(locator) }
+    }
+
     private fun observe(active: SpeechEngine, expected: TtsPlaybackToken) {
         observation = runtime.scope.launch {
             active.playback.combine(active.location.map { it.utteranceLocator }.distinctUntilChanged()) { playback, locator ->
                 playback to locator
             }.collect { (playback, locator) ->
-                if (token !== expected || playback != active.playback.value) return@collect
+                if (token !== expected || engine !== active || playback != active.playback.value) return@collect
                 when (val state = playback.state) {
                     is TtsNavigator.State.Failure -> {
                         val code = when (val error = state.error) {
@@ -212,15 +288,7 @@ internal class ReadiumSpeechBook(
                         try {
                             safety?.throwIfPresent()
                             if (!validFile()) return@collect fail(expected, "TTS_READ")
-                            lastSpoken = locator
-                            val report = writer.positionReport(locator)
-                            mutable.value = mutable.value.copy(
-                                state = core.enginePositionChanged(expected, mapper.opaqueLocator(locator)).state,
-                                hasSpokenPosition = true,
-                                chapter = report.presentation.chapter?.title,
-                                progress = report.presentation.totalProgression,
-                            )
-                            withContext(NonCancellable) { writer.spoken(locator) }
+                            recordPosition(locator, core.enginePositionChanged(expected, mapper.opaqueLocator(locator)).state)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
@@ -270,14 +338,17 @@ internal class ReadiumSpeechBook(
         editor.preferences.speed?.let { configure(prefs.copy(speed = it)) }
     }
 
-    override fun configure(preferences: TtsPreferences) {
-        val active = engine
-        val selected = active?.voices?.firstOrNull { it.id.value == preferences.voice?.id }
-        active?.submitPreferences(AndroidTtsPreferences(
+    private fun applyVoice(active: SpeechEngine, preferences: TtsPreferences) {
+        val selected = active.voices.firstOrNull { it.id.value == preferences.voice?.id }
+        active.submitPreferences(AndroidTtsPreferences(
             speed = preferences.speed,
             language = selected?.language,
             voices = selected?.let { mapOf(it.language to it.id, it.language.removeRegion() to it.id) },
         ))
+    }
+
+    override fun configure(preferences: TtsPreferences) {
+        engine?.let { applyVoice(it, preferences) }
         this.preferences.edit {
             putFloat("speed", preferences.speed.toFloat())
             putString("voice", preferences.voice?.id)

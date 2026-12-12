@@ -13,6 +13,21 @@ import kotlin.test.assertTrue
 
 class TtsSessionControllerTest {
     @Test
+    fun explicitPausedSeekDoesNotResumeOrAcceptOldPositions() {
+        val controller = openedController()
+        val token = startPlaying(controller)
+        controller.mediaPlayingChanged(token, false)
+        val destination = locator("""{"href":"new"}""")
+        val moved = controller.seekCommitted(token, destination)
+        assertEquals(TtsPlaybackState.Paused, moved.state.playbackState)
+        assertSame(destination, moved.state.locator)
+        assertEquals(moved.state, controller.enginePositionChanged(token, locator("""{"href":"old"}""")).state)
+        controller.stop()
+        val stopped = controller.snapshot()
+        assertEquals(stopped, controller.seekCommitted(token, locator("""{"href":"late"}""")).state)
+    }
+
+    @Test
     fun mediaCommandsAreNotEchoedAndStaleControllersCannotResume() {
         val controller = openedController()
         val token = startPlaying(controller)

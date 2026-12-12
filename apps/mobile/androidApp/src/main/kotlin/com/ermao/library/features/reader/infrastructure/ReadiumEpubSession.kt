@@ -210,9 +210,21 @@ internal class ReadiumEpubSession(
     }
 
     override suspend fun speakChapter(entry: ReaderTocEntry): Boolean {
-        val moved = navigateTo(entry) is ReaderNavigationCompleted
-        if (moved) playTts()
-        return moved
+        val target = locatorMapper.navigationLocator(entry.target, publication ?: return false) ?: return false
+        return seekSpeech(target, play = false)
+    }
+
+    override suspend fun speakFromHere(): Boolean {
+        val active = navigator ?: return false
+        val visible = active.firstVisibleElementLocator() ?: return false
+        return seekSpeech(visible, play = true)
+    }
+
+    private suspend fun seekSpeech(target: Locator, play: Boolean): Boolean {
+        val owner = speech ?: return false
+        if (!owner.seek(target, play)) return false
+        followTts()
+        return true
     }
 
     private val browsing = MutableStateFlow(false)

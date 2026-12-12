@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 internal data class SpeechDisplay(
     val state: TtsState = TtsState(),
     val chapter: String? = null,
+    val chapterId: String? = null,
     val progress: Double = 0.0,
     val hasSpokenPosition: Boolean = false,
     val voices: List<TtsVoice> = emptyList(),

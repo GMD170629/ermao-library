@@ -243,6 +243,30 @@ class ReaderTtsInstrumentedTest {
     }
 
     @Test
+    fun chapterSeekKeepsPauseAndExplicitHereStartsReading() = withReader { scenario, reader, source ->
+        val book = checkNotNull(reader.speech)
+        scenario.onActivity { reader.playTts() }
+        await("first speech") { book.display.value.hasSpokenPosition }
+        val chapters = runBlocking { reader.loadTableOfContents() }
+        scenario.onActivity { book.pause() }
+        assertTrue(runBlocking(Dispatchers.Main) { reader.speakChapter(chapters.last()) })
+        await("second chapter paused") {
+            book.display.value.chapterId == chapters.last().id &&
+                (reader.currentLocation.value as? ReflowReaderLocation)?.resourceKey == "text/chapter-0002.xhtml"
+        }
+        assertEquals(TtsPlaybackState.Paused, book.display.value.state.playbackState)
+        assertEquals("text/chapter-0002.xhtml", runBlocking { loadLocalReaderV5Position(context, source) }?.position?.presentation?.currentHref)
+        scenario.onActivity { assertTrue(reader.goTo(chapters.first().location)) }
+        await("browsing first") { reader.browsingWhileListening?.value == true }
+        assertTrue(runBlocking(Dispatchers.Main) { reader.speakFromHere() })
+        await("first chapter restarted") {
+            book.display.value.chapterId == chapters.first().id && book.display.value.state.playbackState == TtsPlaybackState.Playing
+        }
+        assertEquals(false, reader.browsingWhileListening?.value)
+        scenario.onActivity { reader.stopTts() }
+    }
+
+    @Test
     fun audioPreparationFailureKeepsSpeechThenSwitchesBothWays() = withReader { scenario, reader, _ ->
         val audio = (context.applicationContext as com.ermao.library.ErmaoLibraryApplication).audioPlaybackRuntime
         val book = checkNotNull(reader.speech)
