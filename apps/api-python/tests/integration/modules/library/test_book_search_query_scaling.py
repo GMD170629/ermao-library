@@ -44,7 +44,10 @@ def test_missing_substring_uses_index_without_catalog_scan(db_session, sort):
 
 def test_substring_index_preserves_like_unicode_null_and_wildcard_semantics(db_session):
     db = db_session
-    samples = ["ASCII ABC", "École café", "中文阅读器💡", "Straße", "a%b_c", "Other"]
+    samples = [
+        "ASCII ABC", "École café", "中文阅读器💡", "Straße", "a%b_c", "Other",
+        'a"b OR c*d', "abc bcd cde", "abcde", '"""', "abcabc", "abc",
+    ]
     _seed_manual_library(db, book_count=len(samples))
     for index, title in enumerate(samples):
         metadata = db.get(LibraryBookMetadata, f"scale-book-{index:06d}")
@@ -53,7 +56,11 @@ def test_substring_index_preserves_like_unicode_null_and_wildcard_semantics(db_s
         metadata.series_name = "Series 中文" if index == 2 else None
         metadata.description = "Description abc" if index == 3 else None
     db.commit()
-    for term in ["ABC", "école", "café", "阅读器", "中文", "💡", "straße", "strasse", "%b_c", "a%b", "_", "%%", "abc\0"]:
+    for term in [
+        "ABC", "école", "café", "阅读器", "中文", "💡", "straße", "strasse",
+        "%b_c", "a%b", "_", "%%", "abc\0", 'a"b', '"""', 'b OR c*', "abcde",
+        "abc%def", "abc_bcd", "abcabc", "Writer ABC", "Series", "Description",
+    ]:
         term = term.casefold()
         pattern = f"%{term}%"
         expected = set(db.scalars(sa.select(LibraryBookMetadata.book_id).where(sa.or_(
@@ -226,7 +233,10 @@ def test_metadata_search_is_a_covering_scan_not_per_book_heap_lookups(db_session
         .exec_driver_sql("EXPLAIN QUERY PLAN " + count_statement[0], count_statement[1])
         .all()
     )
-    assert sum("LibraryBookSearch VIRTUAL TABLE INDEX" in r[3] and "L" in r[3] for r in plan) == 4, plan
+    scans = [r[3] for r in plan if "LibraryBookSearch VIRTUAL TABLE INDEX" in r[3]]
+    assert len(scans) == 1 and ":M" in scans[0], plan
+    for field in ("title", "author", "seriesName", "description"):
+        assert f'."{field}" LIKE' in count_statement[0] or f".{field} LIKE" in count_statement[0]
     assert not any("SCAN LibraryBookMetadata" in r[3] for r in plan)
     assert all("COVERING INDEX" in r[3] for r in plan if "SEARCH LibraryBookMetadata" in r[3])
     if match_count <= 10:

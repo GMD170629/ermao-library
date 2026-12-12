@@ -2,7 +2,7 @@
 
 import re
 
-from sqlalchemy import ColumnElement, exists, func, or_, select, union
+from sqlalchemy import ColumnElement, exists, func, or_, select
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql.selectable import Select
 
@@ -30,17 +30,20 @@ def book_matches_search(
 
 def matching_search_book_ids(term: str) -> Select[tuple[str]]:
     pattern = f"%{term}%"
-    # Trigram LIKE can index a literal sequence of at least three characters.
-    # Short/wildcard-only sequences retain the prior covering scan, with no
-    # new minimum search length or change to wildcard/null handling.
-    if "\0" not in term and any(len(part) >= 3 for part in re.split(r"[%_]", term)):
-        matches = union(
-            *(
-                select(book_search_index.c.bookId).where(
-                    book_search_index.c[name].like(pattern)
-                )
-                for name in ("title", "author", "seriesName", "description")
-            )
-        ).subquery()
-        return select(matches.c.bookId)
-    return select(LibraryBookMetadata.book_id).where(_metadata_search_condition(pattern))
+    # The detail=none index records trigrams per row, without positions or
+    # columns. Search it once, then require a complete LIKE in one field.
+    # Quote each literal so punctuation and FTS operators stay user data.
+    trigrams = dict.fromkeys(
+        part[i : i + 3]
+        for part in re.split(r"[%_]", term)
+        for i in range(len(part) - 2)
+    )
+    if not trigrams or "\0" in term:
+        return select(LibraryBookMetadata.book_id).where(_metadata_search_condition(pattern))
+    match = " ".join('"' + token.replace('"', '""') + '"' for token in trigrams)
+    return select(book_search_index.c.bookId).where(
+        book_search_index.table_valued().match(match),
+        or_(*(book_search_index.c[name].like(pattern) for name in (
+            "title", "author", "seriesName", "description",
+        ))),
+    )
