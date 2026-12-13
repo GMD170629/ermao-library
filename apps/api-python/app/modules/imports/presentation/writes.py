@@ -279,6 +279,7 @@ def publish_selection(
             wifi=received is not None,
         )
     except UploadPublicationError as error:
+        capture_exception(error, persist=False)  # Already logged by publication_failure.
         details = ImportFileListDetails(
             files=list(upload_names[len(error.saved_files) :]), transferId=transfer_id
         )

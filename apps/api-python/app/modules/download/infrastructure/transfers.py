@@ -27,6 +27,7 @@ from app.models import Library, LibraryBookMetadata, LibraryImportTask, User
 from app.models import TransferFile as File
 from app.models import TransferImportLink as Link
 from app.models.common import cuid, db_timestamp
+from app.modules.download.application.commands import DownloadWriteTransaction
 from app.modules.download.application.transfers import (
     DownloadDescriptor,
     FileResult,
@@ -136,6 +137,7 @@ class Transfers:
         ref = json.dumps(
             {"downloadUrl": descriptor.url, "filename": descriptor.filename}
         )
+        save_path = str(path)
         stmt = insert(Task).values(
             id=task_id,
             actor_id=actor_id,
@@ -148,25 +150,23 @@ class Transfers:
             status="queued",
             remote_ref=ref,
             display_name=descriptor.filename or "HTTP",
-            save_path=str(path),
+            save_path=save_path,
             request_id=request_id,
         )
-        with self.db.begin():
-            created = self.db.scalar(
-                stmt.on_conflict_do_nothing(
-                    index_elements=[Task.actor_id, Task.request_id]
-                ).returning(Task.id)
-            )
+        insert_task = stmt.on_conflict_do_nothing(
+            index_elements=[Task.actor_id, Task.request_id]
+        ).returning(Task.id)
+        prior_query = select(
+            Task.id, Task.library_id, Task.save_path, Task.remote_ref
+        ).where(Task.actor_id == actor_id, Task.request_id == request_id)
+        with DownloadWriteTransaction(self.db):
+            created = self.db.scalar(insert_task)
             if created:
                 return created
-            prior = self.db.execute(
-                select(Task.id, Task.library_id, Task.save_path, Task.remote_ref).where(
-                    Task.actor_id == actor_id, Task.request_id == request_id
-                )
-            ).one()
+            prior = self.db.execute(prior_query).one()
             if (prior.library_id, prior.save_path, prior.remote_ref) != (
                 target.library_id,
-                str(path),
+                save_path,
                 ref,
             ):
                 raise ValueError("TRANSFER_REQUEST_CONFLICT")
@@ -200,35 +200,37 @@ class Transfers:
             "target_directory": directory.relative_to(base).as_posix(),
             "save_path": str(directory),
         }
-        with db.begin():
-            if wifi:
+        ids = tuple(cuid() for _ in sources)
+        new_files = [
+            File(
+                id=i,
+                task_id=tid,
+                relative_path=s.filename,
+                size_bytes=s.size_bytes,
+                status="PENDING",
+            )
+            for i, s in zip(ids, sources, strict=True)
+        ]
+        new_task = (
+            None
+            if wifi
+            else Task(
+                id=tid,
+                actor_id=actor,
+                library_id=library,
+                origin="WEB",
+                task_type="upload",
+                started_at=db_timestamp(),
+                **values,
+            )
+        )
+        with DownloadWriteTransaction(db):
+            if new_task is None:
                 checked_update(db, tid, "receiving", **values)
             else:
-                db.add(
-                    Task(
-                        id=tid,
-                        actor_id=actor,
-                        library_id=library,
-                        origin="WEB",
-                        task_type="upload",
-                        started_at=db_timestamp(),
-                        **values,
-                    )
-                )
+                db.add(new_task)
             db.flush()
-            ids = tuple(cuid() for _ in sources)
-            db.add_all(
-                [
-                    File(
-                        id=i,
-                        task_id=tid,
-                        relative_path=s.filename,
-                        size_bytes=s.size_bytes,
-                        status="PENDING",
-                    )
-                    for i, s in zip(ids, sources, strict=True)
-                ]
-            )
+            db.add_all(new_files)
         return self.publish(tid, library, base, directory, sources, ids)
 
     def publish(
@@ -246,29 +248,32 @@ class Transfers:
         def before(index: int, staged: Path, target: Path) -> None:
             evidence = proof(staged)
             relative = target.relative_to(base).as_posix()
-            with db.begin():
-                checked_update(db, tid, "publishing", updated_at=db_timestamp())
-                db.execute(
-                    update(File)
-                    .where(File.id == ids[index])
-                    .values(
-                        status="PUBLISHING",
-                        published_path=relative,
-                        publication_proof=evidence,
-                    )
+            file_update = (
+                update(File)
+                .where(File.id == ids[index])
+                .values(
+                    status="PUBLISHING",
+                    published_path=relative,
+                    publication_proof=evidence,
                 )
+            )
+            timestamp = db_timestamp()
+            with DownloadWriteTransaction(db):
+                checked_update(db, tid, "publishing", updated_at=timestamp)
+                db.execute(file_update)
 
         def after(index: int, saved: SavedUploadFile) -> None:
-            with db.begin():
-                db.execute(
-                    update(File)
-                    .where(File.id == ids[index])
-                    .values(
-                        status="PUBLISHED",
-                        size_bytes=saved.size_bytes,
-                        published_at=db_timestamp(),
-                    )
+            file_update = (
+                update(File)
+                .where(File.id == ids[index])
+                .values(
+                    status="PUBLISHED",
+                    size_bytes=saved.size_bytes,
+                    published_at=db_timestamp(),
                 )
+            )
+            with DownloadWriteTransaction(db):
+                db.execute(file_update)
             files.append(
                 TransferFile(ids[index], saved.path.relative_to(base).as_posix())
             )
@@ -281,25 +286,27 @@ class Transfers:
             capture_exception(exc, persist=False)
             if self.on_failure:
                 self.on_failure(exc)
-            with db.begin():
-                db.execute(
-                    update(File)
-                    .where(File.task_id == tid, File.status != "PUBLISHED")
-                    .values(
-                        status="FAILED",
-                        error_code=getattr(exc, "code", "PUBLICATION_FAILED"),
-                    )
+            file_update = (
+                update(File)
+                .where(File.task_id == tid, File.status != "PUBLISHED")
+                .values(
+                    status="FAILED",
+                    error_code=getattr(exc, "code", "PUBLICATION_FAILED"),
                 )
-                db.execute(
-                    update(Task)
-                    .where(Task.id == tid)
-                    .values(
-                        status="failed",
-                        error_code=getattr(exc, "code", "PUBLICATION_FAILED"),
-                        error_message=str(exc),
-                        transferred_bytes=sum(f.size_bytes for f in exc.saved_files),
-                    )
+            )
+            task_update = (
+                update(Task)
+                .where(Task.id == tid)
+                .values(
+                    status="failed",
+                    error_code=getattr(exc, "code", "PUBLICATION_FAILED"),
+                    error_message=str(exc),
+                    transferred_bytes=sum(f.size_bytes for f in exc.saved_files),
                 )
+            )
+            with DownloadWriteTransaction(db):
+                db.execute(file_update)
+                db.execute(task_update)
             if files:
                 try:
                     self.register(tid, library, tuple(files), partial=True)
@@ -311,16 +318,19 @@ class Transfers:
                         secondary,
                     )
             raise
-        with db.begin():
+        timestamp = db_timestamp()
+        byte_count = sum(f.size_bytes for f in saved)
+        published_path = str(saved[0].path)
+        with DownloadWriteTransaction(db):
             checked_update(
                 db,
                 tid,
                 "publishing",
                 status="downloaded",
                 progress=100,
-                completed_at=db_timestamp(),
-                transferred_bytes=sum(f.size_bytes for f in saved),
-                file_path=str(saved[0].path),
+                completed_at=timestamp,
+                transferred_bytes=byte_count,
+                file_path=published_path,
                 error_code=None,
                 error_message=None,
             )
@@ -404,14 +414,13 @@ class Transfers:
                     "transfer.scan_registration_failed",
                     exc,
                 )
-            with self.db.begin():
-                self.db.execute(
-                    update(Task)
-                    .where(Task.id == task_id, Task.error_code.is_(None))
-                    .values(
-                        error_code="SCAN_REGISTRATION_FAILED", error_message=str(exc)
-                    )
-                )
+            task_update = (
+                update(Task)
+                .where(Task.id == task_id, Task.error_code.is_(None))
+                .values(error_code="SCAN_REGISTRATION_FAILED", error_message=str(exc))
+            )
+            with DownloadWriteTransaction(self.db):
+                self.db.execute(task_update)
             raise
         assert result.task_id
         return result.task_id
@@ -619,20 +628,22 @@ class Transfers:
             self.rescan(tid, row["libraryId"])
             return
         valid, status = transition(row, action)
-        with self.db.begin():
-            updated = self.db.scalar(
-                update(Task)
-                .where(Task.id == tid, Task.status.in_(valid), Task.actor_id == actor)
-                .values(status=status, error_code=None, error_message=None)
-                .returning(Task.id)
-            )
+        task_update = (
+            update(Task)
+            .where(Task.id == tid, Task.status.in_(valid), Task.actor_id == actor)
+            .values(status=status, error_code=None, error_message=None)
+            .returning(Task.id)
+        )
+        file_update = (
+            update(File)
+            .where(File.task_id == tid, File.status != "PUBLISHED")
+            .values(status=status.upper(), error_code=None)
+        )
+        with DownloadWriteTransaction(self.db):
+            updated = self.db.scalar(task_update)
             if not updated:
                 raise ValueError("INVALID_TRANSFER_STATE")
-            self.db.execute(
-                update(File)
-                .where(File.task_id == tid, File.status != "PUBLISHED")
-                .values(status=status.upper(), error_code=None)
-            )
+            self.db.execute(file_update)
         if status == "cancelled" and row["transferStatus"] != "TRANSFERRING":
             (storage / "transfers" / "downloads" / (tid + ".part")).unlink(
                 missing_ok=True

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import httpx
 import pytest
 
 from app.core.config import Settings
+from app.modules.imports.infrastructure.uploaded_file_publication import (
+    AtomicUploadedFilePublisher,
+)
 from app.modules.system.public import NetworkProxy
 from app.services import download_executor
 
@@ -37,19 +39,21 @@ def test_http_download_publishes_only_after_complete_temp_write(
             )
         ),
     )
-    real_replace = os.replace
+    publish_new = AtomicUploadedFilePublisher._publish_new
     observed_temporary: list[Path] = []
 
-    def replace(source: str | Path, target: str | Path) -> None:
+    def observe_publication(source: Path, target: Path) -> None:
         source_path = Path(source)
         target_path = Path(target)
         assert source_path.name.endswith(".part")
         assert source_path.read_bytes() == b"complete-book"
         assert not target_path.exists()
         observed_temporary.append(source_path)
-        real_replace(source_path, target_path)
+        publish_new(source_path, target_path)
 
-    monkeypatch.setattr(download_executor.os, "replace", replace)
+    monkeypatch.setattr(
+        AtomicUploadedFilePublisher, "_publish_new", staticmethod(observe_publication)
+    )
 
     published = download_executor.execute_http_download(
         Settings(storage_root=str(tmp_path / "storage")),

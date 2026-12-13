@@ -54,7 +54,7 @@ from app.modules.download.infrastructure.transfers import (
     destination,
     proof,
 )
-from app.modules.download.public import TransferTarget
+from app.modules.download.public import DownloadWriteTransaction, TransferTarget
 from app.modules.imports.domain.reflowable_formats import (
     REFLOWABLE_SOURCE_EXTENSIONS,
 )
@@ -633,11 +633,13 @@ def execute_transfer(
         def running() -> bool:
             if stopping and stopping():
                 return False
-            with db.begin():
+            try:
                 return (
                     db.scalar(select(Task.status).where(Task.id == tid))
                     == "downloading"
                 )
+            finally:
+                db.close()
 
         def opened(
             response: httpx.Response, validator: str | None, length: int | None
@@ -653,7 +655,24 @@ def execute_transfer(
                 raise ValueError("IMPORT_FILE_IGNORED")
             if total is not None:
                 validate_import_file_size(total)
-            with db.begin():
+            file_update = (
+                update(File)
+                .where(File.id == fid)
+                .values(relative_path=name, status="TRANSFERRING", error_code=None)
+            )
+            new_file = (
+                None
+                if file
+                else File(
+                    id=fid,
+                    task_id=tid,
+                    relative_path=name,
+                    status="TRANSFERRING",
+                    staging_path=str(part),
+                )
+            )
+            started = task.get("startedAt") or now()
+            with DownloadWriteTransaction(db):
                 checked_update(
                     db,
                     tid,
@@ -661,30 +680,16 @@ def execute_transfer(
                     display_name=name,
                     total_bytes=length,
                     resume_data={"validator": validator},
-                    started_at=task.get("startedAt") or now(),
+                    started_at=started,
                 )
-                if file:
-                    db.execute(
-                        update(File)
-                        .where(File.id == fid)
-                        .values(
-                            relative_path=name, status="TRANSFERRING", error_code=None
-                        )
-                    )
+                if new_file is None:
+                    db.execute(file_update)
                 else:
-                    db.add(
-                        File(
-                            id=fid,
-                            task_id=tid,
-                            relative_path=name,
-                            status="TRANSFERRING",
-                            staging_path=str(part),
-                        )
-                    )
+                    db.add(new_file)
 
         def checkpoint(count: int) -> None:
             validate_import_file_size(count)
-            with db.begin():
+            with DownloadWriteTransaction(db):
                 checked_update(
                     db,
                     tid,
@@ -707,7 +712,12 @@ def execute_transfer(
             )
             size = asyncio.run(receiver.receive(string_value(ref.get("downloadUrl"))))
         evidence = proof(part)
-        with db.begin():
+        file_update = (
+            update(File)
+            .where(File.id == fid)
+            .values(status="TRANSFERRED", size_bytes=size)
+        )
+        with DownloadWriteTransaction(db):
             checked_update(
                 db,
                 tid,
@@ -715,15 +725,11 @@ def execute_transfer(
                 status="transferred",
                 resume_data={"complete": True, "proof": evidence},
             )
-            db.execute(
-                update(File)
-                .where(File.id == fid)
-                .values(status="TRANSFERRED", size_bytes=size)
-            )
+            db.execute(file_update)
         if destination(db, actor, target) != (base, directory):
             raise ValueError("TRANSFER_TARGET_CHANGED")
         directory.mkdir(exist_ok=True, parents=True)
-        with db.begin():
+        with DownloadWriteTransaction(db):
             checked_update(db, tid, "transferred", status="publishing")
         with part.open("rb") as stream:
             Transfers(db).publish(
@@ -741,40 +747,45 @@ def execute_transfer(
         status = db.scalar(select(Task.status).where(Task.id == tid))
         db.close()
         if status == "downloading" and stopping and stopping():
-            with db.begin():
+            with DownloadWriteTransaction(db):
                 checked_update(db, tid, "downloading", status="queued")
         if status == "cancelled":
             part.unlink(missing_ok=True)
         if status == "paused" and part.exists():
             count = part.stat().st_size
-            with db.begin():
-                db.execute(
-                    update(Task)
-                    .where(Task.id == tid, Task.status == "paused")
-                    .values(transferred_bytes=count)
-                )
+            task_update = (
+                update(Task)
+                .where(Task.id == tid, Task.status == "paused")
+                .values(transferred_bytes=count)
+            )
+            with DownloadWriteTransaction(db):
+                db.execute(task_update)
     except Exception as exc:  # noqa: BLE001 - isolate a transfer and retain the publication boundary
         capture_exception(exc, persist=False)
         record_exception(logging.getLogger(__name__), "transfer.execution_failed", exc)
         db.close()
-        with db.begin():
-            state = db.scalar(select(Task.status).where(Task.id == tid))
-            if state in ("downloading", "transferred", "publishing"):
-                code = (
-                    "PUBLICATION_UNCERTAIN"
-                    if state == "publishing"
-                    else getattr(exc, "code", "TRANSFER_FAILED")
-                )
-                db.execute(
-                    update(Task)
-                    .where(Task.id == tid, Task.status == state)
-                    .values(status="failed", error_code=code, error_message=str(exc))
-                )
-                db.execute(
-                    update(File)
-                    .where(File.task_id == tid, File.status != "PUBLISHED")
-                    .values(status="FAILED", error_code=code)
-                )
+        state = db.scalar(select(Task.status).where(Task.id == tid))
+        db.close()
+        if state in ("downloading", "transferred", "publishing"):
+            code = (
+                "PUBLICATION_UNCERTAIN"
+                if state == "publishing"
+                else getattr(exc, "code", "TRANSFER_FAILED")
+            )
+            task_update = (
+                update(Task)
+                .where(Task.id == tid, Task.status == state)
+                .values(status="failed", error_code=code, error_message=str(exc))
+                .returning(Task.id)
+            )
+            file_update = (
+                update(File)
+                .where(File.task_id == tid, File.status != "PUBLISHED")
+                .values(status="FAILED", error_code=code)
+            )
+            with DownloadWriteTransaction(db):
+                if db.scalar(task_update) is not None:
+                    db.execute(file_update)
         if state == "downloaded":
             part.unlink(missing_ok=True)
     result = get_download_task(db, tid) or task
@@ -794,18 +805,26 @@ def recover_transfers(db: Session, settings: Settings) -> None:
         ).where(
             Task.actor_id.is_not(None),
             Task.library_id.is_not(None),
-            Task.status.in_(("receiving", "downloading", "transferred", "publishing", "downloaded")),
+            Task.status.in_(
+                ("receiving", "downloading", "transferred", "publishing", "downloaded")
+            ),
             Task.error_code.is_(None),
         )
     ).all()
     db.close()
     for row in rows:
         if row.status == "receiving":
-            with db.begin():
-                checked_update(db, row.id, row.status, status="failed", error_code="UPLOAD_INTERRUPTED")
+            with DownloadWriteTransaction(db):
+                checked_update(
+                    db,
+                    row.id,
+                    row.status,
+                    status="failed",
+                    error_code="UPLOAD_INTERRUPTED",
+                )
             continue
         if row.status in ("downloading", "transferred"):
-            with db.begin():
+            with DownloadWriteTransaction(db):
                 checked_update(db, row.id, row.status, status="queued")
             continue
         files = db.execute(
@@ -835,19 +854,21 @@ def recover_transfers(db: Session, settings: Settings) -> None:
                         and proof(path) == file.publication_proof
                     ):
                         confirmed.append(file.id)
-            with db.begin():
-                db.execute(
-                    update(File)
-                    .where(File.id.in_(confirmed))
-                    .values(status="PUBLISHED", published_at=now())
-                )
+            file_update = (
+                update(File)
+                .where(File.id.in_(confirmed))
+                .values(status="PUBLISHED", published_at=now())
+            )
+            timestamp = now()
+            with DownloadWriteTransaction(db):
+                db.execute(file_update)
                 if len(confirmed) == len(files):
                     checked_update(
                         db,
                         row.id,
                         row.status,
                         status="downloaded",
-                        completed_at=now(),
+                        completed_at=timestamp,
                         progress=100,
                     )
                 else:
@@ -873,13 +894,14 @@ def recover_transfers(db: Session, settings: Settings) -> None:
                 logging.getLogger(__name__), "transfer.recovery_failed", exc
             )
             db.close()
-            with db.begin():
-                db.execute(
-                    update(Task)
-                    .where(Task.id == row.id, Task.error_code.is_(None))
-                    .values(
-                        status="failed",
-                        error_code="PUBLICATION_UNCERTAIN",
-                        error_message=str(exc),
-                    )
+            task_update = (
+                update(Task)
+                .where(Task.id == row.id, Task.error_code.is_(None))
+                .values(
+                    status="failed",
+                    error_code="PUBLICATION_UNCERTAIN",
+                    error_message=str(exc),
                 )
+            )
+            with DownloadWriteTransaction(db):
+                db.execute(task_update)

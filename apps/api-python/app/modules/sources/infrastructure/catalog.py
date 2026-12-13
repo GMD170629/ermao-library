@@ -29,37 +29,37 @@ class Catalog:
         stmt = insert(cast(Table, Source.__table__)).values(
             id=config.id, kind=KIND, **values
         )
-        with self.db.begin():
-            if (
-                self.db.scalar(
-                    stmt.on_conflict_do_update(
-                        index_elements=[Source.id],
-                        set_=values,
-                        where=Source.kind == KIND,
-                    ).returning(Source.id)
-                )
-                is None
-            ):
-                raise ValueError("SOURCE_KIND_CONFLICT")
+        upsert = stmt.on_conflict_do_update(
+            index_elements=[Source.id],
+            set_=values,
+            where=Source.kind == KIND,
+        ).returning(Source.id)
+        db = self.db
+        with db.begin():
+            saved_id = db.scalar(upsert)
+        if saved_id is None:
+            raise ValueError("SOURCE_KIND_CONFLICT")
 
     def load(self, source_id: str) -> SourceConfig:
-        with self.db.begin():
-            row = self.db.execute(
-                select(
-                    Source.id,
-                    Source.name,
-                    Source.enabled,
-                    Source.credentials_key,
-                    Source.config,
-                ).where(Source.kind == KIND, Source.id == source_id)
-            ).one()
-            return SourceConfig(
-                id=row.id,
-                name=row.name,
-                enabled=row.enabled,
-                credentials_key=row.credentials_key,
-                settings=json.loads(row.config),
-            )
+        query = select(
+            Source.id,
+            Source.name,
+            Source.enabled,
+            Source.credentials_key,
+            Source.config,
+        ).where(Source.kind == KIND, Source.id == source_id)
+        db = self.db
+        try:
+            row = db.execute(query).one()
+        finally:
+            db.close()
+        return SourceConfig(
+            id=row.id,
+            name=row.name,
+            enabled=row.enabled,
+            credentials_key=row.credentials_key,
+            settings=json.loads(row.config),
+        )
 
     def observe(self, config: SourceConfig, resource: SourceResource) -> str:
         protocol = config.settings.protocol
@@ -80,12 +80,15 @@ class Catalog:
             providerType=protocol,
             **values,
         )
-        with self.db.begin():
-            return self.db.execute(
-                stmt.on_conflict_do_update(
-                    index_elements=[Record.source_id, Record.external_id], set_=values
-                ).returning(Record.id)
-            ).scalar_one()
+        upsert = stmt.on_conflict_do_update(
+            index_elements=[Record.source_id, Record.external_id], set_=values
+        ).returning(Record.id)
+        db = self.db
+        with db.begin():
+            record_id = db.scalar(upsert)
+        if record_id is None:
+            raise RuntimeError("Source observation did not return an ID")
+        return record_id
 
     def summaries(self):
         return (
