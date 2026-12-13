@@ -182,7 +182,7 @@ def source(program_package):
 def preparation(tmp_path, source):
     fixture, transport = source
     storage = tmp_path / "storage"
-    storage.mkdir()
+    storage.mkdir(exist_ok=True)  # API startup may have created its daily log directory.
     for name in (
         "runtime/keep",
         "database/keep",
