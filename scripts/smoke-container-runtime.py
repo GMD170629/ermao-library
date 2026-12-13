@@ -28,6 +28,7 @@ def main() -> None:
         "--upgrade-from", help="existing image to replace using the same test volume"
     )
     parser.add_argument("--fault-boundaries", action="store_true")
+    parser.add_argument("--fault-boundaries-only", action="store_true")
     parser.add_argument("--update-boundaries", action="store_true")
     parser.add_argument("--output-dir", default="artifacts/startup-acceptance")
     args = parser.parse_args()
@@ -366,8 +367,11 @@ def main() -> None:
         if args.update_boundaries:
             update_boundaries()
             return
-        if args.fault_boundaries:
+        if args.fault_boundaries or args.fault_boundaries_only:
             fault_boundaries()
+            if args.fault_boundaries_only:
+                stop()
+                return
         assert execute(
             "import importlib.util; assert importlib.util.find_spec('fastapi') is None; print('fixed environment has no business dependencies')"
         )

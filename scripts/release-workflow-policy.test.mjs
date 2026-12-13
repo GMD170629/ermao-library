@@ -149,7 +149,9 @@ test('quality checks run locally and do not reappear in build jobs', () => {
   }
   const container = readFileSync('scripts/local-container-check.sh', 'utf8');
   assert.match(local, /bash scripts\/local-container-check\.sh/);
-  for (const step of ['--fault-boundaries', '--update-boundaries']) assert.ok(container.includes(step));
+  for (const step of ['--fault-boundaries-only', '--update-boundaries']) assert.ok(container.includes(step));
+  assert.match(container, /smoke-container-runtime\.py --image "\$image" &/);
+  for (const pid of ['fault_pid', 'startup_pid']) assert.ok(container.includes('wait "$' + pid + '"'));
   for (const step of ['FNOS_VALIDATE_ONLY=true', 'test_container_install.py']) {
     assert.ok(local.includes(step));
   }

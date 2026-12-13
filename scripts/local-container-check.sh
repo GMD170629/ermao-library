@@ -16,17 +16,28 @@ if [[ -n ${WSL_DISTRO_NAME:-} && ! -S /var/run/docker.sock && -z ${DOCKER_HOST:-
   cd "$tooling"
 fi
 
-# Stream only tracked content, preserving executable bits across Windows and Linux.
-git -C "$root" archive HEAD |
-  "$client" buildx build --platform linux/amd64 --load --target runner \
-    -f apps/web/Dockerfile.prod --iidfile startup-image -
-image=$(tr -d '\r\n' < startup-image)
+if [[ ${1:-} == --image ]]; then
+  image=${2:?missing image ID}
+else
+  # Stream only tracked content, preserving executable bits across platforms.
+  git -C "$root" archive HEAD |
+    "$client" buildx build --platform linux/amd64 --load --target runner \
+      -f apps/web/Dockerfile.prod --iidfile startup-image - >&2
+  image=$(tr -d '\r\n' < startup-image)
+  if [[ ${1:-} == --build ]]; then
+    printf '%s\n' "$image"
+    exit 0
+  fi
+fi
 # Each invocation owns a unique container, volumes and diagnostic filenames.
 started=$SECONDS
-"$python" scripts/smoke-container-runtime.py --image "$image" --fault-boundaries &
+"$python" scripts/smoke-container-runtime.py --image "$image" --fault-boundaries-only &
 fault_pid=$!
+"$python" scripts/smoke-container-runtime.py --image "$image" &
+startup_pid=$!
 status=0
 "$python" scripts/smoke-container-runtime.py --image "$image" --update-boundaries || status=$?
 wait "$fault_pid" || status=$?
+wait "$startup_pid" || status=$?
 echo "Container tests: $((SECONDS - started))s"
 exit "$status"

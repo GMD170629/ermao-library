@@ -162,6 +162,8 @@ python3 -m unittest discover -s scripts -p 'test_container_install.py'
 python3 -m unittest discover -s scripts -p 'test_container_image.py'
 echo "Conformance and packaging checks: $((SECONDS - started))s"
 
+image=$(bash scripts/local-container-check.sh --build)
+started=$SECONDS
 backend_pid=
 if [[ $GITHUB_REF_TYPE == tag ]]; then
   (
@@ -183,11 +185,12 @@ if [[ $GITHUB_REF_TYPE == tag ]]; then
 fi
 
 status=0
-bash scripts/local-container-check.sh || status=$?
+bash scripts/local-container-check.sh --image "$image" || status=$?
 if [[ -n ${backend_pid:-} ]]; then
   wait "$backend_pid" || status=$?
 fi
 if ((status)); then exit "$status"; fi
+echo "Backend and container checks: $((SECONDS - started))s"
 
 if [[ $1 == android-beta ]] || grep -qx 'build_android=true' "$mode_file"; then
   git lfs install --local --skip-repo
