@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import timedelta
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -39,7 +40,11 @@ def test_dashboard_system_status_accepts_current_folder_and_import_task_rows(
     _login_system_manager(client, db_session)
     library_directory = tmp_path / "comic-library"
     library_directory.mkdir()
+    # The dashboard sorts by creation time. Keep the new row first even on a clock reset.
+    existing = db_session.get(Library, "test-library")
+    assert existing is not None
     folder = Library(
+        created_at=existing.created_at + timedelta(seconds=1),
         name="漫画目录",
         root_path=str(library_directory),
         organization_mode="VOLUMES",
@@ -64,6 +69,7 @@ def test_dashboard_system_status_accepts_current_folder_and_import_task_rows(
 
     assert response.status_code == 200, response.text
     payload = response.json()["data"]
+    assert payload["enabledLibraries"][0]["id"] == folder.id
     assert payload["enabledLibraries"][0]["organizationMode"] == "VOLUMES"
     latest = payload["latestImportTask"]
     assert latest["id"] == task.id

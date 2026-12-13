@@ -4,10 +4,10 @@ set -euo pipefail
 # Read the index from the Git process that invoked us (including git commit <paths>).
 if [[ ${1:-} != --snapshot ]]; then
   case ${1:-staged} in
-    staged) set -- staged "$(git write-tree)" ;;
+    staged|full-android) set -- "${1:-staged}" "$(git write-tree)" ;;
     android-beta) set -- android-beta "$(git rev-parse HEAD)" ;;
     v*.*.*) set -- "$1" "$(git rev-parse --verify "${2:-refs/tags/$1}^{commit}")" ;;
-    *) echo "Usage: local-check.sh [staged|vX.Y.Z|android-beta]" >&2; exit 2 ;;
+    *) echo "Usage: local-check.sh [staged|vX.Y.Z|android-beta|full-android]" >&2; exit 2 ;;
   esac
   # Git exports these for hooks. They must not point into the caller during checkout.
   for variable in $(git rev-parse --local-env-vars); do unset "$variable"; done
@@ -28,7 +28,7 @@ if [[ $1 == v*.*.* ]]; then
   git -C "$snapshot" remote set-url origin "$(git remote get-url origin)"
 fi
 revision=$2
-if [[ $1 == staged ]]; then
+if [[ $1 == staged || $1 == full-android ]]; then
   parents=()
   if git rev-parse --verify -q HEAD >/dev/null; then parents=(-p "$(git rev-parse HEAD)"); fi
   revision=$(git -C "$snapshot" -c user.name=Checks -c user.email=checks@localhost commit-tree "$2" "${parents[@]}" -m staged)

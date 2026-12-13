@@ -2,6 +2,19 @@
 # Run inside the isolated checkout created by local-check.sh.
 set -euo pipefail
 export CI=true GITHUB_EVENT_NAME=push
+
+# Wall clock adjustments in WSL must not affect the test budget.
+monotonic_seconds() {
+  python3 -c 'import time; print(int(time.monotonic()))'
+}
+
+wait_for_checks() {
+  local pid status=0
+  for pid in "$@"; do
+    wait "$pid" || status=$?
+  done
+  return "$status"
+}
 GITHUB_SHA=$(git rev-parse HEAD)
 export GITHUB_SHA
 export GITHUB_REF_TYPE=branch GITHUB_REF_NAME="$1"
@@ -44,7 +57,9 @@ while IFS= read -r -d '' path; do
     apps/web/public/fonts/reader/android-legacy/*) mobile=true ;;
   esac
 done < <(git diff-tree --root --no-renames --no-commit-id --name-only -r -z HEAD)
-[[ $GITHUB_REF_TYPE == tag || $1 == android-beta ]] && mobile=true
+full_backend=false
+[[ $GITHUB_REF_TYPE == tag || $1 == full-android ]] && full_backend=true
+[[ $full_backend == true || $1 == android-beta ]] && mobile=true
 
 command -v uv
 uv --version | grep -E '^uv 0\.11\.29( |$)'
@@ -61,8 +76,8 @@ if [[ $GITHUB_REF_TYPE == tag ]]; then
 elif [[ -n ${LOCAL_CHECK_BASE:-} ]]; then
   args+=(--base-ref "$LOCAL_CHECK_BASE")
 fi
+started=$(monotonic_seconds)
 node scripts/validate-release-notes.mjs "${args[@]}"
-started=$SECONDS
 node --test scripts/release-request.test.mjs scripts/release-mode.test.mjs scripts/ghcr-updates.test.mjs scripts/validate-release-notes.test.mjs scripts/validate-release-assets.test.mjs scripts/release-workflow-policy.test.mjs scripts/validate-release-source.test.mjs scripts/assemble-release-feed.test.mjs scripts/build-release-app-packages.test.mjs scripts/android-beta-release.test.mjs
 python3 -m unittest discover -s scripts -p 'test_accept_candidate_update.py'
 if [[ $RELEASE_MODE == full && $mobile == true ]]; then
@@ -82,7 +97,7 @@ if [[ $RELEASE_MODE == full && $mobile == true ]]; then
       tests/test_sqlite_database.py
     uv run --extra dev --locked mypy --follow-imports=skip app/modules/mobile
     # The full tag suite already collects both contract files.
-    if [[ $GITHUB_REF_TYPE != tag ]]; then
+    if [[ $full_backend != true ]]; then
       uv run --extra dev --locked pytest -q \
         tests/contract/api/test_mobile_compatibility.py \
         tests/contract/api/test_mobile_auth_contract.py
@@ -116,13 +131,31 @@ if [[ $RELEASE_MODE == full && $mobile == true ]]; then
   )
 fi
 
-echo "Release and contract checks: $((SECONDS - started))s"
+test_seconds=$(($(monotonic_seconds) - started))
+echo "Release and contract checks: $(($(monotonic_seconds) - started))s"
 pnpm install --frozen-lockfile
-started=$SECONDS
-pnpm --filter @shuku/web lint
-pnpm --filter @shuku/web typecheck
+if [[ $RELEASE_MODE != code-only ]]; then
+  pnpm --filter @shuku/web exec playwright install chromium webkit
+fi
+started=$(monotonic_seconds)
+pnpm --filter @shuku/web lint &
+pids=("$!")
+pnpm --filter @shuku/web typecheck &
+pids+=("$!")
+pnpm --filter @shuku/web i18n:check &
+pids+=("$!")
+if [[ $RELEASE_MODE != code-only ]]; then
+  pnpm --filter @shuku/web test &
+  pids+=("$!")
+  python3 -m unittest discover -s scripts -p 'test_container_entry.py' &
+  pids+=("$!")
+  python3 -m unittest discover -s scripts -p 'test_container_install.py' &
+  pids+=("$!")
+  python3 -m unittest discover -s scripts -p 'test_container_image.py' &
+  pids+=("$!")
+fi
+wait_for_checks "${pids[@]}"
 if [[ $RELEASE_MODE == code-only ]]; then
-  pnpm --filter @shuku/web i18n:check
   (cd apps/web && pnpm exec tsx --test features/updates/application/confirm-update.test.ts features/updates/model/release-notes.test.ts)
   if grep -qx 'has_migrations=true' "$mode_file"; then
     (
@@ -142,12 +175,10 @@ if [[ $RELEASE_MODE == code-only ]]; then
   exit 0
 fi
 
-pnpm --filter @shuku/web exec playwright install chromium webkit
-pnpm --filter @shuku/web test
-pnpm --filter @shuku/web i18n:check
-echo "Web checks: $((SECONDS - started))s"
+test_seconds=$((test_seconds + $(monotonic_seconds) - started))
+echo "Web and container unit checks: $(($(monotonic_seconds) - started))s"
 pnpm --filter @shuku/web build
-started=$SECONDS
+started=$(monotonic_seconds)
 pnpm --filter @shuku/web conformance:reader-safety
 uv run --project apps/api-python --locked python apps/api-python/tests/conformance/reader_safety_conformance.py \
   --output artifacts/reader-safety-conformance/backend.json
@@ -157,15 +188,45 @@ python3 packages/reader-contracts/verify-reader-safety-conformance.py \
   artifacts/reader-safety-conformance/backend.json \
   artifacts/reader-safety-conformance/web.json
 FNOS_VALIDATE_ONLY=true bash scripts/build-fnos-package.sh
-python3 -m unittest discover -s scripts -p 'test_container_entry.py'
-python3 -m unittest discover -s scripts -p 'test_container_install.py'
-python3 -m unittest discover -s scripts -p 'test_container_image.py'
-echo "Conformance and packaging checks: $((SECONDS - started))s"
+test_seconds=$((test_seconds + $(monotonic_seconds) - started))
+echo "Conformance and packaging checks: $(($(monotonic_seconds) - started))s"
 
 image=$(bash scripts/local-container-check.sh --build)
-started=$SECONDS
-backend_pid=
-if [[ $GITHUB_REF_TYPE == tag ]]; then
+android=false
+if [[ $1 == full-android || $1 == android-beta ]] || grep -qx 'build_android=true' "$mode_file"; then
+  android=true
+  git lfs install --local --skip-repo
+  git lfs checkout 'apps/mobile/native/pdfium/artifacts/android/**'
+  started=$(monotonic_seconds)
+  (cd apps/mobile && python3 native/pdfium/scripts/verify-lock.py --platform android)
+  test_seconds=$((test_seconds + $(monotonic_seconds) - started))
+  (cd apps/mobile && bash scripts/run-android-emulator-tests.sh --install-only)
+fi
+
+started=$(monotonic_seconds)
+pids=()
+if [[ $android == true ]]; then
+  (cd apps/mobile && bash scripts/run-android-emulator-tests.sh --test-installed) &
+  pids+=("$!")
+  (
+    cd apps/mobile
+    variant_checks=(:androidApp:lintRelease)
+    if [[ $1 == android-beta ]]; then
+      variant_checks=(:androidApp:lintBeta -PbetaBuildNumber="${BETA_BUILD_NUMBER:?}")
+    fi
+    ./gradlew --stacktrace --max-workers=4 \
+      verifyMobileOfflineContract \
+      verifyDesignTokens \
+      :shared:testAndroidHostTest \
+      :androidApp:testDebugUnitTest \
+      :androidApp:lintDebug "${variant_checks[@]}"
+    python3 ../../packages/reader-contracts/verify-reader-safety-conformance.py \
+      --require-consumer KMP \
+      shared/build/reports/reader-safety-conformance/kmp.json
+  ) &
+  pids+=("$!")
+fi
+if [[ $full_backend == true ]]; then
   (
     cd apps/api-python
     command -v ffmpeg
@@ -181,36 +242,11 @@ if [[ $GITHUB_REF_TYPE == tag ]]; then
     fi
     uv run --extra dev --locked pytest -q -n 16 --dist=load --maxschedchunk=4 -o tmp_path_retention_policy=failed --durations=10
   ) &
-  backend_pid=$!
+  pids+=("$!")
 fi
 
-status=0
-bash scripts/local-container-check.sh --image "$image" || status=$?
-if [[ -n ${backend_pid:-} ]]; then
-  wait "$backend_pid" || status=$?
-fi
-if ((status)); then exit "$status"; fi
-echo "Backend and container checks: $((SECONDS - started))s"
-
-if [[ $1 == android-beta ]] || grep -qx 'build_android=true' "$mode_file"; then
-  git lfs install --local --skip-repo
-  git lfs checkout 'apps/mobile/native/pdfium/artifacts/android/**'
-  cd apps/mobile
-  python3 native/pdfium/scripts/verify-lock.py --platform android
-  ./gradlew --stacktrace \
-    verifyMobileOfflineContract \
-    verifyDesignTokens \
-    :shared:testAndroidHostTest \
-    :androidApp:testDebugUnitTest \
-    :androidApp:lintDebug \
-    :androidApp:assembleDebug
-  if [[ $1 == android-beta ]]; then
-    ./gradlew --stacktrace :androidApp:lintBeta -PbetaBuildNumber="${BETA_BUILD_NUMBER:?}"
-  else
-    ./gradlew --stacktrace :androidApp:lintRelease
-  fi
-  python3 ../../packages/reader-contracts/verify-reader-safety-conformance.py \
-    --require-consumer KMP \
-    shared/build/reports/reader-safety-conformance/kmp.json
-  bash scripts/run-android-emulator-tests.sh
-fi
+bash scripts/local-container-check.sh --image "$image" &
+pids+=("$!")
+wait_for_checks "${pids[@]}"
+echo "Parallel checks: $(($(monotonic_seconds) - started))s"
+echo "Local test time excluding builds and device installation: $((test_seconds + $(monotonic_seconds) - started))s"

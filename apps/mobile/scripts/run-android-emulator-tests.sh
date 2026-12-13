@@ -19,9 +19,16 @@ capture_failure() {
 }
 trap capture_failure EXIT
 
-./gradlew :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
-adb install -r -t androidApp/build/outputs/apk/debug/androidApp-debug.apk
-adb install -r -t androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk
+if [[ ${1:-} != --test-installed ]]; then
+  native_tasks=()
+  if [[ ${1:-} == --install-only ]]; then
+    native_tasks=(:chapterCore:buildHostJni externalNativeBuildRelease)
+  fi
+  ./gradlew "${native_tasks[@]}" :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
+  adb install -r -t androidApp/build/outputs/apk/debug/androidApp-debug.apk
+  adb install -r -t androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk
+  if [[ ${1:-} == --install-only ]]; then exit 0; fi
+fi
 
 instrumentation_args=()
 startup_stage=instrumentation
