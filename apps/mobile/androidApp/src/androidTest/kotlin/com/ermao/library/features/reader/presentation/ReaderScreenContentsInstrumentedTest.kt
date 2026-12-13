@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.SemanticsMatcher
@@ -33,6 +34,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.centerLeft
 import androidx.compose.ui.test.centerRight
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.runtime.mutableStateOf
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -284,13 +286,17 @@ class ReaderScreenContentsInstrumentedTest {
         compose.onNodeWithTag(READER_CONTENTS_LIST_TEST_TAG).assertIsDisplayed()
         assertStableSheetWithoutProgress()
         assertPanelTabsDisplayed()
+        compose.onNodeWithTag(READER_CONTENTS_TEST_TAG).assertIsSelected()
 
         compose.onNodeWithTag("reader-settings").performClick()
+        compose.onNodeWithTag(READER_SETTINGS_TEST_TAG).assertIsSelected()
         compose.onNodeWithTag(READER_PREFERENCES_SCROLL_TEST_TAG).assertIsDisplayed()
         assertStableSheetWithoutProgress()
         assertPanelTabsDisplayed()
 
         compose.onNodeWithTag("reader-notes").performClick()
+        compose.onNodeWithTag(READER_SETTINGS_TEST_TAG).assertIsNotFocused()
+        compose.onNodeWithTag("reader-notes").assertIsSelected()
         compose.onNodeWithText(instrumentation.targetContext.getString(R.string.reader_annotations))
             .assertIsDisplayed()
         assertStableSheetWithoutProgress()
@@ -343,6 +349,7 @@ class ReaderScreenContentsInstrumentedTest {
         assertStableSheetAndProgress()
         assertEquals(sheetId, compose.onNodeWithTag(READER_SHEET_TEST_TAG).fetchSemanticsNode().id)
         compose.onNodeWithTag(READER_SETTINGS_TEST_TAG).performClick()
+        compose.onNodeWithTag(READER_CONTENTS_TEST_TAG).assertIsNotFocused()
         assertStableSheetWithoutProgress()
         assertEquals(sheetId, compose.onNodeWithTag(READER_SHEET_TEST_TAG).fetchSemanticsNode().id)
     }
@@ -762,7 +769,21 @@ class ReaderScreenContentsInstrumentedTest {
         val heading = compose.onNodeWithTag("reader-setting-section-heading-interface")
             .fetchSemanticsNode()
         assertTrue(heading.config.contains(SemanticsProperties.Heading))
+        assertSettingLabelFits("progressStyle")
+        assertSettingLabelFits("textFlow")
         compose.onNodeWithTag("reader-setting-textSpread").performScrollTo().assertIsDisplayed()
+    }
+
+    private fun assertSettingLabelFits(id: String) {
+        val setting = com.ermao.library.shared.modules.reader.ReaderSettingsCatalog.androidSettings.single { it.id == id }
+        val label = localized(setting.chinese, setting.english)
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNode(hasText(label) and hasAnyAncestor(hasTestTag("reader-setting-$id")))
+            .performScrollTo().assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertTrue("$id is clipped", !layout.hasVisualOverflow)
+        if (label == setting.chinese) assertEquals("$id split a short Chinese label", 1, layout.lineCount)
     }
 
     @Test
@@ -982,6 +1003,8 @@ class ReaderScreenContentsInstrumentedTest {
         showTestHostOverKeyguard()
 
         compose.onNodeWithTag("reader-appearance").performClick()
+        assertSettingLabelFits("quickFontSize")
+        assertSettingLabelFits("textPageWidth")
         compose.onNodeWithTag("reader-setting-textPageWidth").performScrollTo()
         compose.onNodeWithContentDescription(pageWidth).assertIsNotEnabled()
         val narrowViewport = com.ermao.library.shared.modules.reader.ReaderSettingsCatalog

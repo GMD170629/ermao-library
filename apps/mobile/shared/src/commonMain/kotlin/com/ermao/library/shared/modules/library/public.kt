@@ -121,3 +121,62 @@ fun hasVersionedCover(apiPath: String): Boolean =
 
 fun bookCoverRequestPath(bookId: String?): String? =
     com.ermao.library.shared.modules.library.infrastructure.bookCoverRequestPath(bookId)
+
+/**
+ * A possible paragraph boundary for a title and subtitle, in UTF-16 units.
+ * Renderers decide whether both parts fit. Zero leaves the original wrapping intact.
+ */
+fun bookSubtitleBreakOffset(title: String): Int {
+    if ('\n' in title || '\r' in title) return 0
+    val colon = title.indexOfAny(charArrayOf('：', ':'))
+    if (colon <= 0 || title.substring(0, colon).isBlank()) return 0
+    var offset = colon + 1
+    while (offset < title.length && title[offset].isWhitespace()) offset++
+    if (offset == title.length || (title[colon] == ':' && offset == colon + 1)) return 0
+    return offset
+}
+
+/** The featured book keeps its place in history, but needs only one slot in the Home preview. */
+fun isAdditionalRecentBook(bookId: String, continueBookId: String?): Boolean = bookId != continueBookId
+
+/** Only format a title that exactly repeats the work, optionally followed by its author. */
+fun readingResourceTitle(resourceTitle: String, bookTitle: String, bookAuthor: String): String {
+    val candidate = resourceTitle.trim()
+    if (candidate.isBlank() || bookTitle.isBlank()) return resourceTitle
+    val author = bookAuthor.trim()
+    val suffix = " - $author"
+    val title = bookTitle.normalizedTitle()
+    if (candidate.normalizedTitle() == title) return bookTitle
+    if (author.isNotEmpty() && candidate.endsWith(suffix, ignoreCase = true) &&
+        candidate.dropLast(suffix.length).normalizedTitle() == title
+    ) return bookTitle
+    return resourceTitle
+}
+
+// A subtitle separator in the catalog may have become an underscore in the filename.
+private fun String.normalizedTitle(): String =
+    lowercase().filterNot(Char::isWhitespace).replace('：', ':').replace('_', ':')
+
+/** Prefer a reading position over a volume label without repeating the displayed book name. */
+fun selectContinuePositionLabel(
+    bookTitle: String,
+    positionLabel: String?,
+    resourceTitle: String?,
+    bookAuthor: String = "",
+): String? {
+    return sequenceOf(positionLabel, resourceTitle).firstNotNullOfOrNull { label ->
+        label?.deduplicatedAgainst(bookTitle.trim(), bookAuthor)
+    }
+}
+
+private fun String.deduplicatedAgainst(bookTitle: String, bookAuthor: String): String? {
+    val candidate = trim().takeIf(String::isNotEmpty) ?: return null
+    if (bookTitle.isEmpty()) return candidate
+    if (readingResourceTitle(candidate, bookTitle, bookAuthor) == bookTitle) return null
+    if (!candidate.startsWith(bookTitle, ignoreCase = true)) return candidate
+    val suffix = candidate.drop(bookTitle.length)
+    val label = suffix.trimStart { it.isWhitespace() || it in ContinueLabelSeparators }
+    return if (label == suffix) candidate else label.takeIf(String::isNotEmpty)
+}
+
+private val ContinueLabelSeparators: Set<Char> = setOf('-', '–', '—', '·', ':', '：', '/', '|')

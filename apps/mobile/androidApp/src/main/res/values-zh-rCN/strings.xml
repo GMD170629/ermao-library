@@ -16,6 +16,9 @@
     <string name="shelves_count_collection">合集 · %1$s 个书架</string>
     <string name="shelves_smart_hint">根据规则自动更新</string>
     <string name="shelves_rules_unsupported">部分规则需在 Web 端查看</string>
+    <string name="shelves_first_title">建一个自己的书架</string>
+    <string name="shelves_first_message">按主题整理图书，也可以把多个书架放进合集。</string>
+    <string name="shelves_first_create">新建书架或合集</string>
     <string name="shelves_empty">暂无书架</string>
     <string name="shelves_empty_message">创建书架或合集，整理你的图书。</string>
     <string name="shelves_no_results">没有匹配的书架</string>
@@ -127,8 +130,6 @@
     <string name="content_error_title">无法加载内容</string>
     <string name="content_error_message">请检查网络后重试，当前页面状态已保留。</string>
     <string name="home_loading_message">正在读取你的阅读动态。</string>
-    <string name="home_continue_title">继续阅读</string>
-    <string name="home_view_detail_action">继续阅读</string>
     <string name="home_listening_progress">已听 %1$s</string>
     <string name="home_last_read_today">今天 %1$s</string>
     <string name="home_last_read_yesterday">昨天 %1$s</string>
@@ -659,5 +660,4 @@
     <string name="management_kindle_book_context">选择《%1$s》的一个附件</string>
     <string name="downloads_view_resources">查看资源</string>
     <string name="login_account_disabled_message">此账户已停用，请联系服务器管理员，或使用其他账户登录。</string>
-    <string name="me_personal_information">个人信息</string>
 </resources>

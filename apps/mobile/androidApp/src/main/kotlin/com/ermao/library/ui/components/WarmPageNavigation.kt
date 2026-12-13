@@ -2,6 +2,7 @@ package com.ermao.library.ui.components
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
@@ -209,12 +210,12 @@ private fun <T> WarmPageCompactNavigation(
                         .fillMaxWidth()
                         .navigationBarsPadding(),
                 ) {
-                    HorizontalDivider(color = theme.colors.divider)
+                    HorizontalDivider(thickness = theme.components.dividerThickness, color = theme.colors.divider)
                     bottomAccessory()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 64.dp),
+                            .heightIn(min = theme.spacing.eight),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         items.forEach { item ->
@@ -229,8 +230,8 @@ private fun <T> WarmPageCompactNavigation(
                                         onClick = { onSelect(item.id) },
                                         role = Role.Tab,
                                     )
-                                    .padding(horizontal = theme.spacing.half, vertical = theme.spacing.half)
-                                    .padding(vertical = theme.spacing.oneAndHalf / 2),
+                                    .padding(horizontal = theme.spacing.half, vertical = theme.spacing.one),
+                                verticalArrangement = Arrangement.spacedBy(theme.spacing.half),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 val contentColor = if (isSelected) {
@@ -246,7 +247,8 @@ private fun <T> WarmPageCompactNavigation(
                                 Text(
                                     text = stringResource(item.labelResource),
                                     color = contentColor,
-                                    style = theme.typography.label,
+                                    style = theme.typography.caption,
+                                    fontWeight = if (isSelected) theme.typography.headline.fontWeight else theme.typography.label.fontWeight,
                                     maxLines = 2,
                                     textAlign = TextAlign.Center,
                                 )

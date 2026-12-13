@@ -4,7 +4,6 @@ import androidx.compose.material.icons.filled.Headphones
 import com.ermao.library.shared.modules.reader.ReaderFormatSupport
 import com.ermao.library.shared.modules.reader.ReaderDeliveryMode
 
-import androidx.annotation.StringRes
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,14 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CollectionsBookmark
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LocalLibrary
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.outlined.CollectionsBookmark
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.LocalLibrary
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.AlertDialog
@@ -44,7 +35,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -120,11 +110,11 @@ import com.ermao.library.shared.modules.downloads.DownloadsRuntime
 import com.ermao.library.shared.modules.workmanagement.application.WorkManagementRepository
 import com.ermao.library.features.workmanagement.application.WorkManagementViewModel
 import com.ermao.library.features.content.ui.BookCover
+import com.ermao.library.features.content.ui.ContentCover
 import com.ermao.library.features.content.ui.CoverRole
 import com.ermao.library.features.content.ui.ContentAreaMessage
 import com.ermao.library.shared.modules.administrativesettings.AdministrativeSettingsRepository
 import com.ermao.library.shared.modules.administrativesettings.createAdministrativeSettingsContext
-import com.ermao.library.ui.components.WarmPageNavigationItem
 import com.ermao.library.ui.components.WarmPageNavigationSuite
 import com.ermao.library.ui.components.WarmPageScaffold
 import com.ermao.library.ui.components.WarmPageTopBarRole
@@ -133,12 +123,6 @@ import com.ermao.library.shared.modules.reader.ReaderSyncNamespace
 import com.ermao.library.shared.createAndroidAudioMediaTransport
 import com.ermao.library.shared.createAndroidReaderBootstrapGateway
 import kotlinx.serialization.Serializable
-
-private data class TabPresentation(
-    @StringRes val labelResource: Int,
-    val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector,
-)
 
 private fun AndroidAudioPhase.toSharedAudioPlaybackStage(): AudioPlaybackStage = when (this) {
     AndroidAudioPhase.Idle -> AudioPlaybackStage.Idle
@@ -543,16 +527,7 @@ fun MainShell(
             playbackStageOverride = AudioPlaybackStage.Preparing,
         )
     }
-    val navigationItems = MobileNavigation.orderedRootTabs.map { tab ->
-        val presentation = tab.presentation
-        WarmPageNavigationItem(
-            id = tab,
-            labelResource = presentation.labelResource,
-            selectedIcon = presentation.selectedIcon,
-            unselectedIcon = presentation.unselectedIcon,
-            testTag = "tab-select-${tab.stableValue}",
-        )
-    }
+    val navigationItems = MobileNavigation.orderedRootTabs.map { it.presentation }
     com.ermao.library.features.workmanagement.BookManagementHost(
         repository = workManagementRepository, context = contentContext,
         loadTagOptions = remember(contentRepository, contentContext) { { query -> contentRepository.loadTagOptions(contentContext, query) } },
@@ -761,9 +736,9 @@ fun MainShell(
                         onClearQuery = downloadsViewModel::clearQuery,
                         onOpenBook = { bookId -> meBackStack.add(DownloadedBookRoute(bookId)) },
                         onRetry = downloadsViewModel::retry,
-                        cover = { book -> com.ermao.library.features.content.ui.ContentCover(
-                            book.bookId, book.title, book.coverUrl, contentRepository, contentContext,
-                            com.ermao.library.features.content.ui.CoverRole.Compact) },
+                        cover = { book ->
+                            ContentCover(book.bookId, book.title, book.coverUrl, contentRepository, contentContext, CoverRole.Compact)
+                        },
                     )
                 }
                 entry<DownloadedBookRoute> { route ->
@@ -776,6 +751,9 @@ fun MainShell(
                     val downloadedBookState by downloadedBookViewModel.uiState.collectAsStateWithLifecycle()
                     DownloadedBookScreen(
                         state = downloadedBookState,
+                        cover = { book ->
+                            ContentCover(book.bookId, book.title, book.coverUrl, contentRepository, contentContext, CoverRole.Hero)
+                        },
                         onRetry = downloadedBookViewModel::retry,
                         onAction = downloadActionsViewModel::executeCatalogAction,
                         onBack = { meBackStack.removeLastOrNull() },
@@ -1067,22 +1045,6 @@ private fun EmptyTabRoot(tab: TabId) {
         )
     }
 }
-
-private val TabId.presentation: TabPresentation
-    get() = when (this) {
-        TabId.Home -> TabPresentation(R.string.tab_home, Icons.Filled.Home, Icons.Outlined.Home)
-        TabId.Library -> TabPresentation(
-            R.string.tab_library,
-            Icons.Filled.LocalLibrary,
-            Icons.Outlined.LocalLibrary,
-        )
-        TabId.Shelves -> TabPresentation(
-            R.string.tab_shelves,
-            Icons.Filled.CollectionsBookmark,
-            Icons.Outlined.CollectionsBookmark,
-        )
-        TabId.Me -> TabPresentation(R.string.tab_me, Icons.Filled.Person, Icons.Outlined.Person)
-    }
 
 @Composable
 internal fun SpeechMiniPlayer(book: com.ermao.library.features.reader.ReadAloud) {

@@ -17,8 +17,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ermao.library.ui.theme.WarmPageTheme
+import com.ermao.library.visual.saveFixtureDisplay
 import kotlin.math.abs
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -119,10 +121,19 @@ class AdministrativeSettingsUiTest {
         compose.onNodeWithTag("administrative-page-EmailAndKindle").assertIsDisplayed()
         compose.onNodeWithTag("administrative-email-tabs").assertIsDisplayed()
         compose.onNodeWithText("Kindle").assertIsDisplayed()
+        val sender = compose.onNodeWithText("sender@example.test").getUnclippedBoundsInRoot()
+        val label = compose.onNodeWithText("Sender email").getUnclippedBoundsInRoot()
+        val inline = sender.top < label.bottom && sender.bottom > label.top
+        assertTrue(
+            "A value must fit beside its label or move to the leading edge underneath it",
+            if (inline) sender.height <= label.height else abs(sender.left.value - label.left.value) < 1f,
+        )
+        saveFixtureDisplay("settings-ui", "kindle")
         compose.onNode(
             SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and hasText("SMTP"),
         ).performClick()
         compose.onNodeWithTag("administrative-email-tabs").assertIsDisplayed()
+        saveFixtureDisplay("settings-ui", "smtp")
     }
 
     @Test

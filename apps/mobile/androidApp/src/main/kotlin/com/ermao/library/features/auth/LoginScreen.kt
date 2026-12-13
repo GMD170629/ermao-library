@@ -61,8 +61,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.ermao.library.R
 import com.ermao.library.bootstrap.LoginFormState
-import com.ermao.library.features.servers.BrandImage
-import com.ermao.library.features.servers.BrandImageShape
+import com.ermao.library.ui.components.BrandImage
 import com.ermao.library.features.servers.PrimaryActionButton
 import com.ermao.library.shared.modules.servers.domain.ServerProfileSnapshot
 import com.ermao.library.ui.theme.WarmPageThemeValues
@@ -131,7 +130,7 @@ fun LoginScreen(
                 ),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            BrandImage(size = 96, shape = BrandImageShape.Circle)
+            BrandImage(Modifier.size(theme.spacing.eight + theme.spacing.four))
             Spacer(Modifier.height(theme.spacing.three))
             Text(
                 text = stringResource(R.string.login_entry_title),

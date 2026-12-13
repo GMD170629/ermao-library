@@ -32,6 +32,7 @@ fun <T> WarmPageSegmentedControl(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    showSelectionIcon: Boolean = false,
 ) {
     val theme = WarmPageThemeValues
     val fontScale = LocalDensity.current.fontScale
@@ -74,7 +75,9 @@ fun <T> WarmPageSegmentedControl(
                     theme.components.dividerThickness,
                     if (selected == option.value) theme.colors.accentSoft else theme.colors.divider,
                 ),
-                icon = {},
+                icon = {
+                    if (showSelectionIcon) SegmentedButtonDefaults.Icon(active = selected == option.value)
+                },
                 label = {
                     Text(
                         text = option.label,

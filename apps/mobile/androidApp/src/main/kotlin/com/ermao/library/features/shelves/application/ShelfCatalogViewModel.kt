@@ -35,6 +35,7 @@ data class ShelfCatalogUiState(
     val content: ShelfLoadState = ShelfLoadState.Loading,
     val scope: ShelfCatalogScope = ShelfCatalogScope.All,
     val queries: Map<ShelfCatalogScope, String> = emptyMap(),
+    val refreshing: Boolean = false,
     val loadingMore: Boolean = false,
     val paginationError: ShelfError? = null,
     val saveState: ShelfSaveState = ShelfSaveState.Idle,
@@ -66,7 +67,14 @@ class ShelfCatalogViewModel(
         loadJob?.cancel()
         val requestGeneration = ++generation
         val previous = mutableState.value.content as? ShelfLoadState.Ready
-        mutableState.update { it.copy(loadingMore = true, paginationError = null) }
+        mutableState.update {
+            it.copy(
+                content = previous ?: ShelfLoadState.Loading,
+                refreshing = previous != null,
+                loadingMore = false,
+                paginationError = null,
+            )
+        }
         loadJob = viewModelScope.launch {
             val catalog = when (val result = repository.loadCatalog(context)) {
                 is ShelfResult.Content -> result.value
@@ -86,7 +94,9 @@ class ShelfCatalogViewModel(
                     is ShelfResult.Failure -> { fail(result.error, requestGeneration); return@launch }
                 }
             }
-            if (generation == requestGeneration) mutableState.update { it.copy(content = ShelfLoadState.Ready(catalog, detail), loadingMore = false) }
+            if (generation == requestGeneration) mutableState.update {
+                it.copy(content = ShelfLoadState.Ready(catalog, detail), refreshing = false)
+            }
         }
     }
 
@@ -94,7 +104,7 @@ class ShelfCatalogViewModel(
         val current = mutableState.value
         val ready = current.content as? ShelfLoadState.Ready ?: return
         val detail = ready.detail ?: return
-        if (detail.shelf.kind == ShelfKind.Collection || current.loadingMore || detail.page >= detail.totalPages) return
+        if (detail.shelf.kind == ShelfKind.Collection || current.refreshing || current.loadingMore || detail.page >= detail.totalPages) return
         val requestGeneration = generation
         mutableState.update { it.copy(loadingMore = true, paginationError = null) }
         loadJob = viewModelScope.launch {
@@ -138,7 +148,7 @@ class ShelfCatalogViewModel(
 
     private fun fail(error: ShelfError, requestGeneration: Int) {
         if (generation != requestGeneration) return
-        mutableState.update { it.copy(content = ShelfLoadState.Failed(error), loadingMore = false) }
+        mutableState.update { it.copy(content = ShelfLoadState.Failed(error), refreshing = false, loadingMore = false) }
         if (error.kind == ShelfErrorKind.Unauthorized) onUnauthorized()
     }
 }

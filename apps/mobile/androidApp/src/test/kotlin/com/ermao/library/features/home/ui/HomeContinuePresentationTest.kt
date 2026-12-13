@@ -17,48 +17,6 @@ class HomeContinuePresentationTest {
     }
 
     @Test
-    fun positionTakesPriorityAndAnEquivalentResourceTitleIsNotRepeated() {
-        assertEquals(
-            "Chapter 12",
-            selectContinuePositionLabel(
-                bookTitle = "A Very Long Book Title",
-                positionLabel = " Chapter 12 ",
-                resourceTitle = "Resource 2",
-            ),
-        )
-        assertNull(
-            selectContinuePositionLabel(
-                bookTitle = "A Very Long Book Title",
-                positionLabel = null,
-                resourceTitle = "  A Very Long Book Title  ",
-            ),
-        )
-        assertEquals(
-            "Resource 2",
-            selectContinuePositionLabel(
-                bookTitle = "A Very Long Book Title",
-                positionLabel = null,
-                resourceTitle = "Resource 2",
-            ),
-        )
-        assertEquals(
-            "01",
-            selectContinuePositionLabel(
-                bookTitle = "A Very Long Book Title",
-                positionLabel = "A Very Long Book Title 01",
-                resourceTitle = null,
-            ),
-        )
-        assertNull(
-            selectContinuePositionLabel(
-                bookTitle = "A Very Long Book Title",
-                positionLabel = " A Very Long Book Title ",
-                resourceTitle = null,
-            ),
-        )
-    }
-
-    @Test
     fun mappedInstantBecomesRelativeTimeWithoutLeakingWireText() {
         val presentation = homeLastReadPresentation(
             lastReadAtEpochMillis = Instant.parse("2026-08-15T13:47:38.286000Z").toEpochMilli(),

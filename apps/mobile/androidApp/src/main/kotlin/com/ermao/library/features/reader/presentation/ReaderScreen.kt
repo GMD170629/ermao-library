@@ -71,8 +71,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.TextFields
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Palette
@@ -122,7 +120,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -143,7 +144,10 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -301,9 +305,16 @@ internal fun ReaderScreen(
         controller != null,
         nativeUnavailable,
     ) == ReaderControlAvailability.Available
+    val inputMode = LocalInputModeManager.current
+    val focusManager = LocalFocusManager.current
     LaunchedEffect(panel) {
         onPanelVisibilityChange(panel != null)
-        if (panel == null) panelTrigger?.let { panelFocus[it]?.requestFocus() }
+        // Back restores the trigger. Opening another tool must not leave that trigger highlighted.
+        if (panel == null || inputMode.inputMode == InputMode.Keyboard) {
+            panelTrigger?.let { panelFocus[it]?.requestFocus() }
+        } else {
+            focusManager.clearFocus()
+        }
     }
     BackHandler(panel != null) { panel = null }
     var pendingNavigationId by remember(controller) { mutableStateOf<String?>(null) }
@@ -709,14 +720,14 @@ private fun ReaderControlOverlay(
                 .align(Alignment.TopCenter)
                 .padding(horizontal = 12.dp, vertical = 8.dp)
                 .fillMaxWidth(),
-            color = if (LocalReaderEInk.current) colors.surface else colors.surface.copy(alpha = 0.96f),
+            color = colors.surfaceRaised,
             contentColor = colors.textPrimary,
             shape = RoundedCornerShape(WarmPageThemeValues.radii.task),
-            border = BorderStroke(1.dp, colors.divider),
-            shadowElevation = if (LocalReaderEInk.current) 0.dp else 4.dp,
+            border = if (LocalReaderEInk.current) BorderStroke(WarmPageThemeValues.components.dividerThickness, colors.divider) else null,
+            shadowElevation = if (LocalReaderEInk.current) 0.dp else WarmPageThemeValues.spacing.half / 2,
         ) {
             Row(
-                Modifier.height(52.dp).padding(horizontal = 4.dp),
+                Modifier.heightIn(min = 52.dp).padding(horizontal = WarmPageThemeValues.spacing.half),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onClose) {
@@ -727,7 +738,7 @@ private fun ReaderControlOverlay(
                     Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = WarmPageThemeValues.typography.callout.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.textPrimary,
                 )
                 if (speechPhase != null) {
@@ -764,6 +775,7 @@ private fun ReaderControlOverlay(
                         Icon(
                             if (activeBookmark) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                             stringResource(R.string.reader_bookmark),
+                            tint = if (activeBookmark) colors.actionAccent else androidx.compose.material3.LocalContentColor.current,
                         )
                     }
                 }
@@ -920,7 +932,8 @@ private fun ReaderBottomConsole(
     }
     BoxWithConstraints(modifier.navigationBarsPadding()) {
         val compactHeight = READER_HOME_CONTENT_HEIGHT + 1.dp + READER_ANDROID_TOUCH_TARGET
-        val peekHeight = if (panel == null) compactHeight else maxHeight / 2
+        // Give the workspace half the space below the handle, keeping the same anchor across tabs.
+        val peekHeight = if (panel == null) compactHeight else (maxHeight + READER_ANDROID_TOUCH_TARGET) / 2
         BottomSheetScaffold(
             modifier = Modifier.fillMaxSize(),
             scaffoldState = scaffoldState,
@@ -1063,7 +1076,7 @@ private fun ReaderSlider(
 
     BoxWithConstraints(
         modifier = modifier
-            .height(48.dp)
+            .height(READER_ANDROID_TOUCH_TARGET)
             .semantics {
                 if (!enabled) disabled()
                 progressBarRangeInfo = ProgressBarRangeInfo(value, valueRange, steps)
@@ -1167,6 +1180,9 @@ private fun RowScope.ReaderNavAction(
     contentDescriptionResource: Int? = null,
     onClick: () -> Unit,
 ) {
+    val theme = WarmPageThemeValues
+    val colors = theme.colors
+    val eInk = LocalReaderEInk.current
     val resolvedContentDescription = contentDescriptionResource?.let { stringResource(it) }
     TextButton(
         onClick,
@@ -1175,40 +1191,44 @@ private fun RowScope.ReaderNavAction(
             .fillMaxHeight()
             .heightIn(min = READER_ANDROID_TOUCH_TARGET)
             .testTag(tag)
-            .focusRequester(focusRequester),
+            .focusRequester(focusRequester)
+            .semantics { this.selected = selected },
         enabled = enabled,
-        shape = RoundedCornerShape(WarmPageThemeValues.radii.control),
-        contentPadding = PaddingValues(4.dp),
+        shape = RoundedCornerShape(theme.radii.control),
+        contentPadding = PaddingValues(horizontal = theme.spacing.half),
         colors = ButtonDefaults.textButtonColors(
-            contentColor = when {
-                !selected -> WarmPageThemeValues.colors.textPrimary
-                LocalReaderEInk.current -> WarmPageThemeValues.colors.onAction
-                else -> WarmPageThemeValues.colors.actionAccent
-            },
-            disabledContentColor = WarmPageThemeValues.colors.textTertiary,
+            contentColor = if (selected) colors.actionAccent else colors.textPrimary,
+            disabledContentColor = colors.textTertiary,
         ),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(
-                    if (selected) {
-                        Modifier.background(
-                            if (LocalReaderEInk.current) WarmPageThemeValues.colors.actionAccent
-                            else WarmPageThemeValues.colors.actionAccent.copy(alpha = 0.12f),
-                            RoundedCornerShape(15.dp),
-                        )
-                    } else {
-                        Modifier
-                    },
-                ),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+            verticalArrangement = Arrangement.spacedBy(theme.spacing.half),
         ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Box(
+                modifier = Modifier
+                    .background(
+                        when {
+                            !selected -> Color.Transparent
+                            eInk -> colors.actionAccent
+                            else -> colors.accentSoft
+                        },
+                        CircleShape,
+                    )
+                    .padding(horizontal = theme.spacing.two, vertical = theme.spacing.half),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    icon, contentDescription = null,
+                    modifier = Modifier.size(theme.components.settings.iconSize),
+                    tint = if (selected && eInk) colors.onAction else androidx.compose.material3.LocalContentColor.current,
+                )
+            }
             Text(
                 stringResource(label),
-                style = MaterialTheme.typography.labelSmall,
+                style = if (selected) theme.typography.readerAuxiliary.copy(fontWeight = FontWeight.SemiBold)
+                    else theme.typography.readerAuxiliary,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = if (resolvedContentDescription == null) Modifier else Modifier.semantics {
                     contentDescription = resolvedContentDescription
                 },
@@ -1219,11 +1239,10 @@ private fun RowScope.ReaderNavAction(
 
 @Composable
 private fun readerSliderInactiveTrack(colors: com.ermao.library.ui.theme.WarmPageColors): Color =
-    if (LocalReaderEInk.current) colors.textTertiary
-    else if (colors.canvas.luminance() >= SYSTEM_BAR_LIGHT_SURFACE_LUMINANCE) {
-        Color(0xFFEFEFEF)
-    } else {
-        colors.textSecondary.copy(alpha = 0.42f)
+    when {
+        LocalReaderEInk.current -> colors.textTertiary
+        colors.canvas.luminance() >= SYSTEM_BAR_LIGHT_SURFACE_LUMINANCE -> colors.divider
+        else -> colors.textSecondary.copy(alpha = 0.42f)
     }
 
 @Composable
@@ -1356,11 +1375,7 @@ private fun ReaderPreferencePanel(
             ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(theme.radii.task),
-                    color = theme.colors.surfaceRaised,
-                    border = BorderStroke(theme.components.dividerThickness, theme.colors.divider),
-                    tonalElevation = 0.dp,
-                    shadowElevation = 0.dp,
+                    color = theme.colors.surface,
                 ) {
                     Row(
                         modifier = Modifier
@@ -1375,10 +1390,7 @@ private fun ReaderPreferencePanel(
                                 heading()
                                 stateDescription = advancedStateDescription
                             }
-                            .padding(
-                                horizontal = theme.components.settings.horizontalInset,
-                                vertical = theme.components.settings.verticalInset,
-                            ),
+                            .padding(vertical = theme.components.settings.verticalInset),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -1442,76 +1454,38 @@ private fun ReaderPreferenceSection(
     onChooseVoice: () -> Unit = {},
 ) {
     val theme = WarmPageThemeValues
-    val settingsWithState = settings.map { it to settingState(it) }
-    if (section.id == "reset") {
-        HorizontalDivider(color = theme.colors.divider)
-    }
-    if (section.id == "top" || section.id == "reset") {
-        Column(verticalArrangement = Arrangement.spacedBy(if (section.id == "top") 12.dp else theme.spacing.one)) {
-            settingsWithState.forEachIndexed { index, (setting, state) ->
-                if (section.id == "reset" && index > 0) HorizontalDivider(color = theme.colors.divider)
-                ReaderCatalogSetting(
-                    setting,
-                    preferences,
-                    state,
-                    negativeLetterSpacingEnabled,
-                    chinese,
-                    onUpdate,
-                )
-            }
+    val reset = section.id == "reset"
+    val titled = !reset && section.id != "top"
+    Column(
+        Modifier.fillMaxWidth().then(
+            if (titled) Modifier.testTag("reader-setting-section-card-${section.id}") else Modifier,
+        ),
+        verticalArrangement = Arrangement.spacedBy(if (titled) theme.spacing.one else theme.spacing.half),
+    ) {
+        if (titled) {
+            Text(
+                text = if (chinese) section.chinese else section.english,
+                style = theme.typography.headline,
+                color = theme.colors.textPrimary,
+                modifier = Modifier
+                    .testTag("reader-setting-section-heading-${section.id}")
+                    .padding(bottom = theme.spacing.half)
+                    .semantics { heading() },
+            )
         }
-    } else {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("reader-setting-section-card-${section.id}"),
-            shape = RoundedCornerShape(theme.radii.task),
-            color = if (LocalReaderEInk.current) theme.colors.surfaceRaised else theme.colors.surfaceRaised.copy(alpha = 0.45f),
-            border = BorderStroke(theme.components.dividerThickness, theme.colors.divider),
-            tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
-        ) {
-            Column(
-                Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .testTag("reader-setting-section-heading-${section.id}")
-                        .padding(horizontal = 4.dp)
-                        .semantics { heading() },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        if (section.id == "textAppearance" || section.id == "paragraph") Icons.Default.TextFields else Icons.Default.Tune,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = theme.colors.textSecondary,
-                    )
-                    Text(
-                        text = if (chinese) section.chinese else section.english,
-                        style = theme.typography.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-                        color = theme.colors.textPrimary,
-                    )
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    settingsWithState.forEach { (setting, state) ->
-                        val label = if (chinese) setting.chinese else setting.english
-                        when (setting.kind) {
-                            "voice" -> ReaderVoiceSetting(label, preferences.speech.voice, onChooseVoice)
-                            "stepper" -> ReaderNumberSetting(
-                                setting, label, preferences.speech.speed, true,
-                                onChange = { onUpdate(setting.change(preferences, it)) },
-                                speech = requireNotNull(speech),
-                            )
-                            else -> ReaderCatalogSetting(
-                                setting, preferences, state, negativeLetterSpacingEnabled, chinese, onUpdate,
-                            )
-                        }
-                    }
-                }
+        settings.forEach { setting ->
+            if (reset) HorizontalDivider(color = theme.colors.divider)
+            val label = if (chinese) setting.chinese else setting.english
+            when (setting.kind) {
+                "voice" -> ReaderVoiceSetting(label, preferences.speech.voice, onChooseVoice)
+                "stepper" -> ReaderNumberSetting(
+                    setting, label, preferences.speech.speed, true,
+                    onChange = { onUpdate(setting.change(preferences, it)) },
+                    speech = requireNotNull(speech),
+                )
+                else -> ReaderCatalogSetting(
+                    setting, preferences, settingState(setting), negativeLetterSpacingEnabled, chinese, onUpdate,
+                )
             }
         }
     }
@@ -1571,7 +1545,7 @@ private fun ReaderCatalogSetting(
                 onClick = { onUpdate(resetReaderPreferences()) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(READER_COMPACT_CONTROL_HEIGHT)
+                    .heightIn(min = READER_ANDROID_TOUCH_TARGET)
                     .testTag("reader-setting-control-${setting.id}"),
                 enabled = available,
             ) {
@@ -1642,7 +1616,6 @@ private fun ReaderCatalogSetting(
                         }) {
                         Text(
                             value,
-                            Modifier.padding(start = 48.dp),
                             style = theme.typography.caption,
                             color = theme.colors.textSecondary,
                             maxLines = 2,
@@ -1682,34 +1655,26 @@ private fun ReaderCompactToggle(
         modifier
             .fillMaxWidth()
             .heightIn(min = READER_ANDROID_TOUCH_TARGET)
-            .alpha(if (enabled || LocalReaderEInk.current) 1f else 0.42f)
-            .background(
-                color = if (LocalReaderEInk.current) theme.colors.surfaceRaised else theme.colors.surfaceRaised.copy(alpha = if (enabled) 0.55f else 0.35f),
-                shape = RoundedCornerShape(theme.radii.control),
-            )
-            .border(1.dp, theme.colors.divider, RoundedCornerShape(theme.radii.control))
             .toggleable(
                 value = checked,
                 enabled = enabled,
                 role = Role.Switch,
                 onValueChange = onCheckedChange,
             )
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(vertical = theme.spacing.one),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf),
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 label,
-                style = theme.typography.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-                color = if (enabled) theme.colors.textPrimary else theme.colors.textTertiary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                style = theme.typography.callout,
+                color = if (enabled) theme.colors.textPrimary else theme.colors.textSecondary,
             )
             description?.let {
                 Text(
                     it,
-                    style = theme.typography.caption.copy(fontSize = 11.sp, lineHeight = 16.sp),
+                    style = theme.typography.caption,
                     color = theme.colors.textSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -1718,17 +1683,18 @@ private fun ReaderCompactToggle(
         }
         Box(
             Modifier
-                .width(44.dp)
-                .height(24.dp)
+                .alpha(if (enabled || LocalReaderEInk.current) 1f else 0.42f)
+                .width(READER_COMPACT_CONTROL_HEIGHT)
+                .height(theme.spacing.three)
                 .background(
                     when {
                         checked -> theme.colors.actionAccent
                         LocalReaderEInk.current -> theme.colors.surface
-                        else -> theme.colors.textPrimary.copy(alpha = 0.1f)
+                        else -> theme.colors.textPrimary.copy(alpha = 0.16f)
                     },
                     CircleShape,
                 )
-                .border(1.dp, if (checked) theme.colors.actionAccent else theme.colors.divider, CircleShape),
+                .then(if (LocalReaderEInk.current) Modifier.border(1.dp, theme.colors.divider, CircleShape) else Modifier),
         ) {
             Box(
                 Modifier
@@ -1738,11 +1704,42 @@ private fun ReaderCompactToggle(
                         when {
                             checked -> theme.colors.onAction
                             LocalReaderEInk.current -> theme.colors.textPrimary
-                            else -> Color.White
+                            theme.colors.canvas.luminance() < SYSTEM_BAR_LIGHT_SURFACE_LUMINANCE -> theme.colors.textPrimary
+                            else -> theme.colors.surfaceRaised
                         },
                         CircleShape,
                     ),
             )
+        }
+    }
+}
+
+/** Keep short labels aligned, moving the control to a new line before text gets squeezed. */
+@Composable
+private fun ReaderSettingLine(
+    label: String,
+    enabled: Boolean,
+    minimumControlWidth: Dp,
+    content: @Composable (Dp) -> Unit,
+) {
+    val theme = WarmPageThemeValues
+    val style = theme.typography.callout
+    val labelWidth = theme.spacing.eight
+    val gap = theme.spacing.one
+    val measured = rememberTextMeasurer().measure(label, style, softWrap = false)
+    val fitsLabel = with(LocalDensity.current) { measured.size.width.toDp() <= labelWidth }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val fullWidth = maxWidth
+        val availableWidth = fullWidth - labelWidth - gap
+        val inline = fitsLabel && availableWidth >= minimumControlWidth
+        Column(verticalArrangement = Arrangement.spacedBy(theme.spacing.half)) {
+            val color = if (enabled) theme.colors.textPrimary else theme.colors.textSecondary
+            if (!inline) Text(label, style = style, color = color)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(gap)) {
+                if (inline) Text(label, Modifier.width(labelWidth), style = style, color = color)
+                content(if (inline) availableWidth else fullWidth)
+            }
         }
     }
 }
@@ -1758,84 +1755,81 @@ private fun ReaderCompactOptions(
     modifier: Modifier = Modifier,
 ) {
     val theme = WarmPageThemeValues
-    Column(
-        modifier.fillMaxWidth().alpha(if (enabled || LocalReaderEInk.current) 1f else 0.42f),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(READER_COMPACT_CONTROL_HEIGHT),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                label,
-                Modifier.width(36.dp),
-                style = theme.typography.caption,
-                color = if (enabled) theme.colors.textPrimary else theme.colors.textTertiary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .border(1.dp, theme.colors.divider, RoundedCornerShape(theme.radii.control))
-                    .background(
-                        readerSettingBackground(enabled),
-                        RoundedCornerShape(theme.radii.control),
-                    )
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                options.forEach { option ->
-                    val selected = option.value == value
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .selectable(
-                                selected = selected,
-                                enabled = enabled && option.enabled,
-                                role = Role.RadioButton,
-                                onClick = { onChange(option.value) },
-                            )
-                            .background(
-                                when {
-                                    !selected -> Color.Transparent
-                                    LocalReaderEInk.current -> theme.colors.actionAccent
-                                    else -> theme.colors.surfaceRaised
-                                },
-                                RoundedCornerShape(8.dp),
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            option.label,
-                            style = theme.typography.caption,
-                            color = when {
-                                !selected -> theme.colors.textPrimary
-                                LocalReaderEInk.current -> theme.colors.onAction
-                                else -> theme.colors.actionAccent
-                            },
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        )
-                    }
+    val gap = theme.spacing.half
+    val style = theme.typography.readerAuxiliary.copy(fontWeight = FontWeight.SemiBold)
+    val measurer = rememberTextMeasurer()
+    val widest = options.maxOf { measurer.measure(it.label, style, softWrap = false).size.width }
+    val optionWidth = with(LocalDensity.current) { maxOf(READER_ANDROID_TOUCH_TARGET, widest.toDp() + gap / 2) }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+        ReaderSettingLine(label, enabled, (optionWidth + gap) * options.size + gap) { width ->
+            val perRow = ((width - gap) / (optionWidth + gap)).toInt().coerceAtLeast(1)
+            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                options.chunked(perRow).forEach { row ->
+                    ReaderChoiceRow(row, value, enabled, Role.RadioButton, onChange)
                 }
             }
         }
         description?.let {
-            Text(
-                it,
-                Modifier.padding(start = 48.dp),
-                style = theme.typography.caption,
-                color = theme.colors.textSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Text(it, style = theme.typography.caption, color = theme.colors.textSecondary)
+        }
+    }
+}
+
+@Composable
+private fun ReaderChoiceRow(
+    options: List<ReaderCompactOption>,
+    value: String,
+    enabled: Boolean,
+    role: Role,
+    onChange: (String) -> Unit,
+) {
+    val theme = WarmPageThemeValues
+    val shape = RoundedCornerShape(theme.radii.control)
+    val eInk = LocalReaderEInk.current
+    // A light overlay on a dark surface can match the selected segment's raised color.
+    val track = if (theme.colors.canvas.luminance() < SYSTEM_BAR_LIGHT_SURFACE_LUMINANCE) {
+        theme.colors.canvas
+    } else {
+        readerSettingBackground(enabled)
+    }
+    Row(
+        Modifier.fillMaxWidth()
+            .background(track, shape)
+            .then(if (eInk) Modifier.border(1.dp, theme.colors.divider, shape) else Modifier)
+            .padding(theme.spacing.half),
+        horizontalArrangement = Arrangement.spacedBy(theme.spacing.half),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        options.forEach { option ->
+            val active = option.value == value
+            val available = enabled && option.enabled
+            Box(
+                Modifier.weight(1f)
+                    .heightIn(min = READER_ANDROID_TOUCH_TARGET)
+                    .background(
+                        when {
+                            !active -> Color.Transparent
+                            eInk -> theme.colors.actionAccent
+                            else -> theme.colors.surfaceRaised
+                        },
+                        RoundedCornerShape(theme.spacing.one),
+                    )
+                    .selectable(selected = active, enabled = available, role = role, onClick = { onChange(option.value) }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    option.label,
+                    style = if (active) theme.typography.readerAuxiliary.copy(fontWeight = FontWeight.SemiBold)
+                        else theme.typography.readerAuxiliary,
+                    color = when {
+                        active && eInk -> theme.colors.onAction
+                        !available -> theme.colors.textSecondary
+                        active -> theme.colors.actionAccent
+                        else -> theme.colors.textPrimary
+                    },
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
         }
     }
 }
@@ -1849,21 +1843,13 @@ private fun ReaderThemeChoices(
     onChange: (String) -> Unit,
     description: String? = null,
 ) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val theme = WarmPageThemeValues
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(theme.spacing.half)) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .background(
-                    readerSettingBackground(),
-                    RoundedCornerShape(WarmPageThemeValues.radii.control),
-                )
-                .border(
-                    1.dp,
-                    WarmPageThemeValues.colors.divider,
-                    RoundedCornerShape(WarmPageThemeValues.radii.control),
-                )
-                .padding(horizontal = 8.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+                .padding(vertical = theme.spacing.half),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             setting.options.forEach { option ->
                 val selected = option.value == value
@@ -1898,7 +1884,6 @@ private fun ReaderThemeChoices(
         description?.let {
             Text(
                 it,
-                Modifier.padding(horizontal = WarmPageThemeValues.components.settings.horizontalInset + 48.dp),
                 style = WarmPageThemeValues.typography.caption,
                 color = WarmPageThemeValues.colors.textSecondary,
                 maxLines = 2,
@@ -1934,20 +1919,16 @@ internal fun ReaderSpeechVoice.displayName(locale: java.util.Locale, showLanguag
 @Composable
 private fun ReaderVoiceSetting(label: String, voice: ReaderSpeechVoice?, onChoose: () -> Unit) {
     val theme = WarmPageThemeValues
-    val shape = RoundedCornerShape(theme.radii.control)
     Row(
         Modifier.fillMaxWidth().heightIn(min = READER_ANDROID_TOUCH_TARGET)
-            .background(readerSettingBackground(), shape)
-            .border(1.dp, theme.colors.divider, shape)
-            .testTag("reader-tts-voice").clickable(role = Role.Button, onClick = onChoose)
-            .padding(horizontal = theme.spacing.two),
+            .testTag("reader-tts-voice").clickable(role = Role.Button, onClick = onChoose),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(theme.spacing.two),
     ) {
-        Text(label, style = theme.typography.body, color = theme.colors.textPrimary)
+        Text(label, style = theme.typography.callout, color = theme.colors.textPrimary)
         val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
         Text(voice?.displayName(locale) ?: stringResource(R.string.reader_tts_default_voice), Modifier.weight(1f),
-            style = theme.typography.label, color = theme.colors.textPrimary,
+            style = theme.typography.label, color = theme.colors.textSecondary,
             textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Icon(Icons.Default.ChevronRight, null, tint = theme.colors.textSecondary)
     }
@@ -2039,115 +2020,66 @@ private fun ReaderNumberSetting(
         )
     }
     if (pageWidth) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = theme.components.settings.rowMinimumHeight)
-                .alpha(if (available || LocalReaderEInk.current) 1f else 0.55f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                text = label,
-                style = theme.typography.caption,
-                color = if (available) theme.colors.textPrimary else theme.colors.textTertiary,
-                modifier = Modifier.width(36.dp),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+        ReaderSettingLine(label, available, READER_ANDROID_TOUCH_TARGET * 3) {
             Row(
-                Modifier
-                    .weight(1f)
-                    .height(READER_COMPACT_CONTROL_HEIGHT)
-                    .background(
-                        readerSettingBackground(available),
-                        RoundedCornerShape(theme.radii.control),
-                    )
-                    .border(1.dp, theme.colors.divider, RoundedCornerShape(theme.radii.control))
-                    .padding(horizontal = 12.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf),
             ) {
                 slider(Modifier.weight(1f))
                 Text(
                     "${sliderValue.roundToInt()}px",
-                    Modifier.width(56.dp),
-                    style = theme.typography.caption,
-                    color = if (available) theme.colors.textSecondary else theme.colors.textTertiary,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    style = theme.typography.label,
+                    color = theme.colors.textSecondary,
                 )
             }
-        }
-        description?.let {
-            Text(
-                it,
-                Modifier.padding(start = 48.dp, end = theme.components.settings.horizontalInset),
-                style = theme.typography.caption,
-                color = theme.colors.textSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     } else {
         val lower = remember(speech, number, setting) { speech?.steppedSpeed(number, false) }
         val higher = remember(speech, number, setting) { speech?.steppedSpeed(number, true) }
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = READER_COMPACT_CONTROL_HEIGHT)
-                .alpha(if (available || LocalReaderEInk.current) 1f else 0.42f)
-                .background(
-                    readerSettingBackground(),
-                    RoundedCornerShape(theme.radii.control),
+        ReaderSettingLine(label, available, READER_ANDROID_TOUCH_TARGET * 2 + theme.spacing.eight) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End,
+            ) {
+                IconButton(
+                    onClick = { onChange(lower?.toString() ?: numberSettingValue(setting, number - setting.step)) },
+                    enabled = available && number > (lower ?: setting.minimum),
+                    modifier = if (speech != null) Modifier.testTag("reader-tts-slower")
+                        else Modifier.semantics { contentDescription = "${label} −" },
+                ) {
+                    Icon(Icons.Default.Remove, if (speech != null) stringResource(R.string.reader_tts_slower) else null,
+                        Modifier.size(theme.components.controls.iconSize))
+                }
+                Text(
+                    when {
+                        speech != null -> stringResource(R.string.reader_tts_rate,
+                            java.text.NumberFormat.getNumberInstance().apply { minimumFractionDigits = 1 }.format(number))
+                        setting.id.endsWith("Zoom") -> "${(number * 100).roundToInt()}%"
+                        fontSize -> "${java.text.NumberFormat.getNumberInstance().format(sliderValue)}px"
+                        else -> java.text.NumberFormat.getNumberInstance().format(number)
+                    },
+                    Modifier.sizeIn(minWidth = theme.spacing.eight),
+                    style = theme.typography.label,
+                    color = if (available) theme.colors.textPrimary else theme.colors.textSecondary,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
-                .border(1.dp, theme.colors.divider, RoundedCornerShape(theme.radii.control))
-                .padding(horizontal = theme.spacing.two),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf),
-        ) {
-            Text(
-                label,
-                Modifier.weight(1f),
-                style = theme.typography.body,
-                color = theme.colors.textPrimary,
-            )
-            IconButton(
-                onClick = { onChange(lower?.toString() ?: numberSettingValue(setting, number - setting.step)) },
-                enabled = available && number > (lower ?: setting.minimum),
-                modifier = if (speech != null) Modifier.testTag("reader-tts-slower") else Modifier.semantics { contentDescription = "${label} −" },
-            ) { Icon(Icons.Default.Remove, if (speech != null) stringResource(R.string.reader_tts_slower) else null,
-                Modifier.size(theme.components.controls.iconSize)) }
-            Text(
-                when {
-                    speech != null -> stringResource(R.string.reader_tts_rate,
-                        java.text.NumberFormat.getNumberInstance().apply { minimumFractionDigits = 1 }.format(number))
-                    setting.id.endsWith("Zoom") -> "${(number * 100).roundToInt()}%"
-                    fontSize -> "${java.text.NumberFormat.getNumberInstance().format(sliderValue)}px"
-                    else -> java.text.NumberFormat.getNumberInstance().format(number)
-                },
-                Modifier.width(64.dp),
-                style = theme.typography.label,
-                color = theme.colors.textPrimary,
-                textAlign = androidx.compose.ui.text.style.TextAlign.End,
-            )
-            IconButton(
-                onClick = { onChange(higher?.toString() ?: numberSettingValue(setting, number + setting.step)) },
-                enabled = available && number < (higher ?: setting.maximum),
-                modifier = if (speech != null) Modifier.testTag("reader-tts-faster") else Modifier.semantics { contentDescription = "${label} +" },
-            ) { Icon(Icons.Default.Add, if (speech != null) stringResource(R.string.reader_tts_faster) else null,
-                Modifier.size(theme.components.controls.iconSize)) }
+                IconButton(
+                    onClick = { onChange(higher?.toString() ?: numberSettingValue(setting, number + setting.step)) },
+                    enabled = available && number < (higher ?: setting.maximum),
+                    modifier = if (speech != null) Modifier.testTag("reader-tts-faster")
+                        else Modifier.semantics { contentDescription = "${label} +" },
+                ) {
+                    Icon(Icons.Default.Add, if (speech != null) stringResource(R.string.reader_tts_faster) else null,
+                        Modifier.size(theme.components.controls.iconSize))
+                }
+            }
         }
-        if (fontSize) slider(Modifier.fillMaxWidth().padding(horizontal = theme.spacing.two))
-        description?.let {
-            Text(
-                it,
-                Modifier.padding(start = 48.dp, end = theme.components.settings.horizontalInset),
-                style = theme.typography.caption,
-                color = theme.colors.textSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        if (fontSize) slider(Modifier.fillMaxWidth())
+    }
+    description?.let {
+        Text(it, style = theme.typography.caption, color = theme.colors.textSecondary)
     }
 }
 
@@ -2281,54 +2213,16 @@ private fun ReaderNotesTabs(
     annotationsEnabled: Boolean,
     onSelect: (String) -> Unit,
 ) {
-    val theme = WarmPageThemeValues
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(READER_COMPACT_CONTROL_HEIGHT)
-            .background(readerSettingBackground(), RoundedCornerShape(theme.radii.control))
-            .border(1.dp, theme.colors.divider, RoundedCornerShape(theme.radii.control))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        listOf(
-            Triple("bookmarks", stringResource(R.string.reader_bookmarks), true),
-            Triple("annotations", stringResource(R.string.reader_annotations), annotationsEnabled),
-        ).forEach { (value, label, enabled) ->
-            val selectedOption = selected == value
-            Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .selectable(
-                        selected = selectedOption,
-                        enabled = enabled,
-                        role = Role.Tab,
-                        onClick = { onSelect(value) },
-                    )
-                    .background(
-                        when {
-                            !selectedOption -> Color.Transparent
-                            LocalReaderEInk.current -> theme.colors.actionAccent
-                            else -> theme.colors.surfaceRaised
-                        },
-                        RoundedCornerShape(8.dp),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label,
-                    style = theme.typography.caption,
-                    color = when {
-                        !enabled -> theme.colors.textTertiary
-                        selectedOption && LocalReaderEInk.current -> theme.colors.onAction
-                        selectedOption -> theme.colors.actionAccent
-                        else -> theme.colors.textPrimary
-                    },
-                )
-            }
-        }
-    }
+    ReaderChoiceRow(
+        options = listOf(
+            ReaderCompactOption("bookmarks", stringResource(R.string.reader_bookmarks)),
+            ReaderCompactOption("annotations", stringResource(R.string.reader_annotations), annotationsEnabled),
+        ),
+        value = selected,
+        enabled = true,
+        role = Role.Tab,
+        onChange = onSelect,
+    )
 }
 
 @Composable
@@ -2465,7 +2359,8 @@ private fun ReaderContentsPanel(
                     item(key = "page-heading") {
                         Text(
                             stringResource(R.string.reader_page_number_heading),
-                            style = WarmPageThemeValues.typography.caption,
+                            Modifier.padding(bottom = WarmPageThemeValues.spacing.one).semantics { heading() },
+                            style = WarmPageThemeValues.typography.label,
                             color = WarmPageThemeValues.colors.textSecondary,
                         )
                     }
@@ -2488,7 +2383,8 @@ private fun ReaderContentsPanel(
                                 OutlinedButton(
                                     onClick = { onSelect(entry.entry) },
                                     enabled = pendingEntryId == null,
-                                    modifier = Modifier.width(110.dp).height(READER_COMPACT_CONTROL_HEIGHT),
+                                    modifier = Modifier.width(110.dp).heightIn(min = READER_ANDROID_TOUCH_TARGET)
+                                        .semantics { this.selected = selected },
                                     shape = RoundedCornerShape(WarmPageThemeValues.radii.control),
                                     colors = ButtonDefaults.textButtonColors(
                                         containerColor = if (selected) WarmPageThemeValues.colors.actionAccent else WarmPageThemeValues.colors.surfaceRaised,
@@ -2504,7 +2400,8 @@ private fun ReaderContentsPanel(
                     item(key = "chapter-heading") {
                         Text(
                             stringResource(R.string.reader_chapter_heading),
-                            style = WarmPageThemeValues.typography.caption,
+                            Modifier.padding(bottom = WarmPageThemeValues.spacing.one).semantics { heading() },
+                            style = WarmPageThemeValues.typography.label,
                             color = WarmPageThemeValues.colors.textSecondary,
                         )
                     }
@@ -2514,7 +2411,7 @@ private fun ReaderContentsPanel(
                         Text(
                             stringResource(R.string.reader_contents_empty),
                             Modifier.padding(vertical = 24.dp),
-                            style = WarmPageThemeValues.typography.caption,
+                            style = WarmPageThemeValues.typography.callout,
                             color = WarmPageThemeValues.colors.textSecondary,
                         )
                     }
@@ -2522,26 +2419,36 @@ private fun ReaderContentsPanel(
                 if (morphology == ReaderMorphology.Reflowable) {
                     itemsIndexed(state.entries, key = { _, node -> node.entry.id }) { _, node ->
                         val isCurrent = node.entry.id == currentEntryId
-                        val colors = WarmPageThemeValues.colors
+                        val theme = WarmPageThemeValues
+                        val colors = theme.colors
                         Row(
                             Modifier.fillMaxWidth()
-                                .background(if (isCurrent) colors.actionAccent.copy(alpha = 0.12f) else Color.Transparent)
+                                .background(
+                                    if (isCurrent) colors.accentSoft else Color.Transparent,
+                                    RoundedCornerShape(theme.radii.control),
+                                )
                                 .selectable(selected = isCurrent, enabled = pendingEntryId == null && node.entry.target !is com.ermao.library.shared.modules.reader.ReaderNavigationTargetInvalid, role = Role.Button) { onSelect(node.entry) }
                                 .testTag("reader-toc:${node.entry.id}")
-                                .heightIn(min = 48.dp)
-                                .padding(start = (node.depth * 16).dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
+                                .heightIn(min = READER_ANDROID_TOUCH_TARGET)
+                                .padding(start = theme.spacing.oneAndHalf + readerConsoleContentInset() * node.depth,
+                                    top = theme.spacing.one, end = theme.spacing.oneAndHalf, bottom = theme.spacing.one),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(theme.spacing.one),
                         ) {
                             Text(
                                 node.entry.title,
                                 Modifier.weight(1f),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isCurrent) colors.actionAccent else colors.textPrimary,
+                                style = if (isCurrent) theme.typography.callout.copy(fontWeight = FontWeight.SemiBold)
+                                    else theme.typography.callout,
+                                color = colors.textPrimary,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             if (pendingEntryId == node.entry.id) {
                                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            } else if (isCurrent) {
+                                Icon(Icons.Default.Check, null, Modifier.size(theme.components.settings.iconSize),
+                                    tint = colors.actionAccent)
                             }
                         }
                     }
@@ -2574,7 +2481,6 @@ private fun ReaderPanelWorkspace(
     subtitle: String? = null,
     onDismiss: () -> Unit,
     snackbarHostState: SnackbarHostState? = null,
-    usePageTitle: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val theme = WarmPageThemeValues
@@ -2584,12 +2490,12 @@ private fun ReaderPanelWorkspace(
                 .fillMaxSize()
                 .padding(
                     start = readerConsoleContentInset(),
-                    top = 8.dp,
+                    top = theme.spacing.half,
                     end = readerConsoleContentInset(),
                 ),
         ) {
-            ReaderSheetHeader(title, subtitle, onDismiss, usePageTitle)
-            Spacer(Modifier.height(20.dp))
+            ReaderSheetHeader(title, subtitle, onDismiss)
+            Spacer(Modifier.height(theme.spacing.oneAndHalf))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2614,35 +2520,32 @@ private fun ReaderSheetHeader(
     title: Int,
     subtitle: String?,
     onDismiss: () -> Unit,
-    usePageTitle: Boolean = false,
 ) {
     val theme = WarmPageThemeValues
     Row(
-            Modifier
-                .fillMaxWidth()
-                .height(READER_ANDROID_TOUCH_TARGET),
+        Modifier.fillMaxWidth().heightIn(min = READER_ANDROID_TOUCH_TARGET),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 stringResource(title),
                 Modifier.semantics { heading() },
-                style = if (usePageTitle) theme.typography.title else theme.typography.label.copy(
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                ),
+                style = theme.typography.sectionTitle,
                 color = theme.colors.textPrimary,
             )
             subtitle?.let {
                 Text(
                     it,
-                    style = theme.typography.caption.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                    style = theme.typography.readerAuxiliary,
                     color = theme.colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        IconButton(onDismiss) { Icon(Icons.Default.Close, stringResource(R.string.reader_done)) }
+        IconButton(onDismiss) {
+            Icon(Icons.Default.Close, stringResource(R.string.reader_done), tint = theme.colors.textSecondary)
+        }
     }
 }
 

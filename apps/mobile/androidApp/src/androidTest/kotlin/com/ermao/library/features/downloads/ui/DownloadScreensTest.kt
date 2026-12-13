@@ -1,15 +1,23 @@
 package com.ermao.library.features.downloads.ui
 
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
-import android.graphics.Bitmap
-import java.io.File
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ermao.library.R
@@ -20,8 +28,15 @@ import com.ermao.library.features.downloads.model.AndroidDownloadRecord
 import com.ermao.library.features.downloads.model.AndroidDownloadStatus
 import com.ermao.library.features.downloads.model.DownloadedBookGroup
 import com.ermao.library.features.downloads.model.DownloadedResourceGroup
+import com.ermao.library.shared.modules.downloads.DownloadManagementAction
+import com.ermao.library.shared.modules.downloads.DownloadManagementOutcome
+import com.ermao.library.shared.modules.downloads.DownloadManagementResult
+import com.ermao.library.ui.theme.AppLightColors
 import com.ermao.library.ui.theme.WarmPageTheme
+import com.ermao.library.visual.saveFixtureDisplay
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,11 +80,15 @@ class DownloadScreensTest {
             }
         }
         compose.onNodeWithTag("downloads-search").performTextInput("三体")
-        capture("download-center")
+        compose.onNodeWithTag("downloads-search").performImeAction()
+        compose.waitForIdle()
+        saveFixtureDisplay("download-ui", "download-center")
         compose.onNodeWithTag("settings-row-book-book-1").performClick()
         compose.onNodeWithTag("download-resource-status-running", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("download-resource-status-failed", useUnmergedTree = true).assertIsDisplayed()
-        capture("download-book")
+        compose.waitForIdle()
+        saveFixtureDisplay("download-ui", "download-book")
+        records.forEach { assertActionFill(it.resourceId, AppLightColors.accentSoft) }
         compose.onNodeWithTag("settings-row-resource-running").performClick()
         compose.onNodeWithTag("settings-row-resource-failed").performClick()
         compose.runOnIdle { assertEquals(0, opened) }
@@ -87,14 +106,11 @@ class DownloadScreensTest {
         compose.runOnIdle { assertEquals("三体", query.value) }
     }
 
-    private fun capture(name: String) {
-        compose.waitForIdle()
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val directory = File(instrumentation.targetContext.getExternalFilesDir(null), "download-ui")
-        directory.mkdirs()
-        val bitmap = instrumentation.uiAutomation.takeScreenshot()
-        File(directory, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        bitmap.recycle()
+    private fun assertActionFill(resourceId: String, expected: Color) {
+        val pixels = compose.onNodeWithTag("download-resource-primary-$resourceId")
+            .assertIsDisplayed().captureToImage().toPixelMap()
+        // Sample halfway down the leading padding, away from both the icon and the rounded edge.
+        assertEquals(expected.toArgb(), pixels[pixels.height / 8, pixels.height / 2].toArgb())
     }
 
     @Test
@@ -222,6 +238,78 @@ class DownloadScreensTest {
             .assertHasClickAction()
             .performClick()
         compose.runOnIdle { assertEquals("asset-1", openedAsset) }
+    }
+
+    @Test
+    fun downloadedBookKeepsCoverIdentityAndWrapsTheFullFileName() {
+        val record = sampleRecord().copy(
+            resourceTitle = "The Sample Book - " + "第二卷 难以忘记的旅行与回忆 ".repeat(4) + "完整珍藏版.epub",
+        )
+        val book = sampleBook(record)
+        var coverBook: DownloadedBookGroup? = null
+        compose.setContent {
+            WarmPageTheme {
+                DownloadedBookScreen(
+                    state = DownloadedBookUiState(isLoading = false, book = book),
+                    onBack = {}, onRetry = {}, onOpenResource = {},
+                    onAction = { _, _ -> error("Rendering must not submit a download action") },
+                    cover = { rendered -> SideEffect { coverBook = rendered } },
+                )
+            }
+        }
+        compose.onNodeWithText(string(R.string.book_download_title)).assertIsDisplayed()
+        compose.onNodeWithText(book.title, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(book.author, useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(book, coverBook) }
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag("download-resource-title-${record.resourceId}", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertEquals(record.resourceTitle, layout.layoutInput.text.text)
+        assertTrue(layout.lineCount > 1)
+        assertFalse(layout.hasVisualOverflow)
+        compose.onNodeWithText(string(R.string.work_download_open_offline)).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun visibleOfflineActionWaitsForVerifiedHandoffAndRemovalNeedsConfirmation() {
+        val record = sampleRecord()
+        val actions = mutableListOf<DownloadManagementAction>()
+        val opened = mutableListOf<String>()
+        compose.setContent {
+            WarmPageTheme {
+                DownloadedBookScreen(
+                    state = DownloadedBookUiState(isLoading = false, book = sampleBook(record)),
+                    onBack = {}, onRetry = {}, onOpenResource = { opened += it.assetId },
+                    onAction = { action, requested ->
+                        actions += action
+                        DownloadManagementResult(
+                            requested.resourceId, action,
+                            if (actions.size == 1) DownloadManagementOutcome.Failed else DownloadManagementOutcome.Completed,
+                        )
+                    },
+                )
+            }
+        }
+        val open = compose.onNodeWithTag("download-resource-primary-${record.resourceId}")
+        assertActionFill(record.resourceId, AppLightColors.actionAccent)
+        open.assertIsDisplayed().assertHasClickAction().performClick()
+        compose.onNodeWithTag("downloads-action-error").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(listOf(DownloadManagementAction.Open), actions)
+            assertTrue(opened.isEmpty())
+        }
+        open.performClick()
+        compose.runOnIdle { assertEquals(listOf(record.assetId), opened) }
+        compose.onNodeWithTag("downloads-action-error").assertDoesNotExist()
+        compose.onNodeWithTag("download-resource-remove-${record.resourceId}").performClick()
+        compose.onNodeWithText(string(R.string.downloads_remove_title)).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(2, actions.size) }
+        compose.onNodeWithText(string(R.string.downloads_remove_action)).performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(DownloadManagementAction.Open, DownloadManagementAction.Open, DownloadManagementAction.Remove), actions)
+            assertEquals(listOf(record.assetId), opened)
+        }
     }
 
     @Test

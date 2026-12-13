@@ -844,7 +844,7 @@ private val fixtureRequestContext: ContentRequestContext = run {
     )
 }
 
-private val fixtureRepository: ContentRepository = object : ContentRepository {
+internal val fixtureRepository: ContentRepository = object : ContentRepository {
     override suspend fun loadCover(
         context: ContentRequestContext,
         apiPath: String,

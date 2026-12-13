@@ -50,6 +50,7 @@ import com.ermao.library.features.me.ui.ProfileScreen
 import com.ermao.library.features.me.ui.SecurityScreen
 import com.ermao.library.shared.modules.personalsettings.PersonalSettingsLocale
 import com.ermao.library.ui.theme.WarmPageTheme
+import com.ermao.library.visual.saveFixtureDisplay
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -97,7 +98,9 @@ class MeSettingsScreensTest {
         }
 
         compose.onNodeWithTag("me-root").assertIsDisplayed()
+        compose.onAllNodesWithText("Reader", useUnmergedTree = true).assertCountEquals(1)
         compose.onNodeWithTag("settings-page-scroll").assertIsDisplayed()
+        saveFixtureDisplay("settings-ui", "account")
         val initialTitleHeight = compose.onNodeWithTag("warm-page-title")
             .getUnclippedBoundsInRoot().height
         compose.onNodeWithTag("settings-row-profile").assertIsDisplayed().assertHasClickAction().performClick()
@@ -216,6 +219,7 @@ class MeSettingsScreensTest {
         compose.onNodeWithTag("settings-identity").assertIsDisplayed()
         compose.onNodeWithTag("settings-field-display-name").assertIsDisplayed()
         compose.onNodeWithTag("settings-save").assertIsNotEnabled()
+        saveFixtureDisplay("settings-ui", "profile")
 
         compose.onNodeWithTag("settings-field-display-name").performTextInput(" updated")
         compose.waitForIdle()
@@ -271,6 +275,7 @@ class MeSettingsScreensTest {
 
         tabs[1].performClick()
         compose.onNodeWithTag("settings-field-current-password").assertIsDisplayed()
+        saveFixtureDisplay("settings-ui", "security")
         val showPassword = context.getString(R.string.login_show_password)
         val hidePassword = context.getString(R.string.login_hide_password)
         val currentPasswordIcon = hasContentDescription(showPassword) and
@@ -302,6 +307,7 @@ class MeSettingsScreensTest {
         }
 
         compose.onNodeWithTag("me-language").assertIsDisplayed()
+        compose.onAllNodesWithText(context.getString(R.string.me_language_title)).assertCountEquals(1)
         compose.onNodeWithTag("settings-language-segmented").assertIsDisplayed()
         compose.onAllNodesWithTag("settings-save").assertCountEquals(0)
 
@@ -333,6 +339,7 @@ class MeSettingsScreensTest {
         }
 
         compose.onNodeWithTag("me-about").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.app_name)).assertIsDisplayed()
         compose.onNodeWithTag("settings-row-value-app-version").assertIsDisplayed()
         compose.onNodeWithTag("settings-row-value-server-version").assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.me_loading)).assertIsDisplayed()

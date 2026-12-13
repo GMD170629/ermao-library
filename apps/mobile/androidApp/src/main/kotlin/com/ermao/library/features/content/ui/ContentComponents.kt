@@ -3,6 +3,7 @@ package com.ermao.library.features.content.ui
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -12,9 +13,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,17 +34,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ermao.library.R
@@ -59,6 +69,7 @@ import kotlinx.coroutines.withContext
 
 enum class CoverRole {
     Compact,
+    Shelf,
     Hero,
 }
 
@@ -87,6 +98,17 @@ internal fun compactCoverGridItemWidth(
     require(columns > 0)
     return ((availableWidth - horizontalGap * (columns - 1)) / columns).coerceAtLeast(0.dp)
 }
+
+/** Leave rounding pixels in the end gutter so equal-aspect covers share one physical height. */
+internal data class BookGridColumns(private val count: Int) : GridCells {
+    override fun Density.calculateCrossAxisCellSizes(availableSize: Int, spacing: Int): List<Int> {
+        val width = (availableSize - spacing * (count - 1)).coerceAtLeast(0) / count
+        return List(count) { width }
+    }
+}
+
+// A completed lookup can legitimately have no image. Only show the missing-book glyph then.
+private class LoadedCover(val bitmap: ImageBitmap?)
 
 private const val COMPACT_COVER_LARGE_TEXT_SCALE = 1.3f
 
@@ -152,20 +174,15 @@ fun ContentCover(
     progressStateDescription: String? = null,
 ) {
     val theme = WarmPageThemeValues
+    val hero = role == CoverRole.Hero
+    val radius = if (hero) theme.radii.coverHero else theme.radii.coverCompact
+    val shape = RoundedCornerShape(
+        topStart = radius / 3, bottomStart = radius / 3,
+        topEnd = radius, bottomEnd = radius,
+    )
     Box(
         modifier = modifier
-            .aspectRatio(
-                if (role == CoverRole.Hero) {
-                    theme.components.covers.heroAspectRatio
-                } else {
-                    theme.metrics.coverAspectRatio
-                },
-            )
-            .clip(
-                RoundedCornerShape(
-                    if (role == CoverRole.Hero) theme.radii.coverHero else theme.radii.coverCompact,
-                ),
-        ),
+            .aspectRatio(if (hero) theme.components.covers.heroAspectRatio else theme.metrics.coverAspectRatio),
         contentAlignment = Alignment.Center,
     ) {
         AuthenticatedCoverArtwork(
@@ -175,6 +192,8 @@ fun ContentCover(
             repository = repository,
             context = context,
             modifier = Modifier.fillMaxSize(),
+            artworkShape = shape,
+            artworkAlignment = if (role == CoverRole.Shelf) Alignment.BottomCenter else Alignment.Center,
             cacheRevision = cacheRevision,
             progressPercent = progressPercent,
             progressStateDescription = progressStateDescription,
@@ -194,23 +213,26 @@ internal fun AuthenticatedCoverArtwork(
     cacheRevision: Int = 0,
     progressPercent: Int? = null,
     progressStateDescription: String? = null,
+    artworkShape: Shape? = null,
+    artworkAlignment: Alignment = Alignment.Center,
 ) {
     val theme = WarmPageThemeValues
     val appContext = LocalContext.current.applicationContext
     val managementRevision = com.ermao.library.features.workmanagement.managementRevision()
-    val image by key(contentId, coverUrl, context.namespace, cacheRevision, managementRevision) {
-        produceState<ImageBitmap?>(null) {
-            value = coverUrl.takeIf(String::isNotBlank)?.let { authenticatedPath ->
+    val loaded by key(contentId, coverUrl, context.namespace, cacheRevision, managementRevision) {
+        produceState<LoadedCover?>(null) {
+            val bitmap = coverUrl.takeIf(String::isNotBlank)?.let { authenticatedPath ->
                 AndroidCoverCache.load(appContext, context, authenticatedPath, repository)
             }?.let { bytes ->
                 withContext(Dispatchers.Default) {
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
                 }
             }
+            value = LoadedCover(bitmap)
         }
     }
-    BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
-        val artwork = image
+    BoxWithConstraints(modifier = modifier, contentAlignment = artworkAlignment) {
+        val artwork = loaded?.bitmap
         val artworkRatio = artwork?.let { it.width.toFloat() / it.height }
         val artworkModifier = if (artworkRatio != null) {
             Modifier.width(minOf(maxWidth, maxHeight * artworkRatio))
@@ -218,15 +240,27 @@ internal fun AuthenticatedCoverArtwork(
         } else {
             Modifier.fillMaxSize()
         }
-        Box(modifier = artworkModifier, contentAlignment = Alignment.Center) {
+        // Only the placeholder occupies the entire slot. Bind the printed image at its natural ratio.
+        val binding = when {
+            artworkShape == null -> Modifier
+            artwork == null -> Modifier.background(theme.colors.navigation, artworkShape)
+            else -> Modifier
+                .shadow(theme.spacing.half, artworkShape)
+                .border(theme.components.dividerThickness, theme.colors.textPrimary.copy(alpha = 0.12f), artworkShape)
+        }
+        Box(modifier = artworkModifier.then(binding), contentAlignment = Alignment.Center) {
             if (artwork != null) {
                 Image(
                     bitmap = artwork,
                     contentDescription = stringResource(R.string.cover_content_description, title),
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = if (artworkShape != null && artwork.width < artwork.height) {
+                        Modifier.fillMaxSize().bookSpine(theme.colors.textPrimary, theme.colors.surfaceRaised)
+                    } else {
+                        Modifier.fillMaxSize()
+                    },
                 )
-            } else {
+            } else if (loaded != null || coverUrl.isBlank()) {
                 Icon(
                     imageVector = Icons.Outlined.Book,
                     contentDescription = stringResource(R.string.cover_content_description, title),
@@ -243,6 +277,22 @@ internal fun AuthenticatedCoverArtwork(
             }
         }
     }
+}
+
+/** The crease and catchlight are proportional to the printed cover, independent of screen density. */
+private fun Modifier.bookSpine(ink: Color, paper: Color): Modifier = drawWithContent {
+    drawContent()
+    val crease = size.width / 20f
+    val hairline = crease / 7f
+    fun vertical(x: Float, weight: Float, color: Color) {
+        drawLine(color, Offset(x, 0f), Offset(x, size.height), weight)
+    }
+    vertical(crease / 2, crease, ink.copy(alpha = 0.08f))
+    vertical(hairline * 1.5f, hairline, paper.copy(alpha = 0.28f))
+    vertical(crease, hairline * 2, ink.copy(alpha = 0.18f))
+    vertical(crease + hairline * 1.5f, hairline, paper.copy(alpha = 0.30f))
+    vertical(size.width - hairline * 2, hairline, ink.copy(alpha = 0.12f))
+    vertical(size.width - hairline, hairline, paper.copy(alpha = 0.48f))
 }
 
 @Composable
@@ -272,6 +322,7 @@ fun BookGridItem(
     repository: ContentRepository,
     context: ContentRequestContext,
     modifier: Modifier = Modifier,
+    titleLines: Int = 2,
 ) {
     val theme = WarmPageThemeValues
     Column(modifier = modifier.testTag("book-${book.id}")) {
@@ -279,16 +330,20 @@ fun BookGridItem(
             book = book,
             repository = repository,
             context = context,
-            role = CoverRole.Compact,
+            role = CoverRole.Shelf,
             modifier = Modifier.fillMaxWidth(),
             showProgress = book.progressPercent in 1..100,
         )
+        // Reserve the same line box for short and wrapped titles, including fallback CJK fonts.
+        val titleStyle = theme.typography.label.copy(fontWeight = theme.typography.headline.fontWeight)
+        val lineHeight = with(LocalDensity.current) { titleStyle.lineHeight.toDp() }
+        val authorGap = if (titleLines > 1) theme.spacing.half else theme.spacing.none
         Text(
             text = book.title,
-            style = theme.typography.callout,
-            maxLines = 1,
+            style = titleStyle,
+            maxLines = titleLines,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = theme.spacing.one),
+            modifier = Modifier.padding(top = theme.spacing.one).heightIn(min = lineHeight * titleLines + authorGap),
         )
         book.author.takeIf { it.isNotBlank() }?.let { author ->
             Text(

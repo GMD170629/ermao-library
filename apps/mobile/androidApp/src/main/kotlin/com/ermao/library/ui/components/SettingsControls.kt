@@ -1,5 +1,6 @@
 package com.ermao.library.ui.components
 
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
@@ -8,6 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -15,6 +17,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,10 +55,11 @@ fun SettingsTextField(
     placeholder: String? = null,
     enabled: Boolean = true,
     password: Boolean = false,
+    singleLine: Boolean = true,
     textAlign: TextAlign = TextAlign.Start,
     keyboardOptions: KeyboardOptions = KeyboardOptions(
         keyboardType = if (password) KeyboardType.Password else KeyboardType.Text,
-        imeAction = ImeAction.Next,
+        imeAction = if (singleLine) ImeAction.Next else ImeAction.Default,
     ),
     keyboardActions: androidx.compose.foundation.text.KeyboardActions = androidx.compose.foundation.text.KeyboardActions.Default,
     showPasswordContentDescription: String? = null,
@@ -73,7 +77,7 @@ fun SettingsTextField(
         value = value,
         onValueChange = onValueChange,
         enabled = enabled,
-        singleLine = true,
+        singleLine = singleLine,
         textStyle = theme.typography.body.copy(textAlign = textAlign),
         label = { Text(label, style = theme.typography.label) },
         supportingText = supportingText?.let { text ->
@@ -114,13 +118,7 @@ fun SettingsTextField(
     )
 }
 
-/**
- * Explicit settings save action.
- *
- * Older callers provide [contentDescription] only, so it remains the default visible label as
- * well as the accessibility description. The check icon preserves the compact top-bar action
- * while the label remains available to accessibility services.
- */
+/** Keep the short visible command and the more specific accessibility label together. */
 @Composable
 fun SettingsSaveAction(
     contentDescription: String,
@@ -139,7 +137,7 @@ fun SettingsSaveAction(
     } else {
         Modifier
     }
-    IconButton(
+    TextButton(
         onClick = onClick,
         enabled = enabled && !working,
         modifier = modifier
@@ -155,9 +153,11 @@ fun SettingsSaveAction(
         } else {
             Icon(
                 imageVector = Icons.Outlined.Check,
-                contentDescription = label.takeIf { it == contentDescription },
-                modifier = Modifier.size(theme.components.controls.iconSize),
+                contentDescription = null,
+                modifier = Modifier.size(theme.components.settings.iconSize),
             )
+            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+            Text(label, style = theme.typography.label, maxLines = 1)
         }
     }
 }

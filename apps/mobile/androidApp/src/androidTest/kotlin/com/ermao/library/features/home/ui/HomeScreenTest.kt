@@ -1,5 +1,8 @@
 package com.ermao.library.features.home.ui
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -21,8 +24,10 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ermao.library.R
+import com.ermao.library.features.content.BookIdentityTitle
 import com.ermao.library.features.content.model.ContinueReadingCard
 import com.ermao.library.features.content.model.HomeContent
 import com.ermao.library.features.content.model.BookCard
@@ -119,6 +124,23 @@ class HomeScreenTest {
     }
 
     @Test
+    fun subtitleFitsOnItsOwnLineWithoutChangingTheBookTitle() {
+        val title = "星河之旅：银河漫游指南"
+        compose.setContent {
+            WarmPageTheme {
+                val width = with(LocalDensity.current) { 180.sp.toDp() }
+                BookIdentityTitle(title, modifier = Modifier.width(width), maxLines = 2)
+            }
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(title).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertEquals(2, layout.lineCount)
+        assertEquals(5, layout.getLineStart(1))
+        assertTrue(!layout.hasVisualOverflow)
+    }
+
+    @Test
     fun gridLongTitleIsSingleLineEllipsizedAndProgressIsAboveTitle() {
         val title = "A deliberately long book title that cannot fit on a single grid line"
         val home = dailyHomeContent().copy(
@@ -184,6 +206,40 @@ class HomeScreenTest {
 
         assertEquals("resume-resource", continuedResourceId)
         assertEquals(null, openedBookId)
+        compose.onNodeWithTag("home-continue").performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle { assertEquals("continue-book", openedBookId) }
+    }
+
+    @Test
+    fun featuredBookStaysInNewArrivalsButDoesNotOccupyASecondReadingSlot() {
+        val home = dailyHomeContent()
+        val featured = requireNotNull(home.continueReading).book
+        var opened: String? = null
+        compose.setContent {
+            WarmPageTheme {
+                HomeScreen(
+                    state = HomeUiState(
+                        isLoading = false,
+                        content = home.copy(
+                            recentReading = listOf(featured) + home.recentReading,
+                            recentAdded = listOf(featured),
+                        ),
+                    ),
+                    repository = StubContentRepository,
+                    context = contentRequestContext(),
+                    onOpenBook = { opened = it },
+                    onContinueReading = {},
+                    onOpenLibrary = {}, onRetry = {}, onRefresh = {},
+                    lastReadClock = FixedHomeTestClock,
+                )
+            }
+        }
+        compose.onNodeWithTag("home-continue").assertIsDisplayed()
+        compose.onNode(hasTestTag("book-" + featured.id) and hasAnyAncestor(hasTestTag("home-recent-reading-list")))
+            .assertDoesNotExist()
+        compose.onNodeWithTag("book-recent-3").assertIsDisplayed()
+        compose.onNodeWithTag("book-" + featured.id).performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(featured.id, opened) }
     }
 
     @Test

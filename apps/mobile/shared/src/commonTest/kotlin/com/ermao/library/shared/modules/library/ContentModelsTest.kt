@@ -7,12 +7,109 @@ import kotlin.test.assertIs
 import kotlinx.coroutines.runBlocking
 
 class ContentModelsTest {
+    @Test fun titleBreakPreservesOriginalSpacingAndExplicitNewlines() {
+        assertEquals(5, bookSubtitleBreakOffset("水星播种：王晋康科幻中篇系列"))
+        assertEquals(4, bookSubtitleBreakOffset("🌙: Moon"))
+        assertEquals(6, bookSubtitleBreakOffset("Sky:  Blue"))
+        for (title in listOf("Book", "10:30", "https://books.example", "Title： ", "：Subtitle", "书名：副题\n下卷")) {
+            assertEquals(0, bookSubtitleBreakOffset(title))
+        }
+    }
+
+    @Test
+    fun recentPreviewOnlyOmitsTheExactFeaturedId() {
+        val history = listOf("a", "b", "A", "c")
+        assertEquals(listOf("a", "b", "c"), history.filter { isAdditionalRecentBook(it, "A") })
+        assertEquals(history, history.filter { isAdditionalRecentBook(it, null) })
+        assertEquals(history, history.filter { isAdditionalRecentBook(it, "other") })
+    }
+
     @Test fun missingAuthorsHaveNoDisplayPlaceholder() {
         listOf(null, "", "  ", "\n\t", "未知作者", " 未知作者 ").forEach {
             assertEquals("", AuthorDisplay.label(it))
         }
         assertEquals("余华", AuthorDisplay.label(" 余华 "))
         assertEquals("Ursula K. Le Guin", AuthorDisplay.label("Ursula K. Le Guin"))
+    }
+
+    @Test
+    fun readingResourceTitleKeepsTheOriginalTextUnlessItRepeatsTheBookIdentity() {
+        val title = "Book: Subtitle"
+        val author = "Author"
+        val volume = "  Book_Subtitle 02 - Author  "
+        assertEquals(title, readingResourceTitle("  BOOK_Subtitle - author  ", title, author))
+        assertEquals(title, readingResourceTitle("book：Subtitle", title, author))
+        assertEquals(volume, readingResourceTitle(volume, title, author))
+        assertEquals("Book_Subtitle - Other", readingResourceTitle("Book_Subtitle - Other", title, author))
+        assertEquals("  ", readingResourceTitle("  ", title, author))
+        assertEquals(volume, readingResourceTitle(volume, "", author))
+    }
+
+    @Test
+    fun positionTakesPriorityAndAnEquivalentResourceTitleIsNotRepeated() {
+        assertEquals(
+            "Chapter 12",
+            selectContinuePositionLabel(
+                bookTitle = "A Very Long Book Title",
+                positionLabel = " Chapter 12 ",
+                resourceTitle = "Resource 2",
+            ),
+        )
+        assertNull(
+            selectContinuePositionLabel(
+                bookTitle = "A Very Long Book Title",
+                positionLabel = null,
+                resourceTitle = "  A Very Long Book Title  ",
+            ),
+        )
+        assertEquals(
+            "Resource 2",
+            selectContinuePositionLabel(
+                bookTitle = "A Very Long Book Title",
+                positionLabel = null,
+                resourceTitle = "Resource 2",
+            ),
+        )
+        assertEquals(
+            "01",
+            selectContinuePositionLabel(
+                bookTitle = "A Very Long Book Title",
+                positionLabel = "A Very Long Book Title 01",
+                resourceTitle = null,
+            ),
+        )
+        assertNull(
+            selectContinuePositionLabel(
+                bookTitle = "A Very Long Book Title",
+                positionLabel = " A Very Long Book Title ",
+                resourceTitle = null,
+            ),
+        )
+    }
+
+    @Test
+    fun filenameRepeatingTheTitleAndAuthorDoesNotDisplaceARealPositionOrVolume() {
+        val title = "水星播种 : 王晋康科幻中篇系列"
+        val author = "王晋康"
+        val filename = "水星播种_王晋康科幻中篇系列 - 王晋康"
+
+        assertNull(selectContinuePositionLabel(title, null, filename, author))
+        assertNull(selectContinuePositionLabel(title, filename, "水星播种：王晋康科幻中篇系列", author))
+        assertEquals("第二卷", selectContinuePositionLabel(title, filename, "第二卷", author))
+        assertEquals("第一章", selectContinuePositionLabel(title, "第一章", filename, author))
+        assertEquals(filename, selectContinuePositionLabel(title, null, filename))
+        assertEquals(filename, selectContinuePositionLabel(title, null, filename, "另一位作者"))
+        val chapter = "水星播种_王晋康科幻中篇系列 02 - 王晋康"
+        assertEquals(chapter, selectContinuePositionLabel(title, chapter, null, author))
+    }
+
+    @Test
+    fun titlePrefixesNeedAnExplicitBoundaryAndFullAuthorMatch() {
+        assertNull(selectContinuePositionLabel("Book", "Book - Author", null, "Author"))
+        assertEquals("Bookish 05", selectContinuePositionLabel("Book", "Bookish 05", null))
+        assertEquals("Book01", selectContinuePositionLabel("Book", "Book01", null))
+        assertEquals("Chapter 2", selectContinuePositionLabel("Book", "Book — Chapter 2", null))
+        assertEquals("Author's note", selectContinuePositionLabel("Book", "Book - Author's note", null, "Author"))
     }
 
     @Test fun coverSizeIsCanonicalWithoutChangingOtherAssetsOrQueryValues() {

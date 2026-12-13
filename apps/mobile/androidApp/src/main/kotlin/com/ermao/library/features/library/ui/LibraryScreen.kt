@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -30,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.automirrored.outlined.ViewList
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.MoreVert
@@ -70,6 +70,7 @@ import com.ermao.library.features.content.model.LibraryScope
 import com.ermao.library.features.content.model.ReadingFilter
 import com.ermao.library.features.content.model.WorksFilters
 import com.ermao.library.features.content.ui.BookCover
+import com.ermao.library.features.content.ui.BookGridColumns
 import com.ermao.library.features.content.ui.BookGridItem
 import com.ermao.library.features.content.ui.BookListItem
 import com.ermao.library.features.content.ui.CoverRole
@@ -88,6 +89,7 @@ import com.ermao.library.ui.components.WarmPageInlineFilter
 import com.ermao.library.ui.components.WarmPageLoadingState
 import com.ermao.library.ui.components.WarmPageMenuAction
 import com.ermao.library.ui.components.WarmPageMenuOption
+import com.ermao.library.ui.components.LocalWarmPageModalSheetDismiss
 import com.ermao.library.ui.components.WarmPageModalBottomSheet
 import com.ermao.library.ui.components.WarmPagePaginationError
 import com.ermao.library.ui.components.WarmPagePaginationLoading
@@ -145,6 +147,11 @@ fun LibraryScreen(
     WarmPageScaffold(
         role = WarmPageTopBarRole.Root,
         title = stringResource(R.string.tab_library),
+        titleSummary = if (!state.current.isLoading && state.current.errorCode == null) {
+            pluralStringResource(state.selectedScope.resultCountResource, state.current.total, state.current.total)
+        } else {
+            null
+        },
         modifier = modifier.testTag("tab-library"),
         actionContent = {
             if (state.selectedScope == LibraryScope.Books) {
@@ -190,10 +197,15 @@ fun LibraryScreen(
                 selectedTab = state.selectedLibraryId,
                 onSelectTab = onSelectLibrary,
             )
-            LibraryContextRow(
-                state,
-                onRemoveReadingFilter,
-            )
+            if (state.selectedScope == LibraryScope.Books) {
+                state.current.filters.reading?.let { filter ->
+                    LazyRow(contentPadding = PaddingValues(horizontal = WarmPageThemeValues.components.page.compactGutter)) {
+                        item(key = filter.name) {
+                            AppliedFilterChip(stringResource(filter.labelResource)) { onRemoveReadingFilter(filter) }
+                        }
+                    }
+                }
+            }
             Box(Modifier.fillMaxSize()) {
                 key(state.selectedScope) {
                     LibraryResults(
@@ -246,48 +258,6 @@ internal fun resolveLibraryFilterSheetCopy(): LibraryFilterSheetCopy = LibraryFi
     finished = stringResource(R.string.reading_finished),
     applyAction = stringResource(R.string.apply_action),
 )
-
-@Composable
-private fun LibraryContextRow(
-    state: LibraryUiState,
-    onRemoveReadingFilter: (ReadingFilter) -> Unit,
-) {
-    val theme = WarmPageThemeValues
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = theme.components.page.compactGutter)
-                .padding(vertical = theme.spacing.one),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                pluralStringResource(
-                    state.selectedScope.resultCountResource,
-                    state.current.total,
-                    state.current.total,
-                ),
-                style = theme.typography.callout,
-                color = theme.colors.textSecondary,
-            )
-        }
-        if (state.selectedScope == LibraryScope.Books && state.current.filters.count > 0) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = theme.components.page.compactGutter),
-                horizontalArrangement = Arrangement.spacedBy(theme.spacing.one),
-            ) {
-                state.current.filters.reading?.let { filter ->
-                    item(key = filter.name) {
-                        AppliedFilterChip(stringResource(filter.labelResource)) { onRemoveReadingFilter(filter) }
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun AppliedFilterChip(label: String, onRemove: () -> Unit) {
@@ -417,16 +387,17 @@ private fun WorksResults(
             val gridState = rememberLazyGridState(initialIndex, scrollAnchor.offset)
             ObserveGridState(gridState, works, onScrollAnchorChanged, onLoadNextPage)
             LazyVerticalGrid(
-                columns = GridCells.Fixed(columns),
+                columns = BookGridColumns(columns),
                 state = gridState,
                 modifier = Modifier.testTag("library-works-grid"),
                 contentPadding = PaddingValues(
+                    top = WarmPageThemeValues.spacing.two,
                     start = WarmPageThemeValues.components.page.compactGutter,
                     end = WarmPageThemeValues.components.page.compactGutter,
                     bottom = WarmPageThemeValues.components.page.contentBottomInset,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(WarmPageThemeValues.components.grid.horizontalGap),
-                verticalArrangement = Arrangement.spacedBy(WarmPageThemeValues.components.grid.verticalGap),
+                verticalArrangement = Arrangement.spacedBy(WarmPageThemeValues.spacing.two),
             ) {
                 items(works, key = BookCard::id) { work ->
                     BookGridItem(
@@ -690,16 +661,21 @@ internal fun FilterSheet(
     onApply: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var applyRequested by remember { mutableStateOf(false) }
     WarmPageModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (applyRequested) onApply() else onDismiss() },
         modifier = Modifier.testTag("library-filter-sheet"),
         skipPartiallyExpanded = true,
     ) {
+        val close = checkNotNull(LocalWarmPageModalSheetDismiss.current)
         LibraryFilterSheetContent(
             filters = filters,
             copy = copy,
-            onChange = onChange,
-            onApply = onApply,
+            onChange = { if (!applyRequested) onChange(it) },
+            onApply = {
+                applyRequested = true
+                close()
+            },
         )
     }
 }
@@ -724,7 +700,7 @@ internal fun LibraryFilterSheetContent(
         )
         Column(
             modifier = Modifier
-                .weight(1f)
+                .weight(1f, fill = false)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = theme.components.page.compactGutter)
@@ -755,6 +731,7 @@ internal fun LibraryFilterSheetContent(
         ) {
             WarmPagePrimaryAction(
                 label = copy.applyAction,
+                leadingIcon = Icons.Outlined.Check,
                 onClick = onApply,
                 modifier = Modifier
                     .fillMaxWidth()

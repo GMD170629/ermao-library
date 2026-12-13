@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import com.ermao.library.ui.theme.WarmPageSpacing
 import com.ermao.library.ui.theme.WarmPageThemeValues
 
 @Composable
@@ -38,13 +39,12 @@ fun WarmPagePrimaryAction(
     val theme = WarmPageThemeValues
     val horizontalContentPadding = warmPageActionHorizontalPadding(
         hasIcon = leadingIcon != null || trailingIcon != null,
-        regularPadding = theme.spacing.three,
-        compactPadding = theme.spacing.one,
+        spacing = theme.spacing,
     )
     Button(
         onClick = onClick,
         enabled = enabled && !loading,
-        shape = RoundedCornerShape(theme.radii.control),
+        shape = RoundedCornerShape(theme.radii.pill),
         colors = ButtonDefaults.buttonColors(
             containerColor = theme.colors.actionAccent,
             contentColor = theme.colors.onAction,
@@ -76,13 +76,12 @@ fun WarmPageSecondaryAction(
     val theme = WarmPageThemeValues
     val horizontalContentPadding = warmPageActionHorizontalPadding(
         hasIcon = leadingIcon != null || trailingIcon != null,
-        regularPadding = theme.spacing.three,
-        compactPadding = theme.spacing.one,
+        spacing = theme.spacing,
     )
     OutlinedButton(
         onClick = onClick,
         enabled = enabled && !loading,
-        shape = RoundedCornerShape(theme.radii.control),
+        shape = RoundedCornerShape(theme.radii.pill),
         border = null,
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = theme.colors.accentSoft,
@@ -174,11 +173,8 @@ private fun WarmPageActionContent(
 private fun Modifier.loadingDescription(loading: Boolean, label: String): Modifier =
     if (loading) semantics { contentDescription = label } else this
 
-internal fun warmPageActionHorizontalPadding(
-    hasIcon: Boolean,
-    regularPadding: Dp,
-    compactPadding: Dp,
-): Dp = if (hasIcon) compactPadding else regularPadding
+internal fun warmPageActionHorizontalPadding(hasIcon: Boolean, spacing: WarmPageSpacing): Dp =
+    if (hasIcon) spacing.two else spacing.three
 
 internal const val WARM_PAGE_ACTION_LABEL_TEST_TAG = "warm-page-action-label"
 internal const val WARM_PAGE_ACTION_LEADING_ICON_TEST_TAG = "warm-page-action-leading-icon"

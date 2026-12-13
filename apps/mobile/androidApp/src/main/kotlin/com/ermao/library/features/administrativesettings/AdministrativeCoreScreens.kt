@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -23,12 +24,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.ermao.library.ui.components.SettingsTabRow
 import com.ermao.library.ui.components.SettingsTextField
 import com.ermao.library.ui.components.WarmPageChoice
 import com.ermao.library.ui.components.WarmPageSegmentedControl
 import com.ermao.library.ui.components.WarmSettingsIcons
+import com.ermao.library.ui.components.WarmSettingsInlineMessage
+import com.ermao.library.ui.components.WarmSettingsValueRow
+import com.ermao.library.ui.theme.WarmPageThemeValues
 
 @Composable
 fun ManagementIndexScreen(
@@ -304,7 +307,7 @@ private fun ColumnScope.KindleSettingsForm(
     AdministrativeSection(AdministrativeCopy.KindleRecipient, locale)
     AdministrativeTextField(recipient, onRecipientChanged, AdministrativeCopy.Email, locale)
     AdministrativeValueRow(AdministrativeCopy.Smtp.text(locale), if (initial.smtpConfigured) AdministrativeCopy.Enabled.text(locale) else AdministrativeCopy.Disabled.text(locale))
-    AdministrativeValueRow(
+    WarmSettingsValueRow(
         AdministrativeCopy.SenderEmail.text(locale),
         initial.senderEmail.trim().takeIf(String::isNotEmpty) ?: AdministrativeCopy.NotConfigured.text(locale),
     )
@@ -359,8 +362,10 @@ private fun ColumnScope.SmtpSettingsForm(
         AdministrativeCopy.MaximumAttachment,
         locale,
     )
-    Text(AdministrativeCopy.AttachmentHint.text(locale), style = MaterialTheme.typography.bodySmall)
-    if (!form.validAttachment) Text(AdministrativeCopy.AttachmentInvalid.text(locale), color = MaterialTheme.colorScheme.error)
+    WarmSettingsInlineMessage(AdministrativeCopy.AttachmentHint.text(locale))
+    if (!form.validAttachment) {
+        WarmSettingsInlineMessage(AdministrativeCopy.AttachmentInvalid.text(locale), color = MaterialTheme.colorScheme.error)
+    }
     initial.lastTest?.let {
         AdministrativeValueRow(
             label = if (it.successful) AdministrativeCopy.SmtpTestSucceeded.text(locale) else AdministrativeCopy.OperationFailed.text(locale),
@@ -368,7 +373,12 @@ private fun ColumnScope.SmtpSettingsForm(
         )
     }
     val valid = form.host.isNotBlank() && form.senderEmail.isNotBlank() && (form.port.toIntOrNull() ?: 0) in 1..65535 && form.validAttachment
-    OutlinedButton(onClick = { onCommand(AdministrativeCommand.TestSmtp(form.toDraft())) }, enabled = !saving && valid, modifier = Modifier.fillMaxWidth()) {
+    OutlinedButton(
+        onClick = { onCommand(AdministrativeCommand.TestSmtp(form.toDraft())) },
+        enabled = !saving && valid,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = WarmPageThemeValues.components.settings.horizontalInset)
+            .heightIn(min = WarmPageThemeValues.components.controls.minimumTouchTarget),
+    ) {
         Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
         Spacer(Modifier.size(ButtonDefaults.IconSpacing))
         Text(AdministrativeCopy.SendTestEmail.text(locale))
@@ -386,7 +396,9 @@ internal fun AdministrativeTextField(
     placeholder: String? = null,
     textAlign: TextAlign = TextAlign.Start,
     enabled: Boolean = true,
+    inset: Boolean = true,
 ) {
+    val theme = WarmPageThemeValues
     SettingsTextField(
         value = value,
         onValueChange = onValueChange,
@@ -398,7 +410,10 @@ internal fun AdministrativeTextField(
         enabled = enabled,
         showPasswordContentDescription = if (locale == AdministrativeLocale.ZhCn) "显示密码" else "Show password",
         hidePasswordContentDescription = if (locale == AdministrativeLocale.ZhCn) "隐藏密码" else "Hide password",
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(
+            horizontal = if (inset) theme.components.settings.horizontalInset else theme.spacing.none,
+            vertical = theme.components.settings.verticalInset,
+        ),
     )
 }
 
@@ -412,19 +427,25 @@ internal fun <T> EnumChoiceRow(
     enabled: Boolean = true,
     valueText: (T) -> String,
 ) {
+    val theme = WarmPageThemeValues
     androidx.compose.foundation.layout.Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(
+            horizontal = theme.components.settings.horizontalInset,
+            vertical = theme.components.settings.verticalInset,
+        ),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(theme.spacing.one),
     ) {
         Text(
             text = label.text(locale),
-            style = com.ermao.library.ui.theme.WarmPageThemeValues.typography.label,
-            color = com.ermao.library.ui.theme.WarmPageThemeValues.colors.textSecondary,
+            style = theme.typography.label,
+            color = theme.colors.textSecondary,
         )
         WarmPageSegmentedControl(
             options = values.map { value -> WarmPageChoice(value, valueText(value)) },
             selected = selected,
             onSelect = onSelect,
             enabled = enabled,
+            showSelectionIcon = true,
             modifier = Modifier.fillMaxWidth(),
         )
     }

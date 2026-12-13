@@ -1,44 +1,55 @@
 package com.ermao.library.features.home.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.progressSemantics
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import com.ermao.library.R
-import com.ermao.library.features.content.model.ContinueReadingCard
+import com.ermao.library.features.content.BookIdentityLayout
+import com.ermao.library.features.content.BookIdentityTitle
+import com.ermao.library.features.content.bookFrontispiece
+import com.ermao.library.features.content.bookPaperColor
 import com.ermao.library.features.content.model.BookCard
-import com.ermao.library.features.content.ui.CoverRole
+import com.ermao.library.features.content.model.ContinueReadingCard
 import com.ermao.library.features.content.ui.BookCover
 import com.ermao.library.features.content.ui.BookGridItem
 import com.ermao.library.features.content.ui.BookListItem
+import com.ermao.library.features.content.ui.CoverRole
 import com.ermao.library.features.content.ui.compactCoverGridColumnCount
 import com.ermao.library.features.content.ui.compactCoverGridItemWidth
+import com.ermao.library.features.content.ui.normalizedProgress
 import com.ermao.library.features.home.application.HomeUiState
 import com.ermao.library.shared.modules.library.ContentRepository
 import com.ermao.library.shared.modules.library.ContentRequestContext
+import com.ermao.library.shared.modules.library.isAdditionalRecentBook
+import com.ermao.library.shared.modules.library.selectContinuePositionLabel
+import com.ermao.library.ui.components.BrandImage
 import com.ermao.library.ui.components.WarmPageEmptyState
 import com.ermao.library.ui.components.WarmPageErrorState
 import com.ermao.library.ui.components.WarmPageLoadingState
@@ -70,7 +81,9 @@ fun HomeScreen(
     val theme = WarmPageThemeValues
     WarmPageScaffold(
         role = WarmPageTopBarRole.Root,
-        title = stringResource(R.string.tab_home),
+        title = stringResource(R.string.app_name),
+        topBarContainerColor = if (!state.isLoading && state.content?.continueReading != null) bookPaperColor() else null,
+        titleMark = { BrandImage(Modifier.size(theme.spacing.five)) },
         modifier = modifier.testTag("tab-home"),
     ) { padding ->
         when {
@@ -88,6 +101,9 @@ fun HomeScreen(
             )
             else -> {
                 val content = state.content
+                val recent = content.recentReading.filter { book ->
+                    isAdditionalRecentBook(book.id, content.continueReading?.book?.id)
+                }
                 PullToRefreshBox(
                     isRefreshing = state.isRefreshing,
                     onRefresh = onRefresh,
@@ -95,12 +111,8 @@ fun HomeScreen(
                 ) {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                            start = theme.components.page.compactGutter,
-                            end = theme.components.page.compactGutter,
-                            bottom = theme.components.page.contentBottomInset,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(theme.components.page.sectionGap),
+                        contentPadding = PaddingValues(bottom = theme.components.page.contentBottomInset),
+                        verticalArrangement = Arrangement.spacedBy(theme.spacing.two),
                     ) {
                         content.continueReading?.let { continueReading ->
                             item {
@@ -116,11 +128,12 @@ fun HomeScreen(
                         }
                         if (
                             content.continueReading == null &&
-                            content.recentReading.isEmpty() &&
+                            recent.isEmpty() &&
                             content.recentAdded.isEmpty()
                         ) {
                             item {
                                 WarmPageEmptyState(
+                                    modifier = Modifier.padding(horizontal = theme.components.page.compactGutter),
                                     title = stringResource(R.string.home_empty_title),
                                     message = stringResource(R.string.home_empty_message),
                                     actionLabel = stringResource(R.string.home_browse_library),
@@ -128,11 +141,11 @@ fun HomeScreen(
                                 )
                             }
                         } else {
-                            if (content.recentReading.isNotEmpty()) {
+                            if (recent.isNotEmpty()) {
                                 item {
-                                    if (content.recentReading.size == 1) {
+                                    if (recent.size == 1) {
                                         HomeSingleRecentReading(
-                                            book = content.recentReading.single(),
+                                            book = recent.single(),
                                             repository = repository,
                                             context = context,
                                             onOpenBook = onOpenBook,
@@ -141,7 +154,7 @@ fun HomeScreen(
                                         HomeShelf(
                                             title = stringResource(R.string.home_recent_reading),
                                             listTag = "home-recent-reading-list",
-                                            books = content.recentReading,
+                                            books = recent,
                                             repository = repository,
                                             context = context,
                                             onOpenBook = onOpenBook,
@@ -165,6 +178,7 @@ fun HomeScreen(
                         state.errorCode?.let {
                             item {
                                 WarmPageErrorState(
+                                    modifier = Modifier.padding(horizontal = theme.components.page.compactGutter),
                                     title = stringResource(R.string.home_partial_error_title),
                                     message = stringResource(R.string.home_partial_error_message),
                                     retryLabel = stringResource(R.string.retry_action),
@@ -190,10 +204,11 @@ private fun HomeSingleRecentReading(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = theme.components.page.compactGutter)
             .testTag("home-recent-reading-list"),
         verticalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf),
     ) {
-        WarmPageSectionHeader(title = stringResource(R.string.home_recent_reading))
+        WarmPageSectionHeader(title = stringResource(R.string.home_recent_reading), showBookmark = true)
         BookListItem(
             book = book,
             repository = repository,
@@ -219,6 +234,7 @@ private fun ContinueReadingTask(
     val locale = LocalConfiguration.current.locales[0]
     val positionLabel = selectContinuePositionLabel(
         bookTitle = item.book.title,
+        bookAuthor = item.book.author,
         positionLabel = item.positionLabel,
         resourceTitle = item.resourceTitle,
     )
@@ -229,11 +245,12 @@ private fun ContinueReadingTask(
     )?.localizedLabel(lastReadClock.zone)
     val progress = item.book.progressPercent?.coerceIn(0, 100)
     val isAudio = item.readerType.equals("audio", ignoreCase = true)
-    val progressLabel = progress?.let {
-        NumberFormat.getPercentInstance(locale).apply {
-            maximumFractionDigits = 0
-        }.format(it / 100.0).let { percent ->
-            if (isAudio) stringResource(R.string.home_listening_progress, percent) else percent
+    val progressLabel = progress?.let { value ->
+        if (isAudio) {
+            val percent = NumberFormat.getPercentInstance(locale).format(value / 100.0)
+            stringResource(R.string.home_listening_progress, percent)
+        } else {
+            stringResource(R.string.progress_percent, value)
         }
     }
     val progressAndTimeLabel = when {
@@ -245,83 +262,71 @@ private fun ContinueReadingTask(
         progressLabel != null -> progressLabel
         else -> lastReadLabel
     }
-    Column(verticalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf)) {
-        WarmPageSectionHeader(title = stringResource(R.string.home_continue_title))
-        Surface(
-            color = theme.colors.surface,
-            shape = RoundedCornerShape(theme.radii.task),
-            border = BorderStroke(theme.components.dividerThickness, theme.colors.divider),
-            modifier = Modifier.fillMaxWidth().testTag("home-continue"),
-        ) {
-            Column(
-                modifier = Modifier.padding(theme.spacing.oneAndHalf),
-                verticalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpenBook(item.book.id) },
-                    horizontalArrangement = Arrangement.spacedBy(theme.spacing.two),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    BookCover(
-                        book = item.book,
-                        repository = repository,
-                        context = context,
-                        role = CoverRole.Compact,
-                        modifier = Modifier.width(theme.components.covers.continueWidth),
-                        showProgress = true,
-                        progressStateDescription = if (isAudio) progressLabel else progress?.let {
-                            stringResource(R.string.progress_percent, it)
-                        },
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(theme.spacing.half),
-                    ) {
-                        Text(
-                            text = item.book.title,
-                            style = theme.typography.sectionTitle,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = item.book.author,
-                            style = theme.typography.callout,
-                            color = theme.colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        positionLabel?.let { position ->
-                            Text(
-                                text = position,
-                                style = theme.typography.label,
-                                color = theme.colors.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("home-continue-position"),
-                            )
-                        }
-                        progressAndTimeLabel?.let { summary ->
-                            Text(
-                                text = summary,
-                                style = theme.typography.caption,
-                                color = theme.colors.textTertiary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("home-continue-progress-summary"),
-                            )
-                        }
-                    }
-                }
-                WarmPagePrimaryAction(
-                    label = stringResource(if (isAudio) R.string.work_primary_listen_action else R.string.home_view_detail_action),
-                    onClick = { onContinueReading(item) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home-continue-action"),
+    BookIdentityLayout(
+        compactCoverWidth = theme.components.covers.continueWidth,
+        modifier = Modifier
+            .padding(horizontal = theme.components.page.compactGutter)
+            .bookFrontispiece(horizontalBleed = theme.components.page.compactGutter)
+            .padding(top = theme.spacing.one, bottom = theme.spacing.two)
+            .testTag("home-continue")
+            .clickable { onOpenBook(item.book.id) },
+        cover = { coverModifier ->
+            BookCover(
+                book = item.book,
+                repository = repository,
+                context = context,
+                role = CoverRole.Hero,
+                modifier = coverModifier,
+            )
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(theme.spacing.half)) {
+            BookIdentityTitle(item.book.title, maxLines = 2)
+            item.book.author.takeIf(String::isNotBlank)?.let { author ->
+                Text(
+                    text = author,
+                    style = theme.typography.callout,
+                    color = theme.colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+            positionLabel?.let { position ->
+                Text(
+                    text = position,
+                    style = theme.typography.label,
+                    color = theme.colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("home-continue-position"),
+                )
+            }
+            progressAndTimeLabel?.let { summary ->
+                val progressStyle = SpanStyle(
+                    color = theme.colors.textPrimary,
+                    fontWeight = theme.typography.headline.fontWeight,
+                )
+                Text(
+                    text = buildAnnotatedString {
+                        append(summary)
+                        if (progressLabel != null) {
+                            val start = summary.indexOf(progressLabel)
+                            if (start >= 0) addStyle(progressStyle, start, start + progressLabel.length)
+                        }
+                    },
+                    style = theme.typography.label,
+                    color = theme.colors.textSecondary,
+                    modifier = Modifier.testTag("home-continue-progress-summary").then(
+                        if (progress != null) Modifier.progressSemantics(normalizedProgress(progress)) else Modifier,
+                    ),
+                )
+            }
+            WarmPagePrimaryAction(
+                label = stringResource(if (isAudio) R.string.work_primary_listen_action else R.string.work_primary_read_action),
+                leadingIcon = if (isAudio) Icons.Outlined.Headphones else Icons.AutoMirrored.Outlined.MenuBook,
+                onClick = { onContinueReading(item) },
+                modifier = Modifier.padding(top = theme.spacing.one).testTag("home-continue-action"),
+            )
         }
     }
 }
@@ -357,7 +362,8 @@ private fun HomeShelf(
 ) {
     val theme = WarmPageThemeValues
     Column(verticalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf)) {
-        WarmPageSectionHeader(title = title)
+        val gutter = theme.components.page.compactGutter
+        WarmPageSectionHeader(title = title, showBookmark = true, modifier = Modifier.padding(horizontal = gutter))
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val columns = compactCoverGridColumnCount(
                 compactColumns = theme.components.grid.compactColumns,
@@ -365,12 +371,15 @@ private fun HomeShelf(
                 fontScale = LocalDensity.current.fontScale,
             )
             val itemWidth = compactCoverGridItemWidth(
-                availableWidth = maxWidth,
+                availableWidth = maxWidth - gutter * 2,
                 horizontalGap = theme.components.grid.horizontalGap,
                 columns = columns,
             )
+            // Allow the first and last shadows to extend into the gutter, keeping adjacent books off screen.
+            val shadowInset = gutter / 2
             LazyRow(
-                modifier = Modifier.testTag(listTag),
+                modifier = Modifier.padding(horizontal = gutter - shadowInset).testTag(listTag),
+                contentPadding = PaddingValues(horizontal = shadowInset, vertical = theme.spacing.half),
                 horizontalArrangement = Arrangement.spacedBy(theme.components.grid.horizontalGap),
             ) {
                 items(books, key = BookCard::id) { book ->
@@ -378,6 +387,7 @@ private fun HomeShelf(
                         book = book,
                         repository = repository,
                         context = context,
+                        titleLines = 1,
                         modifier = Modifier
                             .width(itemWidth)
                             .clickable { onOpenBook(book.id) },

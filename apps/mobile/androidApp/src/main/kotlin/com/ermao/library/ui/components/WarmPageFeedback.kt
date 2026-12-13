@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.outlined.Book
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Refresh
@@ -178,6 +179,7 @@ fun WarmPageSectionHeader(
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    showBookmark: Boolean = false,
 ) {
     val theme = WarmPageThemeValues
     Row(
@@ -185,6 +187,14 @@ fun WarmPageSectionHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (showBookmark) {
+            Icon(
+                imageVector = Icons.Rounded.Bookmark,
+                contentDescription = null,
+                tint = theme.colors.brandAccent,
+                modifier = Modifier.padding(end = theme.spacing.half).size(theme.spacing.two + theme.spacing.half),
+            )
+        }
         Text(
             text = title,
             style = theme.typography.sectionTitle,

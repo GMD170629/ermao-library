@@ -8,6 +8,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.runtime.getValue
@@ -18,6 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -35,8 +43,10 @@ class WarmPageSearchFieldTest {
     @Test
     fun catalogSearchAndNativeTabsShareHeightAndPreserveSearchIntents() {
         lateinit var focusManager: FocusManager
+        lateinit var inputMode: InputModeManager
         compose.setContent {
             focusManager = LocalFocusManager.current
+            inputMode = LocalInputModeManager.current
             var query by remember { mutableStateOf("") }
             var selected by remember { mutableStateOf("all") }
             WarmPageTheme(darkTheme = false) {
@@ -54,7 +64,17 @@ class WarmPageSearchFieldTest {
         val field = compose.onNodeWithTag("catalog-search")
         val tab = compose.onNodeWithTag("catalog-tab-shelves")
         assertEquals(field.getUnclippedBoundsInRoot().height, tab.getUnclippedBoundsInRoot().height)
+        field.performTouchInput { click() }
         field.performTextInput("Reading")
+        field.assertIsFocused()
+        compose.runOnIdle { assertTrue(inputMode.requestInputMode(InputMode.Keyboard)) }
+        val mode = inputMode.inputMode
+        field.performImeAction()
+        compose.waitUntil("Search retained focus in $mode mode", 5_000) {
+            !field.fetchSemanticsNode().config[SemanticsProperties.Focused]
+        }
+        field.assertIsNotFocused().assertTextEquals("Reading")
+        compose.onNodeWithTag("catalog-tab-all").assertIsSelected().assertIsFocused()
         tab.performClick().assertIsSelected()
         field.assertTextEquals("Reading")
         compose.onNodeWithContentDescription("Clear").performClick()

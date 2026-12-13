@@ -1,6 +1,8 @@
 package com.ermao.library.ui.components
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -53,6 +56,8 @@ fun WarmPageScaffold(
     snackbarHost: @Composable () -> Unit = {},
     containerColor: Color? = null,
     topBarContainerColor: Color? = null,
+    titleMark: (@Composable () -> Unit)? = null,
+    titleSummary: String? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val theme = WarmPageThemeValues
@@ -64,18 +69,29 @@ fun WarmPageScaffold(
         contentColor = theme.colors.textPrimary,
         topBar = {
             val titleContent: @Composable () -> Unit = {
-                Text(
-                    text = title,
-                    style = if (role == WarmPageTopBarRole.Root) {
-                        theme.typography.display
-                    } else {
-                        theme.typography.headline
-                    },
-                    color = theme.colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("warm-page-title"),
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(theme.spacing.one),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    titleMark?.invoke()
+                    Text(
+                        text = title,
+                        style = if (role == WarmPageTopBarRole.Root) theme.typography.title else theme.typography.headline,
+                        color = theme.colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("warm-page-title"),
+                    )
+                    titleSummary?.let { summary ->
+                        Text(
+                            text = summary,
+                            style = theme.typography.label,
+                            color = theme.colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
             val navigationContent: @Composable () -> Unit = {
                 navigation?.let { action ->

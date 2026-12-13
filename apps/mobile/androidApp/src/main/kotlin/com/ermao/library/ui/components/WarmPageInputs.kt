@@ -14,7 +14,13 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import com.ermao.library.ui.theme.WarmPageThemeValues
 
@@ -24,17 +30,17 @@ internal object WarmPageTextFieldDefaults {
         @Composable get() = RoundedCornerShape(WarmPageThemeValues.radii.control)
 
     @Composable
-    fun colors() = with(WarmPageThemeValues.colors) {
+    fun colors(search: Boolean = false) = with(WarmPageThemeValues.colors) {
         OutlinedTextFieldDefaults.colors(
             focusedTextColor = textPrimary,
             unfocusedTextColor = textPrimary,
             disabledTextColor = textTertiary,
             focusedContainerColor = surface,
-            unfocusedContainerColor = surface,
+            unfocusedContainerColor = if (search) navigation else surface,
             disabledContainerColor = surface,
             cursorColor = actionAccent,
             focusedBorderColor = actionAccent,
-            unfocusedBorderColor = divider,
+            unfocusedBorderColor = if (search) navigation else divider,
             disabledBorderColor = divider,
             focusedLabelColor = actionAccent,
             unfocusedLabelColor = textSecondary,
@@ -63,6 +69,9 @@ fun WarmPageSearchField(
     enabled: Boolean = true,
 ) {
     val theme = WarmPageThemeValues
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val inputMode = LocalInputModeManager.current
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -95,9 +104,16 @@ fun WarmPageSearchField(
         } else {
             null
         },
-        shape = WarmPageTextFieldDefaults.shape,
-        colors = WarmPageTextFieldDefaults.colors(),
+        shape = RoundedCornerShape(theme.radii.pill),
+        colors = WarmPageTextFieldDefaults.colors(search = true),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = {
+            keyboard?.hide()
+            // In keyboard mode clearFocus alone can immediately refocus the first field.
+            if (inputMode.inputMode != InputMode.Keyboard || !focus.moveFocus(FocusDirection.Down)) {
+                focus.clearFocus()
+            }
+        }),
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = theme.components.controls.searchMinimumHeight),

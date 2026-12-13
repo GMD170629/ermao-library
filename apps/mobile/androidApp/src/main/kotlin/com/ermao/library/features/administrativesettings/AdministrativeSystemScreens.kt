@@ -67,6 +67,7 @@ import com.ermao.library.ui.components.WarmSettingsEmptyState
 import com.ermao.library.ui.components.WarmSettingsFilterBar
 import com.ermao.library.ui.components.WarmSettingsFilterOption
 import com.ermao.library.ui.components.WarmSettingsInlineMessage
+import com.ermao.library.ui.theme.WarmPageThemeValues
 
 @Composable
 fun OpdsScreen(
@@ -87,6 +88,7 @@ fun OpdsScreen(
             val scope = rememberCoroutineScope()
             val focusManager = LocalFocusManager.current
             val busy = editor.isSubmitting || state.mutationInFlight
+            val settings = WarmPageThemeValues.components.settings
 
             LaunchedEffect(state.snapshot, state.failure, state.mutationInFlight, state.phase) {
                 if (!state.mutationInFlight) {
@@ -133,7 +135,7 @@ fun OpdsScreen(
                 enabled = !busy,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { submit(); focusManager.clearFocus() }),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                modifier = Modifier.fillMaxWidth().padding(horizontal = settings.horizontalInset, vertical = settings.verticalInset)
                     .onFocusChanged { focus ->
                         val lostFocus = addressFocused && !focus.isFocused
                         addressFocused = focus.isFocused
@@ -142,7 +144,7 @@ fun OpdsScreen(
                     },
             )
             if (confirmed.catalogUrl.isNotBlank()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = settings.horizontalInset), verticalAlignment = Alignment.CenterVertically) {
                     Text(AdministrativeCopy.CatalogAddress.text(locale), modifier = Modifier.weight(1f))
                     IconButton(onClick = { addressShown = true }) {
                         Icon(Icons.Outlined.Visibility, contentDescription = AdministrativeCopy.ViewCatalogAddress.text(locale))
@@ -159,7 +161,13 @@ fun OpdsScreen(
                 onDismissRequest = { addressShown = false },
                 title = { Text(AdministrativeCopy.CatalogAddress.text(locale)) },
                 text = { SelectionContainer { Text(confirmed.catalogUrl) } },
-                confirmButton = { TextButton(onClick = { addressShown = false }) { Text(AdministrativeCopy.Close.text(locale)) } },
+                confirmButton = {
+                    TextButton(onClick = { addressShown = false }) {
+                        Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                        Text(AdministrativeCopy.Close.text(locale))
+                    }
+                },
             )
         }
     }

@@ -16,6 +16,9 @@
     <string name="shelves_count_collection">Collection · Shelves: %1$s</string>
     <string name="shelves_smart_hint">Automatically updated by rules</string>
     <string name="shelves_rules_unsupported">Some rules require the Web app</string>
+    <string name="shelves_first_title">Create your first shelf</string>
+    <string name="shelves_first_message">Group books by topic and keep related shelves in a collection.</string>
+    <string name="shelves_first_create">New shelf or collection</string>
     <string name="shelves_empty">No shelves yet</string>
     <string name="shelves_empty_message">Create a shelf or collection to organize your books.</string>
     <string name="shelves_no_results">No matching shelves</string>
@@ -127,8 +130,6 @@
     <string name="content_error_title">Couldn’t load this content</string>
     <string name="content_error_message">Check your connection and try again. Your current context has been kept.</string>
     <string name="home_loading_message">Loading your reading activity.</string>
-    <string name="home_continue_title">Continue reading</string>
-    <string name="home_view_detail_action">Continue Reading</string>
     <string name="home_listening_progress">%1$s listened</string>
     <string name="home_last_read_today">Today %1$s</string>
     <string name="home_last_read_yesterday">Yesterday %1$s</string>
@@ -673,5 +674,4 @@
     <string name="management_kindle_book_context">Choose one attachment from “%1$s”</string>
     <string name="downloads_view_resources">View resources</string>
     <string name="login_account_disabled_message">This account is disabled. Contact the server administrator or sign in with another account.</string>
-    <string name="me_personal_information">Personal information</string>
 </resources>

@@ -27,7 +27,7 @@ fun ContentListRow(
             .aspectRatio(theme.metrics.coverAspectRatio).clearAndSetSemantics { }) { cover() }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(theme.spacing.half)) {
             Text(title, style = theme.typography.headline, color = theme.colors.textPrimary,
-                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Column(verticalArrangement = Arrangement.spacedBy(theme.spacing.half)) { description() }
         }
         Row(verticalAlignment = Alignment.CenterVertically, content = actions)

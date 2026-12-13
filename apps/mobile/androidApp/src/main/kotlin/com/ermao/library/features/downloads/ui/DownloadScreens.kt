@@ -4,10 +4,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,8 +20,19 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import com.ermao.library.R
+import com.ermao.library.features.content.BookIdentityLayout
+import com.ermao.library.features.content.BookIdentityTitle
+import com.ermao.library.features.content.bookFrontispiece
+import com.ermao.library.features.content.bookPaperColor
+import com.ermao.library.features.downloads.DownloadCompleteIcon
+import com.ermao.library.features.downloads.DownloadResourceLayout
 import com.ermao.library.features.downloads.DownloadResourceRow
+import com.ermao.library.features.downloads.downloadBytes
 import com.ermao.library.features.downloads.downloadManagementItem
 import com.ermao.library.features.downloads.downloadManagementStatusLabel
 import com.ermao.library.features.downloads.application.DownloadCenterUiState
@@ -30,6 +43,8 @@ import com.ermao.library.shared.modules.downloads.DownloadManagementAction
 import com.ermao.library.shared.modules.downloads.DownloadManagementOutcome
 import com.ermao.library.shared.modules.downloads.DownloadManagementPolicy
 import com.ermao.library.shared.modules.downloads.DownloadManagementResult
+import com.ermao.library.shared.modules.downloads.DownloadManagementStatus
+import com.ermao.library.shared.modules.library.AuthorDisplay
 import com.ermao.library.ui.components.*
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import kotlinx.coroutines.launch
@@ -62,19 +77,30 @@ fun DownloadCenterScreen(
                     onClear = onClearQuery, clearLabel = stringResource(R.string.clear_action),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = theme.components.page.compactGutter).testTag("downloads-search"),
                 )
-                Text(
-                    stringResource(R.string.downloads_used_space, downloadBytes(state.totalCompletedBytes)),
-                    style = theme.typography.callout, color = theme.colors.textSecondary,
-                    modifier = Modifier.padding(theme.components.page.compactGutter).testTag("downloads-storage"),
-                )
-                LazyColumn(Modifier.weight(1f).testTag("settings-page-scroll")) {
+                Row(
+                    modifier = Modifier.padding(horizontal = theme.components.page.compactGutter, vertical = theme.spacing.oneAndHalf),
+                    horizontalArrangement = Arrangement.spacedBy(theme.spacing.one),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.Storage, null, Modifier.size(theme.components.settings.iconSize), tint = theme.colors.textSecondary)
+                    Text(
+                        stringResource(R.string.downloads_used_space, downloadBytes(state.totalCompletedBytes)),
+                        style = theme.typography.callout, color = theme.colors.textSecondary,
+                        modifier = Modifier.testTag("downloads-storage"),
+                    )
+                }
+                LazyColumn(
+                    modifier = Modifier.weight(1f).testTag("settings-page-scroll"),
+                    contentPadding = PaddingValues(bottom = theme.components.page.contentBottomInset),
+                ) {
                     if (state.books.isEmpty()) item {
                         WarmSettingsEmptyState(
                             title = stringResource(if (state.query.isBlank()) R.string.downloads_empty else R.string.downloads_search_empty),
                             modifier = Modifier.testTag("settings-empty"),
                         )
                     }
-                    items(state.books, key = DownloadedBookGroup::bookId) { book ->
+                    itemsIndexed(state.books, key = { _, book -> book.bookId }) { index, book ->
+                        if (index > 0) DownloadDivider()
                         DownloadBookRow(book, cover = { cover(book) }) {
                             focusManager.clearFocus()
                             keyboard?.hide()
@@ -94,29 +120,64 @@ private fun DownloadBookRow(book: DownloadedBookGroup, cover: @Composable () -> 
         val record = resource.artifacts.maxBy { it.updatedAtEpochMillis }
         DownloadManagementPolicy.project(downloadManagementItem(record.resourceId, record, false, true)).status
     }.groupingBy { it }.eachCount()
-    val numbers = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0])
-    val summary = counts.entries.sortedBy { it.key.ordinal }.map { (status, count) ->
-        "${numbers.format(count)} ${downloadManagementStatusLabel(status)}"
-    }.joinToString(" · ")
+    val onlyStatus = counts.keys.singleOrNull()
+    val summary = if (onlyStatus != null) {
+        downloadManagementStatusLabel(onlyStatus)
+    } else {
+        val numbers = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0])
+        counts.entries.sortedBy { it.key.ordinal }.map { (status, count) ->
+            "${numbers.format(count)} ${downloadManagementStatusLabel(status)}"
+        }.joinToString(" · ")
+    }
     ContentListRow(
         title = book.title, cover = cover,
-        modifier = Modifier.clickable(onClick = onClick).testTag("settings-row-book-${book.bookId}")
-            .padding(horizontal = theme.components.page.compactGutter),
-        actions = { WarmPageIconAction(Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            stringResource(R.string.downloads_view_resources), onClick) },
+        modifier = Modifier.testTag("settings-row-book-${book.bookId}")
+            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.downloads_view_resources), onClick = onClick)
+            .padding(horizontal = theme.components.page.compactGutter, vertical = theme.spacing.half),
+        actions = {
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+                modifier = Modifier.size(theme.components.settings.trailingSlotWidth),
+                tint = theme.colors.textTertiary,
+            )
+        },
     ) {
-            if (book.author.isNotBlank()) Text(book.author, style = theme.typography.caption, color = theme.colors.textSecondary)
-            Text(pluralStringResource(R.plurals.downloads_resource_count, book.resources.size, book.resources.size) + " · " + summary,
-                style = theme.typography.caption, color = theme.colors.textSecondary)
+        DownloadAuthor(book)
+        Row(horizontalArrangement = Arrangement.spacedBy(theme.spacing.half), verticalAlignment = Alignment.CenterVertically) {
+            if (onlyStatus == DownloadManagementStatus.Completed) DownloadCompleteIcon()
+            Text(
+                "${resourceCount(book)} · $summary",
+                style = theme.typography.label,
+                color = theme.colors.textSecondary,
+            )
+        }
     }
-    HorizontalDivider(color = theme.colors.divider, modifier = Modifier.padding(horizontal = theme.components.page.compactGutter))
 }
+
+@Composable
+private fun DownloadAuthor(book: DownloadedBookGroup) {
+    val author = AuthorDisplay.label(book.author)
+    if (author.isNotEmpty()) {
+        Text(author, style = WarmPageThemeValues.typography.callout, color = WarmPageThemeValues.colors.textSecondary)
+    }
+}
+
+@Composable
+private fun resourceCount(book: DownloadedBookGroup): String =
+    pluralStringResource(R.plurals.downloads_resource_count, book.resources.size, book.resources.size)
+
+@Composable
+private fun DownloadDivider() = HorizontalDivider(
+    color = WarmPageThemeValues.colors.divider,
+    modifier = Modifier.padding(horizontal = WarmPageThemeValues.components.page.compactGutter),
+)
 
 @Composable
 fun DownloadedBookScreen(
     state: DownloadedBookUiState, onBack: () -> Unit, onOpenResource: (AndroidDownloadRecord) -> Unit,
     onAction: suspend (DownloadManagementAction, AndroidDownloadRecord) -> DownloadManagementResult,
     onRetry: () -> Unit, modifier: Modifier = Modifier,
+    cover: @Composable (DownloadedBookGroup) -> Unit = { ContentListCoverPlaceholder() },
 ) {
     val theme = WarmPageThemeValues
     var pendingRemoval by remember { mutableStateOf<AndroidDownloadRecord?>(null) }
@@ -136,9 +197,10 @@ fun DownloadedBookScreen(
         }
     }
     WarmSettingsScaffold(
-        role = WarmSettingsScaffoldRole.Detail, title = state.book?.title ?: stringResource(R.string.downloads_title),
+        role = WarmSettingsScaffoldRole.Detail, title = stringResource(R.string.book_download_title),
         onBack = onBack, navigationContentDescription = stringResource(R.string.navigate_back),
         modifier = modifier.testTag("downloads-book"),
+        topBarContainerColor = if (state.book != null && state.errorCode == null && !state.isLoading) bookPaperColor() else null,
     ) { padding ->
         val book = state.book
         when {
@@ -148,19 +210,37 @@ fun DownloadedBookScreen(
                 title = stringResource(R.string.downloads_unavailable_title), message = stringResource(R.string.downloads_unavailable_message),
                 modifier = Modifier.padding(padding).testTag("settings-empty"),
             )
-            else -> LazyColumn(Modifier.fillMaxSize().padding(padding).testTag("settings-page-scroll")) {
+            else -> LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding).testTag("settings-page-scroll"),
+                contentPadding = PaddingValues(bottom = theme.components.page.contentBottomInset),
+            ) {
                 item {
-                    Text(listOf(book.author, pluralStringResource(R.plurals.downloads_resource_count, book.resources.size, book.resources.size))
-                        .filter(String::isNotBlank).joinToString(" · "),
-                        style = theme.typography.callout, color = theme.colors.textSecondary,
-                        modifier = Modifier.padding(theme.components.page.compactGutter))
+                    BookIdentityLayout(
+                        compactCoverWidth = theme.components.workDetail.directoryHeroCoverWidth,
+                        modifier = Modifier.bookFrontispiece(horizontalBleed = theme.spacing.none)
+                            .padding(theme.components.page.compactGutter),
+                        cover = { coverModifier ->
+                            Box(coverModifier.aspectRatio(theme.metrics.coverAspectRatio).clearAndSetSemantics { }) {
+                                cover(book)
+                            }
+                        },
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(theme.spacing.one)) {
+                            BookIdentityTitle(book.title, modifier = Modifier.semantics { heading() })
+                            DownloadAuthor(book)
+                            Text(resourceCount(book), style = theme.typography.label, color = theme.colors.textSecondary)
+                        }
+                    }
                 }
                 actionFailure?.let { code -> item {
                     Text(downloadFailureSummary(code), color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(theme.components.page.compactGutter).testTag("downloads-action-error"))
                 } }
-                items(book.artifacts, key = AndroidDownloadRecord::taskId) { record ->
+                val files = book.artifacts
+                val layout = if (files.size == 1) DownloadResourceLayout.SingleFile else DownloadResourceLayout.FileList
+                items(files, key = AndroidDownloadRecord::taskId) { record ->
                     val management = DownloadManagementPolicy.project(downloadManagementItem(record.resourceId, record, false, true))
+                    DownloadDivider()
                     DownloadResourceRow(
                         resourceId = record.resourceId, resourceTitle = record.resourceTitle,
                         format = record.format, sizeBytes = record.expectedBytes, management = management, record = record,
@@ -168,7 +248,7 @@ fun DownloadedBookScreen(
                         onSubmitAction = { perform(it, record) }, onRequestRemoval = { pendingRemoval = record },
                         onOpenDownloaded = { perform(DownloadManagementAction.Open, it) },
                         modifier = Modifier.testTag("settings-row-resource-${record.assetId}"),
-                        displayTitle = DownloadManagementPolicy.displayTitle(book.title, record.resourceTitle),
+                        layout = layout,
                     )
                 }
             }
@@ -217,12 +297,3 @@ internal fun downloadFailureSummary(errorCode: String?): String = stringResource
         else -> R.string.downloads_failed_generic
     },
 )
-@Composable
-private fun downloadBytes(bytes: Long): String {
-    val locale = LocalConfiguration.current.locales[0]
-    return when {
-        bytes >= 1024L * 1024L * 1024L -> String.format(locale, "%.1f GB", bytes / (1024.0 * 1024.0 * 1024.0))
-        bytes >= 1024L * 1024L -> String.format(locale, "%.1f MB", bytes / (1024.0 * 1024.0))
-        else -> String.format(locale, "%.1f KB", bytes / 1024.0)
-    }
-}

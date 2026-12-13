@@ -2,7 +2,6 @@ package com.ermao.library.features.home.ui
 
 import java.time.Instant
 import java.time.ZoneId
-import java.util.Locale
 
 internal sealed interface HomeLastReadPresentation {
     val instant: Instant
@@ -12,26 +11,6 @@ internal sealed interface HomeLastReadPresentation {
     data class Yesterday(override val instant: Instant) : HomeLastReadPresentation
 
     data class Absolute(override val instant: Instant) : HomeLastReadPresentation
-}
-
-internal fun selectContinuePositionLabel(
-    bookTitle: String,
-    positionLabel: String?,
-    resourceTitle: String?,
-): String? {
-    return sequenceOf(positionLabel, resourceTitle).firstNotNullOfOrNull { label ->
-        label?.deduplicatedAgainst(bookTitle)
-    }
-}
-
-private fun String.deduplicatedAgainst(bookTitle: String): String? {
-    val candidate = trim().takeIf(String::isNotEmpty) ?: return null
-    if (candidate.normalizedIdentityTitle() == bookTitle.normalizedIdentityTitle()) return null
-    if (!candidate.startsWith(bookTitle, ignoreCase = true)) return candidate
-    return candidate
-        .drop(bookTitle.length)
-        .trimStart { character -> character.isWhitespace() || character in ContinueLabelSeparators }
-        .takeIf(String::isNotEmpty)
 }
 
 internal fun homeLastReadPresentation(
@@ -48,8 +27,3 @@ internal fun homeLastReadPresentation(
         else -> HomeLastReadPresentation.Absolute(instant)
     }
 }
-
-private fun String.normalizedIdentityTitle(): String =
-    lowercase(Locale.ROOT).filterNot(Char::isWhitespace)
-
-private val ContinueLabelSeparators: Set<Char> = setOf('-', '–', '—', '·', ':', '：', '/', '|')

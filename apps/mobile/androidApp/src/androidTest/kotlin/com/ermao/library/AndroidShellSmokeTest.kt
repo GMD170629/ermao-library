@@ -4,6 +4,10 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertCountEquals
@@ -63,6 +67,10 @@ import com.ermao.library.shared.modules.library.domain.BookDetailSummary
 import com.ermao.library.features.shelves.ui.ShelfCatalogScreen
 import com.ermao.library.features.library.ui.LibraryScreen
 import com.ermao.library.features.library.application.LibraryUiState
+import com.ermao.library.features.library.application.ScopeUiState
+import com.ermao.library.features.content.model.LibraryScope
+import com.ermao.library.features.content.model.BookCard
+import com.ermao.library.shared.modules.shelf.ShelfCatalogScope
 import com.ermao.library.features.content.model.WorksFilters
 import com.ermao.library.features.shelves.application.ShelfCatalogUiState
 import com.ermao.library.features.shelves.application.ShelfLoadState
@@ -216,6 +224,83 @@ class AndroidShellSmokeTest {
         composeRule.onNodeWithText(application.getString(R.string.close_action)).assertDoesNotExist()
         composeRule.onNodeWithText(application.getString(R.string.library_view_list)).performClick()
         composeRule.runOnIdle { assertEquals(com.ermao.library.features.content.model.ContentViewMode.List, selectedView) }
+    }
+
+    @Test
+    fun libraryCountTracksRealResultsAndTwoLineTitlesKeepAuthorsAligned() {
+        val application = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as ErmaoLibraryApplication
+        val session = authenticatedSession()
+        val longTitle = "A long title that spans more than two lines on a compact three-column book grid"
+        val scope = mutableStateOf(ScopeUiState())
+        composeRule.setContent {
+            WarmPageTheme {
+                LibraryScreen(
+                    state = LibraryUiState(scopes = mapOf(LibraryScope.Books to scope.value)),
+                    repository = CatalogNavigationRepository(application.contentRepository),
+                    context = ContentRequestContext(session.profile, session.identity.namespace),
+                    onSelectLibrary = {}, onQueryChanged = {}, onClearQuery = {},
+                    onSelectSort = {}, onSelectViewMode = {}, onOpenFilter = {}, onUpdateFilterDraft = {},
+                    onRemoveReadingFilter = {}, onApplyFilter = {}, onDismissFilter = {},
+                    onOpenWork = {}, onOpenFacet = { _, _ -> }, onRetry = {}, onLoadNextPage = {},
+                    onScrollAnchorChanged = { _, _ -> },
+                )
+            }
+        }
+        fun count(n: Int) = application.resources.getQuantityString(R.plurals.library_result_count_works, n, n)
+        composeRule.onNodeWithText(count(0)).assertDoesNotExist()
+        composeRule.runOnIdle {
+            scope.value = ScopeUiState(
+                works = listOf(
+                    BookCard("a", longTitle, "Alpha", "", null),
+                    BookCard("b", "Short", "Beta", "", null),
+                    BookCard("c", "多语言的长书名也要与相邻作品的作者对齐", "作者", "", null),
+                ),
+                total = 71,
+                isLoading = false,
+            )
+        }
+        composeRule.onNodeWithText(count(71)).assertIsDisplayed()
+        val layouts = mutableListOf<TextLayoutResult>()
+        composeRule.onNodeWithText(longTitle, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(2, layouts.single().lineCount)
+        assertEquals(true, layouts.single().isLineEllipsized(1))
+        fun authorTop(text: String) = composeRule.onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot().top
+        assertEquals(authorTop("Alpha"), authorTop("Beta"))
+        assertEquals(authorTop("Alpha"), authorTop("作者"))
+        composeRule.runOnIdle { scope.value = ScopeUiState(isLoading = false) }
+        composeRule.onNodeWithText(count(0)).assertIsDisplayed()
+    }
+
+    @Test
+    fun firstShelfActionSharesTheCreateSheetAndOnlyAppearsForAnEmptyCatalog() {
+        val application = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as ErmaoLibraryApplication
+        val session = authenticatedSession()
+        val empty = ShelfCatalogUiState(content = ShelfLoadState.Ready(emptyList(), null))
+        val state = mutableStateOf(empty)
+        composeRule.setContent {
+            WarmPageTheme {
+                ShelfCatalogScreen(
+                    state = state.value, isRoot = true,
+                    repository = CatalogNavigationRepository(application.contentRepository),
+                    context = ContentRequestContext(session.profile, session.identity.namespace),
+                    onSearch = {}, onScope = {}, onRefresh = {}, onLoadMore = {}, onBack = {},
+                    onOpenShelf = {}, onOpenBook = {}, onCreate = { _, _ -> error("Cancellation must not create a shelf") },
+                    onClearSaveError = {},
+                )
+            }
+        }
+        val prompt = composeRule.onNodeWithTag("shelves-first-create")
+        prompt.assertIsDisplayed().performClick()
+        composeRule.onNodeWithText(application.getString(R.string.cancel_action)).performClick()
+        prompt.assertIsDisplayed()
+        composeRule.runOnIdle { state.value = empty.copy(queries = mapOf(ShelfCatalogScope.All to "missing")) }
+        prompt.assertDoesNotExist()
+        composeRule.onNodeWithText(application.getString(R.string.shelves_no_results)).assertIsDisplayed()
+        composeRule.runOnIdle { state.value = empty.copy(scope = ShelfCatalogScope.Collections) }
+        prompt.assertDoesNotExist()
+        composeRule.runOnIdle { state.value = ShelfCatalogUiState() }
+        prompt.assertDoesNotExist()
     }
 
     @Test

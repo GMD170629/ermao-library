@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,7 +43,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.automirrored.outlined.ViewList
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -64,6 +63,7 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PauseCircle
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Source
 import androidx.compose.material3.AlertDialog
@@ -79,11 +79,13 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -114,6 +116,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -124,6 +127,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ermao.library.R
+import com.ermao.library.features.content.BookIdentityLayout
+import com.ermao.library.features.content.BookIdentityTitle
+import com.ermao.library.features.content.bookFrontispiece
+import com.ermao.library.features.content.bookPaperColor
 import com.ermao.library.features.content.model.BookDetailContent
 import com.ermao.library.features.content.model.ChapterReadingState
 import com.ermao.library.features.content.model.LibraryScope
@@ -160,6 +167,7 @@ import com.ermao.library.shared.modules.library.ContentRepository
 import com.ermao.library.shared.modules.library.ContentRequestContext
 import com.ermao.library.shared.modules.library.ResourceReadingUnitsPage
 import com.ermao.library.shared.modules.library.domain.ReadingUnit
+import com.ermao.library.shared.modules.library.readingResourceTitle
 import com.ermao.library.shared.modules.library.resolveBookDetailActionScope
 import com.ermao.library.shared.modules.library.summarizeBookDetailDownloads
 import com.ermao.library.shared.modules.library.summarizeManagedBookDownloads
@@ -359,6 +367,10 @@ fun WorkDetailScreen(
     }
     val theme = WarmPageThemeValues
     val detailListState = rememberLazyListState()
+    val identityScrolledAway by remember(detailListState) {
+        derivedStateOf { detailListState.firstVisibleItemIndex > 0 }
+    }
+    val hasIdentityHeader = state.isBookRoot || state.presentation == BookDetailPresentation.ResourceDetail
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -367,7 +379,11 @@ fun WorkDetailScreen(
     ) {
         WarmPageScaffold(
             role = WarmPageTopBarRole.Detail,
-            title = workDetailPageContent(state)?.book?.title ?: stringResource(R.string.work_detail_title),
+            title = if (hasIdentityHeader && !identityScrolledAway) {
+                stringResource(R.string.work_detail_title)
+            } else {
+                workDetailPageContent(state)?.book?.title ?: stringResource(R.string.work_detail_title)
+            },
             modifier = Modifier.fillMaxSize(),
             navigation = WarmPageNavigationAction(
                 icon = Icons.AutoMirrored.Filled.ArrowBack,
@@ -388,7 +404,9 @@ fun WorkDetailScreen(
             },
             snackbarHost = { WarmPageSnackbarHost(snackbarHostState) },
             containerColor = Color.Transparent,
-            topBarContainerColor = Color.Transparent,
+            topBarContainerColor = if (hasIdentityHeader && !identityScrolledAway && !state.isLoading &&
+                state.content != null && state.errorCode == null
+            ) bookPaperColor() else Color.Transparent,
         ) { padding ->
             when {
                 state.isLoading -> WarmPageLoadingState(
@@ -581,6 +599,7 @@ private fun WorkDetailBody(
     } else {
         null
     }
+    val hasIdentity = state.isBookRoot || state.presentation == BookDetailPresentation.ResourceDetail
     LazyColumn(
         state = listState,
         modifier = modifier
@@ -588,14 +607,18 @@ private fun WorkDetailBody(
             .testTag("work-detail-list"),
         contentPadding = PaddingValues(
             start = theme.components.page.compactGutter,
-            top = theme.components.page.compactGutter,
+            top = if (hasIdentity) theme.spacing.none else theme.components.page.compactGutter,
             end = theme.components.page.compactGutter,
             bottom = theme.components.page.contentBottomInset,
         ),
         verticalArrangement = Arrangement.spacedBy(theme.spacing.two),
     ) {
-        if (state.isBookRoot || state.presentation == BookDetailPresentation.ResourceDetail) item {
-            Box(Modifier.testTag("work-identity")) {
+        if (hasIdentity) item {
+            Box(
+                Modifier.bookFrontispiece(horizontalBleed = theme.components.page.compactGutter)
+                    .padding(top = theme.spacing.one, bottom = theme.spacing.oneAndHalf)
+                    .testTag("work-identity"),
+            ) {
                 ManagementIdentityScope(managementTarget, managementMenuContext) {
                     IdentityHeader(
                         content = content,
@@ -603,22 +626,32 @@ private fun WorkDetailBody(
                         context = context,
                         onOpenFacet = onOpenFacet,
                         coverRefreshToken = coverRefreshToken,
+                        titleStyle = if (state.isBookRoot) theme.typography.sectionTitle else theme.typography.title,
                         heroCoverWidth = if (state.presentation == BookDetailPresentation.ResourceDetail) {
                             theme.components.workDetail.heroCoverWidth
                         } else {
                             theme.components.workDetail.directoryHeroCoverWidth
                         },
-                        identityGap = if (state.presentation == BookDetailPresentation.ResourceDetail) {
-                            theme.spacing.oneAndHalf
-                        } else {
-                            theme.spacing.one
-                        },
                     )
                 }
             }
         }
-        if (state.isBookRoot && state.presentation == BookDetailPresentation.ContentBrowser && readingResource?.hasReadingProgress == true) item {
-            BookReadingProgress(readingResource)
+        readingResource?.progressPercent?.let { progress ->
+            item {
+                val label = detailProgressLabel(progress)
+                Column(verticalArrangement = Arrangement.spacedBy(theme.spacing.one)) {
+                    if (state.isBookRoot) {
+                        BookReadingProgressHeading(
+                            resourceTitle = readingResourceTitle(readingResource.title, content.book.title, content.book.author),
+                            isAudio = readingResource.readerType.equals("audio", ignoreCase = true),
+                            progressLabel = label,
+                        )
+                    } else {
+                        ReadingSummary(content, label)
+                    }
+                    ReadingProgressTrack(progressPercent = progress, stateDescription = label)
+                }
+            }
         }
         if (actionScope != null) item {
             WorkDetailActionRow(
@@ -638,7 +671,7 @@ private fun WorkDetailBody(
                 onListen = onListen,
             )
         }
-        if ((state.isBookRoot || state.presentation == BookDetailPresentation.ResourceDetail) && content.hasDescription) {
+        if (hasIdentity && content.hasDescription) {
             item { WorkAboutSection(content) }
         }
         if (selectedResource != null && metadataRows.isNotEmpty()) item {
@@ -699,22 +732,21 @@ private fun WorkDetailBody(
 }
 
 @Composable
-private fun BookReadingProgress(resource: ResourceContent?) {
+private fun BookReadingProgressHeading(resourceTitle: String, isAudio: Boolean, progressLabel: String) {
     val theme = WarmPageThemeValues
-    val isAudio = resource?.readerType.equals("audio", ignoreCase = true)
-    Column(verticalArrangement = Arrangement.spacedBy(theme.spacing.one)) {
-        if (resource != null && resource.hasReadingProgress) {
-            Text(
-                stringResource(if (isAudio) R.string.work_book_listening else R.string.work_book_reading, resource.title),
-                style = theme.typography.callout,
-                color = theme.colors.textSecondary,
-                modifier = Modifier.testTag("work-book-reading-resource"),
-            )
-            ReadingProgressTrack(
-                progressPercent = resource.progressPercent ?: 0,
-                stateDescription = detailProgressLabel(resource.progressPercent ?: 0),
-            )
-        }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(theme.spacing.one),
+    ) {
+        Text(
+            stringResource(if (isAudio) R.string.work_book_listening else R.string.work_book_reading, resourceTitle),
+            style = theme.typography.callout,
+            color = theme.colors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).testTag("work-book-reading-resource"),
+        )
+        Text(progressLabel, style = theme.typography.label)
     }
 }
 
@@ -781,32 +813,54 @@ private fun WorkDetailActionRow(
             },
         )
     }
-    Column(verticalArrangement = Arrangement.spacedBy(theme.spacing.one)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(theme.spacing.one)) {
+    val listenResource = selectedResource?.takeIf {
+        it.readerType.equals("reflowable", true) && ReaderFormatSupport.canReadOriginal(it.readerType, it.format)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(theme.spacing.two)) {
+        val readButton: @Composable (Modifier) -> Unit = { modifier ->
             WarmPagePrimaryAction(
                 label = primaryLabel,
-                trailingIcon = if (selectedResource?.readerType.equals("audio", true)) Icons.Outlined.Headphones else Icons.Filled.PlayArrow,
+                leadingIcon = if (selectedResource?.readerType.equals("audio", true)) {
+                    Icons.Outlined.Headphones
+                } else {
+                    Icons.AutoMirrored.Outlined.MenuBook
+                },
                 onClick = {
-                    selectedResource?.let { resource ->
-                        when (primaryAction.intent) {
-                            WorkDetailPrimaryActionIntent.OpenSelectedVolume -> onOpenSelectedResource(resource)
-                            WorkDetailPrimaryActionIntent.Unavailable,
-                            -> Unit
-                        }
+                    if (selectedResource != null && primaryAction.intent == WorkDetailPrimaryActionIntent.OpenSelectedVolume) {
+                        onOpenSelectedResource(selectedResource)
                     }
                 },
                 enabled = primaryAction.enabled,
-                modifier = Modifier.weight(1f).testTag("work-reader-action"),
+                modifier = modifier.testTag("work-reader-action"),
             )
-            if (selectedResource != null && selectedResource.readerType.equals("reflowable", true) &&
-                ReaderFormatSupport.canReadOriginal(selectedResource.readerType, selectedResource.format)) {
-                com.ermao.library.ui.components.WarmPageSecondaryAction(
-                    label = stringResource(R.string.reader_tts_title),
+        }
+        if (listenResource == null) {
+            readButton(Modifier.fillMaxWidth())
+        } else {
+            val listenLabel = stringResource(R.string.reader_tts_title)
+            val listenButton: @Composable (Modifier) -> Unit = { modifier ->
+                WarmPageSecondaryAction(
+                    label = listenLabel,
                     leadingIcon = Icons.Outlined.Headphones,
-                    modifier = Modifier.testTag("work-listen-action"),
+                    modifier = modifier.testTag("work-listen-action"),
                     enabled = primaryAction.enabled,
-                    onClick = { onListen(selectedResource) },
+                    onClick = { onListen(listenResource) },
                 )
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val layout = workDetailActionLayoutForLabels(maxWidth, LocalDensity.current.fontScale, listenLabel, primaryLabel)
+                val gap = Arrangement.spacedBy(theme.spacing.oneAndHalf)
+                if (layout == WorkDetailActionLayout.Stacked) {
+                    Column(verticalArrangement = gap) {
+                        readButton(Modifier.fillMaxWidth())
+                        listenButton(Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(horizontalArrangement = gap) {
+                        readButton(Modifier.weight(1f))
+                        listenButton(Modifier)
+                    }
+                }
             }
         }
         Row(Modifier.fillMaxWidth().testTag("work-detail-actions")) {
@@ -820,7 +874,11 @@ private fun WorkDetailActionRow(
                 testTag = "work-download-action",
             )
             WorkDetailQuickAction(
-                icon = Icons.Outlined.Check,
+                icon = when (readingStatus) {
+                    WorkReadingStatus.Finished -> Icons.Outlined.Check
+                    WorkReadingStatus.Reading -> Icons.AutoMirrored.Outlined.MenuBook
+                    WorkReadingStatus.Unread -> Icons.Outlined.RadioButtonUnchecked
+                },
                 label = stringResource(
                     when (readingStatus) {
                         WorkReadingStatus.Finished -> R.string.work_quick_reading_read
@@ -851,6 +909,7 @@ private fun WorkDetailActionRow(
             )
             }
         }
+        HorizontalDivider(color = theme.colors.divider, thickness = theme.components.dividerThickness)
         val captionResource = workDetailAvailabilityCaption(selectedResource, primaryAction)
         captionResource?.let { resource ->
             Text(
@@ -911,7 +970,7 @@ private fun WorkDetailQuickAction(
             imageVector = icon,
             contentDescription = null,
             tint = if (enabled) theme.colors.textPrimary else theme.colors.textTertiary,
-            modifier = Modifier.size(28.dp),
+            modifier = Modifier.size(theme.components.controls.iconSize),
         )
         Spacer(Modifier.height(theme.spacing.half))
         Text(
@@ -930,41 +989,22 @@ private fun IdentityHeader(
     onOpenFacet: (LibraryScope, String) -> Unit,
     coverRefreshToken: Int,
     heroCoverWidth: Dp,
-    identityGap: Dp,
+    titleStyle: TextStyle,
 ) {
-    val theme = WarmPageThemeValues
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(identityGap),
+    BookIdentityLayout(
+        compactCoverWidth = heroCoverWidth,
+        cover = { coverModifier ->
+            BookCover(
+                content.book,
+                repository,
+                context,
+                CoverRole.Hero,
+                coverModifier,
+                cacheRevision = coverRefreshToken,
+            )
+        },
     ) {
-        BookCover(
-            content.book,
-            repository,
-            context,
-            CoverRole.Hero,
-            Modifier.width(heroCoverWidth),
-            cacheRevision = coverRefreshToken,
-        )
-        WorkIdentityText(content, onOpenFacet, Modifier.fillMaxWidth(), identityGap)
-        ReadingSummary(content)
-    }
-}
-
-@Composable
-internal fun WorkDetailHeroRow(
-    cover: @Composable RowScope.() -> Unit,
-    identity: @Composable RowScope.() -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val theme = WarmPageThemeValues
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(theme.spacing.two),
-        verticalAlignment = Alignment.Top,
-    ) {
-        cover()
-        identity()
+        WorkIdentityText(content, onOpenFacet, titleStyle)
     }
 }
 
@@ -972,8 +1012,7 @@ internal fun WorkDetailHeroRow(
 private fun WorkIdentityText(
     content: BookDetailContent,
     onOpenFacet: (LibraryScope, String) -> Unit,
-    modifier: Modifier = Modifier,
-    identityGap: Dp = WarmPageThemeValues.spacing.half,
+    titleStyle: TextStyle,
 ) {
     val theme = WarmPageThemeValues
     val presentation = workDetailIdentityPresentation(
@@ -982,20 +1021,12 @@ private fun WorkIdentityText(
         progressPercent = content.book.progressPercent,
     )
     Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(identityGap),
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(theme.spacing.half),
     ) {
         presentation.elements.forEach { element ->
             when (element) {
-                WorkDetailIdentityElement.Title -> Text(
-                    content.book.title,
-                    style = theme.typography.title,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                WorkDetailIdentityElement.Title -> BookIdentityTitle(content.book.title, textStyle = titleStyle)
                 WorkDetailIdentityElement.AuthorAndSeries -> {
                     WorkCreatorAndSeriesLine(content, onOpenFacet)
                     val metadataMessage = when (content.metadataState) {
@@ -1027,30 +1058,22 @@ private fun WorkCreatorAndSeriesLine(
     content: BookDetailContent,
     onOpenFacet: (LibraryScope, String) -> Unit,
 ) {
-    val theme = WarmPageThemeValues
     val author = content.book.author.takeIf(String::isNotBlank)
     val series = content.seriesName?.takeIf(String::isNotBlank)
     if (author == null && series == null) return
-    Row(
-        modifier = Modifier.fillMaxWidth().testTag("work-creator-series-line"),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    Column(Modifier.fillMaxWidth().testTag("work-creator-series-line")) {
         author?.let { authorName ->
             FacetLink(
                 label = authorName,
                 enabled = content.authorFacetId != null,
-                modifier = Modifier.weight(1f, fill = false),
             ) {
                 content.authorFacetId?.let { onOpenFacet(LibraryScope.Authors, it) }
             }
         }
         series?.let { seriesName ->
-            if (author != null) Text(" / ", style = theme.typography.body, color = theme.colors.textTertiary)
             FacetLink(
                 label = seriesName,
                 enabled = content.seriesId != null,
-                modifier = Modifier.weight(1f, fill = false),
             ) {
                 content.seriesId?.let { onOpenFacet(LibraryScope.Series, it) }
             }
@@ -1066,17 +1089,17 @@ private fun WorkIdentityTags(tags: List<String>) {
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
             .testTag("work-identity-tags"),
-        horizontalArrangement = Arrangement.spacedBy(theme.spacing.one, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(theme.spacing.one),
     ) {
         tags.forEach { tag ->
             Text(
                 text = tag,
-                style = theme.typography.callout,
+                style = theme.typography.label,
                 color = theme.colors.textSecondary,
                 maxLines = 1,
                 softWrap = false,
                 modifier = Modifier
-                    .background(theme.colors.surfaceRaised, RoundedCornerShape(theme.spacing.half))
+                    .background(theme.colors.surface, RoundedCornerShape(theme.spacing.half))
                     .padding(horizontal = theme.spacing.one, vertical = theme.spacing.half),
             )
         }
@@ -1125,51 +1148,43 @@ private fun FacetLink(
 }
 
 @Composable
-private fun ReadingSummary(content: BookDetailContent) {
+private fun ReadingSummary(content: BookDetailContent, progressLabel: String) {
     val theme = WarmPageThemeValues
-    val progress = content.book.progressPercent ?: return
-    if (progress <= 0 && content.resources.none { it.id == content.selectedResourceId && it.hasReadingProgress }) return
     val currentPosition = content.readingUnits
         .firstOrNull { it.readingState == ChapterReadingState.Current }
         ?.title
     val layout = workDetailSummaryLayout(LocalDensity.current.fontScale)
-    Column(verticalArrangement = Arrangement.spacedBy(theme.spacing.one)) {
-        if (layout == BookDetailSummaryLayout.Stacked) {
-            ReadingProgressHeading(progress)
+    if (layout == BookDetailSummaryLayout.Stacked) {
+        ReadingProgressHeading(progressLabel)
+        currentPosition?.let { title ->
+            Text(
+                stringResource(R.string.work_reading_position, title),
+                style = theme.typography.callout,
+                color = theme.colors.textSecondary,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ReadingProgressHeading(progressLabel)
+            Spacer(Modifier.weight(1f))
             currentPosition?.let { title ->
                 Text(
                     stringResource(R.string.work_reading_position, title),
+                    modifier = Modifier.weight(1f),
                     style = theme.typography.callout,
                     color = theme.colors.textSecondary,
-                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
                 )
             }
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ReadingProgressHeading(progress)
-                Spacer(Modifier.weight(1f))
-                currentPosition?.let { title ->
-                    Text(
-                        stringResource(R.string.work_reading_position, title),
-                        modifier = Modifier.weight(1f),
-                        style = theme.typography.callout,
-                        color = theme.colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.End,
-                    )
-                }
-            }
         }
-        ReadingProgressTrack(
-            progressPercent = progress,
-            stateDescription = detailProgressLabel(progress),
-        )
     }
 }
 
 @Composable
-private fun ReadingProgressHeading(progress: Int) {
+private fun ReadingProgressHeading(progressLabel: String) {
     val theme = WarmPageThemeValues
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
@@ -1178,7 +1193,7 @@ private fun ReadingProgressHeading(progress: Int) {
             color = theme.colors.textSecondary,
         )
         Text(
-            detailProgressLabel(progress),
+            progressLabel,
             style = theme.typography.headline,
             modifier = Modifier.padding(start = theme.spacing.one),
         )
@@ -1279,11 +1294,11 @@ private fun WorkAboutSection(
     val description = remember(content.description) { plainWorkDescription(content.description) }
     var expanded by rememberSaveable(content.description) { mutableStateOf(false) }
     var collapsedHasOverflow by remember(content.description) { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(theme.spacing.one)) {
+    Column {
         Text(
             description,
             style = theme.typography.body,
-            color = theme.colors.textSecondary,
+            color = theme.colors.textPrimary,
             maxLines = if (expanded) Int.MAX_VALUE else 3,
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { result ->
@@ -1291,16 +1306,20 @@ private fun WorkAboutSection(
             },
         )
         if (workDetailDescriptionActionVisible(expanded, collapsedHasOverflow)) {
-            OutlinedButton(
+            TextButton(
                 onClick = { expanded = !expanded },
                 modifier = Modifier.align(Alignment.End),
             ) {
-                Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                 Text(
                     stringResource(if (expanded) R.string.work_collapse else R.string.work_expand),
-                    style = theme.typography.caption,
+                    style = theme.typography.label,
                     color = theme.colors.textSecondary,
+                )
+                Icon(
+                    if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    contentDescription = null,
+                    tint = theme.colors.textSecondary,
+                    modifier = Modifier.size(ButtonDefaults.IconSize),
                 )
             }
         }
@@ -2301,11 +2320,7 @@ internal fun workDetailActionLayoutForLabels(
         primaryLabelWidth = primaryLabelWidth,
         iconSize = theme.components.controls.iconSize,
         iconLabelGap = theme.spacing.one,
-        horizontalContentPadding = warmPageActionHorizontalPadding(
-            hasIcon = true,
-            regularPadding = theme.spacing.three,
-            compactPadding = theme.spacing.one,
-        ),
+        horizontalContentPadding = warmPageActionHorizontalPadding(hasIcon = true, spacing = theme.spacing),
         actionGap = theme.spacing.oneAndHalf,
     )
     return workDetailActionLayout(
@@ -2637,6 +2652,7 @@ private fun ShelfPickerSheet(
                     }
                     WarmPagePrimaryAction(
                         label = strings.save,
+                        leadingIcon = Icons.Outlined.Check,
                         onClick = onSave,
                         enabled = !state.isSavingShelves,
                         loading = state.isSavingShelves,

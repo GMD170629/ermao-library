@@ -1,5 +1,6 @@
 package com.ermao.library.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -45,8 +47,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ermao.library.R
 import com.ermao.library.ui.theme.WarmPageThemeValues
@@ -131,8 +136,8 @@ fun WarmSettingsSection(
     ) {
         Text(
             text = title,
-            style = theme.typography.label,
-            color = theme.colors.textSecondary,
+            style = theme.typography.headline,
+            color = theme.colors.textPrimary,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
@@ -145,6 +150,25 @@ fun WarmSettingsSection(
         )
         content()
     }
+}
+
+@Composable
+private fun SettingsLeadingIcon(icon: ImageVector, enabled: Boolean) {
+    val theme = WarmPageThemeValues
+    Box(
+        modifier = Modifier
+            .size(theme.components.settings.iconSlotSize)
+            .background(theme.colors.navigation, RoundedCornerShape(theme.radii.coverCompact)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (enabled) theme.colors.textPrimary else theme.colors.textSecondary,
+            modifier = Modifier.size(theme.components.settings.iconSize),
+        )
+    }
+    Spacer(Modifier.width(theme.components.settings.iconTitleSpacing))
 }
 
 /** A row that navigates to another settings destination. */
@@ -167,39 +191,13 @@ fun WarmSettingsNavigationRow(
         enabled = enabled,
         role = Role.Button,
     ) {
-        icon?.let { navigationIcon ->
-            Box(
-                modifier = Modifier.size(theme.components.settings.iconSlotSize),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = navigationIcon,
-                    contentDescription = null,
-                    tint = if (enabled) theme.colors.textPrimary else theme.colors.textTertiary,
-                    modifier = Modifier.size(theme.components.settings.iconSize),
-                )
-            }
-            Spacer(Modifier.width(theme.components.settings.iconTitleSpacing))
-        }
-        WarmSettingsRowText(title, summary, Modifier.weight(1f))
-        status?.takeIf(String::isNotBlank)?.let {
-            Text(
-                text = it,
-                style = theme.typography.label,
-                color = if (enabled) theme.colors.textSecondary else theme.colors.textTertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.End,
-                modifier = Modifier
-                    .weight(0.45f)
-                    .padding(start = theme.spacing.two),
-            )
-        }
+        icon?.let { SettingsLeadingIcon(it, enabled) }
+        SettingsRowDetails(title, summary, status, enabled)
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
             tint = if (enabled) theme.colors.textSecondary else theme.colors.textTertiary,
-            modifier = Modifier.size(theme.components.settings.trailingSlotWidth),
+            modifier = Modifier.padding(start = theme.spacing.half).size(theme.components.settings.trailingSlotWidth),
         )
     }
 }
@@ -222,32 +220,40 @@ fun WarmSettingsValueRow(
         enabled = enabled,
         role = Role.Button,
     ) {
-        icon?.let { leadingIcon ->
-            Box(
-                modifier = Modifier.size(theme.components.settings.iconSlotSize),
-                contentAlignment = Alignment.Center,
+        icon?.let { SettingsLeadingIcon(it, enabled) }
+        SettingsRowDetails(label, supporting, value, enabled)
+    }
+}
+
+/** Let short statuses hug the trailing edge. Longer values use a full line instead of a narrow column. */
+@Composable
+private fun RowScope.SettingsRowDetails(title: String, summary: String?, value: String?, enabled: Boolean) {
+    if (value.isNullOrBlank()) {
+        WarmSettingsRowText(title, summary, Modifier.weight(1f))
+        return
+    }
+    val theme = WarmPageThemeValues
+    val color = if (enabled) theme.colors.textSecondary else theme.colors.textTertiary
+    val gap = theme.spacing.two
+    val measure = rememberTextMeasurer()
+    val titleWidth = measure.measure(title, theme.typography.body, softWrap = false).size.width
+    val valueWidth = measure.measure(value, theme.typography.label, softWrap = false).size.width
+    BoxWithConstraints(Modifier.weight(1f)) {
+        if (titleWidth + valueWidth + with(LocalDensity.current) { gap.roundToPx() } <= constraints.maxWidth) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = leadingIcon,
-                    contentDescription = null,
-                    tint = if (enabled) theme.colors.textPrimary else theme.colors.textTertiary,
-                    modifier = Modifier.size(theme.components.settings.iconSize),
-                )
+                WarmSettingsRowText(title, summary, Modifier.weight(1f))
+                Text(value, style = theme.typography.label, color = color, textAlign = TextAlign.End)
             }
-            Spacer(Modifier.width(theme.components.settings.iconTitleSpacing))
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(theme.spacing.half)) {
+                WarmSettingsRowText(title, summary, Modifier.fillMaxWidth())
+                Text(value, style = theme.typography.label, color = color)
+            }
         }
-        WarmSettingsRowText(label, supporting, Modifier.weight(1f))
-        Text(
-            text = value,
-            style = theme.typography.label,
-            color = if (enabled) theme.colors.textSecondary else theme.colors.textTertiary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.End,
-            modifier = Modifier
-                .weight(0.45f)
-                .padding(start = theme.spacing.two),
-        )
     }
 }
 
@@ -516,6 +522,7 @@ fun WarmSettingsIdentityHeader(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     avatar: (@Composable () -> Unit)? = null,
+    horizontalInset: Dp = WarmPageThemeValues.components.settings.horizontalInset,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val theme = WarmPageThemeValues
@@ -525,7 +532,7 @@ fun WarmSettingsIdentityHeader(
             .fillMaxWidth()
             .heightIn(min = theme.components.settings.identityMinimumHeight)
             .padding(
-                horizontal = theme.components.settings.horizontalInset,
+                horizontal = horizontalInset,
                 vertical = theme.components.settings.verticalInset,
             ),
     ) {
@@ -540,7 +547,7 @@ fun WarmSettingsIdentityHeader(
                     horizontalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf),
                 ) {
                     avatar?.invoke()
-                    WarmSettingsRowText(title, subtitle, Modifier.weight(1f))
+                    WarmSettingsRowText(title, subtitle, Modifier.weight(1f), titleStyle = theme.typography.sectionTitle)
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -555,7 +562,7 @@ fun WarmSettingsIdentityHeader(
                 horizontalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf),
             ) {
                 avatar?.invoke()
-                WarmSettingsRowText(title, subtitle, Modifier.weight(1f))
+                WarmSettingsRowText(title, subtitle, Modifier.weight(1f), titleStyle = theme.typography.sectionTitle)
                 actions()
             }
         }
@@ -596,7 +603,7 @@ fun WarmSettingsDivider(
         0.dp
     }
     HorizontalDivider(
-        modifier = modifier.padding(start = start),
+        modifier = modifier.padding(start = start, end = theme.components.settings.horizontalInset),
         color = theme.colors.divider,
         thickness = theme.components.dividerThickness,
     )
@@ -608,6 +615,7 @@ private fun WarmSettingsRowText(
     summary: String?,
     modifier: Modifier,
     titleColor: Color? = null,
+    titleStyle: TextStyle = WarmPageThemeValues.typography.body,
 ) {
     val theme = WarmPageThemeValues
     val resolvedTitleColor = titleColor ?: theme.colors.textPrimary
@@ -617,7 +625,7 @@ private fun WarmSettingsRowText(
     ) {
         Text(
             text = title,
-            style = theme.typography.body,
+            style = titleStyle,
             color = resolvedTitleColor,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

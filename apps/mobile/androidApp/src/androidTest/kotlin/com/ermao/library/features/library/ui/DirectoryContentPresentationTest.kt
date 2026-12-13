@@ -1,7 +1,10 @@
 package com.ermao.library.features.library.ui
 
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -11,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ermao.library.ErmaoLibraryApplication
+import com.ermao.library.R
 import com.ermao.library.features.workmanagement.BookManagementHost
 import com.ermao.library.features.content.model.BookCard
 import com.ermao.library.features.content.model.BookDetailContent
@@ -21,6 +25,7 @@ import com.ermao.library.shared.modules.auth.domain.PrivateDataNamespace
 import com.ermao.library.shared.modules.library.BookContentEntry
 import com.ermao.library.shared.modules.library.BookDetailActionScope
 import com.ermao.library.shared.modules.library.BookDetailObjectKind
+import com.ermao.library.shared.modules.library.BookDetailPresentation
 import com.ermao.library.shared.modules.library.BookContentsPage
 import com.ermao.library.shared.modules.library.ContentRequestContext
 import com.ermao.library.shared.modules.servers.domain.ServerBaseUrl
@@ -35,7 +40,11 @@ import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 
 @RunWith(Parameterized::class)
-class DirectoryContentPresentationTest(private val resourceCount: Int, private val isRoot: Boolean) {
+class DirectoryContentPresentationTest(
+    private val resourceCount: Int,
+    private val isRoot: Boolean,
+    private val resourceBound: Boolean,
+) {
     @get:Rule val composeRule = createComposeRule()
 
     @Test
@@ -52,16 +61,18 @@ class DirectoryContentPresentationTest(private val resourceCount: Int, private v
         val resources = (1..resourceCount).map { index ->
             ResourceContent(
                 id = "resource-$index", title = "Resource $index", format = "EPUB", coverUrl = "",
-                progressPercent = 25, readable = true, selected = false,
+                progressPercent = if (index == resourceCount) 25 else 73, readable = true, selected = false,
             )
         }
-        val currentNode = entry("directory", null)
+        val boundId = if (resourceBound) resources.single().id else null
+        val currentNode = entry("directory", boundId)
+        val entries = if (resourceBound) emptyList() else resources.map { entry("node-${it.id}", it.id) }
         val page = BookContentsPage(
             bookId = "book", currentSourceNodeId = currentNode.sourceNodeId,
-            currentResourceId = null, currentNode = currentNode,
+            currentResourceId = boundId, currentNode = currentNode,
             currentResourceIds = resources.map { it.id }, parentSourceNodeId = null,
-            breadcrumbs = emptyList(), entries = resources.map { entry("node-${it.id}", it.id) },
-            page = 1, pageSize = 100, total = resourceCount, totalPages = 1,
+            breadcrumbs = emptyList(), entries = entries,
+            page = 1, pageSize = 100, total = entries.size, totalPages = 1,
         )
         var downloadsOpened = 0
         var shelvesOpened = 0
@@ -87,6 +98,8 @@ class DirectoryContentPresentationTest(private val resourceCount: Int, private v
                 WorkDetailScreen(
                     state = WorkDetailUiState(
                         isBookRoot = isRoot, isLoading = false, contents = page,
+                        selectedResourceId = boundId,
+                        presentation = if (resourceBound) BookDetailPresentation.ResourceDetail else BookDetailPresentation.ContentBrowser,
                         content = BookDetailContent(
                             book = BookCard("book", "Directory", "Author", "", 50),
                             seriesId = null, seriesName = null, authorFacetId = null,
@@ -111,12 +124,28 @@ class DirectoryContentPresentationTest(private val resourceCount: Int, private v
             }
         }
         composeRule.onNodeWithText("50%").assertDoesNotExist()
+        if (resourceBound) {
+            composeRule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(0.25f, 0f..1f))).assertIsDisplayed()
+            composeRule.onNodeWithTag("work-contents-sort").assertDoesNotExist()
+            if (!isRoot) {
+                composeRule.onNodeWithTag("work-book-reading-resource").assertDoesNotExist()
+                composeRule.onNodeWithText(androidContext.getString(R.string.work_reading_progress)).assertIsDisplayed()
+                composeRule.onNodeWithText(androidContext.getString(R.string.reader_progress_percent, 25)).assertIsDisplayed()
+                composeRule.onNodeWithTag("work-shelf-action").assertDoesNotExist()
+                return
+            }
+        }
         if (!isRoot || resourceCount == 0) composeRule.onNodeWithTag("work-listen-action").assertDoesNotExist()
         if (isRoot) {
             composeRule.onNodeWithTag("work-reader-action").assertIsDisplayed()
-            if (resourceCount == 0) composeRule.onNodeWithTag("work-reader-action").assertIsNotEnabled()
-            else {
+            if (resourceCount == 0) {
+                composeRule.onNodeWithTag("work-reader-action").assertIsNotEnabled()
+                composeRule.onNodeWithTag("work-book-reading-resource").assertDoesNotExist()
+            } else {
                 composeRule.onNodeWithTag("work-book-reading-resource").assertIsDisplayed()
+                    .assertTextEquals(androidContext.getString(R.string.work_book_reading, "Resource $resourceCount"))
+                composeRule.onNodeWithText(androidContext.getString(R.string.reader_progress_percent, 25)).assertIsDisplayed()
+                composeRule.onNodeWithText(androidContext.getString(R.string.work_reading_progress)).assertDoesNotExist()
                 composeRule.onNodeWithTag("work-reader-action").performClick()
                 composeRule.runOnIdle { assertEquals("resource-$resourceCount", openedResource) }
                 composeRule.onNodeWithTag("work-listen-action").assertIsDisplayed().performClick()
@@ -138,6 +167,7 @@ class DirectoryContentPresentationTest(private val resourceCount: Int, private v
             composeRule.runOnIdle { assertEquals(null, downloadedResource) }
             composeRule.onNodeWithTag("work-detail-list").performScrollToNode(hasText("Book introduction"))
             composeRule.onNodeWithText("Book introduction").assertIsDisplayed()
+            if (resourceBound) return
             composeRule.onNodeWithTag("work-detail-list").performScrollToNode(hasTestTag("work-contents-sort"))
         } else {
             composeRule.onNodeWithTag("work-reader-action").assertDoesNotExist()
@@ -192,9 +222,11 @@ class DirectoryContentPresentationTest(private val resourceCount: Int, private v
 
     companion object {
         @JvmStatic
-        @Parameterized.Parameters(name = "resources={0}, root={1}")
+        @Parameterized.Parameters(name = "resources={0}, root={1}, bound={2}")
         fun cases(): List<Array<Any>> = listOf(0, 1, 3).flatMap { count ->
-            listOf(true, false).map { root -> arrayOf<Any>(count, root) }
+            listOf(true, false).map { root -> arrayOf<Any>(count, root, false) }
+        } + listOf(true, false).map { root ->
+            arrayOf<Any>(1, root, true)
         }
     }
 }

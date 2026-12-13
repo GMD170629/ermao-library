@@ -487,6 +487,20 @@ private fun ActivityScenario<VisualFixtureActivity>.localizedString(
     return checkNotNull(value)
 }
 
+/** Only for fixture screens backed by test data. Waits for IME and native sheet transitions. */
+internal fun saveFixtureDisplay(directory: String, name: String) {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val context = instrumentation.targetContext
+    assertFalse(context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked)
+    val output = File(checkNotNull(context.getExternalFilesDir(directory)), "$name.png")
+    val bitmap = instrumentation.captureStableWholeDisplay()
+    try {
+        output.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+    } finally {
+        bitmap.recycle()
+    }
+}
+
 internal fun android.app.Instrumentation.captureStableWholeDisplay(): Bitmap {
     var previous: Bitmap? = null
     var stableTransitions = 0

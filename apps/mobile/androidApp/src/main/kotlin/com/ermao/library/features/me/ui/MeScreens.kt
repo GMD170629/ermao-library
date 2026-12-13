@@ -47,7 +47,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.ermao.library.R
 import com.ermao.library.features.me.model.AboutViewState
 import com.ermao.library.features.me.model.MeAccountViewState
@@ -63,6 +62,7 @@ import com.ermao.library.shared.modules.settingscenter.SettingsCenterCatalog
 import com.ermao.library.shared.modules.settingscenter.SettingsGroupId
 import com.ermao.library.shared.modules.settingscenter.SettingsItemId
 import com.ermao.library.shared.modules.settingscenter.visibleSettingsItems
+import com.ermao.library.ui.components.BrandImage
 import com.ermao.library.ui.components.SettingsSaveAction
 import com.ermao.library.ui.components.SettingsTabRow
 import com.ermao.library.ui.components.SettingsTextField
@@ -122,26 +122,24 @@ fun MeRootScreen(
                 .verticalScroll(rememberScrollState())
                 .testTag("settings-page-scroll"),
         ) {
-            WarmSettingsSection(stringResource(R.string.me_personal_information)) {
-                WarmSettingsIdentityHeader(
-                    title = state.account?.displayName.orEmpty(),
-                    avatar = { Avatar(state.avatarBytes) },
-                    modifier = Modifier.testTag("settings-identity"),
-                    actions = {
-                        TextButton(
-                            onClick = { confirmLogout = true },
-                            enabled = !isLoggingOut,
-                            colors = ButtonDefaults.textButtonColors(contentColor = theme.colors.textSecondary),
-                            modifier = Modifier.heightIn(min = theme.components.controls.minimumTouchTarget)
-                                .testTag("settings-danger-logout"),
-                        ) {
-                            Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, modifier = Modifier.size(theme.components.settings.iconSize))
-                            Spacer(Modifier.size(theme.spacing.one))
-                            Text(stringResource(R.string.logout_action), style = theme.typography.callout)
-                        }
-                    },
-                )
-            }
+            WarmSettingsIdentityHeader(
+                title = state.account?.displayName.orEmpty(),
+                avatar = { Avatar(state.avatarBytes) },
+                modifier = Modifier.testTag("settings-identity"),
+                actions = {
+                    TextButton(
+                        onClick = { confirmLogout = true },
+                        enabled = !isLoggingOut,
+                        colors = ButtonDefaults.textButtonColors(contentColor = theme.colors.textSecondary),
+                        modifier = Modifier.heightIn(min = theme.components.controls.minimumTouchTarget)
+                            .testTag("settings-danger-logout"),
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, modifier = Modifier.size(theme.components.settings.iconSize))
+                        Spacer(Modifier.size(theme.spacing.one))
+                        Text(stringResource(R.string.logout_action), style = theme.typography.callout)
+                    }
+                },
+            )
             state.failure?.let { InlineFailure(if (it.code == "LOGOUT_FAILED") null else onRetry) }
             SettingsCenterCatalog.groups.forEach { group ->
                 if (group.id == SettingsGroupId.PREFERENCES) {
@@ -200,11 +198,15 @@ fun MeRootScreen(
                 onClick = { confirmLogout = false; onLogout() },
                 enabled = !isLoggingOut,
             ) {
+                Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                 Text(stringResource(R.string.logout_confirm_action))
             }
         },
         dismissButton = {
             TextButton(onClick = { confirmLogout = false }) {
+                Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                 Text(stringResource(R.string.cancel))
             }
         },
@@ -250,7 +252,7 @@ private fun MeSettingsNavigationRow(
     when (item) {
         SettingsItemId.PROFILE -> {
             title = stringResource(R.string.me_profile_title)
-            status = state.account?.displayName
+            status = null
             icon = WarmSettingsIcons.Account
             tag = "settings-row-profile"
             onClick = onOpenProfile
@@ -392,6 +394,7 @@ fun ProfileScreen(
                 subtitle = account.account,
                 modifier = Modifier.testTag("settings-identity"),
                 avatar = { Avatar(avatarBytes) },
+                horizontalInset = theme.spacing.none,
                 actions = {
                     WarmPageIconAction(
                         icon = Icons.Outlined.PhotoCamera,
@@ -561,17 +564,16 @@ fun LanguageScreen(
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).padding(theme.components.page.compactGutter).testTag("settings-page-scroll"),
         ) {
-            WarmSettingsSection(stringResource(R.string.me_language_title)) {
-                WarmPageSegmentedControl(
-                    options = listOf(
-                        WarmPageChoice(PersonalSettingsLocale.ZhCn, stringResource(R.string.me_language_zh_cn)),
-                        WarmPageChoice(PersonalSettingsLocale.EnUs, stringResource(R.string.me_language_en_us)),
-                    ),
-                    selected = selected,
-                    onSelect = onSelect,
-                    modifier = Modifier.testTag("settings-language-segmented"),
-                )
-            }
+            WarmPageSegmentedControl(
+                options = listOf(
+                    WarmPageChoice(PersonalSettingsLocale.ZhCn, stringResource(R.string.me_language_zh_cn)),
+                    WarmPageChoice(PersonalSettingsLocale.EnUs, stringResource(R.string.me_language_en_us)),
+                ),
+                selected = selected,
+                onSelect = onSelect,
+                showSelectionIcon = true,
+                modifier = Modifier.testTag("settings-language-segmented"),
+            )
         }
     }
 }
@@ -594,6 +596,15 @@ fun AboutScreen(
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).testTag("settings-page-scroll"),
         ) {
+            val theme = WarmPageThemeValues
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(vertical = theme.spacing.three),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf),
+            ) {
+                BrandImage(Modifier.size(theme.spacing.eight))
+                Text(stringResource(R.string.app_name), style = theme.typography.sectionTitle)
+            }
             WarmSettingsSection(stringResource(R.string.me_about_versions)) {
                 WarmSettingsValueRow(
                     label = stringResource(R.string.me_app_version),
@@ -627,7 +638,7 @@ private fun Avatar(bytes: ByteArray?) {
             bitmap = image,
             contentDescription = stringResource(R.string.me_avatar_content_description),
             contentScale = ContentScale.Crop,
-            modifier = Modifier.size(52.dp).clip(CircleShape),
+            modifier = Modifier.size(WarmPageThemeValues.components.settings.identityAvatarSize).clip(CircleShape),
         )
     }
 }

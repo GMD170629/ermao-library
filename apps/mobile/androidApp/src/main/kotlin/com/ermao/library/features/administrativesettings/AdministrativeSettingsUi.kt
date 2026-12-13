@@ -18,7 +18,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -48,6 +47,7 @@ import com.ermao.library.ui.components.SettingsSaveAction
 import com.ermao.library.ui.components.WarmPageErrorState
 import com.ermao.library.ui.components.WarmPageLoadingState
 import com.ermao.library.ui.components.WarmPagePermissionGate
+import com.ermao.library.ui.components.WarmPagePrimaryAction
 import com.ermao.library.ui.components.WarmSettingsDangerAction
 import com.ermao.library.ui.components.WarmSettingsDivider
 import com.ermao.library.ui.components.WarmSettingsInlineMessage
@@ -243,6 +243,7 @@ internal fun AdministrativePage(
     tabs: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val theme = WarmPageThemeValues
     WarmSettingsScaffold(
         role = WarmSettingsScaffoldRole.Detail,
         title = title.text(locale),
@@ -253,7 +254,8 @@ internal fun AdministrativePage(
         tabs = tabs,
     ) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
+                .padding(bottom = theme.components.page.contentBottomInset),
             content = content,
         )
     }
@@ -311,7 +313,8 @@ private fun InlineAdministrativeFailure(
         if (failure.retryable) {
             OutlinedButton(
                 onClick = onRetry,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = WarmPageThemeValues.components.settings.horizontalInset)
+                    .heightIn(min = WarmPageThemeValues.components.controls.minimumTouchTarget),
             ) {
                 Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
                 Spacer(Modifier.size(ButtonDefaults.IconSpacing))
@@ -427,11 +430,14 @@ internal fun PrimaryAction(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    Button(
+    val settings = WarmPageThemeValues.components.settings
+    WarmPagePrimaryAction(
+        label = label.text(locale),
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-    ) { Text(label.text(locale)) }
+        leadingIcon = Icons.Outlined.Check,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = settings.horizontalInset, vertical = settings.verticalInset),
+    )
 }
 
 @Composable

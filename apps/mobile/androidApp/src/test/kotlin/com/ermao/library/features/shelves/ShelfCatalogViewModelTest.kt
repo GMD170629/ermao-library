@@ -26,7 +26,10 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ShelfCatalogViewModelTest {
@@ -52,10 +55,46 @@ class ShelfCatalogViewModelTest {
         model.search("Favorites")
         fake.failure = ShelfErrorKind.Offline
         model.refresh()
+        assertTrue(model.state.value.refreshing)
+        assertFalse(model.state.value.loadingMore)
         advanceUntilIdle()
         assertIs<ShelfLoadState.Failed>(model.state.value.content)
+        assertFalse(model.state.value.refreshing)
         assertEquals(emptyList(), model.state.value.visibleShelves)
         assertEquals("Favorites", model.state.value.query)
+        fake.failure = null
+        model.refresh()
+        assertIs<ShelfLoadState.Loading>(model.state.value.content)
+        assertFalse(model.state.value.refreshing)
+        advanceUntilIdle()
+        assertEquals("Favorites", model.state.value.visibleShelves.single().name)
+    }
+
+    @Test fun refreshReplacesPaginationAndRetainsPreviouslyLoadedPages() = runTest(dispatcher) {
+        val fake = Fake()
+        val model = model(fake, "s")
+        assertFalse(model.state.value.refreshing)
+        assertFalse(model.state.value.loadingMore)
+        advanceUntilIdle()
+        model.loadMore()
+        assertTrue(model.state.value.loadingMore)
+        assertFalse(model.state.value.refreshing)
+        model.refresh()
+        model.loadMore()
+        assertTrue(model.state.value.refreshing)
+        assertFalse(model.state.value.loadingMore)
+        advanceUntilIdle()
+        assertFalse(model.state.value.refreshing)
+        assertEquals(listOf(1, 1), fake.pages)
+
+        model.loadMore()
+        advanceUntilIdle()
+        model.refresh()
+        advanceUntilIdle()
+        assertEquals(listOf(1, 1, 2, 1, 2), fake.pages)
+        assertEquals(2, assertIs<ShelfLoadState.Ready>(model.state.value.content).detail?.page)
+        assertFalse(model.state.value.refreshing)
+        assertFalse(model.state.value.loadingMore)
     }
 
     @Test fun paginationFailureKeepsLoadedBooksAndRetryDoesNotDuplicate() = runTest(dispatcher) {
@@ -68,8 +107,11 @@ class ShelfCatalogViewModelTest {
         val ready = assertIs<ShelfLoadState.Ready>(model.state.value.content)
         assertEquals(1, ready.detail?.shelf?.books?.size)
         assertEquals(ShelfErrorKind.Offline, model.state.value.paginationError?.kind)
+        assertFalse(model.state.value.loadingMore)
+        assertFalse(model.state.value.refreshing)
         fake.failure = null
         model.loadMore()
+        assertNull(model.state.value.paginationError)
         advanceUntilIdle()
         assertEquals(1, assertIs<ShelfLoadState.Ready>(model.state.value.content).detail?.shelf?.books?.size)
         assertEquals(2, assertIs<ShelfLoadState.Ready>(model.state.value.content).detail?.page)
@@ -103,11 +145,15 @@ class ShelfCatalogViewModelTest {
     private fun context() = createShelfRequestContext("p", "Books", "https://example.test", "server", false, "user", 1)
     private class Fake : ShelfCatalogRepository {
         var failure: ShelfErrorKind? = null
+        val pages = mutableListOf<Int>()
         private val shelf = ShelfCatalogEntry("s", "Favorites", null, ShelfKind.Static, 2,
             listOf(ShelfBookPreview("b", "Book", null, "", 0.0)), emptyList(), true)
         private fun <T> result(value: T): ShelfResult<T> = failure?.let { ShelfResult.Failure(ShelfError(it, "TEST")) } ?: ShelfResult.Content(value)
         override suspend fun loadCatalog(context: ShelfRequestContext) = result(listOf(shelf))
-        override suspend fun loadPage(context: ShelfRequestContext, shelfId: String, page: Int) = result(ShelfCatalogPage(shelf, emptyList(), page, 2))
+        override suspend fun loadPage(context: ShelfRequestContext, shelfId: String, page: Int): ShelfResult<ShelfCatalogPage> {
+            pages += page
+            return result(ShelfCatalogPage(shelf, emptyList(), page, 2))
+        }
         override suspend fun createShelf(context: ShelfRequestContext, input: CreateShelfInput) = result("created")
     }
 }

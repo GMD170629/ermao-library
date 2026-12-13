@@ -334,7 +334,7 @@ private fun ResetPasswordDialog(
         title = { Text(AdministrativeCopy.ResetPassword.text(locale)) },
         text = { Column {
             Text(AdministrativeCopy.ResetSessionsHint.text(locale))
-            AdministrativeTextField(password, { if (!busy) password = it }, AdministrativeCopy.NewPassword, locale, password = true, enabled = !busy)
+            AdministrativeTextField(password, { if (!busy) password = it }, AdministrativeCopy.NewPassword, locale, password = true, enabled = !busy, inset = false)
             if (failure != null) Text(failureText(failure, locale))
         } },
         confirmButton = { OutlinedButton(
@@ -357,7 +357,7 @@ private fun UserDeletionDialog(
         text = { Column {
             Text(AdministrativeCopy.PermanentDeleteHint.text(locale))
             Text(user.account)
-            AdministrativeTextField(confirmation, { if (!busy) confirmation = it }, AdministrativeCopy.DeleteAccountConfirmation, locale, enabled = !busy)
+            AdministrativeTextField(confirmation, { if (!busy) confirmation = it }, AdministrativeCopy.DeleteAccountConfirmation, locale, enabled = !busy, inset = false)
             if (failure != null) Text(failureText(failure, locale))
         } },
         confirmButton = { OutlinedButton(
