@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "stable-1-7-2",
+  "sourceCommit": "3926515d4105174171fd559fa7b73db31b5e9835",
+  "channel": "stable",
+  "targets": [
+    "android"
+  ],
+  "versions": {
+    "android": "1.7.2"
+  },
+  "promoteLatest": true,
+  "notes": {
+    "zh-CN": "## 新增：\n\n1. 网页端新增图书上传中心，可选择书库和保存目录，通过本机上传、WiFi 传书或链接下载添加图书，并在传输记录中查看入库进度。\n2. 网页端和 Android 客户端支持使用账号登录。新账号无需使用邮箱地址，老用户仍可使用原来的邮箱和密码登录。\n\n## 修复：\n\n1. 修复了部分部署环境中上传中心两栏间距、分隔线和选中颜色丢失的问题。\n2. 健康检查会合并显示同一系统目录的异常，各书库的目录问题仍分别列出，方便定位。\n\n## 注意事项：\n\n1. Android 客户端已移除健康检查页面，请在网页端查看检查结果。",
+    "en-US": "## Added:\n\n1. The web upload center lets you choose a library and folder, upload local files, send books over WiFi, or download them from links. Track each import in the transfer history.\n2. You can now sign in with an account name on the web and Android. New accounts no longer require an email address. Existing users can still sign in with their original email and password.\n\n## Fixed:\n\n1. Restored missing column spacing, dividers, and selection colors in the upload center on some deployments.\n2. Health checks now group errors for the same system directory and list problems with each library folder separately.\n\n## Notes:\n\n1. The Android app no longer includes the health check screen. View the results in the web app."
+  },
+  "android": {
+    "destination": "github-apk",
+    "buildNumber": 23
+  }
+}
