@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "stable-1-7-3",
+  "sourceCommit": "5c339e1f99b8576cb1946277b02ea14196f35180",
+  "channel": "stable",
+  "targets": [
+    "android"
+  ],
+  "versions": {
+    "android": "1.7.3"
+  },
+  "promoteLatest": true,
+  "notes": {
+    "zh-CN": "## 修复：\n\n1. 补上 v1.7.2 遗漏的 Android 界面更新。首页、书库、书架和图书详情统一了封面、书名和阅读进度的显示，最近阅读中同一本书只出现一次。\n2. Android 阅读器在深色主题下更容易辨认已选选项。搜索、筛选、下载和设置页面也更新了布局与操作反馈。",
+    "en-US": "## Fixed:\n\n1. Restored the Android interface update missing from v1.7.2. Home, the library, shelves and book details now display covers, titles and reading progress consistently. Each book appears only once in recent reading.\n2. Selected options are easier to see in dark Android reader themes. Search, filters, downloads and settings also have updated layouts and clearer feedback."
+  },
+  "android": {
+    "destination": "github-apk",
+    "buildNumber": 24
+  }
+}
