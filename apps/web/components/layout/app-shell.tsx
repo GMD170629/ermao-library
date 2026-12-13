@@ -190,7 +190,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const audioPlayback = useAudioPlayback();
   const isReader = pathname.startsWith('/reader/');
   const isSetupPage = pathname === '/setup';
-  const isAuthPage = pathname === '/login' || isSetupPage || pathname === '/forgot-password' || pathname === '/reset-password';
+  const isAuthPage = pathname === '/t' || pathname === '/login' || isSetupPage || pathname === '/forgot-password' || pathname === '/reset-password';
   const isOffline = pathname === '/offline';
   const isSettingsMode = pathname.startsWith('/settings');
   const isProtectedPage = !isPublicAppPath(pathname);

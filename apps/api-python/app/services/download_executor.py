@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import re
-import shutil
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,12 +15,16 @@ from urllib.parse import unquote, urlencode, urlparse
 from urllib.request import Request as UrlRequest
 from uuid import uuid4
 
+import httpx
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.bootstrap.download import (
     claim_download_task_command,
     finalize_download_task_command,
 )
+from app.bootstrap.imports import save_uploaded_files
+from app.bootstrap.outbound_http import current_outbound_sessions, read_network_proxy
 from app.bootstrap.outbound_http import open_outbound as urlopen
 from app.bootstrap.system import prepare_system_event
 from app.core.config import Settings
@@ -30,6 +35,11 @@ from app.core.exception_diagnostics import (
     record_exception,
 )
 from app.core.setting_values import decode_setting_value
+from app.models import DownloadTask as Task
+from app.models import TransferFile as File
+from app.models import TransferImportLink as Link
+from app.models.common import cuid
+from app.modules.download.infrastructure.http_stream import Receiver
 from app.modules.download.infrastructure.tasks import (
     find_active_download_task as find_active_download_task_row,
 )
@@ -37,10 +47,31 @@ from app.modules.download.infrastructure.tasks import (
     get_download_task,
     system_setting_value,
 )
+from app.modules.download.infrastructure.transfers import (
+    Interrupted,
+    Transfers,
+    checked_update,
+    destination,
+    proof,
+)
+from app.modules.download.public import TransferTarget
 from app.modules.imports.domain.reflowable_formats import (
     REFLOWABLE_SOURCE_EXTENSIONS,
 )
-from app.modules.imports.public import SUPPORTED_AUDIO_EXTS
+from app.modules.imports.public import (
+    SUPPORTED_AUDIO_EXTS,
+    SaveUploadedFilesCommand,
+    UploadSource,
+    is_supported_import_filename,
+    safe_upload_filename,
+    validate_import_file_size,
+)
+from app.services.import_preferences import (
+    extension_is_allowed,
+    load_raw_import_preferences_projection,
+    matches_ignore_patterns,
+    prepare_import_preferences,
+)
 
 ALLOWED_EXTENSIONS = {
     ".epub",
@@ -98,7 +129,11 @@ def remote_ref(value: Any) -> dict[str, Any]:
             return parsed if isinstance(parsed, dict) else {}
         except json.JSONDecodeError as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "services.download_executor.remote_ref.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "services.download_executor.remote_ref.failed",
+                error,
+            )
             return {}
     return {}
 
@@ -249,36 +284,47 @@ def _publish_text_file(target_path: Path, content: str) -> Path:
 
 
 def execute_http_download(settings: Settings, task: dict[str, Any]) -> Path:
+    """Compatibility for standalone downloads, including torrent descriptors."""
     ref = remote_ref(task.get("remoteRef"))
-    download_url = string_value(ref.get("downloadUrl"))
-    if not download_url:
-        raise ValueError("下载任务缺少下载地址")
-    parsed = urlparse(download_url)
-    if parsed.scheme not in {"http", "https"}:
-        raise ValueError("只允许 http/https 下载地址")
+    url = string_value(ref.get("downloadUrl"))
+    root = task_save_root(task)
+    part = _temporary_download_path(root / "download")
+    name = ""
 
-    request = UrlRequest(download_url, headers={"Accept": "*/*"})
-    with urlopen(request, timeout=30) as response:
-        filename = sanitize_filename(
-            filename_from_content_disposition(
-                response.headers.get("content-disposition")
-            )
-            or string_value(ref.get("filename"))
-            or filename_from_url(response.geturl() or download_url)
-            or string_value(task.get("displayName"))
+    def opened(
+        response: httpx.Response, validator: str | None, total: int | None
+    ) -> None:
+        nonlocal name
+        name = download_name(response, ref, task)
+        assert_allowed_extension(name)
+
+    with current_outbound_sessions()() as session:
+        snapshot = read_network_proxy(session)
+    try:
+        size = asyncio.run(
+            Receiver(
+                snapshot, part, None, opened, lambda _: None, lambda: True
+            ).receive(url)
         )
-        assert_allowed_extension(filename)
-        target_path = unique_download_path(filename, task_save_root(task))
-        temporary_path = _temporary_download_path(target_path)
-        try:
-            with temporary_path.open("xb") as handle:
-                shutil.copyfileobj(response, handle)
-            if temporary_path.stat().st_size <= 0:
-                raise ValueError("下载文件为空")
-            os.replace(temporary_path, target_path)
-            return target_path
-        finally:
-            temporary_path.unlink(missing_ok=True)
+        with part.open("rb") as stream:
+            return save_uploaded_files(
+                SaveUploadedFilesCommand(root, (UploadSource(name, stream, size),))
+            )[0].path
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def download_name(
+    response: httpx.Response, ref: dict[str, Any], task: dict[str, Any]
+) -> str:
+    return safe_upload_filename(
+        string_value(ref.get("filename"))
+        or filename_from_content_disposition(
+            response.headers.get("content-disposition")
+        )
+        or filename_from_url(str(response.url))
+        or string_value(task.get("displayName"))
+    )
 
 
 def execute_blackhole(settings: Settings, task: dict[str, Any]) -> Path:
@@ -440,13 +486,15 @@ def execute_torrent_task(
     raise ValueError("torrent 下载任务缺少 torrentUrl、magnetUrl 或 blackholePath")
 
 
-def run_task(settings: Settings, task: dict[str, Any], qbit: QbittorrentConfig) -> Path:
+def run_task(
+    settings: Settings, task: dict[str, Any], qbit: QbittorrentConfig | None
+) -> Path:
     task_type = task.get("type")
     if task_type == "http":
         return execute_http_download(settings, task)
     if task_type == "blackhole":
         return execute_blackhole(settings, task)
-    if task_type == "torrent":
+    if task_type == "torrent" and qbit is not None:
         return execute_torrent_task(settings, task, qbit)
     raise ValueError(f"下载类型 {task_type} 暂未支持")
 
@@ -456,9 +504,15 @@ def error_summary(error: Exception) -> str:
 
 
 def execute_download_task(
-    db: Session, settings: Settings, task_id: str
+    db: Session,
+    settings: Settings,
+    task_id: str,
+    *,
+    stopping: Callable[[], bool] | None = None,
 ) -> DownloadExecutionResult:
-    with exception_diagnostic_boundary(logging.getLogger(__name__), "download.task_failed"):
+    with exception_diagnostic_boundary(
+        logging.getLogger(__name__), "download.task_failed"
+    ):
         try:
             task = get_download_task(db, task_id)
             db.close()
@@ -466,13 +520,19 @@ def execute_download_task(
                 raise ValueError("下载任务不存在")
             if task.get("status") not in {"queued", "failed", "PENDING", "FAILED"}:
                 return DownloadExecutionResult(task)
-            qbit = qbittorrent_config(db, settings)
+            qbit = (
+                qbittorrent_config(db, settings) if task["type"] == "torrent" else None
+            )
             db.close()
             claim_timestamp = now()
-            claimed = claim_download_task_command(db, task_id, timestamp=claim_timestamp)
+            claimed = claim_download_task_command(
+                db, task_id, timestamp=claim_timestamp
+            )
             if claimed is None:
                 return DownloadExecutionResult(task)
             task = claimed
+            if task["type"] == "http" and task.get("actorId"):
+                return execute_transfer(db, settings, task, stopping)
             try:
                 file_path = run_task(settings, {**task, "status": "downloading"}, qbit)
                 prepared_event = prepare_system_event(
@@ -502,7 +562,11 @@ def execute_download_task(
                 return DownloadExecutionResult(updated or task)
             except Exception as exc:  # noqa: BLE001 - task boundary persists failure state.
                 capture_exception(exc, persist=False)
-                record_exception(logging.getLogger(__name__), "services.download_executor.execute_download_task.failed", exc)
+                record_exception(
+                    logging.getLogger(__name__),
+                    "services.download_executor.execute_download_task.failed",
+                    exc,
+                )
                 summary = error_summary(exc)
                 prepared_event = prepare_system_event(
                     source="download",
@@ -533,3 +597,289 @@ def execute_download_task(
 
 def find_active_download_task(db: Session, record_id: str) -> dict[str, Any] | None:
     return find_active_download_task_row(db, record_id)
+
+
+def execute_transfer(
+    db: Session,
+    settings: Settings,
+    task: dict[str, Any],
+    stopping: Callable[[], bool] | None,
+) -> DownloadExecutionResult:
+    tid = task["id"]
+    target = TransferTarget(task["libraryId"], task["targetDirectory"] or "")
+    actor = task["actorId"]
+    ref = remote_ref(task.get("remoteRef"))
+    part = settings.resolved_storage_root / "transfers" / "downloads" / (tid + ".part")
+    try:
+        base, directory = destination(db, actor, target)
+        if str(directory) != task["savePath"]:
+            raise ValueError("TRANSFER_TARGET_CHANGED")
+        snapshot = read_network_proxy(db)
+        preferences = prepare_import_preferences(
+            load_raw_import_preferences_projection(db)
+        )
+        file = db.execute(
+            select(
+                File.id,
+                File.relative_path,
+            ).where(File.task_id == tid)
+        ).one_or_none()
+        db.close()
+        part.parent.mkdir(parents=True, exist_ok=True)
+        fid = file.id if file else cuid()
+        name = file.relative_path if file else ""
+        total = task.get("totalBytes")
+
+        def running() -> bool:
+            if stopping and stopping():
+                return False
+            with db.begin():
+                return (
+                    db.scalar(select(Task.status).where(Task.id == tid))
+                    == "downloading"
+                )
+
+        def opened(
+            response: httpx.Response, validator: str | None, length: int | None
+        ) -> None:
+            nonlocal name, total
+            name = download_name(response, ref, task)
+            total = length
+            if not is_supported_import_filename(Path(name)):
+                raise ValueError("UNSUPPORTED_IMPORT_FILE")
+            if not extension_is_allowed(
+                Path(name), preferences
+            ) or matches_ignore_patterns(directory / name, preferences.ignore_patterns):
+                raise ValueError("IMPORT_FILE_IGNORED")
+            if total is not None:
+                validate_import_file_size(total)
+            with db.begin():
+                checked_update(
+                    db,
+                    tid,
+                    "downloading",
+                    display_name=name,
+                    total_bytes=length,
+                    resume_data={"validator": validator},
+                    started_at=task.get("startedAt") or now(),
+                )
+                if file:
+                    db.execute(
+                        update(File)
+                        .where(File.id == fid)
+                        .values(
+                            relative_path=name, status="TRANSFERRING", error_code=None
+                        )
+                    )
+                else:
+                    db.add(
+                        File(
+                            id=fid,
+                            task_id=tid,
+                            relative_path=name,
+                            status="TRANSFERRING",
+                            staging_path=str(part),
+                        )
+                    )
+
+        def checkpoint(count: int) -> None:
+            validate_import_file_size(count)
+            with db.begin():
+                checked_update(
+                    db,
+                    tid,
+                    "downloading",
+                    transferred_bytes=count,
+                    progress=count * 100 / total if total else None,
+                )
+
+        resume = task.get("resumeData") or {}
+        if (
+            file
+            and resume.get("complete")
+            and part.is_file()
+            and resume.get("proof") == proof(part)
+        ):
+            size = part.stat().st_size
+        else:
+            receiver = Receiver(
+                snapshot, part, resume.get("validator"), opened, checkpoint, running
+            )
+            size = asyncio.run(receiver.receive(string_value(ref.get("downloadUrl"))))
+        evidence = proof(part)
+        with db.begin():
+            checked_update(
+                db,
+                tid,
+                "downloading",
+                status="transferred",
+                resume_data={"complete": True, "proof": evidence},
+            )
+            db.execute(
+                update(File)
+                .where(File.id == fid)
+                .values(status="TRANSFERRED", size_bytes=size)
+            )
+        if destination(db, actor, target) != (base, directory):
+            raise ValueError("TRANSFER_TARGET_CHANGED")
+        directory.mkdir(exist_ok=True, parents=True)
+        with db.begin():
+            checked_update(db, tid, "transferred", status="publishing")
+        with part.open("rb") as stream:
+            Transfers(db).publish(
+                tid,
+                target.library_id,
+                base,
+                directory,
+                (UploadSource(name, stream, size),),
+                (fid,),
+            )
+        part.unlink(missing_ok=True)
+    except Interrupted as exc:
+        capture_exception(exc)
+        db.close()
+        status = db.scalar(select(Task.status).where(Task.id == tid))
+        db.close()
+        if status == "downloading" and stopping and stopping():
+            with db.begin():
+                checked_update(db, tid, "downloading", status="queued")
+        if status == "cancelled":
+            part.unlink(missing_ok=True)
+        if status == "paused" and part.exists():
+            count = part.stat().st_size
+            with db.begin():
+                db.execute(
+                    update(Task)
+                    .where(Task.id == tid, Task.status == "paused")
+                    .values(transferred_bytes=count)
+                )
+    except Exception as exc:  # noqa: BLE001 - isolate a transfer and retain the publication boundary
+        capture_exception(exc, persist=False)
+        record_exception(logging.getLogger(__name__), "transfer.execution_failed", exc)
+        db.close()
+        with db.begin():
+            state = db.scalar(select(Task.status).where(Task.id == tid))
+            if state in ("downloading", "transferred", "publishing"):
+                code = (
+                    "PUBLICATION_UNCERTAIN"
+                    if state == "publishing"
+                    else getattr(exc, "code", "TRANSFER_FAILED")
+                )
+                db.execute(
+                    update(Task)
+                    .where(Task.id == tid, Task.status == state)
+                    .values(status="failed", error_code=code, error_message=str(exc))
+                )
+                db.execute(
+                    update(File)
+                    .where(File.task_id == tid, File.status != "PUBLISHED")
+                    .values(status="FAILED", error_code=code)
+                )
+        if state == "downloaded":
+            part.unlink(missing_ok=True)
+    result = get_download_task(db, tid) or task
+    db.close()
+    return DownloadExecutionResult(result)
+
+
+def recover_transfers(db: Session, settings: Settings) -> None:
+    rows = db.execute(
+        select(
+            Task.id,
+            Task.status,
+            Task.library_id,
+            Task.actor_id,
+            Task.target_directory,
+            Task.save_path,
+        ).where(
+            Task.actor_id.is_not(None),
+            Task.library_id.is_not(None),
+            Task.status.in_(("receiving", "downloading", "transferred", "publishing", "downloaded")),
+            Task.error_code.is_(None),
+        )
+    ).all()
+    db.close()
+    for row in rows:
+        if row.status == "receiving":
+            with db.begin():
+                checked_update(db, row.id, row.status, status="failed", error_code="UPLOAD_INTERRUPTED")
+            continue
+        if row.status in ("downloading", "transferred"):
+            with db.begin():
+                checked_update(db, row.id, row.status, status="queued")
+            continue
+        files = db.execute(
+            select(File.id, File.published_path, File.publication_proof).where(
+                File.task_id == row.id,
+                ~select(Link.id).where(Link.transfer_file_id == File.id).exists(),
+            )
+        ).all()
+        db.close()
+        if not files:
+            continue
+        try:
+            base, directory = destination(
+                db,
+                row.actor_id,
+                TransferTarget(row.library_id, row.target_directory or ""),
+            )
+            if str(directory) != row.save_path:
+                raise ValueError("TRANSFER_TARGET_CHANGED")
+            confirmed = []
+            for file in files:
+                if file.published_path and file.publication_proof:
+                    path = (base / file.published_path).resolve()
+                    if (
+                        path.is_relative_to(base)
+                        and path.is_file()
+                        and proof(path) == file.publication_proof
+                    ):
+                        confirmed.append(file.id)
+            with db.begin():
+                db.execute(
+                    update(File)
+                    .where(File.id.in_(confirmed))
+                    .values(status="PUBLISHED", published_at=now())
+                )
+                if len(confirmed) == len(files):
+                    checked_update(
+                        db,
+                        row.id,
+                        row.status,
+                        status="downloaded",
+                        completed_at=now(),
+                        progress=100,
+                    )
+                else:
+                    checked_update(
+                        db,
+                        row.id,
+                        row.status,
+                        status="failed",
+                        error_code="PUBLICATION_UNCERTAIN",
+                    )
+            if confirmed:
+                Transfers(db).rescan(row.id, row.library_id)
+                if len(confirmed) == len(files):
+                    (
+                        settings.resolved_storage_root
+                        / "transfers"
+                        / "downloads"
+                        / (row.id + ".part")
+                    ).unlink(missing_ok=True)
+        except Exception as exc:  # noqa: BLE001 - retain uncertain results without blocking other tasks
+            capture_exception(exc, persist=False)
+            record_exception(
+                logging.getLogger(__name__), "transfer.recovery_failed", exc
+            )
+            db.close()
+            with db.begin():
+                db.execute(
+                    update(Task)
+                    .where(Task.id == row.id, Task.error_code.is_(None))
+                    .values(
+                        status="failed",
+                        error_code="PUBLICATION_UNCERTAIN",
+                        error_message=str(exc),
+                    )
+                )

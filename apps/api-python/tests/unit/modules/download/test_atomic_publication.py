@@ -1,22 +1,14 @@
 from __future__ import annotations
 
-import io
 import os
 from pathlib import Path
 
+import httpx
 import pytest
 
 from app.core.config import Settings
+from app.modules.system.public import NetworkProxy
 from app.services import download_executor
-
-
-class _DownloadResponse(io.BytesIO):
-    def __init__(self, value: bytes) -> None:
-        super().__init__(value)
-        self.headers = {"content-disposition": 'attachment; filename="book.epub"'}
-
-    def geturl(self) -> str:
-        return "https://example.invalid/book.epub"
 
 
 def _task(tmp_path: Path) -> dict[str, object]:
@@ -33,9 +25,17 @@ def test_http_download_publishes_only_after_complete_temp_write(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        download_executor,
-        "urlopen",
-        lambda *_args, **_kwargs: _DownloadResponse(b"complete-book"),
+        download_executor, "read_network_proxy", lambda db: NetworkProxy()
+    )
+    monkeypatch.setattr(
+        "app.modules.download.infrastructure.http_stream.RoutedTransport",
+        lambda snapshot: httpx.MockTransport(
+            lambda request: httpx.Response(
+                200,
+                content=b"complete-book",
+                headers={"content-disposition": 'attachment; filename="book.epub"'},
+            )
+        ),
     )
     real_replace = os.replace
     observed_temporary: list[Path] = []

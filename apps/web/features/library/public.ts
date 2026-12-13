@@ -1,4 +1,3 @@
-export { UploadBookDialog } from './upload-book-dialog';
 export {
   LibraryTagInput,
   type LibraryTagInputProps

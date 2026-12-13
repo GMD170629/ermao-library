@@ -1,4 +1,4 @@
-const publicAppPaths = ['/login', '/setup', '/forgot-password', '/reset-password', '/offline'];
+const publicAppPaths = ['/login', '/setup', '/forgot-password', '/reset-password', '/offline', '/t'];
 
 export function isPublicAppPath(pathname: string) {
   return publicAppPaths.some((path) => pathname === path || pathname.startsWith(`${path}/`));

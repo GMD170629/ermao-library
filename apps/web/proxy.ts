@@ -6,6 +6,8 @@ const publicPaths = [
   '/forgot-password',
   '/reset-password',
   '/offline',
+  '/t',
+  '/api/wifi/sender',
   '/api/auth/login',
   '/api/auth/setup',
   '/api/auth/capabilities',
@@ -46,5 +48,5 @@ export const config = {
   // FastAPI authenticates these upload endpoints itself. Keeping it outside the
   // Next Proxy preserves streaming instead of cloning and truncating large
   // multipart bodies at Next's request-body buffer limit.
-  matcher: ['/((?!api/(?:books/import|backups/upload)(?:/|$)|.*\\.).*)']
+  matcher: ['/((?!api/(?:books/import|wifi/upload|backups/upload)(?:/|$)|.*\\.).*)']
 };

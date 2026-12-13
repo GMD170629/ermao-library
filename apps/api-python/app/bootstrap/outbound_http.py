@@ -38,8 +38,13 @@ def outbound_opener(
     if snapshot is None:
         with current_outbound_sessions()() as db:
             snapshot = read_network_proxy(db)
+    proxy = httpx_proxy(snapshot)
+    handler = ProxyHTTPHandler(proxy, snapshot.rules_for) if proxy else None
+    return build_outbound_opener(*handlers, proxy_handler=handler)
+
+
+def httpx_proxy(snapshot: NetworkProxy) -> httpx.Proxy | None:
     connection = snapshot.connection
-    handler = None
     if connection is not None and (snapshot.presets or snapshot.domains):
         address = httpx.URL(
             scheme=connection.protocol, host=connection.host, port=connection.port
@@ -49,8 +54,8 @@ def outbound_opener(
             if connection.username or connection.password
             else None
         )
-        handler = ProxyHTTPHandler(httpx.Proxy(address, auth=auth), snapshot.rules_for)
-    return build_outbound_opener(*handlers, proxy_handler=handler)
+        return httpx.Proxy(address, auth=auth)
+    return None
 
 
 def open_outbound(request: Request, *, timeout: float):

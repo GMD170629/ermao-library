@@ -424,10 +424,12 @@ def test_alembic_script_directory_has_one_linear_head() -> None:
     config = alembic_config_for_engine(create_engine("sqlite+pysqlite:///:memory:"))
     script = ScriptDirectory.from_config(config)
     revisions = list(script.walk_revisions())
-    assert len(revisions) == 63
-    assert script.get_heads() == ["0063_login_account"]
-    assert head_revision() == "0063_login_account"
+    assert len(revisions) == 65
+    assert script.get_heads() == ["0065_wifi_session"]
+    assert head_revision() == "0065_wifi_session"
     assert [revision.revision for revision in revisions] == [
+        "0065_wifi_session",
+        "0064_transfer_files",
         "0063_login_account",
         "0062_title_page",
         "0061_search_date_cover",

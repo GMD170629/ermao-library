@@ -31,7 +31,6 @@ import {
   serializableSmartFilterRules
 } from './model/smart-filter-rules';
 import { SmartFilterBuilder, type SmartFilterField, type SmartFilterRules } from './smart-filter-builder';
-import { UploadBookDialog } from './upload-book-dialog';
 import { I18nText } from '@/i18n/provider';
 import { useI18n as useAttributeI18n } from '@/i18n/provider';
 import { currentUserId, saveAccountPreferences, userDevicePreferenceKey } from '../../lib/user-preferences';
@@ -106,7 +105,6 @@ export function LibraryPage() {
   const [message, setMessage] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [pollKey, setPollKey] = useState(0);
-  const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
   const [canManageSystem, setCanManageSystem] = useState(false);
   const [authorizationLoaded, setAuthorizationLoaded] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -243,8 +241,11 @@ export function LibraryPage() {
     setSort(activeSortPreference.sort);
     setSortDirection(activeSortPreference.direction);
     setSearch(routeParams.get('search') ?? '');
-    setUploadDialogOpen(authorizationLoaded && canManageSystem && routeParams.get('upload') === '1');
-  }, [authorizationLoaded, canManageSystem, searchParamString]);
+    if (authorizationLoaded && canManageSystem && routeParams.get('upload') === '1') {
+      routeParams.delete('upload');
+      router.replace('/transfers?library=' + encodeURIComponent(routeParams.toString()));
+    }
+  }, [authorizationLoaded, canManageSystem, router, searchParamString]);
 
   useEffect(() => {
     if (!filtersOpen || filterSchemaLoaded) return;
@@ -426,19 +427,8 @@ export function LibraryPage() {
     });
   }
 
-  function openUploadDialog() {
-    if (!canManageSystem) return;
-    setUploadDialogOpen(true);
-  }
-
-  function clearUploadRoute() {
-    if (searchParams.get('upload') !== '1') return;
-    replaceRoute((params) => params.delete('upload'));
-  }
-
-  function closeUploadDialog() {
-    setUploadDialogOpen(false);
-    clearUploadRoute();
+  function openTransfers() {
+    if (canManageSystem) router.push('/transfers?library=' + encodeURIComponent(searchParamString));
   }
 
   function clearAdvancedFilters() {
@@ -505,7 +495,7 @@ export function LibraryPage() {
           </button>
           {canManageSystem ? <button
             type="button"
-            onClick={openUploadDialog}
+            onClick={openTransfers}
             aria-label={i18nAttribute("上传读物")}
             title={i18nAttribute("上传读物")}
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#FF4F2A] text-white transition hover:bg-[#E94320] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F6B7A5]"
@@ -515,16 +505,6 @@ export function LibraryPage() {
         </div>
       </header>
 
-      {canManageSystem ? <UploadBookDialog
-        open={uploadDialogOpen}
-        onClose={closeUploadDialog}
-        onImported={(nextMessage) => {
-          setMessage(nextMessage);
-          setError('');
-          setReloadKey((key) => key + 1);
-        }}
-        onError={setError}
-      /> : null}
 
       {view === 'list' ? <div className="mt-8 flex min-w-0 items-center gap-2">
         <label className="flex h-12 min-w-0 flex-1 items-center gap-3 rounded-xl border border-black/[0.1] bg-white/65 px-4">
@@ -610,7 +590,7 @@ export function LibraryPage() {
         <div className="mt-10 flex min-h-[260px] flex-col items-start justify-center rounded-2xl bg-black/[0.025] px-8">
           <div className="text-lg font-medium text-[#3A3632]"><I18nText>没有找到图书</I18nText></div>
           <p className="mt-2 text-sm text-[#817B75]">{canManageSystem ? <I18nText>调整搜索或筛选条件，也可以上传支持的图书文件格式。</I18nText> : <I18nText>调整搜索或筛选条件，或联系管理员开通更多书库范围。</I18nText>}</p>
-          {canManageSystem ? <button type="button" onClick={openUploadDialog} className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-[#EF4D2F]"><UploadCloud size={17} /><I18nText>上传读物</I18nText></button> : null}
+          {canManageSystem ? <button type="button" onClick={openTransfers} className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-[#EF4D2F]"><UploadCloud size={17} /><I18nText>上传读物</I18nText></button> : null}
         </div>
       ) : null}
 

@@ -14,5 +14,16 @@ SUPPORTED_IMPORT_FILE_EXTENSIONS = frozenset(
 )
 
 
+def is_directory_member(value: str) -> bool:
+    return (
+        "/" in value
+        and not is_supported_import_filename(value)
+        and any(
+            spec.is_directory_adapter and file_extension(value) in spec.file_extensions
+            for spec in ADAPTER_SPECS
+        )
+    )
+
+
 def is_supported_import_filename(value: str | Path) -> bool:
     return file_extension(Path(value).name) in SUPPORTED_IMPORT_FILE_EXTENSIONS

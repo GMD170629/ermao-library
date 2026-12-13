@@ -7,6 +7,7 @@ does not expose a legacy importer or queue-control runtime.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
@@ -35,7 +36,7 @@ from app.modules.imports.application.readable_resource.request_library_scan impo
 from app.modules.imports.application.readable_resource.scan_source_tree import (
     ScanLibrarySourceTree,
 )
-from app.modules.imports.domain.scan_policy import MissingEntryPolicy
+from app.modules.imports.domain.scan_policy import MissingEntryPolicy, ScanScope
 from app.modules.imports.infrastructure.audio_metadata_inspector import (
     BoundedAudioMetadataInspector,
 )
@@ -259,12 +260,19 @@ def continue_library_import(
     library_id: str,
     *,
     trigger: LibraryScanTrigger = "MANUAL",
+    scan_scopes: tuple[ScanScope, ...] | None = None,
+    on_registered: Callable[[str], None] | None = None,
 ) -> ContinueImportResult:
     """Enqueue one library ContinueImport command in the caller session."""
 
     pipeline = build_readable_resource_pipeline(session)
     result = pipeline.request_library_scan.execute(
-        RequestLibraryScanCommand(library_id=library_id, trigger=trigger)
+        RequestLibraryScanCommand(
+            library_id=library_id,
+            trigger=trigger,
+            scan_scopes=scan_scopes,
+            on_registered=on_registered,
+        )
     )
     return ContinueImportResult(
         library_id=result.library_id,

@@ -47,7 +47,11 @@ from app.modules.imports.application.save_uploaded_files import (
     safe_upload_filename,
 )
 from app.modules.imports.domain.library_scan_schedule import LibraryScanSettings
-from app.modules.imports.domain.scan_policy import MissingEntryPolicy
+from app.modules.imports.domain.scan_policy import (
+    MissingEntryPolicy,
+    ScanScope,
+    merge_scan_scopes,
+)
 
 __all__ = [
     "SUPPORTED_AUDIO_EXTS",
@@ -71,12 +75,14 @@ __all__ = [
     "SaveUploadedFilesCommand",
     "SavedUploadFile",
     "ScanLibrarySourceTree",
+    "ScanScope",
     "UploadFileTooLargeError",
     "UploadPublicationError",
     "UploadSource",
     "is_inside_path",
     "is_supported_import_filename",
     "library_directory_tree_node",
+    "merge_scan_scopes",
     "normalize_identity_part",
     "parse_release_title",
     "safe_upload_filename",

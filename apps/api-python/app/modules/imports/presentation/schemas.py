@@ -222,6 +222,7 @@ class SavedUploadResult(HttpContractModel):
 
 
 class ImportUploadPayload(HttpContractModel):
+    transfer_id: str | None = Field(default=None, alias="transferId")
     results: list[SavedUploadResult]
     saved: int
     task_id: str | None = Field(default=None, alias="taskId")
@@ -231,6 +232,7 @@ ImportUploadResponse = SuccessEnvelope[ImportUploadPayload]
 
 
 class ImportFileListDetails(HttpContractModel):
+    transfer_id: str | None = Field(default=None, alias="transferId")
     files: list[str]
 
 

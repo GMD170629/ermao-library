@@ -48,6 +48,7 @@ from app.modules.imports.application.save_uploaded_files import (
     SaveUploadedFilesCommand,
 )
 from app.modules.imports.domain.library_scan_schedule import LibraryScanSettings
+from app.modules.imports.infrastructure.automation_uploads import published_outcomes
 from app.modules.imports.infrastructure.directory_mounts import directory_mount_resolver
 from app.modules.imports.infrastructure.library_queries import (
     get_import_task,
@@ -163,6 +164,7 @@ __all__ = [
     "persist_import_library_delete",
     "persist_import_library_order",
     "persist_import_library_update",
+    "published_outcomes",
     "save_uploaded_files",
     "source_node_library_id",
     "update_library_scan_settings",

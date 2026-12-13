@@ -22,7 +22,7 @@ from app.modules.download.infrastructure.tasks import (
     next_queued_download_task,
 )
 from app.modules.imports.public import is_supported_import_filename
-from app.services.download_executor import execute_download_task
+from app.services.download_executor import execute_download_task, recover_transfers
 from app.services.queue_runtime import QueueHeartbeatPump
 
 logger = logging.getLogger("ermao.download_queue")
@@ -38,6 +38,7 @@ class DownloadQueueWorker:
         self.db_factory = db_factory
         self.settings = settings
         self._stop_event = threading.Event()
+        self._recovered = False
         self._process_lock = threading.Lock()
         self._thread = threading.Thread(
             target=self._run, name="shuku-download-queue", daemon=True
@@ -67,7 +68,12 @@ class DownloadQueueWorker:
                 return False
             try:
                 with self.db_factory() as db:
-                    return process_next_download_task(db, self.settings)
+                    if not self._recovered:
+                        recover_transfers(db, self.settings)
+                        self._recovered = True
+                    return process_next_download_task(
+                        db, self.settings, stopping=self._stop_event.is_set
+                    )
             except Exception as exc:
                 capture_exception(exc, persist=False)
                 record_exception(
@@ -119,13 +125,19 @@ def next_queued_task(db: Session) -> dict[str, Any] | None:
     return next_queued_download_task(db)
 
 
-def process_next_download_task(db: Session, settings: Settings) -> bool:
+def process_next_download_task(
+    db: Session, settings: Settings, *, stopping: Callable[[], bool] | None = None
+) -> bool:
     task = next_queued_task(db)
     db.close()
     if not task:
         return False
-    result = execute_download_task(db, settings, str(task["id"]))
-    if result.task.get("status") == "downloaded":
+    result = (
+        execute_download_task(db, settings, str(task["id"]), stopping=stopping)
+        if stopping
+        else execute_download_task(db, settings, str(task["id"]))
+    )
+    if result.task.get("status") == "downloaded" and not result.task.get("libraryId"):
         downloaded_path = Path(str(result.task.get("filePath") or "")).expanduser()
         if downloaded_path.is_file() and is_supported_import_filename(downloaded_path):
             try:
@@ -142,6 +154,7 @@ def process_next_download_task(db: Session, settings: Settings) -> bool:
                     db,
                     task_id=str(task["id"]),
                     library_id=library_id,
+                    path=downloaded_path,
                 )
                 print(
                     f"[download-queue] downloaded {task['id']} and continued library import "
@@ -150,7 +163,11 @@ def process_next_download_task(db: Session, settings: Settings) -> bool:
                 )
             except Exception as exc:  # noqa: BLE001 - import handoff containment.
                 capture_exception(exc, persist=False)
-                record_exception(logging.getLogger(__name__), "services.download_queue.process_next_download_task.failed", exc)
+                record_exception(
+                    logging.getLogger(__name__),
+                    "services.download_queue.process_next_download_task.failed",
+                    exc,
+                )
 
     return True
 
@@ -165,7 +182,11 @@ def _library_id(db: Session, path: Path) -> str | None:
             root = Path(str(folder["rootPath"])).expanduser().resolve()
         except OSError as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "services.download_queue._library_id.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "services.download_queue._library_id.failed",
+                error,
+            )
             continue
         if resolved == root or root in resolved.parents:
             matches.append((len(root.parts), str(folder["id"])))

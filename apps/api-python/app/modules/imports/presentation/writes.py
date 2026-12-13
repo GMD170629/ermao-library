@@ -3,38 +3,47 @@
 from __future__ import annotations
 
 import logging
+import time
 from pathlib import Path
 from typing import Annotated, Never
+from urllib.parse import unquote
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile as IncomingFile
+from starlette.formparsers import MultiPartException, MultiPartParser
 
 from app.api.deps import require_user
 from app.api.typed_route import TypedContractRoute
+from app.bootstrap.download import Receiving, Transfers, WifiGrants
 from app.bootstrap.imports import (
     continue_import_task,
     continue_library_import,
     continue_source_import,
     get_import_task,
     get_library,
-    save_uploaded_files,
     source_node_library_id,
 )
 from app.bootstrap.system import (
     persist_system_setting_values,
     prepare_system_setting_values,
 )
+from app.contracts.http import HttpContractModel, SuccessEnvelope
 from app.contracts.http_errors import ErrorResponses
 from app.core.authorization import authorization_context, can_access_library
 from app.core.config import Settings, get_settings
 from app.core.exception_diagnostics import capture_exception, record_exception
 from app.db.session import get_db
 from app.models.auth import User
+from app.models.common import cuid
+from app.modules.imports.application.file_types import is_directory_member
 from app.modules.imports.application.library_paths import InvalidTargetDirectory
 from app.modules.imports.application.readable_resource.continue_import import (
     ContinueImportResult,
 )
+from app.modules.imports.application.save_uploaded_files import upload_relative_path
 from app.modules.imports.presentation.path_helpers import enabled_library_for_path
 from app.modules.imports.presentation.schemas import (
     ContinueImportPayload,
@@ -51,7 +60,6 @@ from app.modules.imports.presentation.schemas import (
 )
 from app.modules.imports.public import (
     MissingEntryPolicy,
-    SaveUploadedFilesCommand,
     UploadFileTooLargeError,
     UploadPublicationError,
     UploadSource,
@@ -116,6 +124,7 @@ def import_book_files(
     file: Annotated[list[UploadFile] | None, File()] = None,
     files: Annotated[list[UploadFile] | None, File()] = None,
     target_path: Annotated[str | None, Form(alias="targetPath")] = None,
+    paths: Annotated[list[str] | None, Form(alias="relativePaths")] = None,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> Annotated[
@@ -134,15 +143,43 @@ def import_book_files(
     if user is None:
         _raise_import_error("当前用户无权导入文件", status_code=403)
 
-    uploads = [*(file or []), *(files or [])]
+    return publish_selection(
+        db, user, [*(file or []), *(files or [])], target_path, paths
+    )
+
+
+def publish_selection(
+    db: Session,
+    user: User,
+    uploads: list[IncomingFile],
+    target_path: str | None,
+    paths: list[str] | None,
+    received: Receiving | None = None,
+) -> ImportUploadResponse:
+    transfer_id = received.id if received else cuid()
     if not uploads:
         _raise_import_error("请选择要导入的文件")
 
     upload_names = tuple(
         safe_upload_filename(upload.filename or "upload") for upload in uploads
     )
+    if paths:
+        try:
+            upload_names = tuple(
+                upload_relative_path(path, name)
+                for path, name in zip(paths, upload_names, strict=True)
+            )
+        except ValueError as exc:
+            capture_exception(exc)
+            _raise_import_error(
+                "上传文件相对路径无效 / Invalid relative path",
+                code="INVALID_UPLOAD_PATH",
+                cause=exc,
+            )
     unsupported = [
-        name for name in upload_names if not is_supported_import_filename(name)
+        name
+        for name in upload_names
+        if not is_supported_import_filename(name) and not is_directory_member(name)
     ]
     if unsupported:
         _raise_import_error(
@@ -156,7 +193,8 @@ def import_book_files(
     disabled_extensions = [
         name
         for name in upload_names
-        if not extension_is_allowed(Path(name), import_preferences)
+        if not is_directory_member(name)
+        and not extension_is_allowed(Path(name), import_preferences)
     ]
     if disabled_extensions:
         _raise_import_error(
@@ -195,6 +233,11 @@ def import_book_files(
             "上传目录必须位于已启用的书库中",
             code="UPLOAD_TARGET_OUTSIDE_LIBRARY",
         )
+    if received and (
+        received.session.target.library_id != library_id
+        or received.directory != upload_directory
+    ):
+        _raise_import_error("传书目录已失效", status_code=404, code="LIBRARY_NOT_FOUND")
     if not can_access_library(db, user, library_id):
         _raise_import_error(
             "目标文件夹不存在或无权访问",
@@ -202,6 +245,7 @@ def import_book_files(
             code="LIBRARY_NOT_FOUND",
         )
 
+    actor_id = user.id
     sources = tuple(
         UploadSource(
             filename=name,
@@ -214,55 +258,58 @@ def import_book_files(
     # End any read transaction before touching the filesystem.  ContinueImport
     # opens its own short database transaction after publication succeeds.
     db.close()
-    try:
-        saved_uploads = save_uploaded_files(
-            SaveUploadedFilesCommand(
-                target_directory=upload_directory,
-                sources=sources,
-            )
-        )
-    except UploadPublicationError as error:
-        capture_exception(error, persist=False)
+
+    def publication_failure(error: UploadPublicationError) -> None:
         record_exception(
-            logging.getLogger(__name__),
+            logger,
             "modules.imports.presentation.writes.import_book_files.failed",
             error,
         )
-        if error.saved_files:
-            try:
-                continue_library_import(db, library_id, trigger="UPLOAD")
-            except Exception as scan_error:  # noqa: BLE001 - secondary scan failure is diagnosed separately
-                capture_exception(scan_error, persist=False)
-                record_exception(
-                    logger,
-                    "upload.partial_batch_scan_failed",
-                    scan_error,
-                )
+
+    try:
+        saved_uploads, scan_id = Transfers(
+            db, scan=continue_library_import, on_failure=publication_failure
+        ).upload(
+            actor_id,
+            library_id,
+            Path(str((library or {})["rootPath"])),
+            upload_directory,
+            sources,
+            transfer_id=transfer_id,
+            wifi=received is not None,
+        )
+    except UploadPublicationError as error:
+        details = ImportFileListDetails(
+            files=list(upload_names[len(error.saved_files) :]), transferId=transfer_id
+        )
         if isinstance(error, UploadFileTooLargeError):
             _raise_import_error(
                 "单个文件不能超过 2 GiB（2,147,483,648 字节） / "
                 "Each file must be no larger than 2 GiB (2,147,483,648 bytes).",
                 status_code=413,
+                details=details,
                 code=error.code,
                 cause=error,
             )
-        _raise_import_error("保存上传文件失败", status_code=500, cause=error)
+        _raise_import_error(
+            "保存上传文件失败", status_code=500, details=details, cause=error
+        )
 
-    persist_system_setting_values(
-        db,
-        prepare_system_setting_values(
-            {"library.lastUploadTargetPath": str(upload_directory)}
-        ),
-    )
-    result = continue_library_import(db, library_id, trigger="UPLOAD")
+    if not received:
+        persist_system_setting_values(
+            db,
+            prepare_system_setting_values(
+                {"library.lastUploadTargetPath": str(upload_directory)}
+            ),
+        )
     logger.info(
         "upload.files_saved",
         extra={
-            "actor_id": user.id,
+            "actor_id": actor_id,
             "target_directory": str(upload_directory),
             "file_count": len(saved_uploads),
             "library_id": library_id,
-            "task_id": result.task_id,
+            "task_id": scan_id,
         },
     )
     return ImportUploadResponse(
@@ -277,7 +324,8 @@ def import_book_files(
                     for saved in saved_uploads
                 ],
                 "saved": len(saved_uploads),
-                "taskId": result.task_id,
+                "taskId": scan_id,
+                "transferId": transfer_id,
             }
         )
     )
@@ -416,3 +464,83 @@ def continue_source_node(
 
 
 __all__ = ["router"]
+
+
+class WifiReceipt(HttpContractModel):
+    transferId: str
+
+
+@router.post(
+    "/wifi/upload", response_model=SuccessEnvelope[WifiReceipt], status_code=202
+)
+async def wifi_upload(
+    request: Request, db: Session = Depends(get_db)
+) -> Annotated[
+    SuccessEnvelope[WifiReceipt] | Response,
+    ErrorResponses(
+        ImportBadRequestError,
+        ImportForbiddenError,
+        ImportNotFoundError,
+        ImportPayloadTooLargeError,
+        ImportInternalError,
+    ),
+]:
+    grants = WifiGrants(db)
+    length = request.headers.get("content-length", "")
+    try:
+        received = await run_in_threadpool(
+            grants.receive,
+            request.headers.get("X-Wifi-Token", ""),
+            request.headers.get("X-Wifi-Client", ""),
+            int(length) if length.isdecimal() else None,
+            safe_upload_filename(unquote(request.headers.get("X-Upload-Name", "WiFi"))),
+        )
+    except (LookupError, ValueError) as exc:
+        capture_exception(exc)
+        _raise_import_error(
+            "传书链接已失效 / Transfer link unavailable",
+            404,
+            code="WIFI_SESSION_NOT_FOUND",
+            cause=exc,
+        )
+
+    async def chunks():
+        count = 0
+        updated = time.monotonic()
+        async for chunk in request.stream():
+            count += len(chunk)
+            if time.monotonic() - updated >= 0.4:
+                await run_in_threadpool(grants.progress, received.id, count)
+                updated = time.monotonic()
+            yield chunk
+
+    def publish(uploads: list[IncomingFile], paths: list[str]):
+        try:
+            user = grants.actor(received)
+        except LookupError as exc:
+            capture_exception(exc)
+            _raise_import_error(
+                "传书链接已失效", 404, code="WIFI_SESSION_NOT_FOUND", cause=exc
+            )
+        publish_selection(db, user, uploads, str(received.directory), paths, received)
+
+    try:
+        parser = MultiPartParser(
+            request.headers, chunks(), max_files=float("inf"), max_fields=float("inf")
+        )
+        form = await parser.parse()
+        try:
+            uploads = [v for v in form.getlist("files") if isinstance(v, IncomingFile)]
+            paths = [v for v in form.getlist("relativePaths") if isinstance(v, str)]
+            await run_in_threadpool(publish, uploads, paths)
+        finally:
+            await form.close()
+    except MultiPartException as exc:
+        capture_exception(exc)
+        await run_in_threadpool(grants.failed, received.id)
+        _raise_import_error("无法读取上传文件 / Invalid multipart upload", cause=exc)
+    except BaseException as exc:
+        capture_exception(exc, persist=False)
+        await run_in_threadpool(grants.failed, received.id)
+        raise
+    return SuccessEnvelope(data=WifiReceipt(transferId=received.id))

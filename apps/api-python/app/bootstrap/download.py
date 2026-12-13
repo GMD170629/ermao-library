@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -40,10 +41,14 @@ from app.modules.download.infrastructure.tasks import (
 from app.modules.download.infrastructure.tasks import (
     list_enabled_libraries as _list_enabled_libraries,
 )
+from app.modules.download.infrastructure.transfers import Transfers
+from app.modules.download.infrastructure.wifi import Receiving, WifiGrants
+from app.modules.download.infrastructure.wifi import digest as wifi_digest
 from app.modules.download.public import DownloadWriteTransaction
 from app.modules.imports.application.readable_resource.continue_import import (
     ContinueImportResult,
 )
+from app.modules.imports.public import ScanScope
 from app.modules.system.domain.events import PreparedSystemEvent
 
 
@@ -188,6 +193,7 @@ def continue_download_import_command(
     *,
     task_id: str,
     library_id: str | None,
+    path: Path,
 ) -> ContinueImportResult:
     if library_id is None:
         raise ValueError("downloaded file is not owned by a library")
@@ -198,13 +204,23 @@ def continue_download_import_command(
         task_id,
         updated_at=db_timestamp(),
     )
-    result = continue_library_import(db, library_id, trigger="UPLOAD")
+    root = library.root_path
+    db.close()
+    parent = (
+        path.resolve().relative_to(Path(root).resolve()).as_posix().rpartition("/")[0]
+    )
+    result = continue_library_import(
+        db, library_id, trigger="UPLOAD", scan_scopes=(ScanScope(parent),)
+    )
     with DownloadWriteTransaction(db):
         db.execute(mark_importing_statement)
     return result
 
 
 __all__ = [
+    "Receiving",
+    "Transfers",
+    "WifiGrants",
     "claim_download_task_command",
     "continue_download_import_command",
     "create_download_task",
@@ -217,6 +233,7 @@ __all__ = [
     "list_enabled_libraries",
     "update_download_task",
     "update_download_task_command",
+    "wifi_digest",
     "write_download_task",
     "write_download_task_delete",
     "write_download_task_update",

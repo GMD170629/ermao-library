@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -11,6 +12,7 @@ from app.modules.imports.application.library_scan_settings import (
 from app.modules.imports.application.readable_resource.ports import (
     LibraryConfigPort,
     LibraryImportTaskQueuePort,
+    LibraryImportTaskRecord,
     PipelineLogPort,
     UnitOfWorkPort,
 )
@@ -31,6 +33,7 @@ class RequestLibraryScanCommand:
     library_id: str
     trigger: LibraryScanTrigger
     scan_scopes: tuple[ScanScope, ...] | None = None
+    on_registered: Callable[[str], None] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +62,23 @@ class RequestLibraryScan:
         self._log = log
         self._scan_settings = scan_settings
 
+    @staticmethod
+    def register_in_transaction(
+        queue: LibraryImportTaskQueuePort,
+        command: RequestLibraryScanCommand,
+        *,
+        missing_entry_policy: MissingEntryPolicy,
+    ) -> tuple[LibraryImportTaskRecord, bool]:
+        """Register after admission, inside the scan or attachment owner's transaction."""
+        task, enqueued = queue.request_library_scan(
+            command.library_id,
+            missing_entry_policy=missing_entry_policy,
+            scan_scopes=command.scan_scopes,
+        )
+        if command.on_registered is not None:
+            command.on_registered(task.id)
+        return task, enqueued
+
     def execute(self, command: RequestLibraryScanCommand) -> RequestLibraryScanResult:
         with self._uow.transaction():
             self._libraries.get_library(command.library_id)
@@ -72,10 +92,10 @@ class RequestLibraryScan:
                     enqueued=False,
                     task_id=None,
                 )
-            task, enqueued = self._queue.request_library_scan(
-                command.library_id,
+            task, enqueued = self.register_in_transaction(
+                self._queue,
+                command,
                 missing_entry_policy=MissingEntryPolicy.PRUNE_MISSING,
-                scan_scopes=command.scan_scopes,
             )
 
         self._log.emit(

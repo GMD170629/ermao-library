@@ -55,14 +55,31 @@ class AtomicUploadedFilePublisher:
 
         try:
             for index, source in enumerate(command.sources):
-                target = self._unique_target(directory, source.filename, reserved_paths)
+                parent = directory
+                for part in source.filename.split("/")[:-1]:
+                    if not part or safe_upload_filename(part) != part:
+                        raise UploadPublicationError("invalid relative directory")
+                    parent = parent / part
+                    if parent.is_symlink() or parent.resolve() != parent:
+                        raise UploadPublicationError("upload path escapes target directory")
+                    parent.mkdir(exist_ok=True)
+                target = self._unique_target(parent, source.filename, reserved_paths)
                 reserved_paths.add(target)
-                staged = directory / f".upload-{nonce}-{index}.part"
+                staged = parent / f".upload-{nonce}-{index}.part"
                 if source.size_bytes is not None:
                     validate_import_file_size(source.size_bytes)
                 try:
                     copied = self._copy_stream(source.stream, staged)
-                    staged.replace(target)
+                    while True:
+                        if command.before_publish:
+                            command.before_publish(index, staged, target)
+                        try:
+                            self._publish_new(staged, target)
+                            break
+                        except FileExistsError as collision:
+                            capture_exception(collision, level="debug")
+                            target = self._unique_target(parent, source.filename, reserved_paths)
+                            reserved_paths.add(target)
                 finally:
                     staged.unlink(missing_ok=True)
                 saved_files.append(
@@ -72,6 +89,8 @@ class AtomicUploadedFilePublisher:
                         size_bytes=copied,
                     )
                 )
+                if command.after_publish:
+                    command.after_publish(index,saved_files[-1])
         except ImportFileTooLargeError as exc:
             capture_exception(exc, persist=False)
             raise UploadFileTooLargeError(
@@ -220,6 +239,23 @@ class AtomicUploadedFilePublisher:
                     else str(error)
                 ) from error
             os.fsync(directory)
+
+    @staticmethod
+    def _publish_new(staged: Path, target: Path) -> None:
+        # Another batch may have won the same name during the copy.
+        if os.name == "nt":
+            staged.rename(target)
+            return
+        fd = os.open(staged.parent, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            exclusive_rename(fd, staged.name, fd, target.name)
+        except FileOperationError as exc:
+            capture_exception(exc, persist=False)
+            if str(exc) == "DESTINATION_EXISTS":
+                raise FileExistsError(target.name) from exc
+            raise UploadPublicationError("unable to publish file") from exc
+        finally:
+            os.close(fd)
 
     @staticmethod
     def _unique_target(

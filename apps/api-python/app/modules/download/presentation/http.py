@@ -26,6 +26,7 @@ from app.bootstrap.download import (
     list_download_tasks as list_download_tasks_query,
 )
 from app.bootstrap.system import prepare_system_event
+from app.core.authorization import can_access_library
 from app.core.config import Settings, get_settings
 from app.core.exception_diagnostics import capture_exception, record_exception
 from app.db.session import get_db
@@ -171,12 +172,28 @@ async def create_download_task(
         )
         return fail(str(exc), status_code=400)
     save_path = str(target_dir)
+    target_library = (
+        _enabled_library_for_path(_load_enabled_libraries(db), target_dir)
+        if values.get("type") == "http"
+        else None
+    )
+    library_id = str(target_library["id"]) if target_library else None
+    if library_id and not can_access_library(db, user, library_id):
+        return fail("LIBRARY_NOT_FOUND", status_code=404, code="LIBRARY_NOT_FOUND")
+    db.close()
     progress_value = values.get("progress")
     progress = (
         float(progress_value) if isinstance(progress_value, (int, float, str)) else 0.0
     )
     command = CreateDownloadTask(
         id=f"py_{time_ns()}",
+        actor_id=actor_id if library_id else None,
+        library_id=library_id,
+        target_directory=target_dir.resolve()
+        .relative_to(Path(str(target_library["rootPath"])).resolve())
+        .as_posix()
+        if target_library
+        else None,
         source_id=str(values["sourceId"])
         if values.get("sourceId") is not None
         else None,
@@ -404,8 +421,11 @@ def mutate_download_task(
             return ok({"task": task, "action": action})
         if task.get("status") not in {"queued", "failed", "PENDING", "FAILED"}:
             return fail("只有等待中或失败的任务可以开始下载", status_code=400)
-        result = execute_download_task(db, settings, task_id)
-        return ok({"task": result.task, "action": action})
+        execute_download_task(db, settings, task_id)
+        current = get_download_task_query(db, task_id)
+        return ok(
+            {"task": current.to_legacy_dict() if current else task, "action": action}
+        )
     if action == "cancel":
         changes = UpdateDownloadTask(
             status="cancelled",

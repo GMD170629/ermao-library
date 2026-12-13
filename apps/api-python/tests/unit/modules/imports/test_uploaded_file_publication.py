@@ -88,3 +88,20 @@ def test_interrupted_upload_removes_staging_and_keeps_prior_files(tmp_path):
     assert (tmp_path / "first.txt").read_bytes() == b"complete"
     assert not (tmp_path / "cancelled.txt").exists()
     assert list(tmp_path.glob(".upload-*.part")) == []
+
+
+def test_collision_between_staging_and_publication_preserves_both_files(tmp_path):
+    def other_batch(index, staged, target):
+        if target.name == "same.txt":
+            target.write_bytes(b"other")
+
+    result = AtomicUploadedFilePublisher().publish(
+        SaveUploadedFilesCommand(
+            tmp_path,
+            (UploadSource("folder/same.txt", BytesIO(b"new")),),
+            before_publish=other_batch,
+        )
+    )
+    assert (tmp_path / "folder/same.txt").read_bytes() == b"other"
+    assert result[0].path == tmp_path / "folder/same-1.txt"
+    assert result[0].path.read_bytes() == b"new"

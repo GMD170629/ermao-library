@@ -21,6 +21,7 @@ CAPABILITIES = (
     "publications",
     "reader",
     "shelf",
+    "sources",
     "system",
 )
 
@@ -549,6 +550,8 @@ def test_readable_resource_migrations_are_linear_and_baseline_is_self_contained(
         "0061_search_date_cover.py",
         "0062_title_page.py",
         "0063_login_account.py",
+        "0064_transfer_files.py",
+        "0065_wifi_session.py",
     ]
     path = versions_dir / "0001_library_topology_baseline.py"
     source = path.read_text(encoding="utf-8")

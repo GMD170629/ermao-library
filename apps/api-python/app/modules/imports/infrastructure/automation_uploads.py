@@ -3,11 +3,13 @@
 import hashlib
 import os
 import stat
+from collections import defaultdict
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from datetime import datetime
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.contracts.automation_upload import (
@@ -37,6 +39,8 @@ from app.modules.imports.infrastructure.uploaded_file_publication import (
     AtomicUploadedFilePublisher,
 )
 from app.modules.imports.public import (
+    RequestLibraryScan,
+    RequestLibraryScanCommand,
     is_supported_import_filename,
     safe_upload_filename,
 )
@@ -63,7 +67,10 @@ class ImportAttachmentUploads:
             raise UploadError("RESOURCE_NOT_FOUND")
         library = self.db.scalar(
             select(Library)
-            .where(Library.id == spec.library_id, (Library.enabled.is_(True) & Library.deletion_requested_at.is_(None)))
+            .where(
+                Library.id == spec.library_id,
+                (Library.enabled.is_(True) & Library.deletion_requested_at.is_(None)),
+            )
             .execution_options(populate_existing=True)
         )
         if library is None:
@@ -143,9 +150,7 @@ class ImportAttachmentUploads:
     def prepare(
         self, upload_id: str, spec: UploadSpec, target: UploadTarget, source: Path
     ) -> UploadPublication:
-        return self.publisher.prepare_strict(
-            upload_id, target, source, spec.size_bytes
-        )
+        return self.publisher.prepare_strict(upload_id, target, source, spec.size_bytes)
 
     def publish(self, publication: UploadPublication) -> None:
         target = publication.target
@@ -202,115 +207,173 @@ class ImportAttachmentUploads:
         if target.library_id not in actor.library_ids:
             raise UploadError("RESOURCE_NOT_FOUND")
         parent = target.relative_path.rpartition("/")[0]
-        task, _ = SqlAlchemyLibraryImportTaskQueue(self.db).request_library_scan(
-            target.library_id,
+        task, _ = RequestLibraryScan.register_in_transaction(
+            SqlAlchemyLibraryImportTaskQueue(self.db),
+            RequestLibraryScanCommand(
+                library_id=target.library_id,
+                trigger="UPLOAD",
+                scan_scopes=(ScanScope(relative_path=parent, recursive=False),),
+            ),
             missing_entry_policy=MissingEntryPolicy.PRESERVE,
-            scan_scopes=(ScanScope(relative_path=parent, recursive=False),),
         )
         return UploadOutcome("QUEUED", task_id=task.id)
 
     def progress(
         self, spec: UploadSpec, target: UploadTarget, outcome: UploadOutcome
     ) -> UploadOutcome:
-        task = (
-            self.db.get(LibraryImportTask, outcome.task_id) if outcome.task_id else None
+        return published_progress(
+            self.db, target.library_id, target.relative_path, outcome.task_id
         )
-        if task and task.state in {"QUEUED", "RUNNING"}:
-            return UploadOutcome(
-                "QUEUED" if task.state == "QUEUED" else "IMPORTING",
-                task_id=outcome.task_id,
+
+
+def published_progress(
+    db: Session, library_id: str, relative_path: str, task_id: str | None
+) -> UploadOutcome:
+    task = (
+        db.execute(
+            select(LibraryImportTask.state, LibraryImportTask.created_at).where(
+                LibraryImportTask.id == task_id
             )
-        rows = self.db.execute(
-            select(LibraryReadableResource, LibraryResourceAsset)
-            .join(
-                LibraryResourceAsset,
-                LibraryResourceAsset.resource_id == LibraryReadableResource.id,
+        ).one_or_none()
+        if task_id
+        else None
+    )
+    return published_outcomes(
+        db,
+        library_id,
+        {
+            relative_path: (
+                task_id,
+                task.state if task else None,
+                task.created_at if task else None,
             )
-            .join(
-                LibrarySourceNode,
-                LibrarySourceNode.id == LibraryResourceAsset.source_node_id,
+        },
+    )[relative_path]
+
+
+def published_outcomes(
+    db: Session,
+    library_id: str,
+    scans: dict[str, tuple[str | None, str | None, datetime | None]],
+) -> dict[str, UploadOutcome]:
+    """Resolve all files in a response together. A scan can spawn later Book tasks."""
+    results = {}
+    pending_paths = []
+    for path, (task_id, state, _) in scans.items():
+        if state in ("QUEUED", "RUNNING"):
+            results[path] = UploadOutcome(
+                "QUEUED" if state == "QUEUED" else "IMPORTING", task_id=task_id
             )
-            .where(
-                LibrarySourceNode.library_id == target.library_id,
-                LibrarySourceNode.relative_path == target.relative_path,
-            )
-        ).all()
-        if not rows:
-            # A bounded directory scan can enqueue continuation before observing
-            # this filename. Absence is final only after that input is complete.
-            continuation = self.db.scalar(
-                select(LibraryImportTask.id)
+        else:
+            pending_paths.append(path)
+    if not pending_paths:
+        return results
+    grouped = defaultdict(list)
+    rows = db.execute(
+        select(
+            LibrarySourceNode.relative_path,
+            LibraryReadableResource.id,
+            LibraryReadableResource.book_id,
+            LibraryReadableResource.import_state,
+            LibraryResourceAsset.import_state.label("asset_state"),
+            LibraryBookMetadata.metadata_pending,
+            LibraryBookMetadata.metadata_state,
+        )
+        .select_from(LibraryReadableResource)
+        .join(
+            LibraryResourceAsset,
+            LibraryResourceAsset.resource_id == LibraryReadableResource.id,
+        )
+        .join(
+            LibrarySourceNode,
+            LibrarySourceNode.id == LibraryResourceAsset.source_node_id,
+        )
+        .outerjoin(
+            LibraryBookMetadata,
+            LibraryBookMetadata.book_id == LibraryReadableResource.book_id,
+        )
+        .where(
+            LibrarySourceNode.library_id == library_id,
+            LibrarySourceNode.relative_path.in_(pending_paths),
+        )
+    )
+    books = set()
+    for row in rows:
+        grouped[row.relative_path].append(row)
+        books.add(row.book_id)
+    active: dict[str, datetime] = (
+        {
+            book_id: created
+            for book_id, created in db.execute(
+                select(
+                    LibraryImportTask.book_id, func.max(LibraryImportTask.created_at)
+                )
+                .where(
+                    LibraryImportTask.book_id.in_(books),
+                    LibraryImportTask.kind == "IMPORT_BOOK",
+                    LibraryImportTask.state.in_(("QUEUED", "RUNNING")),
+                )
+                .group_by(LibraryImportTask.book_id)
+            ).all()
+            if book_id
+        }
+        if books
+        else {}
+    )
+    missing = {path.rpartition("/")[0] for path in pending_paths if path not in grouped}
+    continuations = (
+        set(
+            db.scalars(
+                select(LibrarySourceNode.relative_path)
                 .join(
-                    LibrarySourceNode,
+                    LibraryImportTask,
                     LibrarySourceNode.id == LibraryImportTask.source_node_id,
                 )
                 .where(
-                    LibraryImportTask.library_id == target.library_id,
+                    LibraryImportTask.library_id == library_id,
                     LibraryImportTask.kind == "CONTINUE_SOURCE",
                     LibraryImportTask.state.in_(("QUEUED", "RUNNING")),
-                    LibrarySourceNode.relative_path
-                    == target.relative_path.rpartition("/")[0],
+                    LibrarySourceNode.relative_path.in_(missing),
                 )
-                .limit(1)
-            )
-            if continuation:
-                return UploadOutcome("IMPORTING", task_id=outcome.task_id)
-            return UploadOutcome(
-                "FAILED", task_id=outcome.task_id, error_code="UPLOAD_NOT_RECOGNIZED"
-            )
-        if any(
-            asset.import_state == "FAILED" or resource.import_state == "FAILED"
-            for resource, asset in rows
-        ):
-            return UploadOutcome(
-                "FAILED", task_id=outcome.task_id, error_code="UPLOAD_IMPORT_FAILED"
-            )
-        book_ids = tuple({resource.book_id for resource, _ in rows})
-        active = self.db.scalar(
-            select(LibraryImportTask.id)
-            .where(
-                LibraryImportTask.book_id.in_(book_ids),
-                LibraryImportTask.kind == "IMPORT_BOOK",
-                LibraryImportTask.state.in_(("QUEUED", "RUNNING")),
-                LibraryImportTask.created_at >= task.created_at,
-            )
-            .limit(1)
-        ) if task is not None else None
-        pending = self.db.scalar(
-            select(LibraryBookMetadata.book_id)
-            .where(
-                LibraryBookMetadata.book_id.in_(book_ids),
-                LibraryBookMetadata.metadata_pending.is_(True),
-            )
-            .limit(1)
-        )
-        failed_metadata = self.db.scalar(
-            select(LibraryBookMetadata.book_id)
-            .where(
-                LibraryBookMetadata.book_id.in_(book_ids),
-                LibraryBookMetadata.metadata_state == "FAILED",
-            )
-            .limit(1)
-        )
-        if failed_metadata is not None and active is None:
-            return UploadOutcome(
-                "FAILED", task_id=outcome.task_id, error_code="UPLOAD_IMPORT_FAILED"
-            )
-        complete = (
-            pending is None
-            and active is None
-            and all(
-                resource.import_state == "READY" and asset.import_state == "READY"
-                for resource, asset in rows
             )
         )
-        if not complete and task and task.state == "FAILED":
-            return UploadOutcome(
-                "FAILED", task_id=outcome.task_id, error_code="UPLOAD_IMPORT_FAILED"
+        if missing
+        else set()
+    )
+    for path in pending_paths:
+        task_id, state, started = scans[path]
+        resources = grouped[path]
+        if not resources:
+            results[path] = (
+                UploadOutcome("IMPORTING", task_id=task_id)
+                if path.rpartition("/")[0] in continuations
+                else UploadOutcome(
+                    "FAILED", task_id=task_id, error_code="UPLOAD_NOT_RECOGNIZED"
+                )
             )
-        return UploadOutcome(
-            "COMPLETED" if complete else "IMPORTING",
-            task_id=outcome.task_id,
-            book_ids=tuple(sorted({r.book_id for r, _ in rows})),
-            resource_ids=tuple(sorted({r.id for r, _ in rows})),
+            continue
+        running = any(
+            started and r.book_id in active and active[r.book_id] >= started
+            for r in resources
         )
+        failed = any(
+            "FAILED" in (r.asset_state, r.import_state)
+            or (not running and r.metadata_state == "FAILED")
+            for r in resources
+        )
+        complete = not running and all(
+            not r.metadata_pending and r.import_state == r.asset_state == "READY"
+            for r in resources
+        )
+        if failed or (not complete and state == "FAILED"):
+            results[path] = UploadOutcome(
+                "FAILED", task_id=task_id, error_code="UPLOAD_IMPORT_FAILED"
+            )
+        else:
+            results[path] = UploadOutcome(
+                "COMPLETED" if complete else "IMPORTING",
+                task_id=task_id,
+                book_ids=tuple(sorted({r.book_id for r in resources})),
+                resource_ids=tuple(sorted({r.id for r in resources})),
+            )
+    return results

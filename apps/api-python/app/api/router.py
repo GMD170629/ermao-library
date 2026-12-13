@@ -5,6 +5,7 @@ from app.modules.auth.presentation.router import router as auth_router
 from app.modules.automation.presentation.http import router as automation_router
 from app.modules.backup.presentation.http import router as backup_router
 from app.modules.download.presentation.http import router as download_router
+from app.modules.download.presentation.transfers import router as transfers_router
 from app.modules.feedback.presentation import router as feedback_router
 from app.modules.imports.presentation.http import router as imports_router
 from app.modules.kindle.presentation.http import router as kindle_router
@@ -16,6 +17,7 @@ from app.modules.opds.presentation.settings_http import router as opds_settings_
 from app.modules.organize.presentation.http import router as organize_router
 from app.modules.reader.presentation.router import router as reader_router
 from app.modules.shelf.presentation.http import router as shelf_router
+from app.modules.sources.presentation.http import router as sources_router
 from app.modules.system.presentation.router import router as system_router
 from app.modules.updates.presentation.http import router as updates_router
 
@@ -32,6 +34,8 @@ api_router.include_router(imports_router)
 api_router.include_router(media_router)
 api_router.include_router(library_router)
 api_router.include_router(download_router)
+api_router.include_router(transfers_router)
+api_router.include_router(sources_router)
 api_router.include_router(feedback_router)
 api_router.include_router(shelf_router)
 api_router.include_router(organize_router)

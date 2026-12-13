@@ -54,6 +54,9 @@ class CreateDownloadTask:
     file_path: str | None
     error_message: str | None
     progress: float
+    actor_id: str | None = None
+    library_id: str | None = None
+    target_directory: str | None = None
 
 
 @dataclass(frozen=True)

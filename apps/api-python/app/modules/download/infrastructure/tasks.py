@@ -40,12 +40,12 @@ def get_download_task(db: Session, task_id: str) -> dict[str, Any] | None:
 
 def next_queued_download_task(db: Session) -> dict[str, Any] | None:
     task = db.execute(
-        select(DownloadTask)
+        select(DownloadTask.id)
         .where(DownloadTask.status == "queued")
         .order_by(DownloadTask.created_at.asc())
         .limit(1)
     ).scalar_one_or_none()
-    return entity_record(task) if task is not None else None
+    return {"id": task} if task is not None else None
 
 
 def prepare_mark_download_task_importing(
@@ -153,5 +153,9 @@ def system_setting_value(db: Session, key: str) -> str | None:
 
 
 def list_enabled_libraries(db: Session) -> list[dict[str, Any]]:
-    rows = db.execute(select(Library).where(Library.enabled.is_(True) & Library.deletion_requested_at.is_(None))).scalars().all()
-    return [entity_record(row) for row in rows]
+    rows = db.execute(
+        select(Library.id, Library.root_path.label("rootPath")).where(
+            Library.enabled.is_(True) & Library.deletion_requested_at.is_(None)
+        )
+    ).mappings()
+    return [dict(row) for row in rows]

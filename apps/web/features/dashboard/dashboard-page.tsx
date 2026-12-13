@@ -12,7 +12,6 @@ import { MobileNavigationTrigger } from '../../components/layout/mobile-navigati
 import { Progress } from '../../components/ui/progress';
 import { useI18n } from '../../i18n/provider';
 import { useAudioPlayback } from '../audio/audio-playback-provider';
-import { UploadBookDialog } from '../library/public';
 import {
   fetchDashboardContinueReading,
   fetchDashboardRecentBooks,
@@ -47,7 +46,6 @@ export function DashboardPage() {
   const [recentBooks, setRecentBooks] = useState<BookshelfItem[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -83,7 +81,7 @@ export function DashboardPage() {
         </div>
         <button
           type="button"
-          onClick={() => setUploadDialogOpen(true)}
+          onClick={() => router.push('/transfers?from=home')}
           aria-label={i18nAttribute("上传读物")}
           title={i18nAttribute("上传读物")}
           className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FF4F2A] text-white transition hover:bg-[#E94320] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F6B7A5]"
@@ -91,13 +89,6 @@ export function DashboardPage() {
           <Plus size={22} strokeWidth={1.7} />
         </button>
       </header>
-
-      <UploadBookDialog
-        open={uploadDialogOpen}
-        onClose={() => setUploadDialogOpen(false)}
-        onImported={() => setError('')}
-        onError={setError}
-      />
 
       {error ? <div className="mt-6 rounded-xl bg-[#FFF2EC] px-4 py-3 text-sm text-[#A9462F]">{error}</div> : null}
 

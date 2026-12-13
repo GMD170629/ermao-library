@@ -8,10 +8,10 @@ export type SavedUploadFile = {
 
 export type SaveUploadedFilesResult =
   | {
-    kind: 'saved';
-    saved: number;
-    files: SavedUploadFile[];
-  }
+      kind: 'saved';
+      saved: number;
+      files: SavedUploadFile[];
+    }
   | { kind: 'rejected'; code: string | null; message: string }
   | { kind: 'transport-failed' }
   | { kind: 'invalid-response' };
@@ -23,16 +23,16 @@ function isRecord(value: unknown): value is JsonRecord {
 function parseSavedUploadFile(value: unknown): SavedUploadFile | null {
   if (!isRecord(value)) return null;
   if (
-    typeof value.file !== 'string'
-    || typeof value.sourcePath !== 'string'
-    || typeof value.sizeBytes !== 'number'
+    typeof value.file !== 'string' ||
+    typeof value.sourcePath !== 'string' ||
+    typeof value.sizeBytes !== 'number'
   ) {
     return null;
   }
   return {
     file: value.file,
     sourcePath: value.sourcePath,
-    sizeBytes: value.sizeBytes
+    sizeBytes: value.sizeBytes,
   };
 }
 
@@ -44,7 +44,7 @@ export function parseSaveUploadedFilesResponse(payload: unknown): SaveUploadedFi
       ? {
           kind: 'rejected',
           code: typeof error.code === 'string' ? error.code : null,
-          message: error.message
+          message: error.message,
         }
       : { kind: 'invalid-response' };
   }
@@ -52,25 +52,12 @@ export function parseSaveUploadedFilesResponse(payload: unknown): SaveUploadedFi
     return { kind: 'invalid-response' };
   }
   const files = payload.data.results.map(parseSavedUploadFile);
-  if (
-    files.some((file) => file === null)
-    || typeof payload.data.saved !== 'number'
-  ) {
+  if (files.some((file) => file === null) || typeof payload.data.saved !== 'number') {
     return { kind: 'invalid-response' };
   }
   return {
     kind: 'saved',
     saved: payload.data.saved,
-    files: files.filter((file): file is SavedUploadFile => file !== null)
+    files: files.filter((file): file is SavedUploadFile => file !== null),
   };
-}
-
-export async function postUploadedFiles(form: FormData): Promise<SaveUploadedFilesResult> {
-  try {
-    const response = await fetch('/api/books/import', { method: 'POST', body: form });
-    const payload: unknown = await response.json();
-    return parseSaveUploadedFilesResponse(payload);
-  } catch {
-    return { kind: 'transport-failed' };
-  }
 }

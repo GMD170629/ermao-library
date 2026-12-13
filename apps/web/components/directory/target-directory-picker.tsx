@@ -8,12 +8,13 @@ import { cn } from '../ui/cn';
 import { I18nText } from '@/i18n/provider';
 import { useI18n as useExpressionI18n } from '@/i18n/provider';
 import {
+  normalizeDirectoryPath,
   enabledLibraryRootPaths,
   isAllowedTargetPath,
   isDirectoryInside
 } from './target-directory-policy';
 
-type Library = {
+export type UploadLibrary = {
   id: string;
   name: string;
   rootPath: string;
@@ -40,7 +41,7 @@ type DirectoryTreePayload = {
 };
 
 type LibrariesPayload = {
-  libraries: Library[];
+  libraries: UploadLibrary[];
   lastUploadTargetPath?: string | null;
   lastDownloadTargetPath?: string | null;
 };
@@ -50,7 +51,7 @@ export type TargetDirectoryStatus = {
   label: string;
 };
 
-function autoImportFor(path: string, libraries: Library[]) {
+function autoImportFor(path: string, libraries: UploadLibrary[]) {
   return libraries.some((library) => library.enabled && isDirectoryInside(library.rootPath, path));
 }
 
@@ -64,6 +65,8 @@ export function TargetDirectoryPicker({
   processingMode = 'library',
   restrictToEnabledLibraries = false,
   onStatusChange,
+  onLibraries,
+  initialPath,
   className
 }: {
   value: string;
@@ -74,13 +77,16 @@ export function TargetDirectoryPicker({
   showRequiredState?: boolean;
   processingMode?: 'library' | 'queue';
   restrictToEnabledLibraries?: boolean;
+  initialPath?: string;
+  onLibraries?: (libraries: UploadLibrary[]) => void;
   onStatusChange?: (status: TargetDirectoryStatus) => void;
   className?: string;
 }) {
   const { t: i18nExpression } = useExpressionI18n();
+  const initial = useRef(initialPath);
   const [open, setOpen] = useState(false);
   const [directoryRoot, setDirectoryRoot] = useState('');
-  const [libraries, setLibraries] = useState<Library[]>([]);
+  const [libraries, setLibraries] = useState<UploadLibrary[]>([]);
   const [nodes, setNodes] = useState<Record<string, DirectoryNode>>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [loadingPath, setLoadingPath] = useState('');
@@ -125,7 +131,8 @@ export function TargetDirectoryPicker({
         if (payload.ok) {
           const nextLibraries = payload.data?.libraries ?? [];
           setLibraries(nextLibraries);
-          const lastPath = memory === 'upload' ? payload.data?.lastUploadTargetPath : payload.data?.lastDownloadTargetPath;
+          onLibraries?.(nextLibraries.filter((library) => library.enabled));
+          const lastPath = initial.current || (memory === 'upload' ? payload.data?.lastUploadTargetPath : payload.data?.lastDownloadTargetPath);
           if (restrictToEnabledLibraries) {
             const allowedRoots = enabledLibraryRootPaths(nextLibraries);
             await Promise.all(allowedRoots.map((rootPath) => loadNode(rootPath)));
@@ -157,7 +164,7 @@ export function TargetDirectoryPicker({
     return () => {
       active = false;
     };
-  }, [loadNode, memory, onChange, restrictToEnabledLibraries]);
+  }, [loadNode, memory, onChange, onLibraries, restrictToEnabledLibraries]);
 
   useEffect(() => {
     if (!open) return;
@@ -200,6 +207,8 @@ export function TargetDirectoryPicker({
   const rootNodes = restrictToEnabledLibraries
     ? allowedRootPaths.map((rootPath) => nodes[rootPath]).filter((node): node is DirectoryNode => Boolean(node))
     : rootNode ? [rootNode] : [];
+  const selectedLibrary = restrictToEnabledLibraries && libraries.find(l => l.enabled && isDirectoryInside(l.rootPath, value));
+  const displayPath = selectedLibrary ? [selectedLibrary.name, normalizeDirectoryPath(value).slice(normalizeDirectoryPath(selectedLibrary.rootPath).length).replace(/^\/+/, '')].filter(Boolean).join(' / ') : value;
   const selectedAutoImport = processingMode === 'queue' ? Boolean(value) : value ? autoImportFor(value, libraries) : false;
 
   return (
@@ -216,7 +225,7 @@ export function TargetDirectoryPicker({
           aria-expanded={open}
         >
           <FolderOpen size={16} className="shrink-0 text-slate-500" />
-          <span className="min-w-0 flex-1 truncate">{value || requiredMessage}</span>
+          <span className="min-w-0 flex-1 truncate" title={value} data-i18n-skip="">{displayPath || requiredMessage}</span>
           <ChevronDown size={16} className={cn('shrink-0 text-slate-400 transition', open && 'rotate-180')} />
         </button>
       </label>
@@ -293,7 +302,7 @@ function TargetDirectoryNodeRow({
   node: DirectoryNode;
   level: number;
   selectedPath: string;
-  folders: Library[];
+  folders: UploadLibrary[];
   allowedRootPaths: string[];
   nodes: Record<string, DirectoryNode>;
   expanded: Record<string, boolean>;
@@ -306,6 +315,7 @@ function TargetDirectoryNodeRow({
   const isSelected = selectedPath === node.path;
   const children = (node.children ?? []).filter((child) => allowedRootPaths.length === 0 || isAllowedTargetPath(child.path, allowedRootPaths));
   const autoImport = autoImportFor(node.path, folders);
+  const displayName = allowedRootPaths.length ? folders.find(l => normalizeDirectoryPath(l.rootPath) === normalizeDirectoryPath(node.path))?.name || node.name : node.path;
 
   return (
     <div>
@@ -320,7 +330,7 @@ function TargetDirectoryNodeRow({
         </button>
         <button type="button" disabled={!node.readable} onClick={() => onSelect(node.path)} className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-not-allowed disabled:opacity-50">
           <FolderOpen size={15} className="shrink-0" />
-          <span className="truncate">{node.mountedOnly && node.path === '/' ? i18nExpression('已挂载目录') : node.path}</span>
+          <span className="truncate" title={node.path}>{node.mountedOnly && node.path === '/' ? i18nExpression('已挂载目录') : displayName}</span>
         </button>
         {autoImport ? <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700"><I18nText>自动入库</I18nText></span> : null}
         <DirectoryMountBadge path={node.path} mountRoot={node.mountRoot} />

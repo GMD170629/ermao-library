@@ -4,19 +4,20 @@ export type LibraryPath = {
 };
 
 export function normalizeDirectoryPath(path: string): string {
-  return path.replace(/\/+$/, '') || path;
+  const normalized = path.replaceAll('\\', '/');
+  return normalized.replace(/\/+$/, '') || normalized;
 }
 
 export function isDirectoryInside(rootPath: string, targetPath: string): boolean {
   const root = normalizeDirectoryPath(rootPath);
   const target = normalizeDirectoryPath(targetPath);
-  return target === root || target.startsWith(`${root}/`);
+  return root === '/' ? target.startsWith('/') : target === root || target.startsWith(`${root}/`);
 }
 
 export function enabledLibraryRootPaths(folders: LibraryPath[]): string[] {
   return folders
     .filter((folder) => folder.enabled)
-    .map((folder) => normalizeDirectoryPath(folder.rootPath));
+    .map((folder) => folder.rootPath.replace(/\/+$/, '') || folder.rootPath);
 }
 
 export function isAllowedTargetPath(path: string, allowedRootPaths: string[]): boolean {

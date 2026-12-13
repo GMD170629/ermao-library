@@ -70,6 +70,9 @@ def prepare_download_task_create(
     return PreparedDownloadTaskCreate(
         statement=insert(DownloadTask).values(
             id=result.id,
+            library_id=command.library_id,
+            actor_id=command.actor_id,
+            target_directory=command.target_directory,
             source_id=result.source_id,
             search_record_id=result.search_record_id,
             book_id=result.book_id,
@@ -120,7 +123,7 @@ def prepare_download_task_update(
     patch["updated_at"] = timestamp
     return (
         update(DownloadTask)
-        .where(DownloadTask.id == task_id)
+        .where(DownloadTask.id == task_id, DownloadTask.origin == "LEGACY")
         .values(**patch)
         .returning(DownloadTask)
     )
@@ -134,7 +137,9 @@ def execute_download_task_update(
 
 
 def prepare_download_task_delete(task_id: str) -> Delete:
-    return delete(DownloadTask).where(DownloadTask.id == task_id)
+    return delete(DownloadTask).where(
+        DownloadTask.id == task_id, DownloadTask.origin == "LEGACY"
+    )
 
 
 def execute_download_task_delete(db: Session, statement: Delete) -> bool:
@@ -149,13 +154,18 @@ class SqlAlchemyDownloadTaskRepository(DownloadTaskRepository):
     def list_recent(self, *, limit: int) -> list[DownloadTaskDTO]:
         tasks = self._session.scalars(
             select(DownloadTask)
+            .where(DownloadTask.origin == "LEGACY")
             .order_by(DownloadTask.created_at.desc(), DownloadTask.id.desc())
             .limit(limit)
         ).all()
         return [download_task_to_dto(task) for task in tasks]
 
     def get(self, task_id: str) -> DownloadTaskDTO | None:
-        task = self._session.get(DownloadTask, task_id)
+        task = self._session.scalar(
+            select(DownloadTask).where(
+                DownloadTask.id == task_id, DownloadTask.origin == "LEGACY"
+            )
+        )
         return download_task_to_dto(task) if task is not None else None
 
     def create(self, command: CreateDownloadTask) -> DownloadTaskDTO:
@@ -190,7 +200,7 @@ def list_download_tasks_page(
     page_size: int,
     status: str | None = None,
 ) -> tuple[list[dict[str, object]], int]:
-    filters = []
+    filters = [DownloadTask.origin == "LEGACY"]
     normalized = str(status or "").strip().lower()
     if normalized and normalized != "all":
         filters.append(DownloadTask.status == normalized)

@@ -15,6 +15,9 @@ from app.models.import_pipeline import (
     KindleSendTask,
     Source,
     SourceSearchRecord,
+    TransferFile,
+    TransferImportLink,
+    WifiSession,
 )
 from app.models.library import (
     BookDetailPreference,
@@ -153,8 +156,11 @@ __all__ = [
     "SourceSearchRecord",
     "SystemHealthRun",
     "SystemSetting",
+    "TransferFile",
+    "TransferImportLink",
     "User",
     "UserLibraryAccess",
     "UserPreference",
+    "WifiSession",
     "book_search_index",
 ]

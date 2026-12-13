@@ -96,6 +96,10 @@ BACKUP_TABLES: list[tuple[str, str]] = [
     ("readerProgressMutationsV5", "ReaderProgressMutationV5"),
     ("libraryOperations", "LibraryOperation"),
     ("sources", "Source"),
+    ("sourceRecords", "SourceSearchRecord"),
+    ("downloadTasks", "DownloadTask"),
+    ("transferFiles", "TransferFile"),
+    ("transferImportLinks", "TransferImportLink"),
     ("systemSettings", "SystemSetting"),
 ]
 

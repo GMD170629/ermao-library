@@ -30,6 +30,7 @@ from app.core.time import TimestampMilliseconds
 from app.db.base import Base
 from app.models import (
     BookDetailPreference,
+    DownloadTask,
     ExternalMetadataCache,
     Library,
     LibraryBook,
@@ -65,7 +66,10 @@ from app.models import (
     ShelfBook,
     ShelfCollectionMembership,
     Source,
+    SourceSearchRecord,
     SystemSetting,
+    TransferFile,
+    TransferImportLink,
     User,
     UserLibraryAccess,
     UserPreference,
@@ -124,6 +128,10 @@ TABLE_MODELS: dict[str, type[Base]] = {
     "ReaderProgressMutationV5": ReaderProgressMutationV5,
     "LibraryOperation": LibraryOperation,
     "Source": Source,
+    "SourceSearchRecord": SourceSearchRecord,
+    "DownloadTask": DownloadTask,
+    "TransferFile": TransferFile,
+    "TransferImportLink": TransferImportLink,
     "SystemSetting": SystemSetting,
 }
 

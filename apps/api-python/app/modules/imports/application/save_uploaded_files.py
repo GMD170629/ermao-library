@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Protocol
@@ -32,6 +33,16 @@ def safe_upload_filename(value: str) -> str:
     return sanitized or "upload"
 
 
+def upload_relative_path(raw: str, filename: str) -> str:
+    """Multipart paths are relative to the selected directory, never to a host root."""
+    parts = raw.replace("\\", "/").split("/")
+    if any(not part.strip(" .") or "\x00" in part or ":" in part for part in parts):
+        raise ValueError("INVALID_UPLOAD_PATH")
+    if safe_upload_filename(parts[-1]) != filename:
+        raise ValueError("INVALID_UPLOAD_PATH")
+    return "/".join(safe_upload_filename(part) for part in parts)
+
+
 @dataclass(frozen=True)
 class UploadSource:
     """A validated browser upload ready for filesystem publication."""
@@ -45,6 +56,8 @@ class UploadSource:
 class SaveUploadedFilesCommand:
     target_directory: Path
     sources: tuple[UploadSource, ...]
+    before_publish: Callable[[int, Path, Path], None] | None = None
+    after_publish: Callable[[int, SavedUploadFile], None] | None = None
 
 
 @dataclass(frozen=True)
