@@ -955,12 +955,6 @@
   .state {
     white-space: normal;
   }
-  .wifi select {
-    background: #fff;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 6px 10px;
-  }
   .qr {
     height: 170px;
     width: 170px;

@@ -1471,11 +1471,14 @@ def test_directory_legacy_tasks_upgrade_keeps_asset_ids_and_progress(
                 )
             )
             db.execute(
-                Table("User", MetaData(), autoload_with=engine).insert().values(
+                Table("User", MetaData(), autoload_with=engine)
+                .insert()
+                .values(
                     id="user",
                     email="reader@example.test",
                     name="Reader",
-                    passwordHash="test-only", updatedAt=int(datetime.now(UTC).timestamp() * 1000),
+                    passwordHash="test-only",
+                    updatedAt=int(datetime.now(UTC).timestamp() * 1000),
                 )
             )
             db.commit()

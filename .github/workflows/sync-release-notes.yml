@@ -18,11 +18,6 @@ jobs:
           ref: main
           submodules: recursive
 
-      - name: Validate authoritative bilingual release notes
-        run: |
-          node --test scripts/validate-release-notes.test.mjs
-          node scripts/validate-release-notes.mjs
-
       - name: Synchronize every existing published Release
         env:
           GH_TOKEN: ${{ github.token }}

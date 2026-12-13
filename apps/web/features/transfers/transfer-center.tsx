@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { QRCodeSVG } from 'qrcode.react';
+import { Select } from '../../components/ui/select';
 import {
   ArrowDownToLine,
   ArrowLeft,
@@ -218,18 +219,15 @@ function WifiPanel({
       </strong>
       {connected ? <small>{hub.status?.device}</small> : <small>{t('使用手机浏览器扫码上传图书')}</small>}
       {!!addresses.length && (
-        <select
-          aria-label={t('传书地址')}
+        <Select
+          ariaLabel={t('传书地址')}
           value={host}
-          onChange={(e) => {
-            choose(e.target.value);
+          options={addresses.map((ip) => ({ value: ip, label: ip, translate: false }))}
+          onChange={(ip) => {
+            choose(ip);
             set(false);
           }}
-        >
-          {addresses.map((ip) => (
-            <option key={ip}>{ip}</option>
-          ))}
-        </select>
+        />
       )}
       <div className="copy">
         <input

@@ -78,15 +78,19 @@ test('stale commit and corrupt APK cannot mutate releases', t => {
   assert.deepEqual(calls, []);
 });
 
-test('CI gates signing/publication behind all existing mobile checks', () => {
+test('beta signing consumes the selected Android build after local checks', () => {
   const workflow = readFileSync(new URL('../.github/workflows/mobile.yml', import.meta.url), 'utf8');
   const job = workflow.split('\n  publish-android-beta:')[1].split('\n  android-emulator:')[0];
-  assert.match(job, /needs: \[backend-contract, public-contracts, android, android-emulator\]/);
+  assert.match(job, /needs: android/);
   assert.match(job, /github.ref == 'refs\/heads\/develop'/);
   assert.match(job, /contents: write/);
   assert.match(job, /cancel-in-progress: false/);
   assert.equal((workflow.match(/contents: write/g) ?? []).length, 1);
-  assert.match(workflow, /:androidApp:lintBeta/);
+  assert.doesNotMatch(workflow, /push:|pull_request:|:lint|node --test|pytest|android-emulator|backend-contract|public-contracts|testDebugUnitTest/);
+  const local = readFileSync(new URL('./local-quality.sh', import.meta.url), 'utf8');
+  for (const step of ['ruff format --check', 'mypy', 'verify_readium.py', ':androidApp:lintBeta', ':androidApp:lintRelease', 'testAndroidHostTest', 'run-android-emulator-tests.sh']) {
+    assert.ok(local.includes(step));
+  }
   const signer = readFileSync(new URL('./sign-android-apk.sh', import.meta.url), 'utf8');
   assert.match(signer, /Required signing input is missing/);
   assert.doesNotMatch(signer, /genkey|debug.keystore|set -x/);
@@ -96,7 +100,7 @@ test('CI gates signing/publication behind all existing mobile checks', () => {
 test('automatic entries cannot run Android; explicit channels retain their checks without cross-building', () => {
   const workflow = readFileSync(new URL('../.github/workflows/mobile.yml', import.meta.url), 'utf8');
   const job = name => workflow.split(`\n  ${name}:`)[1].split(/\n  [a-z][\w-]*:/)[0];
-  for (const name of ['android', 'android-emulator']) {
+  for (const name of ['android']) {
     const condition = job(name).match(/    if: (.*)/)[1].replaceAll('needs.release-mode.outputs.mode', 'mode');
     const evaluate = Function('inputs', 'github', 'mode', `return (${condition});`);
     for (const event_name of ['push', 'pull_request', 'workflow_dispatch']) {
@@ -107,8 +111,7 @@ test('automatic entries cannot run Android; explicit channels retain their check
     assert.equal(evaluate({ build_android: true }, { event_name: 'workflow_dispatch' }, 'full'), true);
     assert.equal(evaluate({ build_android: true }, { event_name: 'workflow_dispatch' }, 'code-only'), false);
   }
-  for (const name of ['backend-contract', 'public-contracts']) assert.doesNotMatch(job(name).match(/    if: (.*)/)[1], /build_android/);
-  for (const [name, stable] of [['Assemble and lint unsigned beta', false], ['Assemble and lint stable Android APK', true]]) {
+  for (const [name, stable] of [['Assemble unsigned beta', false], ['Assemble stable Android APK', true]]) {
     const condition = workflow.split(`- name: ${name}\n`)[1].match(/        if: (.*)/)[1];
     const evaluate = Function('inputs', `return (${condition});`);
     assert.equal(evaluate({ stable_release: true }), stable);

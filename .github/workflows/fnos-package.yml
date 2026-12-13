@@ -1,65 +1,6 @@
 name: Build and release fnOS application package
 
 on:
-  pull_request:
-    paths:
-      - 'deploy/fnos/**'
-      - 'apps/web/app/**'
-      - 'apps/web/components/**'
-      - 'apps/web/features/**'
-      - 'apps/web/lib/**'
-      - 'apps/web/generated/**'
-      - 'apps/web/styles/**'
-      - 'apps/web/scripts/**'
-      - 'apps/web/public/icons/**'
-      - 'apps/web/public/manifest.webmanifest'
-      - 'apps/web/public/sw.js'
-      - 'apps/web/Dockerfile.prod'
-      - 'apps/web/next.config.js'
-      - 'apps/api-python/app/**'
-      - 'apps/api-python/tests/**'
-      - 'apps/api-python/tests/conformance/**'
-      - 'apps/api-python/pyproject.toml'
-      - 'apps/api-python/uv.lock'
-      - 'apps/web/package.json'
-      - 'packages/reader-contracts/**'
-      - 'packages/reader-core/**'
-      - 'packages/design-contracts/**'
-      - 'pnpm-lock.yaml'
-      - '.gitmodules'
-      - 'third_party/foliate-js/**'
-      - 'THIRD_PARTY_NOTICES.md'
-      - 'release-notes/**'
-      - 'scripts/validate-release-notes.mjs'
-      - 'scripts/validate-release-notes.test.mjs'
-      - 'scripts/build-fnos-package.sh'
-      - 'scripts/sign-android-apk.sh'
-      - 'scripts/validate-release-assets*'
-      - 'scripts/*app-packages*'
-      - 'scripts/ghcr-updates*'
-      - 'scripts/assemble-release-feed*'
-      - 'scripts/build-application-package.py'
-      - 'scripts/validate-release-source*'
-      - 'scripts/release-mode*'
-      - 'scripts/release-request*'
-      - 'scripts/build-code-only-app.py'
-      - 'scripts/accept_candidate_update.py'
-      - 'scripts/test_accept_candidate_update.py'
-      - 'scripts/accept_container_update.py'
-      - 'scripts/container_update_*'
-      - 'scripts/release-workflow-policy.test.mjs'
-      - 'scripts/test_fnos_installation.py'
-      - 'scripts/publish-docker-hub.sh'
-      - 'scripts/start-unified-app.sh'
-      - 'scripts/container-entry.py'
-      - 'scripts/test_container*.py'
-      - 'scripts/smoke-container-runtime.py'
-      - 'scripts/fixtures/**'
-      - 'docker-compose.yml'
-      - 'docker-compose.prod.yml'
-      - 'package.json'
-      - '.github/workflows/fnos-package.yml'
-      - '.github/workflows/sync-release-notes.yml'
   push:
     branches:
       - prod
@@ -86,17 +27,16 @@ env:
   FNPACK_SHA256: '54b97fa7b70968c4d05c79840f5daeff508957d0bb2062fdb0376d00d9615c93'
 
 jobs:
-  validate:
-    name: Validate fnOS package templates
+  prepare:
+    name: Resolve build inputs
     runs-on: ubuntu-latest
     outputs:
       build_android: ${{ steps.selection.outputs.build_android }}
       app_version: ${{ steps.version.outputs.app_version }}
+      release_notes_path: ${{ steps.version.outputs.release_notes_path }}
       release_mode: ${{ steps.mode.outputs.release_mode }}
       runtime_image: ${{ steps.mode.outputs.runtime_image }}
       seed_version: ${{ steps.mode.outputs.seed_version }}
-      base_version: ${{ steps.mode.outputs.base_version }}
-      has_migrations: ${{ steps.mode.outputs.has_migrations }}
 
     steps:
       - name: Check out repository
@@ -104,16 +44,9 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Resolve committed release mode and verify baseline
+      - name: Resolve runtime image and build mode
         id: mode
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/release-mode.mjs --published-base
-
-      - name: Validate release entry point and synchronized source
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/validate-release-source.mjs
+        run: node scripts/release-mode.mjs
 
       - name: Resolve explicit Android selection
         id: selection
@@ -122,126 +55,23 @@ jobs:
           BUILD_ANDROID_INPUT: ${{ github.event_name == 'workflow_dispatch' && toJSON(inputs.build_android) || '' }}
         run: node scripts/release-request.mjs --workflow
 
-      - name: Test strict bilingual release-note validation
-        run: node --test scripts/release-request.test.mjs scripts/release-mode.test.mjs scripts/ghcr-updates.test.mjs scripts/validate-release-notes.test.mjs scripts/validate-release-assets.test.mjs scripts/release-workflow-policy.test.mjs scripts/validate-release-source.test.mjs scripts/assemble-release-feed.test.mjs scripts/build-release-app-packages.test.mjs
-
-      - name: Test candidate platform selection
-        run: python3 -m unittest discover -s scripts -p 'test_accept_candidate_update.py'
-
-      - name: Validate application version and bilingual release notes
+      - name: Read package metadata
         id: version
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        shell: bash
         run: |
-          args=()
-          if [[ -n "$BASE_REF" ]]; then
-            args+=(--base-ref "origin/$BASE_REF")
-          fi
-          node scripts/validate-release-notes.mjs "${args[@]}"
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v4.4.0
-        with:
-          version: 9.12.2
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: '.nvmrc'
-          cache: pnpm
-
-      - name: Install Web dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Install browsers for production Reader safety conformance
-        if: steps.mode.outputs.release_mode != 'code-only'
-        run: pnpm --filter @shuku/web exec playwright install --with-deps chromium webkit
-
-      - name: Run Web quality gates
-        if: steps.mode.outputs.release_mode != 'code-only'
-        run: |
-          pnpm --filter @shuku/web lint
-          pnpm --filter @shuku/web typecheck
-          pnpm --filter @shuku/web test
-          pnpm --filter @shuku/web i18n:check
-          pnpm --filter @shuku/web build
-
-      - name: Check quick-update Web module
-        if: steps.mode.outputs.release_mode == 'code-only'
-        run: |
-          pnpm --filter @shuku/web lint
-          pnpm --filter @shuku/web typecheck
-          pnpm --filter @shuku/web i18n:check
-          cd apps/web
-          pnpm exec tsx --test features/updates/application/confirm-update.test.ts features/updates/model/release-notes.test.ts
-
-      - name: Set up Python for backend Reader conformance
-        if: steps.mode.outputs.release_mode != 'code-only' || steps.mode.outputs.has_migrations == 'true'
-        uses: actions/setup-python@v5
-        with:
-          python-version-file: apps/api-python/.python-version
-
-      - name: Set up uv
-        if: steps.mode.outputs.release_mode != 'code-only' || steps.mode.outputs.has_migrations == 'true'
-        uses: astral-sh/setup-uv@v6
-        with:
-          version: "0.11.29"
-
-      - name: Verify quick-update database upgrade
-        if: steps.mode.outputs.release_mode == 'code-only' && steps.mode.outputs.has_migrations == 'true'
-        run: |
-          cd apps/api-python
-          uv run --extra dev --locked pytest -q \
-            tests/integration/modules/imports/test_book_task_shape_migration.py \
-            tests/integration/modules/imports/test_book_task_backfill.py \
-            tests/integration/modules/imports/test_book_scan_gate_migration.py \
-            tests/integration/modules/imports/test_book_completion_migration.py \
-            tests/integration/modules/imports/test_directory_member_cursor_migration.py \
-            tests/integration/modules/imports/test_single_execution_task_migration.py \
-            tests/integration/modules/imports/test_periodic_scan_admission_migration.py \
-            tests/integration/modules/system/test_setting_json_migration.py \
-            tests/integration/modules/imports/test_scan_gap_upgrade.py
-
-      - name: Compare executable Reader safety reports
-        id: reader_conformance
-        if: steps.mode.outputs.release_mode != 'code-only'
-        run: |
-          pnpm --filter @shuku/web conformance:reader-safety
-          uv run --project apps/api-python --locked python apps/api-python/tests/conformance/reader_safety_conformance.py \
-            --output artifacts/reader-safety-conformance/backend.json
-          python3 packages/reader-contracts/verify-reader-safety-conformance.py \
-            --require-consumer BACKEND \
-            --require-consumer WEB \
-            artifacts/reader-safety-conformance/backend.json \
-            artifacts/reader-safety-conformance/web.json
-
-      - name: Upload Reader safety reports
-        if: always() && steps.mode.outputs.release_mode != 'code-only' && steps.reader_conformance.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
-        with:
-          name: reader-safety-web-backend-conformance
-          path: artifacts/reader-safety-conformance/*.json
-          if-no-files-found: error
-
-      - name: Validate fnOS package templates
-        if: steps.mode.outputs.release_mode != 'code-only'
-        env:
-          FNOS_VALIDATE_ONLY: 'true'
-        run: bash scripts/build-fnos-package.sh
+          node -e "const {version} = require('./package.json');
+            const {notesPath} = require('./release-notes/index.json').releases.find(entry => entry.version === version);
+            console.log('app_version=' + version);
+            console.log('release_notes_path=release-notes/' + notesPath)" >> "$GITHUB_OUTPUT"
 
   publish-prod-image:
     name: Publish prod Docker image
-    if: github.ref == 'refs/heads/prod' && needs.validate.outputs.release_mode != 'code-only'
-    needs: [validate, startup-acceptance]
+    if: github.ref == 'refs/heads/prod' && needs.prepare.outputs.release_mode != 'code-only'
+    needs: prepare
     runs-on: ubuntu-latest
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
-
-      - name: Validate application version and bilingual release notes
-        run: node scripts/validate-release-notes.mjs
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -272,46 +102,10 @@ jobs:
           cache-from: type=gha,scope=prod-image
           cache-to: type=gha,mode=max,scope=prod-image
 
-  startup-acceptance:
-    name: Verify real server startup fault boundaries
-    needs: validate
-    if: needs.validate.outputs.release_mode != 'code-only' && github.ref_type != 'tag'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v6
-      - name: Test supervisor with real child processes
-        run: |
-          python3 -m unittest discover -s scripts -p 'test_container_entry.py'
-          python3 -m unittest discover -s scripts -p 'test_container_install.py'
-          python3 -m unittest discover -s scripts -p 'test_container_image.py'
-      - uses: docker/setup-buildx-action@v3
-      - name: Build candidate server image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: apps/web/Dockerfile.prod
-          target: runner
-          platforms: linux/amd64
-          load: true
-          tags: shuku-startup:candidate
-          cache-from: type=gha,scope=startup-acceptance
-          cache-to: type=gha,mode=max,scope=startup-acceptance
-      - name: Verify actual image startup, recovery, crash isolation and core refusal
-        run: |
-          python3 scripts/smoke-container-runtime.py --image shuku-startup:candidate --fault-boundaries
-          python3 scripts/smoke-container-runtime.py --image shuku-startup:candidate --update-boundaries
-      - name: Preserve startup diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: startup-acceptance
-          path: artifacts/startup-acceptance
-
   publish-develop-image:
     name: Publish develop Docker image
-    if: github.ref == 'refs/heads/develop' && needs.validate.outputs.release_mode != 'code-only'
-    needs: [validate, startup-acceptance]
+    if: github.ref == 'refs/heads/develop' && needs.prepare.outputs.release_mode != 'code-only'
+    needs: prepare
     runs-on: ubuntu-latest
 
     steps:
@@ -345,75 +139,20 @@ jobs:
           cache-from: type=gha,scope=develop-image
           cache-to: type=gha,mode=max,scope=develop-image
 
-  mobile-contracts:
-    name: Check mobile contracts without Android
-    needs: validate
-    if: github.ref_type == 'tag' && needs.validate.outputs.release_mode != 'code-only' && needs.validate.outputs.build_android == 'false'
-    permissions:
-      contents: write
-    uses: ./.github/workflows/mobile.yml
-    with:
-      build_android: false
-      stable_release: true
-
   mobile-release:
-    if: github.ref_type == 'tag' && needs.validate.outputs.release_mode != 'code-only' && needs.validate.outputs.build_android == 'true'
-    needs: validate
+    if: github.ref_type == 'tag' && needs.prepare.outputs.release_mode != 'code-only' && needs.prepare.outputs.build_android == 'true'
+    needs: prepare
     permissions:
       contents: write
     uses: ./.github/workflows/mobile.yml
     with:
       build_android: true
       stable_release: true
-      # Stable releases use the existing smoke/safety checks plus owner device acceptance.
-      # The optional full UI suite remains available from the mobile workflow.
-      run_full_android_regression: false
-
-  backend-tests:
-    name: Test backend with production runtime
-    needs: validate
-    if: github.ref_type == 'tag' && needs.validate.outputs.release_mode != 'code-only'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
-        with:
-          python-version-file: apps/api-python/.python-version
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v6
-        with:
-          version: "0.11.29"
-
-      - name: Install audio test runtime
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
-
-      - name: Test Python backend with production runtime version
-        if: needs.validate.outputs.release_mode != 'code-only'
-        # The production image builds this same native library; host tests need it too.
-        # Keep this prerequisite before pytest instead of replacing chapter adapters.
-        working-directory: apps/api-python
-        run: |
-          command -v uv
-          uv --version
-          cmake -S ../../packages/reader-core/native/chapters -B ../../packages/reader-core/native/chapters/build -DCMAKE_BUILD_TYPE=Release
-          cmake --build ../../packages/reader-core/native/chapters/build --config Release
-          ctest --test-dir ../../packages/reader-core/native/chapters/build -C Release --output-on-failure
-          uv run --extra dev --locked pytest -q
-
-      - name: Test supervisor with real child processes
-        run: |
-          python3 -m unittest discover -s scripts -p 'test_container_entry.py'
-          python3 -m unittest discover -s scripts -p 'test_container_install.py'
-          python3 -m unittest discover -s scripts -p 'test_container_image.py'
 
   android-package:
     name: Sign selected Android artifact
-    needs: [validate, mobile-release]
-    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.validate.outputs.build_android == 'true' && needs.mobile-release.result == 'success' && github.ref_type == 'tag' }}
+    needs: [prepare, mobile-release]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.build_android == 'true' && needs.mobile-release.result == 'success' && github.ref_type == 'tag' }}
     runs-on: ubuntu-latest
     outputs:
       artifact_id: ${{ steps.android_bundle.outputs.artifact-id }}
@@ -424,7 +163,7 @@ jobs:
           ARTIFACT_ID: ${{ needs.mobile-release.outputs.stable_artifact_id }}
         run: '[[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]'
       - name: Download checked stable Android APK
-        if: needs.validate.outputs.build_android == 'true'
+        if: needs.prepare.outputs.build_android == 'true'
         uses: actions/download-artifact@v4
         with:
           artifact-ids: ${{ needs.mobile-release.outputs.stable_artifact_id }}
@@ -432,24 +171,24 @@ jobs:
           path: unsigned-android
 
       - name: Set up JDK for stable signing
-        if: needs.validate.outputs.build_android == 'true'
+        if: needs.prepare.outputs.build_android == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Set up Android SDK for stable signing
-        if: needs.validate.outputs.build_android == 'true'
+        if: needs.prepare.outputs.build_android == 'true'
         uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
 
       - name: Install signing tools
-        if: needs.validate.outputs.build_android == 'true'
+        if: needs.prepare.outputs.build_android == 'true'
         run: sdkmanager 'build-tools;36.0.0'
 
       - name: Sign and verify stable Android APK
-        if: needs.validate.outputs.build_android == 'true'
+        if: needs.prepare.outputs.build_android == 'true'
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
@@ -466,8 +205,8 @@ jobs:
           if-no-files-found: error
 
   server-package:
-    name: Build and accept server candidate
-    needs: validate
+    name: Build server candidate
+    needs: prepare
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -477,16 +216,6 @@ jobs:
       artifact_id: ${{ steps.server_bundle.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v6
-      - name: Read and verify package version and bilingual release notes
-        id: version
-        shell: bash
-        run: |
-          if [[ "${GITHUB_REF_TYPE}" == 'tag' ]]; then
-            node scripts/validate-release-notes.mjs --tag "${GITHUB_REF_NAME}"
-          else
-            node scripts/validate-release-notes.mjs
-          fi
-
       - name: Inject official feedback receiver URL
         env:
           FEEDBACK_RECEIVER_URL: ${{ vars.FEEDBACK_RECEIVER_URL }}
@@ -505,6 +234,7 @@ jobs:
               f'"""Official receiver URL injected by the release build."""\n\nRECEIVER_URL = {url!r}\n',
               encoding="utf-8",
           )
+          PY
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
@@ -523,14 +253,14 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Log in to Docker Hub
-        if: needs.validate.outputs.release_mode != 'code-only'
+        if: needs.prepare.outputs.release_mode != 'code-only'
         uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Prepare Docker image tags
-        if: needs.validate.outputs.release_mode != 'code-only'
+        if: needs.prepare.outputs.release_mode != 'code-only'
         id: docker_meta
         uses: docker/metadata-action@v5
         with:
@@ -540,7 +270,7 @@ jobs:
             type=raw,value=release-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Build and push release Docker image
-        if: needs.validate.outputs.release_mode != 'code-only'
+        if: needs.prepare.outputs.release_mode != 'code-only'
         id: release_image
         uses: docker/build-push-action@v6
         with:
@@ -560,29 +290,14 @@ jobs:
             type=gha,mode=max,scope=fnos-versioned-image
             type=registry,ref=gamersgu/shuku-starship-web:buildcache-release,mode=max
 
-      - name: Build and validate applications from the exact target environments
-        if: needs.validate.outputs.release_mode != 'code-only'
+      - name: Build applications from the exact target environments
+        if: needs.prepare.outputs.release_mode != 'code-only'
         env:
           IMAGE_DIGEST: ${{ steps.release_image.outputs.digest }}
         run: bash scripts/build-release-app-packages.sh "gamersgu/shuku-starship-web@$IMAGE_DIGEST" dist/application
 
-      - name: Accept the exact server release image before publication
-        if: needs.validate.outputs.release_mode != 'code-only'
-        env:
-          IMAGE_DIGEST: ${{ steps.release_image.outputs.digest }}
-        run: |
-          python3 scripts/smoke-container-runtime.py --image "gamersgu/shuku-starship-web@$IMAGE_DIGEST" --fault-boundaries
-          python3 scripts/smoke-container-runtime.py --image "gamersgu/shuku-starship-web@$IMAGE_DIGEST" --update-boundaries
-
-      - name: Preserve exact release startup diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-startup-acceptance
-          path: artifacts/startup-acceptance
-
       - name: Install official fnpack
-        if: needs.validate.outputs.release_mode != 'code-only'
+        if: needs.prepare.outputs.release_mode != 'code-only'
         shell: bash
         run: |
           curl --fail --location --retry 3 \
@@ -594,22 +309,22 @@ jobs:
           "$RUNNER_TEMP/fnpack" --help >/dev/null
 
       - name: Build fnOS package
-        if: needs.validate.outputs.release_mode != 'code-only'
+        if: needs.prepare.outputs.release_mode != 'code-only'
         env:
-          APP_VERSION: ${{ steps.version.outputs.app_version }}
+          APP_VERSION: ${{ needs.prepare.outputs.app_version }}
         run: scripts/build-fnos-package.sh
 
       - name: Hash fnOS packages
-        if: needs.validate.outputs.release_mode != 'code-only'
+        if: needs.prepare.outputs.release_mode != 'code-only'
         run: |
           cd dist/fnos
           for package in *.fpk; do sha256sum "$package" > "$package.sha256"; done
 
       - name: Build code-only applications in existing runtimes
-        if: needs.validate.outputs.release_mode == 'code-only'
+        if: needs.prepare.outputs.release_mode == 'code-only'
         env:
-          RUNTIME_IMAGE: ${{ needs.validate.outputs.runtime_image }}
-          SEED_VERSION: ${{ needs.validate.outputs.seed_version }}
+          RUNTIME_IMAGE: ${{ needs.prepare.outputs.runtime_image }}
+          SEED_VERSION: ${{ needs.prepare.outputs.seed_version }}
         run: bash scripts/build-release-app-packages.sh "$RUNTIME_IMAGE" dist/application code-only "$SEED_VERSION"
 
       - name: Upload server candidate artifacts
@@ -622,40 +337,26 @@ jobs:
 
   package:
     name: Assemble verified selected release artifacts
-    needs: [validate, backend-tests, server-package, mobile-contracts, mobile-release, android-package]
+    needs: [prepare, server-package, mobile-release, android-package]
     if: >-
-      ${{ !cancelled() && github.ref_type == 'tag' && needs.validate.result == 'success' &&
+      ${{ !cancelled() && github.ref_type == 'tag' && needs.prepare.result == 'success' &&
           needs.server-package.result == 'success' &&
-          ((needs.validate.outputs.release_mode == 'code-only' && needs.backend-tests.result == 'skipped') ||
-           (needs.validate.outputs.release_mode != 'code-only' && needs.backend-tests.result == 'success')) &&
-          ((needs.validate.outputs.build_android == 'false' &&
-            ((needs.validate.outputs.release_mode == 'code-only' && needs.mobile-contracts.result == 'skipped') ||
-             (needs.validate.outputs.release_mode != 'code-only' && needs.mobile-contracts.result == 'success')) && needs.mobile-release.result == 'skipped' && needs.android-package.result == 'skipped') ||
-           (needs.validate.outputs.build_android == 'true' && needs.mobile-contracts.result == 'skipped' && needs.mobile-release.result == 'success' && needs.android-package.result == 'success')) }}
+          ((needs.prepare.outputs.build_android == 'false' && needs.mobile-release.result == 'skipped' && needs.android-package.result == 'skipped') ||
+           (needs.prepare.outputs.build_android == 'true' && needs.mobile-release.result == 'success' && needs.android-package.result == 'success')) }}
     runs-on: ubuntu-latest
     env:
-      BUILD_ANDROID: ${{ needs.validate.outputs.build_android }}
+      BUILD_ANDROID: ${{ needs.prepare.outputs.build_android }}
     outputs:
       image_digest: ${{ needs.server-package.outputs.image_digest }}
       bundle_id: ${{ steps.bundle.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v6
-      - name: Read and verify package version and bilingual release notes
-        id: version
-        shell: bash
-        run: |
-          if [[ "${GITHUB_REF_TYPE}" == 'tag' ]]; then
-            node scripts/validate-release-notes.mjs --tag "${GITHUB_REF_NAME}"
-          else
-            node scripts/validate-release-notes.mjs
-          fi
-
       - name: Verify candidate artifact identities
         env:
           SERVER_ARTIFACT_ID: ${{ needs.server-package.outputs.artifact_id }}
           ANDROID_ARTIFACT_ID: ${{ needs.android-package.outputs.artifact_id }}
           IMAGE_DIGEST: ${{ needs.server-package.outputs.image_digest }}
-          RELEASE_MODE: ${{ needs.validate.outputs.release_mode }}
+          RELEASE_MODE: ${{ needs.prepare.outputs.release_mode }}
         run: |
           [[ "$SERVER_ARTIFACT_ID" =~ ^[0-9]+$ ]]
           if [[ "$BUILD_ANDROID" == 'true' ]]; then
@@ -671,30 +372,30 @@ jobs:
           merge-multiple: true
           path: dist
       - name: Download this run's signed Android candidate
-        if: needs.validate.outputs.build_android == 'true'
+        if: needs.prepare.outputs.build_android == 'true'
         uses: actions/download-artifact@v4
         with:
           artifact-ids: ${{ needs.android-package.outputs.artifact_id }}
           merge-multiple: true
           path: dist
       - name: Validate complete release bundle
-        run: node scripts/validate-release-assets.mjs dist '${{ steps.version.outputs.release_tag }}'
+        run: node scripts/validate-release-assets.mjs dist "$GITHUB_REF_NAME"
 
       - name: Upload complete release bundle artifact
         id: bundle
         uses: actions/upload-artifact@v4
         with:
-          name: ermao-library-${{ steps.version.outputs.app_version }}-${{ github.run_id }}-${{ github.run_attempt }}-bundle
+          name: ermao-library-${{ needs.prepare.outputs.app_version }}-${{ github.run_id }}-${{ github.run_attempt }}-bundle
           path: dist
           if-no-files-found: error
 
   publish:
     name: Publish verified release artifacts
-    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.package.result == 'success' && github.ref_type == 'tag' }}
-    needs: [validate, package]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.package.result == 'success' && github.ref_type == 'tag' }}
+    needs: [prepare, package]
     runs-on: ubuntu-latest
     env:
-      BUILD_ANDROID: ${{ needs.validate.outputs.build_android }}
+      BUILD_ANDROID: ${{ needs.prepare.outputs.build_android }}
     permissions:
       contents: write
       packages: write
@@ -702,10 +403,6 @@ jobs:
     steps:
       - name: Check out the exact release source
         uses: actions/checkout@v6
-
-      - name: Read and verify release version
-        id: version
-        run: node scripts/validate-release-notes.mjs --tag "${GITHUB_REF_NAME}"
 
       - name: Download the verified bundle from this build
         uses: actions/download-artifact@v4
@@ -715,14 +412,14 @@ jobs:
           path: dist
 
       - name: Verify downloaded release bundle
-        run: node scripts/validate-release-assets.mjs dist '${{ steps.version.outputs.release_tag }}'
+        run: node scripts/validate-release-assets.mjs dist "$GITHUB_REF_NAME"
 
       - name: Set up Docker Buildx for digest promotion
-        if: needs.validate.outputs.release_mode != 'code-only'
+        if: needs.prepare.outputs.release_mode != 'code-only'
         uses: docker/setup-buildx-action@v3
 
       - name: Log in to Docker Hub
-        if: needs.validate.outputs.release_mode != 'code-only'
+        if: needs.prepare.outputs.release_mode != 'code-only'
         uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -742,20 +439,25 @@ jobs:
 
       - name: Publish and anonymously verify OCI update artifacts
         if: github.ref_type == 'tag'
-        run: node scripts/ghcr-updates.mjs dist/application '${{ steps.version.outputs.app_version }}'
+        env:
+          APP_VERSION: ${{ needs.prepare.outputs.app_version }}
+        run: node scripts/ghcr-updates.mjs dist/application "$APP_VERSION"
 
       - name: Prepare strict bilingual Draft Release
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
-          RELEASE_NOTES_PATH: ${{ steps.version.outputs.release_notes_path }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_NOTES_PATH: ${{ needs.prepare.outputs.release_notes_path }}
         shell: bash
         run: |
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             is_draft="$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)"
             if [[ "$is_draft" == 'true' ]]; then
               gh release edit "$RELEASE_TAG" --title "$RELEASE_TAG" --notes-file "$RELEASE_NOTES_PATH"
+            else
+              echo "Release $RELEASE_TAG is already published." >&2
+              exit 1
             fi
           else
             gh release create "$RELEASE_TAG" \
@@ -778,10 +480,10 @@ jobs:
           NODE
 
       - name: Upload complete APK and fnOS bundle to Draft Release
-        if: github.ref_type == 'tag' && needs.validate.outputs.release_mode != 'code-only'
+        if: github.ref_type == 'tag' && needs.prepare.outputs.release_mode != 'code-only'
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           node scripts/validate-release-assets.mjs dist "$RELEASE_TAG"
           assets=(dist/fnos/*.fpk dist/fnos/*.sha256)
@@ -793,18 +495,18 @@ jobs:
           node scripts/validate-release-assets.mjs dist "$RELEASE_TAG" "$RUNNER_TEMP/release-assets.json"
 
       - name: Verify quick Release has no installer attachments
-        if: needs.validate.outputs.release_mode == 'code-only'
+        if: needs.prepare.outputs.release_mode == 'code-only'
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           gh release view "$RELEASE_TAG" --json assets > "$RUNNER_TEMP/release-assets.json"
           node scripts/validate-release-assets.mjs dist "$RELEASE_TAG" "$RUNNER_TEMP/release-assets.json"
 
       - name: Promote verified release Docker image
-        if: github.ref_type == 'tag' && needs.validate.outputs.release_mode != 'code-only'
+        if: github.ref_type == 'tag' && needs.prepare.outputs.release_mode != 'code-only'
         env:
-          APP_VERSION: ${{ steps.version.outputs.app_version }}
+          APP_VERSION: ${{ needs.prepare.outputs.app_version }}
           IMAGE_DIGEST: ${{ needs.package.outputs.image_digest }}
         run: |
           [[ "$IMAGE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo 'Missing or invalid build digest' >&2; exit 1; }
@@ -818,8 +520,8 @@ jobs:
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
-          RELEASE_NOTES_PATH: ${{ steps.version.outputs.release_notes_path }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_NOTES_PATH: ${{ needs.prepare.outputs.release_notes_path }}
         shell: bash
         run: |
           remote_body="$RUNNER_TEMP/release-body.md"
@@ -843,7 +545,7 @@ jobs:
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
+          RELEASE_TAG: ${{ github.ref_name }}
         shell: bash
         run: |
           published_tag="$(gh release view "$RELEASE_TAG" --json tagName,isDraft --jq 'select(.isDraft == false) | .tagName')"

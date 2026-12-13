@@ -2,6 +2,16 @@
 
 本文是测试选择、扩大条件、结果复用及执行入口的唯一详细来源。[根规则](../../AGENTS.md) 定义最小修复和停止条件，[工程实现规范](../engineering-standards.md) 与专项契约定义应保护的行为。控制无必要执行成本，不降低测试真实性。
 
+## 本地提交与发布检查
+
+在仓库根目录运行 `bash scripts/install-local-checks.sh`，为当前克隆安装 pre-commit 和 pre-push。已有钩子保留为同目录的 `.before-ermao` 文件并继续执行，包括 Git LFS。安装一次即可，其他克隆需各自安装。GitHub Actions 只构建和交付，无法补跑未安装或绕过本地钩子的检查。
+
+- `git commit` 自动检查本次索引。也可运行 `bash scripts/local-check.sh`。临时检出只包含暂存快照，不读取未暂存的应用改动。合并请求如需对比目标分支，设置 `LOCAL_CHECK_BASE` 为本地可解析的目标提交 SHA。开发中的定向验证仍按下文选择。
+- 普通提交执行发布脚本测试、Web 检查与构建、Reader 一致性、fnOS 模板、容器监督进程与镜像启动及更新测试。移动相关路径另跑后端移动契约与公共源码检查。快速模式只跑原快速检查和适用的迁移测试。
+- 同步 main 和 develop 后再推正式标签。pre-push 按实际标签提交核对发布来源、请求、模式和版本。普通发布另跑完整后端及原生章节库测试，只有明确选择 Android 时才执行 Gradle、Lint 和设备检查。手动入口为 `bash scripts/local-check.sh vX.Y.Z`。手动标签构建明确选择 Android 时设置 `BUILD_ANDROID_INPUT=true`，不与已接纳请求混用。Beta 手动构建前在目标提交上设置 `BETA_BUILD_NUMBER`，运行 `bash scripts/local-check.sh android-beta`。
+- 使用 Linux 或 Windows 的默认 WSL 发行版，准备 Git、Bash、.nvmrc 对应 Node、pnpm 9.12.2、uv 0.11.29、Python 3、7zip、Playwright 系统依赖和 Docker Buildx。Windows 的 Git 钩子通过 Git Bash 调用 WSL。若 WSL 未提供 Docker 套接字，使用 Docker Desktop 的 docker.exe 和 Windows Python 执行同一镜像验收。首次安装依赖及冷构建会较慢。
+- 正式标签需要 gh 登录、ffmpeg、CMake、C++ 工具链。Android 另需 Git LFS 本地制品、JDK 17、SDK 37.0、Build Tools 36.0.0、Zig 0.14.1 和通过 adb 连接的测试设备。模拟器沿用 API 36、x86_64、Pixel 6 配置。所有脚本使用同一套本地检查，失败后在原提交或标签入口重试。
+
 ## 默认验证
 
 确认原失败、直接原因、预期和实际调用范围后，复用已有测试与工具，选择：
@@ -38,7 +48,7 @@
 
 - 后端：`cd apps/api-python && uv run --extra dev --locked pytest -q`。
 - Web：`cd apps/web && pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e`。
-- Android：[Mobile 工作流](../../.github/workflows/mobile.yml) 的 `run_full_android_regression`。
+- Android：为本地 Android 检查设置 `RUN_FULL_ANDROID_REGRESSION=true`。
 - iOS：使用既有真机工具链运行受影响测试及发布验收，禁止 Simulator 替代。
 
 ## 移动端与设备
@@ -47,7 +57,7 @@
 
 设备连接、安装和运行前检查仅适用于设备操作；普通单元或静态检查不要求设备在线。运行缺口如实记录；KMP 测试、其他平台证据和编译结果不代替实际需要的界面/设备验证。宿主分工不修改既有 CI 矩阵，不删除跨平台测试。
 
-按影响选择已有平台单测、仪器测试或手工入口。Android CI 仪器测试入口为 `apps/mobile/scripts/run-android-emulator-tests.sh`；托管 CI 模拟器只作补充，不替代最终物理设备证据。
+按影响选择已有平台单测、仪器测试或手工入口。Android 本地仪器测试入口为 `apps/mobile/scripts/run-android-emulator-tests.sh`；本地模拟器只作补充，不替代最终物理设备证据。
 
 ## 停止、交付与测试真实性
 
