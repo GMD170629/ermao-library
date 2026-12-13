@@ -1,3 +1,9 @@
+@keyframes transfer-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
 .transferHub {
   --paper: var(--visual-color-app-canvas);
   --rail: var(--visual-color-app-navigation);
@@ -169,11 +175,6 @@
   }
   .spin {
     animation: transfer-spin 1.4s linear infinite;
-  }
-  @keyframes transfer-spin {
-    to {
-      transform: rotate(1turn);
-    }
   }
   .brand {
     font-size: 21px;
