@@ -10,7 +10,6 @@ actor SharedAdministrativeSettingsClient: AdministrativeSettingsClient {
     private var cachedUsers: [String: AdministrativeUser] = [:]
     private var cachedSources: [String: LibrarySource] = [:]
     private var cachedProviderConfigurations: [String: MetadataProviderConfiguration] = [:]
-    private var latestHealthRunID: String?
 
     init(
         repository: any ErmaoShared.AdministrativeSettingsRepository,
@@ -220,8 +219,6 @@ actor SharedAdministrativeSettingsClient: AdministrativeSettingsClient {
     func loadWorkDetailOrder() async throws -> [AdministrativeWorkDetailSection] { let wire: ErmaoShared.WorkDetailTabOrder = try value(try await repository.loadWorkDetailTabOrder(context: context)); return wire.tabs.map(map) }
     func saveWorkDetailOrder(_ order: [AdministrativeWorkDetailSection]) async throws -> [AdministrativeWorkDetailSection] { let wire: ErmaoShared.WorkDetailTabOrder = try value(try await repository.updateWorkDetailTabOrder(context: context, order: ErmaoShared.WorkDetailTabOrder(tabs: order.map(map)))); return wire.tabs.map(map) }
 
-    func loadSystemHealth() async throws -> SystemHealthSnapshot { if let latestHealthRunID { let wire: ErmaoShared.HealthRun = try value(try await repository.loadHealthRun(context: context, runId: latestHealthRunID)); return map(wire) }; return SystemHealthSnapshot(checkedAt: nil, components: []) }
-    func runSystemHealthCheck() async throws -> SystemHealthSnapshot { var wire: ErmaoShared.HealthRun = try value(try await repository.startHealthRun(context: context)); latestHealthRunID = wire.runId; while wire.status == .running { try Task.checkCancellation(); try await Task.sleep(nanoseconds: 600_000_000); wire = try value(try await repository.loadHealthRun(context: context, runId: wire.runId)) }; return map(wire) }
     func loadLogs(filter: LogFilter) async throws -> LogPage { let wire: ErmaoShared.ManagementEventPage = try value(try await repository.listManagementEvents(context: context, filter: managementFilter(filter, pageSize: 100))); return map(wire) }
     func loadLogSettings() async throws -> LogSettings { let wire: ErmaoShared.LogSettings = try value(try await repository.loadLogSettings(context: context)); return LogSettings(retentionDays: Int(wire.storage.retentionDays)) }
     func saveLogSettings(_ settings: LogSettings) async throws -> LogSettings { let wire: ErmaoShared.EventStorage = try value(try await repository.updateLogRetention(context: context, retentionDays: Int32(settings.retentionDays))); return LogSettings(retentionDays: Int(wire.retentionDays)) }

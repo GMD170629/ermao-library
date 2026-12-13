@@ -68,6 +68,54 @@ def persistent_health_client(
     engine.dispose()
 
 
+def _wait_for_health_run(client, run):
+    final = run
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        response = client.get(f"/api/system/health/runs/{run['runId']}")
+        assert response.status_code == 200
+        final = response.json()["data"]["run"]
+        if (
+            final["status"] != "running"
+            and final["summary"]["completed"] == final["summary"]["total"]
+        ):
+            break
+        time.sleep(0.05)
+
+    assert final["status"] in {"completed", "warning", "error"}
+    assert final["summary"]["completed"] == final["summary"]["total"], final
+    return final
+
+
+def test_system_directories_without_libraries(persistent_health_client, test_settings):
+    client, _ = persistent_health_client
+    _setup_admin(client)
+    root = test_settings.resolved_storage_root
+    for name in ("covers", "logs", "secrets"):
+        (root / name).mkdir(parents=True, exist_ok=True)
+
+    def run_check():
+        response = client.post("/api/system/health/runs")
+        assert response.status_code == 201
+        return _wait_for_health_run(client, response.json()["data"]["run"])
+
+    first = run_check()
+    storage = [item for item in first["items"] if item["group"] == "storage"]
+    assert [item["id"] for item in storage] == ["database", "system-directories"]
+    assert storage[1]["status"] == "error"
+    assert storage[1]["messageCode"] == "health.systemDirectories.failed"
+    assert storage[1]["details"]["failures"] == [
+        {"path": str(root / name), "messageCode": "health.directory.missing"}
+        for name in ("indexes", "backups")
+    ]
+    for name in ("indexes", "backups"):
+        (root / name).mkdir()
+    second = run_check()
+    assert first["runId"] != second["runId"]
+    assert second["items"][1]["messageCode"] == "health.systemDirectories.ok"
+    assert second["summary"]["error"] == first["summary"]["error"] - 1
+
+
 def test_manual_health_run_exposes_initial_items_and_reaches_terminal_state(
     persistent_health_client,
     test_settings,
@@ -134,26 +182,14 @@ def test_manual_health_run_exposes_initial_items_and_reaches_terminal_state(
     assert run["summary"]["total"] == len(run["items"])
     assert all(item["status"] == "pending" for item in run["items"])
 
-    final = run
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        response = client.get(f"/api/system/health/runs/{run['runId']}")
-        assert response.status_code == 200
-        final = response.json()["data"]["run"]
-        if (
-            final["status"] != "running"
-            and final["summary"]["completed"] == final["summary"]["total"]
-        ):
-            break
-        time.sleep(0.05)
-
-    assert final["status"] in {"completed", "warning", "error"}
-    assert final["summary"]["completed"] == final["summary"]["total"], final
+    final = _wait_for_health_run(client, run)
     assert all(
         item["status"] in {"ok", "warning", "error", "skipped"}
         for item in final["items"]
     )
     assert not any(item["id"] == "library-directory" for item in final["items"])
+    assert final["items"][1]["messageCode"] == "health.systemDirectories.ok"
+    assert final["summary"]["total"] == 10
     library_root = next(
         item for item in final["items"] if item["id"] == "library:health-library"
     )

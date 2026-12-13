@@ -71,7 +71,6 @@ enum AdministrativeSettingsRoute: Hashable, Sendable {
     case opds
     case backups
     case workDetailOrder
-    case health
     case logs
     case about
 
@@ -97,8 +96,7 @@ enum AdministrativeSettingsRoute: Hashable, Sendable {
              .metadataProviders,
              .metadataProvider,
              .backups,
-             .workDetailOrder,
-             .health:
+             .workDetailOrder:
             false
         default:
             true
@@ -619,26 +617,6 @@ enum AdministrativeWorkDetailSection: String, CaseIterable, Hashable, Sendable {
     case comic
     case audiobook
     case chaptersAndContent
-}
-
-enum HealthStatus: String, Hashable, Sendable {
-    case healthy
-    case warning
-    case failed
-    case checking
-}
-
-struct HealthComponent: Identifiable, Equatable, Sendable {
-    let id: String
-    let name: String
-    let group: String
-    let status: HealthStatus
-    let detail: String?
-}
-
-struct SystemHealthSnapshot: Equatable, Sendable {
-    let checkedAt: Date?
-    let components: [HealthComponent]
 }
 
 enum LogLevel: String, CaseIterable, Hashable, Sendable {

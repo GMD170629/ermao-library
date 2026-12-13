@@ -31,18 +31,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Error
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -297,70 +293,6 @@ fun DetailOrderScreen(
             )
         }
     }
-}
-
-@Composable
-fun HealthScreen(
-    state: AdministrativePageState<HealthSnapshot>,
-    locale: AdministrativeLocale,
-    onCommand: (AdministrativeCommand) -> Unit,
-    onRetry: () -> Unit,
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    AdministrativePage(AdministrativeCopy.SystemHealth, locale, onBack, modifier) {
-        PageStateContent(state, locale, onRetry) { snapshot ->
-            ListItem(
-                headlineContent = { Text("${AdministrativeCopy.LastChecked.text(locale)} ${snapshot.startedAtLabel ?: AdministrativeCopy.NotAvailable.text(locale)}") },
-                supportingContent = { Text("${snapshot.healthyCount} / ${snapshot.totalCount} ${AdministrativeCopy.Healthy.text(locale)}") },
-                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-            )
-            OutlinedButton({ onCommand(AdministrativeCommand.RunHealthCheck) }, enabled = !state.mutationInFlight, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Outlined.MonitorHeart, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                Text(AdministrativeCopy.RunHealthCheck.text(locale)) }
-            HealthGroup.entries.forEach { group ->
-                AdministrativeSection(group.copy(), locale)
-                snapshot.checks.filter { it.group == group }.forEach { check ->
-                    ListItem(
-                        headlineContent = { Text(check.label) },
-                        supportingContent = check.detail?.let { ({ Text(it) }) },
-                        leadingContent = { Icon(check.status.icon(), null, tint = check.status.color()) },
-                        trailingContent = { Text(check.status.copy().text(locale)) },
-                        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                    )
-                    AdministrativeDivider()
-                }
-            }
-        }
-    }
-}
-
-private fun HealthGroup.copy(): AdministrativeCopy = when (this) {
-    HealthGroup.StorageAndDatabase -> AdministrativeCopy.DataAndBackups
-    HealthGroup.BackgroundQueues -> AdministrativeCopy.Queue
-    HealthGroup.FeatureConfiguration -> AdministrativeCopy.SaveConfiguration
-}
-
-private fun HealthStatus.copy(): AdministrativeCopy = when (this) {
-    HealthStatus.Healthy -> AdministrativeCopy.Healthy
-    HealthStatus.Warning -> AdministrativeCopy.Warning
-    HealthStatus.Checking -> AdministrativeCopy.Checking
-    HealthStatus.Failed -> AdministrativeCopy.Failed
-}
-
-private fun HealthStatus.icon() = when (this) {
-    HealthStatus.Healthy -> Icons.Outlined.CheckCircle
-    HealthStatus.Warning -> Icons.Outlined.Warning
-    HealthStatus.Checking -> Icons.Outlined.CheckCircle
-    HealthStatus.Failed -> Icons.Outlined.Error
-}
-
-@Composable
-private fun HealthStatus.color() = when (this) {
-    HealthStatus.Failed -> MaterialTheme.colorScheme.error
-    HealthStatus.Warning -> MaterialTheme.colorScheme.tertiary
-    else -> MaterialTheme.colorScheme.primary
 }
 
 @Composable

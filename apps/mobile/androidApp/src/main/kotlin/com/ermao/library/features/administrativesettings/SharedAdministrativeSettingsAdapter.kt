@@ -13,9 +13,6 @@ import com.ermao.library.shared.modules.administrativesettings.AdministrativeSet
 import com.ermao.library.shared.modules.administrativesettings.BackupRestoreConfirmation as SharedRestoreConfirmation
 import com.ermao.library.shared.modules.administrativesettings.CategoryFilter as SharedCategoryFilter
 import com.ermao.library.shared.modules.administrativesettings.CategoryKind as SharedCategoryKind
-import com.ermao.library.shared.modules.administrativesettings.HealthCheckStatus as SharedHealthCheckStatus
-import com.ermao.library.shared.modules.administrativesettings.HealthRun as SharedHealthRun
-import com.ermao.library.shared.modules.administrativesettings.HealthRunStatus as SharedHealthRunStatus
 import com.ermao.library.shared.modules.administrativesettings.ImportPreferences as SharedImportPreferences
 import com.ermao.library.shared.modules.administrativesettings.ImportTaskFilter as SharedImportTaskFilter
 import com.ermao.library.shared.modules.administrativesettings.ImportTaskState as SharedImportTaskState
@@ -56,7 +53,6 @@ class SharedAdministrativeSettingsAdapter(
     private val sharedContext: SharedContext,
     private val maximumBackupBytes: Int = 512 * 1024 * 1024,
 ) : AdministrativeSettingsRepository {
-    private var currentHealthRun: SharedHealthRun? = null
 
     override suspend fun load(
         context: AdministrativeSettingsContext,
@@ -154,7 +150,6 @@ class SharedAdministrativeSettingsAdapter(
         AdministrativeSettingsRoute.DetailOrder -> sharedRepository.loadWorkDetailTabOrder(sharedContext).map { order ->
             DetailOrderSnapshot(order.tabs.map { DetailSection(it.wireValue, it.wireValue) })
         }
-        is AdministrativeSettingsRoute.Health -> loadHealth(route.runId)
         AdministrativeSettingsRoute.Logs -> loadLogs()
     }
 
@@ -215,10 +210,6 @@ class SharedAdministrativeSettingsAdapter(
             val tabs = command.sectionIds.mapNotNull { id -> SharedDetailTab.entries.firstOrNull { it.wireValue == id } }
             if (tabs.size != command.sectionIds.size || tabs.toSet().size != SharedDetailTab.entries.size) validationFailure("INVALID_DETAIL_ORDER")
             else sharedRepository.updateWorkDetailTabOrder(sharedContext, SharedDetailOrder(tabs)).receipt(command)
-        }
-        AdministrativeCommand.RunHealthCheck -> sharedRepository.startHealthRun(sharedContext).map { run ->
-            currentHealthRun = run
-            AdministrativeCommandReceipt(setOf(AdministrativeSettingsRoute.Health(run.runId)))
         }
         is AdministrativeCommand.SaveLogRetention -> sharedRepository.updateLogRetention(sharedContext, command.days).receipt(command)
         is AdministrativeCommand.ExportLogs -> exportLogs(command)
@@ -298,22 +289,6 @@ class SharedAdministrativeSettingsAdapter(
                 logs = page.logs.map { ImportTaskLogEntry(it.id, it.level, it.message, it.createdAt) },
             )
         }
-    }
-
-    private suspend fun loadHealth(runId: String?): AdministrativeResult<AdministrativePageSnapshot> {
-        val run = when {
-            runId != null -> when (val result = sharedRepository.loadHealthRun(sharedContext, runId)) {
-                is SharedContent -> result.value.also { currentHealthRun = it }
-                is SharedFailure -> return result.toLocalFailure()
-            }
-            else -> currentHealthRun
-        }
-        if (run == null) {
-            return AdministrativeResult.Content(
-                HealthSnapshot(null, null, null, 0, 0, emptyList()),
-            )
-        }
-        return AdministrativeResult.Content(run.toLocal())
     }
 
     private suspend fun loadLogs(): AdministrativeResult<AdministrativePageSnapshot> {
@@ -657,33 +632,6 @@ private fun com.ermao.library.shared.modules.administrativesettings.SmtpSettings
 private fun SmtpSettingsDraft.toShared() = SharedSmtpUpdate(
     host, port, encryption.toShared(), username, newPassword, senderEmail, senderName, maximumAttachmentMegabytes, false,
 )
-
-private fun SharedHealthRun.toLocal() = HealthSnapshot(
-    runId, startedAt.toString(), status.toLocal(), summary.ok, summary.total,
-    items.map { item ->
-        HealthCheck(item.id, item.labelCode, item.group.toHealthGroup(), item.status.toLocal(), item.messageCode)
-    },
-)
-
-private fun SharedHealthRunStatus.toLocal() = when (this) {
-    SharedHealthRunStatus.Running -> HealthStatus.Checking
-    SharedHealthRunStatus.Completed -> HealthStatus.Healthy
-    SharedHealthRunStatus.Warning -> HealthStatus.Warning
-    SharedHealthRunStatus.Error, SharedHealthRunStatus.Failed -> HealthStatus.Failed
-}
-
-private fun SharedHealthCheckStatus.toLocal() = when (this) {
-    SharedHealthCheckStatus.Pending, SharedHealthCheckStatus.Running -> HealthStatus.Checking
-    SharedHealthCheckStatus.Ok, SharedHealthCheckStatus.Skipped -> HealthStatus.Healthy
-    SharedHealthCheckStatus.Warning -> HealthStatus.Warning
-    SharedHealthCheckStatus.Error -> HealthStatus.Failed
-}
-
-private fun String.toHealthGroup() = when {
-    contains("queue", true) || contains("worker", true) -> HealthGroup.BackgroundQueues
-    contains("database", true) || contains("storage", true) || contains("directory", true) -> HealthGroup.StorageAndDatabase
-    else -> HealthGroup.FeatureConfiguration
-}
 
 private fun String.toLogLevel() = when (lowercase()) {
     "debug" -> LogLevel.Debug

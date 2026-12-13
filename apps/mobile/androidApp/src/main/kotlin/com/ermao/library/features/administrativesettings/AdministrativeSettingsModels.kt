@@ -78,9 +78,6 @@ sealed interface AdministrativeSettingsRoute : NavKey {
     data object DetailOrder : AdministrativeSettingsRoute
 
     @Serializable
-    data class Health(val runId: String? = null) : AdministrativeSettingsRoute
-
-    @Serializable
     data object Logs : AdministrativeSettingsRoute
 
 }
@@ -105,7 +102,6 @@ internal fun AdministrativeSettingsRoute.isRetiredMobileRoute(): Boolean = when 
     is AdministrativeSettingsRoute.MetadataProviderEdit,
     AdministrativeSettingsRoute.Backups,
     AdministrativeSettingsRoute.DetailOrder,
-    is AdministrativeSettingsRoute.Health,
     -> true
     else -> false
 }
@@ -555,26 +551,6 @@ data class DetailSection(
     val label: String,
 )
 
-data class HealthSnapshot(
-    val runId: String?,
-    val startedAtLabel: String?,
-    val status: HealthStatus?,
-    val healthyCount: Int,
-    val totalCount: Int,
-    val checks: List<HealthCheck>,
-) : AdministrativePageSnapshot
-
-data class HealthCheck(
-    val id: String,
-    val label: String,
-    val group: HealthGroup,
-    val status: HealthStatus,
-    val detail: String? = null,
-)
-
-enum class HealthGroup { StorageAndDatabase, BackgroundQueues, FeatureConfiguration }
-enum class HealthStatus { Healthy, Warning, Checking, Failed }
-
 data class LogsSnapshot(
     val query: LogQuery,
     val usedMegabytes: Int,
@@ -654,7 +630,6 @@ enum class AdministrativeOperation {
     RestoreBackup,
     DeleteBackup,
     SaveDetailOrder,
-    RunHealthCheck,
     SaveLogRetention,
     ExportLogs,
     ClearInformationalLogs,

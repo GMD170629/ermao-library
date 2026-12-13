@@ -254,16 +254,14 @@ private fun AdministrativePageSnapshot.supports(route: AdministrativeSettingsRou
     AdministrativeSettingsRoute.Opds -> this is OpdsSnapshot
     AdministrativeSettingsRoute.Backups -> this is BackupsSnapshot
     AdministrativeSettingsRoute.DetailOrder -> this is DetailOrderSnapshot
-    is AdministrativeSettingsRoute.Health -> this is HealthSnapshot
     AdministrativeSettingsRoute.Logs -> this is LogsSnapshot
 }
 
 private fun AdministrativeSettingsRoute.supportsPolling(): Boolean =
-    this is AdministrativeSettingsRoute.ImportScanJob || this is AdministrativeSettingsRoute.Health
+    this is AdministrativeSettingsRoute.ImportScanJob
 
 private fun AdministrativePageSnapshot.pollingActive(): Boolean = when (this) {
     is ImportScanJobSnapshot -> job.active
-    is HealthSnapshot -> status == HealthStatus.Checking
     else -> false
 }
 

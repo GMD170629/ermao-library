@@ -177,9 +177,15 @@ def _item(
 def _initial_items(db: Session, settings: Settings) -> list[dict[str, Any]]:
     items = [
         _item("database", "storage", "health.item.database", "database"),
+        _item(
+            "system-directories",
+            "storage",
+            "health.item.systemDirectories",
+            "systemDirectories",
+        ),
     ]
-    folders = db.scalars(
-        select(Library)
+    folders = db.execute(
+        select(Library.id, Library.root_path, Library.name)
         .where(Library.enabled.is_(True) & Library.deletion_requested_at.is_(None))
         .order_by(Library.created_at, Library.id)
     ).all()
@@ -197,50 +203,6 @@ def _initial_items(db: Session, settings: Settings) -> list[dict[str, Any]]:
                 },
             )
         )
-    # Book roots are the configured Library.root_path entries above.
-    directories = [
-        ("storage-root", "health.item.storageRoot", settings.resolved_storage_root),
-        (
-            "database-directory",
-            "health.item.databaseDirectory",
-            settings.database_path.parent,
-        ),
-        (
-            "covers-directory",
-            "health.item.coversDirectory",
-            settings.resolved_storage_root / "covers",
-        ),
-        (
-            "indexes-directory",
-            "health.item.indexesDirectory",
-            settings.resolved_storage_root / "indexes",
-        ),
-        (
-            "backups-directory",
-            "health.item.backupsDirectory",
-            settings.resolved_storage_root / "backups",
-        ),
-        (
-            "logs-directory",
-            "health.item.logsDirectory",
-            settings.resolved_storage_root / "logs",
-        ),
-        (
-            "secrets-directory",
-            "health.item.secretsDirectory",
-            settings.resolved_storage_root / "secrets",
-        ),
-    ]
-    items.extend(
-        _item(
-            item_id,
-            "storage",
-            label,
-            "directory",
-            options={"path": str(path), "writable": True},
-        )
-        for item_id, label, path in directories
-    )
     items.extend(
         [
             _item(
@@ -490,6 +452,27 @@ def _directory_result(options: dict[str, Any]) -> tuple[str, str, dict[str, Any]
     return "ok", "health.directory.ok", details
 
 
+def _system_directories_result(settings: Settings) -> tuple[str, str, dict[str, Any]]:
+    root = settings.resolved_storage_root
+    paths = (
+        root,
+        settings.database_path.parent,
+        root / "covers",
+        root / "indexes",
+        root / "backups",
+        root / "logs",
+        root / "secrets",
+    )
+    failures = []
+    for path in paths:
+        status, code, _ = _directory_result({"path": str(path), "writable": True})
+        if status == "error":
+            failures.append({"path": str(path), "messageCode": code})
+    if failures:
+        return "error", "health.systemDirectories.failed", {"failures": failures}
+    return "ok", "health.systemDirectories.ok", {}
+
+
 def _database_result(db: Session) -> tuple[str, str, dict[str, Any]]:
     try:
         probe_database(db)
@@ -698,6 +681,8 @@ def _execute_item_result(
 ) -> tuple[str, str, dict[str, Any]]:
     kind = str(item["kind"])
     options = dict(item.get("options") or {})
+    if kind == "systemDirectories":
+        return _system_directories_result(settings)
     if kind == "directory":
         return _directory_result(options)
     if kind not in {"database", "queue", "smtp", "providers"}:

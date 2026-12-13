@@ -51,7 +51,6 @@ class AdministrativeSettingsViewModelTest {
             AdministrativeSettingsRoute.MetadataProviderEdit("provider"),
             AdministrativeSettingsRoute.Backups,
             AdministrativeSettingsRoute.DetailOrder,
-            AdministrativeSettingsRoute.Health(),
         )
 
         assertTrue(retired.all(AdministrativeSettingsRoute::isRetiredMobileRoute))

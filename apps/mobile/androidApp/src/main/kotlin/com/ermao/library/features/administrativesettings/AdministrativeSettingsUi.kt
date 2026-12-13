@@ -90,9 +90,7 @@ fun AdministrativeSettingsDestination(
     val state = states[stateRoute] ?: AdministrativeScreenState()
     LaunchedEffect(stateRoute) { viewModel.load(stateRoute) }
     LaunchedEffect(stateRoute, state.snapshot) {
-        if ((state.snapshot as? ImportScanJobSnapshot)?.job?.active == true ||
-            (state.snapshot as? HealthSnapshot)?.let { it.status == HealthStatus.Checking } == true
-        ) viewModel.poll(stateRoute)
+        if ((state.snapshot as? ImportScanJobSnapshot)?.job?.active == true) viewModel.poll(stateRoute)
     }
     var passwordResetRevision by remember(route) { mutableStateOf(0) }
     val currentRoute by rememberUpdatedState(route)
@@ -207,9 +205,6 @@ fun AdministrativeSettingsDestination(
         AdministrativeSettingsRoute.DetailOrder -> DetailOrderScreen(
             state.typed(), locale, viewModel::execute, { viewModel.load(route, true) }, onBack, modifier,
         )
-        is AdministrativeSettingsRoute.Health -> HealthScreen(
-            state.typed(), locale, viewModel::execute, { viewModel.load(route, true) }, onBack, modifier,
-        )
         AdministrativeSettingsRoute.Logs -> LogsScreen(
             state.typed(), locale, viewModel::execute, { viewModel.load(route, true) }, onBack, modifier,
         )
@@ -221,8 +216,7 @@ fun AdministrativeSettingsDestination(
 /** Diagnostic results stay in their existing persistent result rows. */
 internal fun administrativeSuccessText(operation: AdministrativeOperation, locale: AdministrativeLocale): String? =
     when (operation) {
-        AdministrativeOperation.TestSmtp, AdministrativeOperation.TestMetadataProvider,
-        AdministrativeOperation.RunHealthCheck -> null
+        AdministrativeOperation.TestSmtp, AdministrativeOperation.TestMetadataProvider -> null
         AdministrativeOperation.SaveKindle, AdministrativeOperation.SaveSmtp,
         AdministrativeOperation.SaveUser,
         AdministrativeOperation.SaveLibrarySource, AdministrativeOperation.SaveImportPreferences,

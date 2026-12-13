@@ -231,6 +231,66 @@ test('SMTP test displays connection failure and allows retry', async ({ page }) 
   await expect.poll(() => attempts).toBe(2);
 });
 
+for (const locale of ['zh-CN', 'en-US'] as const) {
+  test(`system health groups internal paths and keeps imports separate (${locale})`, async ({ page }) => {
+    await mockSettingsApi(page, locale);
+    const zh = locale === 'zh-CN';
+    let round = 0;
+    function snapshot(done: boolean) {
+      const failed = round === 1;
+      const items = [
+        { id: 'system-directories', labelCode: 'health.item.systemDirectories', group: 'storage',
+          status: !done ? 'running' : failed ? 'error' : 'ok',
+          messageCode: !done ? 'health.running' : failed ? 'health.systemDirectories.failed' : 'health.systemDirectories.ok',
+          details: done && failed ? { failures: [
+            { path: '/indexes', messageCode: 'health.directory.missing' },
+            { path: '/backups', messageCode: 'health.directory.notWritable' }
+          ] } : {} },
+        ...['小说', ''].map((name, index) => ({
+          id: 'library:' + index, labelCode: 'health.item.importFolder', group: 'storage',
+          options: { name, path: '/books/' + index }, details: {}
+        })),
+        { id: 'config:providers', labelCode: 'health.item.providers', group: 'configuration', details: {} }
+      ].map((item) => ({
+        status: done ? 'ok' : 'pending',
+        messageCode: done ? (item.group === 'storage' ? 'health.directory.ok' : 'health.providers.ok') : 'health.pending',
+        ...item
+      }));
+      return {
+        runId: String(round), version: done ? 10 : 1, status: done ? (failed ? 'error' : 'completed') : 'running',
+        startedAt: Date.now(), finishedAt: done ? Date.now() : null, items,
+        groups: ['storage', 'configuration'].map(id => ({ id, labelCode: 'health.group.' + id })),
+        summary: { total: 4, completed: done ? 4 : 0, ok: done ? (failed ? 3 : 4) : 0, error: done && failed ? 1 : 0, skipped: 0, warning: 0 }
+      };
+    }
+    await page.route('**/api/system/health/runs', route => {
+      round += 1;
+      return route.fulfill({ json: { ok: true, data: { run: snapshot(false) } } });
+    });
+    await page.route('**/api/system/health/runs/*/events?*', route => route.fulfill({
+      contentType: 'text/event-stream',
+      body: 'event: run.completed\ndata: ' + JSON.stringify({ run: snapshot(true) }) + '\n\n'
+    }));
+    await page.goto('/settings/health');
+    const button = page.getByRole('button', { name: zh ? '运行健康检查' : 'Run health check' });
+    await button.click();
+    await expect(page.getByText(zh ? '系统目录异常数量：2' : 'System directories with errors: 2')).toBeVisible();
+    await expect(page.locator('article')).toHaveCount(4);
+    await expect(page.getByRole('heading', { name: zh ? '元数据数据源' : 'Metadata Providers' })).toBeVisible();
+    for (const name of ['小说', '/books/1']) {
+      await expect(page.getByRole('heading', { name: (zh ? '导入目录：' : 'Import directory: ') + name })).toBeVisible();
+    }
+    await page.locator('article summary').click();
+    await expect(page.locator('article li')).toHaveCount(2);
+    await expect(page.locator('article li').first()).toContainText('/indexes');
+    await expect(page.locator('article li').last()).toContainText('/backups');
+    await expect(page.locator('article').filter({ hasText: 'health.' })).toHaveCount(0);
+    await button.click();
+    await expect(page.getByText(zh ? '系统目录访问正常' : 'System directories are accessible')).toBeVisible();
+    await expect(page.locator('article li')).toHaveCount(0);
+  });
+}
+
 test('settings tab starts its selected animation before the route is confirmed', async ({ page }) => {
   await page.goto('/settings/organize?tab=queue');
   const providersTab = page.locator('a[href="/settings/organize?tab=providers"]');

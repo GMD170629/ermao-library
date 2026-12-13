@@ -103,7 +103,6 @@ private fun AdministrativeSettingsRoute.group(): ManagementGroup = when (this) {
     AdministrativeSettingsRoute.Root,
     AdministrativeSettingsRoute.Backups,
     AdministrativeSettingsRoute.DetailOrder,
-    is AdministrativeSettingsRoute.Health,
     AdministrativeSettingsRoute.Logs,
     -> ManagementGroup.System
 }
@@ -138,7 +137,6 @@ private fun AdministrativeSettingsRoute.title(): AdministrativeCopy = when (this
     AdministrativeSettingsRoute.Opds -> AdministrativeCopy.Opds
     AdministrativeSettingsRoute.Backups -> AdministrativeCopy.DataAndBackups
     AdministrativeSettingsRoute.DetailOrder -> AdministrativeCopy.WorkDetailOrder
-    is AdministrativeSettingsRoute.Health -> AdministrativeCopy.SystemHealth
     AdministrativeSettingsRoute.Logs -> AdministrativeCopy.SystemLogs
 }
 

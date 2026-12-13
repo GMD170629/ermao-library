@@ -6,7 +6,7 @@ enum AdministrativeCopyKey: String, CaseIterable, Sendable {
     case managementTitle, librarySection, organizeSection, serviceSection, systemSection
     case librarySources, importTasks, importPreferences, organizeQueue
     case metadataProviders, usersPermissions, emailKindle, kindleQueue, opds, backups
-    case workDetailOrder, systemHealth, systemLogs, enhancedAbout
+    case workDetailOrder, systemLogs, enhancedAbout
     case loading, retry, save, saved, cancel, delete, remove, add, edit, done, close
     case all, active, failed, error, completed, enabled, disabled, available, unavailable, manual, undone
     case search, empty, unknown, test, testing, refresh, rescan, clearCompleted
@@ -59,9 +59,7 @@ enum AdministrativeCopyKey: String, CaseIterable, Sendable {
     case deleteBackupMessage, backupBookCount, backupProgressCount, backupLibraryCount
     case workOrderTitle, workOrderHint, restoreDefault, saveOrder
     case overview, ebook, comic, audiobook, chaptersContent
-    case healthTitle, lastChecked, runHealthCheck
-    case directoryDatabase, backgroundQueues
-    case featureConfiguration, healthy, warning, checking
+    case warning
     case debugLog, logsTitle, searchLogs, allLevels, allSources, recentSevenDays, logRetention
     case manageLogs, exportFiltered, clearInformationWarning, saveRetention, retentionDays
     case clearLogsTitle, clearLogsMessage, clearAllLogs, information
@@ -133,7 +131,7 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .metadataProviders: "Metadata Providers",
         .usersPermissions: "Users & Permissions", .emailKindle: "Email & Kindle",
         .kindleQueue: "Kindle Send Queue", .opds: "OPDS", .backups: "Data & Backups",
-        .workDetailOrder: "Work Detail Order", .systemHealth: "System Health", .systemLogs: "System Logs",
+        .workDetailOrder: "Work Detail Order", .systemLogs: "System Logs",
         .enhancedAbout: "About Ermao Library", .loading: "Loading…", .retry: "Retry", .save: "Save",
         .saved: "Saved", .cancel: "Cancel", .delete: "Delete", .remove: "Remove", .add: "Add",
         .edit: "Edit", .done: "Done", .close: "Close", .all: "All", .active: "Active",
@@ -234,9 +232,7 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .workOrderTitle: "Work Detail Order", .workOrderHint: "Media sections without content are hidden automatically.",
         .restoreDefault: "Restore Default", .saveOrder: "Save Order", .overview: "Overview", .ebook: "Ebook",
         .comic: "Comic", .audiobook: "Audiobook", .chaptersContent: "Chapters & Content",
-        .healthTitle: "System Health", .lastChecked: "Last Checked", .runHealthCheck: "Run Health Check",
-        .directoryDatabase: "Directories & Database", .backgroundQueues: "Background Queues",
-        .featureConfiguration: "Feature Configuration", .healthy: "Healthy", .warning: "Warning", .checking: "Checking",
+        .warning: "Warning",
         .logsTitle: "System Logs", .searchLogs: "Search summary, action, or related object", .allLevels: "All Levels",
         .allSources: "All Sources", .recentSevenDays: "Last 7 Days", .debugLog: "Debug", .logRetention: "Log Retention",
         .manageLogs: "Manage Logs", .exportFiltered: "Export Filtered Results",
@@ -285,7 +281,7 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .systemSection: "系统", .librarySources: "书库来源", .importTasks: "导入任务", .importPreferences: "导入偏好",
         .organizeQueue: "智能整理", .metadataProviders: "元数据提供者",
         .usersPermissions: "用户与权限", .emailKindle: "邮件与 Kindle", .kindleQueue: "Kindle 发送队列",
-        .opds: "OPDS", .backups: "数据与备份", .workDetailOrder: "作品详情顺序", .systemHealth: "系统健康",
+        .opds: "OPDS", .backups: "数据与备份", .workDetailOrder: "作品详情顺序",
         .systemLogs: "系统日志", .enhancedAbout: "关于二毛图书", .loading: "正在加载…", .retry: "重试",
         .save: "保存", .saved: "已保存", .cancel: "取消", .delete: "删除", .remove: "移除", .add: "新增",
         .edit: "编辑", .done: "完成", .close: "关闭", .all: "全部", .active: "进行中", .failed: "失败", .error: "错误",
@@ -368,10 +364,7 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .backupProgressCount: "条进度", .backupLibraryCount: "个书库", .workOrderTitle: "作品详情顺序",
         .workOrderHint: "不包含内容的媒体将自动隐藏。", .restoreDefault: "恢复默认", .saveOrder: "保存顺序",
         .overview: "简介", .ebook: "电子书", .comic: "漫画", .audiobook: "有声书", .chaptersContent: "章节与内容",
-        .healthTitle: "系统健康", .lastChecked: "上次检查", .runHealthCheck: "运行健康检查",
-        .directoryDatabase: "目录与数据库",
-        .backgroundQueues: "后台队列", .featureConfiguration: "功能配置", .healthy: "正常", .warning: "警告",
-        .checking: "检查中", .logsTitle: "系统日志", .searchLogs: "搜索错误信息", .allLevels: "全部级别",
+        .warning: "警告", .logsTitle: "系统日志", .searchLogs: "搜索错误信息", .allLevels: "全部级别",
         .allSources: "全部来源", .recentSevenDays: "近 7 天", .debugLog: "调试", .logRetention: "日志保留天数", .manageLogs: "管理日志",
         .exportFiltered: "导出筛选结果", .clearInformationWarning: "清理信息与警告", .saveRetention: "保存保留天数",
         .retentionDays: "保留天数（包含今天）", .clearLogsTitle: "清空全部管理日志？",
@@ -390,59 +383,4 @@ extension AdministrativeCopyCatalog {
     func formatted(_ key: AdministrativeCopyKey, _ arguments: CVarArg...) -> String {
         String(format: self[key], locale: Locale(identifier: locale.rawValue), arguments: arguments)
     }
-
-    func healthText(_ code: String) -> String {
-        guard let values = Self.healthValues[code] else {
-            return locale == .zhCN ? "未知检查项目" : "Unknown check item"
-        }
-        return locale == .zhCN ? values.zhCN : values.enUS
-    }
-
-    private static let healthValues: [String: (enUS: String, zhCN: String)] = [
-        "health.group.storage": ("Directories & Database", "目录与数据库"),
-        "health.group.queues": ("Background Queues", "后台队列"),
-        "health.group.configuration": ("Feature Configuration", "功能配置"),
-        "health.item.database": ("Database Connection", "数据库连接"),
-        "health.item.importFolder": ("Enabled Import Directories", "启用的导入目录"),
-        "health.item.storageRoot": ("Storage Root", "存储根目录"),
-        "health.item.databaseDirectory": ("Database Directory", "数据库目录"),
-        "health.item.libraryDirectory": ("Library Directory", "书库目录"),
-        "health.item.coversDirectory": ("Covers Directory", "封面目录"),
-        "health.item.indexesDirectory": ("Indexes Directory", "索引目录"),
-        "health.item.backupsDirectory": ("Backups Directory", "备份目录"),
-        "health.item.logsDirectory": ("Logs Directory", "日志目录"),
-        "health.item.secretsDirectory": ("Secrets Directory", "密钥目录"),
-        "health.item.importQueue": ("Import Queue", "导入队列"),
-        "health.item.downloadQueue": ("Download Queue", "下载队列"),
-        "health.item.kindleQueue": ("Kindle Send Queue", "Kindle 发送队列"),
-        "health.item.metadataQueue": ("Metadata Recognition Queue", "元数据识别队列"),
-        "health.item.smtp": ("Kindle / SMTP Configuration", "Kindle / SMTP 配置"),
-        "health.item.metadataProviders": ("Metadata Providers", "元数据数据源"),
-        "health.pending": ("Waiting for check", "等待检查"),
-        "health.running": ("Checking", "正在检查"),
-        "health.directory.ok": ("Directory permissions are valid", "目录权限正常"),
-        "health.directory.notConfigured": ("Directory is not configured", "目录尚未配置"),
-        "health.directory.missing": ("Directory does not exist", "目录不存在"),
-        "health.directory.notDirectory": ("Configured path is not a directory", "配置路径不是目录"),
-        "health.directory.notReadable": ("Directory cannot be read or traversed", "目录不可读取或遍历"),
-        "health.directory.notWritable": ("Directory is not writable", "目录不可写入"),
-        "health.database.ok": ("Database connection is healthy", "数据库连接正常"),
-        "health.database.error": ("Database connection failed", "数据库连接失败"),
-        "health.queue.disabled": ("Queue is disabled", "队列已停用"),
-        "health.queue.noHeartbeat": ("No queue heartbeat received", "未收到队列运行心跳"),
-        "health.queue.stale": ("Queue heartbeat is stale", "队列心跳已过期"),
-        "health.queue.recentError": ("Queue is running but recently reported an error", "队列运行中，但最近出现错误"),
-        "health.queue.ok": ("Queue is running normally", "队列运行正常"),
-        "health.smtp.invalid": ("SMTP configuration is invalid", "SMTP 配置无效"),
-        "health.smtp.notConfigured": ("SMTP is not configured", "SMTP 尚未配置"),
-        "health.smtp.connectionFailed": ("SMTP connection or authentication failed", "SMTP 连接或认证失败"),
-        "health.smtp.noRecipients": ("SMTP works, but no user has configured a Kindle address", "SMTP 正常，但尚无用户配置 Kindle 邮箱"),
-        "health.smtp.ok": ("SMTP connection, encryption, and authentication are healthy", "SMTP 连接、加密与认证正常"),
-        "health.providers.noneEnabled": ("No metadata provider is enabled", "尚未启用元数据数据源"),
-        "health.providers.failed": ("One or more metadata providers failed", "一个或多个数据源连接失败"),
-        "health.providers.ok": ("Enabled metadata providers are healthy", "已启用的数据源连接正常"),
-        "health.check.failed": ("Check execution failed", "检查执行失败"),
-        "health.run.interrupted": ("Service interruption prevented check completion", "服务中断，检查未能完成"),
-        "health.unknownCheck": ("Unknown check item", "未知检查项目")
-    ]
 }

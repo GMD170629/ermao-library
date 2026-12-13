@@ -56,18 +56,6 @@ final class AdministrativeSettingsTests: XCTestCase {
         }
     }
 
-    func testHealthCodesAreLocalizedInsteadOfDisplayedAsServerKeys() {
-        let zh = AdministrativeCopyCatalog(locale: .zhCN)
-        let en = AdministrativeCopyCatalog(locale: .enUS)
-
-        XCTAssertEqual(zh.healthText("health.item.database"), "数据库连接")
-        XCTAssertEqual(zh.healthText("health.queue.ok"), "队列运行正常")
-        XCTAssertEqual(en.healthText("health.item.database"), "Database Connection")
-        XCTAssertEqual(en.healthText("health.queue.ok"), "Queue is running normally")
-        XCTAssertEqual(zh.healthText("server.future.health.code"), "未知检查项目")
-        XCTAssertEqual(en.healthText("server.future.health.code"), "Unknown check item")
-    }
-
     @MainActor
     func testStoreCopyTracksAChangedLocale() {
         let store = AdministrativeSettingsStore(
@@ -89,8 +77,6 @@ final class AdministrativeSettingsTests: XCTestCase {
         let admin = AdministrativePermission(isAdmin: true, canManageSystem: true)
 
         XCTAssertTrue(member.permits(.emailAndKindle))
-        XCTAssertFalse(member.permits(.health))
-        XCTAssertFalse(systemManager.permits(.health))
         XCTAssertTrue(systemManager.permits(.logs))
         XCTAssertFalse(systemManager.permits(.users))
         XCTAssertTrue(admin.permits(.users))
@@ -116,7 +102,6 @@ final class AdministrativeSettingsTests: XCTestCase {
             .metadataProvider(providerID: "provider"),
             .backups,
             .workDetailOrder,
-            .health,
         ]
 
         XCTAssertTrue(retired.allSatisfy { !$0.isAvailableOnMobile && !manager.permits($0) })
@@ -386,7 +371,6 @@ private final class AdministrativeSettingsClientFake: AdministrativeSettingsClie
     func loadOPDSConfiguration() async throws -> OPDSConfiguration { try fail(); return .init(enabled: false, publicBaseURL: "", catalogURL: nil, running: false) }; func saveOPDSConfiguration(_ configuration: OPDSConfiguration) async throws -> OPDSConfiguration { try fail(); return configuration }
     func loadBackups() async throws -> [BackupRecord] { try fail(); return [] }; func createBackup() async throws -> BackupRecord { try fail(); throw AdministrativeFailure(kind: .notFound, code: "fixture") }; func prepareBackupExport(id: String) async throws -> AdministrativeExportFile { try fail(); throw AdministrativeFailure(kind: .notFound, code: "fixture") }; func restoreBackup(id: String, confirmation: String) async throws { try fail() }; func deleteBackup(id: String) async throws { try fail() }
     func loadWorkDetailOrder() async throws -> [AdministrativeWorkDetailSection] { try fail(); return AdministrativeWorkDetailSection.allCases }; func saveWorkDetailOrder(_ order: [AdministrativeWorkDetailSection]) async throws -> [AdministrativeWorkDetailSection] { try fail(); return order }
-    func loadSystemHealth() async throws -> SystemHealthSnapshot { try fail(); return .init(checkedAt: nil, components: []) }; func runSystemHealthCheck() async throws -> SystemHealthSnapshot { try await loadSystemHealth() }
     func loadLogs(filter: LogFilter) async throws -> LogPage { try fail(); return .init(events: [], usedBytes: 0, retentionDays: 1) }; func loadLogSettings() async throws -> LogSettings { try fail(); return .init(retentionDays: 50) }; func saveLogSettings(_ settings: LogSettings) async throws -> LogSettings { try fail(); return settings }; func prepareLogExport(filter: LogFilter) async throws -> AdministrativeExportFile { try fail(); throw AdministrativeFailure(kind: .notFound, code: "fixture") }; func clearLogs() async throws { try fail() }
     func loadAbout() async throws -> AdministrativeAbout { try fail(); return .init(appVersion: "", appBuild: "", serverVersion: "", supportedFormats: [], license: "", repositoryURL: nil, releases: []) }
 }

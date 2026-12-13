@@ -13,9 +13,10 @@ type HealthItem = {
   id: string;
   group: string;
   labelCode: string;
+  options?: { name?: string | null; path?: string };
   status: CheckStatus;
   messageCode: string;
-  details: Record<string, unknown>;
+  details: Record<string, unknown> & { failures?: Array<{ path: string; messageCode: string }> };
   startedAt?: number | null;
   finishedAt?: number | null;
   durationMs?: number | null;
@@ -36,6 +37,8 @@ const LABELS: Record<string, string> = {
   'health.group.storage': '目录与数据库',
   'health.group.queues': '后台队列',
   'health.group.configuration': '功能配置',
+  'health.item.systemDirectories': '系统目录',
+  'health.item.providers': '元数据数据源',
   'health.item.database': '数据库连接',
   'health.item.importFolder': '启用的导入目录',
   'health.item.storageRoot': '存储根目录',
@@ -57,7 +60,8 @@ const LABELS: Record<string, string> = {
 const MESSAGES: Record<string, string> = {
   'health.pending': '等待检查',
   'health.running': '正在检查',
-  'health.directory.ok': '目录权限正常',
+  'health.systemDirectories.ok': '系统目录访问正常',
+  'health.directory.ok': '目录访问正常',
   'health.directory.notConfigured': '目录尚未配置',
   'health.directory.missing': '目录不存在',
   'health.directory.notDirectory': '配置路径不是目录',
@@ -110,6 +114,15 @@ function terminal(run: HealthRun | null) {
 export function SystemHealthSettingsPage() {
   const { t, locale } = useI18n();
   const toast = useToast();
+
+  function itemLabel(item: HealthItem) {
+    if (item.labelCode === 'health.item.importFolder') {
+      const name = item.options?.name?.trim() || item.options?.path;
+      if (name) return t('导入目录：{name}', { name });
+    }
+    return t(LABELS[item.labelCode] ?? '未知检查项目');
+  }
+
   const [run, setRun] = useState<HealthRun | null>(null);
   const [starting, setStarting] = useState(false);
   const [streamMode, setStreamMode] = useState<'idle' | 'sse' | 'polling'>('idle');
@@ -119,8 +132,12 @@ export function SystemHealthSettingsPage() {
   const errorsRef = useRef(0);
   const allowNavigationRef = useRef(false);
 
-  const applySnapshot = useCallback((next: HealthRun) => {
-    setRun((current) => !current || next.version >= current.version ? next : current);
+  const latestRun = useRef<HealthRun | null>(null);
+  const applySnapshot = useCallback((next: HealthRun, start = false) => {
+    const current = latestRun.current;
+    if (!start && current && (next.runId !== current.runId || next.version < current.version)) return;
+    latestRun.current = next;
+    setRun(next);
     sessionStorage.setItem('shuku.activeHealthRunId', next.runId);
     if (terminal(next)) {
       sessionStorage.removeItem('shuku.activeHealthRunId');
@@ -219,8 +236,8 @@ export function SystemHealthSettingsPage() {
       const response = await fetch('/api/system/health/runs', { method: 'POST' });
       const payload = await response.json() as RunPayload;
       if (!payload.ok || !payload.data?.run) throw new Error(payload.error?.message ?? t('启动健康检查失败'));
-      applySnapshot(payload.data.run);
-      subscribe(payload.data.run.runId, 0);
+      applySnapshot(payload.data.run, true);
+      if (!terminal(payload.data.run)) subscribe(payload.data.run.runId, 0);
     } catch (reason) {
       toast.error('启动健康检查失败', reason instanceof Error ? reason.message : t('请稍后重试'));
     } finally {
@@ -251,7 +268,7 @@ export function SystemHealthSettingsPage() {
                 ? t('已完成 {completed} / {total} 项 · 用时 {seconds} 秒', { completed: run.summary.completed, total: run.summary.total, seconds: Math.round(elapsed / 1000) })
                 : t('健康检查只会在你手动执行时运行。')}
             </p>
-            {current ? <p aria-live="polite" className="mt-1 text-sm font-medium text-blue-700">{t('正在检查：{item}', { item: t(LABELS[current.labelCode] ?? current.labelCode) })}</p> : null}
+            {current ? <p aria-live="polite" className="mt-1 text-sm font-medium text-blue-700">{t('正在检查：{item}', { item: itemLabel(current) })}</p> : null}
           </div>
           <div className="flex flex-wrap gap-2">
             <Button icon={RefreshCw} loading={starting || isRunning} loadingText={isRunning ? t('检查中') : t('启动中')} onClick={() => void execute()} disabled={isRunning}>
@@ -285,6 +302,7 @@ export function SystemHealthSettingsPage() {
               <div className="mt-3 grid gap-3 lg:grid-cols-2">
                 {items.map((item) => {
                   const visual = statusVisual(item.status);
+                  const failures = item.details?.failures;
                   const detailEntries = Object.entries(item.details ?? {}).filter(([, value]) => value !== null && value !== undefined && value !== '');
                   return (
                     <article key={item.id} className={`rounded-2xl border p-4 ${visual.bg}`}>
@@ -292,15 +310,25 @@ export function SystemHealthSettingsPage() {
                         <visual.Icon size={20} className={`mt-0.5 shrink-0 ${visual.color} ${visual.spin ? 'animate-spin' : ''}`} />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <h3 className="font-medium text-[#2A2825]">{t(LABELS[item.labelCode] ?? item.labelCode)}</h3>
+                            <h3 className="font-medium text-[#2A2825]">{itemLabel(item)}</h3>
                             <span className={`text-xs font-semibold ${visual.color}`}>{t(statusLabel(item.status))}</span>
                           </div>
-                          <p className="mt-1 text-sm leading-6 text-[#68625C]">{t(MESSAGES[item.messageCode] ?? item.messageCode)}</p>
+                          <p className="mt-1 text-sm leading-6 text-[#68625C]">{failures?.length
+                            ? t('系统目录异常数量：{count}', { count: failures.length.toLocaleString(locale) })
+                            : t(MESSAGES[item.messageCode] ?? '未知检查项目')}</p>
                           {item.durationMs !== null && item.durationMs !== undefined ? <p className="mt-1 text-xs text-[#918A83]">{t('耗时 {seconds} 秒', { seconds: Math.max(0.01, item.durationMs / 1000).toLocaleString(locale, { maximumFractionDigits: 2 }) })}</p> : null}
                           {detailEntries.length ? (
                             <details className="mt-2 text-xs text-[#716B64]">
                               <summary className="cursor-pointer font-medium"><I18nText>查看运行明细</I18nText></summary>
-                              <pre className="mt-2 max-h-52 overflow-auto whitespace-pre-wrap break-all rounded-xl bg-white/80 p-3">{JSON.stringify(item.details, null, 2)}</pre>
+                              {failures?.length ? (
+                                <ul className="mt-2 space-y-2 break-all">
+                                  {failures.map(({ path, messageCode }) => (
+                                    <li key={path}><code>{path}</code> · {t(MESSAGES[messageCode] ?? '检查执行失败')}</li>
+                                  ))}
+                                </ul>
+                              ) : (
+                                <pre className="mt-2 max-h-52 overflow-auto whitespace-pre-wrap break-all rounded-xl bg-white/80 p-3">{JSON.stringify(item.details, null, 2)}</pre>
+                              )}
                             </details>
                           ) : null}
                         </div>

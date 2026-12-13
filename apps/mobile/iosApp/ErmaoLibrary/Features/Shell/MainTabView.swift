@@ -760,7 +760,6 @@ private extension AdministrativeSettingsRoute {
         case .opds: "opds"
         case .backups: "backups"
         case .workDetailOrder: "work-detail-order"
-        case .health: "health"
         case .logs: "logs"
         case .about: "about"
         }

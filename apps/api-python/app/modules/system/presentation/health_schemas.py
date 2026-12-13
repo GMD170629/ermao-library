@@ -55,6 +55,15 @@ class DirectoryHealthDetails(HttpContractModel):
     error: str | None = None
 
 
+class DirectoryFailure(HttpContractModel):
+    path: str
+    message_code: str = Field(alias="messageCode")
+
+
+class SystemDirectoryHealthDetails(HttpContractModel):
+    failures: list[DirectoryFailure]
+
+
 class DatabaseHealthDetails(HttpContractModel):
     error: str
 
@@ -117,6 +126,7 @@ HealthItemOptions = EmptyDetails | DirectoryOptions | QueueOptions
 HealthItemDetails = (
     EmptyDetails
     | DirectoryHealthDetails
+    | SystemDirectoryHealthDetails
     | DatabaseHealthDetails
     | LibraryImportTaskHealthDetails
     | QueueHealthDetails

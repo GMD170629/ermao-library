@@ -206,11 +206,6 @@ sealed interface AdministrativeCommand {
         override val ownerRoute = AdministrativeSettingsRoute.DetailOrder
     }
 
-    data object RunHealthCheck : AdministrativeCommand {
-        override val operation = AdministrativeOperation.RunHealthCheck
-        override val ownerRoute = AdministrativeSettingsRoute.Health()
-    }
-
     data class SaveLogRetention(val days: Int) : AdministrativeCommand {
         override val operation = AdministrativeOperation.SaveLogRetention
         override val ownerRoute = AdministrativeSettingsRoute.Logs
@@ -320,7 +315,6 @@ internal fun AdministrativeSettingsRoute.requiredCapability(): AdministrativeCap
     AdministrativeSettingsRoute.Opds -> AdministrativeCapability.ManageOpds
     AdministrativeSettingsRoute.Backups -> AdministrativeCapability.ManageBackups
     AdministrativeSettingsRoute.DetailOrder,
-    is AdministrativeSettingsRoute.Health,
     -> AdministrativeCapability.ManageSystem
     AdministrativeSettingsRoute.Logs -> AdministrativeCapability.ViewLogs
 }
@@ -370,7 +364,6 @@ internal fun AdministrativeCommand.requiredCapability(): AdministrativeCapabilit
     is AdministrativeCommand.DeleteBackup,
     -> AdministrativeCapability.ManageBackups
     is AdministrativeCommand.SaveDetailOrder,
-    AdministrativeCommand.RunHealthCheck,
     -> AdministrativeCapability.ManageSystem
     is AdministrativeCommand.SaveLogRetention,
     is AdministrativeCommand.ExportLogs,

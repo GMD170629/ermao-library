@@ -79,8 +79,6 @@ protocol AdministrativeSettingsClient: Sendable {
     func loadWorkDetailOrder() async throws -> [AdministrativeWorkDetailSection]
     func saveWorkDetailOrder(_ order: [AdministrativeWorkDetailSection]) async throws -> [AdministrativeWorkDetailSection]
 
-    func loadSystemHealth() async throws -> SystemHealthSnapshot
-    func runSystemHealthCheck() async throws -> SystemHealthSnapshot
     func loadLogs(filter: LogFilter) async throws -> LogPage
     func loadLogSettings() async throws -> LogSettings
     func saveLogSettings(_ settings: LogSettings) async throws -> LogSettings

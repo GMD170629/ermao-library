@@ -319,45 +319,6 @@ struct WorkDetailOrderView: View {
     }
 }
 
-struct SystemHealthView: View {
-    @ObservedObject var store: AdministrativeSettingsStore
-    @State private var state: AdministrativeLoadState<SystemHealthSnapshot> = .idle
-    @Environment(\.administrativeCopy) private var copy
-    @Environment(\.appTheme) private var theme
-
-    var body: some View {
-        AdministrativeStateView(state: state, retry: load) { snapshot in
-            SettingsList {
-                Section {
-                    if let checked = snapshot.checkedAt { SettingsValueRow(LocalizedStringKey(copy[.lastChecked]), value: checked.administrativeFormatted(locale: copy.locale)) }
-                    SettingsActionRow(LocalizedStringKey(copy[.runHealthCheck])) { runCheck() }
-                        .disabled(store.operationInFlight != nil)
-                }
-                ForEach(groups(snapshot.components), id: \.0) { group, components in Section(copy.healthText(groupTitleCode(group))) { ForEach(components) { component in HStack { VStack(alignment: .leading) { Text(copy.healthText(component.name)); if let detail = component.detail { Text(copy.healthText(detail)).font(.caption).foregroundStyle(theme.textSecondary) } }; Spacer(); AdministrativeStatusLabel(title: status(component.status), status: component.status == .healthy ? .good : component.status == .warning ? .warning : component.status == .failed ? .failed : .neutral) } } } }
-            }
-        }.navigationTitle(copy[.healthTitle]).navigationBarTitleDisplayMode(.inline)
-        .task { await loadAsync() }.onDisappear { store.cancelPendingRequests() }.administrativeNotice(store: store)
-    }
-    private func groups(_ values: [HealthComponent]) -> [(String, [HealthComponent])] { Dictionary(grouping: values, by: \.group).sorted { $0.key < $1.key } }
-    private func groupTitleCode(_ group: String) -> String {
-        switch group {
-        case "storage": "health.group.storage"
-        case "queues": "health.group.queues"
-        case "configuration": "health.group.configuration"
-        default: group
-        }
-    }
-    private func status(_ value: HealthStatus) -> String { switch value { case .healthy: copy[.healthy]; case .warning: copy[.warning]; case .failed: copy[.failed]; case .checking: copy[.checking] } }
-    private func load() { Task { await loadAsync() } }; private func loadAsync() async { state = .loading; state = await store.load(scope: "health") { try await store.client.loadSystemHealth() } }
-    private func runCheck() {
-        guard store.operationInFlight == nil else { return }
-        Task {
-            let result = await store.performValue(id: "health-check") { try await store.client.runSystemHealthCheck() }
-            if case let .success(updated) = result { state = .loaded(updated) }
-        }
-    }
-}
-
 struct SystemLogsView: View {
     @ObservedObject var store: AdministrativeSettingsStore
     @State private var state: AdministrativeLoadState<LogPage> = .idle
