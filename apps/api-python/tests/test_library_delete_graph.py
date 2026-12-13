@@ -93,25 +93,29 @@ def seed_delete_graph(db, library_id, *, record_prefix=None):
                                   provider_id="bangumi"),
         MetadataSuggestion(id=f"{prefix}-suggestion", job_id=job.id, field="title",
                            suggested_value="Book", source="douban", reason="match"),
-        DownloadTask(id=f"{prefix}-download", book_id=book.id, task_type="http",
-                     status="downloaded", display_name="Book"),
         KindleSendTask(id=f"{prefix}-kindle", book_id=book.id,
                        resource_id=resource.id, asset_id=asset.id, book_title="Book",
                        file_name="book.epub", format="EPUB", mime_type="application/epub+zip",
                        recipient_email="reader@example.com", subject="Book", status="sent"),
     ])
+    # Historical schemas predate transfer and WiFi columns.
+    downloads = sa.Table("DownloadTask", sa.MetaData(), autoload_with=db.connection())
+    db.execute(downloads.insert().values(
+        id=f"{prefix}-download", bookId=book.id, type="http", status="downloaded",
+        displayName="Book", createdAt=now, updatedAt=now,
+    ))
     db.commit()
 
 
 def graph_snapshot(db):
     tables = [sa.Table(name, sa.MetaData(), autoload_with=db.connection())
-              for name in ("Library", "LibraryReadableResourceMetadata")]
+              for name in ("Library", "LibraryReadableResourceMetadata", "DownloadTask")]
     tables.extend(sa.inspect(model).local_table for model in (
         LibraryBook, LibraryBookMetadata, LibraryReadableResource,
         LibraryResourceAsset, LibrarySourceNode,
         LibraryImportTask, OrganizeJob, MetadataLookupTask, MetadataProviderExecution,
         MetadataSuggestion, MetadataWritebackOperation, MetadataWritebackPreparation,
-        MetadataWritebackTarget, DownloadTask, KindleSendTask,
+        MetadataWritebackTarget, KindleSendTask,
     ))
     return {table.name: sorted(
         [dict(row) for row in db.execute(sa.select(table)).mappings()],
