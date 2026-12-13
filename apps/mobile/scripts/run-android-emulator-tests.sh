@@ -54,7 +54,7 @@ python3 ../../packages/reader-contracts/verify-reader-safety-conformance.py \
   --require-consumer ANDROID \
   androidApp/build/reports/reader-safety-conformance/android.json
 
-adb logcat -c
+launch_time="$(adb shell date +%s | tr -d '\r')"
 startup_stage=cold-start-process
 adb shell am force-stop com.ermao.library
 adb shell monkey -p com.ermao.library -c android.intent.category.LAUNCHER 1
@@ -92,7 +92,7 @@ for attempt in $(seq 1 20); do
   fi
   if adb shell uiautomator dump /sdcard/mobile-stage-1.xml >/dev/null \
     && ui_dump="$(adb shell cat /sdcard/mobile-stage-1.xml)" \
-    && grep 'Log in to your library' <<<"$ui_dump" >/dev/null; then
+    && grep -F -e 'Log in to your library' -e '登录你的书库' <<<"$ui_dump" >/dev/null; then
     app_ready=true
     break
   fi
@@ -100,7 +100,7 @@ for attempt in $(seq 1 20); do
 done
 test "$app_ready" = true
 
-crash_log="$(adb logcat -d -b crash)"
+crash_log="$(adb logcat -d -b crash -T "$launch_time.000")"
 startup_stage=crash-check
 if grep 'FATAL EXCEPTION' <<<"$crash_log" >/dev/null; then
   printf '%s\n' "$crash_log"

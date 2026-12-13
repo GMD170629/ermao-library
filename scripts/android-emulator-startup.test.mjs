@@ -13,6 +13,7 @@ function run(scenario) {
     env: { ...process.env, STARTUP_SCENARIO: scenario },
     input: `set -euo pipefail
 recovered=false
+launch_time=1700000000
 sleep() { :; }
 adb() {
   case "$*" in
@@ -27,13 +28,15 @@ adb() {
       recovered=true;;
     'shell uiautomator dump /sdcard/mobile-stage-1.xml') :;;
     'shell cat /sdcard/mobile-stage-1.xml')
-      if [[ "$STARTUP_SCENARIO" == healthy || "$STARTUP_SCENARIO" == crash ]] \\
+      if [[ "$STARTUP_SCENARIO" == zh-CN ]]; then
+        echo '登录你的书库'
+      elif [[ "$STARTUP_SCENARIO" == healthy || "$STARTUP_SCENARIO" == crash ]] \\
         || { [[ "$STARTUP_SCENARIO" == launcher && "$recovered" == true ]]; }; then
         echo 'Log in to your library'
       else
         echo 'ANR dialog'
       fi;;
-    'logcat -d -b crash')
+    'logcat -d -b crash -T 1700000000.000')
       if [[ "$STARTUP_SCENARIO" == crash ]]; then echo 'FATAL EXCEPTION'; fi;;
     *) echo "Unexpected adb call: $*" >&2; return 99;;
   esac
@@ -43,7 +46,7 @@ ${startup}`
 }
 
 test('login succeeds normally and after a single Quickstep recovery', () => {
-  for (const scenario of ['healthy', 'launcher']) {
+  for (const scenario of ['healthy', 'zh-CN', 'launcher']) {
     const result = run(scenario);
     assert.equal(result.status, 0, result.stderr);
     assert.equal((result.stdout.match(/stopped-launcher/g) ?? []).length, scenario === 'launcher' ? 1 : 0);
