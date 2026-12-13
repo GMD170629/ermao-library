@@ -24,7 +24,7 @@ try {
   if (action === 'verify') assert.equal(session.status(), 200, 'update must retain the session');
   if (session.status() !== 200) {
     await page.goto(`${base}/login`);
-    await page.locator('input[type=email]').fill('acceptance@example.com');
+    await page.locator('input[autocomplete=username]').fill('acceptance');
     await page.locator('input[type=password]').fill('Acceptance-password-42');
     await page.getByRole('button', { name: '登录', exact: true }).click();
     await page.waitForURL(url => !url.pathname.endsWith('/login'));

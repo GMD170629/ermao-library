@@ -9,8 +9,8 @@ enum SettingsInputValidation {
         PersonalSettingsPublicKt.isValidPersonalSettingsDisplayName(value: value)
     }
 
-    static func isValidEmail(_ value: String) -> Bool {
-        PersonalSettingsPublicKt.isValidPersonalSettingsEmail(value: value)
+    static func isValidAccount(_ value: String) -> Bool {
+        PersonalSettingsPublicKt.isValidPersonalSettingsAccount(value: value)
     }
 
     static func isValidCurrentPassword(_ value: String) -> Bool {
@@ -48,7 +48,7 @@ enum SettingsLocale: String, CaseIterable, Hashable, Identifiable, Sendable {
 struct SettingsAccount: Equatable, Sendable {
     let id: String
     let displayName: String
-    let email: String
+    let account: String
     let avatarURL: String?
     var avatarImageURL: String? = nil
 }
@@ -144,7 +144,7 @@ struct SettingsClientError: Error, Equatable, Sendable {
 protocol SettingsClient: Sendable {
     func loadSettings() async throws -> (account: SettingsAccount, locale: SettingsLocale)
     func updateName(_ name: String) async throws -> SettingsAccount
-    func updateEmail(_ email: String, currentPassword: String) async throws -> SettingsAccount
+    func updateAccount(_ account: String, currentPassword: String) async throws -> SettingsAccount
     func updatePassword(currentPassword: String, newPassword: String) async throws -> SettingsPasswordChange
     func loadAvatar(from avatarURL: String, etag: String?) async throws -> SettingsAvatarContent
     func uploadAvatar(_ upload: SettingsAvatarUpload) async throws -> SettingsAccount

@@ -424,10 +424,11 @@ def test_alembic_script_directory_has_one_linear_head() -> None:
     config = alembic_config_for_engine(create_engine("sqlite+pysqlite:///:memory:"))
     script = ScriptDirectory.from_config(config)
     revisions = list(script.walk_revisions())
-    assert len(revisions) == 62
-    assert script.get_heads() == ["0062_title_page"]
-    assert head_revision() == "0062_title_page"
+    assert len(revisions) == 63
+    assert script.get_heads() == ["0063_login_account"]
+    assert head_revision() == "0063_login_account"
     assert [revision.revision for revision in revisions] == [
+        "0063_login_account",
         "0062_title_page",
         "0061_search_date_cover",
         "0060_filename_template",
@@ -1436,7 +1437,6 @@ def test_directory_legacy_tasks_upgrade_keeps_asset_ids_and_progress(
         LibraryImportTask,
         ReaderBookmarkV5,
         ReaderResourceProgress,
-        User,
     )
     from app.modules.library.public import SourceNodeRelativePath
 
@@ -1468,12 +1468,12 @@ def test_directory_legacy_tasks_upgrade_keeps_asset_ids_and_progress(
                     updatedAt=int(datetime.now(UTC).timestamp() * 1000),
                 )
             )
-            db.add(
-                User(
+            db.execute(
+                Table("User", MetaData(), autoload_with=engine).insert().values(
                     id="user",
                     email="reader@example.test",
                     name="Reader",
-                    password_hash="test-only",
+                    passwordHash="test-only", updatedAt=int(datetime.now(UTC).timestamp() * 1000),
                 )
             )
             db.commit()

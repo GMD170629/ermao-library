@@ -98,7 +98,7 @@ class MainViewModelTest {
         val runtime = FakeMobileRuntime(AppSession.NoServer)
         val viewModel = viewModel(runtime)
         viewModel.updateSetupName("Admin")
-        viewModel.updateSetupEmail("admin@example.com")
+        viewModel.updateSetupAccount("admin")
         viewModel.updateSetupPassword("short")
         viewModel.updateSetupConfirmation("different")
 
@@ -131,7 +131,7 @@ class MainViewModelTest {
         val credentials = FakeCredentialStore()
         val viewModel = viewModel(runtime, credentials)
         viewModel.updateSetupName("Admin")
-        viewModel.updateSetupEmail(" admin@example.com ")
+        viewModel.updateSetupAccount(" admin ")
         viewModel.updateSetupPassword("setup-password")
         viewModel.updateSetupConfirmation("setup-password")
 
@@ -139,7 +139,7 @@ class MainViewModelTest {
         advanceUntilIdle()
 
         assertEquals(
-            SavedLoginCredential("admin@example.com", "setup-password"),
+            SavedLoginCredential("admin", "setup-password"),
             credentials.load(provisional.id),
         )
     }
@@ -153,7 +153,7 @@ class MainViewModelTest {
         val credentials = FakeCredentialStore().apply { failSave = true }
         val viewModel = viewModel(runtime, credentials)
         viewModel.updateSetupName("Admin")
-        viewModel.updateSetupEmail("admin@example.com")
+        viewModel.updateSetupAccount("admin")
         viewModel.updateSetupPassword("setup-password")
         viewModel.updateSetupConfirmation("setup-password")
 
@@ -169,7 +169,7 @@ class MainViewModelTest {
     fun savedServerAndCredentialPrefillTheLoginEntry() = runTest(dispatcher) {
         val profile = profile("home", "https://books.example/library", active = true)
         val credentials = FakeCredentialStore().apply {
-            save(profile.id, SavedLoginCredential("reader@example.com", "safe-password"))
+            save(profile.id, SavedLoginCredential("reader", "safe-password"))
         }
         val runtime = FakeMobileRuntime(AppSession.SignedOut(profile), listOf(profile.toSnapshot()))
 
@@ -178,7 +178,7 @@ class MainViewModelTest {
 
         assertEquals(profile.id, viewModel.uiState.value.loginProfileId)
         assertEquals("https://books.example/library", viewModel.uiState.value.loginForm.serverAddress)
-        assertEquals("reader@example.com", viewModel.uiState.value.loginForm.email)
+        assertEquals("reader", viewModel.uiState.value.loginForm.account)
         assertEquals("safe-password", viewModel.uiState.value.loginForm.password)
     }
 
@@ -186,7 +186,7 @@ class MainViewModelTest {
     fun openingServerManagementReusesLoginEntryAndRefillsActiveProfile() = runTest(dispatcher) {
         val profile = profile("home", "https://home.example", active = true)
         val credentials = FakeCredentialStore().apply {
-            save(profile.id, SavedLoginCredential("reader@example.com", "saved-password"))
+            save(profile.id, SavedLoginCredential("reader", "saved-password"))
         }
         val runtime = FakeMobileRuntime(authenticated(profile), listOf(profile.toSnapshot()))
         val viewModel = viewModel(runtime, credentials)
@@ -197,7 +197,7 @@ class MainViewModelTest {
         assertTrue(viewModel.uiState.value.showServerCenter)
         assertEquals(profile.id, viewModel.uiState.value.loginProfileId)
         assertEquals(profile.baseUrl.value, viewModel.uiState.value.loginForm.serverAddress)
-        assertEquals("reader@example.com", viewModel.uiState.value.loginForm.email)
+        assertEquals("reader", viewModel.uiState.value.loginForm.account)
         assertEquals("saved-password", viewModel.uiState.value.loginForm.password)
     }
 
@@ -210,14 +210,14 @@ class MainViewModelTest {
         }
         val viewModel = viewModel(runtime)
         viewModel.updateLoginServerAddress("https://Books.Example.com/library/")
-        viewModel.updateLoginEmail(" reader@example.com ")
+        viewModel.updateLoginAccount(" reader ")
         viewModel.updateLoginPassword("attempted-password")
 
         viewModel.loginFromEntry()
         advanceUntilIdle()
 
         assertEquals("https://books.example.com/library", runtime.loginToServerAddress)
-        assertEquals("reader@example.com", runtime.loginToServerEmail)
+        assertEquals("reader", runtime.loginToServerAccount)
         assertEquals("attempted-password", runtime.loginToServerPassword)
         assertTrue(viewModel.uiState.value.loginForm.invalidCredentials)
         assertEquals("attempted-password", viewModel.uiState.value.loginForm.password)
@@ -230,7 +230,7 @@ class MainViewModelTest {
         val viewModel = viewModel(runtime)
         advanceUntilIdle()
         viewModel.updateLoginServerAddress("https://books.example.com")
-        viewModel.updateLoginEmail("reader@example.com")
+        viewModel.updateLoginAccount("reader")
         viewModel.updateLoginPassword("password")
 
         viewModel.loginFromEntry()
@@ -253,7 +253,7 @@ class MainViewModelTest {
         val viewModel = viewModel(runtime)
         runCurrent()
         viewModel.updateLoginServerAddress("https://books.example.com")
-        viewModel.updateLoginEmail("reader@example.com")
+        viewModel.updateLoginAccount("reader")
         viewModel.updateLoginPassword("password")
 
         viewModel.loginFromEntry()
@@ -283,8 +283,8 @@ class MainViewModelTest {
 
         assertEquals(other.id, viewModel.uiState.value.loginProfileId)
         assertEquals(other.baseUrl.value, viewModel.uiState.value.loginForm.serverAddress)
-        assertEquals("office@example.com", viewModel.uiState.value.loginForm.email)
-        assertEquals("office@example.com", viewModel.uiState.value.savedAccountEmails[other.id])
+        assertEquals("office@example.com", viewModel.uiState.value.loginForm.account)
+        assertEquals("office@example.com", viewModel.uiState.value.savedLoginAccounts[other.id])
         assertEquals(0, runtime.switchServerCalls)
     }
 
@@ -297,14 +297,14 @@ class MainViewModelTest {
         val credentials = FakeCredentialStore()
         val viewModel = viewModel(runtime, credentials)
         viewModel.updateLoginServerAddress(profile.baseUrl.value)
-        viewModel.updateLoginEmail("reader@example.com")
+        viewModel.updateLoginAccount("reader")
         viewModel.updateLoginPassword("saved-password")
 
         viewModel.loginFromEntry()
         advanceUntilIdle()
 
         assertEquals(
-            SavedLoginCredential("reader@example.com", "saved-password"),
+            SavedLoginCredential("reader", "saved-password"),
             credentials.load(profile.id),
         )
     }
@@ -313,7 +313,7 @@ class MainViewModelTest {
     fun deletingDisplayedServerRemovesCredentialAndClearsFields() = runTest(dispatcher) {
         val profile = profile("home", "https://home.example", active = true)
         val credentials = FakeCredentialStore().apply {
-            save(profile.id, SavedLoginCredential("reader@example.com", "saved-password"))
+            save(profile.id, SavedLoginCredential("reader", "saved-password"))
         }
         val runtime = FakeMobileRuntime(AppSession.SignedOut(profile), listOf(profile.toSnapshot()))
         val viewModel = viewModel(runtime, credentials)
@@ -331,7 +331,7 @@ class MainViewModelTest {
     fun credentialRemovalFailureIsReportedAfterServerAndFieldsAreRemoved() = runTest(dispatcher) {
         val profile = profile("home", "https://home.example", active = true)
         val credentials = FakeCredentialStore().apply {
-            save(profile.id, SavedLoginCredential("reader@example.com", "saved-password"))
+            save(profile.id, SavedLoginCredential("reader", "saved-password"))
             failRemoval = true
         }
         val runtime = FakeMobileRuntime(AppSession.SignedOut(profile), listOf(profile.toSnapshot()))
@@ -358,17 +358,17 @@ class MainViewModelTest {
         advanceUntilIdle()
 
         assertEquals(profile.baseUrl.value, viewModel.uiState.value.loginForm.serverAddress)
-        assertEquals("reader@example.com", viewModel.uiState.value.loginForm.email)
+        assertEquals("reader", viewModel.uiState.value.loginForm.account)
         assertTrue(viewModel.uiState.value.session is AppSession.SessionExpired)
 
-        viewModel.updateLoginEmail("another@example.com")
+        viewModel.updateLoginAccount("another@example.com")
         viewModel.updateLoginPassword("another-password")
         viewModel.loginFromEntry()
         advanceUntilIdle()
 
         assertEquals(1, runtime.loginToServerCalls)
         assertEquals(profile.baseUrl.value, runtime.loginToServerAddress)
-        assertEquals("another@example.com", runtime.loginToServerEmail)
+        assertEquals("another@example.com", runtime.loginToServerAccount)
         assertEquals("another-password", runtime.loginToServerPassword)
     }
 
@@ -417,7 +417,7 @@ class MainViewModelTest {
             private set
         var loginToServerResult: RuntimeOperationResult = RuntimeOperationResult.Success()
         var loginToServerAddress: String? = null
-        var loginToServerEmail: String? = null
+        var loginToServerAccount: String? = null
         var loginToServerPassword: String? = null
         var loginToServerCalls = 0
         var loginGate: CompletableDeferred<Unit>? = null
@@ -471,17 +471,17 @@ class MainViewModelTest {
 
         override suspend fun retry(): RuntimeOperationResult = RuntimeOperationResult.Success()
 
-        override suspend fun login(email: String, password: String): RuntimeOperationResult =
+        override suspend fun login(account: String, password: String): RuntimeOperationResult =
             RuntimeOperationResult.Success()
 
         override suspend fun loginToServer(
             baseUrl: String,
-            email: String,
+            account: String,
             password: String,
         ): RuntimeOperationResult {
             loginToServerCalls += 1
             loginToServerAddress = baseUrl
-            loginToServerEmail = email
+            loginToServerAccount = account
             loginToServerPassword = password
             loginGate?.await()
             authenticatedAfterLogin?.let {
@@ -493,13 +493,13 @@ class MainViewModelTest {
 
         override suspend fun loginToServerAcceptingInsecureTls(
             baseUrl: String,
-            email: String,
+            account: String,
             password: String,
-        ): RuntimeOperationResult = loginToServer(baseUrl, email, password)
+        ): RuntimeOperationResult = loginToServer(baseUrl, account, password)
 
         override suspend fun setupInitialAdmin(
             name: String,
-            email: String,
+            account: String,
             password: String,
             locale: String,
         ): RuntimeOperationResult {
@@ -568,7 +568,7 @@ private fun authenticated(profile: ServerProfile) = AppSession.Authenticated(
     profile = profile,
     identity = SessionIdentity(
         userId = "reader",
-        email = "reader@example.com",
+        account = "reader",
         displayName = "Reader",
         namespace = PrivateDataNamespace(profile.serverIdentity, "reader", 1),
     ),

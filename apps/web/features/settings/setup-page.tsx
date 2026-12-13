@@ -1,5 +1,6 @@
 'use client';
 
+import { exceedsAccountLimit } from './login-account';
 import { AlertCircle, ArrowRight, Check, Database, FolderOpen, FolderPlus, LibraryBig, Loader2, Plus, ShieldCheck, Trash2, UserRoundPlus, X } from 'lucide-react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
@@ -14,11 +15,11 @@ import { DirectoryPathPicker } from './ui/directory-path-picker';
 import { OrganizationModePicker } from './ui/organization-mode-picker';
 
 type SetupStage = 'checking' | 'account' | 'creating-account' | 'library' | 'checking-library' | 'saving-library' | 'activating' | 'unavailable';
-type SetupPayload = { ok: boolean; data?: { initialized?: boolean; user?: { email?: string } }; error?: { message?: string }; detail?: Array<{ loc?: Array<string | number> }> };
+type SetupPayload = { ok: boolean; data?: { initialized?: boolean; user?: { account?: string } }; error?: { message?: string }; detail?: Array<{ loc?: Array<string | number> }> };
 type SetupLibrary = { id: string; name: string; rootPath: string; organizationMode: OrganizationMode };
 type LibraryPayload = { ok: boolean; data?: { library?: SetupLibrary }; error?: { message?: string } };
-type SetupProgress = { stage: 'library'; email: string; libraries: SetupLibrary[] };
-type StoredSetupProgress = SetupProgress | { stage: 'summary' | 'complete'; email: string; libraries: SetupLibrary[] };
+type SetupProgress = { stage: 'library'; account: string; libraries: SetupLibrary[] };
+type StoredSetupProgress = SetupProgress | { stage: 'summary' | 'complete'; account: string; libraries: SetupLibrary[] };
 const setupProgressKey = 'shuku.setup.progress';
 
 async function readSetupPayload(response: Response): Promise<SetupPayload> {
@@ -26,7 +27,7 @@ async function readSetupPayload(response: Response): Promise<SetupPayload> {
     const payload = await response.json() as SetupPayload;
     if (!payload.error?.message && payload.detail?.length) {
       const passwordError = payload.detail.some((item) => item.loc?.includes('password'));
-      return { ...payload, error: { message: passwordError ? '密码格式不正确，请至少输入 10 位' : '账户信息格式不正确，请检查后重试' } };
+      return { ...payload, error: { message: passwordError ? '密码格式不正确，请至少输入 6 位' : '账户信息格式不正确，请检查后重试' } };
     }
     return payload;
   }
@@ -39,7 +40,7 @@ export function SetupPage() {
   const router = useRouter();
   const [stage, setStage] = useState<SetupStage>('checking');
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [account, setAccount] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [libraryName, setLibraryName] = useState('我的书库');
@@ -66,7 +67,7 @@ export function SetupPage() {
             window.localStorage.removeItem(setupProgressKey); router.replace('/library'); return;
           }
           if (saved && ['library', 'summary'].includes(saved.stage)) {
-            setEmail(saved.email); setLibraries(saved.libraries ?? []); setStage('library'); return;
+            setAccount(saved.account); setLibraries(saved.libraries ?? []); setStage('library'); return;
           }
         } catch { window.localStorage.removeItem(setupProgressKey); }
       }
@@ -81,22 +82,22 @@ export function SetupPage() {
 
   async function createAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const normalizedName = name.trim(); const normalizedEmail = email.trim();
+    const normalizedName = name.trim(); const normalizedAccount = account.trim();
     if (!normalizedName) return setError('请输入用户名');
-    if (!normalizedEmail) return setError('请输入登录邮箱');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) return setError('请输入有效的邮箱地址');
+    if (!normalizedAccount) return setError('请输入登录账号');
+    if (exceedsAccountLimit(normalizedAccount)) return setError('账号长度不能超过 16 个字符');
     if (!password) return setError('请输入登录密码');
-    if (password.length < 10) return setError('密码至少需要 10 位');
+    if (password.length < 6) return setError('密码至少需要 6 位');
     if (!confirmPassword) return setError('请再次输入登录密码');
     if (password !== confirmPassword) return setError('两次输入的密码不一致');
     setStage('creating-account'); setError('');
     try {
-      const response = await fetch('/api/auth/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ name: normalizedName, email: normalizedEmail, password, locale }) });
+      const response = await fetch('/api/auth/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ name: normalizedName, account: normalizedAccount, password, locale }) });
       const payload = await readSetupPayload(response);
       if (response.status === 409) return router.replace('/login');
       if (!response.ok || !payload.ok) throw new Error(payload.error?.message ?? '账户创建失败');
-      const accountEmail = payload.data?.user?.email ?? normalizedEmail;
-      setEmail(accountEmail); setStage('library'); saveProgress({ stage: 'library', email: accountEmail, libraries: [] });
+      const loginAccount = payload.data?.user?.account ?? normalizedAccount;
+      setAccount(loginAccount); setStage('library'); saveProgress({ stage: 'library', account: loginAccount, libraries: [] });
     } catch (reason) { setError(reason instanceof Error ? reason.message : '无法连接初始化服务'); setStage('account'); }
   }
 
@@ -115,7 +116,7 @@ export function SetupPage() {
       if (!response.ok || !payload.ok || !payload.data?.library) throw new Error(payload.error?.message ?? '书库添加失败');
       const nextLibraries = [...libraries, payload.data.library];
       setLibraries(nextLibraries); setLibraryName('我的书库'); setLibraryPath(''); setOrganizationMode(null); setLibraryDialogOpen(false); setStage('library');
-      saveProgress({ stage: 'library', email, libraries: nextLibraries });
+      saveProgress({ stage: 'library', account, libraries: nextLibraries });
     } catch (reason) { setError(reason instanceof Error ? reason.message : '书库快速检查失败'); setStage('library'); }
   }
 
@@ -124,7 +125,7 @@ export function SetupPage() {
     const response = await fetch(`/api/libraries/${library.id}`, { method: 'DELETE', credentials: 'same-origin' });
     const payload = await response.json() as { ok: boolean; error?: { message?: string } };
     if (!response.ok || !payload.ok) return setError(payload.error?.message ?? '移除书库失败');
-    const next = libraries.filter((candidate) => candidate.id !== library.id); setLibraries(next); saveProgress({ stage: 'library', email, libraries: next });
+    const next = libraries.filter((candidate) => candidate.id !== library.id); setLibraries(next); saveProgress({ stage: 'library', account, libraries: next });
   }
 
   async function activateLibraries() {
@@ -149,7 +150,7 @@ export function SetupPage() {
       <div className="p-6 sm:p-10 lg:p-12"><SetupHeader />
         {stage === 'checking' ? <CenteredStatus icon={<Loader2 className="animate-spin" size={30} />} title={t('正在检查系统状态')} description={t('确认是否需要创建第一个管理账户')} /> : null}
         {stage === 'unavailable' ? <Unavailable error={error} onRetry={() => void checkStatus()} /> : null}
-        {stage === 'account' || stage === 'creating-account' ? <AccountForm stage={stage} name={name} email={email} password={password} confirmPassword={confirmPassword} error={error} setName={setName} setEmail={setEmail} setPassword={setPassword} setConfirmPassword={setConfirmPassword} clearError={() => setError('')} onSubmit={createAccount} /> : null}
+        {stage === 'account' || stage === 'creating-account' ? <AccountForm stage={stage} name={name} account={account} password={password} confirmPassword={confirmPassword} error={error} setName={setName} setAccount={setAccount} setPassword={setPassword} setConfirmPassword={setConfirmPassword} clearError={() => setError('')} onSubmit={createAccount} /> : null}
         {['library', 'checking-library', 'saving-library', 'activating'].includes(stage) ? <LibraryWorkspace stage={stage} name={libraryName} path={libraryPath} mode={organizationMode} libraries={libraries} error={error} dialogOpen={libraryDialogOpen} setName={setLibraryName} setPath={setLibraryPath} setMode={setOrganizationMode} clearError={() => setError('')} onOpenDialog={() => { setError(''); setLibraryDialogOpen(true); }} onCloseDialog={() => { if (stage === 'library') { setError(''); setLibraryDialogOpen(false); } }} onSubmit={addLibrary} onRemove={removeLibrary} onActivate={() => void activateLibraries()} onSkip={skipLibrarySetup} /> : null}
       </div>
       <SetupAside statusChecked={statusChecked} accountCreated={accountCreated} configuring={configuring} count={libraries.length} />
@@ -161,10 +162,10 @@ function SetupHeader() { return <div className="flex items-center justify-betwee
 function CenteredStatus({ icon, title, description }: { icon: ReactNode; title: string; description: string }) { return <div className="flex min-h-[500px] flex-col items-center justify-center text-center" role="status">{icon}<h1 className="mt-6 text-2xl font-semibold">{title}</h1><p className="mt-2 text-sm text-[#606C38]/70">{description}</p></div>; }
 function Unavailable({ error, onRetry }: { error: string; onRetry: () => void }) { return <div className="flex min-h-[500px] flex-col items-start justify-center"><h1 className="text-3xl font-semibold"><I18nText>暂时无法开始设置</I18nText></h1><p className="mt-4 text-sm leading-7">{error}</p><button type="button" onClick={onRetry} className="mt-7 min-h-12 rounded-2xl bg-[#C66B3D] px-6 text-sm font-semibold text-[#E8DCC7]"><I18nText>重新检查</I18nText></button></div>; }
 
-type AccountProps = { stage: SetupStage; name: string; email: string; password: string; confirmPassword: string; error: string; setName: (v: string) => void; setEmail: (v: string) => void; setPassword: (v: string) => void; setConfirmPassword: (v: string) => void; clearError: () => void; onSubmit: (e: FormEvent<HTMLFormElement>) => void };
+type AccountProps = { stage: SetupStage; name: string; account: string; password: string; confirmPassword: string; error: string; setName: (v: string) => void; setAccount: (v: string) => void; setPassword: (v: string) => void; setConfirmPassword: (v: string) => void; clearError: () => void; onSubmit: (e: FormEvent<HTMLFormElement>) => void };
 function AccountForm(p: AccountProps) {
   const { t } = useI18n(); const busy = p.stage === 'creating-account'; const input = 'mt-2 h-12 w-full rounded-2xl border border-[#B08B6E]/55 bg-[#E8DCC7] px-4 text-sm outline-none focus:border-[#C66B3D] focus:ring-4 focus:ring-[#C66B3D]/15';
-  return <><div className="mt-10"><h1 className="text-3xl font-semibold sm:text-4xl"><I18nText>创建你的管理账户</I18nText></h1><p className="mt-3 text-sm leading-7 text-[#606C38]/80"><I18nText>该账户用于登录和管理这套私人图书馆。创建后，系统不会再开放初始化入口。</I18nText></p></div><form data-testid="setup-form" onSubmit={p.onSubmit} className="mt-8 max-w-2xl space-y-4"><label className="block"><span className="text-sm font-semibold"><I18nText>用户名</I18nText></span><input autoFocus value={p.name} onChange={(e) => { p.setName(e.target.value); p.clearError(); }} placeholder={t('例如：二毛')} className={input} /></label><label className="block"><span className="text-sm font-semibold"><I18nText>登录邮箱</I18nText></span><input type="email" value={p.email} onChange={(e) => { p.setEmail(e.target.value); p.clearError(); }} placeholder="name@example.com" className={input} /></label><div className="grid gap-4 sm:grid-cols-2"><label><span className="text-sm font-semibold"><I18nText>登录密码</I18nText></span><input type="password" value={p.password} onChange={(e) => { p.setPassword(e.target.value); p.clearError(); }} placeholder={t('至少 10 位')} className={input} /></label><label><span className="text-sm font-semibold"><I18nText>确认密码</I18nText></span><input type="password" value={p.confirmPassword} onChange={(e) => { p.setConfirmPassword(e.target.value); p.clearError(); }} placeholder={t('再次输入密码')} className={input} /></label></div>{p.error ? <SetupError message={p.error} /> : null}<PrimaryButton busy={busy} busyLabel={t('正在创建账户')} label={t('创建账户')} /></form></>;
+  return <><div className="mt-6"><h1 className="text-3xl font-semibold sm:text-4xl"><I18nText>创建你的管理账户</I18nText></h1></div><form data-testid="setup-form" onSubmit={p.onSubmit} className="mt-6 max-w-2xl space-y-4"><label className="block"><span className="text-sm font-semibold"><I18nText>用户名</I18nText></span><input autoFocus value={p.name} onChange={(e) => { p.setName(e.target.value); p.clearError(); }} placeholder={t('例如：二毛')} className={input} /></label><label className="block"><span className="text-sm font-semibold"><I18nText>登录账号</I18nText></span><input type="text" autoComplete="username" value={p.account} onChange={(e) => { p.setAccount(e.target.value); p.clearError(); }} placeholder={t('1–16 个字符')} className={input} /></label><div className="grid gap-4 sm:grid-cols-2"><label><span className="text-sm font-semibold"><I18nText>登录密码</I18nText></span><input type="password" value={p.password} onChange={(e) => { p.setPassword(e.target.value); p.clearError(); }} placeholder={t('至少 6 位')} className={input} /></label><label><span className="text-sm font-semibold"><I18nText>确认密码</I18nText></span><input type="password" value={p.confirmPassword} onChange={(e) => { p.setConfirmPassword(e.target.value); p.clearError(); }} placeholder={t('再次输入密码')} className={input} /></label></div>{p.error ? <SetupError message={p.error} /> : null}<PrimaryButton busy={busy} busyLabel={t('正在创建账户')} label={t('创建账户')} /></form></>;
 }
 type LibraryWorkspaceProps = { stage: SetupStage; name: string; path: string; mode: OrganizationMode | null; libraries: SetupLibrary[]; error: string; dialogOpen: boolean; setName: (v: string) => void; setPath: (v: string) => void; setMode: (v: OrganizationMode) => void; clearError: () => void; onOpenDialog: () => void; onCloseDialog: () => void; onSubmit: (e: FormEvent<HTMLFormElement>) => void; onRemove: (library: SetupLibrary) => void; onActivate: () => void; onSkip: () => void };
 
@@ -243,6 +244,6 @@ function PrimaryButton({ busy, busyLabel, label }: { busy: boolean; busyLabel: s
 function SetupError({ message }: { message: string }) { return <div role="alert" className="flex items-start gap-2 rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700"><AlertCircle size={17} className="mt-0.5" /><span>{message}</span></div>; }
 
 function SetupAside({ statusChecked, accountCreated, configuring, count }: { statusChecked: boolean; accountCreated: boolean; configuring: boolean; count: number }) {
-  const { t } = useI18n(); return <aside className="bg-[#606C38] p-7 text-[#E8DCC7] sm:p-10"><div className="flex h-full flex-col"><ShieldCheck size={28} /><h2 className="mt-6 text-xl font-semibold"><I18nText>初始化清单</I18nText></h2><ol className="mt-8 space-y-6"><SetupStep icon={Database} title={t('检查系统状态')} description={t('确认数据库和存储目录可用')} complete={statusChecked} active={!statusChecked} /><SetupStep icon={UserRoundPlus} title={t('创建管理账户')} description={t('设置用户名、邮箱和登录密码')} complete={accountCreated} active={statusChecked && !accountCreated} /><SetupStep icon={LibraryBig} title={t('添加书库')} description={count ? t('已添加 {value0} 个书库', { value0: count }) : t('路径与组织方式一起设置')} complete={false} active={configuring} /></ol><p className="mt-auto pt-8 text-xs leading-6 text-[#E8DCC7]/70"><I18nText>账号信息仅保存在你的服务器中。以后可以在设置页面继续管理书库。</I18nText></p></div></aside>;
+  const { t } = useI18n(); return <aside className="bg-[#606C38] p-7 text-[#E8DCC7] sm:p-10"><div className="flex h-full flex-col"><ShieldCheck size={28} /><h2 className="mt-6 text-xl font-semibold"><I18nText>初始化清单</I18nText></h2><ol className="mt-8 space-y-6"><SetupStep icon={Database} title={t('检查系统状态')} description={t('确认数据库和存储目录可用')} complete={statusChecked} active={!statusChecked} /><SetupStep icon={UserRoundPlus} title={t('创建管理账户')} description={t('设置用户名、账号和登录密码')} complete={accountCreated} active={statusChecked && !accountCreated} /><SetupStep icon={LibraryBig} title={t('添加书库')} description={count ? t('已添加 {value0} 个书库', { value0: count }) : t('路径与组织方式一起设置')} complete={false} active={configuring} /></ol><p className="mt-auto pt-8 text-xs leading-6 text-[#E8DCC7]/70"><I18nText>账号信息仅保存在你的服务器中。以后可以在设置页面继续管理书库。</I18nText></p></div></aside>;
 }
 function SetupStep({ icon: Icon, title, description, complete, active }: { icon: typeof FolderPlus; title: string; description: string; complete: boolean; active: boolean }) { return <li className="flex gap-4"><span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${complete ? 'bg-[#8B9D83]' : active ? 'bg-[#C66B3D]' : 'bg-[#8B9D83]/25'}`}>{complete ? <Check size={18} /> : <Icon size={18} />}</span><span><span className="block text-sm font-semibold">{title}</span><span className="mt-1 block text-xs leading-5 text-[#E8DCC7]/65">{description}</span></span></li>; }

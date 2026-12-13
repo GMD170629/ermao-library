@@ -36,7 +36,7 @@ def backup_client(tmp_path):
                     "/api/auth/setup",
                     json={
                         "name": "Backup admin",
-                        "email": "backup@example.com",
+                        "account": "backup-tester",
                         "password": "backup-password",
                     },
                 ).status_code
@@ -72,7 +72,7 @@ def test_uploaded_copies_have_independent_identity_and_restore(backup_client):
         assert (
             client.post(
                 "/api/auth/login",
-                json={"email": "backup@example.com", "password": "backup-password"},
+                json={"account": "backup-tester", "password": "backup-password"},
             ).status_code
             == 200
         )
@@ -248,10 +248,10 @@ def test_real_database_constraints_are_explained_without_record_values(
             if name == "database-export.json":
                 exported = json.loads(content)
                 if invalid == "missing":
-                    exported["users"][0].pop("email")
+                    exported["users"][0].pop("account")
                 else:
                     exported["users"].append(
-                        {**exported["users"][0], "id": "duplicate-email-user"}
+                        {**exported["users"][0], "id": "duplicate-account-user"}
                     )
                 content = json.dumps(exported).encode()
             modified.writestr(name, content)
@@ -266,8 +266,8 @@ def test_real_database_constraints_are_explained_without_record_values(
     assert error["code"] == (
         "BACKUP_REQUIRED_FIELD" if invalid == "missing" else "BACKUP_UNIQUE_CONSTRAINT"
     )
-    assert "User.email" in error["message"]
-    assert "backup@example.com" not in response.text
+    assert "User.account" in error["message"]
+    assert "backup-tester" not in response.text
     assert "INSERT" not in response.text
     assert client.get("/api/auth/me").status_code == 200
 

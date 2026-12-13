@@ -12,7 +12,7 @@ def _setup_admin(client) -> None:
         "/api/auth/setup",
         json={
             "name": "Administrator",
-            "email": "admin@example.com",
+            "account": "admin",
             "password": "starshipnas",
         },
     )
@@ -169,7 +169,7 @@ def test_db_ping_succeeds(client):
 
 def test_health_run_http_and_sse_timestamps_are_epoch_milliseconds(client, db_session):
     _setup_admin(client)
-    actor = db_session.query(User).filter(User.email == "admin@example.com").one()
+    actor = db_session.query(User).filter(User.account == "admin").one()
     started_at = 1_785_132_000_000
     finished_at = 1_785_132_000_250
     snapshot = {

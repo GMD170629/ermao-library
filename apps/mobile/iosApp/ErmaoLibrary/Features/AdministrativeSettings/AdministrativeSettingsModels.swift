@@ -2,8 +2,8 @@ import Foundation
 @preconcurrency import ErmaoShared
 
 enum AdministrativeInputValidation {
-    static func validDeletion(email: String, confirmation: String) -> Bool {
-        AdministrativeSettingsValidationPublicKt.isValidManagedUserDeletionConfirmation(email: email, confirmation: confirmation)
+    static func validDeletion(account: String, confirmation: String) -> Bool {
+        AdministrativeSettingsValidationPublicKt.isValidManagedUserDeletionConfirmation(account: account, confirmation: confirmation)
     }
 
     static let minimumPasswordLength = Int(
@@ -263,7 +263,7 @@ enum UserRole: String, CaseIterable, Hashable, Sendable {
 struct AdministrativeUser: Identifiable, Equatable, Sendable {
     let id: String
     var displayName: String
-    var email: String
+    var account: String
     var role: UserRole
     var enabled: Bool
     var canManageSystem: Bool
@@ -282,7 +282,7 @@ struct UserPage: Equatable, Sendable {
 
 struct UserDraft: Equatable, Sendable {
     var displayName: String
-    var email: String
+    var account: String
     var role: UserRole
     var enabled: Bool
     var canManageSystem: Bool
@@ -292,7 +292,7 @@ struct UserDraft: Equatable, Sendable {
     var libraryIDs = Set<String>()
 
     var shared: ErmaoShared.ManagedUserDraft {
-        ErmaoShared.ManagedUserDraft(name: displayName, email: email, password: initialPassword,
+        ErmaoShared.ManagedUserDraft(name: displayName, account: account, password: initialPassword,
             role: role == .administrator ? .admin : .member, status: enabled ? .active : .disabled,
             canManageSystem: canManageSystem, canViewManualImports: canViewManualImports,
             libraryIds: libraryIDs.sorted(), locale: locale == .zhCN ? .zhcn : .enus)
@@ -300,7 +300,7 @@ struct UserDraft: Equatable, Sendable {
 
     static let empty = UserDraft(
         displayName: "",
-        email: "",
+        account: "",
         role: .member,
         enabled: true,
         canManageSystem: false,

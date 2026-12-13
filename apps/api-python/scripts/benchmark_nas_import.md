@@ -1,7 +1,7 @@
 # NAS 导入压测 / NAS import benchmark
 
 `benchmark_nas_import.py` 测量现有书库及指定扫描任务，不造数、不创建账号、不修复数据。
-Set `NAS_PERF_EMAIL` and `NAS_PERF_PASSWORD` in the process environment for an existing test account.
+Set `NAS_PERF_ACCOUNT` and `NAS_PERF_PASSWORD` in the process environment for an existing test account.
 Do not put credentials in command arguments or committed files.
 
 ```sh

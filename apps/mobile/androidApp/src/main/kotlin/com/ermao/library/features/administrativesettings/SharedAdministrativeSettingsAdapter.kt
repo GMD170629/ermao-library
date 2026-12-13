@@ -516,14 +516,14 @@ private fun com.ermao.library.shared.modules.administrativesettings.OrganizeJob.
     },
 )
 
-private fun SharedUser.toLocal() = AdministrativeUser(id, name, email, role.toLocal(), status == SharedUserStatus.Active, locale.toLocal(), createdAt)
+private fun SharedUser.toLocal() = AdministrativeUser(id, name, account, role.toLocal(), status == SharedUserStatus.Active, locale.toLocal(), createdAt)
 private fun SharedUserRole.toLocal() = if (this == SharedUserRole.Admin) UserRole.Administrator else UserRole.Member
 private fun UserRole.toShared() = if (this == UserRole.Administrator) SharedUserRole.Admin else SharedUserRole.Member
 private fun SharedLocale.toLocal() = if (this == SharedLocale.ZhCn) AdministrativeLocale.ZhCn else AdministrativeLocale.EnUs
 private fun AdministrativeLocale.toShared() = if (this == AdministrativeLocale.ZhCn) SharedLocale.ZhCn else SharedLocale.EnUs
 
 internal fun UserDraft.sharedDraft() = com.ermao.library.shared.modules.administrativesettings.ManagedUserDraft(
-    displayName, email, initialPassword.orEmpty(), role.toShared(), if (enabled) SharedUserStatus.Active else SharedUserStatus.Disabled,
+    displayName, account, initialPassword.orEmpty(), role.toShared(), if (enabled) SharedUserStatus.Active else SharedUserStatus.Disabled,
     canManageSystem, canViewManualImports, sourceIds.sorted(), locale.toShared(),
 )
 

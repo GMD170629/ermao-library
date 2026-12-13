@@ -4,7 +4,7 @@ import Foundation
 enum SettingsOperation: Equatable, Sendable {
     case loading
     case savingName
-    case savingEmail
+    case savingAccount
     case changingPassword
     case uploadingAvatar
     case deletingAvatar
@@ -122,14 +122,14 @@ final class SettingsViewModel: ObservableObject {
         }
     }
 
-    func saveEmail(_ rawEmail: String, currentPassword: String) async -> Bool {
-        let email = rawEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard SettingsInputValidation.isValidEmail(email) else {
-            presentValidation(messageKey: "settings.security.email.invalid")
+    func saveAccount(_ rawAccount: String, currentPassword: String) async -> Bool {
+        let account = rawAccount.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard SettingsInputValidation.isValidAccount(account) else {
+            presentValidation(messageKey: "settings.security.account.invalid")
             return false
         }
-        guard email != snapshot.account.email else {
-            presentValidation(messageKey: "settings.security.email.unchanged")
+        guard account != snapshot.account.account else {
+            presentValidation(messageKey: "settings.security.account.unchanged")
             return false
         }
         guard !currentPassword.isEmpty else {
@@ -141,11 +141,11 @@ final class SettingsViewModel: ObservableObject {
             return false
         }
         guard operation == nil else { return false }
-        operation = .savingEmail
+        operation = .savingAccount
         defer { operation = nil }
 
         do {
-            snapshot.account = try await client.updateEmail(email, currentPassword: currentPassword)
+            snapshot.account = try await client.updateAccount(account, currentPassword: currentPassword)
             await lifecycle.refreshSession()
             return true
         } catch {
@@ -369,10 +369,10 @@ final class SettingsViewModel: ObservableObject {
                 titleKey: "settings.error.currentPassword.title",
                 messageKey: "settings.error.currentPassword.message"
             )
-        case "EMAIL_IN_USE":
+        case "ACCOUNT_IN_USE":
             SettingsAlert(
-                titleKey: "settings.error.emailInUse.title",
-                messageKey: "settings.error.emailInUse.message"
+                titleKey: "settings.error.accountInUse.title",
+                messageKey: "settings.error.accountInUse.message"
             )
         case "NEW_PASSWORD_MUST_DIFFER":
             SettingsAlert(

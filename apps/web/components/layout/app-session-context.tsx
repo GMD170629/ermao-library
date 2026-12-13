@@ -4,7 +4,7 @@ import { createContext, useContext, type ReactNode } from 'react';
 
 export type AppSessionUser = {
   id?: string;
-  email: string;
+  account: string;
   name: string;
   role: string;
   locale?: string;
@@ -50,7 +50,7 @@ export function getCachedAppSession() {
   }
   try {
     const stored = JSON.parse(window.sessionStorage.getItem(SESSION_CACHE_KEY) ?? 'null') as AppSession | null;
-    if (stored?.user?.email && stored.user.name) cachedAppSession = stored;
+    if (stored?.user?.account && stored.user.name) cachedAppSession = stored;
   } catch {
     window.sessionStorage.removeItem(SESSION_CACHE_KEY);
   }

@@ -205,7 +205,7 @@ def _sqlite_vm_steps(
 def test_indexed_pages_batch_count_and_offset_callbacks_only(db_session: Session) -> None:
     db = db_session
     _seed_manual_library(db, book_count=41)
-    user = User(id="pages", email="pages@example.test", name="Pages", role="admin", password_hash="test")
+    user = User(id="pages", account="pages@example.test", name="Pages", role="admin", password_hash="test")
     db.add(user)
     db.commit()
     reader = SqlAlchemyReaderV5LibraryPresentationQueries(db)
@@ -238,7 +238,7 @@ def test_member_recent_import_listing_has_bounded_query_work(
 ) -> None:
     user = User(
         id="scale-member",
-        email="scale-member@example.test",
+        account="scale-member@example.test",
         name="Scale member",
         password_hash="test",
         role="member",
@@ -395,7 +395,7 @@ def test_continue_reading_does_not_scan_every_visible_resource(
 ) -> None:
     user = User(
         id="scale-reader",
-        email="scale-reader@example.test",
+        account="scale-reader@example.test",
         name="Scale reader",
         password_hash="test",
         role="admin",

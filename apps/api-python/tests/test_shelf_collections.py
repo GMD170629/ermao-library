@@ -11,7 +11,7 @@ from app.models.auth import User
 
 def _login(client: TestClient, db: Session) -> User:
     user = User(
-        email="collection-owner@example.com",
+        account="collection-owner@example.com",
         name="合集用户",
         password_hash=hash_password("starshipnas"),
         role="admin",
@@ -21,7 +21,7 @@ def _login(client: TestClient, db: Session) -> User:
     response = client.post(
         "/api/auth/login",
         json={
-            "email": "collection-owner@example.com",
+            "account": "collection-owner@example.com",
             "password": "starshipnas",
         },
     )
@@ -167,7 +167,7 @@ def test_shelf_navigation_only_reads_owned_names_and_collection_links(client, db
     first = _create_shelf(client, name="Ordinary")
     smart = _create_shelf(client, name="Smart", kind="SMART")
     collection = _create_shelf(client, name="Collection", kind="COLLECTION", member_shelf_ids=[str(first["id"]), str(smart["id"])])
-    other = User(id="navigation-other", email="navigation-other@example.test", name="Other", password_hash="unused", role="member")
+    other = User(id="navigation-other", account="navigation-other@example.test", name="Other", password_hash="unused", role="member")
     db_session.add(other)
     db_session.flush()
     db_session.add(Shelf(id="foreign-navigation", owner_user_id=other.id, name="Foreign", kind="SMART", rules_json="{}", pinned=True))

@@ -25,7 +25,7 @@ class KtorAuthGatewayTest {
     fun loginAndSessionVerificationAcceptServerAvatarImageUrl() = runBlocking {
         val paths = mutableListOf<String>()
         val gateway = gateway(SESSION, paths)
-        assertIs<ApiResult.Success<Unit>>(gateway.login(profile, "reader@example.com", "fixture-password"))
+        assertIs<ApiResult.Success<Unit>>(gateway.login(profile, "reader", "fixture-password"))
         val verified = assertIs<ApiResult.Success<VerifiedSession>>(gateway.verifyCurrentSession(profile))
         assertEquals(200, verified.metadata.statusCode)
         assertEquals("reader-1", verified.value.identity.userId)
@@ -36,7 +36,7 @@ class KtorAuthGatewayTest {
     @Test
     fun missingAvatarImageUrlRejectsLoginAndSession() = runBlocking {
         val gateway = gateway(SESSION.replace(",\"avatarImageUrl\":\"/api/auth/avatar\"", ""))
-        val login = assertIs<ApiResult.Failure>(gateway.login(profile, "reader@example.com", "fixture-password"))
+        val login = assertIs<ApiResult.Failure>(gateway.login(profile, "reader", "fixture-password"))
         assertEquals("PROTOCOL_VIOLATION", login.error.code)
         val session = assertIs<ApiResult.Failure>(gateway.verifyCurrentSession(profile))
         assertEquals("PROTOCOL_VIOLATION", session.error.code)
@@ -72,6 +72,6 @@ class KtorAuthGatewayTest {
     )
 
     private companion object {
-        const val SESSION = """{"ok":true,"data":{"user":{"id":"reader-1","email":"reader@example.com","name":"Reader","role":"member","status":"active","canManageSystem":false,"canViewManualImports":false,"authzVersion":1,"avatarUrl":null,"avatarImageUrl":"/api/auth/avatar","locale":"zh-CN"},"authorization":{"isAdmin":false,"canManageSystem":false,"allLibraryScopes":true,"libraryIds":[],"canViewManualImports":false,"authzVersion":1},"preferences":{"locale":"zh-CN"}}}"""
+        const val SESSION = """{"ok":true,"data":{"user":{"id":"reader-1","account":"reader","name":"Reader","role":"member","status":"active","canManageSystem":false,"canViewManualImports":false,"authzVersion":1,"avatarUrl":null,"avatarImageUrl":"/api/auth/avatar","locale":"zh-CN"},"authorization":{"isAdmin":false,"canManageSystem":false,"allLibraryScopes":true,"libraryIds":[],"canViewManualImports":false,"authzVersion":1},"preferences":{"locale":"zh-CN"}}}"""
     }
 }

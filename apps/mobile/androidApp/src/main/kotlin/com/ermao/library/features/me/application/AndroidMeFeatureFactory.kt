@@ -31,7 +31,7 @@ object AndroidMeFeatureFactory {
             initialAccount = MeAccountViewState(
                 id = session.identity.userId,
                 displayName = session.identity.displayName,
-                email = session.identity.email,
+                account = session.identity.account,
                 avatarUrl = session.identity.avatarUrl,
             ),
             initialLocale = PersonalSettingsLocale.fromWireValue(session.identity.locale.orEmpty())

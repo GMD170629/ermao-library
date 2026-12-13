@@ -27,14 +27,14 @@ if globals().get("initialize", False):
     request(
         "/api/auth/setup",
         {
-            "email": "acceptance@example.com",
+            "account": "acceptance",
             "password": "Acceptance-test-password-123",
             "name": "Acceptance",
         },
     )
 with request(
     "/api/auth/login",
-    {"email": "acceptance@example.com", "password": "Acceptance-test-password-123"},
+    {"account": "acceptance", "password": "Acceptance-test-password-123"},
 ) as response:
     cookie = next(
         value.split(";", 1)[0]

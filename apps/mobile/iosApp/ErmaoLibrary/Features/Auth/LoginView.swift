@@ -13,7 +13,7 @@ struct LoginView: View {
 
     private enum Field {
         case server
-        case email
+        case account
         case password
     }
 
@@ -70,7 +70,7 @@ struct LoginView: View {
                                 .autocorrectionDisabled()
                                 .focused($focusedField, equals: .server)
                                 .submitLabel(.next)
-                                .onSubmit { focusedField = .email }
+                                .onSubmit { focusedField = .account }
                                 .padding(.vertical, .space1)
                                 .accessibilityHint(Text("auth.server.hint"))
                                 .onChange(of: store.serverBaseURL) { _ in
@@ -82,15 +82,15 @@ struct LoginView: View {
                             }
                         }
                         VStack(alignment: .leading, spacing: .space1) {
-                            Text("auth.email.label")
+                            Text("auth.account.label")
                                 .appTextStyle(.label)
                                 .foregroundStyle(theme.textSecondary)
-                            TextField("auth.email.placeholder", text: $store.email)
+                            TextField("auth.account.placeholder", text: $store.account)
                                 .textContentType(.username)
-                                .keyboardType(.emailAddress)
+                                .keyboardType(.default)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
-                                .focused($focusedField, equals: .email)
+                                .focused($focusedField, equals: .account)
                                 .submitLabel(.next)
                                 .onSubmit { focusedField = .password }
                                 .padding(.vertical, .space1)
@@ -189,7 +189,7 @@ struct LoginView: View {
 
     private var isFormValid: Bool {
         isServerAddressValid &&
-            !store.email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            !store.account.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
             !store.password.isEmpty
     }
 

@@ -722,7 +722,7 @@ def test_template_refresh_preserves_wiki_topology_and_user_state(
     by_path = {row[0]: row for row in initial}
     assert (by_path[names[1]][1] == by_path[names[2]][1]) == (mode == "VOLUMES")
     _, book_id, _, resource_id, _ = by_path[names[0]]
-    db.add(User(id="user", name="Reader", email="test@example.com", password_hash="unused", role="admin"))
+    db.add(User(id="user", name="Reader", account="test@example.com", password_hash="unused", role="admin"))
     db.add(Shelf(id="shelf", name="Favorite"))
     db.flush()
     db.add(ShelfBook(shelf_id="shelf", book_id=book_id))

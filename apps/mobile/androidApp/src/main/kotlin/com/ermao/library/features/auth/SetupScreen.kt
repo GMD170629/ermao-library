@@ -60,7 +60,7 @@ fun SetupScreen(
     isSubmitting: Boolean,
     operationErrorCode: String?,
     onNameChanged: (String) -> Unit,
-    onEmailChanged: (String) -> Unit,
+    onAccountChanged: (String) -> Unit,
     onPasswordChanged: (String) -> Unit,
     onConfirmationChanged: (String) -> Unit,
     onSubmit: () -> Unit,
@@ -92,7 +92,6 @@ fun SetupScreen(
             verticalArrangement = Arrangement.spacedBy(theme.spacing.two),
         ) {
             Text(stringResource(R.string.setup_heading), style = theme.typography.display)
-            Text(stringResource(R.string.setup_description), color = theme.colors.textSecondary)
             ServerIdentity(profile.displayName, profile.baseUrl.value)
             SetupTextField(
                 value = form.name,
@@ -103,18 +102,19 @@ fun SetupScreen(
                 contentType = ContentType.PersonFullName,
             )
             SetupTextField(
-                value = form.email,
-                onValueChange = onEmailChanged,
-                label = stringResource(R.string.login_email_label),
-                error = form.emailError?.setupErrorText(),
+                value = form.account,
+                onValueChange = onAccountChanged,
+                label = stringResource(R.string.setup_account_label),
+                error = form.accountError?.setupErrorText(),
                 enabled = !isSubmitting,
-                contentType = ContentType.EmailAddress,
-                keyboardType = KeyboardType.Email,
+                contentType = ContentType.Username,
+                keyboardType = KeyboardType.Text,
             )
             PasswordField(
                 value = form.password,
                 onValueChange = onPasswordChanged,
                 label = stringResource(R.string.setup_password_label),
+                placeholder = stringResource(R.string.setup_password_placeholder),
                 error = form.passwordError?.setupErrorText(),
                 enabled = !isSubmitting,
                 visible = passwordVisible,
@@ -192,6 +192,7 @@ private fun PasswordField(
     enabled: Boolean,
     visible: Boolean,
     onToggleVisibility: () -> Unit,
+    placeholder: String? = null,
     onDone: (() -> Unit)? = null,
 ) {
     OutlinedTextField(
@@ -200,6 +201,7 @@ private fun PasswordField(
         modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Password },
         enabled = enabled,
         label = { Text(label) },
+        placeholder = placeholder?.let { { Text(it) } },
         isError = error != null,
         supportingText = error?.let { { Text(it) } },
         singleLine = true,
@@ -221,7 +223,7 @@ private fun PasswordField(
 private fun SetupFieldError.setupErrorText(): String = stringResource(
     when (this) {
         SetupFieldError.Required -> R.string.setup_error_required
-        SetupFieldError.InvalidEmail -> R.string.setup_error_email
+        SetupFieldError.InvalidAccount -> R.string.setup_error_account
         SetupFieldError.PasswordTooShort -> R.string.setup_error_password_length
         SetupFieldError.PasswordMismatch -> R.string.setup_error_password_mismatch
         SetupFieldError.Rejected -> R.string.setup_error_rejected

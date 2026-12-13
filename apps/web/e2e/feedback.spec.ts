@@ -6,7 +6,7 @@ async function mockFeedbackApi(page: Page, locale: 'zh-CN' | 'en-US') {
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/auth/me') {
-      await route.fulfill({ json: { ok: true, data: { user: { id: 'feedback-admin', email: 'feedback@example.com', name: 'Feedback admin', role: 'admin', locale }, authorization: { isAdmin: true, canManageSystem: true, authzVersion: 1 } } } });
+      await route.fulfill({ json: { ok: true, data: { user: { id: 'feedback-admin', account: 'feedback@example.com', name: 'Feedback admin', role: 'admin', locale }, authorization: { isAdmin: true, canManageSystem: true, authzVersion: 1 } } } });
     } else if (path === '/api/feedback/environment') {
       await route.fulfill({ json: { ok: true, data: { appVersion: '1.5.1' } } });
     } else if (path === '/api/feedback/preview') {

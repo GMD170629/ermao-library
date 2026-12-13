@@ -109,7 +109,7 @@ enum class ManagedUserStatus(val wireValue: String) {
 data class ManagedUser(
     val id: String,
     val name: String,
-    val email: String,
+    val account: String,
     val role: ManagedUserRole,
     val status: ManagedUserStatus,
     val canManageSystem: Boolean,
@@ -124,7 +124,7 @@ data class ManagedUser(
 
 data class CreateManagedUser(
     val name: String,
-    val email: String,
+    val account: String,
     val password: String,
     val role: ManagedUserRole,
     val canManageSystem: Boolean,
@@ -135,7 +135,7 @@ data class CreateManagedUser(
 
 data class UpdateManagedUser(
     val name: String,
-    val email: String,
+    val account: String,
     val role: ManagedUserRole,
     val status: ManagedUserStatus,
     val canManageSystem: Boolean,
@@ -157,7 +157,7 @@ data class ManagedPasswordChange(
 /** Editable user input shared by both native forms. Wire normalization stays in toRequest(). */
 data class ManagedUserDraft(
     val name: String = "",
-    val email: String = "",
+    val account: String = "",
     val password: String = "",
     val role: ManagedUserRole = ManagedUserRole.Member,
     val status: ManagedUserStatus = ManagedUserStatus.Active,
@@ -166,12 +166,15 @@ data class ManagedUserDraft(
     val libraryIds: List<String> = emptyList(),
     val locale: ManagedLocale = ManagedLocale.ZhCn,
 ) {
-    fun isValid(creating: Boolean): Boolean =
+    fun isValid(creating: Boolean): Boolean = isValidForSave(creating, null)
+
+    fun isValidForSave(creating: Boolean, originalAccount: String?): Boolean =
         AdministrativeSettingsValidation.isValidDisplayName(name) &&
-            AdministrativeSettingsValidation.isValidEmail(email) &&
+            (com.ermao.library.shared.modules.auth.isValidNewAccount(account) ||
+                (!creating && account.isNotBlank() && account == originalAccount)) &&
             (!creating || AdministrativeSettingsValidation.isValidPassword(password)) &&
             libraryIds.size <= 500
 
-    fun forCreation() = CreateManagedUser(name, email, password, role, canManageSystem, canViewManualImports, libraryIds, locale)
-    fun forUpdate() = UpdateManagedUser(name, email, role, status, canManageSystem, canViewManualImports, libraryIds, locale)
+    fun forCreation() = CreateManagedUser(name, account, password, role, canManageSystem, canViewManualImports, libraryIds, locale)
+    fun forUpdate() = UpdateManagedUser(name, account, role, status, canManageSystem, canViewManualImports, libraryIds, locale)
 }

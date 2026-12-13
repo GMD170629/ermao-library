@@ -16,11 +16,11 @@ from app.bootstrap.auth import (
     build_avatar_image_store,
     build_get_account_avatar,
     persist_account_avatar,
-    persist_account_email,
     persist_account_name,
     persist_account_password,
     persist_confirmed_password_reset,
     persist_initial_setup,
+    persist_login_account,
     persist_login_session,
     persist_logout,
     persist_password_reset_request,
@@ -64,13 +64,12 @@ from app.modules.auth.application.avatar_delivery import (
     AvatarUnavailable,
     InvalidAvatarContent,
 )
-from app.modules.auth.application.password_authentication import normalize_login_email
 from app.modules.auth.presentation.requests import (
     LoginRequest,
     PasswordResetConfirmRequest,
     PasswordResetRequest,
     SetupRequest,
-    UpdateEmailRequest,
+    UpdateAccountRequest,
     UpdateNameRequest,
     UpdatePasswordRequest,
 )
@@ -117,12 +116,8 @@ MAX_AVATAR_BYTES = 5 * 1024 * 1024
 RESET_TOKEN_MIN_INTERVAL = timedelta(seconds=60)
 RESET_TOKEN_DAILY_LIMIT = 5
 RESET_TOKEN_TTL = timedelta(minutes=30)
-RESET_REQUEST_MESSAGE = "如果该邮箱已绑定账户，密码重置文件已在本地目录创建。"
+RESET_REQUEST_MESSAGE = "如果该账号存在，密码重置文件已在本地目录创建。"
 ALLOWED_AVATAR_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp"}
-
-
-def _normalized_email(value: object) -> str:
-    return normalize_login_email(str(value))
 
 
 def _authenticated_user(
@@ -234,12 +229,12 @@ def setup(
     if db.query(User.id).first() is not None:
         raise BasicConflictError(MessageError(message="系统已经完成初始化，请直接登录"))
     release_read_transaction(db)
-    email = _normalized_email(payload.email)
+    account = payload.account
     user_id = cuid()
     now = db_timestamp()
     user = User(
         id=user_id,
-        email=email,
+        account=account,
         name=payload.name,
         password_hash=hash_password(payload.password),
         role="admin",
@@ -298,8 +293,8 @@ def login(
         AccountDisabledError,
     ),
 ]:
-    email = _normalized_email(payload.email)
-    user = db.query(User).filter(func.lower(User.email) == email).one_or_none()
+    account = payload.account
+    user = db.query(User).filter(func.lower(User.account) == account).one_or_none()
     if user is None and db.query(User.id).first() is None:
         raise SetupRequiredError(
             SetupRequiredBody(
@@ -312,7 +307,7 @@ def login(
     user_id = user.id if user is not None else None
     release_read_transaction(db)
     if password_hash is None or not verify_password(payload.password, password_hash):
-        raise BasicUnauthorizedError(MessageError(message="邮箱或密码不正确"))
+        raise BasicUnauthorizedError(MessageError(message="账号或密码不正确"))
     if user_status != "active":
         raise AccountDisabledError(
             AccountDisabledBody(message="账户已停用，请联系管理员")
@@ -396,9 +391,9 @@ def refresh_session(
     )
 
 
-@router.patch("/account/email")
-def update_email(
-    payload: UpdateEmailRequest,
+@router.patch("/account/login-account")
+def update_account(
+    payload: UpdateAccountRequest,
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -423,35 +418,35 @@ def update_email(
             )
         )
 
-    email = _normalized_email(payload.email)
+    account = payload.account
     duplicate = (
-        db.query(User)
-        .filter(func.lower(User.email) == email, User.id != user_id)
+        db.query(User.id)
+        .filter(func.lower(User.account) == account, User.id != user_id)
         .first()
     )
     if duplicate is not None:
         raise BasicConflictError(
-            MessageError(message="该邮箱已被使用", code="EMAIL_IN_USE")
+            MessageError(message="该账号已被使用", code="ACCOUNT_IN_USE")
         )
 
     release_read_transaction(db)
     updated_at = db_timestamp()
     try:
-        persist_account_email(
+        persist_login_account(
             db,
             user_id=user_id,
-            email=email,
+            account=account,
             updated_at=updated_at,
         )
     except IntegrityError as error:
         capture_exception(error, persist=False)
         record_exception(
             logging.getLogger(__name__),
-            "modules.auth.presentation.http.update_email.failed",
+            "modules.auth.presentation.http.update_account.failed",
             error,
         )
         raise BasicConflictError(
-            MessageError(message="该邮箱已被使用", code="EMAIL_IN_USE")
+            MessageError(message="该账号已被使用", code="ACCOUNT_IN_USE")
         )
     db.refresh(user)
     return UserResponse(
@@ -688,8 +683,8 @@ def request_password_reset(
     PasswordResetRequestResponse,
     ErrorResponses(BasicInternalError),
 ]:
-    email = _normalized_email(payload.email)
-    user = db.query(User).filter(func.lower(User.email) == email).one_or_none()
+    account = payload.account
+    user = db.query(User).filter(func.lower(User.account) == account).one_or_none()
     if user is not None:
         now = db_timestamp()
         recent_cutoff = now - RESET_TOKEN_MIN_INTERVAL

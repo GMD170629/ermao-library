@@ -126,8 +126,8 @@ class MeSettingsScreensTest {
         listOf(
             "Avatar and display name",
             "头像与显示名称",
-            "Login email, password, and sign out",
-            "登录邮箱、密码与退出登录",
+            "Login account, password, and sign out",
+            "登录账号、密码与退出登录",
             "Manage books available on this device",
             "管理此设备上可用的图书",
         ).forEach { removedDescription -> compose.onAllNodesWithText(removedDescription).assertCountEquals(0) }
@@ -232,8 +232,8 @@ class MeSettingsScreensTest {
     fun securityKeepsFixedEqualWidthTabsAndPasswordVisibilityWithoutLogout() {
         val state = mutableStateOf(
             SecurityEditorState(
-                email = "reader@example.com",
-                savedEmail = "reader@example.com",
+                account = "reader@example.com",
+                savedAccount = "reader@example.com",
             ),
         )
         lateinit var context: Context
@@ -244,12 +244,12 @@ class MeSettingsScreensTest {
                 SecurityScreen(
                     state = state.value,
                     onBack = {},
-                    onEmailChanged = { state.value = state.value.copy(email = it) },
-                    onEmailCurrentPasswordChanged = { state.value = state.value.copy(emailCurrentPassword = it) },
+                    onAccountChanged = { state.value = state.value.copy(account = it) },
+                    onAccountCurrentPasswordChanged = { state.value = state.value.copy(accountCurrentPassword = it) },
                     onCurrentPasswordChanged = { state.value = state.value.copy(currentPassword = it) },
                     onNewPasswordChanged = { state.value = state.value.copy(newPassword = it) },
                     onPasswordConfirmationChanged = { state.value = state.value.copy(confirmPassword = it) },
-                    onSaveEmail = {},
+                    onSaveAccount = {},
                     onSavePassword = {},
                 )
             }

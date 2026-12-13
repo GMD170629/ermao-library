@@ -28,19 +28,19 @@ class SqlAlchemyUserCredentialReader:
     def __init__(self, session: Session) -> None:
         self._session = session
 
-    def find_by_normalized_email(
-        self, normalized_email: str
+    def find_by_normalized_account(
+        self, normalized_account: str
     ) -> StoredPasswordCredential | None:
         user = self._session.execute(
-            select(User.id, User.email, User.password_hash, User.status).where(
-                func.lower(User.email) == normalized_email
+            select(User.id, User.account, User.password_hash, User.status).where(
+                func.lower(User.account) == normalized_account
             )
         ).one_or_none()
         if user is None:
             return None
         return StoredPasswordCredential(
             user_id=user.id,
-            email=user.email,
+            account=user.account,
             password_hash=user.password_hash,
             status=user.status,
         )
@@ -104,7 +104,7 @@ class BoundedPasswordVerificationGateway:
         stored_hash = request.stored_password_hash or self._dummy_password_hash
         credential_key = self._digest(
             "credential",
-            request.normalized_email,
+            request.normalized_account,
             request.password,
             stored_hash,
         )
@@ -164,7 +164,7 @@ class BoundedPasswordVerificationGateway:
     ) -> int | None:
         address = request.client_address or "unknown"
         address_key = self._digest("address", address)
-        pair_key = self._digest("pair", address, request.normalized_email)
+        pair_key = self._digest("pair", address, request.normalized_account)
         with self._state_lock:
             address_retry = self._retry_after(
                 address_key,
@@ -186,7 +186,7 @@ class BoundedPasswordVerificationGateway:
     def _record_failure(self, request: PasswordVerificationRequest, now: float) -> None:
         address = request.client_address or "unknown"
         address_key = self._digest("address", address)
-        pair_key = self._digest("pair", address, request.normalized_email)
+        pair_key = self._digest("pair", address, request.normalized_account)
         with self._state_lock:
             self._append_attempt(address_key, now)
             self._append_attempt(pair_key, now)
@@ -219,6 +219,6 @@ class BoundedPasswordVerificationGateway:
 
     def _clear_pair_attempts(self, request: PasswordVerificationRequest) -> None:
         address = request.client_address or "unknown"
-        pair_key = self._digest("pair", address, request.normalized_email)
+        pair_key = self._digest("pair", address, request.normalized_account)
         with self._state_lock:
             self._attempts.pop(pair_key, None)

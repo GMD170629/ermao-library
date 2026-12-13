@@ -389,7 +389,7 @@ fun ProfileScreen(
         ) {
             WarmSettingsIdentityHeader(
                 title = account.displayName,
-                subtitle = account.email,
+                subtitle = account.account,
                 modifier = Modifier.testTag("settings-identity"),
                 avatar = { Avatar(avatarBytes) },
                 actions = {
@@ -447,32 +447,32 @@ fun ProfileScreen(
     }
 }
 
-private enum class SecurityTab { Email, Password }
+private enum class SecurityTab { Account, Password }
 
 @Composable
 fun SecurityScreen(
     state: SecurityEditorState,
     onBack: () -> Unit,
-    onEmailChanged: (String) -> Unit,
-    onEmailCurrentPasswordChanged: (String) -> Unit,
+    onAccountChanged: (String) -> Unit,
+    onAccountCurrentPasswordChanged: (String) -> Unit,
     onCurrentPasswordChanged: (String) -> Unit,
     onNewPasswordChanged: (String) -> Unit,
     onPasswordConfirmationChanged: (String) -> Unit,
-    onSaveEmail: () -> Unit,
+    onSaveAccount: () -> Unit,
     onSavePassword: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val theme = WarmPageThemeValues
-    var confirmEmail by rememberSaveable { mutableStateOf(false) }
+    var confirmAccount by rememberSaveable { mutableStateOf(false) }
     var confirmPassword by rememberSaveable { mutableStateOf(false) }
-    var selectedTabName by rememberSaveable { mutableStateOf(SecurityTab.Email.name) }
-    val selectedTab = SecurityTab.entries.firstOrNull { it.name == selectedTabName } ?: SecurityTab.Email
-    val isEmailTab = selectedTab == SecurityTab.Email
-    val canSaveEmail = !state.isSaving && state.email.isNotBlank() && state.emailCurrentPassword.isNotBlank() &&
-        state.email.trim() != state.savedEmail.trim()
+    var selectedTabName by rememberSaveable { mutableStateOf(SecurityTab.Account.name) }
+    val selectedTab = SecurityTab.entries.firstOrNull { it.name == selectedTabName } ?: SecurityTab.Account
+    val isAccountTab = selectedTab == SecurityTab.Account
+    val canSaveAccount = !state.isSaving && state.account.isNotBlank() && state.accountCurrentPassword.isNotBlank() &&
+        state.account.trim() != state.savedAccount.trim()
     val canSavePassword = !state.isSaving && state.currentPassword.isNotBlank() && state.newPassword.isNotBlank() &&
         state.confirmPassword.isNotBlank() && state.newPassword == state.confirmPassword
-    val tabLabels = listOf(stringResource(R.string.me_email_section), stringResource(R.string.me_password_section))
+    val tabLabels = listOf(stringResource(R.string.me_account_section), stringResource(R.string.me_password_section))
     WarmSettingsScaffold(
         role = WarmSettingsScaffoldRole.Detail,
         title = stringResource(R.string.me_security_title),
@@ -481,17 +481,17 @@ fun SecurityScreen(
         modifier = modifier.testTag("me-security"),
         actions = {
             SettingsSaveAction(
-                contentDescription = stringResource(if (isEmailTab) R.string.me_email_change else R.string.me_password_change),
+                contentDescription = stringResource(if (isAccountTab) R.string.me_account_change else R.string.me_password_change),
                 label = stringResource(R.string.me_save),
-                enabled = if (isEmailTab) canSaveEmail else canSavePassword,
+                enabled = if (isAccountTab) canSaveAccount else canSavePassword,
                 working = state.isSaving,
-                onClick = { if (isEmailTab) confirmEmail = true else confirmPassword = true },
+                onClick = { if (isAccountTab) confirmAccount = true else confirmPassword = true },
                 modifier = Modifier.testTag("settings-save"),
             )
         },
         tabs = {
             SettingsTabRow(
-                selectedIndex = if (isEmailTab) 0 else 1,
+                selectedIndex = if (isAccountTab) 0 else 1,
                 tabs = tabLabels,
                 enabled = !state.isSaving,
                 onSelect = { selectedTabName = SecurityTab.entries[it].name },
@@ -508,15 +508,15 @@ fun SecurityScreen(
                 .testTag("settings-page-scroll"),
             verticalArrangement = Arrangement.spacedBy(theme.spacing.two),
         ) {
-            if (isEmailTab) {
+            if (isAccountTab) {
                 SettingsTextField(
-                    value = state.email,
-                    onValueChange = onEmailChanged,
-                    label = stringResource(R.string.me_email_label),
+                    value = state.account,
+                    onValueChange = onAccountChanged,
+                    label = stringResource(R.string.me_account_label),
                     enabled = !state.isSaving,
-                    modifier = Modifier.testTag("settings-field-email"),
+                    modifier = Modifier.testTag("settings-field-account"),
                 )
-                PasswordField(state.emailCurrentPassword, onEmailCurrentPasswordChanged, R.string.me_current_password_label, "settings-field-email-current-password", !state.isSaving)
+                PasswordField(state.accountCurrentPassword, onAccountCurrentPasswordChanged, R.string.me_current_password_label, "settings-field-account-current-password", !state.isSaving)
             } else {
                 PasswordField(state.currentPassword, onCurrentPasswordChanged, R.string.me_current_password_label, "settings-field-current-password", !state.isSaving)
                 PasswordField(state.newPassword, onNewPasswordChanged, R.string.me_new_password_label, "settings-field-new-password", !state.isSaving)
@@ -526,12 +526,12 @@ fun SecurityScreen(
 
         }
     }
-    if (confirmEmail) ConfirmationDialog(
-        R.string.me_email_confirm_title,
-        R.string.me_email_confirm_message,
-        R.string.me_email_change,
-        { confirmEmail = false; onSaveEmail() },
-        { confirmEmail = false },
+    if (confirmAccount) ConfirmationDialog(
+        R.string.me_account_confirm_title,
+        R.string.me_account_confirm_message,
+        R.string.me_account_change,
+        { confirmAccount = false; onSaveAccount() },
+        { confirmAccount = false },
     )
     if (confirmPassword) ConfirmationDialog(
         R.string.me_password_confirm_title,

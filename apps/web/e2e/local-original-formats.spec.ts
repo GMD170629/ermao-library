@@ -162,7 +162,7 @@ async function installFixtureRoutes(
         })();
     }
     if (pathname === '/api/auth/me') return route.fulfill({ json: { ok: true, data: {
-      user: { id: 'local-formats-user', email: 'formats@example.com', name: 'Formats', role: 'admin' },
+      user: { id: 'local-formats-user', account: 'formats@example.com', name: 'Formats', role: 'admin' },
       authorization: {
         isAdmin: true,
         canManageSystem: true,

@@ -42,7 +42,7 @@ class DefaultMobileRuntimeTest {
 
         val result = runtime.loginToServer(
             "https://Books.Example/library/",
-            " reader@example.com ",
+            " reader ",
             "secret",
         )
 
@@ -78,7 +78,7 @@ class DefaultMobileRuntimeTest {
 
         val result = runtime.loginToServer(
             "https://books.example",
-            "reader@example.com",
+            "reader",
             "secret",
         )
 
@@ -126,7 +126,7 @@ class DefaultMobileRuntimeTest {
         val runtime = harness.runtime()
 
         assertIs<RuntimeOperationResult.Failure>(
-            runtime.loginToServer("https://books.example", "reader@example.com", "wrong"),
+            runtime.loginToServer("https://books.example", "reader", "wrong"),
         )
 
         assertTrue(harness.profiles.profiles().isEmpty())
@@ -147,13 +147,13 @@ class DefaultMobileRuntimeTest {
         val runtime = harness.runtime()
 
         assertIs<RuntimeOperationResult.Success>(
-            runtime.loginToServer("https://books.example", "admin@example.com", "long-secret"),
+            runtime.loginToServer("https://books.example", "admin", "long-secret"),
         )
         assertIs<AppSession.SetupRequired>(runtime.currentSession)
         assertTrue(harness.profiles.profiles().isEmpty())
 
         assertIs<RuntimeOperationResult.Success>(
-            runtime.setupInitialAdmin("Admin", "admin@example.com", "long-secret", "en-US"),
+            runtime.setupInitialAdmin("Admin", "admin", "long-secret", "en-US"),
         )
         assertEquals("books.example", requireNotNull(harness.profiles.activeProfile()).displayName)
         assertIs<AppSession.Authenticated>(runtime.currentSession)
@@ -171,9 +171,9 @@ class DefaultMobileRuntimeTest {
         )
         val runtime = harness.runtime()
 
-        runtime.loginToServer("https://books.example", "admin@example.com", "long-secret")
+        runtime.loginToServer("https://books.example", "admin", "long-secret")
         assertIs<RuntimeOperationResult.Failure>(
-            runtime.setupInitialAdmin("Admin", "admin@example.com", "long-secret", "en-US"),
+            runtime.setupInitialAdmin("Admin", "admin", "long-secret", "en-US"),
         )
 
         assertTrue(harness.profiles.profiles().isEmpty())
@@ -230,7 +230,7 @@ class DefaultMobileRuntimeTest {
 
         assertIs<RuntimeOperationResult.Failure>(runtime.start())
         assertIs<AppSession.SessionExpired>(runtime.currentSession)
-        assertIs<RuntimeOperationResult.Success>(runtime.login("reader@example.com", "secret"))
+        assertIs<RuntimeOperationResult.Success>(runtime.login("reader", "secret"))
         val authenticated = assertIs<AppSession.Authenticated>(runtime.currentSession)
         assertEquals("server-fixture", authenticated.identity.namespace.serverIdentity)
         assertEquals("user-1", authenticated.identity.namespace.userId)
@@ -263,11 +263,11 @@ class DefaultMobileRuntimeTest {
         val runtime = harness.runtime()
         runtime.start()
 
-        runtime.login("reader@example.com", "secret")
+        runtime.login("reader", "secret")
 
         val failure = assertIs<AppSession.LoginFailed>(runtime.currentSession)
         assertEquals("UNAVAILABLE", failure.failureCode)
-        assertEquals("reader@example.com", failure.email)
+        assertEquals("reader", failure.account)
     }
 
     @Test
@@ -276,10 +276,10 @@ class DefaultMobileRuntimeTest {
         val runtime = harness.runtime()
         runtime.start()
 
-        assertIs<RuntimeOperationResult.Failure>(runtime.login(" Reader@Example.com ", "wrong"))
+        assertIs<RuntimeOperationResult.Failure>(runtime.login(" Reader ", "wrong"))
 
         val failure = assertIs<AppSession.LoginFailed>(runtime.currentSession)
-        assertEquals("Reader@Example.com", failure.email)
+        assertEquals("Reader", failure.account)
         assertEquals("INVALID_CREDENTIALS", failure.failureCode)
     }
 
@@ -289,10 +289,10 @@ class DefaultMobileRuntimeTest {
         val runtime = harness.runtime()
         runtime.start()
 
-        assertIs<RuntimeOperationResult.Failure>(runtime.login("reader@example.com", "secret"))
+        assertIs<RuntimeOperationResult.Failure>(runtime.login("reader", "secret"))
 
         val disabled = assertIs<AppSession.AccountDisabled>(runtime.currentSession)
-        assertEquals("reader@example.com", disabled.email)
+        assertEquals("reader", disabled.account)
     }
 
     @Test
@@ -301,7 +301,7 @@ class DefaultMobileRuntimeTest {
         val runtime = harness.runtime()
         runtime.start()
 
-        assertIs<RuntimeOperationResult.Failure>(runtime.login("reader@example.com", "secret"))
+        assertIs<RuntimeOperationResult.Failure>(runtime.login("reader", "secret"))
 
         assertIs<AppSession.SetupRequired>(runtime.currentSession)
         Unit
@@ -320,7 +320,7 @@ class DefaultMobileRuntimeTest {
         runtime.connectServer(ServerConnectionDraft("Books", "https://books.example"))
 
         assertIs<RuntimeOperationResult.Success>(
-            runtime.setupInitialAdmin("Reader", "reader@example.com", "long-secret", "zh-CN"),
+            runtime.setupInitialAdmin("Reader", "reader", "long-secret", "zh-CN"),
         )
 
         val authenticated = assertIs<AppSession.Authenticated>(runtime.currentSession)
@@ -351,7 +351,7 @@ class DefaultMobileRuntimeTest {
         runtime.connectServer(ServerConnectionDraft("Books", "https://books.example"))
 
         val result = assertIs<RuntimeOperationResult.Success>(
-            runtime.setupInitialAdmin("Reader", "reader@example.com", "long-secret", "zh-CN"),
+            runtime.setupInitialAdmin("Reader", "reader", "long-secret", "zh-CN"),
         )
 
         assertEquals("SETUP_ALREADY_COMPLETED", result.outcomeCode)
@@ -491,10 +491,10 @@ class DefaultMobileRuntimeTest {
         val ACCOUNT_DISABLED = """{"ok":false,"error":{"message":"disabled","code":"ACCOUNT_DISABLED"}}"""
         val NESTED_SETUP_REQUIRED = """{"ok":false,"error":{"message":"setup required","details":{"code":"SETUP_REQUIRED"}}}"""
         val REFRESH_DEFERRED = """{"ok":false,"error":{"message":"SESSION_REFRESH_DEFERRED","code":"SESSION_REFRESH_DEFERRED"}}"""
-        val SESSION = """{"ok":true,"data":{"user":{"id":"user-1","email":"reader@example.com","name":"Reader","role":"member","status":"active","canManageSystem":false,"canViewManualImports":false,"authzVersion":7,"avatarUrl":"/api/auth/avatar","avatarImageUrl":"/api/auth/avatar","locale":"zh-CN"},"authorization":{"isAdmin":false,"canManageSystem":false,"allLibraryScopes":true,"libraryIds":[],"canViewManualImports":false,"authzVersion":7},"preferences":{"locale":"zh-CN"}}}"""
-        val SESSION_WITH_UNSUPPORTED_USER_LOCALE = """{"ok":true,"data":{"user":{"id":"user-1","email":"reader@example.com","name":"Reader","role":"member","status":"active","canManageSystem":false,"canViewManualImports":false,"authzVersion":7,"avatarUrl":"/api/auth/avatar","avatarImageUrl":"/api/auth/avatar","locale":"fr-FR"},"authorization":{"isAdmin":false,"canManageSystem":false,"allLibraryScopes":true,"libraryIds":[],"canViewManualImports":false,"authzVersion":7},"preferences":{"locale":"en-US"}}}"""
-        val SESSION_WITH_UNSUPPORTED_PREFERENCE_LOCALE = """{"ok":true,"data":{"user":{"id":"user-1","email":"reader@example.com","name":"Reader","role":"member","status":"active","canManageSystem":false,"canViewManualImports":false,"authzVersion":7,"avatarUrl":"/api/auth/avatar","avatarImageUrl":"/api/auth/avatar","locale":"en-US"},"authorization":{"isAdmin":false,"canManageSystem":false,"allLibraryScopes":true,"libraryIds":[],"canViewManualImports":false,"authzVersion":7},"preferences":{"locale":"fr-FR"}}}"""
-        val SETUP_SESSION = """{"ok":true,"data":{"initialized":true,"user":{"id":"user-1","email":"reader@example.com","name":"Reader","role":"admin","status":"active","canManageSystem":true,"canViewManualImports":true,"authzVersion":1,"avatarUrl":null,"avatarImageUrl":"/api/auth/avatar","locale":"zh-CN"},"authorization":{"isAdmin":true,"canManageSystem":true,"allLibraryScopes":true,"libraryIds":[],"canViewManualImports":true,"authzVersion":1},"preferences":{"locale":"zh-CN"}}}"""
+        val SESSION = """{"ok":true,"data":{"user":{"id":"user-1","account":"reader","name":"Reader","role":"member","status":"active","canManageSystem":false,"canViewManualImports":false,"authzVersion":7,"avatarUrl":"/api/auth/avatar","avatarImageUrl":"/api/auth/avatar","locale":"zh-CN"},"authorization":{"isAdmin":false,"canManageSystem":false,"allLibraryScopes":true,"libraryIds":[],"canViewManualImports":false,"authzVersion":7},"preferences":{"locale":"zh-CN"}}}"""
+        val SESSION_WITH_UNSUPPORTED_USER_LOCALE = """{"ok":true,"data":{"user":{"id":"user-1","account":"reader","name":"Reader","role":"member","status":"active","canManageSystem":false,"canViewManualImports":false,"authzVersion":7,"avatarUrl":"/api/auth/avatar","avatarImageUrl":"/api/auth/avatar","locale":"fr-FR"},"authorization":{"isAdmin":false,"canManageSystem":false,"allLibraryScopes":true,"libraryIds":[],"canViewManualImports":false,"authzVersion":7},"preferences":{"locale":"en-US"}}}"""
+        val SESSION_WITH_UNSUPPORTED_PREFERENCE_LOCALE = """{"ok":true,"data":{"user":{"id":"user-1","account":"reader","name":"Reader","role":"member","status":"active","canManageSystem":false,"canViewManualImports":false,"authzVersion":7,"avatarUrl":"/api/auth/avatar","avatarImageUrl":"/api/auth/avatar","locale":"en-US"},"authorization":{"isAdmin":false,"canManageSystem":false,"allLibraryScopes":true,"libraryIds":[],"canViewManualImports":false,"authzVersion":7},"preferences":{"locale":"fr-FR"}}}"""
+        val SETUP_SESSION = """{"ok":true,"data":{"initialized":true,"user":{"id":"user-1","account":"reader","name":"Reader","role":"admin","status":"active","canManageSystem":true,"canViewManualImports":true,"authzVersion":1,"avatarUrl":null,"avatarImageUrl":"/api/auth/avatar","locale":"zh-CN"},"authorization":{"isAdmin":true,"canManageSystem":true,"allLibraryScopes":true,"libraryIds":[],"canViewManualImports":true,"authzVersion":1},"preferences":{"locale":"zh-CN"}}}"""
         val CONFLICT = """{"ok":false,"error":{"message":"already initialized","code":"CONFLICT"}}"""
 
         fun profile(): ServerProfile {

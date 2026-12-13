@@ -51,7 +51,7 @@ def _node(node_id: str, path: str, *, directory: bool = False) -> LibrarySourceN
 def _seed_opds_book(db: Session) -> User:
     user = User(
         id="opds-user",
-        email="reader@example.com",
+        account="reader 01",
         name="Reader",
         password_hash=hash_password("reader-password"),
         role="admin",
@@ -152,7 +152,7 @@ def test_opds_catalog_keeps_download_and_retires_progression_without_writes(
             assert unauthorized.status_code == 401
             assert unauthorized.headers["www-authenticate"].startswith("Basic ")
 
-            auth = ("reader@example.com", "reader-password")
+            auth = ("reader 01", "reader-password")
             catalog = client.get("/opds/v1.2/books", auth=auth)
             assert catalog.status_code == 200
             assert b"Escaped &amp; Visible" in catalog.content
@@ -254,7 +254,7 @@ def test_opds_missing_resource_page_does_not_read_or_create_navigation_units(
         try:
             response = client.get(
                 "/opds/v1.2/resources/opds-resource/pages/0",
-                auth=("reader@example.com", "reader-password"),
+                auth=("reader 01", "reader-password"),
             )
         finally:
             event.remove(db_session.bind, "before_cursor_execute", capture_dml)
@@ -285,14 +285,14 @@ def test_opds_authentication_is_read_only_and_does_not_log_credentials(
         assert (
             client.get(
                 "/opds/v1.2/catalog?page=2",
-                auth=("reader@example.com", "wrong-password"),
+                auth=("reader 01", "wrong-password"),
             ).status_code
             == 401
         )
         assert (
             client.get(
                 "/opds/v1.2/books",
-                auth=("reader@example.com", "reader-password"),
+                auth=("reader 01", "reader-password"),
             ).status_code
             == 200
         )
@@ -326,7 +326,7 @@ def test_system_setting_enables_and_disables_opds_without_restart(
     with _client(test_settings, db_session) as client:
         login = client.post(
             "/api/auth/login",
-            json={"email": "reader@example.com", "password": "reader-password"},
+            json={"account": "reader 01", "password": "reader-password"},
         )
         assert login.status_code == 200
         initial = client.get("/api/system-settings/opds")
@@ -348,7 +348,7 @@ def test_system_setting_enables_and_disables_opds_without_restart(
         assert (
             client.get(
                 "/opds/v1.2/catalog",
-                auth=("reader@example.com", "reader-password"),
+                auth=("reader 01", "reader-password"),
             ).status_code
             == 200
         )

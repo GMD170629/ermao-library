@@ -32,8 +32,8 @@ fun createPersonalSettingsContext(
 fun isValidPersonalSettingsDisplayName(value: String): Boolean =
     PersonalSettingsValidation.isValidDisplayName(value)
 
-fun isValidPersonalSettingsEmail(value: String): Boolean =
-    PersonalSettingsValidation.isValidEmail(value)
+fun isValidPersonalSettingsAccount(value: String): Boolean =
+    PersonalSettingsValidation.isValidAccount(value)
 
 fun isValidPersonalSettingsCurrentPassword(value: String): Boolean =
     PersonalSettingsValidation.isValidCurrentPassword(value)

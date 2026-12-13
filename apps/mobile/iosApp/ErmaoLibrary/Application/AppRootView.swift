@@ -275,7 +275,7 @@ private struct AuthenticatedShellHost: View {
             let profile = store.snapshot.profile,
             let userID = store.snapshot.userID,
             let displayName = store.snapshot.userDisplayName,
-            let email = store.snapshot.userEmail
+            let account = store.snapshot.userAccount
         else { preconditionFailure("Authenticated shell requires a complete session projection") }
         let client: any SettingsClient
         if let settingsClientOverride {
@@ -299,7 +299,7 @@ private struct AuthenticatedShellHost: View {
                 account: SettingsAccount(
                     id: userID,
                     displayName: displayName,
-                    email: email,
+                    account: account,
                     avatarURL: store.snapshot.userAvatarURL
                 ),
                 locale: store.snapshot.userLocale == "en-US" ? .enUS : .zhCN,

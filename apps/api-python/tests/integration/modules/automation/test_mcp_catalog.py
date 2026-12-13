@@ -37,7 +37,7 @@ def seed(db):
     db.add(
         User(
             id="mcp-owner",
-            email="mcp@example.invalid",
+            account="mcp@example.invalid",
             name="Owner",
             password_hash="unused",
             role="admin",

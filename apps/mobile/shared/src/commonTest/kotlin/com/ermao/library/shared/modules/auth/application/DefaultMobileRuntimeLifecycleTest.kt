@@ -246,21 +246,21 @@ class DefaultMobileRuntimeLifecycleTest {
         override suspend fun setupInitialAdmin(
             profile: ServerProfile,
             name: String,
-            email: String,
+            account: String,
             password: String,
             locale: String,
         ): ApiResult<Unit> = error("Not used")
 
         override suspend fun login(
             profile: ServerProfile,
-            email: String,
+            account: String,
             password: String,
         ): ApiResult<Unit> = error("Not used")
 
         override suspend fun verifyCurrentSession(profile: ServerProfile): ApiResult<VerifiedSession> {
             val identity = SessionIdentity(
                 userId = "user-${profile.id}",
-                email = "${profile.id}@example.com",
+                account = "${profile.id}@example.com",
                 displayName = profile.displayName,
                 namespace = PrivateDataNamespace(profile.serverIdentity, "user-${profile.id}", 1),
             )
@@ -296,7 +296,7 @@ class DefaultMobileRuntimeLifecycleTest {
 
     private fun identity(profile: ServerProfile) = SessionIdentity(
         userId = "user-${profile.id}",
-        email = "${profile.id}@example.com",
+        account = "${profile.id}@example.com",
         displayName = profile.displayName,
         namespace = PrivateDataNamespace(profile.serverIdentity, "user-${profile.id}", 1),
     )

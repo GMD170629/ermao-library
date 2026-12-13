@@ -26,7 +26,7 @@ internal fun smtpRequest(update: SmtpSettingsUpdate): JsonObject = buildJsonObje
 
 internal fun CreateManagedUser.toRequest(): JsonObject = buildJsonObject {
     put("name", name.trim())
-    put("email", email.trim())
+    put("account", account.trim())
     put("password", password)
     put("role", role.wireValue)
     put("canManageSystem", role == ManagedUserRole.Member && canManageSystem)
@@ -37,7 +37,7 @@ internal fun CreateManagedUser.toRequest(): JsonObject = buildJsonObject {
 
 internal fun UpdateManagedUser.toRequest(): JsonObject = buildJsonObject {
     put("name", name.trim())
-    put("email", email.trim())
+    put("account", account.trim())
     put("role", role.wireValue)
     put("status", status.wireValue)
     put("canManageSystem", role == ManagedUserRole.Member && canManageSystem)

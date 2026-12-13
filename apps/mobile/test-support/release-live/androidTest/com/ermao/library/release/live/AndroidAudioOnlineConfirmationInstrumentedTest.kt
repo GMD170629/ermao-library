@@ -384,7 +384,7 @@ class AndroidAudioOnlineConfirmationInstrumentedTest {
         var online: OnlineAudioFixture? = null
         try {
             val login = runBlocking {
-                withTimeout(45_000) { auth.loginToServer(fixture.baseUrl, fixture.email, fixture.password) }
+                withTimeout(45_000) { auth.loginToServer(fixture.baseUrl, fixture.account, fixture.password) }
             }
             assertTrue("RG04_LOGIN_FAILED", login is RuntimeOperationResult.Success)
             val session = auth.currentSession as? AppSession.Authenticated

@@ -106,12 +106,12 @@ internal class KtorAdministrativeSettingsRepository(
         idCall(context, ApiMethod.Get, "/api/admin/users", userId, transform = JsonElement::toManagedUserPayload)
 
     override suspend fun createUser(context: AdministrativeSettingsContext, user: CreateManagedUser): AdministrativeSettingsResult<ManagedUser> {
-        validateUser(user.name, user.email, user.password)?.let { return it }
+        validateUser(user.name, user.account, user.password)?.let { return it }
         return call(context, ApiMethod.Post, "/api/admin/users", body = user.toRequest(), transform = JsonElement::toManagedUserPayload)
     }
 
     override suspend fun updateUser(context: AdministrativeSettingsContext, userId: String, user: UpdateManagedUser): AdministrativeSettingsResult<ManagedUser> {
-        validateUser(user.name, user.email)?.let { return it }
+        validateUser(user.name, user.account)?.let { return it }
         return idCall(context, ApiMethod.Patch, "/api/admin/users", userId, body = user.toRequest(), transform = JsonElement::toManagedUserPayload)
     }
 
@@ -726,11 +726,11 @@ internal class KtorAdministrativeSettingsRepository(
 
     private fun validateUser(
         name: String,
-        email: String,
+        account: String,
         password: String? = null,
     ): AdministrativeSettingsResult.Failure? = when {
         !AdministrativeSettingsValidation.isValidDisplayName(name) -> invalid("INVALID_NAME", "name")
-        !AdministrativeSettingsValidation.isValidEmail(email) -> invalid("INVALID_EMAIL", "email")
+        !(account.isNotBlank() && (password == null || com.ermao.library.shared.modules.auth.isValidNewAccount(account))) -> invalid("INVALID_ACCOUNT", "account")
         password != null && !AdministrativeSettingsValidation.isValidPassword(password) -> invalid("INVALID_PASSWORD", "password")
         else -> null
     }

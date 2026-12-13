@@ -114,13 +114,13 @@ final class SharedMobileRuntimeClient: MobileRuntimeClient {
 
     func loginToServer(
         baseURL: String,
-        email: String,
+        account: String,
         password: String
     ) async throws -> RuntimeOperationOutcome {
         try await run {
             bridge.loginToServer(
                 baseUrl: baseURL,
-                email: email,
+                account: account,
                 password: password,
                 completion: $0
             )
@@ -129,13 +129,13 @@ final class SharedMobileRuntimeClient: MobileRuntimeClient {
 
     func loginToServerAcceptingInsecureTLS(
         baseURL: String,
-        email: String,
+        account: String,
         password: String
     ) async throws -> RuntimeOperationOutcome {
         try await run {
             bridge.loginToServerAcceptingInsecureTls(
                 baseUrl: baseURL,
-                email: email,
+                account: account,
                 password: password,
                 completion: $0
             )
@@ -144,7 +144,7 @@ final class SharedMobileRuntimeClient: MobileRuntimeClient {
 
     func login(_ request: LoginRequest) async throws -> RuntimeOperationOutcome {
         try await run {
-            bridge.login(email: request.email, password: request.password, completion: $0)
+            bridge.login(account: request.account, password: request.password, completion: $0)
         }
     }
 
@@ -152,7 +152,7 @@ final class SharedMobileRuntimeClient: MobileRuntimeClient {
         try await run {
             bridge.setupInitialAdmin(
                 name: request.name,
-                email: request.email,
+                account: request.account,
                 password: request.password,
                 locale: request.locale,
                 completion: $0
@@ -213,7 +213,7 @@ private enum SharedSessionMapper {
             profile: makeCurrentProfile(snapshot),
             userID: snapshot.userId,
             userDisplayName: snapshot.userDisplayName,
-            userEmail: snapshot.userEmail,
+            userAccount: snapshot.userAccount,
             userAvatarURL: snapshot.userAvatarUrl,
             userLocale: snapshot.userLocale,
             authorization: authorization,

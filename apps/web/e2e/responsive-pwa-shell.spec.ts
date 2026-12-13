@@ -24,7 +24,7 @@ async function mockWebAppApi(page: Page, override?: ApiRouteOverride) {
         json: {
           ok: true,
           data: {
-            user: { id: 'web-user', email: 'web@example.com', name: 'Web', role: 'admin' },
+            user: { id: 'web-user', account: 'web@example.com', name: 'Web', role: 'admin' },
             authorization: {
               isAdmin: true,
               canManageSystem: true,
@@ -1714,7 +1714,7 @@ async function mockDownloadBook(page: Page, counts: number[], english = false) {
   await mockWebAppApi(page, async (route, url) => {
     if (url.pathname.endsWith('/api/auth/me')) {
       await route.fulfill({ json: { ok: true, data: {
-        user: { id: 'web-user', email: 'member@example.com', name: 'Member', role: 'member' },
+        user: { id: 'web-user', account: 'member@example.com', name: 'Member', role: 'member' },
         authorization: { isAdmin: false, canManageSystem: false, allLibraryScopes: true, libraryIds: [], canViewManualImports: false, authzVersion: 1 }
       } } });
       return true;

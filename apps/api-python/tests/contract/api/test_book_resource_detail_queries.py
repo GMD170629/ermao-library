@@ -157,13 +157,13 @@ def _login(
     client,
     db_session,
     *,
-    email: str = "detail@example.com",
+    account: str = "detail@example.com",
     role: str = "admin",
     grant_library: bool = False,
 ) -> User:
     user = User(
-        id=f"user-{email.split('@', 1)[0]}",
-        email=email,
+        id=f"user-{account.split('@', 1)[0]}",
+        account=account,
         name="Detail reader",
         password_hash=hash_password("detail-password"),
         role=role,
@@ -175,7 +175,7 @@ def _login(
     db_session.commit()
     response = client.post(
         "/api/auth/login",
-        json={"email": email, "password": "detail-password"},
+        json={"account": account, "password": "detail-password"},
     )
     assert response.status_code == 200, response.text
     return user
@@ -249,7 +249,7 @@ def test_book_detail_is_bounded_and_projects_resource_assets(
 def test_resource_asset_paths_are_real_files_and_urls_remain_transport_addresses(
     client, db_session, tmp_path: Path
 ) -> None:
-    _login(client, db_session, email="paths@example.com")
+    _login(client, db_session, account="paths@example.com")
     _, resources = _add_book(db_session, resource_count=2)
     library = db_session.get(Library, "test-library")
     assert library is not None
@@ -279,7 +279,7 @@ def test_resource_asset_paths_are_real_files_and_urls_remain_transport_addresses
             assert asset["downloadUrl"] == f"/api/assets/{asset['id']}?download=true"
     assert all(Path(path).read_bytes() == b"original" for path in expected)
 
-    _login(client, db_session, email="paths-denied@example.com", role="member")
+    _login(client, db_session, account="paths-denied@example.com", role="member")
     for endpoint in [
         "/api/books/detail-book",
         "/api/books/detail-book/resources",
@@ -291,7 +291,7 @@ def test_resource_asset_paths_are_real_files_and_urls_remain_transport_addresses
 
 
 def test_book_resource_query_pages_deterministically(client, db_session) -> None:
-    _login(client, db_session, email="page@example.com")
+    _login(client, db_session, account="page@example.com")
     _add_book(db_session, resource_count=5)
     db_session.commit()
 
@@ -315,7 +315,7 @@ def test_book_resource_query_pages_deterministically(client, db_session) -> None
 def test_book_contents_browses_source_tree_with_resource_overlay(
     client, db_session
 ) -> None:
-    _login(client, db_session, email="contents@example.com")
+    _login(client, db_session, account="contents@example.com")
     book, resources = _add_book(db_session, resource_count=1)
     root_id = book.source_node_id
     folder = _source_node(
@@ -385,7 +385,7 @@ def test_book_contents_browses_source_tree_with_resource_overlay(
 def test_book_contents_marks_directory_resource_tracks_as_non_nested(
     client, db_session
 ) -> None:
-    _login(client, db_session, email="directory-resource@example.com")
+    _login(client, db_session, account="directory-resource@example.com")
     book, resources = _add_book(db_session, resource_count=1)
     for asset in db_session.scalars(
         select(LibraryResourceAsset).where(
@@ -421,7 +421,7 @@ def test_book_contents_marks_directory_resource_tracks_as_non_nested(
 def test_book_contents_preserves_navigation_to_nested_resources(
     client, db_session
 ) -> None:
-    _login(client, db_session, email="nested-resource@example.com")
+    _login(client, db_session, account="nested-resource@example.com")
     book, resources = _add_book(db_session, resource_count=2)
     for asset in db_session.scalars(
         select(LibraryResourceAsset).where(
@@ -460,7 +460,7 @@ def test_book_contents_preserves_navigation_to_nested_resources(
 def test_source_node_edit_respects_opf_setting_and_publishes_its_own_cover(
     client, db_session, test_settings, tmp_path: Path
 ) -> None:
-    _login(client, db_session, email="directory-cover@example.com")
+    _login(client, db_session, account="directory-cover@example.com")
     book, _resources = _add_book(db_session, resource_count=0)
     library_root = tmp_path / "library"
     directory_path = library_root / "detail-book" / "第一卷"
@@ -532,7 +532,7 @@ def test_source_node_edit_respects_opf_setting_and_publishes_its_own_cover(
 def test_book_anchor_file_presentation_projects_explicit_cover_to_book(
     client, db_session, test_settings
 ) -> None:
-    _login(client, db_session, email="file-book-cover@example.com")
+    _login(client, db_session, account="file-book-cover@example.com")
     book, _resources = _add_book(
         db_session,
         book_id="flat-file-book",
@@ -566,7 +566,7 @@ def test_book_anchor_file_presentation_projects_explicit_cover_to_book(
 
 
 def test_reading_units_are_scoped_to_one_book_resource(client, db_session) -> None:
-    _login(client, db_session, email="units@example.com")
+    _login(client, db_session, account="units@example.com")
     _add_book(db_session, resource_count=2)
     db_session.add_all(
         [
@@ -627,7 +627,7 @@ def test_reading_units_are_scoped_to_one_book_resource(client, db_session) -> No
 def test_reading_units_project_exact_current_chapter_for_read_states(
     client, db_session
 ) -> None:
-    user = _login(client, db_session, email="chapter-state@example.com")
+    user = _login(client, db_session, account="chapter-state@example.com")
     _add_book(db_session, resource_count=1)
     db_session.add_all(
         [
@@ -731,7 +731,7 @@ def test_reading_units_project_exact_current_chapter_for_read_states(
 def test_reading_units_preserve_group_and_shared_key_on_http_boundary(
     client, db_session
 ) -> None:
-    _login(client, db_session, email="chapter-group@example.com")
+    _login(client, db_session, account="chapter-group@example.com")
     _add_book(db_session, resource_count=1)
     db_session.add(
         ReadableResourceNavigationUnit(
@@ -768,7 +768,7 @@ def test_resource_details_preserve_member_scope_and_anti_enumeration(
     _login(
         client,
         db_session,
-        email="member-with-access@example.com",
+        account="member-with-access@example.com",
         role="member",
         grant_library=True,
     )
@@ -777,7 +777,7 @@ def test_resource_details_preserve_member_scope_and_anti_enumeration(
     _login(
         client,
         db_session,
-        email="member-without-access@example.com",
+        account="member-without-access@example.com",
         role="member",
     )
     denied = client.get(path)
@@ -788,7 +788,7 @@ def test_resource_details_preserve_member_scope_and_anti_enumeration(
 def test_audio_reading_units_preserve_complete_v5_presentation(
     client, db_session, tmp_path: Path
 ) -> None:
-    _login(client, db_session, email="sync03-presentation@example.com")
+    _login(client, db_session, account="sync03-presentation@example.com")
     _book, resources = _add_book(db_session, resource_count=1)
     resource = resources[0]
     resource.format = "M4B"
@@ -872,7 +872,7 @@ def test_audio_reading_units_preserve_complete_v5_presentation(
 def test_audio_track_details_and_bootstrap_preserve_import_sequence(
     client, db_session, tmp_path: Path
 ) -> None:
-    _login(client, db_session, email="audio-order@example.com")
+    _login(client, db_session, account="audio-order@example.com")
     _book, resources = _add_book(db_session, resource_count=1)
     resource = resources[0]
     resource.format = "AUDIOBOOK_DIR"
@@ -1001,7 +1001,7 @@ def test_audio_track_details_and_bootstrap_preserve_import_sequence(
 def test_image_directory_details_and_previews_are_naturally_sorted_and_cached(
     client, db_session, tmp_path: Path
 ) -> None:
-    _login(client, db_session, email="image-dir@example.com")
+    _login(client, db_session, account="image-dir@example.com")
     _book, resources = _add_book(db_session, resource_count=1)
     resource = resources[0]
     resource.format = "IMAGE_DIR"
@@ -1071,7 +1071,7 @@ def test_image_directory_details_and_previews_are_naturally_sorted_and_cached(
 def test_archive_details_use_the_reader_page_index_without_persisted_units(
     client, db_session, tmp_path: Path
 ) -> None:
-    _login(client, db_session, email="archive-detail@example.com")
+    _login(client, db_session, account="archive-detail@example.com")
     _book, resources = _add_book(db_session, resource_count=1)
     resource = resources[0]
     resource.format = "CBZ"
@@ -1127,7 +1127,7 @@ def test_archive_details_use_the_reader_page_index_without_persisted_units(
 def test_pdf_details_synthesize_pages_and_render_zero_based_preview(
     client, db_session, tmp_path: Path
 ) -> None:
-    _login(client, db_session, email="pdf-preview@example.com")
+    _login(client, db_session, account="pdf-preview@example.com")
     _book, resources = _add_book(db_session, resource_count=1)
     resource = resources[0]
     resource.format = "PDF"

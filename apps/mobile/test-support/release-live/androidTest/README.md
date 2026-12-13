@@ -48,7 +48,7 @@ Required JSON fields, with no defaults or extra keys:
 | Field | Required real fixture value |
 | --- | --- |
 | `baseUrl` | Device-reachable origin of the isolated initialized backend |
-| `email`, `password` | Newly provisioned real account credentials |
+| `account`, `password` | Newly provisioned real account credentials |
 | `bookId`, `resourceId`, `assetId` | IDs from real import/catalog/bootstrap |
 | `mimeType`, `sourceApiPath` | The single bootstrap audio asset's MIME and API path |
 | `expectedDurationMillis` | Actual sample duration; greater than 12 seconds for this gate |

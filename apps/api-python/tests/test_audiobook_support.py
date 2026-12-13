@@ -135,7 +135,7 @@ def _login(client, db_session) -> None:
     db_session.add(
         User(
             id="audio-admin",
-            email="audio-admin@example.com",
+            account="audio-admin@example.com",
             name="Audio admin",
             password_hash=hash_password("audio-password"),
             role="admin",
@@ -144,7 +144,7 @@ def _login(client, db_session) -> None:
     db_session.commit()
     response = client.post(
         "/api/auth/login",
-        json={"email": "audio-admin@example.com", "password": "audio-password"},
+        json={"account": "audio-admin@example.com", "password": "audio-password"},
     )
     assert response.status_code == 200, response.text
 

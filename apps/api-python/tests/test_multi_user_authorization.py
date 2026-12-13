@@ -127,14 +127,14 @@ def _seed_scoped_graph(
     )
     member = User(
         id="scope-member",
-        email="scope-member@example.com",
+        account="scope-member@example.com",
         name="Scope member",
         password_hash=hash_password(PASSWORD),
         role="member",
     )
     admin = User(
         id="scope-admin",
-        email="scope-admin@example.com",
+        account="scope-admin@example.com",
         name="Scope admin",
         password_hash=hash_password(PASSWORD),
         role="admin",
@@ -183,7 +183,7 @@ def test_member_can_access_empty_book_without_readable_resources(db_session) -> 
     )
     member = User(
         id="empty-book-member",
-        email="empty-book@example.com",
+        account="empty-book@example.com",
         name="Empty book member",
         password_hash=hash_password(PASSWORD),
         role="member",
@@ -226,14 +226,14 @@ def test_preferences_progress_bookmarks_and_shelves_are_user_isolated(
 ) -> None:
     first = User(
         id="first-reader",
-        email="first-reader@example.com",
+        account="first-reader@example.com",
         name="First reader",
         password_hash=hash_password(PASSWORD),
         role="member",
     )
     second = User(
         id="second-reader",
-        email="second-reader@example.com",
+        account="second-reader@example.com",
         name="Second reader",
         password_hash=hash_password(PASSWORD),
         role="member",

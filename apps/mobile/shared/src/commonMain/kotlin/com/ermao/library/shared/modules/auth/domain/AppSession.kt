@@ -33,13 +33,13 @@ sealed interface AppSession {
 
     data class LoginFailed(
         val profile: ServerProfile,
-        val email: String,
+        val account: String,
         val failureCode: String,
     ) : AppSession
 
     data class AccountDisabled(
         val profile: ServerProfile,
-        val email: String,
+        val account: String,
     ) : AppSession
 
     data class Authenticated(
@@ -88,7 +88,7 @@ data class AppSessionSnapshot(
     val draftBaseUrl: String? = null,
     val reasonCode: String? = null,
     val userId: String? = null,
-    val userEmail: String? = null,
+    val userAccount: String? = null,
     val userDisplayName: String? = null,
     val userAvatarUrl: String? = null,
     val userLocale: String? = null,
@@ -118,11 +118,11 @@ fun AppSession.toSnapshot(): AppSessionSnapshot = when (this) {
     is AppSession.SignedOut -> profileSnapshot(AppSessionKind.SignedOut, profile)
     is AppSession.Authenticating -> profileSnapshot(AppSessionKind.Authenticating, profile)
     is AppSession.LoginFailed -> profileSnapshot(AppSessionKind.LoginFailed, profile).copy(
-        userEmail = email,
+        userAccount = account,
         reasonCode = failureCode,
     )
     is AppSession.AccountDisabled -> profileSnapshot(AppSessionKind.AccountDisabled, profile).copy(
-        userEmail = email,
+        userAccount = account,
         reasonCode = "ACCOUNT_DISABLED",
     )
     is AppSession.Authenticated -> authenticatedSnapshot(
@@ -161,7 +161,7 @@ private fun profileSnapshot(
     profileServerIdentity = profile.serverIdentity,
     profileTlsMode = profile.tlsMode,
     userId = identity?.userId,
-    userEmail = identity?.email,
+    userAccount = identity?.account,
     userDisplayName = identity?.displayName,
     userAvatarUrl = identity?.avatarUrl,
     userLocale = identity?.locale,
@@ -199,7 +199,7 @@ enum class ServerConnectionFailureCode {
 
 data class SessionIdentity(
     val userId: String,
-    val email: String,
+    val account: String,
     val displayName: String,
     val namespace: PrivateDataNamespace,
     val avatarUrl: String? = null,

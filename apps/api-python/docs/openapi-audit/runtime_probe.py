@@ -59,10 +59,10 @@ class RuntimeProbe:
         self.client.close()
         self.engine.dispose()
 
-    def login(self, email: str, password: str) -> None:
+    def login(self, account: str, password: str) -> None:
         response = self.client.post(
             "/api/auth/login",
-            json={"email": email, "password": password},
+            json={"account": account, "password": password},
         )
         response.raise_for_status()
 

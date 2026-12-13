@@ -93,7 +93,7 @@ def _admin_user_payload(user: AdminUserView) -> AdminUser:
     return AdminUser.model_validate(
         {
             "id": user.id,
-            "email": user.email,
+            "account": user.account,
             "name": user.name,
             "role": user.role,
             "status": user.status,
@@ -123,7 +123,7 @@ def _raise_user_administration_error(error: UserAdministrationError) -> None:
         raise UserForbiddenError(body) from error
     if error.code == "USER_NOT_FOUND":
         raise UserNotFoundError(body) from error
-    if error.code in {"EMAIL_IN_USE", "LAST_ADMIN_REQUIRED"}:
+    if error.code in {"ACCOUNT_IN_USE", "LAST_ADMIN_REQUIRED"}:
         raise UserConflictError(body) from error
     raise UserBadRequestError(body) from error
 
@@ -242,7 +242,7 @@ def create_user(
             _actor(actor),
             CreateUserCommand(
                 name=payload.name,
-                email=str(payload.email),
+                account=str(payload.account),
                 password=payload.password,
                 role=payload.role,
                 can_manage_system=payload.can_manage_system,
@@ -287,7 +287,7 @@ def update_user(
                 user_id=user_id,
                 changed_fields=frozenset(payload.model_fields_set),
                 name=payload.name,
-                email=str(payload.email) if payload.email is not None else None,
+                account=str(payload.account) if payload.account is not None else None,
                 role=payload.role,
                 status=payload.status,
                 can_manage_system=payload.can_manage_system,

@@ -6,14 +6,14 @@ struct SetupRequiredView: View {
     @Environment(\.appTheme) private var theme
 
     @State private var name = ""
-    @State private var email = ""
+    @State private var account = ""
     @State private var password = ""
     @State private var confirmPassword = ""
     @FocusState private var focusedField: Field?
 
     private enum Field {
         case name
-        case email
+        case account
         case password
         case confirmation
     }
@@ -21,12 +21,10 @@ struct SetupRequiredView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    if let profile = store.snapshot.profile {
+                if let profile = store.snapshot.profile {
+                    Section {
                         ServerIdentityView(profile: profile)
                     }
-                    Text("setup.form.message")
-                        .foregroundStyle(theme.textSecondary)
                 }
 
                 Section("setup.account.section") {
@@ -34,25 +32,29 @@ struct SetupRequiredView: View {
                         .textContentType(.name)
                         .focused($focusedField, equals: .name)
                         .submitLabel(.next)
-                        .onSubmit { focusedField = .email }
+                        .onSubmit { focusedField = .account }
                     fieldError("name")
 
-                    TextField("auth.email.placeholder", text: $email)
+                    TextField("settings.security.account.hint", text: $account)
                         .textContentType(.username)
-                        .keyboardType(.emailAddress)
+                        .keyboardType(.default)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .focused($focusedField, equals: .email)
+                        .focused($focusedField, equals: .account)
                         .submitLabel(.next)
                         .onSubmit { focusedField = .password }
-                    fieldError("email")
+                    if !account.isEmpty && !SettingsInputValidation.isValidAccount(account) {
+                        validationLabel("settings.security.account.invalid")
+                    } else {
+                        fieldError("account")
+                    }
 
                     SecureField("setup.password.placeholder", text: $password)
                         .textContentType(.newPassword)
                         .focused($focusedField, equals: .password)
                         .submitLabel(.next)
                         .onSubmit { focusedField = .confirmation }
-                    if !password.isEmpty && password.count < 10 {
+                    if !password.isEmpty && password.unicodeScalars.count < SettingsInputValidation.minimumPasswordLength {
                         validationLabel("setup.password.minimum")
                     } else {
                         fieldError("password")
@@ -116,8 +118,8 @@ struct SetupRequiredView: View {
 
     private var isFormValid: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-            !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-            password.count >= 10 &&
+            SettingsInputValidation.isValidAccount(account) &&
+            password.unicodeScalars.count >= SettingsInputValidation.minimumPasswordLength &&
             password == confirmPassword &&
             store.snapshot.phase != .settingUp
     }
@@ -127,7 +129,7 @@ struct SetupRequiredView: View {
         focusedField = nil
         store.setup(
             name: name,
-            email: email,
+            account: account,
             password: password,
             locale: Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "zh-CN" : "en-US"
         )

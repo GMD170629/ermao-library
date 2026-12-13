@@ -10,7 +10,7 @@ import net from 'node:net';
 const repoRoot = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
 const apiRoot = join(repoRoot, 'apps', 'api-python');
 const fixture = join(repoRoot, 'test-data', 'library', 'epub', 'reader-v2.epub');
-const email = process.env.ACCEPTANCE_EMAIL ?? 'acceptance@example.com';
+const account = process.env.ACCEPTANCE_ACCOUNT ?? 'acceptance';
 const password = process.env.ACCEPTANCE_PASSWORD ?? 'acceptance-password-123';
 
 function expect(condition, message) {
@@ -247,7 +247,7 @@ async function main() {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         name: 'Runtime Acceptance',
-        email,
+        account,
         password,
         locale: 'en-US'
       })

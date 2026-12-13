@@ -25,7 +25,7 @@ def _setup_admin(client):
         "/api/auth/setup",
         json={
             "name": "Administrator",
-            "email": "admin@example.com",
+            "account": "admin",
             "password": "starshipnas",
         },
     )

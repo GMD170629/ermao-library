@@ -91,7 +91,7 @@ test('administrator API errors and audit events remain translated in both locale
     '不能删除当前登录的管理员': 'The currently signed-in administrator cannot be deleted',
     '不能停用或降级当前登录的管理员': 'The currently signed-in administrator cannot be disabled or demoted',
     '仅管理员可以管理用户与权限': 'Only administrators can manage users and permissions',
-    '确认邮箱不匹配': 'Confirmation email does not match',
+    '确认账号不匹配': 'Confirmation account does not match',
     '系统必须至少保留一个有效管理员': 'The system must retain at least one active administrator',
     '用户不存在': 'User not found',
     '管理员创建了用户': 'An administrator created a user',

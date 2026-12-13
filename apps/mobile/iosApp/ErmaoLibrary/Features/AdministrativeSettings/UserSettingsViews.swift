@@ -24,7 +24,7 @@ struct UsersSettingsView: View {
                     ForEach(page.users) { user in
                         SettingsNavigationRow(
                             verbatim: user.displayName,
-                            status: "\(user.email) · \(user.role == .administrator ? copy[.administrator] : copy[.member]) · \(user.enabled ? copy[.enabled] : copy[.disabled])",
+                            status: "\(user.account) · \(user.role == .administrator ? copy[.administrator] : copy[.member]) · \(user.enabled ? copy[.enabled] : copy[.disabled])",
                             systemImage: "person.crop.circle"
                         ) { navigate(.userEditor(userID: user.id)) }
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -145,9 +145,9 @@ struct UserEditorView: View {
                         TextField(LocalizedStringKey(copy[.userName]), text: $draft.displayName)
                             .textContentType(.name)
                     }
-                    SettingsTextInputRow(LocalizedStringKey(copy[.email])) {
-                        TextField(LocalizedStringKey(copy[.email]), text: $draft.email)
-                            .keyboardType(.emailAddress).textContentType(.emailAddress)
+                    SettingsTextInputRow(LocalizedStringKey(copy[.account])) {
+                        TextField(LocalizedStringKey(copy[.account]), text: $draft.account)
+                            .keyboardType(.default).textContentType(.username)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
                     if userID == nil {
@@ -230,7 +230,7 @@ struct UserEditorView: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 AdministrativeToolbarAction(title: copy[.save], working: working,
-                    disabled: working || !hasChanges || !draft.shared.isValid(creating: userID == nil) || !loaded,
+                    disabled: working || !hasChanges || !draft.shared.isValidForSave(creating: userID == nil, originalAccount: initialDraft.account) || !loaded,
                     action: save)
             }
         }
@@ -283,7 +283,7 @@ struct UserEditorView: View {
         state = result
         if case let .loaded(snapshot) = result {
             if let user = snapshot.user {
-                draft = UserDraft(displayName: user.displayName, email: user.email, role: user.role, enabled: user.enabled,
+                draft = UserDraft(displayName: user.displayName, account: user.account, role: user.role, enabled: user.enabled,
                     canManageSystem: user.canManageSystem, locale: user.locale, initialPassword: "",
                     canViewManualImports: user.canViewManualImports, libraryIDs: user.libraryIDs)
             } else { draft = .empty }
@@ -291,7 +291,7 @@ struct UserEditorView: View {
         }
     }
     private func save() {
-        guard loaded, !working, hasChanges, draft.shared.isValid(creating: userID == nil) else { return }
+        guard loaded, !working, hasChanges, draft.shared.isValidForSave(creating: userID == nil, originalAccount: initialDraft.account) else { return }
         let input = draft
         operationTask = Task { @MainActor in
             defer { operationTask = nil }
@@ -328,9 +328,9 @@ private struct UserDeletionSheet: View {
             SettingsForm {
                 Section {
                     Text(copy[.permanentDeleteHint])
-                    Text(verbatim: user.email)
-                    TextField(copy[.deleteEmailConfirmation], text: $confirmation)
-                        .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Text(verbatim: user.account)
+                    TextField(copy[.deleteAccountConfirmation], text: $confirmation)
+                        .keyboardType(.default).textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
             }
             .disabled(working)
@@ -339,7 +339,7 @@ private struct UserDeletionSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button(copy[.cancel]) { dismiss() }.disabled(working) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(copy[.deleteUser], role: .destructive, action: delete)
-                        .disabled(working || !AdministrativeInputValidation.validDeletion(email: user.email, confirmation: confirmation))
+                        .disabled(working || !AdministrativeInputValidation.validDeletion(account: user.account, confirmation: confirmation))
                 }
             }
             .administrativeNotice(store: store)
@@ -350,7 +350,7 @@ private struct UserDeletionSheet: View {
     }
     private var working: Bool { store.operationInFlight != nil || operationTask != nil }
     private func delete() {
-        guard !working, AdministrativeInputValidation.validDeletion(email: user.email, confirmation: confirmation) else { return }
+        guard !working, AdministrativeInputValidation.validDeletion(account: user.account, confirmation: confirmation) else { return }
         let input = confirmation
         operationTask = Task { @MainActor in
             defer { operationTask = nil }

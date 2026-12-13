@@ -35,7 +35,7 @@ function AuthCard({ title, description, children }: { title: string; description
 
 export function ForgotPasswordPage() {
   const { t: i18nAttribute } = useAttributeI18n();
-  const [email, setEmail] = useState('');
+  const [account, setAccount] = useState('');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -49,7 +49,7 @@ export function ForgotPasswordPage() {
       const response = await fetch('/api/auth/password-reset/request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim() })
+        body: JSON.stringify({ account: account.trim() })
       });
       const payload = (await response.json()) as ApiPayload;
       if (!response.ok || !payload.ok) throw new Error(payload.error?.message ?? '创建密码重置文件失败');
@@ -63,10 +63,10 @@ export function ForgotPasswordPage() {
   }
 
   return (
-    <AuthCard title={i18nAttribute("重置密码")} description={i18nAttribute("输入你在{value0}中使用的登录邮箱。", { value0: PRODUCT_NAME })}>
+    <AuthCard title={i18nAttribute("重置密码")} description={i18nAttribute("输入你在{value0}中使用的登录账号。", { value0: PRODUCT_NAME })}>
       <form onSubmit={submit} className="mt-8">
         <label className="block text-sm font-medium text-[#4F4B47]">
-          <I18nText>登录邮箱</I18nText><input type="email" required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@example.com" className={inputClassName} />
+          <I18nText>登录账号</I18nText><input type="text" required autoComplete="username" value={account} onChange={(event) => setAccount(event.target.value)} placeholder={i18nAttribute("请输入登录账号")} className={inputClassName} />
         </label>
         {message ? <div className="mt-4 rounded-[12px] border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-800">{message}</div> : null}
         {error ? <div className="mt-4 rounded-[12px] border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div> : null}
@@ -109,8 +109,8 @@ export function ResetPasswordPage() {
       setError('两次输入的新密码不一致');
       return;
     }
-    if (newPassword.length < 10) {
-      setError('新密码至少需要 10 个字符');
+    if (newPassword.length < 6) {
+      setError('新密码至少需要 6 个字符');
       return;
     }
     setLoading(true);
@@ -133,17 +133,17 @@ export function ResetPasswordPage() {
   }
 
   return (
-    <AuthCard title={complete ? i18nAttribute("密码已重置") : i18nAttribute("设置新密码")} description={complete ? i18nAttribute("现在可以使用新密码登录。") : i18nAttribute("新密码至少需要 10 个字符，链接仅能使用一次。")}>
+    <AuthCard title={complete ? i18nAttribute("密码已重置") : i18nAttribute("设置新密码")} description={complete ? i18nAttribute("现在可以使用新密码登录。") : i18nAttribute("新密码至少需要 6 个字符，链接仅能使用一次。")}>
       {complete ? (
         <Link href="/login" className="mt-8 inline-flex h-12 w-full items-center justify-center rounded-[12px] bg-[#FF4F2A] px-4 text-sm font-medium text-white transition hover:bg-[#E94320]">
           <I18nText>返回登录</I18nText></Link>
       ) : (
         <form onSubmit={submit} className="mt-8 space-y-4">
           <label className="block text-sm font-medium text-[#4F4B47]">
-            <I18nText>新密码</I18nText><input type="password" required minLength={10} maxLength={128} autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className={inputClassName} />
+            <I18nText>新密码</I18nText><input type="password" required minLength={6} maxLength={128} autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className={inputClassName} />
           </label>
           <label className="block text-sm font-medium text-[#4F4B47]">
-            <I18nText>再次输入新密码</I18nText><input type="password" required minLength={10} maxLength={128} autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} className={inputClassName} />
+            <I18nText>再次输入新密码</I18nText><input type="password" required minLength={6} maxLength={128} autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} className={inputClassName} />
           </label>
           {!token && !error ? <div className="rounded-[12px] border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"><I18nText>重置链接缺少令牌，请重新申请。</I18nText></div> : null}
           {error ? <div className="rounded-[12px] border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div> : null}

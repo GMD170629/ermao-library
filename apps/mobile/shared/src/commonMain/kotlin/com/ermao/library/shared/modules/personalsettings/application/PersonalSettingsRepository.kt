@@ -19,9 +19,9 @@ interface PersonalSettingsRepository {
         name: String,
     ): PersonalSettingsResult<PersonalAccount>
 
-    suspend fun updateEmail(
+    suspend fun updateAccount(
         context: PersonalSettingsContext,
-        email: String,
+        account: String,
         currentPassword: String,
     ): PersonalSettingsResult<PersonalAccount>
 

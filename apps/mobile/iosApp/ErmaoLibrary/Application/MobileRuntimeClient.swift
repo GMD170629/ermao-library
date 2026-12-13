@@ -60,7 +60,7 @@ struct RuntimeSessionSnapshot: Equatable, Sendable {
     let profile: RuntimeServerProfile?
     let userID: String?
     let userDisplayName: String?
-    let userEmail: String?
+    let userAccount: String?
     let userAvatarURL: String?
     let userLocale: String?
     let authorization: RuntimeAuthorization?
@@ -71,7 +71,7 @@ struct RuntimeSessionSnapshot: Equatable, Sendable {
         profile: RuntimeServerProfile?,
         userID: String? = nil,
         userDisplayName: String?,
-        userEmail: String?,
+        userAccount: String?,
         userAvatarURL: String? = nil,
         userLocale: String? = nil,
         authorization: RuntimeAuthorization? = nil,
@@ -81,7 +81,7 @@ struct RuntimeSessionSnapshot: Equatable, Sendable {
         self.profile = profile
         self.userID = userID
         self.userDisplayName = userDisplayName
-        self.userEmail = userEmail
+        self.userAccount = userAccount
         self.userAvatarURL = userAvatarURL
         self.userLocale = userLocale
         self.authorization = authorization
@@ -92,7 +92,7 @@ struct RuntimeSessionSnapshot: Equatable, Sendable {
         phase: .noServer,
         profile: nil,
         userDisplayName: nil,
-        userEmail: nil,
+        userAccount: nil,
         reasonCode: nil
     )
 }
@@ -104,13 +104,13 @@ struct ConnectServerRequest: Equatable, Sendable {
 }
 
 struct LoginRequest: Equatable, Sendable {
-    let email: String
+    let account: String
     let password: String
 }
 
 struct SetupRequest: Equatable, Sendable {
     let name: String
-    let email: String
+    let account: String
     let password: String
     let locale: String
 }
@@ -172,12 +172,12 @@ protocol MobileRuntimeClient: AnyObject {
     func acceptInsecureTLS() async throws -> RuntimeOperationOutcome
     func loginToServer(
         baseURL: String,
-        email: String,
+        account: String,
         password: String
     ) async throws -> RuntimeOperationOutcome
     func loginToServerAcceptingInsecureTLS(
         baseURL: String,
-        email: String,
+        account: String,
         password: String
     ) async throws -> RuntimeOperationOutcome
     func login(_ request: LoginRequest) async throws -> RuntimeOperationOutcome

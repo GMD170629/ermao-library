@@ -114,7 +114,7 @@ def prepare(manifest_path: Path, adb: str, serial: str, mime_type: str) -> Path:
     }
     if len(originals) != len(samples):
         raise ValueError("single-file release fixture sample count differs")
-    email = require_string(manifest.get("email"), "email")
+    account = require_string(manifest.get("account"), "account")
     password = secrets.token_urlsafe(32)
     with httpx.Client(base_url=origin, timeout=15, follow_redirects=False) as client:
         if (
@@ -127,7 +127,7 @@ def prepare(manifest_path: Path, adb: str, serial: str, mime_type: str) -> Path:
                 "/api/auth/setup",
                 json={
                     "name": "Release Android probe",
-                    "email": email,
+                    "account": account,
                     "password": password,
                 },
             )
@@ -177,7 +177,7 @@ def prepare(manifest_path: Path, adb: str, serial: str, mime_type: str) -> Path:
             )
         private_fixture = {
             "baseUrl": origin,
-            "email": email,
+            "account": account,
             "password": password,
             "bookId": bootstrap.book.id,
             "resourceId": bootstrap.resource.id,

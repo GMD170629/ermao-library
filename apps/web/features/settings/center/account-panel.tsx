@@ -1,5 +1,6 @@
 'use client';
 
+import { exceedsAccountLimit } from '../login-account';
 import { AccountAvatar } from '../../account-avatar/public';
 
 import { Camera, KeyRound, LogOut, Trash2 } from 'lucide-react';
@@ -15,7 +16,7 @@ import { useI18n as useAttributeI18n } from '@/i18n/provider';
 
 type CurrentUser = {
   id?: string;
-  email: string;
+  account: string;
   name: string;
   avatarUrl?: string | null;
   avatarImageUrl?: string | null;
@@ -37,8 +38,8 @@ export function AccountPanel() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [emailPassword, setEmailPassword] = useState('');
+  const [account, setAccount] = useState('');
+  const [accountPassword, setAccountPassword] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -48,13 +49,13 @@ export function AccountPanel() {
     const nextUser = sessionUser ?? null;
     setUser(nextUser);
     setName(nextUser?.name ?? '');
-    setEmail(nextUser?.email ?? '');
+    setAccount(nextUser?.account ?? '');
   }, [sessionUser]);
   function applyUser(nextUser: CurrentUser | undefined) {
     if (!nextUser) return;
     setUser(nextUser);
     setName(nextUser.name);
-    setEmail(nextUser.email);
+    setAccount(nextUser.account);
     window.dispatchEvent(new CustomEvent('shuku:account-changed', { detail: nextUser }));
   }
 
@@ -104,22 +105,25 @@ export function AccountPanel() {
     }
   }
 
-  async function saveEmail(event: FormEvent<HTMLFormElement>) {
+  async function saveAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setBusy('email');
+    if (exceedsAccountLimit(account, user?.account)) {
+      return toast.error(i18nAttribute('账号长度不能超过 16 个字符'));
+    }
+    setBusy('account');
     try {
-      const response = await fetch('/api/auth/account/email', {
+      const response = await fetch('/api/auth/account/login-account', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), currentPassword: emailPassword })
+        body: JSON.stringify({ account: account.trim(), currentPassword: accountPassword })
       });
       const payload = (await response.json()) as AuthPayload;
-      if (!response.ok || !payload.ok) throw new Error(payload.error?.message ?? '修改邮箱失败');
+      if (!response.ok || !payload.ok) throw new Error(payload.error?.message ?? '修改账号失败');
       applyUser(payload.data?.user);
-      setEmailPassword('');
-      toast.success('登录邮箱已更新');
+      setAccountPassword('');
+      toast.success('登录账号已更新');
     } catch (reason) {
-      toast.error('修改邮箱失败', reason instanceof Error ? reason.message : '请稍后重试');
+      toast.error('修改账号失败', reason instanceof Error ? reason.message : '请稍后重试');
     } finally {
       setBusy('');
     }
@@ -156,8 +160,8 @@ export function AccountPanel() {
       toast.error('两次输入的新密码不一致');
       return;
     }
-    if (newPassword.length < 10) {
-      toast.error('新密码至少需要 10 个字符');
+    if (newPassword.length < 6) {
+      toast.error('新密码至少需要 6 个字符');
       return;
     }
     setBusy('password');
@@ -184,7 +188,7 @@ export function AccountPanel() {
     <section aria-labelledby="account-title" className="rounded-[20px] border border-[#E2DED8] bg-white p-4 sm:p-5">
       <div>
         <h3 id="account-title" className="text-base font-semibold text-[#2A2825]"><I18nText>账户</I18nText></h3>
-        <p className="mt-0.5 text-xs leading-5 text-[#77716A]"><I18nText>管理头像、用户名、登录邮箱和密码。</I18nText></p>
+        <p className="mt-0.5 text-xs leading-5 text-[#77716A]"><I18nText>管理头像、用户名、登录账号和密码。</I18nText></p>
       </div>
 
       <section aria-labelledby="avatar-title" className="mt-4 flex flex-col gap-3 rounded-2xl bg-[#F7F4F0] p-3 sm:flex-row sm:items-center">
@@ -233,18 +237,18 @@ export function AccountPanel() {
         <p className="mt-1.5 text-xs text-[#817A73]"><I18nText>用于侧边栏和账户区域展示，不影响登录。</I18nText></p>
       </form>
 
-      <form onSubmit={saveEmail} className="mt-4 border-t border-[#E8E3DD] pt-4">
+      <form onSubmit={saveAccount} className="mt-4 border-t border-[#E8E3DD] pt-4">
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end">
           <label className="text-sm font-medium text-[#5F5A55]">
-            <I18nText>登录邮箱</I18nText>
-            <input type="email" required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} className={inputClassName} />
+            <I18nText>登录账号</I18nText>（<I18nText>1–16 个字符</I18nText>）
+            <input type="text" required autoComplete="username" value={account} onChange={(event) => setAccount(event.target.value)} className={inputClassName} />
           </label>
           <label className="text-sm font-medium text-[#5F5A55]">
             <I18nText>当前密码</I18nText>
-            <input type="password" required maxLength={128} autoComplete="current-password" value={emailPassword} onChange={(event) => setEmailPassword(event.target.value)} className={inputClassName} />
+            <input type="password" required maxLength={128} autoComplete="current-password" value={accountPassword} onChange={(event) => setAccountPassword(event.target.value)} className={inputClassName} />
           </label>
-          <Button type="submit" loading={busy === 'email'} loadingText={i18nAttribute("保存中")} disabled={!email.trim() || !emailPassword}>
-            <I18nText>修改邮箱</I18nText>
+          <Button type="submit" loading={busy === 'account'} loadingText={i18nAttribute("保存中")} disabled={!account.trim() || account.trim().toLowerCase() === user?.account || !accountPassword}>
+            <I18nText>修改账号</I18nText>
           </Button>
         </div>
       </form>
@@ -262,11 +266,11 @@ export function AccountPanel() {
           </label>
           <label className="text-sm font-medium text-[#5F5A55]">
             <I18nText>新密码</I18nText>
-            <input type="password" required minLength={10} maxLength={128} autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className={inputClassName} />
+            <input type="password" required minLength={6} maxLength={128} autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className={inputClassName} />
           </label>
           <label className="text-sm font-medium text-[#5F5A55]">
             <I18nText>再次输入新密码</I18nText>
-            <input type="password" required minLength={10} maxLength={128} autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} className={inputClassName} />
+            <input type="password" required minLength={6} maxLength={128} autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} className={inputClassName} />
           </label>
         </div>
         <div className="mt-3 flex justify-end">
@@ -279,7 +283,7 @@ export function AccountPanel() {
       <div className="mt-4 flex items-center justify-between gap-4 border-t border-[#E8E3DD] pt-4">
         <div className="min-w-0">
           <div className="text-sm font-medium text-[#2A2825]"><I18nText>退出当前设备</I18nText></div>
-          <div className="mt-0.5 truncate text-xs text-[#77716A]">{user?.email ?? i18nAttribute("正在读取账户…")}</div>
+          <div className="mt-0.5 truncate text-xs text-[#77716A]">{user?.account ?? i18nAttribute("正在读取账户…")}</div>
         </div>
         <Button type="button" variant="ghost" icon={LogOut} loading={busy === 'logout'} loadingText={i18nAttribute("退出中")} onClick={() => void logout()}>
           <I18nText>退出登录</I18nText>

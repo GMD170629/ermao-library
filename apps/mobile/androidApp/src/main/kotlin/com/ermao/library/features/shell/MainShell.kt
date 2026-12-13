@@ -723,12 +723,12 @@ fun MainShell(
                     SecurityScreen(
                         state = meSecurityState,
                         onBack = { meBackStack.removeLastOrNull() },
-                        onEmailChanged = meViewModel::updateEmail,
-                        onEmailCurrentPasswordChanged = meViewModel::updateEmailCurrentPassword,
+                        onAccountChanged = meViewModel::updateAccount,
+                        onAccountCurrentPasswordChanged = meViewModel::updateAccountCurrentPassword,
                         onCurrentPasswordChanged = meViewModel::updateSecurityCurrentPassword,
                         onNewPasswordChanged = meViewModel::updateNewPassword,
                         onPasswordConfirmationChanged = meViewModel::updatePasswordConfirmation,
-                        onSaveEmail = meViewModel::saveEmail,
+                        onSaveAccount = meViewModel::saveAccount,
                         onSavePassword = meViewModel::savePassword,
                     )
                 }

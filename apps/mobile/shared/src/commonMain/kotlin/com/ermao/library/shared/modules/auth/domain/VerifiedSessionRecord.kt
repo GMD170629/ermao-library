@@ -1,13 +1,15 @@
 package com.ermao.library.shared.modules.auth.domain
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNames
 
 @Serializable
 data class VerifiedSessionRecord(
     val profileId: String,
     val serverIdentity: String,
     val userId: String,
-    val email: String,
+    @OptIn(ExperimentalSerializationApi::class) @JsonNames("email") val account: String,
     val displayName: String,
     val authorizationVersion: Long,
     val isAdmin: Boolean,
@@ -23,7 +25,7 @@ data class VerifiedSessionRecord(
 
     fun toIdentity(): SessionIdentity = SessionIdentity(
         userId = userId,
-        email = email,
+        account = account,
         displayName = displayName,
         avatarUrl = avatarUrl,
         locale = locale,
@@ -49,7 +51,7 @@ data class VerifiedSessionRecord(
             profileId = profileId,
             serverIdentity = identity.namespace.serverIdentity,
             userId = identity.userId,
-            email = identity.email,
+            account = identity.account,
             displayName = identity.displayName,
             avatarUrl = identity.avatarUrl,
             locale = identity.locale,

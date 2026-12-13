@@ -46,7 +46,7 @@ def test_overlapping_pages_share_only_inflight_keys_and_release_on_error(db_sess
 
     _seed_manual_library(db_session, book_count=20)
     for role in ("admin", "member"):
-        db_session.add(User(id=role, email=f"{role}@example.test", name=role, role=role, password_hash="test"))
+        db_session.add(User(id=role, account=f"{role}@example.test", name=role, role=role, password_hash="test"))
     db_session.commit()
     engine = db_session.get_bind()
     query = BookListQuery(1, 10, sort="title", projection="import-status")
@@ -105,7 +105,7 @@ def test_overlapping_pages_share_only_inflight_keys_and_release_on_error(db_sess
 def test_missing_substring_uses_index_without_catalog_scan(db_session, sort):
     db = db_session
     _seed_manual_library(db, book_count=5000)
-    user = User(id="empty-search", email="empty@example.test", name="Empty", role="admin", password_hash="test")
+    user = User(id="empty-search", account="empty@example.test", name="Empty", role="admin", password_hash="test")
     db.add(user)
     db.commit()
     db.connection().exec_driver_sql("ANALYZE")
@@ -166,7 +166,7 @@ def test_substring_index_preserves_like_unicode_null_and_wildcard_semantics(db_s
 def test_grouped_candidates_keep_sparse_authorized_pages_and_title_ties(db_session):
     db = db_session
     _seed_manual_library(db, book_count=500)
-    actor = User(id="scoped", email="scoped@example.test", name="Scoped", role="member", password_hash="test")
+    actor = User(id="scoped", account="scoped@example.test", name="Scoped", role="member", password_hash="test")
     db.add_all([actor, Library(id="small", name="Small", root_path="/small", organization_mode="FLAT")])
     db.flush()
     db.add(UserLibraryAccess(user_id=actor.id, library_id="small"))
@@ -259,8 +259,8 @@ def test_title_index_skips_other_libraries_and_keeps_sparse_pages_bounded(db_ses
     db = db_session
     _seed_manual_library(db, book_count=5000)
     db.add(Library(id="small", name="Small", root_path="/small", organization_mode="FLAT"))
-    large = User(id="large", email="large@example.test", name="Large", role="member", password_hash="test")
-    small = User(id="small", email="small@example.test", name="Small", role="member", password_hash="test")
+    large = User(id="large", account="large@example.test", name="Large", role="member", password_hash="test")
+    small = User(id="small", account="small@example.test", name="Small", role="member", password_hash="test")
     db.add_all([large, small])
     db.flush()
     db.add_all([
@@ -325,7 +325,7 @@ def test_title_index_skips_other_libraries_and_keeps_sparse_pages_bounded(db_ses
 def test_filtered_pages_preserve_missing_metadata_ties_and_exact_totals(db_session, direction, sort):
     db = db_session
     _seed_manual_library(db, book_count=80)
-    user = User(id="title-user", email="title@example.test", name="Title", role="admin", password_hash="test")
+    user = User(id="title-user", account="title@example.test", name="Title", role="admin", password_hash="test")
     db.add(user)
     for index in (0, 1):
         db.delete(db.get(LibraryBookMetadata, f"scale-book-{index:06d}"))
@@ -354,7 +354,7 @@ def test_metadata_search_is_a_covering_scan_not_per_book_heap_lookups(db_session
     now = datetime.now(UTC)
     user = User(
         id="search-admin",
-        email="search-admin@example.test",
+        account="search-admin@example.test",
         name="search",
         role="admin",
         password_hash="test",

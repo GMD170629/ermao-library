@@ -69,7 +69,7 @@ class AndroidPlatformStorageTest {
     fun loginCredentialStoreRoundTripsAndDoesNotStoreCleartext() {
         val profileId = "login-${UUID.randomUUID()}"
         val credential = SavedLoginCredential(
-            email = "reader-${UUID.randomUUID()}@example.com",
+            account = "reader-${UUID.randomUUID()}@example.com",
             password = "password-${UUID.randomUUID()}",
         )
         val store = AndroidLoginCredentialStore(context)
@@ -79,7 +79,7 @@ class AndroidPlatformStorageTest {
 
             assertEquals(credential, store.load(profileId))
             val storedValues = context.getSharedPreferences("login_credentials", 0).all.values.joinToString()
-            assertFalse(storedValues.contains(credential.email))
+            assertFalse(storedValues.contains(credential.account))
             assertFalse(storedValues.contains(credential.password))
         } finally {
             store.remove(profileId)
@@ -109,7 +109,7 @@ class AndroidPlatformStorageTest {
                     profileId = second.id,
                     serverIdentity = second.serverIdentity,
                     userId = "user-test",
-                    email = "reader@example.com",
+                    account = "reader@example.com",
                     displayName = "Reader",
                     authorizationVersion = 1,
                     isAdmin = false,

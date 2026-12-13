@@ -11,7 +11,7 @@ final class SessionStoreTests: XCTestCase {
         try credentials.save(
             profileID: profile.id,
             credentials: SavedServerCredentials(
-                email: "reader@example.com",
+                account: "reader@example.com",
                 password: "remembered-password"
             )
         )
@@ -20,7 +20,7 @@ final class SessionStoreTests: XCTestCase {
                 phase: .sessionExpired,
                 profile: profile,
                 userDisplayName: "Reader",
-                userEmail: "reader@example.com",
+                userAccount: "reader@example.com",
                 reasonCode: "UNAUTHORIZED"
             )
         )
@@ -28,7 +28,7 @@ final class SessionStoreTests: XCTestCase {
         let store = SessionStore(runtime: runtime, credentialStore: credentials)
 
         XCTAssertEqual(store.serverBaseURL, profile.baseURL)
-        XCTAssertEqual(store.email, "reader@example.com")
+        XCTAssertEqual(store.account, "reader@example.com")
         XCTAssertEqual(store.password, "remembered-password")
         XCTAssertEqual(store.selectedLoginProfile?.id, profile.id)
     }
@@ -41,23 +41,23 @@ final class SessionStoreTests: XCTestCase {
                 phase: .sessionExpired,
                 profile: profile,
                 userDisplayName: "Reader",
-                userEmail: "old@example.com",
+                userAccount: "old@example.com",
                 reasonCode: "UNAUTHORIZED"
             )
         )
         let store = SessionStore(runtime: runtime, credentialStore: credentials)
-        XCTAssertEqual(store.email, "old@example.com")
-        store.email = "corrected@example.com"
+        XCTAssertEqual(store.account, "old@example.com")
+        store.account = "corrected@example.com"
         store.password = "corrected-password"
 
         runtime.transition(to: RuntimeSessionSnapshot(
             phase: .loginFailed,
             profile: profile,
             userDisplayName: nil,
-            userEmail: nil,
+            userAccount: nil,
             reasonCode: "INVALID_CREDENTIALS"
         ))
-        XCTAssertEqual(store.email, "corrected@example.com")
+        XCTAssertEqual(store.account, "corrected@example.com")
         XCTAssertEqual(store.password, "corrected-password")
         XCTAssertEqual(store.snapshot.reasonCode, "INVALID_CREDENTIALS")
 
@@ -65,10 +65,10 @@ final class SessionStoreTests: XCTestCase {
         await waitUntilIdle(store)
 
         XCTAssertEqual(store.snapshot.phase, .authenticated)
-        XCTAssertEqual(store.snapshot.userEmail, "corrected@example.com")
+        XCTAssertEqual(store.snapshot.userAccount, "corrected@example.com")
         XCTAssertEqual(store.snapshot.profile?.id, profile.id)
         XCTAssertEqual(try credentials.load(profileID: profile.id), SavedServerCredentials(
-            email: "corrected@example.com", password: "corrected-password"
+            account: "corrected@example.com", password: "corrected-password"
         ))
         XCTAssertTrue(store.password.isEmpty)
     }
@@ -77,7 +77,7 @@ final class SessionStoreTests: XCTestCase {
         let profile = makeProfile(id: "saved", baseURL: "https://books.example.com/base", active: true)
         let runtime = PreviewMobileRuntime(snapshot: RuntimeSessionSnapshot(
             phase: .sessionExpired, profile: profile, userDisplayName: "Reader",
-            userEmail: "reader@example.com", reasonCode: "UNAUTHORIZED"
+            userAccount: "reader@example.com", reasonCode: "UNAUTHORIZED"
         ))
         let store = SessionStore(runtime: runtime, credentialStore: InMemoryCredentialStore())
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -98,7 +98,7 @@ final class SessionStoreTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(20))
         }
         let originalFields = fields(in: window)
-        XCTAssertEqual(originalFields.count, 3, "Expiry must show server, email, and password fields")
+        XCTAssertEqual(originalFields.count, 3, "Expiry must show server, account, and password fields")
         XCTAssertTrue(originalFields.contains { $0.text == profile.baseURL })
         XCTAssertTrue(originalFields.contains { $0.text == "reader@example.com" })
         XCTAssertEqual(originalFields.filter(\.isSecureTextEntry).count, 1)
@@ -106,7 +106,7 @@ final class SessionStoreTests: XCTestCase {
         for phase in [SessionPhase.signedOut, .sessionExpired, .checkingServer, .authenticating, .loginFailed, .accountDisabled] {
             runtime.transition(to: RuntimeSessionSnapshot(
                 phase: phase, profile: profile, userDisplayName: nil,
-                userEmail: "reader@example.com",
+                userAccount: "reader@example.com",
                 reasonCode: phase == .loginFailed ? "INVALID_CREDENTIALS" : "UNAUTHORIZED"
             ))
             try await Task.sleep(for: .milliseconds(100))
@@ -130,14 +130,14 @@ final class SessionStoreTests: XCTestCase {
         let credentials = InMemoryCredentialStore()
         try credentials.save(
             profileID: second.id,
-            credentials: SavedServerCredentials(email: "second@example.com", password: "second-password")
+            credentials: SavedServerCredentials(account: "second@example.com", password: "second-password")
         )
         let runtime = PreviewMobileRuntime(
             snapshot: RuntimeSessionSnapshot(
                 phase: .signedOut,
                 profile: first,
                 userDisplayName: nil,
-                userEmail: nil,
+                userAccount: nil,
                 reasonCode: nil
             ),
             serverProfiles: [first, second]
@@ -147,7 +147,7 @@ final class SessionStoreTests: XCTestCase {
         store.selectServerForLogin(second)
 
         XCTAssertEqual(store.serverBaseURL, second.baseURL)
-        XCTAssertEqual(store.email, "second@example.com")
+        XCTAssertEqual(store.account, "second@example.com")
         XCTAssertEqual(store.password, "second-password")
         XCTAssertEqual(store.snapshot.profile?.id, first.id, "Selection must not connect before sign-in")
         XCTAssertEqual(store.otherServerLoginSummaries.map(\.id), [first.id])
@@ -159,7 +159,7 @@ final class SessionStoreTests: XCTestCase {
         let runtime = PreviewMobileRuntime()
         let store = SessionStore(runtime: runtime, credentialStore: credentials)
         store.serverBaseURL = "https://books.example.com/library"
-        store.email = "reader@example.com"
+        store.account = "reader@example.com"
         store.password = "saved-password"
 
         store.loginToCurrentServer()
@@ -170,7 +170,7 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(profile.displayName, "books.example.com")
         XCTAssertEqual(
             try credentials.load(profileID: profile.id),
-            SavedServerCredentials(email: "reader@example.com", password: "saved-password")
+            SavedServerCredentials(account: "reader@example.com", password: "saved-password")
         )
         XCTAssertEqual(store.serverLoginSummaries.first?.accountOrAddress, "reader@example.com")
     }
@@ -180,14 +180,14 @@ final class SessionStoreTests: XCTestCase {
         let credentials = InMemoryCredentialStore()
         try credentials.save(
             profileID: profile.id,
-            credentials: SavedServerCredentials(email: "reader@example.com", password: "saved-password")
+            credentials: SavedServerCredentials(account: "reader@example.com", password: "saved-password")
         )
         let runtime = PreviewMobileRuntime(
             snapshot: RuntimeSessionSnapshot(
                 phase: .signedOut,
                 profile: profile,
                 userDisplayName: nil,
-                userEmail: nil,
+                userAccount: nil,
                 reasonCode: nil
             )
         )
@@ -197,7 +197,7 @@ final class SessionStoreTests: XCTestCase {
         await waitUntilIdle(store)
 
         XCTAssertTrue(store.serverBaseURL.isEmpty)
-        XCTAssertTrue(store.email.isEmpty)
+        XCTAssertTrue(store.account.isEmpty)
         XCTAssertTrue(store.password.isEmpty)
         XCTAssertNil(store.selectedLoginProfile)
         XCTAssertNil(try credentials.load(profileID: profile.id))
@@ -208,7 +208,7 @@ final class SessionStoreTests: XCTestCase {
         let runtime = PreviewMobileRuntime()
         let store = SessionStore(runtime: runtime, credentialStore: credentials)
         store.serverBaseURL = "https://books.example.com"
-        store.email = "reader@example.com"
+        store.account = "reader@example.com"
         store.password = "saved-password"
 
         store.loginToCurrentServer()
@@ -227,7 +227,7 @@ final class SessionStoreTests: XCTestCase {
                 phase: .signedOut,
                 profile: profile,
                 userDisplayName: nil,
-                userEmail: nil,
+                userAccount: nil,
                 reasonCode: nil
             )
         )
@@ -250,7 +250,7 @@ final class SessionStoreTests: XCTestCase {
                     phase: .signedOut,
                     profile: profile,
                     userDisplayName: nil,
-                    userEmail: nil,
+                    userAccount: nil,
                     reasonCode: nil
                 )
             ),
@@ -269,7 +269,7 @@ final class SessionStoreTests: XCTestCase {
                     phase: .sessionExpired,
                     profile: profile,
                     userDisplayName: "Reader",
-                    userEmail: "reader@example.com",
+                    userAccount: "reader@example.com",
                     reasonCode: "UNAUTHORIZED"
                 )
             ),
@@ -300,7 +300,7 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(store.snapshot.profile?.displayName, "Home Library")
         XCTAssertEqual(store.snapshot.profile?.baseURL, "https://books.example.com/base")
 
-        store.email = "reader@example.com"
+        store.account = "reader@example.com"
         store.password = "correct horse battery staple"
         let authenticated = expectation(description: "verified session reaches shell")
         let authenticatedObservation = store.$snapshot
@@ -311,7 +311,7 @@ final class SessionStoreTests: XCTestCase {
         await fulfillment(of: [authenticated], timeout: 1)
 
         XCTAssertEqual(store.snapshot.phase, .authenticated)
-        XCTAssertEqual(store.snapshot.userEmail, "reader@example.com")
+        XCTAssertEqual(store.snapshot.userAccount, "reader@example.com")
         XCTAssertTrue(store.password.isEmpty)
         withExtendedLifetime((signedOutObservation, authenticatedObservation)) {}
     }
@@ -330,7 +330,7 @@ final class SessionStoreTests: XCTestCase {
                 phase: .authenticated,
                 profile: profile,
                 userDisplayName: "Reader",
-                userEmail: "reader@example.com",
+                userAccount: "reader@example.com",
                 reasonCode: nil
             )
         )
@@ -356,7 +356,7 @@ final class SessionStoreTests: XCTestCase {
                 phase: .setupRequired,
                 profile: profile,
                 userDisplayName: nil,
-                userEmail: nil,
+                userAccount: nil,
                 reasonCode: nil
             )
         )
@@ -370,17 +370,17 @@ final class SessionStoreTests: XCTestCase {
 
         store.setup(
             name: "Administrator",
-            email: "admin@example.com",
+            account: "admin@example.com",
             password: "long-password",
             locale: "en-US"
         )
         await fulfillment(of: [authenticated], timeout: 1)
 
         XCTAssertEqual(store.snapshot.userDisplayName, "Administrator")
-        XCTAssertEqual(store.snapshot.userEmail, "admin@example.com")
+        XCTAssertEqual(store.snapshot.userAccount, "admin@example.com")
         XCTAssertEqual(
             try credentials.load(profileID: profile.id),
-            SavedServerCredentials(email: "admin@example.com", password: "long-password")
+            SavedServerCredentials(account: "admin@example.com", password: "long-password")
         )
         withExtendedLifetime(observation) {}
     }
@@ -392,7 +392,7 @@ final class SessionStoreTests: XCTestCase {
                 phase: .setupRequired,
                 profile: profile,
                 userDisplayName: nil,
-                userEmail: nil,
+                userAccount: nil,
                 reasonCode: nil
             )
         )
@@ -403,7 +403,7 @@ final class SessionStoreTests: XCTestCase {
 
         store.setup(
             name: "Administrator",
-            email: "admin@example.com",
+            account: "admin@example.com",
             password: "long-password",
             locale: "en-US"
         )
@@ -436,7 +436,7 @@ final class SessionStoreTests: XCTestCase {
                 phase: .signedOut,
                 profile: first,
                 userDisplayName: nil,
-                userEmail: nil,
+                userAccount: nil,
                 reasonCode: nil
             ),
             serverProfiles: [first, second]
@@ -465,7 +465,7 @@ final class SessionStoreTests: XCTestCase {
                 profile: profile,
                 userID: "reader-1",
                 userDisplayName: "Reader",
-                userEmail: "reader@example.com",
+                userAccount: "reader@example.com",
                 authorization: RuntimeAuthorization(
                     isAdmin: false,
                     canManageSystem: false,
@@ -504,7 +504,7 @@ final class SessionStoreTests: XCTestCase {
                 profile: first,
                 userID: "reader-1",
                 userDisplayName: "Reader",
-                userEmail: "reader@example.com",
+                userAccount: "reader@example.com",
                 authorization: RuntimeAuthorization(
                     isAdmin: false,
                     canManageSystem: false,

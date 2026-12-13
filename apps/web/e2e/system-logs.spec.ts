@@ -22,7 +22,7 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
     await page.route('**/api/**', async (route) => {
       const url = new URL(route.request().url());
       if (url.pathname === '/api/auth/me') {
-        await route.fulfill({ json: { ok: true, data: { user: { id: 'admin', name: 'Admin', email: 'admin@example.test', role: 'admin', locale }, authorization: { isAdmin: true, canManageSystem: true, authzVersion: 1 } } } });
+        await route.fulfill({ json: { ok: true, data: { user: { id: 'admin', name: 'Admin', account: 'admin@example.test', role: 'admin', locale }, authorization: { isAdmin: true, canManageSystem: true, authzVersion: 1 } } } });
       } else if (url.pathname === '/api/management/events/export') {
         exportQueries.push(url.search);
         await route.fulfill({ contentType: 'application/zip', body: originalArchive });

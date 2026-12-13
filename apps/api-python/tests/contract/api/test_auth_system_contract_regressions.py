@@ -12,7 +12,7 @@ from app.models.auth import User
 
 def _login_system_manager(client: TestClient, db: Session) -> User:
     user = User(
-        email="system-contract@example.com",
+        account="system-contract@example.com",
         name="System contract",
         password_hash=hash_password("SystemContract123!"),
         role="admin",
@@ -23,7 +23,7 @@ def _login_system_manager(client: TestClient, db: Session) -> User:
     response = client.post(
         "/api/auth/login",
         json={
-            "email": "system-contract@example.com",
+            "account": "system-contract@example.com",
             "password": "SystemContract123!",
         },
     )

@@ -14,7 +14,7 @@ class OperationResultSnapshotTest {
                 kind = AppErrorKind.Validation,
                 code = "VALIDATION",
                 diagnosticMessage = "backend localized message",
-                fieldErrors = mapOf("email" to listOf("INVALID", "REQUIRED")),
+                fieldErrors = mapOf("account" to listOf("INVALID", "REQUIRED")),
                 parameters = mapOf("minimum" to "10"),
             ),
         ).toSnapshot()
@@ -24,8 +24,8 @@ class OperationResultSnapshotTest {
         assertEquals("VALIDATION", snapshot.errorCode)
         assertEquals(
             listOf(
-                FieldViolationSnapshot("email", "INVALID"),
-                FieldViolationSnapshot("email", "REQUIRED"),
+                FieldViolationSnapshot("account", "INVALID"),
+                FieldViolationSnapshot("account", "REQUIRED"),
             ),
             snapshot.fieldViolations,
         )

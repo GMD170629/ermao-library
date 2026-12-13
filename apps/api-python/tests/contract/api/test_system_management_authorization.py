@@ -24,13 +24,13 @@ PASSWORD = "SystemContract123!"
 def _create_user(
     db_session: Session,
     *,
-    email: str,
+    account: str,
     role: str = "member",
     can_manage_system: bool = False,
 ) -> User:
     user = User(
-        email=email,
-        name=email.split("@", 1)[0],
+        account=account,
+        name=account.split("@", 1)[0],
         password_hash=hash_password(PASSWORD),
         role=role,
         can_manage_system=can_manage_system,
@@ -41,11 +41,11 @@ def _create_user(
     return user
 
 
-def _login(client: TestClient, email: str) -> None:
+def _login(client: TestClient, account: str) -> None:
     client.cookies.clear()
     response = client.post(
         "/api/auth/login",
-        json={"email": email, "password": PASSWORD},
+        json={"account": account, "password": PASSWORD},
     )
     assert response.status_code == 200
 
@@ -92,8 +92,8 @@ def test_system_management_endpoints_reject_ordinary_members_with_stable_code(
     body: dict[str, object] | None,
 ) -> None:
     monkeypatch.setattr(app_main, "_requires_system_manager", lambda *_args: False)
-    member = _create_user(db_session, email="ordinary-member@example.com")
-    _login(client, member.email)
+    member = _create_user(db_session, account="ordinary-member@example.com")
+    _login(client, member.account)
 
     response = _request(client, method, path, body)
 
@@ -131,11 +131,11 @@ def test_admin_and_delegated_system_manager_can_read_system_settings(
 ) -> None:
     user = _create_user(
         db_session,
-        email=f"{role}-{can_manage_system}@example.com",
+        account=f"{role}-{can_manage_system}@example.com",
         role=role,
         can_manage_system=can_manage_system,
     )
-    _login(client, user.email)
+    _login(client, user.account)
 
     response = client.get("/api/system-settings")
 
@@ -146,9 +146,9 @@ def test_admin_and_delegated_system_manager_can_read_system_settings(
 
 @pytest.mark.parametrize("role,can_manage_system", [("admin", False), ("member", True)])
 def test_log_export_preserves_original_files(client, db_session, role, can_manage_system):
-    user = _create_user(db_session, email="log-export@example.com", role=role,
+    user = _create_user(db_session, account="log-export@example.com", role=role,
                         can_manage_system=can_manage_system)
-    _login(client, user.email)
+    _login(client, user.account)
     today = datetime.now().astimezone().date()
     originals = {}
     for runtime in ("api", "web"):
@@ -182,10 +182,10 @@ def test_library_scan_settings_default_save_and_restore(
 ) -> None:
     admin = _create_user(
         db_session,
-        email="scan-settings-admin@example.com",
+        account="scan-settings-admin@example.com",
         role="admin",
     )
-    _login(client, admin.email)
+    _login(client, admin.account)
 
     initial = client.get("/api/system-settings/library-scan")
     assert initial.status_code == 200
@@ -219,10 +219,10 @@ def test_library_scan_settings_validate_interval(
 ) -> None:
     admin = _create_user(
         db_session,
-        email=f"scan-validation-{minutes}@example.com",
+        account=f"scan-validation-{minutes}@example.com",
         role="admin",
     )
-    _login(client, admin.email)
+    _login(client, admin.account)
     response = client.put(
         "/api/system-settings/library-scan",
         json={"watchEnabled": True, "intervalMinutes": minutes},
@@ -238,10 +238,10 @@ def test_delegated_system_manager_keeps_system_management_success_contracts(
     recreate_application_schema(db_session.get_bind())
     manager = _create_user(
         db_session,
-        email="delegated-manager@example.com",
+        account="delegated-manager@example.com",
         can_manage_system=True,
     )
-    _login(client, manager.email)
+    _login(client, manager.account)
 
     flat_update = client.put(
         "/api/system-settings",

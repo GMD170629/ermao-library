@@ -236,7 +236,7 @@ data class SmtpSettingsDraft(
 data class UserDraft(
     val id: String?,
     val displayName: String,
-    val email: String,
+    val account: String,
     val role: UserRole,
     val enabled: Boolean,
     val initialPassword: String?,

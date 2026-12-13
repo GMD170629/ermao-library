@@ -212,34 +212,34 @@ final class SettingsViewModelTests: XCTestCase {
         XCTAssertEqual(nameCallCount, 0)
     }
 
-    func testUnchangedEmailDoesNotReachClient() async {
+    func testUnchangedAccountDoesNotReachClient() async {
         let client = SettingsClientSpy()
         let viewModel = makeViewModel(client: client)
 
-        let didSave = await viewModel.saveEmail(
-            " reader@example.com ",
+        let didSave = await viewModel.saveAccount(
+            " reader ",
             currentPassword: "current-password"
         )
-        let emailCallCount = await client.emailUpdateCallCount()
+        let accountCallCount = await client.accountUpdateCallCount()
 
         XCTAssertFalse(didSave)
-        XCTAssertEqual(viewModel.alert?.messageKey, "settings.security.email.unchanged")
-        XCTAssertEqual(emailCallCount, 0)
+        XCTAssertEqual(viewModel.alert?.messageKey, "settings.security.account.unchanged")
+        XCTAssertEqual(accountCallCount, 0)
     }
 
-    func testInvalidEmailDoesNotReachClient() async {
+    func testInvalidAccountDoesNotReachClient() async {
         let client = SettingsClientSpy()
         let viewModel = makeViewModel(client: client)
 
-        let didSave = await viewModel.saveEmail(
-            "not-an-email",
+        let didSave = await viewModel.saveAccount(
+            "abcdefghijklmnopq",
             currentPassword: "current-password"
         )
-        let emailCallCount = await client.emailUpdateCallCount()
+        let accountCallCount = await client.accountUpdateCallCount()
 
         XCTAssertFalse(didSave)
-        XCTAssertEqual(viewModel.alert?.messageKey, "settings.security.email.invalid")
-        XCTAssertEqual(emailCallCount, 0)
+        XCTAssertEqual(viewModel.alert?.messageKey, "settings.security.account.invalid")
+        XCTAssertEqual(accountCallCount, 0)
     }
 
     func testIncorrectCurrentPasswordShowsSpecificRecoveryMessage() async {
@@ -249,8 +249,8 @@ final class SettingsViewModelTests: XCTestCase {
         )
         let viewModel = makeViewModel(client: client)
 
-        let didSave = await viewModel.saveEmail(
-            "new@example.com",
+        let didSave = await viewModel.saveAccount(
+            "new",
             currentPassword: "incorrect-password"
         )
 
@@ -260,19 +260,19 @@ final class SettingsViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.alert?.referenceCode)
     }
 
-    func testEmailConflictShowsSpecificRecoveryMessage() async {
+    func testAccountConflictShowsSpecificRecoveryMessage() async {
         let client = SettingsClientSpy()
-        await client.setError(SettingsClientError(kind: .conflict, code: "EMAIL_IN_USE"))
+        await client.setError(SettingsClientError(kind: .conflict, code: "ACCOUNT_IN_USE"))
         let viewModel = makeViewModel(client: client)
 
-        let didSave = await viewModel.saveEmail(
+        let didSave = await viewModel.saveAccount(
             "used@example.com",
             currentPassword: "current-password"
         )
 
         XCTAssertFalse(didSave)
-        XCTAssertEqual(viewModel.alert?.titleKey, "settings.error.emailInUse.title")
-        XCTAssertEqual(viewModel.alert?.messageKey, "settings.error.emailInUse.message")
+        XCTAssertEqual(viewModel.alert?.titleKey, "settings.error.accountInUse.title")
+        XCTAssertEqual(viewModel.alert?.messageKey, "settings.error.accountInUse.message")
     }
 
     func testUnknownStableErrorIncludesReferenceCode() async {
@@ -389,7 +389,7 @@ final class SettingsViewModelTests: XCTestCase {
                 account: SettingsAccount(
                     id: "user-1",
                     displayName: "Original Name",
-                    email: "reader@example.com",
+                    account: "reader",
                     avatarURL: nil
                 ),
                 locale: .zhCN,
@@ -437,7 +437,7 @@ private actor EventRecorder {
 private actor SettingsClientSpy: SettingsClient {
     private var error: SettingsClientError?
     private var nameCalls = 0
-    private var emailCalls = 0
+    private var accountCalls = 0
     private var passwordCalls = 0
     private let events: EventRecorder?
     private var avatarURL: String?
@@ -461,8 +461,8 @@ private actor SettingsClientSpy: SettingsClient {
         nameCalls
     }
 
-    func emailUpdateCallCount() -> Int {
-        emailCalls
+    func accountUpdateCallCount() -> Int {
+        accountCalls
     }
 
     func configureAvatar(url: String, data: Data, isDefault: Bool = false) {
@@ -486,10 +486,10 @@ private actor SettingsClientSpy: SettingsClient {
         return account(name: name)
     }
 
-    func updateEmail(_ email: String, currentPassword: String) async throws -> SettingsAccount {
-        emailCalls += 1
+    func updateAccount(_ account: String, currentPassword: String) async throws -> SettingsAccount {
+        accountCalls += 1
         try throwIfNeeded()
-        return SettingsAccount(id: "user-1", displayName: "Original Name", email: email, avatarURL: nil)
+        return SettingsAccount(id: "user-1", displayName: "Original Name", account: account, avatarURL: nil)
     }
 
     func updatePassword(
@@ -536,7 +536,7 @@ private actor SettingsClientSpy: SettingsClient {
         SettingsAccount(
             id: "user-1",
             displayName: name,
-            email: "reader@example.com",
+            account: "reader",
             avatarURL: avatarURL,
             avatarImageURL: avatarImageURL
         )

@@ -85,7 +85,7 @@ def _seed_comic(engine: Engine, settings: Settings) -> tuple[datetime, str]:
         )
         user = User(
             id="comic-lock-admin",
-            email="comic-lock@example.com",
+            account="comic-lock@example.com",
             name="Comic lock admin",
             password_hash=hash_password("starshipnas"),
             role="admin",
@@ -197,7 +197,7 @@ def test_missing_comic_page_index_reads_archive_without_writing_while_writer_is_
             login = client.post(
                 "/api/auth/login",
                 json={
-                    "email": "comic-lock@example.com",
+                    "account": "comic-lock@example.com",
                     "password": "starshipnas",
                 },
             )
@@ -275,7 +275,7 @@ def test_large_comic_manifest_is_delivered_by_both_endpoints(tmp_path: Path) -> 
     try:
         with TestClient(create_app(settings, session_factory=factory)) as client:
             assert client.post("/api/auth/login", json={
-                "email": "comic-lock@example.com", "password": "starshipnas",
+                "account": "comic-lock@example.com", "password": "starshipnas",
             }).status_code == 200
             for endpoint, collection in (
                 (f"/api/resources/{resource_id}/pages", "pages"),

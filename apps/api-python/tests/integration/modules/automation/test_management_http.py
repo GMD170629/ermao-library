@@ -18,7 +18,7 @@ def sign_in(client, db, user_id, *, admin=False, manager=False):
     db.add(
         User(
             id=user_id,
-            email=f"{user_id}@test.invalid",
+            account=f"{user_id}@test.invalid",
             name=user_id,
             password_hash="unused",
             role="admin" if admin else "member",

@@ -98,7 +98,7 @@ def _payload(
 def _seed_reader_resource(client, db: Session):
     user = User(
         id=_USER_ID,
-        email="reader-v5-api@example.com",
+        account="reader-v5-api@example.com",
         name="Reader v5 API",
         password_hash=hash_password(_PASSWORD),
         role="admin",
@@ -114,7 +114,7 @@ def _seed_reader_resource(client, db: Session):
     db.commit()
     login = client.post(
         "/api/auth/login",
-        json={"email": user.email, "password": _PASSWORD},
+        json={"account": user.account, "password": _PASSWORD},
     )
     assert login.status_code == 200, login.text
     return user, resource
@@ -484,7 +484,7 @@ def test_v5_status_reset_is_actor_scoped_and_preserves_bookmarks(
     db_session.add(
         User(
             id=other_user_id,
-            email="reader-v5-other@example.com",
+            account="reader-v5-other@example.com",
             name="Other Reader",
             password_hash="unused",
             role="admin",
@@ -739,7 +739,7 @@ def test_v5_concurrent_writes_allocate_monotonic_revisions(
         seed.add(
             User(
                 id="concurrent-reader-user",
-                email="concurrent-reader@example.com",
+                account="concurrent-reader@example.com",
                 name="Concurrent Reader",
                 password_hash="unused",
                 role="admin",

@@ -77,13 +77,13 @@ internal class KtorPersonalSettingsRepository(
         ) { wire -> PersonalSettingsResult.Content(wire.user.toDomain()) }
     }
 
-    override suspend fun updateEmail(
+    override suspend fun updateAccount(
         context: PersonalSettingsContext,
-        email: String,
+        account: String,
         currentPassword: String,
     ): PersonalSettingsResult<PersonalAccount> {
-        val normalizedEmail = email.trim()
-        if (!PersonalSettingsValidation.isValidEmail(normalizedEmail)) return validationFailure("INVALID_EMAIL", "email")
+        val normalizedAccount = account.trim()
+        if (!PersonalSettingsValidation.isValidAccount(normalizedAccount)) return validationFailure("INVALID_ACCOUNT", "account")
         if (!PersonalSettingsValidation.isValidCurrentPassword(currentPassword)) {
             return validationFailure("INVALID_CURRENT_PASSWORD", "currentPassword")
         }
@@ -92,19 +92,19 @@ internal class KtorPersonalSettingsRepository(
                 client.execute(
                     ApiRequest(
                         method = ApiMethod.Patch,
-                        apiPath = "/api/auth/account/email",
+                        apiPath = "/api/auth/account/login-account",
                         responseDeserializer = SettingsUserPayloadWire.serializer(),
                         requestBody =
                             encoder.encodeToString(
-                                UpdateEmailWire(
-                                    email = normalizedEmail,
+                                UpdateAccountWire(
+                                    account = normalizedAccount,
                                     currentPassword = currentPassword,
                                 ),
                             ),
                     ),
                 )
             }
-        return mapResult(normalizeAccountEmailError(result)) { wire ->
+        return mapResult(normalizeLoginAccountError(result)) { wire ->
             PersonalSettingsResult.Content(wire.user.toDomain())
         }
     }
@@ -312,15 +312,15 @@ internal class KtorPersonalSettingsRepository(
             is ApiResult.Failure -> PersonalSettingsResult.Failure(result.error.toPersonalSettingsError())
         }
 
-    private fun <Wire> normalizeAccountEmailError(result: ApiResult<Wire>): ApiResult<Wire> =
+    private fun <Wire> normalizeLoginAccountError(result: ApiResult<Wire>): ApiResult<Wire> =
         when (result) {
             is ApiResult.Success -> result
             is ApiResult.Failure ->
                 when (result.error.code) {
                     // Older servers omitted endpoint-specific codes. These
-                    // status fallbacks are unambiguous for account-email writes.
+                    // status fallbacks are unambiguous for login-account writes.
                     "BAD_REQUEST" -> ApiResult.Failure(result.error.copy(code = "CURRENT_PASSWORD_INCORRECT"))
-                    "CONFLICT" -> ApiResult.Failure(result.error.copy(code = "EMAIL_IN_USE"))
+                    "CONFLICT" -> ApiResult.Failure(result.error.copy(code = "ACCOUNT_IN_USE"))
                     else -> result
                 }
         }

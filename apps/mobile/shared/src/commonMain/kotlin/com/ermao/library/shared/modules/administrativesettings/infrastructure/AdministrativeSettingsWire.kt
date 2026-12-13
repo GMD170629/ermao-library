@@ -212,7 +212,7 @@ internal fun JsonElement.toSmtpTestResult(): SmtpTestResult =
 
 internal fun JsonElement.toManagedUser(): ManagedUser {
     val user = objectValue("INVALID_ADMIN_USER").expectKeys(
-        "id", "email", "name", "role", "status", "canManageSystem", "canViewManualImports", "authzVersion",
+        "id", "account", "name", "role", "status", "canManageSystem", "canViewManualImports", "authzVersion",
         "avatarUrl", "avatarImageUrl", "locale", "libraryIds", "authorization", "createdAt", "updatedAt",
     )
     // Rendered avatar URLs are transport metadata; avatarUrl remains the account value.
@@ -220,7 +220,7 @@ internal fun JsonElement.toManagedUser(): ManagedUser {
     return ManagedUser(
         id = user.requiredString("id"),
         name = user.requiredString("name"),
-        email = user.requiredString("email"),
+        account = user.requiredString("account"),
         role = enumValue(user.requiredString("role"), ManagedUserRole.entries, ManagedUserRole::wireValue, "UNSUPPORTED_USER_ROLE"),
         status = enumValue(user.requiredString("status"), ManagedUserStatus.entries, ManagedUserStatus::wireValue, "UNSUPPORTED_USER_STATUS"),
         canManageSystem = user.requiredBoolean("canManageSystem"),

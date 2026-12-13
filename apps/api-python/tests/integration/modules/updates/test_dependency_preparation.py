@@ -447,8 +447,8 @@ def test_duplicate_post_and_browser_disconnect(client, db_session, packages, dow
     )
 
     change_target(packages)
-    user = _create_user(db_session, email="d2@example.com", role="admin")
-    _login(client, user.email)
+    user = _create_user(db_session, account="d2@example.com", role="admin")
+    _login(client, user.account)
     client.app.dependency_overrides[use_cases] = lambda: downloads.updates
     downloads.hold.clear()
     try:

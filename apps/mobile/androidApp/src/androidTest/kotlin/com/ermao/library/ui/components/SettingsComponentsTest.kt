@@ -112,7 +112,7 @@ class SettingsComponentsTest {
             WarmPageTheme {
                 SettingsTabRow(
                     selectedIndex = 0,
-                    tabs = listOf("Email", "Password", "Sessions"),
+                    tabs = listOf("Account", "Password", "Sessions"),
                     onSelect = {},
                     modifier = Modifier.width(360.dp).testTag("settings-tabs-component"),
                 )

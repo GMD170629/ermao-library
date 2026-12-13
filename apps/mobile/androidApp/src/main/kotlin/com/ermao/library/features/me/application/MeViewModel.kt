@@ -57,7 +57,7 @@ class MeViewModel(
     val profileState: StateFlow<ProfileEditorState> = mutableProfileState.asStateFlow()
 
     private val mutableSecurityState = MutableStateFlow(
-        SecurityEditorState(email = initialAccount.email, savedEmail = initialAccount.email),
+        SecurityEditorState(account = initialAccount.account, savedAccount = initialAccount.account),
     )
     val securityState: StateFlow<SecurityEditorState> = mutableSecurityState.asStateFlow()
 
@@ -74,9 +74,9 @@ class MeViewModel(
 
     fun retryLoad() = load()
     fun updateDisplayName(value: String) = mutableProfileState.update { it.copy(displayName = value, failure = null) }
-    fun updateEmail(value: String) = mutableSecurityState.update { it.copy(email = value, failure = null) }
-    fun updateEmailCurrentPassword(value: String) =
-        mutableSecurityState.update { it.copy(emailCurrentPassword = value, failure = null) }
+    fun updateAccount(value: String) = mutableSecurityState.update { it.copy(account = value, failure = null) }
+    fun updateAccountCurrentPassword(value: String) =
+        mutableSecurityState.update { it.copy(accountCurrentPassword = value, failure = null) }
     fun updateSecurityCurrentPassword(value: String) = mutableSecurityState.update { it.copy(currentPassword = value, failure = null) }
     fun updateNewPassword(value: String) = mutableSecurityState.update { it.copy(newPassword = value, failure = null) }
     fun updatePasswordConfirmation(value: String) = mutableSecurityState.update { it.copy(confirmPassword = value, failure = null) }
@@ -85,34 +85,34 @@ class MeViewModel(
 
     fun saveName() = runProfileOperation(MeOperation.SaveName) { state -> client.updateName(state.displayName.trim()) }
 
-    fun saveEmail() {
+    fun saveAccount() {
         val state = mutableSecurityState.value
         if (state.isSaving) return
         mutableSecurityState.update { it.copy(isSaving = true, failure = null) }
         securityJob?.cancel()
         securityJob = viewModelScope.launch {
             try {
-                when (val result = client.updateEmail(state.email.trim(), state.emailCurrentPassword)) {
+                when (val result = client.updateAccount(state.account.trim(), state.accountCurrentPassword)) {
                     is PersonalSettingsContent -> {
                         val account = result.value.toViewState()
                         mutableSecurityState.update {
                             it.copy(
-                                email = account.email,
-                                savedEmail = account.email,
-                                emailCurrentPassword = "",
+                                account = account.account,
+                                savedAccount = account.account,
+                                accountCurrentPassword = "",
                                 isSaving = false,
                             )
                         }
                         mutableRootState.update { it.copy(account = account, failure = null) }
                         sideEffects.refreshSession()
                     }
-                    is PersonalSettingsFailure -> handleSecurityFailure(MeOperation.SaveEmail, result.error)
+                    is PersonalSettingsFailure -> handleSecurityFailure(MeOperation.SaveAccount, result.error)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 mutableSecurityState.update {
-                    it.copy(isSaving = false, failure = MeFailure(MeOperation.SaveEmail, "SETTINGS_OPERATION_FAILED"))
+                    it.copy(isSaving = false, failure = MeFailure(MeOperation.SaveAccount, "SETTINGS_OPERATION_FAILED"))
                 }
             }
         }
@@ -244,7 +244,7 @@ class MeViewModel(
                             it.copy(displayName = account.displayName, savedDisplayName = account.displayName)
                         }
                         mutableSecurityState.update {
-                            it.copy(email = account.email, savedEmail = account.email)
+                            it.copy(account = account.account, savedAccount = account.account)
                         }
                     }
                     is PersonalSettingsFailure -> handleRootFailure(MeOperation.Load, result.error)
@@ -281,7 +281,7 @@ class MeViewModel(
                             )
                         }
                         mutableSecurityState.update {
-                            it.copy(email = account.email, savedEmail = account.email)
+                            it.copy(account = account.account, savedAccount = account.account)
                         }
                         val avatarBytes = if (
                             operation == MeOperation.UploadAvatar || operation == MeOperation.DeleteAvatar ||
@@ -360,7 +360,7 @@ class MeViewModel(
     }
 }
 
-private fun PersonalAccount.toViewState() = MeAccountViewState(id, displayName, email, avatarUrl, avatarImageUrl)
+private fun PersonalAccount.toViewState() = MeAccountViewState(id, displayName, account, avatarUrl, avatarImageUrl)
 
 private fun failure(operation: MeOperation, error: PersonalSettingsError): MeFailure = MeFailure(
     operation = operation,
@@ -368,7 +368,7 @@ private fun failure(operation: MeOperation, error: PersonalSettingsError): MeFai
     fieldCodes = error.fieldViolations.mapNotNull { violation ->
         val field = when (violation.field) {
             "name", "displayName" -> MeField.DisplayName
-            "email" -> MeField.Email
+            "account" -> MeField.Account
             "currentPassword" -> MeField.CurrentPassword
             "newPassword" -> MeField.NewPassword
             "avatar", "file" -> MeField.Avatar

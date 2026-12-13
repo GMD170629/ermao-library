@@ -27,9 +27,9 @@ from app.models.auth import Session as UserSession
 from app.models.settings import SystemSetting
 
 
-def _create_user(db_session, email="admin@example.com", password="starshipnas"):
+def _create_user(db_session, account="admin@example.com", password="starshipnas"):
     user = User(
-        email=email, name="账户", password_hash=hash_password(password), role="admin"
+        account=account, name="账户", password_hash=hash_password(password), role="admin"
     )
     db_session.add(user)
     db_session.commit()
@@ -43,7 +43,7 @@ def test_admin_delete_user_without_legacy_log_table(client, db_session):
     from app.modules.system.infrastructure import log_files
 
     _create_user(db_session)
-    target = _create_user(db_session, email="remove@example.com")
+    target = _create_user(db_session, account="remove@example.com")
     target_id = target.id
     db_session.add(UserPreference(user_id=target_id, key="theme", value="dark"))
     db_session.commit()
@@ -120,8 +120,8 @@ def test_avatar_file_preparation_runs_after_read_transaction(
     ).status_code == 200
 
 
-def _login(client, email="admin@example.com", password="starshipnas"):
-    return client.post("/api/auth/login", json={"email": email, "password": password})
+def _login(client, account="admin@example.com", password="starshipnas"):
+    return client.post("/api/auth/login", json={"account": account, "password": password})
 
 
 def test_first_run_setup_creates_only_one_admin_and_signs_in(client, db_session):
@@ -134,14 +134,14 @@ def test_first_run_setup_creates_only_one_admin_and_signs_in(client, db_session)
         "/api/auth/setup",
         json={
             "name": "  二毛  ",
-            "email": " OWNER@EXAMPLE.COM ",
+            "account": " OWNER ",
             "password": "initial-password-123",
             "locale": "en-US",
         },
     )
     assert created.status_code == 201
     assert created.json()["data"]["initialized"] is True
-    assert created.json()["data"]["user"]["email"] == "owner@example.com"
+    assert created.json()["data"]["user"]["account"] == "owner"
     assert created.json()["data"]["user"]["name"] == "二毛"
     assert created.json()["data"]["user"]["role"] == "admin"
     assert created.json()["data"]["user"]["locale"] == "en-US"
@@ -154,12 +154,12 @@ def test_first_run_setup_creates_only_one_admin_and_signs_in(client, db_session)
 
     duplicate = client.post(
         "/api/auth/setup",
-        json={"email": "other@example.com", "password": "another-password-123"},
+        json={"account": "other", "password": "another-password-123"},
     )
     assert duplicate.status_code == 409
     users = db_session.query(User).all()
-    assert [(user.email, user.name, user.role) for user in users] == [
-        ("owner@example.com", "二毛", "admin")
+    assert [(user.account, user.name, user.role) for user in users] == [
+        ("owner", "二毛", "admin")
     ]
 
 
@@ -167,7 +167,7 @@ def test_admin_user_and_audit_event_roll_back_atomically(db_session, monkeypatch
     prepared_at = utcnow()
     user = User(
         id="atomic-auth-user",
-        email="atomic-auth@example.com",
+        account="atomic-auth@example.com",
         name="Atomic auth",
         password_hash=hash_password("atomic-password-123"),
         role="member",
@@ -208,7 +208,7 @@ def test_admin_user_and_audit_event_roll_back_atomically(db_session, monkeypatch
 def test_first_run_setup_validates_account_fields(client):
     short_password = client.post(
         "/api/auth/setup",
-        json={"email": "owner@example.com", "password": "short"},
+        json={"account": "owner", "password": "short"},
     )
     assert short_password.status_code == 422
 
@@ -216,10 +216,10 @@ def test_first_run_setup_validates_account_fields(client):
 def test_login_me_and_logout(client, db_session):
     _create_user(db_session)
 
-    login = _login(client, email="ADMIN@EXAMPLE.COM")
+    login = _login(client, account="ADMIN@EXAMPLE.COM")
     assert login.status_code == 200
     assert login.json()["ok"] is True
-    assert login.json()["data"]["user"]["email"] == "admin@example.com"
+    assert login.json()["data"]["user"]["account"] == "admin@example.com"
     assert "shuku_session" in login.cookies
 
     me = client.get("/api/auth/me")
@@ -235,18 +235,18 @@ def test_login_rejects_bad_password(client, db_session):
     _create_user(db_session)
 
     response = client.post(
-        "/api/auth/login", json={"email": "admin@example.com", "password": "wrong"}
+        "/api/auth/login", json={"account": "admin@example.com", "password": "wrong"}
     )
 
     assert response.status_code == 401
     assert response.json()["ok"] is False
-    assert response.json()["error"]["message"] == "邮箱或密码不正确"
+    assert response.json()["error"]["message"] == "账号或密码不正确"
 
 
 def test_login_requires_first_run_setup_when_no_account_exists(client):
     response = client.post(
         "/api/auth/login",
-        json={"email": "owner@example.com", "password": "not-created-yet"},
+        json={"account": "owner", "password": "not-created-yet"},
     )
 
     assert response.status_code == 409
@@ -260,7 +260,7 @@ def test_login_cookie_respects_gateway_path(client, db_session, test_settings):
 
     response = client.post(
         "/api/auth/login",
-        json={"email": "admin@example.com", "password": "starshipnas"},
+        json={"account": "admin@example.com", "password": "starshipnas"},
     )
 
     assert response.status_code == 200
@@ -280,7 +280,7 @@ def test_login_session_insert_sends_updated_at(client, db_session):
     try:
         response = client.post(
             "/api/auth/login",
-            json={"email": "admin@example.com", "password": "starshipnas"},
+            json={"account": "admin@example.com", "password": "starshipnas"},
         )
     finally:
         event.remove(db_session.bind, "before_cursor_execute", capture_statement)
@@ -386,7 +386,7 @@ def test_explicit_session_refresh_updates_current_and_cleans_invalid_sessions(
     current_user = _create_user(db_session)
     disabled_user = _create_user(
         db_session,
-        email="disabled@example.com",
+        account="disabled@example.com",
         password="disabled-password",
     )
     disabled_user.status = "disabled"
@@ -442,7 +442,7 @@ def test_session_refresh_reports_busy_when_test_engine_exhausts_its_wait_budget(
     with Session(regular_engine) as seed_db:
         seed_db.add(
             User(
-                email="refresh-lock@example.com",
+                account="refresh-lock@example.com",
                 name="Refresh lock",
                 password_hash=hash_password("starshipnas"),
                 role="admin",
@@ -464,7 +464,7 @@ def test_session_refresh_reports_busy_when_test_engine_exhausts_its_wait_budget(
             login = client.post(
                 "/api/auth/login",
                 json={
-                    "email": "refresh-lock@example.com",
+                    "account": "refresh-lock@example.com",
                     "password": "starshipnas",
                 },
             )
@@ -506,36 +506,36 @@ def test_me_clears_invalid_session_cookie(client):
     assert "Max-Age=0" in set_cookie
 
 
-def test_account_email_change_requires_password_and_rejects_case_insensitive_duplicate(
+def test_login_account_change_requires_password_and_rejects_case_insensitive_duplicate(
     client, db_session
 ):
     user = _create_user(db_session)
-    _create_user(db_session, email="other@example.com", password="another-password")
+    _create_user(db_session, account="other", password="another-password")
     _login(client)
 
     bad_password = client.patch(
-        "/api/auth/account/email",
-        json={"email": "new@example.com", "currentPassword": "wrong"},
+        "/api/auth/account/login-account",
+        json={"account": "new", "currentPassword": "wrong"},
     )
     assert bad_password.status_code == 400
     assert bad_password.json()["error"]["code"] == "CURRENT_PASSWORD_INCORRECT"
 
     duplicate = client.patch(
-        "/api/auth/account/email",
-        json={"email": "OTHER@EXAMPLE.COM", "currentPassword": "starshipnas"},
+        "/api/auth/account/login-account",
+        json={"account": "OTHER", "currentPassword": "starshipnas"},
     )
     assert duplicate.status_code == 409
-    assert duplicate.json()["error"]["code"] == "EMAIL_IN_USE"
+    assert duplicate.json()["error"]["code"] == "ACCOUNT_IN_USE"
 
     changed = client.patch(
-        "/api/auth/account/email",
-        json={"email": " New@Example.COM ", "currentPassword": "starshipnas"},
+        "/api/auth/account/login-account",
+        json={"account": " New ", "currentPassword": "starshipnas"},
     )
     assert changed.status_code == 200
-    assert changed.json()["data"]["user"]["email"] == "new@example.com"
-    assert db_session.get(User, user.id).email == "new@example.com"
+    assert changed.json()["data"]["user"]["account"] == "new"
+    assert db_session.get(User, user.id).account == "new"
     assert (
-        client.get("/api/auth/me").json()["data"]["user"]["email"] == "new@example.com"
+        client.get("/api/auth/me").json()["data"]["user"]["account"] == "new"
     )
 
 
@@ -650,7 +650,7 @@ def test_avatar_write_contention_preserves_published_file_and_database_reference
     bootstrap_database(regular_engine, settings)
     with Session(regular_engine) as seed_db:
         user = User(
-            email="avatar-lock@example.com",
+            account="avatar-lock@example.com",
             name="Avatar lock",
             password_hash=hash_password("starshipnas"),
             role="admin",
@@ -673,7 +673,7 @@ def test_avatar_write_contention_preserves_published_file_and_database_reference
             login = client.post(
                 "/api/auth/login",
                 json={
-                    "email": "avatar-lock@example.com",
+                    "account": "avatar-lock@example.com",
                     "password": "starshipnas",
                 },
             )
@@ -786,11 +786,11 @@ def test_password_reset_writes_local_file_is_hashed_single_use_and_revokes_sessi
     db_session.commit()
 
     missing = client.post(
-        "/api/auth/password-reset/request", json={"email": "missing@example.com"}
+        "/api/auth/password-reset/request", json={"account": "missing@example.com"}
     )
     requested = client.post(
         "/api/auth/password-reset/request",
-        json={"email": "ADMIN@EXAMPLE.COM"},
+        json={"account": "ADMIN@EXAMPLE.COM"},
         headers={
             "referer": "https://books.example.test/app/ermao-books/forgot-password"
         },
@@ -845,3 +845,36 @@ def test_password_reset_capability_reports_local_file_path(client, test_settings
     assert payload["passwordResetFilePath"] == str(
         test_settings.resolved_storage_root / "password-reset" / "reset-password.html"
     )
+
+
+@pytest.mark.parametrize("account", ["123", " 中 文:@# ", "😀" * 16])
+def test_free_form_account_setup_and_login(client, account):
+    rejected = client.post("/api/auth/setup", json={"account": account, "password": "12345"})
+    assert rejected.status_code == 422
+    credentials = {"account": account, "password": "123456"}
+    created = client.post("/api/auth/setup", json=credentials)
+    assert created.status_code == 201, created.text
+    assert created.json()["data"]["user"]["account"] == account.strip().lower()
+    assert _login(client, account.strip(), "123456").status_code == 200
+
+
+def test_admin_account_length_and_legacy_edits(client, db_session):
+    admin = _create_user(db_session)
+    legacy = admin.account
+    endpoint = f"/api/admin/users/{admin.id}"
+    assert _login(client, legacy).status_code == 200
+    edited = client.patch(endpoint, json={"name": "New name", "account": legacy})
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["data"]["user"]["account"] == legacy
+    for invalid in ["   ", "😀" * 17]:
+        assert client.patch(endpoint, json={"account": invalid}).status_code in (400, 422)
+        assert client.post("/api/admin/users", json={
+            "name": "Reader", "account": invalid, "password": "starshipnas",
+        }).status_code == 422
+    body = {"name": "Reader", "account": " 读者 A ", "password": "123456"}
+    created = client.post("/api/admin/users", json=body)
+    assert created.status_code == 201, created.text
+    assert created.json()["data"]["user"]["account"] == "读者 a"
+    duplicate = client.post("/api/admin/users", json={**body, "account": "读者 a"})
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["code"] == "ACCOUNT_IN_USE"

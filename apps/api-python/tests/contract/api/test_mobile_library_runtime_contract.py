@@ -113,7 +113,7 @@ def _seed_ready_resource(db: Session, book: LibraryBook) -> LibraryReadableResou
 def _login(client: TestClient, db: Session) -> User:
     user = User(
         id="mobile-contract-user",
-        email="mobile-contract@example.com",
+        account="mobile-contract@example.com",
         name="Mobile contract user",
         password_hash=hash_password("mobile-contract-password"),
         role="admin",
@@ -122,7 +122,7 @@ def _login(client: TestClient, db: Session) -> User:
     db.commit()
     response = client.post(
         "/api/auth/login",
-        json={"email": user.email, "password": "mobile-contract-password"},
+        json={"account": user.account, "password": "mobile-contract-password"},
     )
     assert response.status_code == 200, response.text
     return user

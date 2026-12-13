@@ -53,7 +53,7 @@ extension SharedAdministrativeSettingsClient {
     nonisolated func map(_ value: ErmaoShared.KindleTaskStatus) -> KindleTaskStatus { switch value.name { case "Queued": .queued; case "Sending": .sending; case "Sent": .sent; case "Failed": .failed; case "Cancelled": .cancelled; default: .unknown } }
     nonisolated func mask(email: String) -> String { guard let at = email.firstIndex(of: "@") else { return email }; let local = email[..<at]; return String(local.prefix(2)) + "****" + email[at...] }
 
-    nonisolated func map(_ value: ErmaoShared.ManagedUser) -> AdministrativeUser { AdministrativeUser(id: value.id, displayName: value.name, email: value.email, role: value.role == .admin ? .administrator : .member, enabled: value.status == .active, canManageSystem: value.canManageSystem, libraryIDs: Set(value.libraryIds), canViewManualImports: value.canViewManualImports, locale: map(value.locale), createdAt: date(value.createdAt)) }
+    nonisolated func map(_ value: ErmaoShared.ManagedUser) -> AdministrativeUser { AdministrativeUser(id: value.id, displayName: value.name, account: value.account, role: value.role == .admin ? .administrator : .member, enabled: value.status == .active, canManageSystem: value.canManageSystem, libraryIDs: Set(value.libraryIds), canViewManualImports: value.canViewManualImports, locale: map(value.locale), createdAt: date(value.createdAt)) }
     nonisolated func map(_ value: UserRole) -> ErmaoShared.ManagedUserRole { value == .administrator ? .admin : .member }
     nonisolated func map(_ value: ErmaoShared.ManagedLocale) -> AdministrativeSettingsLocale { value == .enus ? .enUS : .zhCN }
     nonisolated func map(_ value: AdministrativeSettingsLocale) -> ErmaoShared.ManagedLocale { value == .enUS ? .enus : .zhcn }

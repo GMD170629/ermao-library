@@ -14,7 +14,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-data class SavedLoginCredential(val email: String, val password: String)
+data class SavedLoginCredential(val account: String, val password: String)
 
 interface LoginCredentialStore {
     fun load(profileId: String): SavedLoginCredential?
@@ -39,21 +39,21 @@ class AndroidLoginCredentialStore(context: Context) : LoginCredentialStore {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, encryptionKey(), GCMParameterSpec(TAG_BITS, payload, 0, IV_BYTES))
         val plaintext = ByteBuffer.wrap(cipher.doFinal(payload, IV_BYTES, payload.size - IV_BYTES))
-        val emailSize = plaintext.int
-        require(emailSize in 0..plaintext.remaining())
-        val email = ByteArray(emailSize).also(plaintext::get).toString(StandardCharsets.UTF_8)
+        val accountSize = plaintext.int
+        require(accountSize in 0..plaintext.remaining())
+        val account = ByteArray(accountSize).also(plaintext::get).toString(StandardCharsets.UTF_8)
         val password = ByteArray(plaintext.remaining()).also(plaintext::get).toString(StandardCharsets.UTF_8)
-        SavedLoginCredential(email, password)
+        SavedLoginCredential(account, password)
     }.getOrNull()
 
     override fun save(profileId: String, credential: SavedLoginCredential) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, encryptionKey())
-        val email = credential.email.toByteArray(StandardCharsets.UTF_8)
+        val account = credential.account.toByteArray(StandardCharsets.UTF_8)
         val password = credential.password.toByteArray(StandardCharsets.UTF_8)
-        val plaintext = ByteBuffer.allocate(Int.SIZE_BYTES + email.size + password.size)
-            .putInt(email.size)
-            .put(email)
+        val plaintext = ByteBuffer.allocate(Int.SIZE_BYTES + account.size + password.size)
+            .putInt(account.size)
+            .put(account)
             .put(password)
             .array()
         val encrypted = cipher.doFinal(plaintext)

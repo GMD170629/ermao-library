@@ -261,7 +261,7 @@ data class UsersSnapshot(
 data class AdministrativeUser(
     val id: String,
     val displayName: String,
-    val email: String,
+    val account: String,
     val role: UserRole,
     val enabled: Boolean,
     val locale: AdministrativeLocale,

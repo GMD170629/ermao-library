@@ -10,7 +10,7 @@ test('data and system tabs and unsaved proxy test use the same draft', async ({ 
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const ok = (data: unknown) => route.fulfill({ json: { ok: true, data } });
-    if (path === '/api/auth/me') return ok({ user: { id: 'proxy-admin', email: 'proxy@example.com', name: 'Admin', role: 'admin', locale: 'zh-CN' }, authorization: { isAdmin: true, canManageSystem: true, authzVersion: 1 } });
+    if (path === '/api/auth/me') return ok({ user: { id: 'proxy-admin', account: 'proxy@example.com', name: 'Admin', role: 'admin', locale: 'zh-CN' }, authorization: { isAdmin: true, canManageSystem: true, authzVersion: 1 } });
     if (path.endsWith('/network-proxy/test')) {
       const draft: StoredProxy = request.postDataJSON();
       tested = draft;

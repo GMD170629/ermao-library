@@ -167,7 +167,7 @@ def test_collection_and_library_http_filters(
 ) -> None:
     db_session.add(
         User(
-            email="history@example.com",
+            account="history@example.com",
             name="History",
             password_hash=hash_password("HistoryPassword123!"),
             role="admin",
@@ -178,7 +178,7 @@ def test_collection_and_library_http_filters(
     assert (
         client.post(
             "/api/auth/login",
-            json={"email": "history@example.com", "password": "HistoryPassword123!"},
+            json={"account": "history@example.com", "password": "HistoryPassword123!"},
         ).status_code
         == 200
     )
@@ -205,7 +205,7 @@ def test_collection_http_does_not_expose_other_libraries(
     from app.models.auth import UserLibraryAccess
 
     user = User(
-        email="history-member@example.com",
+        account="history-member@example.com",
         name="Member",
         password_hash=hash_password("HistoryPassword123!"),
         role="member",
@@ -217,7 +217,7 @@ def test_collection_http_does_not_expose_other_libraries(
     assert (
         client.post(
             "/api/auth/login",
-            json={"email": user.email, "password": "HistoryPassword123!"},
+            json={"account": user.account, "password": "HistoryPassword123!"},
         ).status_code
         == 200
     )

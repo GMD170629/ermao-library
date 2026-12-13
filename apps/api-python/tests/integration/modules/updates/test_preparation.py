@@ -370,8 +370,8 @@ def test_duplicate_operation_and_browser_disconnect(
 
     updates, worker, _ = preparation
     fixture, _ = source
-    user = _create_user(db_session, email="updater@example.com", role="admin")
-    _login(client, user.email)
+    user = _create_user(db_session, account="updater@example.com", role="admin")
+    _login(client, user.account)
     client.app.dependency_overrides[use_cases] = lambda: updates
     fixture.hold.clear()
     response = client.post(
@@ -401,8 +401,8 @@ def test_authentication_blocks_all_update_endpoints(client, db_session, role):
     )
 
     if role:
-        user = _create_user(db_session, email="member-update@example.com", role=role)
-        _login(client, user.email)
+        user = _create_user(db_session, account="member-update@example.com", role=role)
+        _login(client, user.account)
     for method, path, body in [
         ("GET", "/api/updates/check", None),
         ("GET", "/api/updates/status", None),
@@ -535,8 +535,8 @@ def test_extra_fields_cross_site_and_application_authorization(
     )
 
     updates, _, _ = preparation
-    user = _create_user(db_session, email="update-security@example.com", role="admin")
-    _login(client, user.email)
+    user = _create_user(db_session, account="update-security@example.com", role="admin")
+    _login(client, user.account)
     client.app.dependency_overrides[use_cases] = lambda: updates
     version = source[0].package.version
     assert (
@@ -766,8 +766,8 @@ def test_install_requires_system_manager(client, db_session, role):
     )
 
     if role:
-        user = _create_user(db_session, email="install-member@example.com", role=role)
-        _login(client, user.email)
+        user = _create_user(db_session, account="install-member@example.com", role=role)
+        _login(client, user.account)
     assert client.post(
         "/api/updates/install", json={"version": "1.0.4", "sha256": "a" * 64}
     ).status_code == (403 if role else 401)
@@ -781,8 +781,8 @@ def test_install_reserves_prepared_source(client, db_session, preparation, sourc
 
     updates, worker, storage = preparation
     package = source[0].package
-    user = _create_user(db_session, email="installer@example.com", role="admin")
-    _login(client, user.email)
+    user = _create_user(db_session, account="installer@example.com", role="admin")
+    _login(client, user.account)
     client.app.dependency_overrides[use_cases] = lambda: updates
     assert (
         client.post(
@@ -896,8 +896,8 @@ def test_runtime_information_uses_actual_backend_and_requires_login(
     updates, _, _ = preparation
     client.app.dependency_overrides[use_cases] = lambda: updates
     assert client.get("/api/updates/runtime").status_code == 401
-    user = _create_user(db_session, email="runtime-member@example.com", role="member")
-    _login(client, user.email)
+    user = _create_user(db_session, account="runtime-member@example.com", role="member")
+    _login(client, user.account)
     result = client.get("/api/updates/runtime")
     assert result.status_code == 200
     assert result.json()["data"] == {

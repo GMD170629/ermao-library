@@ -519,11 +519,11 @@ def _authentication_document(public_base_url: str) -> OpdsAuthenticationDocument
         id=f"{public_base_url}/opds/authentication.json",
         title="Shuku Starship OPDS",
         description=(
-            "Use your Shuku account email and password. / 使用 Shuku 账号邮箱和密码。"
+            "Use your Shuku account and password. / 使用 Shuku 账号和密码。"
         ),
         authentication=[
             OpdsAuthenticationFlow(
-                labels=OpdsAuthenticationLabels(login="Email", password="Password")
+                labels=OpdsAuthenticationLabels(login="Account", password="Password")
             )
         ],
     )

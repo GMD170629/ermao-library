@@ -139,7 +139,7 @@ def _login(client, db_session) -> None:
     db_session.add(
         User(
             id="resource-action-admin",
-            email="resource-actions@example.com",
+            account="resource-actions@example.com",
             name="Resource actions admin",
             password_hash=hash_password("resource-actions-password"),
             role="admin",
@@ -149,7 +149,7 @@ def _login(client, db_session) -> None:
     response = client.post(
         "/api/auth/login",
         json={
-            "email": "resource-actions@example.com",
+            "account": "resource-actions@example.com",
             "password": "resource-actions-password",
         },
     )

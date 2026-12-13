@@ -103,7 +103,7 @@ def test_bulk_reading_status_targets_resources_by_book_identity(db_session) -> N
     db_session.add(
         User(
             id="reader-user",
-            email="reader@example.test",
+            account="reader@example.test",
             name="Reader",
             password_hash="not-used",
             role="admin",

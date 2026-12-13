@@ -496,13 +496,13 @@ def run_http_flow(base_url: str, sample_dir: Path, settings: Settings) -> None:
                 "/api/auth/setup",
                 json={
                     "name": "Sample smoke admin",
-                    "email": "smoke@example.com",
+                    "account": "smoke",
                     "password": "runtime-smoke-password",
                 },
             )
         )
         assert setup["initialized"] is True
-        assert setup["user"]["email"] == "smoke@example.com"
+        assert setup["user"]["account"] == "smoke"
 
         library_id = create_fixture_library(client, sample_dir)
         wait_for_import(settings.database_path, library_id)

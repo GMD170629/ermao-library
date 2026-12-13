@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 
-ADMIN_EMAIL = "openapi-regression@example.com"
+ADMIN_ACCOUNT = "openapi-regression@example.com"
 ADMIN_PASSWORD = "OpenApiRegression123!"
 
 
@@ -103,7 +103,7 @@ def _source_node(
 def _login_admin(client: TestClient, db_session: Session) -> User:
     user = User(
         id="openapi-regression-admin",
-        email=ADMIN_EMAIL,
+        account=ADMIN_ACCOUNT,
         name="OpenAPI Regression",
         password_hash=hash_password(ADMIN_PASSWORD),
         role="admin",
@@ -114,7 +114,7 @@ def _login_admin(client: TestClient, db_session: Session) -> User:
 
     response = client.post(
         "/api/auth/login",
-        json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD},
+        json={"account": ADMIN_ACCOUNT, "password": ADMIN_PASSWORD},
     )
     assert response.status_code == 200, response.text
     return user

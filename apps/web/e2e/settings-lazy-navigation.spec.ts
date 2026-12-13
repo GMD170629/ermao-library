@@ -27,7 +27,7 @@ async function mockSettingsApi(page: Page, locale: 'zh-CN' | 'en-US' = 'zh-CN') 
         json: {
           ok: true,
           data: {
-            user: { id: 'settings-user', email: 'settings@example.com', name: 'Settings user', role: 'admin', locale },
+            user: { id: 'settings-user', account: 'settings@example.com', name: 'Settings user', role: 'admin', locale },
             authorization: { isAdmin: true, canManageSystem: true, authzVersion: 1 }
           }
         }
@@ -353,7 +353,7 @@ test('settings navigation keeps session and shelves stable while tabs load on de
 
   await page.evaluate(() => {
     window.dispatchEvent(new CustomEvent('shuku:account-changed', {
-      detail: { id: 'settings-user', email: 'updated@example.com', name: 'Updated settings user' }
+      detail: { id: 'settings-user', account: 'updated@example.com', name: 'Updated settings user' }
     }));
     window.dispatchEvent(new CustomEvent('shuku:shelves-changed'));
   });

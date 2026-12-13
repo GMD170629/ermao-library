@@ -1,17 +1,40 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+
+from app.modules.auth.application.password_authentication import (
+    MAX_ACCOUNT_LENGTH,
+    normalize_login_account,
+)
+
+
+def _required_account(value: str) -> str:
+    account = normalize_login_account(value)
+    if not account:
+        raise ValueError("请输入账号")
+    return account
+
+
+def _new_account(value: str) -> str:
+    if len(value) > MAX_ACCOUNT_LENGTH:
+        raise ValueError("账号长度不能超过 16 个字符")
+    return value
+
+
+LoginAccount = Annotated[str, AfterValidator(_required_account)]
+NewAccount = Annotated[LoginAccount, AfterValidator(_new_account)]
+NewPassword = Annotated[str, Field(min_length=6, max_length=128)]
 
 
 class LoginRequest(BaseModel):
-    email: EmailStr
+    account: LoginAccount
     password: str = Field(min_length=1, max_length=128)
 
 
 class SetupRequest(BaseModel):
     name: str = Field(default="管理员", min_length=1, max_length=40)
-    email: EmailStr
-    password: str = Field(min_length=10, max_length=128)
+    account: NewAccount
+    password: NewPassword
     locale: Literal["zh-CN", "en-US"] = "zh-CN"
 
     @field_validator("name", mode="before")
@@ -29,31 +52,31 @@ class UpdateNameRequest(BaseModel):
         return value.strip()
 
 
-class UpdateEmailRequest(BaseModel):
-    email: EmailStr
+class UpdateAccountRequest(BaseModel):
+    account: NewAccount
     current_password: str = Field(alias="currentPassword", min_length=1, max_length=128)
 
 
 class UpdatePasswordRequest(BaseModel):
     current_password: str = Field(alias="currentPassword", min_length=1, max_length=128)
-    new_password: str = Field(alias="newPassword", min_length=10, max_length=128)
+    new_password: NewPassword = Field(alias="newPassword")
 
 
 class PasswordResetRequest(BaseModel):
-    email: EmailStr
+    account: LoginAccount
 
 
 class PasswordResetConfirmRequest(BaseModel):
     token: str = Field(min_length=32, max_length=256)
-    new_password: str = Field(alias="newPassword", min_length=10, max_length=128)
+    new_password: NewPassword = Field(alias="newPassword")
 
 
 class AdminCreateUserRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     name: str = Field(min_length=1, max_length=40)
-    email: EmailStr
-    password: str = Field(min_length=10, max_length=128)
+    account: NewAccount
+    password: NewPassword
     role: Literal["admin", "member"] = "member"
     can_manage_system: bool = Field(default=False, alias="canManageSystem")
     can_view_manual_imports: bool = Field(default=False, alias="canViewManualImports")
@@ -79,7 +102,7 @@ class AdminUpdateUserRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     name: str | None = Field(default=None, min_length=1, max_length=40)
-    email: EmailStr | None = None
+    account: LoginAccount | None = None
     role: Literal["admin", "member"] | None = None
     status: Literal["active", "disabled"] | None = None
     can_manage_system: bool | None = Field(default=None, alias="canManageSystem")
@@ -107,7 +130,7 @@ class AdminUpdateUserRequest(BaseModel):
 
 
 class AdminSetPasswordRequest(BaseModel):
-    password: str = Field(min_length=10, max_length=128)
+    password: NewPassword
 
 
 class AdminDeleteUserRequest(BaseModel):

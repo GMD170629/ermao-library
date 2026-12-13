@@ -19,7 +19,7 @@ enum ContentUITestFixture {
                 profile: profile,
                 userID: "ui-test-user",
                 userDisplayName: "Reader",
-                userEmail: "reader@example.test",
+                userAccount: "reader@example.test",
                 userAvatarURL: nil,
                 userLocale: Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "zh-CN" : "en-US",
                 authorization: RuntimeAuthorization(
@@ -51,7 +51,7 @@ private struct FixtureSettingsClient: SettingsClient {
         SettingsAccount(
             id: "ui-test-user",
             displayName: "Reader",
-            email: "reader@example.test",
+            account: "reader@example.test",
             avatarURL: nil
         )
     }
@@ -61,7 +61,7 @@ private struct FixtureSettingsClient: SettingsClient {
     }
 
     func updateName(_ name: String) async throws -> SettingsAccount { account }
-    func updateEmail(_ email: String, currentPassword: String) async throws -> SettingsAccount { account }
+    func updateAccount(_ account: String, currentPassword: String) async throws -> SettingsAccount { self.account }
     func updatePassword(currentPassword: String, newPassword: String) async throws -> SettingsPasswordChange {
         SettingsPasswordChange(requiresLogin: true)
     }

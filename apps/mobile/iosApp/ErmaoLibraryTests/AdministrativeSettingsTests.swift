@@ -13,7 +13,7 @@ final class AdministrativeSettingsTests: XCTestCase {
         XCTAssertFalse(draft.canViewManualImports)
         XCTAssertTrue(draft.libraryIDs.isEmpty)
         draft.displayName = "Reader"
-        draft.email = "reader@example.com"
+        draft.account = "reader"
         draft.initialPassword = "1234567890"
         draft.canViewManualImports = true
         draft.libraryIDs = ["library-1"]
@@ -21,8 +21,8 @@ final class AdministrativeSettingsTests: XCTestCase {
         XCTAssertEqual(draft.shared.forCreation().libraryIds, ["library-1"])
         XCTAssertTrue(draft.shared.forCreation().canViewManualImports)
         XCTAssertEqual(draft.shared.forUpdate().libraryIds, ["library-1"])
-        XCTAssertTrue(AdministrativeInputValidation.validDeletion(email: draft.email, confirmation: " READER@example.com "))
-        XCTAssertFalse(AdministrativeInputValidation.validDeletion(email: draft.email, confirmation: "DELETE"))
+        XCTAssertTrue(AdministrativeInputValidation.validDeletion(account: draft.account, confirmation: " READER "))
+        XCTAssertFalse(AdministrativeInputValidation.validDeletion(account: draft.account, confirmation: "DELETE"))
     }
 
     func testCopyCatalogHasStrictZhEnglishParity() {
@@ -280,7 +280,7 @@ final class AdministrativeSettingsTests: XCTestCase {
 
     private static func userPage(count: Int, enabled: Bool = true) -> UserPage {
         UserPage(users: (0..<count).map {
-            AdministrativeUser(id: "user-\($0)", displayName: "User \($0)", email: "user\($0)@example.com", role: .member,
+            AdministrativeUser(id: "user-\($0)", displayName: "User \($0)", account: "user\($0)@example.com", role: .member,
                                enabled: enabled, canManageSystem: false, libraryIDs: [], canViewManualImports: false, locale: .enUS)
         }, page: 1, pageCount: 1, total: count)
     }

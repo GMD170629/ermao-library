@@ -51,7 +51,7 @@ def _node(node_id: str, path: str, *, directory: bool = False) -> LibrarySourceN
 def _login(client, db_session, *, user_id: str = "kindle-admin") -> User:
     user = User(
         id=user_id,
-        email=f"{user_id}@example.com",
+        account=f"{user_id}@example.com",
         name=user_id,
         password_hash=hash_password("starshipnas"),
         role="admin" if user_id == "kindle-admin" else "member",
@@ -61,7 +61,7 @@ def _login(client, db_session, *, user_id: str = "kindle-admin") -> User:
     db_session.commit()
     response = client.post(
         "/api/auth/login",
-        json={"email": user.email, "password": "starshipnas"},
+        json={"account": user.account, "password": "starshipnas"},
     )
     assert response.status_code == 200, response.text
     return user

@@ -7,6 +7,10 @@ from datetime import datetime
 from typing import Literal, Protocol
 
 from app.core.exception_diagnostics import capture_exception
+from app.modules.auth.application.password_authentication import (
+    MAX_ACCOUNT_LENGTH,
+    normalize_login_account,
+)
 
 UserRole = Literal["admin", "member"]
 UserStatus = Literal["active", "disabled"]
@@ -39,7 +43,7 @@ class UserAuthorizationView:
 @dataclass(frozen=True, slots=True)
 class AdminUserView:
     id: str
-    email: str
+    account: str
     name: str
     role: UserRole
     status: UserStatus
@@ -57,7 +61,7 @@ class AdminUserView:
 @dataclass(frozen=True, slots=True)
 class CreateUserCommand:
     name: str
-    email: str
+    account: str
     password: str
     role: UserRole
     can_manage_system: bool
@@ -71,7 +75,7 @@ class UpdateUserCommand:
     user_id: str
     changed_fields: frozenset[str]
     name: str | None = None
-    email: str | None = None
+    account: str | None = None
     role: UserRole | None = None
     status: UserStatus | None = None
     can_manage_system: bool | None = None
@@ -83,7 +87,7 @@ class UpdateUserCommand:
 @dataclass(frozen=True, slots=True)
 class PreparedUserCreate:
     user_id: str
-    email: str
+    account: str
     name: str
     password_hash: str
     role: UserRole
@@ -98,7 +102,7 @@ class PreparedUserCreate:
 @dataclass(frozen=True, slots=True)
 class PreparedUserUpdate:
     user_id: str
-    email: str
+    account: str
     name: str
     role: UserRole
     status: UserStatus
@@ -117,8 +121,8 @@ class UserAdministrationGateway(Protocol):
 
     def get_user(self, user_id: str) -> AdminUserView | None: ...
 
-    def email_in_use(
-        self, email: str, excluding_user_id: str | None = None
+    def account_in_use(
+        self, account: str, excluding_user_id: str | None = None
     ) -> bool: ...
 
     def active_admin_count(self, excluding_user_id: str | None = None) -> int: ...
@@ -193,9 +197,9 @@ class CreateUser:
         self, actor: UserAdministrationActor, command: CreateUserCommand
     ) -> AdminUserView:
         _require_admin(actor)
-        email = command.email.strip().lower()
-        if self._gateway.email_in_use(email):
-            raise UserAdministrationError("EMAIL_IN_USE", "该邮箱已被使用")
+        account = normalize_login_account(command.account)
+        if self._gateway.account_in_use(account):
+            raise UserAdministrationError("ACCOUNT_IN_USE", "该账号已被使用")
         try:
             library_ids = (
                 ()
@@ -209,7 +213,7 @@ class CreateUser:
         return self._gateway.create_user(
             PreparedUserCreate(
                 user_id=self._gateway.new_user_id(),
-                email=email,
+                account=account,
                 name=command.name,
                 password_hash=self._gateway.hash_password(command.password),
                 role=command.role,
@@ -262,11 +266,13 @@ class UpdateUser:
                 "LAST_ADMIN_REQUIRED", "系统必须至少保留一个有效管理员"
             )
 
-        next_email = user.email
-        if "email" in command.changed_fields and command.email is not None:
-            next_email = command.email.strip().lower()
-            if self._gateway.email_in_use(next_email, user.id):
-                raise UserAdministrationError("EMAIL_IN_USE", "该邮箱已被使用")
+        next_account = user.account
+        if "account" in command.changed_fields and command.account is not None:
+            next_account = normalize_login_account(command.account)
+            if next_account != user.account and len(next_account) > MAX_ACCOUNT_LENGTH:
+                raise UserAdministrationError("INVALID_ACCOUNT", "账号长度不能超过 16 个字符")
+            if self._gateway.account_in_use(next_account, user.id):
+                raise UserAdministrationError("ACCOUNT_IN_USE", "该账号已被使用")
         next_name = (
             command.name
             if "name" in command.changed_fields and command.name is not None
@@ -306,7 +312,7 @@ class UpdateUser:
         return self._gateway.update_user(
             PreparedUserUpdate(
                 user_id=user.id,
-                email=next_email,
+                account=next_account,
                 name=next_name,
                 role=next_role,
                 status=next_status,
@@ -353,9 +359,9 @@ class DeleteUser:
             raise UserAdministrationError(
                 "CANNOT_DELETE_SELF", "不能删除当前登录的管理员"
             )
-        if confirmation.strip().lower() != user.email.lower():
+        if normalize_login_account(confirmation) != user.account.lower():
             raise UserAdministrationError(
-                "DELETE_CONFIRMATION_MISMATCH", "确认邮箱不匹配"
+                "DELETE_CONFIRMATION_MISMATCH", "确认账号不匹配"
             )
         if (
             user.role == "admin"

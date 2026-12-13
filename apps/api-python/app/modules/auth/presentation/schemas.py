@@ -13,7 +13,7 @@ from app.contracts.http_errors import HttpContractError
 
 class AuthUser(HttpContractModel):
     id: str
-    email: EmailStr
+    account: str
     name: str
     role: Literal["admin", "member"]
     status: Literal["active", "disabled"]

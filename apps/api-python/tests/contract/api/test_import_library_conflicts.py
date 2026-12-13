@@ -19,7 +19,7 @@ def test_duplicate_library_root_returns_conflict_without_writes(
         "/api/auth/setup",
         json={
             "name": "Library owner",
-            "email": "library-owner@example.com",
+            "account": "library-owner",
             "password": "library-contract-password",
         },
     )

@@ -11,12 +11,12 @@ import kotlinx.serialization.SerialName
 internal data class SetupStatusWire(val initialized: Boolean)
 
 @Serializable
-internal data class LoginRequestWire(val email: String, val password: String)
+internal data class LoginRequestWire(val account: String, val password: String)
 
 @Serializable
 internal data class SetupRequestWire(
     val name: String,
-    val email: String,
+    val account: String,
     val password: String,
     val locale: String,
 )
@@ -54,7 +54,7 @@ internal data class UserPreferencesWire(
 @Serializable
 internal data class AuthUserWire(
     val id: String,
-    val email: String,
+    val account: String,
     val name: String,
     val role: String,
     val status: String,
@@ -81,7 +81,7 @@ internal fun SessionWire.toDomain(profile: ServerProfile): Pair<SessionIdentity,
     if (user.locale != null && user.locale != locale) return null
     val identity = SessionIdentity(
         userId = user.id,
-        email = user.email,
+        account = user.account,
         displayName = user.name,
         avatarUrl = user.avatarUrl,
         locale = locale,

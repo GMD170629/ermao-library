@@ -87,7 +87,7 @@ def test_groupings_filter_visibility_search_and_stable_page(
 ) -> None:
     user = User(
         id="library-groupings-user",
-        email="library-groupings@example.com",
+        account="library-groupings@example.com",
         name="书库分组",
         password_hash="unused",
         role="admin",
@@ -139,7 +139,7 @@ def test_grouping_representatives_are_limited_to_authorized_library_scope(
 ) -> None:
     member = User(
         id="groupings-member",
-        email="groupings-member@example.com",
+        account="groupings-member@example.com",
         name="Member",
         password_hash="unused",
         role="member",

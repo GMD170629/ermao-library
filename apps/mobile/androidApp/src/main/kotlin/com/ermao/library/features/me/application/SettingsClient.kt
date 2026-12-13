@@ -19,7 +19,7 @@ interface SettingsClient {
     suspend fun load(): PersonalSettingsResult<PersonalSettingsSnapshot>
     suspend fun loadAvatar(avatarUrl: String, etag: String? = null): PersonalSettingsResult<PersonalAvatar>
     suspend fun updateName(name: String): PersonalSettingsResult<PersonalAccount>
-    suspend fun updateEmail(email: String, currentPassword: String): PersonalSettingsResult<PersonalAccount>
+    suspend fun updateAccount(account: String, currentPassword: String): PersonalSettingsResult<PersonalAccount>
     suspend fun updatePassword(currentPassword: String, newPassword: String): PersonalSettingsResult<PersonalPasswordChange>
     suspend fun uploadAvatar(avatar: SanitizedAvatar): PersonalSettingsResult<PersonalAccount>
     suspend fun deleteAvatar(): PersonalSettingsResult<PersonalAccount>
@@ -34,8 +34,8 @@ class RepositorySettingsClient(
     override suspend fun load() = repository.loadSettings(context)
     override suspend fun loadAvatar(avatarUrl: String, etag: String?) = repository.loadAvatar(context, avatarUrl, etag)
     override suspend fun updateName(name: String) = repository.updateName(context, name)
-    override suspend fun updateEmail(email: String, currentPassword: String) =
-        repository.updateEmail(context, email, currentPassword)
+    override suspend fun updateAccount(account: String, currentPassword: String) =
+        repository.updateAccount(context, account, currentPassword)
     override suspend fun updatePassword(currentPassword: String, newPassword: String) =
         repository.updatePassword(context, currentPassword, newPassword)
     override suspend fun uploadAvatar(avatar: SanitizedAvatar) = repository.uploadAvatar(

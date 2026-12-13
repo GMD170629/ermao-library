@@ -14,8 +14,8 @@ internal data class UpdateNameWire(
 )
 
 @Serializable
-internal data class UpdateEmailWire(
-    val email: String,
+internal data class UpdateAccountWire(
+    val account: String,
     val currentPassword: String,
 )
 
@@ -71,7 +71,7 @@ internal data class SettingsPasswordChangedWire(
 @Serializable
 internal data class SettingsUserWire(
     val id: String,
-    val email: String,
+    val account: String,
     val name: String,
     val role: String,
     val status: String,
@@ -134,7 +134,7 @@ internal data class PersonalCapabilitiesWire(
 internal fun SettingsUserWire.toDomain(): PersonalAccount =
     PersonalAccount(
         id = id,
-        email = email,
+        account = account,
         displayName = name,
         avatarUrl = avatarUrl,
         avatarImageUrl = avatarImageUrl,

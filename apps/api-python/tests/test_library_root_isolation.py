@@ -29,7 +29,7 @@ from tests.support.import_fixtures import add_library
 
 def _login_admin(client: TestClient, db_session: Session) -> User:
     user = User(
-        email="library-root@example.com",
+        account="library-root@example.com",
         name="Library Root",
         password_hash=hash_password("starshipnas"),
         role="admin",
@@ -39,7 +39,7 @@ def _login_admin(client: TestClient, db_session: Session) -> User:
     db_session.commit()
     response = client.post(
         "/api/auth/login",
-        json={"email": user.email, "password": "starshipnas"},
+        json={"account": user.account, "password": "starshipnas"},
     )
     assert response.status_code == 200
     return user

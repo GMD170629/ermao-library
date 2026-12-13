@@ -16,13 +16,13 @@ from tests.support.log_events import log_records
 
 
 def _login(client: TestClient, db: Session, *, manager: bool) -> None:
-    email = "feedback-manager@example.com" if manager else "feedback-reader@example.com"
+    account = "feedback-manager@example.com" if manager else "feedback-reader@example.com"
     db.add(User(
-        email=email, name="Feedback tester", password_hash=hash_password("FeedbackTester123!"),
+        account=account, name="Feedback tester", password_hash=hash_password("FeedbackTester123!"),
         role="admin" if manager else "member", can_manage_system=manager,
     ))
     db.commit()
-    assert client.post("/api/auth/login", json={"email": email, "password": "FeedbackTester123!"}).status_code == 200
+    assert client.post("/api/auth/login", json={"account": account, "password": "FeedbackTester123!"}).status_code == 200
 
 
 def _draft(event_id: str | None = None) -> dict[str, object]:

@@ -98,7 +98,7 @@ def _login_admin(client, db: Session) -> None:
     db.add(
         User(
             id="resource-command-admin",
-            email="resource-command@example.com",
+            account="resource-command@example.com",
             name="Resource command admin",
             password_hash=hash_password("starshipnas"),
             role="admin",
@@ -107,7 +107,7 @@ def _login_admin(client, db: Session) -> None:
     db.commit()
     response = client.post(
         "/api/auth/login",
-        json={"email": "resource-command@example.com", "password": "starshipnas"},
+        json={"account": "resource-command@example.com", "password": "starshipnas"},
     )
     assert response.status_code == 200, response.text
 

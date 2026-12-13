@@ -11,7 +11,7 @@ for (const locale of ['zh-CN', 'en-US']) {
     await page.route('**/api/**', async (route) => {
       const url = new URL(route.request().url());
       if (url.pathname === '/api/auth/me') {
-        return route.fulfill({ json: { ok: true, data: { user: { id: 'storage-admin', email: 'storage@example.com', name: 'Storage admin', role: 'admin', locale }, authorization: { isAdmin: true, canManageSystem: true, authzVersion: 1 } } } });
+        return route.fulfill({ json: { ok: true, data: { user: { id: 'storage-admin', account: 'storage@example.com', name: 'Storage admin', role: 'admin', locale }, authorization: { isAdmin: true, canManageSystem: true, authzVersion: 1 } } } });
       }
       if (url.pathname === '/api/system/storage/cache') {
         clears++;

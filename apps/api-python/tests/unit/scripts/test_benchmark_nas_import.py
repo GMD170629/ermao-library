@@ -73,7 +73,7 @@ class FakeClient:
 
 @pytest.fixture()
 def controller(tmp_path, monkeypatch):
-    monkeypatch.setenv("NAS_PERF_EMAIL", "test@example.com")
+    monkeypatch.setenv("NAS_PERF_ACCOUNT", "test@example.com")
     monkeypatch.setenv("NAS_PERF_PASSWORD", "test-only")
     benchmark = Benchmark(
         Namespace(

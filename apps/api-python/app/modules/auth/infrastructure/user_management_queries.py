@@ -27,10 +27,10 @@ def get_user(db: Session, user_id: str) -> User | None:
     return db.get(User, user_id)
 
 
-def email_in_use(
-    db: Session, email: str, *, excluding_user_id: str | None = None
+def account_in_use(
+    db: Session, account: str, *, excluding_user_id: str | None = None
 ) -> bool:
-    statement = select(User.id).where(func.lower(User.email) == email)
+    statement = select(User.id).where(func.lower(User.account) == account)
     if excluding_user_id is not None:
         statement = statement.where(User.id != excluding_user_id)
     return db.scalar(statement.limit(1)) is not None

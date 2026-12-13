@@ -60,9 +60,9 @@ REQUEST_TIMEOUT_SECONDS = 15.0
 HEALTH_TIMEOUT_SECONDS = 20
 WORKER_TIMEOUT_SECONDS = 25
 
-ADMIN_EMAIL = "position-http-admin@example.com"
+ADMIN_ACCOUNT = "position-admin"
 ADMIN_PASSWORD = "position-http-admin-password"
-MEMBER_EMAIL = "position-http-member@example.com"
+MEMBER_ACCOUNT = "position-member"
 MEMBER_PASSWORD = "position-http-member-password"
 
 MUTATION_M = "00000000-0000-4000-8000-000000000101"
@@ -331,7 +331,7 @@ def _create_member(
             "/api/admin/users",
             json={
                 "name": "Position HTTP member",
-                "email": MEMBER_EMAIL,
+                "account": MEMBER_ACCOUNT,
                 "password": MEMBER_PASSWORD,
                 "role": "member",
                 "libraryIds": [library_id],
@@ -339,13 +339,13 @@ def _create_member(
         )
     )
     user = _as_json_object(_field(data, "user", "member creation data"), "member user")
-    if user.get("email") != MEMBER_EMAIL:
+    if user.get("account") != MEMBER_ACCOUNT:
         raise AssertionError("member creation returned an unexpected user")
 
 
-def _login(client: httpx.Client, email: str, password: str) -> None:
+def _login(client: httpx.Client, account: str, password: str) -> None:
     _json_data(
-        client.post("/api/auth/login", json={"email": email, "password": password})
+        client.post("/api/auth/login", json={"account": account, "password": password})
     )
 
 
@@ -613,7 +613,7 @@ def run_position_probe(evidence_dir: Path) -> dict[str, object]:
                     "/api/auth/setup",
                     json={
                         "name": "Position HTTP admin",
-                        "email": ADMIN_EMAIL,
+                        "account": ADMIN_ACCOUNT,
                         "password": ADMIN_PASSWORD,
                     },
                 )
@@ -625,7 +625,7 @@ def run_position_probe(evidence_dir: Path) -> dict[str, object]:
             _create_member(admin, library_id)
             member_budget = RequestBudget()
             member = _http_client(base_url, budget=member_budget)
-            _login(member, MEMBER_EMAIL, MEMBER_PASSWORD)
+            _login(member, MEMBER_ACCOUNT, MEMBER_PASSWORD)
 
             initial_bootstrap = _get_bootstrap(admin, resource_id)
             if initial_bootstrap.data.progress_snapshot is not None:

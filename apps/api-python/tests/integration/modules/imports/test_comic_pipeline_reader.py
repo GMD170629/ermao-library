@@ -71,7 +71,7 @@ def _drain_worker(pipeline) -> None:
 def _login(client: TestClient, db_session: Session) -> None:
     user = User(
         id="comic-pipeline-user",
-        email="comic-pipeline@example.com",
+        account="comic-pipeline@example.com",
         name="Comic Pipeline",
         password_hash=hash_password("starshipnas"),
         role="admin",
@@ -80,7 +80,7 @@ def _login(client: TestClient, db_session: Session) -> None:
     db_session.commit()
     response = client.post(
         "/api/auth/login",
-        json={"email": user.email, "password": "starshipnas"},
+        json={"account": user.account, "password": "starshipnas"},
     )
     assert response.status_code == 200, response.text
 

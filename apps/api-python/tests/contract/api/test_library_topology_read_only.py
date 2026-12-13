@@ -42,7 +42,7 @@ def test_bulk_delete_is_rejected_as_directory_topology_mutation(
     db_session.add(
         User(
             id="topology-read-only-admin",
-            email="topology-read-only@example.com",
+            account="topology-read-only@example.com",
             name="Topology admin",
             password_hash=hash_password("starshipnas"),
             role="admin",
@@ -52,7 +52,7 @@ def test_bulk_delete_is_rejected_as_directory_topology_mutation(
     login = client.post(
         "/api/auth/login",
         json={
-            "email": "topology-read-only@example.com",
+            "account": "topology-read-only@example.com",
             "password": "starshipnas",
         },
     )

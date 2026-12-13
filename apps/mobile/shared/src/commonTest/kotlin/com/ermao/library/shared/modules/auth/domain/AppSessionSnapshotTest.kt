@@ -69,7 +69,7 @@ class AppSessionSnapshotTest {
 
     private fun identity() = SessionIdentity(
         userId = "user-1",
-        email = "reader@example.com",
+        account = "reader@example.com",
         displayName = "Reader",
         avatarUrl = "https://books.example/api/auth/avatar",
         locale = "en-US",

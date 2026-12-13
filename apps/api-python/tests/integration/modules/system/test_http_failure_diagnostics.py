@@ -189,7 +189,7 @@ def test_unknown_value_error_is_internal_failure_not_request_validation(
         "/api/auth/setup",
         json={
             "name": "Diagnostic admin",
-            "email": "diagnostic-admin@example.com",
+            "account": "diagnostic-admin",
             "password": "diagnostic-password",
         },
     )

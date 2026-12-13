@@ -109,13 +109,13 @@ def persist_session_refresh(
     return refreshed
 
 
-def persist_account_email(
-    db: Session, *, user_id: str, email: str, updated_at: datetime
+def persist_login_account(
+    db: Session, *, user_id: str, account: str, updated_at: datetime
 ) -> None:
     statement = (
         update(User)
         .where(User.id == user_id)
-        .values(email=email, updated_at=updated_at)
+        .values(account=account, updated_at=updated_at)
     )
     with AuthWriteTransaction(db):
         db.execute(statement)
@@ -393,7 +393,6 @@ __all__ = [
     "delete_expired_or_disabled_sessions",
     "list_library_ids",
     "persist_account_avatar",
-    "persist_account_email",
     "persist_account_name",
     "persist_account_password",
     "persist_admin_password_reset",
@@ -402,6 +401,7 @@ __all__ = [
     "persist_admin_user_update",
     "persist_confirmed_password_reset",
     "persist_initial_setup",
+    "persist_login_account",
     "persist_login_session",
     "persist_logout",
     "persist_password_reset_request",

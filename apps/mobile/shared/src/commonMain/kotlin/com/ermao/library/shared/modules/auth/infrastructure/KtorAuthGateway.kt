@@ -36,13 +36,13 @@ class KtorAuthGateway(
     override suspend fun setupInitialAdmin(
         profile: ServerProfile,
         name: String,
-        email: String,
+        account: String,
         password: String,
         locale: String,
     ): ApiResult<Unit> = withClient(profile) { client ->
         val body = json.encodeToString(
             SetupRequestWire.serializer(),
-            SetupRequestWire(name, email, password, locale),
+            SetupRequestWire(name, account, password, locale),
         )
         when (
             val result = client.execute(
@@ -61,12 +61,12 @@ class KtorAuthGateway(
 
     override suspend fun login(
         profile: ServerProfile,
-        email: String,
+        account: String,
         password: String,
     ): ApiResult<Unit> = withClient(profile) { client ->
         val body = json.encodeToString(
             LoginRequestWire.serializer(),
-            LoginRequestWire(email, password),
+            LoginRequestWire(account, password),
         )
         when (
             val result = client.execute(

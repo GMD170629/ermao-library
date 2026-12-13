@@ -52,26 +52,26 @@ enum class ServerFormError { RequiredDisplayName, InvalidBaseUrl }
 
 data class LoginFormState(
     val serverAddress: String = "",
-    val email: String = "",
+    val account: String = "",
     val password: String = "",
     val serverAddressError: Boolean = false,
-    val emailRequired: Boolean = false,
+    val accountRequired: Boolean = false,
     val passwordRequired: Boolean = false,
     val invalidCredentials: Boolean = false,
 )
 
 data class SetupFormState(
     val name: String = "",
-    val email: String = "",
+    val account: String = "",
     val password: String = "",
     val passwordConfirmation: String = "",
     val nameError: SetupFieldError? = null,
-    val emailError: SetupFieldError? = null,
+    val accountError: SetupFieldError? = null,
     val passwordError: SetupFieldError? = null,
     val confirmationError: SetupFieldError? = null,
 )
 
-enum class SetupFieldError { Required, InvalidEmail, PasswordTooShort, PasswordMismatch, Rejected }
+enum class SetupFieldError { Required, InvalidAccount, PasswordTooShort, PasswordMismatch, Rejected }
 
 enum class ServerEditorMode { Add, Edit }
 
@@ -87,7 +87,7 @@ data class MainUiState(
     val editingProfileId: String? = null,
     val selectedProfileId: String? = null,
     val loginProfileId: String? = null,
-    val savedAccountEmails: Map<String, String> = emptyMap(),
+    val savedLoginAccounts: Map<String, String> = emptyMap(),
     val operationInProgress: Boolean = false,
     val operationErrorCode: String? = null,
     val operationErrorKind: AppErrorKind? = null,
@@ -125,7 +125,7 @@ class MainViewModel(
                     serverForm = session.draftOrNull()?.toFormState() ?: current.serverForm,
                     loginForm = current.loginForm.copy(
                         serverAddress = sessionProfileAddress ?: current.loginForm.serverAddress,
-                        email = session.lastKnownEmail() ?: current.loginForm.email,
+                        account = session.lastKnownAccount() ?: current.loginForm.account,
                         password = if (session is AppSession.Authenticated) "" else current.loginForm.password,
                         invalidCredentials = false,
                     ),
@@ -137,11 +137,11 @@ class MainViewModel(
                     operationErrorCode = null,
                     operationErrorKind = null,
                     loginProfileId = profile?.id ?: current.loginProfileId,
-                    savedAccountEmails = current.savedAccountEmails,
+                    savedLoginAccounts = current.savedLoginAccounts,
                 )
             }
             if (profile != null) loadCredential(profile.id)
-            loadSavedAccountEmails(runtime.serverProfiles)
+            loadSavedLoginAccounts(runtime.serverProfiles)
         },
     )
 
@@ -151,11 +151,11 @@ class MainViewModel(
                 it.copy(
                     loginProfileId = activeProfile.id,
                     loginForm = it.loginForm.copy(serverAddress = activeProfile.baseUrl),
-                    savedAccountEmails = it.savedAccountEmails,
+                    savedLoginAccounts = it.savedLoginAccounts,
                 )
             }
             loadCredential(activeProfile.id)
-            loadSavedAccountEmails(runtime.serverProfiles)
+            loadSavedLoginAccounts(runtime.serverProfiles)
         }
         initialSessionRestoreJob = viewModelScope.launch {
             try {
@@ -336,8 +336,8 @@ class MainViewModel(
         }
     }
 
-    fun updateLoginEmail(value: String) = mutableUiState.update {
-        it.copy(loginForm = it.loginForm.copy(email = value, emailRequired = false, invalidCredentials = false))
+    fun updateLoginAccount(value: String) = mutableUiState.update {
+        it.copy(loginForm = it.loginForm.copy(account = value, accountRequired = false, invalidCredentials = false))
     }
 
     fun updateLoginPassword(value: String) = mutableUiState.update {
@@ -379,14 +379,14 @@ class MainViewModel(
         val form = state.loginForm
         val parsed = ServerBaseUrl.parse(form.serverAddress)
         val invalidAddress = parsed !is ServerBaseUrlParseResult.Valid
-        val emailRequired = form.email.isBlank()
+        val accountRequired = form.account.isBlank()
         val passwordRequired = form.password.isBlank()
-        if (invalidAddress || emailRequired || passwordRequired) {
+        if (invalidAddress || accountRequired || passwordRequired) {
             mutableUiState.update {
                 it.copy(
                     loginForm = it.loginForm.copy(
                         serverAddressError = invalidAddress,
-                        emailRequired = emailRequired,
+                        accountRequired = accountRequired,
                         passwordRequired = passwordRequired,
                     ),
                 )
@@ -394,15 +394,15 @@ class MainViewModel(
             return
         }
 
-        launchEntryLogin(parsed.baseUrl.value, form.email.trim(), form.password, acceptUnsafeTls = false)
+        launchEntryLogin(parsed.baseUrl.value, form.account.trim(), form.password, acceptUnsafeTls = false)
     }
 
     fun acceptUnsafeTlsAndLogin() {
         if (mutableUiState.value.operationInProgress) return
         val form = mutableUiState.value.loginForm
         val parsed = ServerBaseUrl.parse(form.serverAddress) as? ServerBaseUrlParseResult.Valid ?: return
-        if (form.email.isBlank() || form.password.isBlank()) return
-        launchEntryLogin(parsed.baseUrl.value, form.email.trim(), form.password, acceptUnsafeTls = true)
+        if (form.account.isBlank() || form.password.isBlank()) return
+        launchEntryLogin(parsed.baseUrl.value, form.account.trim(), form.password, acceptUnsafeTls = true)
     }
 
     fun deleteDisplayedServer() {
@@ -436,8 +436,8 @@ class MainViewModel(
     fun updateSetupName(value: String) = mutableUiState.update {
         it.copy(setupForm = it.setupForm.copy(name = value, nameError = null))
     }
-    fun updateSetupEmail(value: String) = mutableUiState.update {
-        it.copy(setupForm = it.setupForm.copy(email = value, emailError = null))
+    fun updateSetupAccount(value: String) = mutableUiState.update {
+        it.copy(setupForm = it.setupForm.copy(account = value, accountError = null))
     }
     fun updateSetupPassword(value: String) = mutableUiState.update {
         it.copy(setupForm = it.setupForm.copy(password = value, passwordError = null, confirmationError = null))
@@ -453,11 +453,11 @@ class MainViewModel(
             mutableUiState.update { it.copy(setupForm = validated) }
             return
         }
-        val email = form.email.trim()
+        val account = form.account.trim()
         val password = form.password
         viewModelScope.launch {
             val result = performRuntimeOperation {
-                runtime.setupInitialAdmin(form.name, form.email, form.password, locale)
+                runtime.setupInitialAdmin(form.name, form.account, form.password, locale)
             }
             if (result is RuntimeOperationResult.Failure && result.error.kind == AppErrorKind.Validation) {
                 applySetupFieldErrors(result.error)
@@ -467,7 +467,7 @@ class MainViewModel(
             }
             if (result is RuntimeOperationResult.Success && runtime.currentSession is AppSession.Authenticated) {
                 val profileId = runtime.serverProfiles.singleOrNull { it.isActive }?.id
-                if (profileId != null) saveCredential(profileId, email, password)
+                if (profileId != null) saveCredential(profileId, account, password)
             }
         }
     }
@@ -478,21 +478,21 @@ class MainViewModel(
 
     private suspend fun submitEntryLogin(
         baseUrl: String,
-        email: String,
+        account: String,
         password: String,
         acceptUnsafeTls: Boolean,
     ) {
         val result = performRuntimeOperation {
             if (acceptUnsafeTls) {
-                runtime.loginToServerAcceptingInsecureTls(baseUrl, email, password)
+                runtime.loginToServerAcceptingInsecureTls(baseUrl, account, password)
             } else {
-                runtime.loginToServer(baseUrl, email, password)
+                runtime.loginToServer(baseUrl, account, password)
             }
         }
         if (result is RuntimeOperationResult.Success && runtime.currentSession is AppSession.Authenticated) {
             val profileId = runtime.serverProfiles.singleOrNull { it.isActive }?.id
             if (profileId != null) {
-                saveCredential(profileId, email, password)
+                saveCredential(profileId, account, password)
             }
         } else if (result is RuntimeOperationResult.Failure && result.error.kind == AppErrorKind.Unauthorized) {
             mutableUiState.update {
@@ -503,7 +503,7 @@ class MainViewModel(
 
     private fun launchEntryLogin(
         baseUrl: String,
-        email: String,
+        account: String,
         password: String,
         acceptUnsafeTls: Boolean,
     ) {
@@ -512,7 +512,7 @@ class MainViewModel(
         }
         viewModelScope.launch {
             cancelInitialSessionRestore()
-            submitEntryLogin(baseUrl, email, password, acceptUnsafeTls)
+            submitEntryLogin(baseUrl, account, password, acceptUnsafeTls)
         }
     }
 
@@ -522,14 +522,14 @@ class MainViewModel(
         restoreJob.cancelAndJoin()
     }
 
-    private suspend fun saveCredential(profileId: String, email: String, password: String) {
+    private suspend fun saveCredential(profileId: String, account: String, password: String) {
         try {
             withContext(runtimeDispatcher) {
-                credentialStore.save(profileId, SavedLoginCredential(email, password))
+                credentialStore.save(profileId, SavedLoginCredential(account, password))
             }
             loadedCredentialProfileId = null
             mutableUiState.update {
-                it.copy(savedAccountEmails = it.savedAccountEmails + (profileId to email))
+                it.copy(savedLoginAccounts = it.savedLoginAccounts + (profileId to account))
             }
         } catch (_: Exception) {
             mutableUiState.update {
@@ -548,24 +548,24 @@ class MainViewModel(
             val credential = withContext(runtimeDispatcher) { credentialStore.load(profileId) } ?: return@launch
             mutableUiState.update { state ->
                 if (state.loginProfileId != profileId) state else state.copy(
-                    loginForm = state.loginForm.copy(email = credential.email, password = credential.password),
-                    savedAccountEmails = state.savedAccountEmails + (profileId to credential.email),
+                    loginForm = state.loginForm.copy(account = credential.account, password = credential.password),
+                    savedLoginAccounts = state.savedLoginAccounts + (profileId to credential.account),
                 )
             }
         }
     }
 
-    private fun loadSavedAccountEmails(profiles: List<ServerProfileSnapshot>) {
+    private fun loadSavedLoginAccounts(profiles: List<ServerProfileSnapshot>) {
         viewModelScope.launch {
             val accounts = withContext(runtimeDispatcher) {
                 profiles.mapNotNull { profile ->
                     runCatching { credentialStore.load(profile.id) }
                         .getOrNull()
-                        ?.email
+                        ?.account
                         ?.let { profile.id to it }
                 }.toMap()
             }
-            mutableUiState.update { it.copy(savedAccountEmails = accounts) }
+            mutableUiState.update { it.copy(savedLoginAccounts = accounts) }
         }
     }
 
@@ -600,17 +600,17 @@ class MainViewModel(
     }
 
     private fun SetupFormState.validated(): SetupFormState {
-        val normalizedEmail = email.trim()
+        val normalizedAccount = account.trim()
         return copy(
             nameError = SetupFieldError.Required.takeIf { name.isBlank() },
-            emailError = when {
-                normalizedEmail.isBlank() -> SetupFieldError.Required
-                !normalizedEmail.looksLikeEmail() -> SetupFieldError.InvalidEmail
+            accountError = when {
+                normalizedAccount.isBlank() -> SetupFieldError.Required
+                !com.ermao.library.shared.modules.auth.isValidNewAccount(normalizedAccount) -> SetupFieldError.InvalidAccount
                 else -> null
             },
             passwordError = when {
                 password.isBlank() -> SetupFieldError.Required
-                password.length < 10 -> SetupFieldError.PasswordTooShort
+                password.length < com.ermao.library.shared.modules.auth.MIN_NEW_PASSWORD_LENGTH -> SetupFieldError.PasswordTooShort
                 else -> null
             },
             confirmationError = when {
@@ -627,7 +627,7 @@ class MainViewModel(
             it.copy(
                 setupForm = it.setupForm.copy(
                     nameError = SetupFieldError.Rejected.takeIf { "name" in fields },
-                    emailError = SetupFieldError.Rejected.takeIf { "email" in fields },
+                    accountError = SetupFieldError.Rejected.takeIf { "account" in fields },
                     passwordError = SetupFieldError.Rejected.takeIf { "password" in fields },
                 ),
             )
@@ -720,10 +720,6 @@ class MainViewModel(
 private class CachePurgeFailure(cause: Throwable) : Exception(cause)
 private class SettingsLifecycleFailure : Exception()
 
-private fun String.looksLikeEmail(): Boolean {
-    val at = indexOf('@')
-    return at > 0 && at < lastIndex && indexOf('.', startIndex = at + 2) in (at + 2)..<length
-}
 
 private fun AppSession.keepsSetupSecrets(): Boolean = when (this) {
     is AppSession.SetupRequired,
@@ -733,11 +729,11 @@ private fun AppSession.keepsSetupSecrets(): Boolean = when (this) {
     else -> false
 }
 
-private fun AppSession.lastKnownEmail(): String? = when (this) {
-    is AppSession.Authenticated -> identity.email
-    is AppSession.SessionExpired -> lastKnownIdentity?.email
-    is AppSession.LoginFailed -> email
-    is AppSession.AccountDisabled -> email
+private fun AppSession.lastKnownAccount(): String? = when (this) {
+    is AppSession.Authenticated -> identity.account
+    is AppSession.SessionExpired -> lastKnownIdentity?.account
+    is AppSession.LoginFailed -> account
+    is AppSession.AccountDisabled -> account
     else -> null
 }
 

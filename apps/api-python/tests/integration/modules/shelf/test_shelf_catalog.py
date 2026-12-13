@@ -110,14 +110,14 @@ def test_catalog_shelves_are_owned_static_and_resource_graph_is_canonical(
 ) -> None:
     owner = User(
         id="shelf-owner",
-        email="shelf-owner@example.com",
+        account="shelf-owner@example.com",
         name="Shelf Owner",
         password_hash="unused",
         role="admin",
     )
     other = User(
         id="shelf-other",
-        email="shelf-other@example.com",
+        account="shelf-other@example.com",
         name="Shelf Other",
         password_hash="unused",
         role="admin",

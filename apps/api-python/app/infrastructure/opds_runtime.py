@@ -145,7 +145,7 @@ class PasswordOpdsAuthenticator:
         try:
             result = build_password_authenticator(db, self._runtime).execute(
                 PasswordCredentials(
-                    email=credentials.username,
+                    account=credentials.username,
                     password=credentials.password,
                     client_address=request.client_address,
                 )

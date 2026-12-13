@@ -4,6 +4,15 @@ import XCTest
 @testable import ErmaoLibrary
 
 final class PersistenceTests: XCTestCase {
+    func testSavedLoginReadsOlderKeychainPayloadsAndWritesAccount() throws {
+        let data = Data(#"{"email":"reader@example.com","password":"test-only"}"#.utf8)
+        let saved = try JSONDecoder().decode(SavedServerCredentials.self, from: data)
+        XCTAssertEqual(saved.account, "reader@example.com")
+        let encoded = try JSONEncoder().encode(saved)
+        let fields = try JSONDecoder().decode([String: String].self, from: encoded)
+        XCTAssertEqual(fields, ["account": "reader@example.com", "password": "test-only"])
+    }
+
     func testKeychainCookiePayloadRoundTripIsProfileIsolated() throws {
         let service = "com.ermao.library.tests.\(UUID().uuidString)"
         let store = KeychainCookiePayloadStore(service: service)
@@ -49,7 +58,7 @@ final class PersistenceTests: XCTestCase {
         let profileID = UUID().uuidString
         defer { try? store.clear(profileID: profileID) }
         let credentials = SavedServerCredentials(
-            email: "reader@example.com",
+            account: "reader@example.com",
             password: "private-password"
         )
 

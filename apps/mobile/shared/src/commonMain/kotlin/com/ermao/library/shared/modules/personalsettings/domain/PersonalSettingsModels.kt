@@ -29,7 +29,7 @@ enum class PersonalSettingsLocale(
 
 data class PersonalAccount(
     val id: String,
-    val email: String,
+    val account: String,
     val displayName: String,
     val avatarUrl: String?,
     val avatarImageUrl: String? = avatarUrl,

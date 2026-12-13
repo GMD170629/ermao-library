@@ -16,12 +16,12 @@ interface AuthGateway {
     suspend fun setupInitialAdmin(
         profile: ServerProfile,
         name: String,
-        email: String,
+        account: String,
         password: String,
         locale: String,
     ): ApiResult<Unit>
 
-    suspend fun login(profile: ServerProfile, email: String, password: String): ApiResult<Unit>
+    suspend fun login(profile: ServerProfile, account: String, password: String): ApiResult<Unit>
 
     suspend fun verifyCurrentSession(profile: ServerProfile): ApiResult<VerifiedSession>
 

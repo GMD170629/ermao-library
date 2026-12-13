@@ -17,19 +17,19 @@ def test_upgrade_creates_no_grants_and_is_reentrant(tmp_path):
         config = alembic_config_for_engine(engine)
         command.upgrade(config, "0020_recheck_scan_gaps")
         with Session(engine) as db:
-            db.add(
-                User(
+            db.execute(
+                sa.Table("User", sa.MetaData(), autoload_with=engine).insert().values(
                     id="existing",
                     email="existing@test.invalid",
                     name="Existing",
-                    password_hash="unused",
+                    passwordHash="unused", updatedAt=datetime.now(UTC),
                 )
             )
             db.commit()
         apply_schema(engine)
         apply_schema(engine)
         with Session(engine) as db:
-            assert db.get(User, "existing") is not None
+            assert db.get(User, "existing").account == "existing@test.invalid"
             assert list(db.scalars(select(AutomationGrantRow))) == []
         columns = {
             column["name"]: column

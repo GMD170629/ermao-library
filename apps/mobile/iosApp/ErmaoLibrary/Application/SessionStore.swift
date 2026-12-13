@@ -14,7 +14,7 @@ final class SessionStore: ObservableObject {
     @Published private(set) var serverLoginSummaries: [SavedServerLoginSummary] = []
     @Published var serverDisplayName = ""
     @Published var serverBaseURL = ""
-    @Published var email = ""
+    @Published var account = ""
     @Published var password = ""
 
     private let runtime: MobileRuntimeClient
@@ -178,7 +178,7 @@ final class SessionStore: ObservableObject {
         selectedLoginProfileID = nil
         serverDisplayName = ""
         serverBaseURL = ""
-        email = ""
+        account = ""
         password = ""
         operationFailure = nil
     }
@@ -197,38 +197,38 @@ final class SessionStore: ObservableObject {
 
     func loginToCurrentServer(acceptingInsecureTLS: Bool = false) {
         let baseURL = serverBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedAccount = account.trimmingCharacters(in: .whitespacesAndNewlines)
         let submittedPassword = password
         perform(
             { [runtime] in
                 if acceptingInsecureTLS {
                     return try await runtime.loginToServerAcceptingInsecureTLS(
                         baseURL: baseURL,
-                        email: normalizedEmail,
+                        account: normalizedAccount,
                         password: submittedPassword
                     )
                 }
                 return try await runtime.loginToServer(
                     baseURL: baseURL,
-                    email: normalizedEmail,
+                    account: normalizedAccount,
                     password: submittedPassword
                 )
             },
             onSuccess: { [weak self] _ in
                 self?.persistAuthenticatedCredentials(
-                    email: normalizedEmail,
+                    account: normalizedAccount,
                     password: submittedPassword
                 )
             }
         )
     }
 
-    func setup(name: String, email: String, password: String, locale: String) {
-        let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+    func setup(name: String, account: String, password: String, locale: String) {
+        let normalizedAccount = account.trimmingCharacters(in: .whitespacesAndNewlines)
         let submittedPassword = password
         let request = SetupRequest(
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-            email: normalizedEmail,
+            account: normalizedAccount,
             password: submittedPassword,
             locale: locale
         )
@@ -236,7 +236,7 @@ final class SessionStore: ObservableObject {
             { [runtime] in try await runtime.setup(request) },
             onSuccess: { [weak self] _ in
                 self?.persistAuthenticatedCredentials(
-                    email: normalizedEmail,
+                    account: normalizedAccount,
                     password: submittedPassword
                 )
             }
@@ -482,14 +482,14 @@ final class SessionStore: ObservableObject {
         serverBaseURL = profile.baseURL
         do {
             guard let credentials = try credentialStore.load(profileID: profile.id) else {
-                email = profile.isActive ? snapshot.userEmail ?? "" : ""
+                account = profile.isActive ? snapshot.userAccount ?? "" : ""
                 password = ""
                 return
             }
-            email = credentials.email
+            account = credentials.account
             password = credentials.password
         } catch {
-            email = profile.isActive ? snapshot.userEmail ?? "" : ""
+            account = profile.isActive ? snapshot.userAccount ?? "" : ""
             password = ""
             recordCredentialStorageFailure(error)
         }
@@ -498,11 +498,11 @@ final class SessionStore: ObservableObject {
     private func refreshLoginSummaries() {
         serverLoginSummaries = serverProfiles.map { profile in
             do {
-                let savedEmail = try credentialStore.loadEmail(profileID: profile.id)
+                let savedAccount = try credentialStore.loadAccount(profileID: profile.id)
                 return SavedServerLoginSummary(
                     id: profile.id,
                     displayName: profile.displayName,
-                    accountOrAddress: savedEmail ?? profile.baseURL
+                    accountOrAddress: savedAccount ?? profile.baseURL
                 )
             } catch {
                 recordCredentialStorageFailure(error)
@@ -525,7 +525,7 @@ final class SessionStore: ObservableObject {
         )
     }
 
-    private func persistAuthenticatedCredentials(email: String, password: String) {
+    private func persistAuthenticatedCredentials(account: String, password: String) {
         guard
             runtime.currentSnapshot.phase == .authenticated,
             let profile = runtime.currentSnapshot.profile
@@ -533,7 +533,7 @@ final class SessionStore: ObservableObject {
         do {
             try credentialStore.save(
                 profileID: profile.id,
-                credentials: SavedServerCredentials(email: email, password: password)
+                credentials: SavedServerCredentials(account: account, password: password)
             )
             clearCredentialStorageFailureIfPresent()
             refreshLoginSummaries()

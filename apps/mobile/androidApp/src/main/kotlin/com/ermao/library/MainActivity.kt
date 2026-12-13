@@ -58,7 +58,7 @@ class MainActivity : AppCompatActivity() {
                     actions = MainActions(
                         onOpenServerCenter = mainViewModel::openServerCenter,
                         onCloseServerCenter = mainViewModel::closeServerCenter,
-                        onLoginEmailChanged = mainViewModel::updateLoginEmail,
+                        onLoginAccountChanged = mainViewModel::updateLoginAccount,
                         onLoginPasswordChanged = mainViewModel::updateLoginPassword,
                         onLoginServerAddressChanged = mainViewModel::updateLoginServerAddress,
                         onLoginEntry = mainViewModel::loginFromEntry,
@@ -67,7 +67,7 @@ class MainActivity : AppCompatActivity() {
                         onAcceptLoginUnsafeTls = mainViewModel::acceptUnsafeTlsAndLogin,
                         onDismissOperationError = mainViewModel::dismissOperationError,
                         onSetupNameChanged = mainViewModel::updateSetupName,
-                        onSetupEmailChanged = mainViewModel::updateSetupEmail,
+                        onSetupAccountChanged = mainViewModel::updateSetupAccount,
                         onSetupPasswordChanged = mainViewModel::updateSetupPassword,
                         onSetupConfirmationChanged = mainViewModel::updateSetupConfirmation,
                         onSetup = mainViewModel::setupInitialAdmin,

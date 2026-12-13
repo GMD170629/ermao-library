@@ -92,7 +92,8 @@
 
     <string name="login_entry_title">登录你的书库</string>
     <string name="login_entry_description">输入服务器与账号信息后继续。</string>
-    <string name="login_email_label">邮箱</string>
+    <string name="login_account_label">账号</string>
+    <string name="setup_account_label">账号（1–16 个字符）</string>
     <string name="login_password_label">密码</string>
     <string name="login_show_password">显示密码</string>
     <string name="login_hide_password">隐藏密码</string>
@@ -105,8 +106,8 @@
     <string name="login_delete_confirm_message">将从此设备移除已保存的登录信息和本地服务器信息，并清空当前输入框。</string>
     <string name="login_delete_confirm_action">删除</string>
     <string name="login_secure_storage_note">登录成功后，登录信息会安全保存在此设备上。</string>
-    <string name="login_invalid_credentials">邮箱或密码不正确。</string>
-    <string name="login_required_email">请输入邮箱。</string>
+    <string name="login_invalid_credentials">账号或密码不正确。</string>
+    <string name="login_required_account">请输入账号。</string>
     <string name="login_required_password">请输入密码。</string>
     <string name="unexpected_failure">发生错误，请重试。</string>
 
@@ -319,7 +320,7 @@
 
     <string name="setup_title">初始化服务器</string>
     <string name="setup_heading">创建首位管理员</string>
-    <string name="setup_description">此账户将管理本服务器。书库目录和导入仍在 Web 管理界面中配置。</string>
+    <string name="setup_password_placeholder">至少 6 位</string>
     <string name="setup_name_label">用户名</string>
     <string name="setup_password_label">登录密码</string>
     <string name="setup_password_confirmation_label">确认密码</string>
@@ -327,8 +328,8 @@
     <string name="setup_in_progress">正在创建管理员…</string>
     <string name="setup_failed_message">无法完成初始化，请检查字段或重试。</string>
     <string name="setup_error_required">此项不能为空。</string>
-    <string name="setup_error_email">请输入有效的邮箱地址。</string>
-    <string name="setup_error_password_length">密码至少需要 10 个字符。</string>
+    <string name="setup_error_account">账号长度应为 1–16 个字符。</string>
+    <string name="setup_error_password_length">密码至少需要 6 个字符。</string>
     <string name="setup_error_password_mismatch">两次输入的密码不一致。</string>
     <string name="setup_error_rejected">请检查此项后重试。</string>
 
@@ -370,12 +371,12 @@
     <string name="me_display_name_label">显示名称</string>
     <string name="me_save_display_name">保存显示名称</string>
     <string name="me_save">保存</string>
-    <string name="me_email_section">登录邮箱</string>
-    <string name="me_email_label">邮箱</string>
+    <string name="me_account_section">登录账号</string>
+    <string name="me_account_label">账号（1–16 个字符）</string>
     <string name="me_current_password_label">当前密码</string>
-    <string name="me_email_change">更改登录邮箱</string>
-    <string name="me_email_confirm_title">更改登录邮箱？</string>
-    <string name="me_email_confirm_message">下次登录时请使用新的邮箱。</string>
+    <string name="me_account_change">更改登录账号</string>
+    <string name="me_account_confirm_title">更改登录账号？</string>
+    <string name="me_account_confirm_message">下次登录时请使用新的账号。</string>
     <string name="me_password_section">密码</string>
     <string name="me_new_password_label">新密码</string>
     <string name="me_confirm_password_label">确认新密码</string>

@@ -35,7 +35,7 @@ def test_v5_status_aggregates_explicit_completion_across_resources(
 ) -> None:
     user = User(
         id="v5-status-user",
-        email="v5-status@example.test",
+        account="v5-status@example.test",
         name="Reader v5 status",
         password_hash="unused",
         role="admin",
@@ -89,14 +89,14 @@ def test_v5_progress_projection_is_user_scoped_and_none_is_null(
 ) -> None:
     first = User(
         id="v5-progress-first",
-        email="v5-progress-first@example.test",
+        account="v5-progress-first@example.test",
         name="First",
         password_hash="unused",
         role="admin",
     )
     second = User(
         id="v5-progress-second",
-        email="v5-progress-second@example.test",
+        account="v5-progress-second@example.test",
         name="Second",
         password_hash="unused",
         role="admin",

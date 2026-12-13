@@ -186,7 +186,7 @@ def prepare_user_with_preferences(
     preference_write = _prepare_user_preference_rows(user.id, preferences, now)
     user_values: dict[str, object] = {
         "id": user.id,
-        "email": user.email,
+        "account": user.account,
         "name": user.name,
         "password_hash": user.password_hash,
         "avatar_path": user.avatar_path,

@@ -2262,7 +2262,7 @@ def run_measurement(args: argparse.Namespace) -> Path:
                     "/api/auth/setup",
                     json={
                         "name": "Local performance precheck",
-                        "email": f"perf-precheck-{run_root.name}@example.com",
+                        "account": "perf-precheck",
                         "password": "local-perf-precheck-password",
                     },
                 )

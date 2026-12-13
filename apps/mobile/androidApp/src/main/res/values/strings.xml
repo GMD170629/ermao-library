@@ -92,7 +92,8 @@
 
     <string name="login_entry_title">Log in to your library</string>
     <string name="login_entry_description">Enter your server and account details to continue.</string>
-    <string name="login_email_label">Email</string>
+    <string name="login_account_label">Account</string>
+    <string name="setup_account_label">Account (1–16 characters)</string>
     <string name="login_password_label">Password</string>
     <string name="login_show_password">Show password</string>
     <string name="login_hide_password">Hide password</string>
@@ -105,8 +106,8 @@
     <string name="login_delete_confirm_message">Its saved login and local server information will be removed from this device. The fields will be cleared.</string>
     <string name="login_delete_confirm_action">Delete</string>
     <string name="login_secure_storage_note">Successful login details are saved securely on this device.</string>
-    <string name="login_invalid_credentials">The email or password is incorrect.</string>
-    <string name="login_required_email">Enter your email.</string>
+    <string name="login_invalid_credentials">The account or password is incorrect.</string>
+    <string name="login_required_account">Enter your account.</string>
     <string name="login_required_password">Enter your password.</string>
     <string name="unexpected_failure">Something went wrong. Try again.</string>
 
@@ -328,7 +329,7 @@
 
     <string name="setup_title">Set Up Server</string>
     <string name="setup_heading">Create the first administrator</string>
-    <string name="setup_description">This account will administer this server. Library folders and imports remain in the web administration interface.</string>
+    <string name="setup_password_placeholder">At least 6 characters</string>
     <string name="setup_name_label">Name</string>
     <string name="setup_password_label">Password</string>
     <string name="setup_password_confirmation_label">Confirm password</string>
@@ -336,8 +337,8 @@
     <string name="setup_in_progress">Creating administrator…</string>
     <string name="setup_failed_message">Setup could not be completed. Review the fields or try again.</string>
     <string name="setup_error_required">This field is required.</string>
-    <string name="setup_error_email">Enter a valid email address.</string>
-    <string name="setup_error_password_length">Use at least 10 characters.</string>
+    <string name="setup_error_account">Enter an account with 1–16 characters.</string>
+    <string name="setup_error_password_length">Use at least 6 characters.</string>
     <string name="setup_error_password_mismatch">Passwords do not match.</string>
     <string name="setup_error_rejected">Check this value and try again.</string>
 
@@ -379,12 +380,12 @@
     <string name="me_display_name_label">Display name</string>
     <string name="me_save_display_name">Save display name</string>
     <string name="me_save">Save</string>
-    <string name="me_email_section">Login email</string>
-    <string name="me_email_label">Email</string>
+    <string name="me_account_section">Login account</string>
+    <string name="me_account_label">Account (1–16 characters)</string>
     <string name="me_current_password_label">Current password</string>
-    <string name="me_email_change">Change login email</string>
-    <string name="me_email_confirm_title">Change login email?</string>
-    <string name="me_email_confirm_message">Use the new email the next time you sign in.</string>
+    <string name="me_account_change">Change login account</string>
+    <string name="me_account_confirm_title">Change login account?</string>
+    <string name="me_account_confirm_message">Use the new account the next time you sign in.</string>
     <string name="me_password_section">Password</string>
     <string name="me_new_password_label">New password</string>
     <string name="me_confirm_password_label">Confirm new password</string>

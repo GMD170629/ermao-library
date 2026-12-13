@@ -40,7 +40,7 @@ def test_restore_preflight_does_not_misclassify_infrastructure_failures(tmp_path
     app.dependency_overrides[get_settings] = lambda: settings
     try:
         with TestClient(app) as client:
-            setup = client.post("/api/auth/setup", json={"name": "Restore admin", "email": "restore-admin@example.com", "password": "restore-password"})
+            setup = client.post("/api/auth/setup", json={"name": "Restore admin", "account": "restore-admin", "password": "restore-password"})
             assert setup.status_code == 201
             created = client.post("/api/backups")
             assert created.status_code == 201, created.text

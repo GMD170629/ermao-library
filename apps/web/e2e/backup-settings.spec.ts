@@ -17,7 +17,7 @@ for (const locale of ['zh-CN', 'en-US']) {
     await page.route('**/api/**', async (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/api/auth/me') {
-        await route.fulfill({ json: { ok: true, data: { user: { id: 'admin', email: 'backup@example.com', name: 'Backup admin', role: 'admin', locale },
+        await route.fulfill({ json: { ok: true, data: { user: { id: 'admin', account: 'backup@example.com', name: 'Backup admin', role: 'admin', locale },
           authorization: { isAdmin: true, canManageSystem: true, authzVersion: 1 } } } });
       } else if (path === '/api/backups/upload') {
         uploads++;

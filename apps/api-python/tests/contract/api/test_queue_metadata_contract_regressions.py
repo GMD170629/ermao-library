@@ -15,14 +15,14 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 
-ADMIN_EMAIL = "queue-contract@example.com"
+ADMIN_ACCOUNT = "queue-contract@example.com"
 ADMIN_PASSWORD = "QueueContract123!"
 
 
 def _login_admin(client: TestClient, db_session: Session) -> None:
     db_session.add(
         User(
-            email=ADMIN_EMAIL,
+            account=ADMIN_ACCOUNT,
             name="Queue Contract",
             password_hash=hash_password(ADMIN_PASSWORD),
             role="admin",
@@ -32,7 +32,7 @@ def _login_admin(client: TestClient, db_session: Session) -> None:
     db_session.commit()
     response = client.post(
         "/api/auth/login",
-        json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD},
+        json={"account": ADMIN_ACCOUNT, "password": ADMIN_PASSWORD},
     )
     assert response.status_code == 200
 

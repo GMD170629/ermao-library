@@ -14,7 +14,7 @@ def test_server_owns_default_upload_and_delete_display(client: TestClient) -> No
         "/api/auth/setup",
         json={
             "name": "Avatar test",
-            "email": "avatar@example.com",
+            "account": "avatar",
             "password": "avatar-test-password",
             "locale": "en-US",
         },
@@ -60,7 +60,7 @@ def test_missing_or_escaping_upload_uses_server_default(
         "/api/auth/setup",
         json={
             "name": "Avatar test",
-            "email": "avatar@example.com",
+            "account": "avatar",
             "password": "avatar-test-password",
             "locale": "zh-CN",
         },

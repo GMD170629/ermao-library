@@ -77,6 +77,26 @@ class AndroidShellSmokeTest {
     val composeRule = createComposeRule()
 
     @Test
+    fun setupShowsSixCharacterHintWithoutIntroductoryCopy() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val profile = authenticatedSession().profile
+        composeRule.setContent {
+            WarmPageTheme(darkTheme = false) {
+                ErmaoLibraryRoot(
+                    state = MainUiState(session = AppSession.SetupRequired(profile)),
+                    actions = noOpMainActions,
+                    contentRepository = createAndroidContentRepository(context),
+                )
+            }
+        }
+        composeRule.onNodeWithText(context.getString(R.string.setup_heading)).assertExists()
+        composeRule.onNodeWithText("此账户将管理本服务器", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("This account will administer", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText(context.getString(R.string.setup_password_label)).performScrollTo().performClick()
+        composeRule.onNodeWithText(context.getString(R.string.setup_password_placeholder)).assertExists()
+    }
+
+    @Test
     fun authenticationStatesUseTheSameLoginFormAndSubmitAction() {
         val authenticated = authenticatedSession()
         val profile = authenticated.profile
@@ -289,7 +309,7 @@ class AndroidShellSmokeTest {
                         ),
                         loginForm = LoginFormState(
                             serverAddress = "http://127.0.0.1:3000",
-                            email = "reader@example.com",
+                            account = "reader@example.com",
                             password = "password",
                         ),
                         operationInProgress = true,
@@ -317,7 +337,7 @@ class AndroidShellSmokeTest {
                         ),
                         loginForm = LoginFormState(
                             serverAddress = "http://127.0.0.1:3000",
-                            email = "reader@example.com",
+                            account = "reader@example.com",
                             password = "password",
                         ),
                     ),
@@ -456,7 +476,7 @@ private class CatalogNavigationRepository(delegate: ContentRepository) : Content
 private val noOpMainActions = MainActions(
     onOpenServerCenter = {},
     onCloseServerCenter = {},
-    onLoginEmailChanged = {},
+    onLoginAccountChanged = {},
     onLoginPasswordChanged = {},
     onLoginServerAddressChanged = {},
     onLoginEntry = {},
@@ -465,7 +485,7 @@ private val noOpMainActions = MainActions(
     onAcceptLoginUnsafeTls = {},
     onDismissOperationError = {},
     onSetupNameChanged = {},
-    onSetupEmailChanged = {},
+    onSetupAccountChanged = {},
     onSetupPasswordChanged = {},
     onSetupConfirmationChanged = {},
     onSetup = {},
@@ -490,7 +510,7 @@ private fun authenticatedSession(): AppSession.Authenticated {
     )
     val identity = SessionIdentity(
         userId = "user-test",
-        email = "reader@example.com",
+        account = "reader@example.com",
         displayName = "Reader",
         namespace = PrivateDataNamespace("server-test", "user-test", 1),
     )

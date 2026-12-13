@@ -25,12 +25,12 @@ from app.modules.auth.infrastructure.password_authentication import (
 class CredentialReaderFake:
     def __init__(self, stored: StoredPasswordCredential | None) -> None:
         self.stored = stored
-        self.requested_email: str | None = None
+        self.requested_account: str | None = None
 
-    def find_by_normalized_email(
-        self, normalized_email: str
+    def find_by_normalized_account(
+        self, normalized_account: str
     ) -> StoredPasswordCredential | None:
-        self.requested_email = normalized_email
+        self.requested_account = normalized_account
         return self.stored
 
     def finish_read(self) -> None:
@@ -54,20 +54,20 @@ def _stored(
 ) -> StoredPasswordCredential:
     return StoredPasswordCredential(
         user_id="user-1",
-        email="owner@example.com",
+        account="owner@example.com",
         password_hash=password_hash,
         status=status,
     )
 
 
-def test_authenticate_password_normalizes_email_and_returns_principal() -> None:
+def test_authenticate_password_normalizes_account_and_returns_principal() -> None:
     reader = CredentialReaderFake(_stored())
     gateway = VerificationGatewayFake(PasswordVerificationResult(matched=True))
     authenticate = AuthenticatePassword(reader, gateway)
 
     result = authenticate.execute(
         PasswordCredentials(
-            email=" OWNER@EXAMPLE.COM ",
+            account=" OWNER@EXAMPLE.COM ",
             password="secret",
             client_address="192.0.2.1",
         )
@@ -75,7 +75,7 @@ def test_authenticate_password_normalizes_email_and_returns_principal() -> None:
 
     assert isinstance(result, PasswordAuthenticated)
     assert result.principal.user_id == "user-1"
-    assert reader.requested_email == "owner@example.com"
+    assert reader.requested_account == "owner@example.com"
     assert gateway.request is not None
     assert gateway.request.cache_allowed is True
 
@@ -117,7 +117,7 @@ def test_success_cache_skips_repeated_verification_and_hash_change_misses() -> N
         secret=b"test-secret",
     )
     request = PasswordVerificationRequest(
-        normalized_email="owner@example.com",
+        normalized_account="owner@example.com",
         password="secret",
         stored_password_hash="hash-a",
         client_address="192.0.2.1",
@@ -127,7 +127,7 @@ def test_success_cache_skips_repeated_verification_and_hash_change_misses() -> N
     assert runtime.verify(request).matched is True
     assert runtime.verify(request).matched is True
     changed = PasswordVerificationRequest(
-        normalized_email=request.normalized_email,
+        normalized_account=request.normalized_account,
         password=request.password,
         stored_password_hash="hash-b",
         client_address=request.client_address,
@@ -181,8 +181,8 @@ def test_pair_and_address_attempt_limits_return_retry_after() -> None:
         secret=b"test-secret",
     )
 
-    def request(email: str) -> PasswordVerificationRequest:
-        return PasswordVerificationRequest(email, "wrong", "hash", "192.0.2.1", False)
+    def request(account: str) -> PasswordVerificationRequest:
+        return PasswordVerificationRequest(account, "wrong", "hash", "192.0.2.1", False)
 
     assert runtime.verify(request("a@example.com")).retry_after_seconds is None
     assert runtime.verify(request("a@example.com")).retry_after_seconds is None
@@ -249,13 +249,13 @@ def test_single_flight_shares_first_successful_verification() -> None:
     assert calls == 1
 
 
-def test_sqlalchemy_credential_reader_matches_email_case_insensitively(
+def test_sqlalchemy_credential_reader_matches_account_case_insensitively(
     db_session,
 ) -> None:
     db_session.add(
         User(
             id="user-1",
-            email="owner@example.com",
+            account="owner@example.com",
             name="Owner",
             password_hash="stored-hash",
             status="active",
@@ -263,13 +263,13 @@ def test_sqlalchemy_credential_reader_matches_email_case_insensitively(
     )
     db_session.commit()
 
-    stored = SqlAlchemyUserCredentialReader(db_session).find_by_normalized_email(
+    stored = SqlAlchemyUserCredentialReader(db_session).find_by_normalized_account(
         "OWNER@EXAMPLE.COM".lower()
     )
 
     assert stored == StoredPasswordCredential(
         user_id="user-1",
-        email="owner@example.com",
+        account="owner@example.com",
         password_hash="stored-hash",
         status="active",
     )

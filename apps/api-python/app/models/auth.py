@@ -35,7 +35,7 @@ class User(Base):
     __tablename__ = "User"
 
     id: Mapped[str] = mapped_column(String(191), primary_key=True, default=cuid)
-    email: Mapped[str] = mapped_column(String(191), unique=True, nullable=False)
+    account: Mapped[str] = mapped_column(String(191), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(191), nullable=False)
     password_hash: Mapped[str] = mapped_column(
         "passwordHash", String(191), nullable=False
@@ -94,7 +94,7 @@ class User(Base):
         )
         return {
             "id": self.id,
-            "email": self.email,
+            "account": self.account,
             "name": self.name,
             "role": self.role,
             "status": self.status,

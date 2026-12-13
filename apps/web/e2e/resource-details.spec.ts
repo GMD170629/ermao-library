@@ -30,7 +30,7 @@ async function mockBookDetailApi(page: Page, resources = [epubResource], directo
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/api/auth/me')) {
-      await route.fulfill({ json: { ok: true, data: { user: { id: 'detail-user', email: 'detail@example.com', name: 'Detail user', role: 'admin' }, authorization: { isAdmin: true, canManageSystem: true, allLibraryScopes: true, libraryIds: [], canViewManualImports: true, authzVersion: 1 } } } });
+      await route.fulfill({ json: { ok: true, data: { user: { id: 'detail-user', account: 'detail@example.com', name: 'Detail user', role: 'admin' }, authorization: { isAdmin: true, canManageSystem: true, allLibraryScopes: true, libraryIds: [], canViewManualImports: true, authzVersion: 1 } } } });
       return;
     }
     if (url.pathname.endsWith('/api/shelves') || url.pathname.endsWith('/api/shelves/navigation')) {

@@ -126,7 +126,7 @@ def test_catalog_lists_authorized_books_resources_assets_and_facets(
 ) -> None:
     admin = User(
         id="catalog-admin",
-        email="catalog-admin@example.com",
+        account="catalog-admin@example.com",
         name="Catalog Admin",
         password_hash="unused",
         role="admin",
@@ -172,7 +172,7 @@ def test_catalog_lists_authorized_books_resources_assets_and_facets(
 def test_catalog_scope_is_applied_inside_book_queries(db_session: Session) -> None:
     member = User(
         id="catalog-member",
-        email="catalog-member@example.com",
+        account="catalog-member@example.com",
         name="Catalog Member",
         password_hash="unused",
         role="member",
@@ -210,7 +210,7 @@ def test_empty_book_id_filter_does_not_expand_to_every_book(
 ) -> None:
     admin = User(
         id="empty-filter-admin",
-        email="empty-filter-admin@example.com",
+        account="empty-filter-admin@example.com",
         name="Empty filter admin",
         password_hash="unused",
         role="admin",

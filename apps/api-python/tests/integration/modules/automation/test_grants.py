@@ -38,7 +38,7 @@ class Identities:
 def test_credential_storage_reopen_revoke_and_current_permissions(db_session, tmp_path):
     db_session.add(
         User(
-            id="owner", email="owner@test.invalid", name="Owner", password_hash="unused"
+            id="owner", account="owner@test.invalid", name="Owner", password_hash="unused"
         )
     )
     db_session.commit()
@@ -109,7 +109,7 @@ def test_expiry_exact_boundary_and_cannot_revoke_another_users_grant(
 ):
     db_session.add(
         User(
-            id="owner", email="owner@test.invalid", name="Owner", password_hash="unused"
+            id="owner", account="owner@test.invalid", name="Owner", password_hash="unused"
         )
     )
     db_session.commit()
@@ -151,7 +151,7 @@ def test_expiry_exact_boundary_and_cannot_revoke_another_users_grant(
 def test_real_identity_rechecks_admin_downgrade_and_library_scope(db_session, tmp_path):
     user = User(
         id="admin",
-        email="admin@test.invalid",
+        account="admin@test.invalid",
         name="Admin",
         password_hash="unused",
         role="admin",
@@ -197,7 +197,7 @@ def test_real_identity_rechecks_admin_downgrade_and_library_scope(db_session, tm
 def test_audit_failure_rolls_back_grant_and_event_together(db_session, tmp_path):
     db_session.add(
         User(
-            id="owner", email="owner@test.invalid", name="Owner", password_hash="unused"
+            id="owner", account="owner@test.invalid", name="Owner", password_hash="unused"
         )
     )
     db_session.commit()

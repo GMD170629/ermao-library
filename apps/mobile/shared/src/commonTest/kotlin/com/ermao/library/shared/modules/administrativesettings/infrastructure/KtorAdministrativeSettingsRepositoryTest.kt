@@ -36,22 +36,23 @@ class KtorAdministrativeSettingsRepositoryTest {
         assertEquals(ManagedUserStatus.Active, empty.status)
         assertTrue(empty.libraryIds.isEmpty())
         assertTrue(!empty.canManageSystem && !empty.canViewManualImports)
-        val valid = empty.copy(name = " Reader ", email = "reader@example.com", password = "1234567890")
+        val valid = empty.copy(name = " Reader ", account = "reader", password = "1234567890")
         assertTrue(valid.isValid(creating = true))
         assertTrue(!valid.copy(name = " ").isValid(true))
         assertTrue(!valid.copy(name = "n".repeat(41)).isValid(true))
-        assertTrue(!valid.copy(password = "123456789").isValid(true))
+        assertTrue(!valid.copy(password = "12345").isValid(true))
+        assertTrue(valid.copy(password = "123456").isValid(true))
         assertTrue(valid.copy(password = "p".repeat(128)).isValid(true))
         assertTrue(!valid.copy(password = "p".repeat(129)).isValid(true))
         assertTrue(valid.copy(password = "").isValid(false))
-        assertTrue(isValidManagedUserDeletionConfirmation("reader@example.com", " READER@example.com "))
-        assertTrue(!isValidManagedUserDeletionConfirmation("reader@example.com", "DELETE"))
+        assertTrue(isValidManagedUserDeletionConfirmation("reader", " READER "))
+        assertTrue(!isValidManagedUserDeletionConfirmation("reader", "DELETE"))
     }
 
     @Test
     fun userCreationAndEditingSubmitAllPermissionsInOneRequest() = runBlocking {
         val harness = Harness(Response(201, USER_PAYLOAD), Response(200, USER_PAYLOAD), Response(200, USER_PAYLOAD))
-        val draft = ManagedUserDraft(name = " Reader ", email = " reader@example.com ", password = "1234567890",
+        val draft = ManagedUserDraft(name = " Reader ", account = " reader ", password = "1234567890",
             canManageSystem = true, canViewManualImports = true, libraryIds = listOf("folder-1"))
         assertIs<AdministrativeSettingsContent<*>>(harness.repository.createUser(context(), draft.forCreation()))
         assertIs<AdministrativeSettingsContent<*>>(harness.repository.updateUser(context(), "user-1", draft.forUpdate()))
@@ -76,8 +77,8 @@ class KtorAdministrativeSettingsRepositoryTest {
         assertIs<AdministrativeSettingsContent<*>>(harness.repository.setUserStatus(context(), "user-1", ManagedUserStatus.Disabled))
         assertEquals(HttpMethod.Patch, harness.requests[0].method)
         assertEquals("""{"status":"disabled"}""", harness.requests[0].body)
-        assertIs<AdministrativeSettingsContent<*>>(harness.repository.deleteUser(context(), "user-1", " READER@example.com "))
-        assertEquals("""{"confirmation":" READER@example.com "}""", harness.requests[1].body)
+        assertIs<AdministrativeSettingsContent<*>>(harness.repository.deleteUser(context(), "user-1", " READER "))
+        assertEquals("""{"confirmation":" READER "}""", harness.requests[1].body)
     }
 
     @Test
@@ -85,7 +86,7 @@ class KtorAdministrativeSettingsRepositoryTest {
         for (body in listOf(DELETED_USER.replace("true", "false"), DELETED_USER.replace("user-1", "user-2"))) {
             val harness = Harness(Response(200, body))
             assertEquals(AdministrativeSettingsErrorKind.Protocol,
-                assertIs<AdministrativeSettingsFailure>(harness.repository.deleteUser(context(), "user-1", "reader@example.com")).error.kind)
+                assertIs<AdministrativeSettingsFailure>(harness.repository.deleteUser(context(), "user-1", "reader")).error.kind)
         }
         for (field in listOf("passwordChanged", "sessionsRevoked")) {
             val body = PASSWORD_CHANGED.replace("\"$field\":true", "\"$field\":false")
@@ -98,12 +99,12 @@ class KtorAdministrativeSettingsRepositoryTest {
 
     @Test
     fun userAdministrationPreservesServerAuthorizationAndConflictErrors() = runBlocking {
-        val cases = listOf(403 to "FORBIDDEN", 401 to "UNAUTHORIZED", 409 to "EMAIL_IN_USE",
+        val cases = listOf(403 to "FORBIDDEN", 401 to "UNAUTHORIZED", 409 to "ACCOUNT_IN_USE",
             400 to "CANNOT_CHANGE_SELF_ADMIN", 400 to "LAST_ADMIN_REQUIRED", 400 to "CANNOT_DELETE_SELF",
             400 to "DELETE_CONFIRMATION_MISMATCH", 400 to "INVALID_FOLDER_ACCESS")
         for ((status, code) in cases) {
             val harness = Harness(Response(status, """{"ok":false,"error":{"code":"$code","message":"Rejected"}}"""))
-            val result = harness.repository.deleteUser(context(), "user-1", "reader@example.com")
+            val result = harness.repository.deleteUser(context(), "user-1", "reader")
             val failure = assertIs<AdministrativeSettingsFailure>(result)
             assertEquals(code, failure.error.code)
             if (status == 403) assertEquals(AdministrativeSettingsErrorKind.Forbidden, failure.error.kind)
@@ -147,7 +148,7 @@ class KtorAdministrativeSettingsRepositoryTest {
                 context(),
                 CreateManagedUser(
                     "Reader",
-                    "reader@example.com",
+                    "reader",
                     "new-password",
                     ManagedUserRole.Member,
                     canManageSystem = true,
@@ -158,7 +159,7 @@ class KtorAdministrativeSettingsRepositoryTest {
             ),
         )
         assertIs<AdministrativeSettingsContent<*>>(harness.repository.resetUserPassword(context(), "user-1", "next-password"))
-        assertIs<AdministrativeSettingsContent<*>>(harness.repository.deleteUser(context(), "user-1", "reader@example.com"))
+        assertIs<AdministrativeSettingsContent<*>>(harness.repository.deleteUser(context(), "user-1", "reader"))
 
         assertEquals(
             listOf(
@@ -177,7 +178,7 @@ class KtorAdministrativeSettingsRepositoryTest {
         assertTrue(harness.requests[3].body.contains("\"clearSmtpPassword\":false"))
         assertTrue(harness.requests[5].body.contains("\"libraryIds\":[\"folder-1\"]"))
         assertEquals("""{"password":"next-password"}""", harness.requests[6].body)
-        assertEquals("""{"confirmation":"reader@example.com"}""", harness.requests[7].body)
+        assertEquals("""{"confirmation":"reader"}""", harness.requests[7].body)
     }
 
     @Test
@@ -651,7 +652,7 @@ class KtorAdministrativeSettingsRepositoryTest {
         val current = assertIs<AdministrativeSettingsContent<ManagedUser>>(harness.repository.loadUser(context(), "user-1")).value
         val updated = assertIs<AdministrativeSettingsContent<ManagedUser>>(harness.repository.updateUser(
             context(), current.id,
-            UpdateManagedUser(current.name, current.email, current.role, current.status,
+            UpdateManagedUser(current.name, current.account, current.role, current.status,
                 current.canManageSystem, current.canViewManualImports, current.libraryIds, current.locale),
         )).value
         assertEquals(current, updated)
@@ -794,7 +795,7 @@ class KtorAdministrativeSettingsRepositoryTest {
         const val KINDLE_SETTINGS_UPDATED = KINDLE_SETTINGS
         const val EMAIL_SETTINGS = """{"ok":true,"data":{"smtp":{"host":"smtp.example.com","port":587,"security":"starttls","username":"reader","fromEmail":"sender@example.com","fromName":"Library","maxAttachmentMb":25,"passwordConfigured":true},"kindle":{"email":"reader@kindle.com"}}}"""
         const val SMTP_TEST = """{"ok":true,"data":{"connected":true,"message":"ok"}}"""
-        const val USER = """{"id":"user-1","email":"reader@example.com","name":"Reader","role":"member","status":"active","canManageSystem":true,"canViewManualImports":true,"authzVersion":7,"avatarUrl":null,"avatarImageUrl":"/api/auth/avatar","locale":"en-US","libraryIds":["folder-1"],"authorization":{"isAdmin":false,"canManageSystem":true,"allLibraryScopes":false,"libraryIds":["folder-1"],"canViewManualImports":true,"authzVersion":7},"createdAt":"2026-08-12T00:00:00Z","updatedAt":"2026-08-12T00:00:00Z"}"""
+        const val USER = """{"id":"user-1","account":"reader","name":"Reader","role":"member","status":"active","canManageSystem":true,"canViewManualImports":true,"authzVersion":7,"avatarUrl":null,"avatarImageUrl":"/api/auth/avatar","locale":"en-US","libraryIds":["folder-1"],"authorization":{"isAdmin":false,"canManageSystem":true,"allLibraryScopes":false,"libraryIds":["folder-1"],"canViewManualImports":true,"authzVersion":7},"createdAt":"2026-08-12T00:00:00Z","updatedAt":"2026-08-12T00:00:00Z"}"""
         const val USERS = """{"ok":true,"data":{"users":[$USER]}}"""
         const val USER_PAYLOAD = """{"ok":true,"data":{"user":$USER}}"""
         const val PASSWORD_CHANGED = """{"ok":true,"data":{"passwordChanged":true,"sessionsRevoked":true}}"""

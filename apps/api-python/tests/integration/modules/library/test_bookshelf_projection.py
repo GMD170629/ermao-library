@@ -43,14 +43,14 @@ def test_bookshelf_projection_uses_current_users_continue_resource_progress(
     now = datetime(2026, 8, 10, tzinfo=UTC)
     current_user = User(
         id="bookshelf-user",
-        email="bookshelf-user@example.test",
+        account="bookshelf-user@example.test",
         name="Bookshelf user",
         password_hash="test",
         role="admin",
     )
     other_user = User(
         id="other-bookshelf-user",
-        email="other-bookshelf-user@example.test",
+        account="other-bookshelf-user@example.test",
         name="Other user",
         password_hash="test",
         role="member",

@@ -28,7 +28,7 @@ def _path_key(relative_path: str) -> str:
 def _login_system_manager(client: TestClient, db: Session) -> None:
     db.add(
         User(
-            email="import-deletion@example.com",
+            account="import-deletion@example.com",
             name="Import deletion",
             password_hash=hash_password("ImportDeletion123!"),
             role="admin",
@@ -39,7 +39,7 @@ def _login_system_manager(client: TestClient, db: Session) -> None:
     response = client.post(
         "/api/auth/login",
         json={
-            "email": "import-deletion@example.com",
+            "account": "import-deletion@example.com",
             "password": "ImportDeletion123!",
         },
     )

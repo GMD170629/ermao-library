@@ -38,11 +38,15 @@ class PersonalSettingsPublicTest {
     fun validationRulesAreAvailableToEveryPlatform() {
         assertEquals(true, isValidPersonalSettingsDisplayName(" Reader "))
         assertEquals(false, isValidPersonalSettingsDisplayName("x".repeat(41)))
-        assertEquals(true, isValidPersonalSettingsEmail(" reader@example.com "))
-        assertEquals(false, isValidPersonalSettingsEmail("not-an-email"))
+        assertEquals(true, isValidPersonalSettingsAccount(" reader "))
+        assertEquals(true, isValidPersonalSettingsAccount(" 读者 A:# "))
+        assertEquals(true, isValidPersonalSettingsAccount("😀".repeat(16)))
+        assertEquals(false, isValidPersonalSettingsAccount("😀".repeat(17)))
+        assertEquals(false, isValidPersonalSettingsAccount("   "))
+        assertEquals(false, isValidPersonalSettingsAccount("abcdefghijklmnopq"))
         assertEquals(true, isValidPersonalSettingsCurrentPassword("current"))
         assertEquals(false, isValidPersonalSettingsCurrentPassword("x".repeat(129)))
-        assertEquals(true, isValidPersonalSettingsNewPassword("0123456789"))
+        assertEquals(true, isValidPersonalSettingsNewPassword("123456"))
         assertEquals(false, isValidPersonalSettingsNewPassword("short"))
         assertEquals(false, isValidPersonalSettingsNewPassword("x".repeat(129)))
     }

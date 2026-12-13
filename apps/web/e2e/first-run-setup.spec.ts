@@ -14,8 +14,8 @@ test(`an uninitialized installation opens the account setup wizard (mountedOnly=
     expect(route.request().method()).toBe('POST');
     expect(route.request().postDataJSON()).toEqual({
       name: '二毛',
-      email: 'owner@example.com',
-      password: 'initial-password-123',
+      account: 'owner',
+      password: '123456',
       locale: 'zh-CN'
     });
     accountCreated = true;
@@ -26,14 +26,14 @@ test(`an uninitialized installation opens the account setup wizard (mountedOnly=
         ok: true,
         data: {
           initialized: true,
-          user: { name: '二毛', email: 'owner@example.com', role: 'admin' }
+          user: { name: '二毛', account: 'owner', role: 'admin' }
         }
       }
     });
   });
   await page.route('**/api/auth/me', async (route) => {
     await route.fulfill(accountCreated
-      ? { json: { ok: true, data: { user: { name: '二毛', email: 'owner@example.com', role: 'admin' } } } }
+      ? { json: { ok: true, data: { user: { name: '二毛', account: 'owner', role: 'admin' } } } }
       : { status: 401, json: { ok: false, error: { message: 'UNAUTHORIZED' } } });
   });
   await page.route('**/api/libraries', async (route) => {
@@ -102,10 +102,18 @@ test(`an uninitialized installation opens the account setup wizard (mountedOnly=
   await expect(setupForm.getByRole('alert')).toHaveClass(/bg-red-50/);
   await page.getByLabel('用户名').fill('二毛');
   await page.getByRole('button', { name: '创建账户' }).click();
-  await expect(setupForm.getByRole('alert')).toHaveText('请输入登录邮箱');
-  await page.getByLabel('登录邮箱').fill('owner@example.com');
-  await page.getByLabel('登录密码').fill('initial-password-123');
-  await page.getByLabel('确认密码').fill('initial-password-123');
+  await expect(setupForm.getByRole('alert')).toHaveText('请输入登录账号');
+  await page.getByLabel('登录账号').fill('😀'.repeat(17));
+  await page.getByRole('button', { name: '创建账户' }).click();
+  await expect(setupForm.getByRole('alert')).toHaveText('账号长度不能超过 16 个字符');
+  await page.getByLabel('登录账号').fill('owner');
+  await expect(page.getByText(/该账户用于登录和管理这套私人图书馆/)).toHaveCount(0);
+  await expect(page.getByLabel('登录密码')).toHaveAttribute('placeholder', '至少 6 位');
+  await page.getByLabel('登录密码').fill('12345');
+  await page.getByRole('button', { name: '创建账户' }).click();
+  await expect(setupForm.getByRole('alert')).toHaveText('密码至少需要 6 位');
+  await page.getByLabel('登录密码').fill('123456');
+  await page.getByLabel('确认密码').fill('123456');
   await page.getByRole('button', { name: '创建账户' }).click();
   page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
 
@@ -225,7 +233,7 @@ test('an authenticated owner can resume unfinished library onboarding after refr
   await page.addInitScript(() => {
     window.localStorage.setItem('shuku.setup.progress', JSON.stringify({
       stage: 'library',
-      email: 'owner@example.com',
+      account: 'owner',
       libraries: []
     }));
   });
@@ -233,7 +241,7 @@ test('an authenticated owner can resume unfinished library onboarding after refr
     await route.fulfill({ json: { ok: true, data: { initialized: true } } });
   });
   await page.route('**/api/auth/me', async (route) => {
-    await route.fulfill({ json: { ok: true, data: { user: { email: 'owner@example.com' } } } });
+    await route.fulfill({ json: { ok: true, data: { user: { account: 'owner' } } } });
   });
 
   await page.goto('/setup');
@@ -263,18 +271,18 @@ test('login shows password errors in the system feedback style and in Chinese', 
     await route.fulfill({ json: { ok: true, data: { initialized: true } } });
   });
   await page.route('**/api/auth/login', async (route) => {
-    await route.fulfill({ status: 401, json: { ok: false, error: { message: 'Incorrect email or password' } } });
+    await route.fulfill({ status: 401, json: { ok: false, error: { message: 'Incorrect account or password' } } });
   });
 
   await page.goto('/login');
-  await page.getByLabel('邮箱').fill('owner@example.com');
+  await page.getByLabel('账号').fill('owner');
   await page.getByRole('button', { name: '登录' }).click();
   await expect(page.getByRole('alert').filter({ hasText: '请输入登录密码' })).toHaveText('请输入登录密码');
 
   await page.getByLabel('密码').fill('wrong-password');
   await page.getByRole('button', { name: '登录' }).click();
-  const alert = page.getByRole('alert').filter({ hasText: '邮箱或密码不正确' });
-  await expect(alert).toHaveText('邮箱或密码不正确');
+  const alert = page.getByRole('alert').filter({ hasText: '账号或密码不正确' });
+  await expect(alert).toHaveText('账号或密码不正确');
   await expect(alert).toHaveClass(/bg-red-50/);
 });
 
@@ -296,7 +304,7 @@ test('login recovers to setup when the initial status check was unavailable', as
   });
 
   await page.goto('/login');
-  await page.getByLabel('邮箱').fill('owner@example.com');
+  await page.getByLabel('账号').fill('owner');
   await page.getByLabel('密码').fill('not-created-yet');
   await page.getByRole('button', { name: '登录' }).click();
 

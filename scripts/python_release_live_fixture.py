@@ -996,9 +996,9 @@ def main() -> int:
             "audioCorpusManifest": str(corpus_root / "公开格式测试 - 来源与校验.md"),
             "ffprobeAvailable": ffprobe_path is not None,
             "ffprobePath": ffprobe_path,
-            "email": os.environ.get(
-                "RELEASE_LIVE_EMAIL",
-                f"release-live-{args.run_id}@local.invalidx",
+            "account": os.environ.get(
+                "RELEASE_LIVE_ACCOUNT",
+                f"live-{args.run_id[-11:]}",
             ),
             "samples": samples,
             "processLogs": {

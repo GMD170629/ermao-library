@@ -214,7 +214,7 @@ def accept_sequence(
             request(
                 "/api/auth/setup",
                 {
-                    "email": "acceptance@example.com",
+                    "account": "acceptance",
                     "password": "Acceptance-password-42",
                     "name": "Acceptance",
                 },
@@ -393,8 +393,8 @@ print(json.dumps({str(p):[os.readlink(p) if p.is_symlink() else hashlib.sha256(p
                     "code-only changed the runtime OpenAPI contract"
                 )
                 assert (
-                    request("/api/auth/me")["data"]["user"]["email"]
-                    == "acceptance@example.com"
+                    request("/api/auth/me")["data"]["user"]["account"]
+                    == "acceptance"
                 )
                 if browser:
                     browser_step("verify", target)

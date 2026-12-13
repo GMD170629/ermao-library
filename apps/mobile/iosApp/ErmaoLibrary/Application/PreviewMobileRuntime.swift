@@ -105,12 +105,12 @@ final class PreviewMobileRuntime: MobileRuntimeClient {
 
     func loginToServer(
         baseURL: String,
-        email: String,
+        account: String,
         password: String
     ) async throws -> RuntimeOperationOutcome {
         try await loginToServer(
             baseURL: baseURL,
-            email: email,
+            account: account,
             password: password,
             tlsMode: .systemTrust
         )
@@ -118,12 +118,12 @@ final class PreviewMobileRuntime: MobileRuntimeClient {
 
     func loginToServerAcceptingInsecureTLS(
         baseURL: String,
-        email: String,
+        account: String,
         password: String
     ) async throws -> RuntimeOperationOutcome {
         try await loginToServer(
             baseURL: baseURL,
-            email: email,
+            account: account,
             password: password,
             tlsMode: .insecureSkipAllValidation
         )
@@ -131,13 +131,13 @@ final class PreviewMobileRuntime: MobileRuntimeClient {
 
     func login(_ request: LoginRequest) async throws -> RuntimeOperationOutcome {
         guard let profile = currentSnapshot.profile else { throw previewFailure("NO_ACTIVE_SERVER") }
-        transition(to: authenticated(profile: profile, email: request.email))
+        transition(to: authenticated(profile: profile, account: request.account))
         return .success
     }
 
     func setup(_ request: SetupRequest) async throws -> RuntimeOperationOutcome {
         guard let profile = currentSnapshot.profile else { throw previewFailure("NO_ACTIVE_SERVER") }
-        transition(to: authenticated(profile: profile, email: request.email, name: request.name))
+        transition(to: authenticated(profile: profile, account: request.account, name: request.name))
         return .success
     }
 
@@ -167,18 +167,18 @@ final class PreviewMobileRuntime: MobileRuntimeClient {
             phase: .signedOut,
             profile: profile,
             userDisplayName: nil,
-            userEmail: nil,
+            userAccount: nil,
             reasonCode: nil
         )
     }
 
     private func loginToServer(
         baseURL: String,
-        email: String,
+        account: String,
         password: String,
         tlsMode: RuntimeTLSMode
     ) async throws -> RuntimeOperationOutcome {
-        guard let url = URL(string: baseURL), let host = url.host, !email.isEmpty, !password.isEmpty else {
+        guard let url = URL(string: baseURL), let host = url.host, !account.isEmpty, !password.isEmpty else {
             throw previewFailure("INVALID_LOGIN_FORM")
         }
         let existing = serverProfiles.first { $0.baseURL == baseURL }
@@ -193,7 +193,7 @@ final class PreviewMobileRuntime: MobileRuntimeClient {
         serverProfiles = serverProfiles
             .filter { $0.id != profile.id }
             .map { replacingActive($0, activeID: profile.id) } + [profile]
-        transition(to: authenticated(profile: profile, email: email))
+        transition(to: authenticated(profile: profile, account: account))
         return RuntimeOperationOutcome(
             outcomeCode: "AUTHENTICATED",
             fieldViolations: [],
@@ -204,15 +204,15 @@ final class PreviewMobileRuntime: MobileRuntimeClient {
 
     private func authenticated(
         profile: RuntimeServerProfile,
-        email: String,
+        account: String,
         name: String? = nil
     ) -> RuntimeSessionSnapshot {
         RuntimeSessionSnapshot(
             phase: .authenticated,
             profile: profile,
             userID: "preview-user",
-            userDisplayName: name ?? email,
-            userEmail: email,
+            userDisplayName: name ?? account,
+            userAccount: account,
             authorization: RuntimeAuthorization(
                 isAdmin: false,
                 canManageSystem: false,

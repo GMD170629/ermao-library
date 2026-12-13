@@ -271,7 +271,7 @@ RUN /usr/local/bin/python3.11 /opt/dependency_update_fixture.py
             with request(
                 "/api/auth/setup",
                 {
-                    "email": "acceptance@example.com",
+                    "account": "acceptance",
                     "password": "Acceptance-password-42",
                     "name": "Acceptance",
                 },
@@ -536,8 +536,8 @@ print(hashlib.sha256(json.dumps(result).encode()).hexdigest())
             if args.dependencies:
                 with request("/api/auth/me") as response:
                     assert (
-                        json.load(response)["data"]["user"]["email"]
-                        == "acceptance@example.com"
+                        json.load(response)["data"]["user"]["account"]
+                        == "acceptance"
                     )
                 with request(
                     "/api/reader/v5/resources/acceptance-resource/bootstrap"

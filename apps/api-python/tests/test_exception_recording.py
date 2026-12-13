@@ -165,7 +165,7 @@ def test_admin_reads_full_diagnostics_and_unknown_event_returns_404(
     })
     db_session.add(
         User(
-            email="diagnostics-admin@example.com",
+            account="diagnostics-admin@example.com",
             name="diagnostics-admin",
             password_hash=hash_password("Diagnostics123!"),
             role="admin",
@@ -175,7 +175,7 @@ def test_admin_reads_full_diagnostics_and_unknown_event_returns_404(
     client.cookies.clear()
     login = client.post(
         "/api/auth/login",
-        json={"email": "diagnostics-admin@example.com", "password": "Diagnostics123!"},
+        json={"account": "diagnostics-admin@example.com", "password": "Diagnostics123!"},
     )
     assert login.status_code == 200
 
@@ -220,7 +220,7 @@ def test_validation_and_authorization_failures_are_not_recorded_as_crashes(
 
     db_session.add(
         User(
-            email="plain-member@example.com",
+            account="plain-member@example.com",
             name="plain-member",
             password_hash=hash_password("PlainMember123!"),
             role="member",
@@ -230,7 +230,7 @@ def test_validation_and_authorization_failures_are_not_recorded_as_crashes(
     client.cookies.clear()
     login = client.post(
         "/api/auth/login",
-        json={"email": "plain-member@example.com", "password": "PlainMember123!"},
+        json={"account": "plain-member@example.com", "password": "PlainMember123!"},
     )
     assert login.status_code == 200
     forbidden = client.get("/api/management/events")

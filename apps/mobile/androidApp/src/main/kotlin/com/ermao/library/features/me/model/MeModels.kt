@@ -24,7 +24,7 @@ sealed interface MeRoute : androidx.navigation3.runtime.NavKey {
 data class MeAccountViewState(
     val id: String,
     val displayName: String,
-    val email: String,
+    val account: String,
     val avatarUrl: String?,
     val avatarImageUrl: String? = avatarUrl,
 )
@@ -33,7 +33,7 @@ enum class MeOperation {
     Logout,
     Load,
     SaveName,
-    SaveEmail,
+    SaveAccount,
     SavePassword,
     UploadAvatar,
     DeleteAvatar,
@@ -43,7 +43,7 @@ enum class MeOperation {
 
 enum class MeField {
     DisplayName,
-    Email,
+    Account,
     CurrentPassword,
     NewPassword,
     ConfirmPassword,
@@ -92,9 +92,9 @@ data class ProfileEditorState(
 )
 
 data class SecurityEditorState(
-    val email: String = "",
-    val savedEmail: String = "",
-    val emailCurrentPassword: String = "",
+    val account: String = "",
+    val savedAccount: String = "",
+    val accountCurrentPassword: String = "",
     val currentPassword: String = "",
     val newPassword: String = "",
     val confirmPassword: String = "",

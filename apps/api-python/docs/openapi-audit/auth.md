@@ -1,5 +1,7 @@
 # 认证与账号 OpenAPI 实际检查
 
+> 历史检查记录。当前登录标识为 `account`，新建和修改限 1–16 个字符，修改接口为 `PATCH /api/auth/account/login-account`。
+
 - 检查日期：2026-07-28
 - 实际请求接口：14 个（每个 method + path 均至少一次）
 - 环境：独立临时 SQLite、临时存储/监控目录、真实 uvicorn TCP 服务
@@ -9,7 +11,7 @@
 
 | 接口 | 代码位置 | 文档与代码核查 | 实际能力/响应 | 数据库写入证据 |
 |---|---|---|---|---|
-| `PATCH /api/auth/account/email`<br>实测 `/api/auth/account/email` | `app/modules/auth/presentation/http.py:313` | ✅ 请求参数和实际状态有文档；响应经过运行时契约处理 | ✅ HTTP 200，标准成功 envelope。修改账户邮箱（有效 currentPassword） | User 1→1，内容变化 |
+| `PATCH /api/auth/account/login-account` | `app/modules/auth/presentation/http.py` | 使用 `account` 和 `currentPassword` 修改登录账号 | 接口已更名，原检查结果仅适用于旧版 | 修改登录账号，保留用户 ID |
 | `PATCH /api/auth/account/name`<br>实测 `/api/auth/account/name` | `app/modules/auth/presentation/http.py:352` | ✅ 请求参数和实际状态有文档；响应经过运行时契约处理 | ✅ HTTP 200，标准成功 envelope。修改账户名称 | User 1→1，内容变化 |
 | `PATCH /api/auth/account/password`<br>实测 `/api/auth/account/password` | `app/modules/auth/presentation/http.py:376` | ✅ 请求参数和实际状态有文档；响应经过运行时契约处理 | ✅ HTTP 200，标准成功 envelope。修改密码并撤销会话 | Session 3→0，内容变化；User 1→1，内容变化 |
 | `DELETE /api/auth/avatar`<br>实测 `/api/auth/avatar` | `app/modules/auth/presentation/http.py:483` | ✅ 请求参数和实际状态有文档；响应经过运行时契约处理 | ✅ HTTP 200，标准成功 envelope。删除头像记录与文件 | User 1→1，内容变化 |

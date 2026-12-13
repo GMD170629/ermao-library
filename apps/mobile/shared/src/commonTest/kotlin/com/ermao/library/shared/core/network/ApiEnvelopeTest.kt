@@ -27,13 +27,13 @@ class ApiEnvelopeTest {
     fun mapsFastApiValidationArrayAndParameters() {
         val result = decoder.decode(
             422,
-            """{"ok":false,"error":{"message":"invalid","details":[{"loc":["body","email"],"message":"bad email","type":"value_error","input":"x"}],"params":{"limit":"50"}}}""",
+            """{"ok":false,"error":{"message":"invalid","details":[{"loc":["body","account"],"message":"bad account","type":"value_error","input":"x"}],"params":{"limit":"50"}}}""",
             ServerCompatibilityWire.serializer(),
         )
 
         val error = assertIs<ApiResult.Failure>(result).error
         assertEquals("VALIDATION", error.code)
-        assertEquals(listOf("value_error"), error.fieldErrors["email"])
+        assertEquals(listOf("value_error"), error.fieldErrors["account"])
         assertEquals("50", error.parameters["limit"])
     }
 

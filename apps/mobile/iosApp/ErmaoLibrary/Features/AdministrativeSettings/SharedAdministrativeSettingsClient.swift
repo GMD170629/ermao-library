@@ -92,7 +92,7 @@ actor SharedAdministrativeSettingsClient: AdministrativeSettingsClient {
 
     func loadUsers(query: String, enabled: Bool?, page: Int) async throws -> UserPage {
         let values: [ErmaoShared.ManagedUser] = try value(try await repository.listUsers(context: context))
-        let mapped = values.map(map).filter { (query.isEmpty || $0.displayName.localizedCaseInsensitiveContains(query) || $0.email.localizedCaseInsensitiveContains(query)) && (enabled == nil || $0.enabled == enabled) }
+        let mapped = values.map(map).filter { (query.isEmpty || $0.displayName.localizedCaseInsensitiveContains(query) || $0.account.localizedCaseInsensitiveContains(query)) && (enabled == nil || $0.enabled == enabled) }
         cachedUsers = Dictionary(uniqueKeysWithValues: mapped.map { ($0.id, $0) })
         return UserPage(users: mapped, page: 1, pageCount: 1, total: mapped.count)
     }

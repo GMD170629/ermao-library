@@ -51,7 +51,7 @@ def test_missing_request_body_is_a_validation_error(
     db_session.add(
         User(
             id="request-contract-admin",
-            email="request-contract@example.com",
+            account="request-contract@example.com",
             name="Request contract admin",
             password_hash=hash_password("starshipnas"),
             role="admin",
@@ -61,7 +61,7 @@ def test_missing_request_body_is_a_validation_error(
     login = client.post(
         "/api/auth/login",
         json={
-            "email": "request-contract@example.com",
+            "account": "request-contract@example.com",
             "password": "starshipnas",
         },
     )
@@ -79,10 +79,10 @@ def test_resource_delete_accepts_no_body_and_legacy_body_without_bypassing_acces
     client, db_session, body, role, expected
 ) -> None:
     if role is not None:
-        db_session.add(User(id="delete-contract", email="delete-contract@example.com",
+        db_session.add(User(id="delete-contract", account="delete-contract@example.com",
                             name="Delete contract", password_hash=hash_password("starshipnas"), role=role))
         db_session.commit()
-        assert client.post("/api/auth/login", json={"email": "delete-contract@example.com", "password": "starshipnas"}).status_code == 200
+        assert client.post("/api/auth/login", json={"account": "delete-contract@example.com", "password": "starshipnas"}).status_code == 200
     kwargs = {} if body is None else {"json": body}
     response = client.request("DELETE", "/api/books/book-id/resources/resource-id/source", **kwargs)
     assert response.status_code == expected, response.text

@@ -99,19 +99,19 @@ class MeViewModelTest {
     }
 
     @Test
-    fun emailChangeLivesInSecurityAndRefreshesSession() = runTest(dispatcher) {
+    fun accountChangeLivesInSecurityAndRefreshesSession() = runTest(dispatcher) {
         val events = mutableListOf<String>()
         val client = FakeSettingsClient(events)
         val viewModel = viewModel(client, RecordingSideEffects(events))
         advanceUntilIdle()
 
-        viewModel.updateEmail("new@example.com")
-        viewModel.updateEmailCurrentPassword("current-password")
-        viewModel.saveEmail()
+        viewModel.updateAccount("new@example.com")
+        viewModel.updateAccountCurrentPassword("current-password")
+        viewModel.saveAccount()
         advanceUntilIdle()
 
-        assertEquals("new@example.com", viewModel.securityState.value.email)
-        assertEquals(listOf("load", "load-avatar", "email-api", "refresh"), events)
+        assertEquals("new@example.com", viewModel.securityState.value.account)
+        assertEquals(listOf("load", "load-avatar", "account-api", "refresh"), events)
     }
 
     @Test
@@ -204,9 +204,9 @@ class MeViewModelTest {
 
         override suspend fun updateName(name: String) = PersonalSettingsContent(ACCOUNT.copy(displayName = name))
 
-        override suspend fun updateEmail(email: String, currentPassword: String): PersonalSettingsResult<PersonalAccount> {
-            events += "email-api"
-            return PersonalSettingsContent(ACCOUNT.copy(email = email))
+        override suspend fun updateAccount(account: String, currentPassword: String): PersonalSettingsResult<PersonalAccount> {
+            events += "account-api"
+            return PersonalSettingsContent(ACCOUNT.copy(account = account))
         }
 
         override suspend fun updatePassword(
@@ -258,4 +258,4 @@ class MeViewModelTest {
     }
 }
 
-private fun PersonalAccount.toViewState() = MeAccountViewState(id, displayName, email, avatarUrl, avatarImageUrl)
+private fun PersonalAccount.toViewState() = MeAccountViewState(id, displayName, account, avatarUrl, avatarImageUrl)

@@ -139,7 +139,7 @@ export function OpdsSettingsPage() {
             <h3 className="mt-6 font-semibold text-[#272522]">{t('连接说明')}</h3>
             <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm leading-6 text-[#66605A]">
               <li>{t('在支持 OPDS 1.2 的阅读器中新增目录，并填写上方地址。')}</li>
-              <li>{t('用户名填写你的登录邮箱，密码填写当前账号密码。')}</li>
+              <li>{t('用户名填写你的登录账号，密码填写当前账号密码。HTTP Basic 使用冒号分隔账号和密码，含冒号的账号可能无法连接 OPDS。')}</li>
               <li>{t('漫画客户端可使用 PSE 页面流；兼容客户端可同步阅读进度。')}</li>
               <li>{t('修改账号密码或停用账号后，原连接会立即失效。')}</li>
             </ol>

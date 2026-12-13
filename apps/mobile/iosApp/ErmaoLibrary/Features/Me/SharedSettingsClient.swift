@@ -25,10 +25,10 @@ actor SharedSettingsClient: SettingsClient {
         return mapAccount(value)
     }
 
-    func updateEmail(_ email: String, currentPassword: String) async throws -> SettingsAccount {
-        let result = try await repository.updateEmail(
+    func updateAccount(_ account: String, currentPassword: String) async throws -> SettingsAccount {
+        let result = try await repository.updateAccount(
             context: context,
-            email: email,
+            account: account,
             currentPassword: currentPassword
         )
         let value: ErmaoShared.PersonalAccount = try settingsValue(result)
@@ -113,7 +113,7 @@ actor SharedSettingsClient: SettingsClient {
         SettingsAccount(
             id: value.id,
             displayName: value.displayName,
-            email: value.email,
+            account: value.account,
             avatarURL: value.avatarUrl,
             avatarImageURL: value.avatarImageUrl
         )

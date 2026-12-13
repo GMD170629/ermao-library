@@ -472,7 +472,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     window.addEventListener('shuku:libraries-changed', refreshLibrarySources);
     const refreshAccount = (event: Event) => {
       const nextUser = (event as CustomEvent<AppSessionUser | undefined>).detail;
-        if (active && nextUser?.email && nextUser.name) {
+        if (active && nextUser?.account && nextUser.name) {
           setUser((currentUser) => {
             const mergedUser = currentUser ? { ...currentUser, ...nextUser } : nextUser;
             setCachedAppSession({ user: mergedUser, authorization: getCachedAppSession()?.authorization ?? authorization });
@@ -937,7 +937,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Link
           href="/settings"
           aria-label={i18nAttribute("进入账户与设置")}
-          title={user?.email || i18nAttribute("账户与设置")}
+          title={user?.account || i18nAttribute("账户与设置")}
           className={cn(
             'mt-3 flex min-h-[72px] w-full shrink-0 items-center gap-3 border-t border-black/[0.07] px-1 pt-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--visual-color-app-focus-ring)]',
             pathname.startsWith('/settings') ? 'text-[var(--visual-color-app-brand-accent)]' : 'text-[var(--visual-color-app-text-primary)]'

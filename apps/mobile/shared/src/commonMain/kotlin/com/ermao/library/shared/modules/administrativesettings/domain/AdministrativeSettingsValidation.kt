@@ -3,7 +3,7 @@ package com.ermao.library.shared.modules.administrativesettings.domain
 internal object AdministrativeSettingsValidation {
     const val MAXIMUM_DISPLAY_NAME_LENGTH = 40
     const val MAXIMUM_EMAIL_LENGTH = 320
-    const val MINIMUM_PASSWORD_LENGTH = 10
+    const val MINIMUM_PASSWORD_LENGTH = com.ermao.library.shared.modules.auth.MIN_NEW_PASSWORD_LENGTH
     const val MAXIMUM_PASSWORD_LENGTH = 128
     const val MINIMUM_SMTP_PORT = 1
     const val MAXIMUM_SMTP_PORT = 65_535

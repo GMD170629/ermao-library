@@ -8,7 +8,7 @@ def test_storage_http_authorization_and_category_cleanup(
     assert client.get("/api/system/storage").status_code == 401
     assert client.delete("/api/system/storage/cache").status_code == 401
     user = User(
-        email="storage@example.com",
+        account="storage@example.com",
         name="Storage",
         role="admin",
         password_hash=hash_password("storage-password"),
@@ -18,7 +18,7 @@ def test_storage_http_authorization_and_category_cleanup(
     assert (
         client.post(
             "/api/auth/login",
-            json={"email": user.email, "password": "storage-password"},
+            json={"account": user.account, "password": "storage-password"},
         ).status_code
         == 200
     )
@@ -43,7 +43,7 @@ def test_storage_http_authorization_and_category_cleanup(
 
 def test_storage_http_preserves_system_manager_requirement(client, db_session):
     user = User(
-        email="reader-storage@example.com",
+        account="reader-storage@example.com",
         name="Reader",
         role="member",
         password_hash=hash_password("storage-password"),
@@ -53,7 +53,7 @@ def test_storage_http_preserves_system_manager_requirement(client, db_session):
     assert (
         client.post(
             "/api/auth/login",
-            json={"email": user.email, "password": "storage-password"},
+            json={"account": user.account, "password": "storage-password"},
         ).status_code
         == 200
     )

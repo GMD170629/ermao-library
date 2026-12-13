@@ -5872,34 +5872,34 @@
         }
       }
     },
-    "auth.email.label": {
+    "auth.account.label": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Email"
+            "value": "Account"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "邮箱"
+            "value": "账号"
           }
         }
       }
     },
-    "auth.email.placeholder": {
+    "auth.account.placeholder": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "name@example.com"
+            "value": "Enter account"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "name@example.com"
+            "value": "请输入账号"
           }
         }
       }
@@ -5909,13 +5909,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The email or password is incorrect."
+            "value": "The account or password is incorrect."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "邮箱或密码不正确。"
+            "value": "账号或密码不正确。"
           }
         }
       }
@@ -7072,18 +7072,18 @@
         }
       }
     },
-    "me.email": {
+    "me.account": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Email"
+            "value": "Account"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "邮箱"
+            "value": "账号"
           }
         }
       }
@@ -7760,22 +7760,6 @@
         }
       }
     },
-    "setup.form.message": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Create the first administrator for this private library."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "为此私人书库创建首位管理员。"
-          }
-        }
-      }
-    },
     "setup.name.placeholder": {
       "localizations": {
         "en": {
@@ -7797,13 +7781,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Use at least 10 characters."
+            "value": "Use at least 6 characters."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "密码至少 10 位。"
+            "value": "密码至少 6 位。"
           }
         }
       }
@@ -7813,13 +7797,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Password"
+            "value": "At least 6 characters"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "登录密码"
+            "value": "至少 6 位"
           }
         }
       }
@@ -8224,34 +8208,34 @@
         }
       }
     },
-    "settings.error.emailInUse.message": {
+    "settings.error.accountInUse.message": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This email address belongs to another account. Use a different email address."
+            "value": "This account is already in use. Choose another one."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "该邮箱已绑定其他账户，请更换一个邮箱。"
+            "value": "该账号已被使用，请更换一个账号。"
           }
         }
       }
     },
-    "settings.error.emailInUse.title": {
+    "settings.error.accountInUse.title": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Email Already in Use"
+            "value": "Account Already in Use"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "邮箱已被使用"
+            "value": "账号已被使用"
           }
         }
       }
@@ -8768,114 +8752,114 @@
         }
       }
     },
-    "settings.security.email.footer": {
+    "settings.security.account.footer": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your current password is required to change the login email."
+            "value": "Enter your current password to change your login account (1–16 characters)."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "修改登录邮箱需要验证当前密码。"
+            "value": "登录账号为 1–16 个字符，修改时需验证当前密码。"
           }
         }
       }
     },
-    "settings.security.email.hint": {
+    "settings.security.account.hint": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enter the email used to sign in"
+            "value": "Account (1–16 characters)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "输入用于登录的邮箱"
+            "value": "账号（1–16 个字符）"
           }
         }
       }
     },
-    "settings.security.email.invalid": {
+    "settings.security.account.invalid": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enter a valid email address."
+            "value": "Enter an account with 1–16 characters."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请输入有效的邮箱地址。"
+            "value": "账号长度应为 1–16 个字符。"
           }
         }
       }
     },
-    "settings.security.email.save": {
+    "settings.security.account.save": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Save Login Email"
+            "value": "Save Login Account"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "保存登录邮箱"
+            "value": "保存登录账号"
           }
         }
       }
     },
-    "settings.security.email.section": {
+    "settings.security.account.section": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Login Email"
+            "value": "Login Account"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "登录邮箱"
+            "value": "登录账号"
           }
         }
       }
     },
-    "settings.security.email.tab": {
+    "settings.security.account.tab": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Email"
+            "value": "Account"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "邮箱"
+            "value": "账号"
           }
         }
       }
     },
-    "settings.security.email.unchanged": {
+    "settings.security.account.unchanged": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enter a different login email before saving."
+            "value": "Enter a different login account before saving."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请先输入与当前邮箱不同的登录邮箱。"
+            "value": "请先输入与当前账号不同的登录账号。"
           }
         }
       }
@@ -8933,13 +8917,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Use at least 10 characters for the new password."
+            "value": "Use at least 6 characters for the new password."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "新密码至少需要 10 位。"
+            "value": "新密码至少需要 6 位。"
           }
         }
       }
@@ -9029,13 +9013,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Login email, password, and sign out"
+            "value": "Login account, password, and sign out"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "登录邮箱、密码与退出登录"
+            "value": "登录账号、密码与退出登录"
           }
         }
       }

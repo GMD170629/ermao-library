@@ -214,55 +214,55 @@ class DefaultMobileRuntime(
         return refreshCurrentSession()
     }
 
-    override suspend fun login(email: String, password: String): RuntimeOperationResult {
+    override suspend fun login(account: String, password: String): RuntimeOperationResult {
         val profile = currentProfile() ?: return noActiveServer()
         val previousIdentity = lastKnownIdentity()
         transition(AppSession.Authenticating(profile))
-        return when (val result = authGateway.login(profile, email.trim(), password)) {
+        return when (val result = authGateway.login(profile, account.trim(), password)) {
             is ApiResult.Success -> verifyAfterAuthentication(profile, previousIdentity)
-            is ApiResult.Failure -> handleLoginFailure(profile, email.trim(), result.error)
+            is ApiResult.Failure -> handleLoginFailure(profile, account.trim(), result.error)
         }
     }
 
     override suspend fun loginToServer(
         baseUrl: String,
-        email: String,
+        account: String,
         password: String,
     ): RuntimeOperationResult = loginToServer(
         baseUrl = baseUrl,
-        email = email,
+        account = account,
         password = password,
         tlsMode = TlsMode.SystemTrust,
     )
 
     override suspend fun loginToServerAcceptingInsecureTls(
         baseUrl: String,
-        email: String,
+        account: String,
         password: String,
     ): RuntimeOperationResult = loginToServer(
         baseUrl = baseUrl,
-        email = email,
+        account = account,
         password = password,
         tlsMode = TlsMode.InsecureSkipAllValidation,
     )
 
     override suspend fun setupInitialAdmin(
         name: String,
-        email: String,
+        account: String,
         password: String,
         locale: String,
     ): RuntimeOperationResult {
         val profile = currentProfile() ?: return noActiveServer()
         val sessionBeforeSetup = currentSession
         val normalizedName = name.trim()
-        val validation = validateSetup(normalizedName, email, password, locale)
+        val validation = validateSetup(normalizedName, account, password, locale)
         if (validation != null) return failure(validation)
         transition(AppSession.SettingUp(profile))
         return when (
             val result = authGateway.setupInitialAdmin(
                 profile,
                 normalizedName,
-                email.trim(),
+                account.trim(),
                 password,
                 locale,
             )
@@ -410,7 +410,7 @@ class DefaultMobileRuntime(
 
     private suspend fun loginToServer(
         baseUrl: String,
-        email: String,
+        account: String,
         password: String,
         tlsMode: TlsMode,
     ): RuntimeOperationResult {
@@ -420,7 +420,7 @@ class DefaultMobileRuntime(
                 ServerConnectionDraft("", baseUrl, tlsMode),
                 invalidServerAddress(),
             )
-        val normalizedEmail = email.trim()
+        val normalizedAccount = account.trim()
         val draft = ServerConnectionDraft(
             displayName = parsed.baseUrl.hostName,
             rawBaseUrl = parsed.baseUrl.value,
@@ -460,7 +460,7 @@ class DefaultMobileRuntime(
                         authenticateAndCommitProfile(
                             candidate = candidate,
                             existingProfile = existingProfile,
-                            email = normalizedEmail,
+                            account = normalizedAccount,
                             password = password,
                             previousActiveId = previousActiveId,
                             previousSession = previousSession,
@@ -474,22 +474,22 @@ class DefaultMobileRuntime(
     private suspend fun authenticateAndCommitProfile(
         candidate: ServerProfile,
         existingProfile: ServerProfile?,
-        email: String,
+        account: String,
         password: String,
         previousActiveId: String?,
         previousSession: AppSession,
     ): RuntimeOperationResult {
         transition(AppSession.Authenticating(candidate))
-        return when (val loginResult = authGateway.login(candidate, email, password)) {
+        return when (val loginResult = authGateway.login(candidate, account, password)) {
             is ApiResult.Failure -> {
                 cookieVault.clear(candidate.id)
-                transitionLoginFailure(candidate, email, loginResult.error)
+                transitionLoginFailure(candidate, account, loginResult.error)
                 failure(loginResult.error)
             }
             is ApiResult.Success -> when (val verified = authGateway.verifyCurrentSession(candidate)) {
                 is ApiResult.Failure -> {
                     cookieVault.clear(candidate.id)
-                    transitionLoginFailure(candidate, email, verified.error)
+                    transitionLoginFailure(candidate, account, verified.error)
                     failure(verified.error)
                 }
                 is ApiResult.Success -> storageGuard {
@@ -511,17 +511,17 @@ class DefaultMobileRuntime(
 
     private suspend fun transitionLoginFailure(
         candidate: ServerProfile,
-        email: String,
+        account: String,
         error: AppError,
     ) {
         when {
             error.kind == AppErrorKind.Unauthorized -> transition(
-                AppSession.LoginFailed(candidate, email, "INVALID_CREDENTIALS"),
+                AppSession.LoginFailed(candidate, account, "INVALID_CREDENTIALS"),
             )
             error.code == "ACCOUNT_DISABLED" -> transition(
-                AppSession.AccountDisabled(candidate, email),
+                AppSession.AccountDisabled(candidate, account),
             )
-            else -> transition(AppSession.LoginFailed(candidate, email, error.code))
+            else -> transition(AppSession.LoginFailed(candidate, account, error.code))
         }
     }
 
@@ -681,7 +681,7 @@ class DefaultMobileRuntime(
                     is ApiResult.Success -> GateResolution.Authenticated(me.value, NavigationDirective.ResetAllStacksHome)
                     is ApiResult.Failure -> when {
                         me.error.kind == AppErrorKind.Unauthorized -> GateResolution.SignedOut(me.error)
-                        me.error.code == "ACCOUNT_DISABLED" -> GateResolution.AccountDisabled(lastKnownIdentity()?.email)
+                        me.error.code == "ACCOUNT_DISABLED" -> GateResolution.AccountDisabled(lastKnownIdentity()?.account)
                         else -> GateResolution.Failed(me.error)
                     }
                 }
@@ -705,7 +705,7 @@ class DefaultMobileRuntime(
             is GateResolution.AccountDisabled -> {
                 verifiedSessionRepository.removeSession(profile.id)
                 cookieVault.clear(profile.id)
-                transition(AppSession.AccountDisabled(profile, resolution.email.orEmpty()))
+                transition(AppSession.AccountDisabled(profile, resolution.account.orEmpty()))
             }
             is GateResolution.Failed -> Unit
         }
@@ -747,20 +747,20 @@ class DefaultMobileRuntime(
 
     private suspend fun handleLoginFailure(
         profile: ServerProfile,
-        email: String,
+        account: String,
         error: AppError,
     ): RuntimeOperationResult {
         when {
             error.code == "SETUP_REQUIRED" -> transition(AppSession.SetupRequired(profile))
             error.kind == AppErrorKind.Unauthorized -> transition(
-                AppSession.LoginFailed(profile, email, "INVALID_CREDENTIALS"),
+                AppSession.LoginFailed(profile, account, "INVALID_CREDENTIALS"),
             )
             error.code == "ACCOUNT_DISABLED" -> {
                 verifiedSessionRepository.removeSession(profile.id)
                 cookieVault.clear(profile.id)
-                transition(AppSession.AccountDisabled(profile, email))
+                transition(AppSession.AccountDisabled(profile, account))
             }
-            else -> transition(AppSession.LoginFailed(profile, email, error.code))
+            else -> transition(AppSession.LoginFailed(profile, account, error.code))
         }
         return failure(error)
     }
@@ -774,7 +774,7 @@ class DefaultMobileRuntime(
             error.code == "ACCOUNT_DISABLED" -> {
                 verifiedSessionRepository.removeSession(profile.id)
                 cookieVault.clear(profile.id)
-                transition(AppSession.AccountDisabled(profile, previousIdentity?.email.orEmpty()))
+                transition(AppSession.AccountDisabled(profile, previousIdentity?.account.orEmpty()))
             }
             error.kind == AppErrorKind.Unauthorized -> {
                 verifiedSessionRepository.removeSession(profile.id)
@@ -818,15 +818,16 @@ class DefaultMobileRuntime(
 
     private fun validateSetup(
         name: String,
-        email: String,
+        account: String,
         password: String,
         locale: String,
     ): AppError? {
         val violations = buildMap {
             if (name.isBlank()) put("name", listOf("REQUIRED"))
             else if (name.length > 40) put("name", listOf("TOO_LONG"))
-            if (email.isBlank()) put("email", listOf("REQUIRED"))
-            if (password.length < 10) put("password", listOf("TOO_SHORT"))
+            if (account.isBlank()) put("account", listOf("REQUIRED"))
+            else if (!com.ermao.library.shared.modules.auth.isValidNewAccount(account)) put("account", listOf("INVALID_ACCOUNT"))
+            if (password.length < com.ermao.library.shared.modules.auth.MIN_NEW_PASSWORD_LENGTH) put("password", listOf("TOO_SHORT"))
             else if (password.length > 128) put("password", listOf("TOO_LONG"))
             if (locale !in setOf("zh-CN", "en-US")) put("locale", listOf("UNSUPPORTED"))
         }
@@ -916,7 +917,7 @@ class DefaultMobileRuntime(
             val session: VerifiedSession,
             val navigationDirective: NavigationDirective,
         ) : GateResolution
-        data class AccountDisabled(val email: String?) : GateResolution
+        data class AccountDisabled(val account: String?) : GateResolution
         data class Failed(val error: AppError) : GateResolution
     }
 }

@@ -33,8 +33,8 @@ from app.modules.auth.infrastructure.transactions import (
     validate_library_ids,
 )
 from app.modules.auth.infrastructure.user_management_queries import (
+    account_in_use,
     active_admin_count,
-    email_in_use,
     get_user,
     list_users,
     user_view,
@@ -48,7 +48,7 @@ def _view(db: Session, user: User) -> AdminUserView:
         raise TypeError("invalid authorization projection")
     return AdminUserView(
         id=str(record["id"]),
-        email=str(record["email"]),
+        account=str(record["account"]),
         name=str(record["name"]),
         role=cast(UserRole, str(record["role"])),
         status=cast(UserStatus, str(record["status"])),
@@ -85,8 +85,8 @@ class SqlAlchemyUserAdministrationGateway:
         user = get_user(self._db, user_id)
         return _view(self._db, user) if user is not None else None
 
-    def email_in_use(self, email: str, excluding_user_id: str | None = None) -> bool:
-        return email_in_use(self._db, email, excluding_user_id=excluding_user_id)
+    def account_in_use(self, account: str, excluding_user_id: str | None = None) -> bool:
+        return account_in_use(self._db, account, excluding_user_id=excluding_user_id)
 
     def active_admin_count(self, excluding_user_id: str | None = None) -> int:
         return active_admin_count(self._db, excluding_user_id=excluding_user_id)
@@ -109,7 +109,7 @@ class SqlAlchemyUserAdministrationGateway:
     def create_user(self, prepared: PreparedUserCreate) -> AdminUserView:
         user = User(
             id=prepared.user_id,
-            email=prepared.email,
+            account=prepared.account,
             name=prepared.name,
             password_hash=prepared.password_hash,
             role=prepared.role,
@@ -140,7 +140,7 @@ class SqlAlchemyUserAdministrationGateway:
             )
         except IntegrityError as exc:
             capture_exception(exc, persist=False)
-            raise UserAdministrationError("EMAIL_IN_USE", "该邮箱已被使用") from exc
+            raise UserAdministrationError("ACCOUNT_IN_USE", "该账号已被使用") from exc
         persisted = get_user(self._db, prepared.user_id)
         if persisted is None:
             raise RuntimeError("created user was not persisted")
@@ -165,7 +165,7 @@ class SqlAlchemyUserAdministrationGateway:
                 self._db,
                 user_id=prepared.user_id,
                 user_values={
-                    "email": prepared.email,
+                    "account": prepared.account,
                     "name": prepared.name,
                     "role": prepared.role,
                     "status": prepared.status,
@@ -186,7 +186,7 @@ class SqlAlchemyUserAdministrationGateway:
             )
         except IntegrityError as exc:
             capture_exception(exc, persist=False)
-            raise UserAdministrationError("EMAIL_IN_USE", "该邮箱已被使用") from exc
+            raise UserAdministrationError("ACCOUNT_IN_USE", "该账号已被使用") from exc
         persisted = get_user(self._db, prepared.user_id)
         if persisted is None:
             raise RuntimeError("updated user was not persisted")

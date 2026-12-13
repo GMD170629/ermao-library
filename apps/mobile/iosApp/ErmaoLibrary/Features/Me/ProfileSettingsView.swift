@@ -42,7 +42,7 @@ struct ProfileSettingsView: View {
                         }
                         .accessibilityHint(Text("settings.profile.name.hint"))
                 }
-                SettingsValueRow("me.email", value: viewModel.snapshot.account.email)
+                SettingsValueRow("me.account", value: viewModel.snapshot.account.account)
             }
 
         }

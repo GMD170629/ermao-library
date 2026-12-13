@@ -72,32 +72,32 @@ class DefaultMobileRuntimeBridge(
 
     override fun retry(completion: OperationCompletion) = launch(completion) { runtime.retry() }
 
-    override fun login(email: String, password: String, completion: OperationCompletion) =
-        launch(completion) { runtime.login(email, password) }
+    override fun login(account: String, password: String, completion: OperationCompletion) =
+        launch(completion) { runtime.login(account, password) }
 
     override fun loginToServer(
         baseUrl: String,
-        email: String,
+        account: String,
         password: String,
         completion: OperationCompletion,
-    ) = launch(completion) { runtime.loginToServer(baseUrl, email, password) }
+    ) = launch(completion) { runtime.loginToServer(baseUrl, account, password) }
 
     override fun loginToServerAcceptingInsecureTls(
         baseUrl: String,
-        email: String,
+        account: String,
         password: String,
         completion: OperationCompletion,
     ) = launch(completion) {
-        runtime.loginToServerAcceptingInsecureTls(baseUrl, email, password)
+        runtime.loginToServerAcceptingInsecureTls(baseUrl, account, password)
     }
 
     override fun setupInitialAdmin(
         name: String,
-        email: String,
+        account: String,
         password: String,
         locale: String,
         completion: OperationCompletion,
-    ) = launch(completion) { runtime.setupInitialAdmin(name, email, password, locale) }
+    ) = launch(completion) { runtime.setupInitialAdmin(name, account, password, locale) }
 
     override fun refreshCurrentSession(completion: OperationCompletion) =
         launch(completion) { runtime.refreshCurrentSession() }

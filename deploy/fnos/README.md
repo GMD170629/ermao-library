@@ -73,7 +73,7 @@ fnOS 根据 `config/resource` 中的 `docker-project` 统一管理 Compose 项�
 
 应用的生命周期脚本通过 `config/privilege` 以 `run-as=package` 模式运行，不使用 root 权限。权限模型参考 fnOS 官方的[应用权限文档](https://developer.fnnas.com/docs/core-concepts/privilege/)，共享目录声明参考[应用资源文档](https://developer.fnnas.com/docs/core-concepts/resource/)。
 
-fnOS 安装及升级向导通过 `wizard_install_mode` 收集 `fresh` 或 `update`，并通过 `wizard_port` 收集端口。端口注入 Compose 并用于宿主机端口映射和桌面 URL。安装模式不进入应用设置向导。管理账户在首次打开 Web 页面时创建，构建、安装和配置回调均不依赖管理员邮箱或密码变量。
+fnOS 安装及升级向导通过 `wizard_install_mode` 收集 `fresh` 或 `update`，并通过 `wizard_port` 收集端口。端口注入 Compose 并用于宿主机端口映射和桌面 URL。安装模式不进入应用设置向导。管理账户在首次打开 Web 页面时创建，构建、安装和配置回调均不依赖管理员账号或密码变量。
 
 `pnpm fnos:validate` 会执行隔离临时目录中的安装行为测试，覆盖版本拦截、清空范围、书库保留、无 Docker 权限时安装和失败终止。它不能替代 fnOS 实机验收：发布前还需确认两个向导、错误展示、平台关闭应用与清空顺序，以及全新安装后的管理员初始化页面。
 

@@ -111,7 +111,7 @@ async function installRoutes(page: Page) {
     }
     if (pathname === '/api/auth/me') {
       return route.fulfill({ json: { ok: true, data: {
-        user: { id: 'user-e2e', email: 'e2e@example.com', name: 'E2E', role: 'admin' },
+        user: { id: 'user-e2e', account: 'e2e@example.com', name: 'E2E', role: 'admin' },
         authorization: {
           isAdmin: true, canManageSystem: true, allLibraryScopes: true,
           libraryIds: [], canViewManualImports: true, authzVersion: 1

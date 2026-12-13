@@ -7,20 +7,38 @@ enum KeychainCookieStoreError: Error, Equatable {
 }
 
 struct SavedServerCredentials: Codable, Equatable, Sendable {
-    let email: String
+    let account: String
     let password: String
+
+    private enum LegacyKeys: String, CodingKey { case email }
+
+    init(account: String, password: String) {
+        self.account = account
+        self.password = password
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        if let value = try values.decodeIfPresent(String.self, forKey: .account) {
+            account = value
+        } else {
+            let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+            account = try legacy.decode(String.self, forKey: .email)
+        }
+        password = try values.decode(String.self, forKey: .password)
+    }
 }
 
 protocol ServerCredentialStore: AnyObject {
     func load(profileID: String) throws -> SavedServerCredentials?
-    func loadEmail(profileID: String) throws -> String?
+    func loadAccount(profileID: String) throws -> String?
     func save(profileID: String, credentials: SavedServerCredentials) throws
     func clear(profileID: String) throws
 }
 
 extension ServerCredentialStore {
-    func loadEmail(profileID: String) throws -> String? {
-        try load(profileID: profileID)?.email
+    func loadAccount(profileID: String) throws -> String? {
+        try load(profileID: profileID)?.account
     }
 }
 

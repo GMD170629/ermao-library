@@ -16,7 +16,7 @@ def test_import_upload_reports_shared_limit_as_413_and_cleans_staging(
     from app.modules.imports.application import import_file_size
     from tests.contract.api.test_book_resource_detail_queries import _login
 
-    _login(client, db_session, email="upload-limit@example.com")
+    _login(client, db_session, account="upload-limit@example.com")
     root = tmp_path / "uploads"
     root.mkdir()
     db_session.get(Library, "test-library").root_path = str(root)

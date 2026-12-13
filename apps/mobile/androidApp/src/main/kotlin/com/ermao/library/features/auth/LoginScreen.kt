@@ -74,13 +74,13 @@ enum class LoginEntryAlert { ServerUnavailable, IncompatibleServer, UnsafeSsl }
 fun LoginScreen(
     profiles: List<ServerProfileSnapshot>,
     currentProfileId: String?,
-    savedAccountEmails: Map<String, String>,
+    savedLoginAccounts: Map<String, String>,
     form: LoginFormState,
     isAuthenticating: Boolean,
     alert: LoginEntryAlert?,
     unexpectedFailure: Boolean,
     onServerAddressChanged: (String) -> Unit,
-    onEmailChanged: (String) -> Unit,
+    onAccountChanged: (String) -> Unit,
     onPasswordChanged: (String) -> Unit,
     onLogin: () -> Unit,
     onSelectServer: (String) -> Unit,
@@ -168,17 +168,17 @@ fun LoginScreen(
             )
             Spacer(Modifier.height(theme.spacing.one))
             OutlinedTextField(
-                value = form.email,
-                onValueChange = onEmailChanged,
-                modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.EmailAddress },
+                value = form.account,
+                onValueChange = onAccountChanged,
+                modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Username },
                 enabled = !isAuthenticating,
-                isError = form.emailRequired,
-                label = { Text(stringResource(R.string.login_email_label)) },
+                isError = form.accountRequired,
+                label = { Text(stringResource(R.string.login_account_label)) },
                 supportingText = when {
-                    form.emailRequired -> ({ Text(stringResource(R.string.login_required_email)) })
+                    form.accountRequired -> ({ Text(stringResource(R.string.login_required_account)) })
                     else -> null
                 },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next),
                 singleLine = true,
                 shape = RoundedCornerShape(theme.radii.control),
             )
@@ -271,7 +271,7 @@ fun LoginScreen(
             )
             Spacer(Modifier.height(theme.spacing.two))
             otherProfiles.forEach { profile ->
-                val account = savedAccountEmails[profile.id] ?: profile.baseUrl
+                val account = savedLoginAccounts[profile.id] ?: profile.baseUrl
                 val label = stringResource(R.string.login_server_option_description, profile.displayName, account)
                 Row(
                     modifier = Modifier

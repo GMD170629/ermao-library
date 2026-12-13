@@ -18,7 +18,7 @@ def test_book_merge_surface_is_explicitly_retired(
 
     db_session.add(
         User(
-            email="book-merge-removed@example.com",
+            account="book-merge-removed@example.com",
             name="Book merge removed",
             password_hash=hash_password("starshipnas"),
             role="admin",
@@ -28,7 +28,7 @@ def test_book_merge_surface_is_explicitly_retired(
     db_session.commit()
     login = client.post(
         "/api/auth/login",
-        json={"email": "book-merge-removed@example.com", "password": "starshipnas"},
+        json={"account": "book-merge-removed@example.com", "password": "starshipnas"},
     )
     assert login.status_code == 200
 

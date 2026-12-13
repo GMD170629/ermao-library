@@ -13,7 +13,7 @@ from app.modules.auth.application.ports import (
 
 @dataclass(frozen=True)
 class PasswordCredentials:
-    email: str
+    account: str
     password: str
     client_address: str
 
@@ -21,7 +21,7 @@ class PasswordCredentials:
 @dataclass(frozen=True)
 class AuthenticatedPrincipal:
     user_id: str
-    email: str
+    account: str
 
 
 @dataclass(frozen=True)
@@ -46,10 +46,13 @@ PasswordAuthenticationResult = (
 )
 
 
-def normalize_login_email(email: str) -> str:
+MAX_ACCOUNT_LENGTH = 16
+
+
+def normalize_login_account(account: str) -> str:
     """Preserve the normalization contract used by the existing login route."""
 
-    return email.strip().lower()
+    return account.strip().lower()
 
 
 class AuthenticatePassword:
@@ -62,15 +65,15 @@ class AuthenticatePassword:
         self._password_verification = password_verification
 
     def execute(self, credentials: PasswordCredentials) -> PasswordAuthenticationResult:
-        normalized_email = normalize_login_email(credentials.email)
+        normalized_account = normalize_login_account(credentials.account)
         try:
-            stored = self._credential_reader.find_by_normalized_email(normalized_email)
+            stored = self._credential_reader.find_by_normalized_account(normalized_account)
         finally:
             self._credential_reader.finish_read()
         is_active = stored is not None and stored.status == "active"
         verification = self._password_verification.verify(
             PasswordVerificationRequest(
-                normalized_email=normalized_email,
+                normalized_account=normalized_account,
                 password=credentials.password,
                 stored_password_hash=(
                     stored.password_hash if stored is not None and is_active else None
@@ -86,5 +89,5 @@ class AuthenticatePassword:
         if stored is None or not is_active or not verification.matched:
             return PasswordAuthenticationInvalid()
         return PasswordAuthenticated(
-            principal=AuthenticatedPrincipal(user_id=stored.user_id, email=stored.email)
+            principal=AuthenticatedPrincipal(user_id=stored.user_id, account=stored.account)
         )

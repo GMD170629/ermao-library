@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import hash_password
 from app.models.auth import User
 
-MOBILE_AUTH_EMAIL = "mobile-auth@example.com"
+MOBILE_AUTH_ACCOUNT = "mobile-auth"
 MOBILE_AUTH_PASSWORD = "MobileAuthContract123!"
 
 
@@ -17,7 +17,7 @@ def _create_mobile_user(
     status: str = "active",
 ) -> User:
     user = User(
-        email=MOBILE_AUTH_EMAIL,
+        account=MOBILE_AUTH_ACCOUNT,
         name="Mobile contract",
         password_hash=hash_password(MOBILE_AUTH_PASSWORD),
         role="member",
@@ -42,7 +42,7 @@ def test_mobile_setup_status_and_setup_contract(
         "/api/auth/setup",
         json={
             "name": "  Mobile owner  ",
-            "email": " MOBILE-OWNER@EXAMPLE.COM ",
+            "account": " MOBILE-OWNER ",
             "password": MOBILE_AUTH_PASSWORD,
             "locale": "en-US",
         },
@@ -54,7 +54,7 @@ def test_mobile_setup_status_and_setup_contract(
     assert payload["data"]["initialized"] is True
     assert payload["data"]["user"] == {
         "id": payload["data"]["user"]["id"],
-        "email": "mobile-owner@example.com",
+        "account": "mobile-owner",
         "name": "Mobile owner",
         "role": "admin",
         "status": "active",
@@ -82,7 +82,7 @@ def test_mobile_setup_validation_and_concurrent_setup_contract(
         "/api/auth/setup",
         json={
             "name": "Owner",
-            "email": "not-an-email",
+            "account": "abcdefghijklmnopq",
             "password": "short",
             "locale": "fr-FR",
         },
@@ -91,13 +91,13 @@ def test_mobile_setup_validation_and_concurrent_setup_contract(
     assert invalid.status_code == 422
     assert invalid.json()["ok"] is False
     invalid_fields = {error["loc"][-1] for error in invalid.json()["error"]["details"]}
-    assert invalid_fields == {"email", "password", "locale"}
+    assert invalid_fields == {"account", "password", "locale"}
 
     first = client.post(
         "/api/auth/setup",
         json={
             "name": "Owner",
-            "email": "owner@example.com",
+            "account": "owner",
             "password": MOBILE_AUTH_PASSWORD,
             "locale": "zh-CN",
         },
@@ -108,7 +108,7 @@ def test_mobile_setup_validation_and_concurrent_setup_contract(
         "/api/auth/setup",
         json={
             "name": "Other owner",
-            "email": "other@example.com",
+            "account": "other",
             "password": MOBILE_AUTH_PASSWORD,
             "locale": "zh-CN",
         },
@@ -130,7 +130,7 @@ def test_mobile_login_me_and_logout_contract(
     login = client.post(
         "/api/auth/login",
         json={
-            "email": f" {MOBILE_AUTH_EMAIL.upper()} ",
+            "account": f" {MOBILE_AUTH_ACCOUNT.upper()} ",
             "password": MOBILE_AUTH_PASSWORD,
         },
     )
@@ -161,19 +161,19 @@ def test_mobile_login_failure_taxonomy_contract(
 
     invalid_credentials = client.post(
         "/api/auth/login",
-        json={"email": MOBILE_AUTH_EMAIL, "password": "wrong-password"},
+        json={"account": MOBILE_AUTH_ACCOUNT, "password": "wrong-password"},
     )
     assert invalid_credentials.status_code == 401
     assert invalid_credentials.json()["ok"] is False
 
-    user = db_session.scalar(select(User).where(User.email == MOBILE_AUTH_EMAIL))
+    user = db_session.scalar(select(User).where(User.account == MOBILE_AUTH_ACCOUNT))
     assert user is not None
     user.status = "disabled"
     db_session.commit()
 
     disabled = client.post(
         "/api/auth/login",
-        json={"email": MOBILE_AUTH_EMAIL, "password": MOBILE_AUTH_PASSWORD},
+        json={"account": MOBILE_AUTH_ACCOUNT, "password": MOBILE_AUTH_PASSWORD},
     )
     assert disabled.status_code == 403
     assert disabled.json()["error"]["code"] == "ACCOUNT_DISABLED"
@@ -184,7 +184,7 @@ def test_mobile_login_requires_setup_and_refresh_requires_session(
 ) -> None:
     setup_required = client.post(
         "/api/auth/login",
-        json={"email": MOBILE_AUTH_EMAIL, "password": MOBILE_AUTH_PASSWORD},
+        json={"account": MOBILE_AUTH_ACCOUNT, "password": MOBILE_AUTH_PASSWORD},
     )
     assert setup_required.status_code == 409
     assert setup_required.json()["error"]["details"] == {"code": "SETUP_REQUIRED"}

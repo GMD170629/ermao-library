@@ -28,7 +28,7 @@ def _path_key(relative_path: str) -> str:
 def _login(client, db: Session, *, role: str) -> None:
     user = User(
         id=f"metadata-{role}",
-        email=f"metadata-{role}@example.com",
+        account=f"metadata-{role}@example.com",
         name=f"Metadata {role}",
         password_hash=hash_password(PASSWORD),
         role=role,
@@ -37,7 +37,7 @@ def _login(client, db: Session, *, role: str) -> None:
     db.commit()
     response = client.post(
         "/api/auth/login",
-        json={"email": user.email, "password": PASSWORD},
+        json={"account": user.account, "password": PASSWORD},
     )
     assert response.status_code == 200, response.text
 

@@ -322,14 +322,14 @@ private fun InlineAdministrativeFailure(
 
 internal fun failureText(failure: AdministrativeFailure?, locale: AdministrativeLocale): String {
     val userMessage = when (failure?.code) {
-        "EMAIL_IN_USE" -> if (locale == AdministrativeLocale.ZhCn) "该邮箱已被使用。" else "This email address is already in use."
+        "ACCOUNT_IN_USE" -> if (locale == AdministrativeLocale.ZhCn) "该账号已被使用。" else "This account is already in use."
         "CANNOT_CHANGE_SELF_ADMIN" -> if (locale == AdministrativeLocale.ZhCn) "不能停用或降级当前登录的管理员。" else "You cannot disable or demote the signed-in administrator."
         "LAST_ADMIN_REQUIRED" -> if (locale == AdministrativeLocale.ZhCn) "系统必须至少保留一个有效管理员。" else "At least one active administrator must remain."
         "CANNOT_DELETE_SELF" -> if (locale == AdministrativeLocale.ZhCn) "不能删除当前登录的管理员。" else "You cannot delete the signed-in administrator."
-        "DELETE_CONFIRMATION_MISMATCH" -> if (locale == AdministrativeLocale.ZhCn) "确认邮箱不匹配。" else "The confirmation email does not match."
+        "DELETE_CONFIRMATION_MISMATCH" -> if (locale == AdministrativeLocale.ZhCn) "确认账号不匹配。" else "The confirmation account does not match."
         "INVALID_FOLDER_ACCESS" -> if (locale == AdministrativeLocale.ZhCn) "所选书库权限无效，请重新加载后检查。" else "The selected library grants are invalid. Reload and check them."
-        "INVALID_PASSWORD" -> if (locale == AdministrativeLocale.ZhCn) "密码长度须为 10–128 个字符。" else "The password must contain 10–128 characters."
-        "INVALID_USER" -> if (locale == AdministrativeLocale.ZhCn) "请检查姓名、邮箱、密码和书库权限。" else "Check the name, email, password and library grants."
+        "INVALID_PASSWORD" -> if (locale == AdministrativeLocale.ZhCn) "密码长度须为 6–128 个字符。" else "The password must contain 6–128 characters."
+        "INVALID_USER" -> if (locale == AdministrativeLocale.ZhCn) "请检查姓名、账号、密码和书库权限。" else "Check the name, account, password and library grants."
         else -> null
     }
     return userMessage ?: when (failure?.kind) {

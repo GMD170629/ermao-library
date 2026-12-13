@@ -16,7 +16,7 @@ import org.junit.Assert.assertTrue
 @Serializable
 internal class ReleaseAudioFixture(
     val baseUrl: String,
-    val email: String,
+    val account: String,
     val password: String,
     val bookId: String,
     val resourceId: String,
@@ -61,7 +61,7 @@ internal class PrivateAudioFixture(
                 bytes.fill(0)
             }
             assertTrue("RG04_FIXTURE_FIELDS_REQUIRED",
-                listOf(value.baseUrl, value.email, value.password, value.bookId, value.resourceId,
+                listOf(value.baseUrl, value.account, value.password, value.bookId, value.resourceId,
                     value.assetId, value.mimeType, value.sourceApiPath).all(String::isNotBlank))
             assertTrue("RG04_FIXTURE_DURATION_TOO_SHORT", value.expectedDurationMillis > 12_000)
             assertTrue("RG04_FIXTURE_SOURCE_PATH", value.sourceApiPath.startsWith("/api/"))

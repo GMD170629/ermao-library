@@ -2,29 +2,29 @@ import SwiftUI
 
 struct SecuritySettingsView: View {
     private enum Tab: Hashable {
-        case email
+        case account
         case password
     }
 
     @ObservedObject var viewModel: SettingsViewModel
 
-    @State private var tab: Tab = .email
-    @State private var email: String
-    @State private var emailCurrentPassword = ""
+    @State private var tab: Tab = .account
+    @State private var account: String
+    @State private var accountCurrentPassword = ""
     @State private var currentPassword = ""
     @State private var newPassword = ""
     @State private var confirmation = ""
 
     init(viewModel: SettingsViewModel) {
         self.viewModel = viewModel
-        _email = State(initialValue: viewModel.snapshot.account.email)
+        _account = State(initialValue: viewModel.snapshot.account.account)
     }
 
     var body: some View {
         SettingsScreen("settings.security.title") {
             Section {
                 SettingsTabPicker("settings.security.title", selection: $tab) {
-                    Text("settings.security.email.tab").tag(Tab.email)
+                    Text("settings.security.account.tab").tag(Tab.account)
                     Text("settings.security.password.tab").tag(Tab.password)
                 }
                 .disabled(viewModel.isBusy)
@@ -32,8 +32,8 @@ struct SecuritySettingsView: View {
             }
 
             switch tab {
-            case .email:
-                emailForm
+            case .account:
+                accountForm
             case .password:
                 passwordForm
             }
@@ -54,36 +54,36 @@ struct SecuritySettingsView: View {
     }
 
     @ViewBuilder
-    private var emailForm: some View {
+    private var accountForm: some View {
         Section {
-            SettingsTextInputRow("me.email") {
-                TextField("me.email", text: $email)
+            SettingsTextInputRow("me.account") {
+                TextField("me.account", text: $account)
                     .labelsHidden()
-                    .textContentType(.emailAddress)
-                    .keyboardType(.emailAddress)
+                    .textContentType(.username)
+                    .keyboardType(.default)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .accessibilityHint(Text("settings.security.email.hint"))
+                    .accessibilityHint(Text("settings.security.account.hint"))
             }
             SettingsTextInputRow("settings.security.currentPassword") {
-                SecureField("settings.security.currentPassword", text: $emailCurrentPassword)
+                SecureField("settings.security.currentPassword", text: $accountCurrentPassword)
                     .labelsHidden()
                     .textContentType(.password)
                     .submitLabel(.done)
                     .onSubmit {
-                        guard !emailSaveIsDisabled else { return }
-                        saveEmail()
+                        guard !accountSaveIsDisabled else { return }
+                        saveAccount()
                     }
             }
         } header: {
-            SettingsSectionHeader("settings.security.email.section")
+            SettingsSectionHeader("settings.security.account.section")
         } footer: {
             VStack(alignment: .leading, spacing: .spaceHalf) {
-                Text("settings.security.email.footer")
-                if !email.isEmpty && !emailIsValid {
-                    validationMessage("settings.security.email.invalid")
+                Text("settings.security.account.footer")
+                if account != viewModel.snapshot.account.account && !account.isEmpty && !accountIsValid {
+                    validationMessage("settings.security.account.invalid")
                 }
-                if emailCurrentPassword.count > SettingsInputValidation.maximumPasswordLength {
+                if accountCurrentPassword.count > SettingsInputValidation.maximumPasswordLength {
                     validationMessage("settings.security.currentPassword.maximum")
                 }
             }
@@ -135,8 +135,8 @@ struct SecuritySettingsView: View {
 
     private var currentSaveTitle: LocalizedStringKey {
         switch tab {
-        case .email:
-            "settings.security.email.save"
+        case .account:
+            "settings.security.account.save"
         case .password:
             "settings.security.changePassword.action"
         }
@@ -144,8 +144,8 @@ struct SecuritySettingsView: View {
 
     private var currentSaveIsWorking: Bool {
         switch tab {
-        case .email:
-            viewModel.isWorking(.savingEmail)
+        case .account:
+            viewModel.isWorking(.savingAccount)
         case .password:
             viewModel.isWorking(.changingPassword)
         }
@@ -154,22 +154,22 @@ struct SecuritySettingsView: View {
     private var currentSaveIsDisabled: Bool {
         if viewModel.isBusy { return true }
         return switch tab {
-        case .email:
-            emailSaveIsDisabled
+        case .account:
+            accountSaveIsDisabled
         case .password:
             passwordSaveIsDisabled
         }
     }
 
-    private var emailIsValid: Bool {
-        SettingsInputValidation.isValidEmail(email)
+    private var accountIsValid: Bool {
+        SettingsInputValidation.isValidAccount(account)
     }
 
-    private var emailSaveIsDisabled: Bool {
-        let normalizedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !emailIsValid ||
-            !SettingsInputValidation.isValidCurrentPassword(emailCurrentPassword) ||
-            normalizedEmail == viewModel.snapshot.account.email
+    private var accountSaveIsDisabled: Bool {
+        let normalizedAccount = account.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !accountIsValid ||
+            !SettingsInputValidation.isValidCurrentPassword(accountCurrentPassword) ||
+            normalizedAccount == viewModel.snapshot.account.account
     }
 
     private var passwordSaveIsDisabled: Bool {
@@ -181,18 +181,18 @@ struct SecuritySettingsView: View {
 
     private func saveCurrentTab() {
         switch tab {
-        case .email:
-            saveEmail()
+        case .account:
+            saveAccount()
         case .password:
             changePassword()
         }
     }
 
-    private func saveEmail() {
+    private func saveAccount() {
         Task {
-            if await viewModel.saveEmail(email, currentPassword: emailCurrentPassword) {
-                email = viewModel.snapshot.account.email
-                emailCurrentPassword = ""
+            if await viewModel.saveAccount(account, currentPassword: accountCurrentPassword) {
+                account = viewModel.snapshot.account.account
+                accountCurrentPassword = ""
             }
         }
     }

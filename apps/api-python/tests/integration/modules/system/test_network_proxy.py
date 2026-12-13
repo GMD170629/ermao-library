@@ -124,19 +124,19 @@ def test_new_requests_observe_saved_proxy_and_draft_does_not_publish(
     for role in ("member", "admin"):
         db_session.add(
             User(
-                email=f"{role}@example.com",
+                account=f"{role}@example.com",
                 name=role,
                 role=role,
                 password_hash=hash_password("proxy-test-password"),
             )
         )
     db_session.commit()
-    credentials = {"email": "member@example.com", "password": "proxy-test-password"}
+    credentials = {"account": "member@example.com", "password": "proxy-test-password"}
     assert client.post("/api/auth/login", json=credentials).is_success
     assert client.get(endpoint).status_code == 403
     assert client.put(endpoint, json={}).status_code == 403
     assert client.post(endpoint + "/test", json={}).status_code == 403
-    credentials["email"] = "admin@example.com"
+    credentials["account"] = "admin@example.com"
     assert client.post("/api/auth/login", json=credentials).is_success
 
     probed = []
@@ -277,7 +277,7 @@ def test_signed_in_reader_gets_official_release_summary_and_notes(
     assert client.get(endpoint).status_code == 401
     db_session.add(
         User(
-            email="rel-reader@example.com",
+            account="rel-reader@example.com",
             name="Reader",
             role="member",
             password_hash=hash_password("release-test-password"),
@@ -286,7 +286,7 @@ def test_signed_in_reader_gets_official_release_summary_and_notes(
     db_session.commit()
     assert client.post(
         "/api/auth/login",
-        json={"email": "rel-reader@example.com", "password": "release-test-password"},
+        json={"account": "rel-reader@example.com", "password": "release-test-password"},
     ).is_success
     requests = []
 

@@ -1400,7 +1400,7 @@ def test_audio_resource_batches_reuse_tracks_and_finalize_once(
     db.add(
         User(
             id="audio-reader",
-            email="audio@example.test",
+            account="audio@example.test",
             name="Listener",
             password_hash="fixture",
         )
@@ -2114,7 +2114,7 @@ def test_unchanged_directory_continue_recovers_failed_resource(
     db.add(
         User(
             id="retry-reader",
-            email="retry@example.test",
+            account="retry@example.test",
             name="Reader",
             password_hash="fixture",
         )

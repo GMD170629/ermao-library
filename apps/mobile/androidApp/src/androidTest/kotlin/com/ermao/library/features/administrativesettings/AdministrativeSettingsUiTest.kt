@@ -44,7 +44,7 @@ class AdministrativeSettingsUiTest {
             }
         }
         compose.onNodeWithText("Name").performTextInput("Reader")
-        compose.onNodeWithText("Email").performTextInput("reader@example.com")
+        compose.onNodeWithText("Account (1–16 characters)").performTextInput("读者 A")
         compose.onNodeWithText("Initial password").performTextInput("1234567890")
         compose.onNodeWithText(AdministrativeCopy.ManualImports.text(AdministrativeLocale.EnUs)).performScrollTo().performClick()
         compose.onNodeWithText("Library one").performScrollTo().performClick()

@@ -27,7 +27,6 @@ from app.modules.auth.infrastructure.transactions import (
     delete_expired_or_disabled_sessions,
     list_library_ids,
     persist_account_avatar,
-    persist_account_email,
     persist_account_name,
     persist_account_password,
     persist_admin_password_reset,
@@ -36,6 +35,7 @@ from app.modules.auth.infrastructure.transactions import (
     persist_admin_user_update,
     persist_confirmed_password_reset,
     persist_initial_setup,
+    persist_login_account,
     persist_login_session,
     persist_logout,
     persist_password_reset_request,
@@ -49,8 +49,8 @@ from app.modules.auth.infrastructure.user_administration import (
     SqlAlchemyUserAdministrationGateway,
 )
 from app.modules.auth.infrastructure.user_management_queries import (
+    account_in_use,
     active_admin_count,
-    email_in_use,
     get_user,
     list_users,
     refresh_user,
@@ -84,6 +84,7 @@ def build_user_administration_use_cases(
 
 
 __all__ = [
+    "account_in_use",
     "active_admin_count",
     "build_avatar_image_store",
     "build_get_account_avatar",
@@ -91,12 +92,10 @@ __all__ = [
     "build_password_authenticator",
     "build_user_administration_use_cases",
     "delete_expired_or_disabled_sessions",
-    "email_in_use",
     "get_user",
     "list_library_ids",
     "list_users",
     "persist_account_avatar",
-    "persist_account_email",
     "persist_account_name",
     "persist_account_password",
     "persist_admin_password_reset",
@@ -105,6 +104,7 @@ __all__ = [
     "persist_admin_user_update",
     "persist_confirmed_password_reset",
     "persist_initial_setup",
+    "persist_login_account",
     "persist_login_session",
     "persist_logout",
     "persist_password_reset_request",

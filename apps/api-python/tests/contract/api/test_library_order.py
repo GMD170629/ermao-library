@@ -14,7 +14,7 @@ def _setup_admin(client: TestClient) -> None:
         "/api/auth/setup",
         json={
             "name": "Library owner",
-            "email": "library-order@example.com",
+            "account": "library-order",
             "password": "library-order-password",
         },
     )

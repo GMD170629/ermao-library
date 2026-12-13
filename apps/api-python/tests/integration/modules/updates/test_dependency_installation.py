@@ -220,8 +220,8 @@ def test_api_confirmation_and_mutex(client, db_session, installed, downloads):
     prepare.change_target(p)
     downloads.updates.prepare(True, "1.0.4")
     state = prepare.finish(downloads)
-    user = _create_user(db_session, email="d3@example.com", role="admin")
-    _login(client, user.email)
+    user = _create_user(db_session, account="d3@example.com", role="admin")
+    _login(client, user.account)
     client.app.dependency_overrides[use_cases] = lambda: downloads.updates
     try:
         payload = {

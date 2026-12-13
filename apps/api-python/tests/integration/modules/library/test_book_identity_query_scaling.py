@@ -37,7 +37,7 @@ def test_book_count_is_metadata_free_and_page_hydration_is_bounded(db_session, p
     now = datetime.now(UTC)
     user = User(
         id="scale-admin",
-        email="scale-admin@example.test",
+        account="scale-admin@example.test",
         name="scale",
         role="admin",
         password_hash="test",
@@ -176,7 +176,7 @@ def test_book_identity_indexes_restart(tmp_path, partial):
 def test_nearer_end_pages_preserve_order_nulls_ties_and_partial_last_page(db_session, sort, direction):
     db = db_session
     now = datetime.now(UTC)
-    user = User(id="page-admin", email="page@example.test", name="page", role="admin", password_hash="test")
+    user = User(id="page-admin", account="page@example.test", name="page", role="admin", password_hash="test")
     db.add(user)
     for i in range(31):
         db.add(LibrarySourceNode(

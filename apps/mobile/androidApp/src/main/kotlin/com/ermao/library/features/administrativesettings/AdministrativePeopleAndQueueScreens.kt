@@ -198,7 +198,7 @@ fun UsersScreen(
         AdministrativeTextField(search, { search = it }, AdministrativeCopy.Search, locale, textAlign = TextAlign.Start)
         PageStateContent(state, locale, onRetry) { snapshot ->
             val filteredUsers = snapshot.users.filter { user ->
-                (search.isBlank() || user.displayName.contains(search, true) || user.email.contains(search, true)) &&
+                (search.isBlank() || user.displayName.contains(search, true) || user.account.contains(search, true)) &&
                     (enabledFilter == null || user.enabled == enabledFilter)
             }
             if (filteredUsers.isEmpty()) {
@@ -211,7 +211,7 @@ fun UsersScreen(
                 AdministrativeNavigationRow(
                     title = user.displayName,
                     summary = listOf(
-                        user.email,
+                        user.account,
                         user.role.copy().text(locale),
                         if (user.enabled) AdministrativeCopy.Enabled.text(locale) else AdministrativeCopy.Disabled.text(locale),
                     ).joinToString(" · "),
@@ -242,7 +242,7 @@ fun UserEditScreen(
 ) {
     val snapshot = state.snapshot
     val initial = remember(snapshot) {
-        UserDraft(snapshot?.user?.id, snapshot?.user?.displayName.orEmpty(), snapshot?.user?.email.orEmpty(),
+        UserDraft(snapshot?.user?.id, snapshot?.user?.displayName.orEmpty(), snapshot?.user?.account.orEmpty(),
             snapshot?.user?.role ?: UserRole.Member, snapshot?.user?.enabled ?: true, null,
             snapshot?.canManageSystem ?: false, snapshot?.canViewManualImports ?: false,
             snapshot?.selectedSourceIds.orEmpty(), snapshot?.user?.locale ?: AdministrativeLocale.ZhCn)
@@ -261,14 +261,14 @@ fun UserEditScreen(
         locale = locale, onBack = leave, modifier = modifier,
         toolbarActions = {
             AdministrativeSaveAction(AdministrativeCopy.SaveUser, locale,
-                enabled = snapshot != null && !busy && dirty && draft.sharedDraft().isValid(draft.id == null),
+                enabled = snapshot != null && !busy && dirty && draft.sharedDraft().isValidForSave(draft.id == null, snapshot.user?.account),
                 working = busy, onClick = { onCommand(AdministrativeCommand.SaveUser(draft)) })
         },
     ) {
         PageStateContent(state, locale, onRetry) { current ->
             AdministrativeSection(AdministrativeCopy.Users, locale)
             AdministrativeTextField(draft.displayName, { if (!busy) draft = draft.copy(displayName = it) }, AdministrativeCopy.UserName, locale, enabled = !busy)
-            AdministrativeTextField(draft.email, { if (!busy) draft = draft.copy(email = it) }, AdministrativeCopy.Email, locale, enabled = !busy)
+            AdministrativeTextField(draft.account, { if (!busy) draft = draft.copy(account = it) }, AdministrativeCopy.Account, locale, enabled = !busy)
             if (draft.id == null) {
                 AdministrativeTextField(draft.initialPassword.orEmpty(), { if (!busy) draft = draft.copy(initialPassword = it.ifEmpty { null }) },
                     AdministrativeCopy.InitialPassword, locale, password = true, supporting = AdministrativeCopy.InitialPasswordHint.text(locale), enabled = !busy)
@@ -356,12 +356,12 @@ private fun UserDeletionDialog(
         title = { Text(AdministrativeCopy.DeleteUserTitle.text(locale)) },
         text = { Column {
             Text(AdministrativeCopy.PermanentDeleteHint.text(locale))
-            Text(user.email)
-            AdministrativeTextField(confirmation, { if (!busy) confirmation = it }, AdministrativeCopy.DeleteEmailConfirmation, locale, enabled = !busy)
+            Text(user.account)
+            AdministrativeTextField(confirmation, { if (!busy) confirmation = it }, AdministrativeCopy.DeleteAccountConfirmation, locale, enabled = !busy)
             if (failure != null) Text(failureText(failure, locale))
         } },
         confirmButton = { OutlinedButton(
-            enabled = !busy && com.ermao.library.shared.modules.administrativesettings.isValidManagedUserDeletionConfirmation(user.email, confirmation),
+            enabled = !busy && com.ermao.library.shared.modules.administrativesettings.isValidManagedUserDeletionConfirmation(user.account, confirmation),
             onClick = { onCommand(AdministrativeCommand.DeleteUser(user.id, confirmation)) },
         ) { Text(AdministrativeCopy.DeleteUser.text(locale)) } },
         dismissButton = { OutlinedButton(onClick = onDismiss, enabled = !busy) { Text(AdministrativeCopy.Cancel.text(locale)) } },

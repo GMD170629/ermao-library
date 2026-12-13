@@ -120,7 +120,7 @@ async function fulfillApi(route: Route, snapshot: Record<string, unknown> | null
       }
     } } });
   }
-  if (pathname === '/api/auth/me') return route.fulfill({ json: { ok: true, data: { user: { id: 'user-e2e', email: 'e2e@example.com', name: 'E2E', role: 'admin' }, authorization: { isAdmin: true, canManageSystem: true, allLibraryScopes: true, libraryIds: [], canViewManualImports: true, authzVersion: 1 } } } });
+  if (pathname === '/api/auth/me') return route.fulfill({ json: { ok: true, data: { user: { id: 'user-e2e', account: 'e2e@example.com', name: 'E2E', role: 'admin' }, authorization: { isAdmin: true, canManageSystem: true, allLibraryScopes: true, libraryIds: [], canViewManualImports: true, authzVersion: 1 } } } });
   return route.fulfill({ json: { ok: true, data: {} } });
 }
 
@@ -834,9 +834,9 @@ test('reader keeps scrolling and paging across logout and login on this device',
     await expect(option).toHaveAttribute('aria-pressed', 'true');
     await page.goto('/settings');
     await page.getByRole('button', { name: '退出登录' }).click();
-    await expect(page.getByLabel('邮箱', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('账号', { exact: true })).toBeVisible();
     expect(signedIn).toBe(false);
-    await page.getByLabel('邮箱', { exact: true }).fill('e2e@example.com');
+    await page.getByLabel('账号', { exact: true }).fill('e2e@example.com');
     await page.getByLabel('密码').fill('test-password');
     await page.getByRole('button', { name: '登录', exact: true }).click();
     await page.waitForURL('**/library');

@@ -96,7 +96,7 @@ class KtorPersonalSettingsRepositoryTest {
 
         assertIs<PersonalSettingsResult.Content<*>>(harness.repository.updateName(context(), "  New Reader  "))
         assertIs<PersonalSettingsResult.Content<*>>(
-            harness.repository.updateEmail(context(), " new@example.com ", "current-secret"),
+            harness.repository.updateAccount(context(), " new ", "current-secret"),
         )
         assertIs<PersonalSettingsResult.Content<*>>(
             harness.repository.updatePassword(context(), "current-secret", "new-password"),
@@ -113,7 +113,7 @@ class KtorPersonalSettingsRepositoryTest {
         assertEquals(
             listOf(
                 HttpMethod.Patch to "/base/api/auth/account/name",
-                HttpMethod.Patch to "/base/api/auth/account/email",
+                HttpMethod.Patch to "/base/api/auth/account/login-account",
                 HttpMethod.Patch to "/base/api/auth/account/password",
                 HttpMethod.Patch to "/base/api/auth/preferences",
                 HttpMethod.Delete to "/base/api/auth/avatar",
@@ -123,7 +123,7 @@ class KtorPersonalSettingsRepositoryTest {
         )
         assertEquals("""{"name":"New Reader"}""", harness.requests[0].body)
         assertEquals(
-            """{"email":"new@example.com","currentPassword":"current-secret"}""",
+            """{"account":"new","currentPassword":"current-secret"}""",
             harness.requests[1].body,
         )
         assertEquals(
@@ -195,7 +195,7 @@ class KtorPersonalSettingsRepositoryTest {
     }
 
     @Test
-    fun legacyAccountEmailStatusMapsToEndpointCodeWithoutUsingLocalizedMessage() = runBlocking {
+    fun legacyLoginAccountStatusMapsToEndpointCodeWithoutUsingLocalizedMessage() = runBlocking {
         val harness =
             Harness(
                 Response(
@@ -205,7 +205,7 @@ class KtorPersonalSettingsRepositoryTest {
             )
 
         val failure = assertIs<PersonalSettingsResult.Failure>(
-            harness.repository.updateEmail(context(), "reader@example.com", "wrong-password"),
+            harness.repository.updateAccount(context(), "reader", "wrong-password"),
         )
 
         assertEquals(PersonalSettingsErrorKind.Validation, failure.error.kind)
@@ -232,9 +232,9 @@ class KtorPersonalSettingsRepositoryTest {
                 ),
                 ErrorCase(
                     statusCode = 409,
-                    errorBody = """{"message":"邮箱已占用","code":"EMAIL_IN_USE"}""",
+                    errorBody = """{"message":"账号已占用","code":"ACCOUNT_IN_USE"}""",
                     expectedKind = PersonalSettingsErrorKind.Conflict,
-                    expectedCode = "EMAIL_IN_USE",
+                    expectedCode = "ACCOUNT_IN_USE",
                 ),
                 ErrorCase(
                     statusCode = 413,
@@ -275,7 +275,7 @@ class KtorPersonalSettingsRepositoryTest {
             assertEquals(case.expectedCode, failure.error.code)
             assertEquals(case.expectedFields, failure.error.fieldViolations.map { violation -> violation.field })
             assertEquals(false, failure.toString().contains("请重新登录"))
-            assertEquals(false, failure.toString().contains("邮箱已占用"))
+            assertEquals(false, failure.toString().contains("账号已占用"))
             assertEquals(false, failure.toString().contains("文件过大"))
             assertEquals(false, failure.toString().contains("请求过于频繁"))
             assertEquals(false, failure.toString().contains("稍后再试"))
@@ -449,11 +449,11 @@ class KtorPersonalSettingsRepositoryTest {
 
     private companion object {
         const val USER =
-            """{"ok":true,"data":{"user":{"id":"user-1","email":"reader@example.com","name":"Reader","role":"member","status":"active","canManageSystem":false,"canViewManualImports":false,"authzVersion":7,"avatarUrl":"/api/auth/avatar"}}}"""
+            """{"ok":true,"data":{"user":{"id":"user-1","account":"reader","name":"Reader","role":"member","status":"active","canManageSystem":false,"canViewManualImports":false,"authzVersion":7,"avatarUrl":"/api/auth/avatar"}}}"""
         const val USER_WITHOUT_AVATAR =
-            """{"ok":true,"data":{"user":{"id":"user-1","email":"reader@example.com","name":"Reader","role":"member","status":"active","canManageSystem":false,"canViewManualImports":false,"authzVersion":7,"avatarUrl":null}}}"""
+            """{"ok":true,"data":{"user":{"id":"user-1","account":"reader","name":"Reader","role":"member","status":"active","canManageSystem":false,"canViewManualImports":false,"authzVersion":7,"avatarUrl":null}}}"""
         const val SESSION =
-            """{"ok":true,"data":{"user":{"id":"user-1","email":"reader@example.com","name":"Reader","role":"member","status":"active","canManageSystem":false,"canViewManualImports":false,"authzVersion":7,"avatarUrl":"/api/auth/avatar","locale":"en-US"},"authorization":{"isAdmin":false,"canManageSystem":false,"allLibraryScopes":true,"libraryIds":[],"canViewManualImports":false,"authzVersion":7},"preferences":{"locale":"en-US","audio.playbackRate":1.25}}}"""
+            """{"ok":true,"data":{"user":{"id":"user-1","account":"reader","name":"Reader","role":"member","status":"active","canManageSystem":false,"canViewManualImports":false,"authzVersion":7,"avatarUrl":"/api/auth/avatar","locale":"en-US"},"authorization":{"isAdmin":false,"canManageSystem":false,"allLibraryScopes":true,"libraryIds":[],"canViewManualImports":false,"authzVersion":7},"preferences":{"locale":"en-US","audio.playbackRate":1.25}}}"""
         const val PASSWORD_CHANGED =
             """{"ok":true,"data":{"passwordChanged":true,"requiresLogin":true}}"""
         const val PREFERENCES_ZH =

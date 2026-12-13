@@ -2,7 +2,7 @@ import Foundation
 
 enum AdministrativeCopyKey: String, CaseIterable, Sendable {
     case userStatusActive, userStatusDisabled
-    case userName, initialPassword, initialPasswordHint, interfaceLanguage, managementPermissions, libraryPermissions, adminPermissionsHint, managementPermissionsHint, emptyPermissionsHint, manualImportsHint, createdAt, resetSessionsHint, deleteEmailConfirmation, permanentDeleteHint, discardUserChanges, discardChanges, back
+    case userName, initialPassword, initialPasswordHint, interfaceLanguage, managementPermissions, libraryPermissions, adminPermissionsHint, managementPermissionsHint, emptyPermissionsHint, manualImportsHint, createdAt, resetSessionsHint, deleteAccountConfirmation, permanentDeleteHint, discardUserChanges, discardChanges, back
     case managementTitle, librarySection, organizeSection, serviceSection, systemSection
     case librarySources, importTasks, importPreferences, organizeQueue
     case metadataProviders, usersPermissions, emailKindle, kindleQueue, opds, backups
@@ -15,7 +15,7 @@ enum AdministrativeCopyKey: String, CaseIterable, Sendable {
     case passwordConfigured, sendTestEmail, smtpTestSucceeded, saveKindle, saveSMTP
     case kindleQueueTitle, sending, sent, queued, taskCancel, taskRetry, taskDelete
     case deleteKindleTitle, deleteKindleMessage
-    case usersTitle, newUser, displayName, email, role, member, administrator, accountStatus
+    case usersTitle, newUser, displayName, email, account, role, member, administrator, accountStatus
     case enableAccount, disableAccount, deleteUser, editUser, accessScope, resetPassword
     case newPassword, confirmPassword, resetAndRequireLogin, deleteUserTitle, deleteUserMessage
     case manageSystemPermission, accountLanguage
@@ -80,14 +80,14 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
 
     func userFailure(_ code: String) -> String? {
         switch code {
-        case "EMAIL_IN_USE": return locale == .zhCN ? "该邮箱已被使用。" : "This email address is already in use."
+        case "ACCOUNT_IN_USE": return locale == .zhCN ? "该账号已被使用。" : "This account is already in use."
         case "CANNOT_CHANGE_SELF_ADMIN": return locale == .zhCN ? "不能停用或降级当前登录的管理员。" : "You cannot disable or demote the signed-in administrator."
         case "LAST_ADMIN_REQUIRED": return locale == .zhCN ? "系统必须至少保留一个有效管理员。" : "At least one active administrator must remain."
         case "CANNOT_DELETE_SELF": return locale == .zhCN ? "不能删除当前登录的管理员。" : "You cannot delete the signed-in administrator."
-        case "DELETE_CONFIRMATION_MISMATCH": return locale == .zhCN ? "确认邮箱不匹配。" : "The confirmation email does not match."
+        case "DELETE_CONFIRMATION_MISMATCH": return locale == .zhCN ? "确认账号不匹配。" : "The confirmation account does not match."
         case "INVALID_FOLDER_ACCESS": return locale == .zhCN ? "所选书库权限无效，请重新加载后检查。" : "The selected library grants are invalid. Reload and check them."
-        case "INVALID_PASSWORD": return locale == .zhCN ? "密码长度须为 10–128 个字符。" : "The password must contain 10–128 characters."
-        case "INVALID_USER": return locale == .zhCN ? "请检查姓名、邮箱、密码和书库权限。" : "Check the name, email, password and library grants."
+        case "INVALID_PASSWORD": return locale == .zhCN ? "密码长度须为 6–128 个字符。" : "The password must contain 6–128 characters."
+        case "INVALID_USER": return locale == .zhCN ? "请检查姓名、账号、密码和书库权限。" : "Check the name, account, password and library grants."
         default: return nil
         }
     }
@@ -109,7 +109,7 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .userStatusActive: "Active", .userStatusDisabled: "Disabled",
         .userName: "Name",
         .initialPassword: "Initial password",
-        .initialPasswordHint: "Use at least 10 characters and share it with the user securely.",
+        .initialPasswordHint: "Use at least 6 characters and share it with the user securely.",
         .interfaceLanguage: "Interface Language",
         .managementPermissions: "Management permissions",
         .libraryPermissions: "Library access",
@@ -119,7 +119,7 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .manualImportsHint: "Content that does not belong to a library",
         .createdAt: "Created",
         .resetSessionsHint: "Saving will immediately revoke this user's sessions on every device.",
-        .deleteEmailConfirmation: "Enter the user’s email to confirm",
+        .deleteAccountConfirmation: "Enter the user’s account to confirm",
         .permanentDeleteHint: "This permanently deletes the user's progress, preferences, bookmarks, shelves, grants, and sessions.",
         .discardUserChanges: "Discard unsaved changes?",
         .discardChanges: "Discard changes",
@@ -150,7 +150,7 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .sent: "Sent", .queued: "Queued", .taskCancel: "Cancel Task", .taskRetry: "Retry Task",
         .taskDelete: "Delete Task", .deleteKindleTitle: "Delete this send task?",
         .deleteKindleMessage: "A deleted task cannot be recovered.", .usersTitle: "Users & Permissions",
-        .newUser: "New User", .displayName: "Display Name", .email: "Email", .role: "Role",
+        .newUser: "New User", .displayName: "Display Name", .email: "Email", .account: "Account (1–16 characters)", .role: "Role",
         .member: "Member", .administrator: "Administrator", .accountStatus: "Account Status",
         .enableAccount: "Enable Account", .disableAccount: "Disable Account", .deleteUser: "Permanently delete",
         .editUser: "Edit User", .accessScope: "Access Scope", .resetPassword: "Reset Password",
@@ -261,7 +261,7 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .userStatusActive: "有效", .userStatusDisabled: "已停用",
         .userName: "姓名",
         .initialPassword: "初始密码",
-        .initialPasswordHint: "至少 10 个字符，由管理员安全地告知用户。",
+        .initialPasswordHint: "至少 6 个字符，由管理员安全地告知用户。",
         .interfaceLanguage: "界面语言",
         .managementPermissions: "管理权限",
         .libraryPermissions: "书库权限",
@@ -271,7 +271,7 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .manualImportsHint: "不属于书库的内容",
         .createdAt: "创建于",
         .resetSessionsHint: "保存后会立即撤销该用户在所有设备上的会话。",
-        .deleteEmailConfirmation: "输入用户邮箱以确认",
+        .deleteAccountConfirmation: "输入用户账号以确认",
         .permanentDeleteHint: "此操作会删除该用户的进度、偏好、书签、书架、授权和会话，且无法恢复。",
         .discardUserChanges: "放弃未保存的修改？",
         .discardChanges: "放弃修改",
@@ -297,7 +297,7 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .saveKindle: "保存 Kindle 设置", .saveSMTP: "保存 SMTP 设置", .kindleQueueTitle: "Kindle 发送队列",
         .sending: "发送中", .sent: "已发送", .queued: "排队中", .taskCancel: "取消任务", .taskRetry: "重试任务",
         .taskDelete: "删除任务", .deleteKindleTitle: "删除此发送任务？", .deleteKindleMessage: "删除后将无法恢复。",
-        .usersTitle: "用户与权限", .newUser: "新增", .displayName: "显示名称", .email: "邮箱", .role: "角色",
+        .usersTitle: "用户与权限", .newUser: "新增", .displayName: "显示名称", .email: "邮箱", .account: "账号（1–16 个字符）", .role: "角色",
         .member: "普通用户", .administrator: "管理员", .accountStatus: "账户状态", .enableAccount: "启用账户",
         .disableAccount: "停用账户", .deleteUser: "永久删除", .editUser: "编辑用户", .accessScope: "访问范围",
         .resetPassword: "重置密码", .newPassword: "新密码", .confirmPassword: "确认新密码",

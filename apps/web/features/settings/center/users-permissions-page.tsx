@@ -1,5 +1,6 @@
 'use client';
 
+import { exceedsAccountLimit } from '../login-account';
 import { KeyRound, Plus, Save, ShieldCheck, Trash2, UserRoundCheck, UserRoundX } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Button } from '../../../components/ui/button';
@@ -15,7 +16,7 @@ type UserStatus = 'active' | 'disabled';
 type ManagedUser = {
   id: string;
   name: string;
-  email: string;
+  account: string;
   role: UserRole;
   status: UserStatus;
   canManageSystem: boolean;
@@ -34,7 +35,7 @@ type Library = {
 
 type UserForm = {
   name: string;
-  email: string;
+  account: string;
   password: string;
   role: UserRole;
   status: UserStatus;
@@ -46,7 +47,7 @@ type UserForm = {
 
 const emptyForm: UserForm = {
   name: '',
-  email: '',
+  account: '',
   password: '',
   role: 'member',
   status: 'active',
@@ -59,7 +60,7 @@ const emptyForm: UserForm = {
 function formFromUser(user: ManagedUser): UserForm {
   return {
     name: user.name,
-    email: user.email,
+    account: user.account,
     password: '',
     role: user.role,
     status: user.status,
@@ -163,11 +164,15 @@ export function UsersPermissionsPage() {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (saving) return;
+    if (!form.account.trim()) return toast.error(t('请输入登录账号'));
+    if (exceedsAccountLimit(form.account, creating ? undefined : selected?.account)) {
+      return toast.error(t('账号长度不能超过 16 个字符'));
+    }
     setSaving(true);
     try {
       const body = {
         name: form.name.trim(),
-        email: form.email.trim(),
+        account: form.account.trim(),
         role: form.role,
         status: form.status,
         canManageSystem: form.role === 'member' && form.canManageSystem,
@@ -284,7 +289,7 @@ export function UsersPermissionsPage() {
                     <span data-i18n-skip className="truncate text-sm font-semibold text-[#292623]">{user.name}</span>
                     {user.status === 'disabled' ? <span className="rounded-full bg-[#EAE6E1] px-2 py-0.5 text-[10px] text-[#746E68]">{t('已停用')}</span> : null}
                   </span>
-                  <span data-i18n-skip className="mt-1 block truncate text-xs text-[#817A73]">{user.email}</span>
+                  <span data-i18n-skip className="mt-1 block truncate text-xs text-[#817A73]">{user.account}</span>
                   <span className="mt-1.5 block text-[11px] text-[#9A938C]">
                     {user.role === 'admin' ? t('管理员') : user.canManageSystem ? t('系统管理用户') : t('普通用户')}
                   </span>
@@ -326,14 +331,14 @@ export function UsersPermissionsPage() {
               <input required maxLength={40} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} className="mt-2 h-11 w-full rounded-xl border border-[#DCD7D1] px-3 outline-none focus:border-[#E9775C] focus:ring-2 focus:ring-[#FAD9D0]" />
             </label>
             <label className="text-sm font-medium text-[#3E3935]">
-              {t('邮箱')}
-              <input required type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} className="mt-2 h-11 w-full rounded-xl border border-[#DCD7D1] px-3 outline-none focus:border-[#E9775C] focus:ring-2 focus:ring-[#FAD9D0]" />
+              {t('账号')} <span className="font-normal">({t('1–16 个字符')})</span>
+              <input required type="text" autoComplete="username" value={form.account} onChange={(event) => setForm({ ...form, account: event.target.value })} className="mt-2 h-11 w-full rounded-xl border border-[#DCD7D1] px-3 outline-none focus:border-[#E9775C] focus:ring-2 focus:ring-[#FAD9D0]" />
             </label>
             {creating ? (
               <label className="text-sm font-medium text-[#3E3935]">
                 {t('初始密码')}
-                <input required minLength={10} maxLength={128} type="password" autoComplete="new-password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} className="mt-2 h-11 w-full rounded-xl border border-[#DCD7D1] px-3 outline-none focus:border-[#E9775C] focus:ring-2 focus:ring-[#FAD9D0]" />
-                <span className="mt-1.5 block text-xs font-normal text-[#89827B]">{t('至少 10 个字符，由管理员安全地告知用户。')}</span>
+                <input required minLength={6} maxLength={128} type="password" autoComplete="new-password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} className="mt-2 h-11 w-full rounded-xl border border-[#DCD7D1] px-3 outline-none focus:border-[#E9775C] focus:ring-2 focus:ring-[#FAD9D0]" />
+                <span className="mt-1.5 block text-xs font-normal text-[#89827B]">{t('至少 6 个字符，由管理员安全地告知用户。')}</span>
               </label>
             ) : null}
             <div className="text-sm font-medium text-[#3E3935]">
@@ -440,7 +445,7 @@ export function UsersPermissionsPage() {
             <p className="mt-2 text-sm leading-6 text-[#77716A]">{t('保存后会立即撤销该用户在所有设备上的会话。')}</p>
             <label className="mt-5 block text-sm font-medium text-[#3E3935]">
               {t('新密码')}
-              <input autoFocus required minLength={10} maxLength={128} type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} className="mt-2 h-11 w-full rounded-xl border border-[#DCD7D1] px-3 outline-none focus:border-[#E9775C] focus:ring-2 focus:ring-[#FAD9D0]" />
+              <input autoFocus required minLength={6} maxLength={128} type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} className="mt-2 h-11 w-full rounded-xl border border-[#DCD7D1] px-3 outline-none focus:border-[#E9775C] focus:ring-2 focus:ring-[#FAD9D0]" />
             </label>
             <div className="mt-6 flex justify-end gap-2">
               <Button type="button" variant="secondary" onClick={() => setPasswordTarget(null)}>{t('取消')}</Button>
@@ -456,12 +461,12 @@ export function UsersPermissionsPage() {
             <h2 id="delete-user-title" className="text-xl font-semibold text-red-700">{t('永久删除用户')}</h2>
             <p className="mt-2 text-sm leading-6 text-[#77716A]">{t('此操作会删除该用户的进度、偏好、书签、书架、授权和会话，且无法恢复。')}</p>
             <label className="mt-5 block text-sm font-medium text-[#3E3935]">
-              {t('输入用户邮箱 {value0} 以确认', { value0: deleteTarget.email })}
+              {t('输入用户账号 {value0} 以确认', { value0: deleteTarget.account })}
               <input autoFocus required value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} className="mt-2 h-11 w-full rounded-xl border border-red-200 px-3 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100" />
             </label>
             <div className="mt-6 flex justify-end gap-2">
               <Button type="button" variant="secondary" onClick={() => setDeleteTarget(null)}>{t('取消')}</Button>
-              <Button type="submit" disabled={deleteConfirmation.trim().toLowerCase() !== deleteTarget.email.toLowerCase()}>
+              <Button type="submit" disabled={deleteConfirmation.trim().toLowerCase() !== deleteTarget.account.toLowerCase()}>
                 <Trash2 size={16} />
                 {t('永久删除')}
               </Button>

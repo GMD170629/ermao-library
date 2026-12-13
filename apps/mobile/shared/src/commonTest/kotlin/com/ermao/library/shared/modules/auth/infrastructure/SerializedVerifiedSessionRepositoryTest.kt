@@ -21,11 +21,25 @@ class SerializedVerifiedSessionRepositoryTest {
         assertNull(repository.load("profile-1"))
     }
 
+    @Test
+    fun restoresLegacyLoginAndWritesOnlyAccount() = runBlocking {
+        val store = MemoryStore()
+        val repository = SerializedVerifiedSessionRepository(store)
+        repository.save(record())
+        val payload = requireNotNull(store.payload)
+        val legacy = payload.replace("\"account\"", "\"email\"")
+        check(legacy != payload)
+        store.payload = legacy
+        assertEquals(record(), SerializedVerifiedSessionRepository(store).load("profile-1"))
+        repository.save(record())
+        assertEquals(payload, store.payload)
+    }
+
     private fun record() = VerifiedSessionRecord(
         profileId = "profile-1",
         serverIdentity = "server-1",
         userId = "user-1",
-        email = "reader@example.com",
+        account = "reader@example.com",
         displayName = "Reader",
         authorizationVersion = 7,
         isAdmin = false,

@@ -68,7 +68,7 @@ def recent_read_queries(
 def _actor(db: Session, *, role: str = "admin", user_id: str = "recent-reader") -> User:
     user = User(
         id=user_id,
-        email=f"{user_id}@example.test",
+        account=f"{user_id}@example.test",
         name="Recent reader",
         password_hash="test",
         role=role,

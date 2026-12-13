@@ -310,7 +310,7 @@ def _book(
 def _login(client: TestClient, db: Session) -> User:
     user = User(
         id="smart-filter-admin",
-        email="smart-filter@example.com",
+        account="smart-filter@example.com",
         name="Smart filter admin",
         password_hash=hash_password("smart-filter-password"),
         role="admin",
@@ -319,7 +319,7 @@ def _login(client: TestClient, db: Session) -> User:
     db.commit()
     response = client.post(
         "/api/auth/login",
-        json={"email": user.email, "password": "smart-filter-password"},
+        json={"account": user.account, "password": "smart-filter-password"},
     )
     assert response.status_code == 200, response.text
     return user
@@ -643,7 +643,7 @@ def test_catalog_facet_filter_uses_book_ids_and_stable_title_order(
 ) -> None:
     user = User(
         id="smart-filter-user",
-        email="smart-filter-user@example.com",
+        account="smart-filter-user@example.com",
         name="Smart filter user",
         password_hash="unused",
         role="admin",
@@ -692,7 +692,7 @@ def test_catalog_filter_contract_rejects_only_one_facet_dimension(
 ) -> None:
     user = User(
         id="smart-filter-validation-user",
-        email="smart-filter-validation@example.com",
+        account="smart-filter-validation@example.com",
         name="Validation user",
         password_hash="unused",
         role="admin",
@@ -793,14 +793,14 @@ def test_smart_shelf_admin_scope_and_member_authorization(db_session: Session) -
 
     admin = User(
         id="scope-admin",
-        email="scope-admin@example.com",
+        account="scope-admin@example.com",
         name="Admin",
         password_hash="unused",
         role="admin",
     )
     member = User(
         id="scope-member",
-        email="scope-member@example.com",
+        account="scope-member@example.com",
         name="Member",
         password_hash="unused",
         role="member",
@@ -900,7 +900,7 @@ def test_smart_shelf_page_and_writes_do_not_materialize_all_ids(client, db_sessi
 
 def test_smart_shelf_included_ids_preserve_order_and_scope_in_pages(db_session):
     from app.bootstrap.library import smart_shelf_book_ids, smart_shelf_book_page
-    user = User(id="included-admin", email="included@example.com", name="Included", password_hash="unused", role="admin")
+    user = User(id="included-admin", account="included@example.com", name="Included", password_hash="unused", role="admin")
     db_session.add(user)
     for book_id, author in [("match", "Match"), ("included-a", "Other"), ("included-b", "Other")]:
         _book(db_session, book_id=book_id, title=book_id, author=author)

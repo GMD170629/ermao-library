@@ -38,5 +38,5 @@ fun administrativeMinimumLogRetentionDays(): Int =
 fun administrativeMaximumLogRetentionDays(): Int =
     AdministrativeSettingsValidation.MAXIMUM_LOG_RETENTION_DAYS
 
-fun isValidManagedUserDeletionConfirmation(email: String, confirmation: String): Boolean =
-    confirmation.length <= 191 && confirmation.trim().equals(email, ignoreCase = true)
+fun isValidManagedUserDeletionConfirmation(account: String, confirmation: String): Boolean =
+    confirmation.length <= 191 && confirmation.trim().equals(account, ignoreCase = true)

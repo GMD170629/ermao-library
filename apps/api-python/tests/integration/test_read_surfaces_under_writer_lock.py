@@ -47,7 +47,7 @@ def _seed_read_surfaces(engine: Engine) -> None:
                 ),
                 User(
                     id="writer-lock-admin",
-                    email="writer-lock@example.com",
+                    account="writer-lock@example.com",
                     name="Writer lock admin",
                     password_hash=hash_password("starshipnas"),
                     role="admin",
@@ -163,7 +163,7 @@ def test_get_surfaces_remain_read_only_while_writer_slot_is_held(
             login = client.post(
                 "/api/auth/login",
                 json={
-                    "email": "writer-lock@example.com",
+                    "account": "writer-lock@example.com",
                     "password": "starshipnas",
                 },
             )
@@ -227,7 +227,7 @@ def test_maintenance_state_rejects_new_writes_but_keeps_gets_available(
         login = client.post(
             "/api/auth/login",
             json={
-                "email": "writer-lock@example.com",
+                "account": "writer-lock@example.com",
                 "password": "starshipnas",
             },
         )

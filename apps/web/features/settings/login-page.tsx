@@ -68,13 +68,9 @@ export function LoginPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const normalizedEmail = login.trim();
-    if (!normalizedEmail) {
-      setError('请输入登录邮箱');
-      return;
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
-      setError('请输入有效的邮箱地址');
+    const normalizedAccount = login.trim();
+    if (!normalizedAccount) {
+      setError('请输入登录账号');
       return;
     }
     if (!password) {
@@ -87,7 +83,7 @@ export function LoginPage() {
       const response = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: normalizedEmail, password })
+        body: JSON.stringify({ account: normalizedAccount, password })
       });
       const payload = await readLoginPayload(response);
       if (response.status === 409 && payload.error?.details?.code === 'SETUP_REQUIRED') {
@@ -95,7 +91,7 @@ export function LoginPage() {
         return;
       }
       if (!response.ok || !payload.ok) {
-        setError(response.status === 401 ? '邮箱或密码不正确' : (payload.error?.message ?? '登录失败'));
+        setError(response.status === 401 ? '账号或密码不正确' : (payload.error?.message ?? '登录失败'));
         return;
       }
       const next = new URLSearchParams(window.location.search).get('next');
@@ -132,8 +128,8 @@ export function LoginPage() {
         <p className="mt-2 text-center text-sm text-[#77736f]">{PRODUCT_TAGLINE}</p>
         <div className="mt-8 space-y-4">
           <label className="block">
-            <span className="text-sm font-medium text-[#4f4b47]"><I18nText>邮箱</I18nText></span>
-            <input type="email" required value={login} onChange={(event) => { setLogin(event.target.value); setError(''); }} autoComplete="username" placeholder="name@example.com" className="mt-2 h-12 w-full rounded-[12px] border border-[#ded8d1] bg-white px-4 text-sm text-[#17191d] outline-none transition placeholder:text-[#aaa39c] focus:border-[#ed9d86] focus:ring-4 focus:ring-[#ffe4dc]" />
+            <span className="text-sm font-medium text-[#4f4b47]"><I18nText>账号</I18nText></span>
+            <input type="text" required value={login} onChange={(event) => { setLogin(event.target.value); setError(''); }} autoComplete="username" placeholder={i18nAttribute("请输入登录账号")} className="mt-2 h-12 w-full rounded-[12px] border border-[#ded8d1] bg-white px-4 text-sm text-[#17191d] outline-none transition placeholder:text-[#aaa39c] focus:border-[#ed9d86] focus:ring-4 focus:ring-[#ffe4dc]" />
           </label>
           <label className="block">
             <span className="flex items-center justify-between gap-3 text-sm font-medium text-[#4f4b47]">

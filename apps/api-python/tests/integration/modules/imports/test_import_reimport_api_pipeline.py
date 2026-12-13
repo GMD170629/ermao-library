@@ -29,13 +29,13 @@ def test_scan_then_reimport_creates_new_visible_execution(
     library.root_path = str(root)
     library.min_file_size_bytes = 0
     user = User(
-        id="reimport-user", email="reimport@example.com", name="Reimport",
+        id="reimport-user", account="reimport@example.com", name="Reimport",
         password_hash=hash_password("starshipnas"), role="admin",
     )
     db_session.add(user)
     db_session.commit()
     assert client.post("/api/auth/login", json={
-        "email": user.email, "password": "starshipnas",
+        "account": user.account, "password": "starshipnas",
     }).status_code == 200
 
     response = client.post("/api/libraries/test-library/scan")

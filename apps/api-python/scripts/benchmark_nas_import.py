@@ -1,6 +1,6 @@
 """Measure an existing NAS import through public APIs; never generate or repair data.
 
-NAS_PERF_EMAIL / NAS_PERF_PASSWORD authenticate an existing test account.
+NAS_PERF_ACCOUNT / NAS_PERF_PASSWORD authenticate an existing test account.
 See benchmark_nas_import.md for invocation and the evidence contract.
 """
 
@@ -437,7 +437,7 @@ class Benchmark:
                 "/api/auth/login",
                 "POST",
                 {
-                    "email": os.environ["NAS_PERF_EMAIL"],
+                    "account": os.environ["NAS_PERF_ACCOUNT"],
                     "password": os.environ["NAS_PERF_PASSWORD"],
                 },
             )

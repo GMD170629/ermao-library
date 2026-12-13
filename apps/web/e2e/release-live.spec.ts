@@ -42,7 +42,7 @@ type LiveManifest = {
   audioCorpusManifest?: string;
   ffprobeAvailable: boolean;
   ffprobePath?: string;
-  email: string;
+  account: string;
   samples: LiveSample[];
   processLogs: JsonRecord;
 };
@@ -138,7 +138,7 @@ function parseManifest(value: unknown): LiveManifest {
     audioCorpusManifest: optionalString(root.audioCorpusManifest),
     ffprobeAvailable: root.ffprobeAvailable === true,
     ffprobePath: optionalString(root.ffprobePath),
-    email: stringValue(root.email, 'email'),
+    account: stringValue(root.account, 'account'),
     processLogs: record(root.processLogs),
     samples: sampleValues.map((sample) => ({
       format: stringValue(sample.format, 'sample.format'),
@@ -488,7 +488,7 @@ async function setupLiveCatalog(
   const setupForm = page.getByTestId('setup-form');
   const setupInputs = setupForm.locator('input');
   await setupInputs.nth(0).fill('Release Live Admin');
-  await setupInputs.nth(1).fill(manifest.email);
+  await setupInputs.nth(1).fill(manifest.account);
   await setupInputs.nth(2).fill(password);
   await setupInputs.nth(3).fill(password);
   await page.getByRole('button', { name: '创建账户', exact: true }).click();
@@ -544,7 +544,7 @@ async function setupLiveCatalog(
   const logout = await requestJson(page, webOrigin, '/api/auth/logout', apiResponses, 'POST');
   expect(logout.status).toBe(200);
   await page.context().clearCookies();
-  await loginLiveAccount(page, webOrigin, manifest.email, password);
+  await loginLiveAccount(page, webOrigin, manifest.account, password);
 
   const expectedBookCount = new Set(catalog.map((entry) => entry.bookId)).size;
   const libraryBookButtons = page.getByRole('button', { name: /查看《/ });
@@ -563,15 +563,15 @@ const requestedAudioMime = process.env.RELEASE_LIVE_AUDIO_MIME ?? 'audio/mpeg';
 
 function livePassword(): string {
   const password = process.env.RELEASE_LIVE_PASSWORD;
-  if (!password || password.length < 10) throw new Error('RELEASE_LIVE_PASSWORD must be a local-only password of at least 10 characters');
+  if (!password || password.length < 6) throw new Error('RELEASE_LIVE_PASSWORD must be a local-only password of at least 6 characters');
   return password;
 }
 
-async function loginLiveAccount(page: Page, webOrigin: string, email: string, password: string) {
+async function loginLiveAccount(page: Page, webOrigin: string, account: string, password: string) {
   await page.goto(`${webOrigin}/login`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible();
   const loginInputs = page.locator('form input');
-  await loginInputs.nth(0).fill(email);
+  await loginInputs.nth(0).fill(account);
   await loginInputs.nth(1).fill(password);
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page).toHaveURL(/\/library$/);
@@ -826,7 +826,7 @@ test('release live paused confirmed MP3 survives dedicated Chrome process termin
     // Process recovery preserves position; it does not bypass authentication.
     // Preserve the 401 and use the same real UI login as fresh setup.
     if (restartProgress.status === 401) {
-      await loginLiveAccount(reopened, webOrigin, manifest.email, password);
+      await loginLiveAccount(reopened, webOrigin, manifest.account, password);
       // The existing login-page 401 policy clears private reader stores.
       // Durability was checked before login; confirmed server recovery below
       // must still retain the exact snapshot and engine position after cleanup.

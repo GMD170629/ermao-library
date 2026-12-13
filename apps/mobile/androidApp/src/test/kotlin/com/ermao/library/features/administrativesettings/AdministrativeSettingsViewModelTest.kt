@@ -225,12 +225,12 @@ class AdministrativeSettingsViewModelTest {
         advanceUntilIdle()
         assertEquals(1, repository.loads.size)
         assertEquals(snapshot, model.states.value.getValue(route).snapshot)
-        repository.commandResult = AdministrativeResult.Failure(AdministrativeFailure(AdministrativeErrorKind.Conflict, "EMAIL_IN_USE"))
-        val draft = UserDraft(user.id, "Changed", user.email, user.role, true, null, false, true, setOf("library-1"), user.locale)
+        repository.commandResult = AdministrativeResult.Failure(AdministrativeFailure(AdministrativeErrorKind.Conflict, "ACCOUNT_IN_USE"))
+        val draft = UserDraft(user.id, "Changed", user.account, user.role, true, null, false, true, setOf("library-1"), user.locale)
         model.execute(AdministrativeCommand.SaveUser(draft))
         advanceUntilIdle()
         assertEquals(snapshot, model.states.value.getValue(route).snapshot)
-        assertEquals("EMAIL_IN_USE", model.states.value.getValue(route).failure?.code)
+        assertEquals("ACCOUNT_IN_USE", model.states.value.getValue(route).failure?.code)
         repository.commandResult = AdministrativeResult.Content(AdministrativeCommandReceipt(setOf(AdministrativeSettingsRoute.Users)))
         model.execute(AdministrativeCommand.SaveUser(draft))
         advanceUntilIdle()
@@ -240,7 +240,7 @@ class AdministrativeSettingsViewModelTest {
 
     @Test
     fun nativeUserDraftPreservesManualAndLibraryGrants() {
-        val draft = UserDraft(null, "Reader", "reader@example.com", UserRole.Member, true, "1234567890",
+        val draft = UserDraft(null, "Reader", "reader", UserRole.Member, true, "1234567890",
             true, true, setOf("library-1", "library-2"), AdministrativeLocale.ZhCn)
         val shared = draft.sharedDraft()
         assertTrue(shared.isValid(true))
