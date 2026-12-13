@@ -298,10 +298,11 @@ def test_invalid_relative_path_never_opens_a_file(tmp_path, monkeypatch):
     def forbidden_open(*args, **kwargs):
         pytest.fail("invalid path reached os.open")
 
-    monkeypatch.setattr(os, "open", forbidden_open)
-    for path in ("../outside", "/absolute", "C:/drive", "a/../b", "a\\b", "a//b"):
-        with (
-            pytest.raises(SourceAccessError, match="INVALID_RELATIVE_PATH"),
-            open_library_file(tmp_path, path),
-        ):
-            pytest.fail("invalid path was accepted")
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "open", forbidden_open)
+        for path in ("../outside", "/absolute", "C:/drive", "a/../b", "a\\b", "a//b"):
+            with (
+                pytest.raises(SourceAccessError, match="INVALID_RELATIVE_PATH"),
+                open_library_file(tmp_path, path),
+            ):
+                pytest.fail("invalid path was accepted")

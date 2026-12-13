@@ -62,6 +62,7 @@ elif [[ -n ${LOCAL_CHECK_BASE:-} ]]; then
   args+=(--base-ref "$LOCAL_CHECK_BASE")
 fi
 node scripts/validate-release-notes.mjs "${args[@]}"
+started=$SECONDS
 node --test scripts/release-request.test.mjs scripts/release-mode.test.mjs scripts/ghcr-updates.test.mjs scripts/validate-release-notes.test.mjs scripts/validate-release-assets.test.mjs scripts/release-workflow-policy.test.mjs scripts/validate-release-source.test.mjs scripts/assemble-release-feed.test.mjs scripts/build-release-app-packages.test.mjs scripts/android-beta-release.test.mjs
 python3 -m unittest discover -s scripts -p 'test_accept_candidate_update.py'
 if [[ $RELEASE_MODE == full && $mobile == true ]]; then
@@ -80,9 +81,12 @@ if [[ $RELEASE_MODE == full && $mobile == true ]]; then
       tests/integration/modules/mobile tests/test_route_coverage.py \
       tests/test_sqlite_database.py
     uv run --extra dev --locked mypy --follow-imports=skip app/modules/mobile
-    uv run --extra dev --locked pytest -q \
-      tests/contract/api/test_mobile_compatibility.py \
-      tests/contract/api/test_mobile_auth_contract.py
+    # The full tag suite already collects both contract files.
+    if [[ $GITHUB_REF_TYPE != tag ]]; then
+      uv run --extra dev --locked pytest -q \
+        tests/contract/api/test_mobile_compatibility.py \
+        tests/contract/api/test_mobile_auth_contract.py
+    fi
   )
   (
     cd apps/mobile
@@ -112,7 +116,9 @@ if [[ $RELEASE_MODE == full && $mobile == true ]]; then
   )
 fi
 
+echo "Release and contract checks: $((SECONDS - started))s"
 pnpm install --frozen-lockfile
+started=$SECONDS
 pnpm --filter @shuku/web lint
 pnpm --filter @shuku/web typecheck
 if [[ $RELEASE_MODE == code-only ]]; then
@@ -139,7 +145,9 @@ fi
 pnpm --filter @shuku/web exec playwright install chromium webkit
 pnpm --filter @shuku/web test
 pnpm --filter @shuku/web i18n:check
+echo "Web checks: $((SECONDS - started))s"
 pnpm --filter @shuku/web build
+started=$SECONDS
 pnpm --filter @shuku/web conformance:reader-safety
 uv run --project apps/api-python --locked python apps/api-python/tests/conformance/reader_safety_conformance.py \
   --output artifacts/reader-safety-conformance/backend.json
@@ -152,7 +160,9 @@ FNOS_VALIDATE_ONLY=true bash scripts/build-fnos-package.sh
 python3 -m unittest discover -s scripts -p 'test_container_entry.py'
 python3 -m unittest discover -s scripts -p 'test_container_install.py'
 python3 -m unittest discover -s scripts -p 'test_container_image.py'
+echo "Conformance and packaging checks: $((SECONDS - started))s"
 
+backend_pid=
 if [[ $GITHUB_REF_TYPE == tag ]]; then
   (
     cd apps/api-python
@@ -160,11 +170,24 @@ if [[ $GITHUB_REF_TYPE == tag ]]; then
     cmake -S ../../packages/reader-core/native/chapters -B ../../packages/reader-core/native/chapters/build -DCMAKE_BUILD_TYPE=Release
     cmake --build ../../packages/reader-core/native/chapters/build --config Release
     ctest --test-dir ../../packages/reader-core/native/chapters/build -C Release --output-on-failure
-    uv run --extra dev --locked pytest -q
-  )
+    # Keep committed SQLite writes, migrations and independent connections.
+    # Only the temporary filesystem changes on hosts with sufficient shared memory.
+    if [[ -w /dev/shm && -x /dev/shm ]] && [[ $(df -Pk /dev/shm | awk 'NR==2 { print $4 }') -ge 2097152 ]]; then
+      test_tmp=$(mktemp -d /dev/shm/ermao-tests.XXXXXXXX)
+      trap 'rm -rf -- "$test_tmp"' EXIT
+      export TMPDIR="$test_tmp"
+    fi
+    uv run --extra dev --locked pytest -q -n 16 --dist=load --maxschedchunk=4 -o tmp_path_retention_policy=failed --durations=10
+  ) &
+  backend_pid=$!
 fi
 
-bash scripts/local-container-check.sh
+status=0
+bash scripts/local-container-check.sh || status=$?
+if [[ -n ${backend_pid:-} ]]; then
+  wait "$backend_pid" || status=$?
+fi
+if ((status)); then exit "$status"; fi
 
 if [[ $1 == android-beta ]] || grep -qx 'build_android=true' "$mode_file"; then
   git lfs install --local --skip-repo

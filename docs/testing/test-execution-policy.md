@@ -46,7 +46,7 @@
 
 需要相应完整套件时使用既有入口，以下不是每次必跑清单：
 
-- 后端：`cd apps/api-python && uv run --extra dev --locked pytest -q`。
+- 后端全量：`cd apps/api-python && uv run --extra dev --locked pytest -q -n 16 --dist=load --maxschedchunk=4 -o tmp_path_retention_policy=failed --durations=10`。本地发布检查在共享内存充足时使用独立的临时目录运行 SQLite 测试，并行执行容器故障恢复和在线更新测试。定向检查只传所需测试路径，无需启动并行进程。
 - Web：`cd apps/web && pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e`。
 - Android：为本地 Android 检查设置 `RUN_FULL_ANDROID_REGRESSION=true`。
 - iOS：使用既有真机工具链运行受影响测试及发布验收，禁止 Simulator 替代。

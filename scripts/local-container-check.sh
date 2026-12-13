@@ -21,5 +21,12 @@ git -C "$root" archive HEAD |
   "$client" buildx build --platform linux/amd64 --load --target runner \
     -f apps/web/Dockerfile.prod --iidfile startup-image -
 image=$(tr -d '\r\n' < startup-image)
-"$python" scripts/smoke-container-runtime.py --image "$image" --fault-boundaries
-"$python" scripts/smoke-container-runtime.py --image "$image" --update-boundaries
+# Each invocation owns a unique container, volumes and diagnostic filenames.
+started=$SECONDS
+"$python" scripts/smoke-container-runtime.py --image "$image" --fault-boundaries &
+fault_pid=$!
+status=0
+"$python" scripts/smoke-container-runtime.py --image "$image" --update-boundaries || status=$?
+wait "$fault_pid" || status=$?
+echo "Container tests: $((SECONDS - started))s"
+exit "$status"

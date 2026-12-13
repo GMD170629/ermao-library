@@ -138,7 +138,7 @@ test('backend installation tests use the production uv version and report its ex
   assert.match(local, /command -v uv\nuv --version/);
   assert.ok(local.includes('0\\.11\\.29'));
   assert.match(local, /command -v ffmpeg/);
-  const pytest = local.indexOf('uv run --extra dev --locked pytest -q\n');
+  const pytest = local.search(/uv run --extra dev --locked pytest -q -n \d+ --dist=load .*--durations=\d+\n/);
   assert.ok(local.indexOf('ctest --test-dir') > 0 && local.indexOf('ctest --test-dir') < pytest);
   assert.ok(local.indexOf('command -v ffmpeg') < pytest);
 });

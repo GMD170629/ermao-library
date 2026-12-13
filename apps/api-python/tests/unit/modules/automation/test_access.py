@@ -37,7 +37,7 @@ def test_admin_grant_stays_bounded_when_new_library_is_added():
 
 
 @pytest.mark.parametrize(
-    "scope", ALL_SCOPES - {Scope.SYSTEM_READ, Scope.SHELVES_WRITE}
+    "scope", sorted(ALL_SCOPES - {Scope.SYSTEM_READ, Scope.SHELVES_WRITE}, key=str)
 )
 def test_members_cannot_issue_high_risk_grants(scope):
     with pytest.raises(AutomationAccessError, match="SYSTEM_MANAGER_REQUIRED"):

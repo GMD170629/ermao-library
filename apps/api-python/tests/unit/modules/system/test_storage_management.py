@@ -58,8 +58,9 @@ def test_missing_directory_during_walk_is_tolerated(tmp_path, monkeypatch):
             raise FileNotFoundError(path)
         return scan(path)
 
-    monkeypatch.setattr(storage.os, "scandir", disappear)
-    assert FileSystemStorage(tmp_path).usage().sizes["logs"] == 0
+    with monkeypatch.context() as patch:
+        patch.setattr(storage.os, "scandir", disappear)
+        assert FileSystemStorage(tmp_path).usage().sizes["logs"] == 0
 
 
 def test_clear_checks_authority_and_refreshes_only_changed_category(tmp_path):

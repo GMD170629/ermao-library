@@ -77,8 +77,11 @@ def separate_volume(tmp_path):
                 timeout=60,
             )
     elif Path("/dev/shm").is_dir():
+        volume = Path("/dev/shm")
+        if tmp_path.stat().st_dev == volume.stat().st_dev:
+            volume = Path("/tmp")
         with tempfile.TemporaryDirectory(
-            prefix="ermao-move-", dir="/dev/shm"
+            prefix="ermao-move-", dir=volume
         ) as directory:
             yield Path(directory)
     else:

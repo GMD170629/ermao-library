@@ -1,3 +1,4 @@
+import shutil
 from collections.abc import Generator
 from pathlib import Path
 
@@ -58,14 +59,24 @@ def test_settings(tmp_path) -> Settings:
     )
 
 
-@pytest.fixture()
-def db_session(test_settings: Settings) -> Generator[Session, None, None]:
-    # API lifespan workers need independent connections and transactions.
-    engine = create_sqlite_engine(
-        test_settings.resolved_storage_root.parent / "test.sqlite3"
-    )
+@pytest.fixture(scope="session")
+def empty_schema(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Close the last SQLite connection before copying the empty schema."""
+    path = tmp_path_factory.mktemp("schema") / "empty.sqlite3"
+    engine = create_sqlite_engine(path)
+    try:
+        Base.metadata.create_all(bind=engine, tables=_TEST_ORM_TABLES)
+    finally:
+        engine.dispose()
+    return path
 
-    Base.metadata.create_all(bind=engine, tables=_TEST_ORM_TABLES)
+
+@pytest.fixture()
+def db_session(test_settings: Settings, empty_schema: Path) -> Generator[Session, None, None]:
+    # Each test still owns a real database with independent worker connections.
+    path = test_settings.resolved_storage_root.parent / "test.sqlite3"
+    shutil.copyfile(empty_schema, path)
+    engine = create_sqlite_engine(path)
     TestingSessionLocal = sessionmaker(
         bind=engine, autoflush=False, autocommit=False, expire_on_commit=False
     )
@@ -83,7 +94,6 @@ def db_session(test_settings: Settings) -> Generator[Session, None, None]:
         yield db
     finally:
         db.close()
-        Base.metadata.drop_all(bind=engine, tables=_TEST_ORM_TABLES)
         engine.dispose()
 
 

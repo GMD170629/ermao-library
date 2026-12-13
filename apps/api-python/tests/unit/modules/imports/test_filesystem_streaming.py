@@ -220,11 +220,12 @@ def test_visible_entry_with_unreadable_stat_returns_protection_marker(
         def close(self) -> None:
             return None
 
-    monkeypatch.setattr(
-        "app.modules.imports.infrastructure.readable_resource.filesystem.os.scandir",
-        lambda _path: ScandirIterator(),
-    )
-    observed = list(OsSourceTreeFilesystem().iter_directory_entries(tmp_path))
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "app.modules.imports.infrastructure.readable_resource.filesystem.os.scandir",
+            lambda _path: ScandirIterator(),
+        )
+        observed = list(OsSourceTreeFilesystem().iter_directory_entries(tmp_path))
     assert observed == [UnreadableDirectoryEntry(name="keep.epub")]
 
 
