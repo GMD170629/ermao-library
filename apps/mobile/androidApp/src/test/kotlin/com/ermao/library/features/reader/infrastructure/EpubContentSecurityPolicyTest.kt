@@ -174,6 +174,26 @@ class EpubContentSecurityPolicyTest {
     }
 
     @Test
+    fun acceptsWhitespaceBeforeXmlAndDeclaredChineseChapterEncoding() {
+        val source = " \r\n<?xml version=\"1.0\" encoding=\"gb18030\"?>" +
+            "<html><head><title>目录</title></head><body><p>阅读测试</p></body></html>"
+        val bytes = source.toByteArray(charset("GB18030"))
+        val decorated = EpubContentSecurityPolicy.decorateHtml(bytes).decodeToString()
+        assertTrue(decorated.startsWith("<?xml version=\"1.0\" encoding=\"utf-8\"?>"))
+        assertTrue(decorated.contains("<p>阅读测试</p>"))
+        assertTrue(decorated.contains("Content-Security-Policy"))
+        assertEquals("阅读测试", EpubContentSecurityPolicy.locatorBodyProjection(bytes).last()["text"])
+    }
+
+    @Test
+    fun selfClosingHeadReceivesTheSameReaderDecoration() {
+        val source = "<html><head/><body><p>Body</p></body></html>"
+        val decorated = EpubContentSecurityPolicy.decorateHtml(source.encodeToByteArray()).decodeToString()
+        assertTrue(decorated.substringAfter("<head>").substringBefore("</head>").contains("Content-Security-Policy"))
+        assertEquals("Body", EpubContentSecurityPolicy.locatorBodyProjection(decorated.encodeToByteArray()).last()["text"])
+    }
+
+    @Test
     fun rejectsMalformedOrMissingHeadWithoutBlankFallback() {
         assertFailsWith<IllegalArgumentException> {
             EpubContentSecurityPolicy.decorateHtml("<html><body><p>Text</p></body></html>".toByteArray())

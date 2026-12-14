@@ -139,7 +139,7 @@ export async function advanceScrollViewport(input: Readonly<{
   return 'moved';
 }
 
-export async function positionScrollResourceEdge(input: Readonly<{
+export function positionScrollResourceEdge(input: Readonly<{
   document: Document;
   direction: ReaderPageTurnDirection;
   writingMode: ReaderWritingMode;
@@ -156,31 +156,16 @@ export async function positionScrollResourceEdge(input: Readonly<{
   const rtlModel = input.readingProgression === 'rtl' && axis === 'horizontal'
     ? detectRtlScrollLeftModel(input.document)
     : 'reverse';
-  const position = () => {
-    if (axis === 'vertical') {
-      root.scrollTo({ top: target, behavior: 'auto' });
-      return root.scrollTop;
-    }
+  // Set the edge once. Further frames belong to the user's next gesture.
+  if (axis === 'vertical') {
+    root.scrollTo({ top: target, behavior: 'instant' });
+  } else {
     root.scrollTo({
       left: rawHorizontalScrollOffset(target, maximum, input.readingProgression, rtlModel),
-      behavior: 'auto'
+      behavior: 'instant'
     });
-    return normalizedHorizontalScrollOffset(
-      root.scrollLeft,
-      maximum,
-      input.readingProgression,
-      rtlModel
-    );
-  };
-  const startedAt = window.performance.now();
-  let stableFrames = 0;
-  while (window.performance.now() - startedAt < 600) {
-    const current = position();
-    stableFrames = Math.abs(current - target) <= READER_SCROLL_BOUNDARY_EPSILON_CSS_PIXELS
-      ? stableFrames + 1
-      : 0;
-    if (window.performance.now() - startedAt >= 400 && stableFrames >= 3) return true;
-    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
   }
-  return false;
+  const current = axis === 'vertical' ? root.scrollTop
+    : normalizedHorizontalScrollOffset(root.scrollLeft, maximum, input.readingProgression, rtlModel);
+  return Math.abs(current - target) <= READER_SCROLL_BOUNDARY_EPSILON_CSS_PIXELS;
 }

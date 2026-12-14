@@ -214,6 +214,110 @@ test('comic console uses physical page numbers and keeps previous available on t
   await expect(next).toBeEnabled();
 });
 
+test('comic keeps the selected physical page through spread, direction, fit and scroll changes', async ({ page }) => {
+  const errors: Error[] = [];
+  page.on('pageerror', (error) => errors.push(error));
+  const { releaseSecondPage } = await installRoutes(page);
+  releaseSecondPage();
+  await page.goto('/reader/comic-resource');
+  await expectComicPixel(page, 0, [48, 96, 224, 255]);
+  await expect(page.locator('[data-reader-opening-cover]')).toHaveCount(0);
+  await page.keyboard.press('ArrowRight');
+  await expectComicPixel(page, 1, [240, 128, 32, 255]);
+  await page.locator('[data-comic-view="true"]').click();
+  await page.getByRole('button', { name: '阅读设置', exact: true }).click();
+  const choose = async (group: string, option: string) => {
+    const button = page.getByRole('group', { name: group, exact: true })
+      .getByRole('button', { name: option, exact: true });
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+  };
+  await choose('模式', '双页');
+  await choose('方向', '右至左');
+  const current = page.locator('[data-comic-view="true"]');
+  await expect(current.locator('img')).toHaveCount(2);
+  await expectComicPixel(page, 1, [240, 128, 32, 255]);
+  await choose('模式', '单页');
+  await expect(current.locator('[data-comic-page-index="1"]')).toBeVisible();
+  const image = await current.locator('img').elementHandle();
+  for (const fit of ['高度', '完整', '原始', '宽度']) {
+    await choose('适配', fit);
+    expect(await current.locator('img').evaluate((node, before) => node === before, image)).toBe(true);
+  }
+  await choose('阅读方式', '竖向连续');
+  const stream = page.locator('[data-comic-continuous="true"]');
+  await expect(stream).toHaveAttribute('data-comic-continuous-current', '1');
+  await expect(stream.locator('[data-comic-continuous-page="1"] img')).toBeInViewport();
+  await stream.evaluate((node) => { node.scrollTop = 0; });
+  await expect(stream).toHaveAttribute('data-comic-continuous-current', '0');
+  await stream.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+  await expect(stream).toHaveAttribute('data-comic-continuous-current', '1');
+  await choose('阅读方式', '分页');
+  await expectComicPixel(page, 1, [240, 128, 32, 255]);
+  expect(errors).toEqual([]);
+});
+
+test('comic follows a drag before release and promotes the already visible neighbor in place', async ({ page, isMobile, browserName }) => {
+  const { releaseSecondPage } = await installRoutes(page);
+  releaseSecondPage();
+  await page.goto('/reader/comic-resource');
+  await expectComicPixel(page, 0, [48, 96, 224, 255]);
+  await expect(page.locator('[data-reader-opening-cover]')).toHaveCount(0);
+  const viewport = page.locator('[data-comic-viewport="true"]');
+  const bounds = await viewport.boundingBox();
+  if (!bounds) throw new Error('COMIC_SURFACE_BOUNDS_MISSING');
+  const neighbor = viewport.locator('[data-comic-spread-slot="next"]');
+  await expect(neighbor.locator('img')).toHaveCSS('visibility', 'visible');
+  await neighbor.evaluate((node) => {
+    const observer = new MutationObserver((changes) => {
+      if (changes.some((mutation) => Array.from(mutation.removedNodes).includes(node))) {
+        node.setAttribute('data-test-detached', 'true');
+      }
+    });
+    observer.observe(node.parentElement!, { childList: true });
+  });
+  const x = bounds.x + bounds.width * 0.8;
+  const y = bounds.y + bounds.height / 2;
+  const input = isMobile && browserName === 'chromium' ? await page.context().newCDPSession(page) : null;
+  if (input) {
+    await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (let step = 1; step <= 8; step++) {
+      await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - bounds.width * step / 20, y }] });
+    }
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - bounds.width * 0.4, y, { steps: 8 });
+  }
+  const offset = await viewport.evaluate((node) => node.scrollLeft / node.clientWidth);
+  expect(offset).toBeGreaterThan(1.3);
+  expect(offset).toBeLessThan(1.5);
+  if (input) {
+    await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await input.detach();
+  } else await page.mouse.up();
+  await expectComicPixel(page, 1, [240, 128, 32, 255]);
+  expect(await viewport.locator('[data-comic-spread-slot="current"]').getAttribute('data-test-detached')).toBeNull();
+  expect(await viewport.evaluate((node) => node.scrollLeft)).toBe(bounds.width);
+});
+
+test('comic zoom keeps keyboard navigation and starts a new page at the top', async ({ page }) => {
+  const { releaseSecondPage } = await installRoutes(page);
+  releaseSecondPage();
+  await page.addInitScript(() => localStorage.setItem('shuku:reader:device-defaults:user-e2e', JSON.stringify({
+    schemaVersion: 6, comic: { zoom: 1.5 }
+  })));
+  await page.goto('/reader/comic-resource');
+  await expectComicPixel(page, 0, [48, 96, 224, 255]);
+  const slot = page.locator('[data-comic-spread-slot="current"]');
+  await expect(slot).toHaveCSS('overflow', 'auto');
+  await slot.evaluate((node) => { node.scrollTop = 150; });
+  await expect(slot).toHaveJSProperty('scrollTop', 150);
+  await page.keyboard.press('ArrowRight');
+  await expectComicPixel(page, 1, [240, 128, 32, 255]);
+  await expect(slot).toHaveJSProperty('scrollTop', 0);
+});
+
 async function expectComicPixel(page: Page, pageIndex: number, expected: [number, number, number, number]) {
   const image = page.locator(`[data-comic-view="true"] [data-comic-page-index="${pageIndex}"] img`);
   await expect(image).toHaveJSProperty('naturalWidth', 320);

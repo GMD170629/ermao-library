@@ -62,6 +62,7 @@ internal class ReadiumPdfSession(
     private val source: ReaderSource,
     @Suppress("unused") private val expectedPageCount: Int?,
     private val canonicalPages: List<ReaderPdfPage>,
+    private val onUnhandledTap: (Float) -> Unit,
     private val publicationStore: AndroidReaderPublicationStore,
     private val progressStore: ReaderPositionSyncingStore,
     private val deviceIdentity: AndroidReaderDeviceIdentity,
@@ -213,6 +214,12 @@ internal class ReadiumPdfSession(
         val created = factory.instantiate(classLoader, PdfNavigatorFragment::class.java.name)
             as PdfNavigatorFragment<*, *>
         navigator = created
+        created.addInputListener(object : org.readium.r2.navigator.input.InputListener {
+            override fun onTap(event: org.readium.r2.navigator.input.TapEvent): Boolean {
+                onUnhandledTap(event.point.x / (created.view?.width ?: 1).coerceAtLeast(1))
+                return true
+            }
+        })
         return created
     }
 

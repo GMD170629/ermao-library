@@ -160,6 +160,8 @@ export function applyReadiumDocumentPresentation(
 ) {
   const head = document.head ?? document.querySelector('head');
   if (!head) return;
+  // ColumnSnapper uses the reader's page order independently of the book's text direction.
+  document.documentElement.dataset.shukuReadingProgression = preferences.epub.readingProgression;
   let style = head.querySelector<HTMLStyleElement>(`style[${READIUM_PRESENTATION_STYLE}]`);
   if (!style) {
     const namespace = document.documentElement?.namespaceURI;

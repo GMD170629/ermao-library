@@ -6,7 +6,7 @@ settings:
 
 patchedDependencies:
   '@readium/navigator-html-injectables@2.6.3':
-    hash: 7sbfcndhax5zsq5rva25r2bl5e
+    hash: lsbtysosigrksn45a3jwxwy7ci
     path: patches/@readium__navigator-html-injectables@2.6.3.patch
   '@readium/navigator@2.8.2':
     hash: emjlglmjrpzp3fvgdmdtsd2o2e
@@ -3830,14 +3830,14 @@ snapshots:
 
   '@readium/decorator@1.0.2':
     dependencies:
-      '@readium/navigator-html-injectables': 2.6.3(patch_hash=7sbfcndhax5zsq5rva25r2bl5e)
+      '@readium/navigator-html-injectables': 2.6.3(patch_hash=lsbtysosigrksn45a3jwxwy7ci)
       '@readium/shared': 2.4.0
 
   '@readium/helpers@1.0.0':
     dependencies:
       user-agent-data-types: 0.4.3
 
-  '@readium/navigator-html-injectables@2.6.3(patch_hash=7sbfcndhax5zsq5rva25r2bl5e)':
+  '@readium/navigator-html-injectables@2.6.3(patch_hash=lsbtysosigrksn45a3jwxwy7ci)':
     dependencies:
       '@readium/helpers': 1.0.0
       '@readium/shared': 2.4.0
@@ -3846,7 +3846,7 @@ snapshots:
     dependencies:
       '@readium/decorator': 1.0.2
       '@readium/helpers': 1.0.0
-      '@readium/navigator-html-injectables': 2.6.3(patch_hash=7sbfcndhax5zsq5rva25r2bl5e)
+      '@readium/navigator-html-injectables': 2.6.3(patch_hash=lsbtysosigrksn45a3jwxwy7ci)
       '@readium/shared': 2.4.0
 
   '@readium/shared@2.4.0': {}

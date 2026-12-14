@@ -285,6 +285,7 @@ internal class ReadiumEpubSession(
     private var mobiPublication: MobiReadiumPublication? = null
     private var navigator: EpubNavigatorFragment? = null
     private var locationJob: Job? = null
+    private var contentsJob: Job? = null
     private var bookmarkScope: CoroutineScope? = null
     private var lastObservedLocator: Locator? = null
     private var remoteTarget: ReaderProgressSnapshotV5? = null
@@ -292,9 +293,8 @@ internal class ReadiumEpubSession(
     private var currentPageUnreadable = false
     private var openingSafetyFailureSink: ReaderSafetyFailureSink? = null
     private var prepared = false
-    private var contentsLoaded = false
-    override var tableOfContents: List<ReaderTocEntry> = emptyList()
-        private set
+    override val tableOfContents: List<ReaderTocEntry>
+        get() = writer.chapters?.entries.orEmpty()
 
     private val bookmarkCoordinator = AndroidReaderBookmarkCoordinator(
         bookmarkStore = bookmarkStore,
@@ -473,8 +473,6 @@ internal class ReadiumEpubSession(
             retained.retain()
             speech = retained
             writer = retained.writer
-            tableOfContents = writer.tableOfContents
-            contentsLoaded = true
             browsing.value = initialTarget != null
         }
         val openedPublication = retained?.publication ?: openLocalPublication()
@@ -521,7 +519,7 @@ internal class ReadiumEpubSession(
 
         val explicitLocator = initialTarget?.let { target ->
             val resolvedTarget = when (target) {
-                is ReaderNavigationTargetChapter -> resolveChapterTarget(target, openedPublication)
+                is ReaderNavigationTargetChapter -> resolveChapterTarget(target)
                 else -> target
             }
             locatorMapper.navigationLocator(resolvedTarget, openedPublication)
@@ -605,6 +603,20 @@ internal class ReadiumEpubSession(
         check(locationJob == null) { "Reader navigator is already bound" }
         bookmarkScope = scope
         bookmarkCoordinator.bind(scope)
+        // Prepare the protected navigation only after first paint. An early
+        // panel open or a speech request joins the same session load.
+        if (protectedEpubAsset != null && writer.chapters == null) {
+            contentsJob = scope.launch {
+                firstPageReady.await()
+                try {
+                    loadTableOfContents()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    LOGGER.log(Level.WARNING, "reader_contents_preload_failed", error)
+                }
+            }
+        }
         speech?.let { followSpeech(scope, checkNotNull(navigator), it) }
         progressCoordinator?.let { coordinator ->
             scope.launch {
@@ -618,9 +630,9 @@ internal class ReadiumEpubSession(
         locationJob = scope.launch {
             checkNotNull(navigator).currentLocator.collect { locator ->
                 lastObservedLocator = locator
-                updateCurrentNavigationEntry(locator)
                 val mapped = locatorMapper.toDomain(locator)
                 val eventReport = positionReport(locator)
+                _currentNavigationEntryId.value = eventReport.presentation.chapter?.navigationKey
                 _currentLocation.value = mapped
                 _presentationProgress.value = eventReport.presentation.totalProgression
                 if (suppressNextPreferenceLocation) {
@@ -757,24 +769,11 @@ internal class ReadiumEpubSession(
                 it.href.toString().substringBefore('#') == targetKey
             }
         } != null
-        if (!loaded) return
-        var stableSamples = 0
-        repeat(SCROLL_SETTLE_SAMPLE_LIMIT) { sampleIndex ->
-            val positioned = runCatching {
-                activeNavigator.evaluateJavascript(
-                    continuousScrollResourceEdgeScript(
-                        direction,
-                        writingMode,
-                        readingProgression,
-                    ),
-                ).orEmpty().trim().trim('"').toBooleanStrictOrNull()
-            }.getOrNull() == true
-            stableSamples = if (positioned) stableSamples + 1 else 0
-            if (sampleIndex >= RESOURCE_SETTLE_MINIMUM_SAMPLE_INDEX &&
-                stableSamples >= SCROLL_SETTLE_REQUIRED_SAMPLES
-            ) return
-            delay(SCROLL_SETTLE_SAMPLE_MILLIS)
-        }
+        // Readium already applies the locator's vertical scroll position. Only
+        // vertical writing needs a horizontal adjustment. Reapplying the edge
+        // after the chapter appears would undo the reader's first swipe.
+        if (!loaded || writingMode != ReaderWritingMode.Vertical) return
+        activeNavigator.evaluateJavascript(continuousScrollResourceEdgeScript(direction, readingProgression))
     }
 
     override fun goTo(location: ReaderLocation): Boolean {
@@ -840,20 +839,14 @@ internal class ReadiumEpubSession(
     }
 
     override suspend fun loadTableOfContents(): List<ReaderTocEntry> = contentsMutex.withLock {
-        if (contentsLoaded) return@withLock tableOfContents
+        writer.chapters?.let { return@withLock it.entries }
         val openedPublication = publication ?: return@withLock emptyList()
         val loaded = withContext(Dispatchers.Default) {
-            buildTableOfContents(openedPublication)
+            ReadiumChapterIndex(buildTableOfContents(openedPublication))
         }
-        tableOfContents = loaded
-        writer.tableOfContents = loaded
-        contentsLoaded = true
-        lastObservedLocator?.let(::updateCurrentNavigationEntry)
-        loaded
-    }
-
-    private fun updateCurrentNavigationEntry(locator: Locator) {
-        _currentNavigationEntryId.value = currentReadiumChapter(tableOfContents, locator)?.id
+        writer.chapters = loaded
+        _currentNavigationEntryId.value = lastObservedLocator?.let(loaded::current)?.id
+        loaded.entries
     }
 
     override fun dismissResumeNotice() {
@@ -1006,6 +999,8 @@ internal class ReadiumEpubSession(
     }
 
     override fun release() {
+        contentsJob?.cancel()
+        contentsJob = null
         locationJob?.cancel()
         locationJob = null
         bookmarkCoordinator.release()
@@ -1088,23 +1083,15 @@ internal class ReadiumEpubSession(
         } else {
             openedPublication.tableOfContents
         }
-        return mapReadiumTocEntries(links) { link ->
-            openedPublication.locatorFromLink(link)?.let(locatorMapper::toDomain)
-        }
+        return mapReadiumTocEntries(links)
     }
 
     private suspend fun resolveChapterTarget(
         target: ReaderNavigationTargetChapter,
-        openedPublication: Publication,
     ): ReaderNavigationTargetReflowable {
-        val matches = com.ermao.library.features.reader.application.flattenTableOfContents(
-            buildTableOfContents(openedPublication),
-        ).map { it.entry }
-            .filter { it.id == target.navigationKey }
-            .mapNotNull { it.target as? ReaderNavigationTargetReflowable }
-        val match = matches.singleOrNull()
+        loadTableOfContents()
+        return writer.chapters?.byId?.get(target.navigationKey)?.target as? ReaderNavigationTargetReflowable
             ?: throw ReaderOpenFailure(ReaderError(ReaderErrorCode.LocationRestoreFailed))
-        return match
     }
 
     private companion object {
@@ -1113,7 +1100,6 @@ internal class ReadiumEpubSession(
         const val SCROLL_SETTLE_SAMPLE_MILLIS = 16L
         const val SCROLL_SETTLE_SAMPLE_LIMIT = 38
         const val SCROLL_SETTLE_MINIMUM_SAMPLE_INDEX = 7
-        const val RESOURCE_SETTLE_MINIMUM_SAMPLE_INDEX = 24
         const val SCROLL_SETTLE_REQUIRED_SAMPLES = 3
         val UNREADABLE_PAGE_MARKER =
             "data-shuku-resource-error=\"RESOURCE_UNREADABLE\"".encodeToByteArray()
@@ -1121,30 +1107,10 @@ internal class ReadiumEpubSession(
 
 }
 
-/** Matches the Web Readium chapter projection: a same-resource TOC entry is usable
- * only when its authored fragment is uniquely evidenced by the current locator. */
-internal fun currentReadiumChapter(entries: List<ReaderTocEntry>, locator: Locator): ReaderTocEntry? {
-    val flattened = com.ermao.library.features.reader.application.flattenTableOfContents(entries)
-    val candidates = flattened.mapNotNull { node ->
-        val target = node.entry.target as? ReaderNavigationTargetReflowable ?: return@mapNotNull null
-        com.ermao.library.shared.modules.reader.ReaderNavigationEntry(node.entry.id, target.href, node.depth)
-    }
-    val key = com.ermao.library.shared.modules.reader.resolveCurrentReaderNavigationEntryId(
-        entries = candidates,
-        currentHref = locator.href.toString(),
-        fragments = locator.locations.fragments.toSet(),
-        cssSelector = locator.locations["cssSelector"] as? String,
-    ) ?: return null
-    return flattened.singleOrNull { it.entry.id == key }?.entry
-}
-
 /** Keeps the chapter-core navigation tree intact while projecting it into the
  * renderer-neutral model. Structural entries remain in place with an Invalid
  * target; their children are never promoted or re-keyed. */
-internal fun mapReadiumTocEntries(
-    links: List<Link>,
-    resolveLocation: (Link) -> ReflowReaderLocation?,
-): List<ReaderTocEntry> {
+internal fun mapReadiumTocEntries(links: List<Link>): List<ReaderTocEntry> {
     val usedIds = linkedSetOf<String>()
 
     fun map(items: List<Link>): List<ReaderTocEntry> = buildList {
@@ -1163,7 +1129,9 @@ internal fun mapReadiumTocEntries(
             }
             require(usedIds.add(id)) { "Duplicate chapter-core TOC key: $id" }
             require(id.startsWith("chapter-")) { "Chapter-core TOC key is invalid: $id" }
-            val location = href?.let { resolveLocation(link) }
+            // The list only needs the resource key. Resolve the SDK Locator
+            // once in navigateTo, with the complete authored target.
+            val location = ReflowReaderLocation(resourceKey = href?.substringBefore('#'), progression = 0.0)
             val entryIndex = rawNavigationKey
                 .removePrefix("chapter-")
                 .toIntOrNull()
@@ -1174,7 +1142,7 @@ internal fun mapReadiumTocEntries(
             add(
                 ReaderTocEntry(
                     title = title,
-                    location = location ?: ReflowReaderLocation(progression = 0.0),
+                    location = location,
                     children = children,
                     id = id,
                     index = entryIndex,
@@ -1246,10 +1214,9 @@ $coordinates
 
 private fun continuousScrollResourceEdgeScript(
     direction: ReaderPageTurnDirection,
-    writingMode: ReaderWritingMode,
     readingProgression: ReaderReadingProgression,
 ): String {
-    val coordinates = continuousScrollCoordinateDeclarations(writingMode, readingProgression)
+    val coordinates = continuousScrollCoordinateDeclarations(ReaderWritingMode.Vertical, readingProgression)
     val atEnd = direction == ReaderPageTurnDirection.Previous
     return """
         (() => {
@@ -1257,10 +1224,7 @@ private fun continuousScrollResourceEdgeScript(
           if (!root) return false;
 $coordinates
           const target = $atEnd ? maximum : 0;
-          if (horizontal) root.scrollTo({ left: denormalize(target), behavior: 'auto' });
-          else root.scrollTo({ top: target, behavior: 'auto' });
-          const actual = normalize(horizontal ? root.scrollLeft : root.scrollTop);
-          return Math.abs(actual - target) <= ${ReaderNavigationPolicy.SCROLL_BOUNDARY_EPSILON_CSS_PIXELS};
+          root.scrollTo({ left: denormalize(target), behavior: 'auto' });
         })()
     """.trimIndent()
 }

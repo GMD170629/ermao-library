@@ -24,7 +24,7 @@ export interface OriginalStoragePort {
   session(namespace: string): Promise<OriginalStoreSession>;
   read(session: OriginalStoreSession, descriptor: OriginalPublicationDescriptor): Promise<Blob | null>;
   begin(session: OriginalStoreSession, descriptor: OriginalPublicationDescriptor): Promise<OriginalArtifact>;
-  append(artifact: OriginalArtifact, chunk: Blob): Promise<void>;
+  append(artifact: OriginalArtifact, chunk: ArrayBuffer): Promise<void>;
   complete(artifact: OriginalArtifact, signal: AbortSignal): Promise<void>;
   discard(artifact: OriginalArtifact): Promise<void>;
   reclaim(session: OriginalStoreSession, descriptor: OriginalPublicationDescriptor): Promise<number>;

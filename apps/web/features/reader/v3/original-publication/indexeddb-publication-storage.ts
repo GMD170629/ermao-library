@@ -184,13 +184,16 @@ export class IndexedDbPublicationStorage implements OriginalStoragePort {
           let length = 0;
           for (let index = 0; index < record.count; index += 1) {
             const chunk = object(await request(tx.objectStore(CHUNKS).get([record.key, index])));
-            if (chunk.artifact !== record.key || chunk.index !== index || !(chunk.blob instanceof Blob)
-              || chunk.blob.size === 0 || chunk.blob.size > ORIGINAL_CHUNK_BYTES) {
+            // Some WebKit stores reject Blob writes. Older cached books keep
+            // their Blob parts until normal eviction or replacement.
+            const part = chunk.bytes instanceof ArrayBuffer ? new Blob([chunk.bytes]) : chunk.blob;
+            if (chunk.artifact !== record.key || chunk.index !== index || !(part instanceof Blob)
+              || part.size === 0 || part.size > ORIGINAL_CHUNK_BYTES) {
               throw new OriginalPublicationStoreError('ORIGINAL_CACHE_IO');
             }
-            length += chunk.blob.size;
+            length += part.size;
             if (length > record.size) throw new OriginalPublicationStoreError('ORIGINAL_CACHE_IO');
-            parts.push(chunk.blob);
+            parts.push(part);
           }
           if (length !== record.size) throw new OriginalPublicationStoreError('ORIGINAL_CACHE_IO');
           return new Blob(parts, { type: record.mime });
@@ -215,16 +218,16 @@ export class IndexedDbPublicationStorage implements OriginalStoragePort {
     return { id, session };
   }
 
-  async append(artifact: OriginalArtifact, chunk: Blob): Promise<void> {
-    if (chunk.size <= 0 || chunk.size > ORIGINAL_CHUNK_BYTES) throw new OriginalPublicationStoreError('ORIGINAL_LENGTH_INVALID');
+  async append(artifact: OriginalArtifact, bytes: ArrayBuffer): Promise<void> {
+    if (bytes.byteLength <= 0 || bytes.byteLength > ORIGINAL_CHUNK_BYTES) throw new OriginalPublicationStoreError('ORIGINAL_LENGTH_INVALID');
     await this.transaction('readwrite', async (tx) => {
       await this.authorize(tx, artifact.session);
       const metadata = tx.objectStore(METADATA);
       const record = artifactRecord(await request(metadata.get(artifact.id)));
       if (record.complete || record.epoch !== artifact.session.epoch) throw aborted();
-      if (record.length + chunk.size > record.size) throw new OriginalPublicationStoreError('ORIGINAL_LENGTH_INVALID');
-      await request(tx.objectStore(CHUNKS).put({ artifact: artifact.id, index: record.count, blob: chunk }));
-      await request(metadata.put({ ...record, length: record.length + chunk.size, count: record.count + 1 }));
+      if (record.length + bytes.byteLength > record.size) throw new OriginalPublicationStoreError('ORIGINAL_LENGTH_INVALID');
+      await request(tx.objectStore(CHUNKS).put({ artifact: artifact.id, index: record.count, bytes }));
+      await request(metadata.put({ ...record, length: record.length + bytes.byteLength, count: record.count + 1 }));
     });
   }
 

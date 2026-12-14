@@ -26,7 +26,6 @@ import {
 import type { ReaderAdapterInputHandler, ReaderInteractiveAdapter, ReaderInteractionPolicy } from './reader-interaction';
 import {
   comicAdjacentSpreadPage,
-  comicLastSpreadPage,
   comicNormalizePage,
   comicOrderedPages,
   comicPageForProgress,
@@ -186,17 +185,8 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
       if (this.preferences?.comic.flow !== 'scrolled' || page === this.currentPage) return;
       this.currentPage = clampPage(page, this.pages.length);
       this.emitLocation();
-      this.emitView();
-    }, (page) => {
-      const signal = this.lifecycleController?.signal;
-      if (!signal || signal.aborted) return;
-      this.retryCounts.set(page, (this.retryCounts.get(page) ?? 0) + 1);
-      if (this.preferences?.comic.flow === 'scrolled') {
-        this.renderContinuous();
-        return;
-      }
-      this.track.render();
-    });
+      this.notifyView();
+    }, (page) => this.retryPage(page));
     const viewport = this.track.getViewportElement();
     viewport.addEventListener('pointerdown', this.handlePointerDown);
     viewport.addEventListener('pointermove', this.handlePointerMove, { passive: false });
@@ -232,13 +222,9 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
   }
 
   getCapabilities(): ReaderCapabilities {
-    const mode = this.comicMode();
-    const pairing = this.pairingPolicy();
-    const previous = comicAdjacentSpreadPage(this.pages, this.currentPage, mode, -1, pairing);
-    const next = comicAdjacentSpreadPage(this.pages, this.currentPage, mode, 1, pairing);
     return {
-      canGoNext: next !== this.currentPage,
-      canGoPrevious: previous !== this.currentPage,
+      canGoNext: this.adjacentSpread(1) !== null,
+      canGoPrevious: this.adjacentSpread(-1) !== null,
       canJumpToProgress: true,
       canJumpToHref: false,
       canJumpToIndex: true,
@@ -260,8 +246,6 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     this.openContext = context;
     this.preferences = context.preferences;
     this.zoom = context.preferences.comic.zoom;
-    if (this.zoom > 1) this.trackController.suspend();
-    else this.trackController.interrupt();
     this.status = 'loading';
     this.error = undefined;
     this.container.dataset.readerEngine = 'comic-v3';
@@ -270,13 +254,13 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     this.emit({ type: 'phase-changed', phase: 'loading-content' }, context.operation);
 
     try {
-      let pages = this.initialPages;
+      const pages = this.initialPages;
       let pageCount = context.source.totalPages ?? pages?.length ?? 0;
       this.assertActive(generation, signal);
       if (!pages?.length) throw new Error('READER_COMIC_MANIFEST_INVALID');
-      if (pages.length) {
-        pages.forEach((page) => this.pageMeta.set(page.pageIndex, page));
-        pageCount = Math.max(pageCount, ...pages.map((page) => page.pageIndex + 1));
+      for (const page of pages) {
+        this.pageMeta.set(page.pageIndex, page);
+        pageCount = Math.max(pageCount, page.pageIndex + 1);
       }
       if (pageCount <= 0) throw new Error('漫画资源没有可读取页面');
       this.pages = comicOrderedPages(pageCount);
@@ -286,12 +270,12 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
         : null;
       const initialPage = validRestoredPage
         ?? (context.initialLocation?.kind === 'comic' ? context.initialLocation.pageIndex : 0);
-      this.currentPage = comicNormalizePage(this.pages, clampPage(initialPage, pageCount), this.comicMode(context.preferences), this.pairingPolicy(context.preferences));
+      this.currentPage = clampPage(initialPage, pageCount);
       this.assertActive(generation, signal);
       this.status = 'ready';
-      this.track.recenter();
       this.emitLocation(context.operation);
       this.emitView();
+      if (this.preferences.comic.flow !== 'scrolled') this.track.recenter(true);
       this.emit({ type: 'ready', capabilities: this.getCapabilities(), location: this.location(), position: this.positionReport() }, context.operation);
     } catch (reason) {
       if (isAbortError(reason) || reason instanceof StaleReaderOperationError) return;
@@ -349,16 +333,9 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     }
     if (command.type === 'set-zoom') {
       this.zoom = Math.max(0.6, Math.min(2.4, command.zoom));
-      if (this.zoom > 1) this.trackController.suspend();
-      else this.trackController.interrupt();
-      // A continuous comic owns one vertical stream.  Its zoom is applied by
-      // ComicContinuousController to every slot; the hidden paginated track
-      // must not be allowed to take over that update.
-      if (this.preferences.comic.flow !== 'scrolled') {
-        this.track.render();
-        this.track.recenter();
-      }
+      this.trackController.interrupt();
       this.emitView();
+      if (this.preferences.comic.flow !== 'scrolled') this.track.recenter();
       return this.ack(context.operation, true, { location: this.location() });
     }
 
@@ -372,16 +349,16 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     this.trackController.interrupt();
     let nextPage = this.currentPage;
     if (command.type === 'first') nextPage = this.pages[0];
-    else if (command.type === 'last') nextPage = comicLastSpreadPage(this.pages, this.comicMode(), this.pairingPolicy());
-    else if (command.type === 'go-to-progress') nextPage = comicNormalizePage(this.pages, comicPageForProgress(command.progression, this.pages), this.comicMode(), this.pairingPolicy());
-    else if (command.type === 'go-to-index') nextPage = comicNormalizePage(this.pages, clampPage(command.index, this.pages.length), this.comicMode(), this.pairingPolicy());
+    else if (command.type === 'last') nextPage = this.pages[this.pages.length - 1];
+    else if (command.type === 'go-to-progress') nextPage = comicPageForProgress(command.progression, this.pages);
+    else if (command.type === 'go-to-index') nextPage = clampPage(command.index, this.pages.length);
     else if (command.type === 'go-to-position') {
       const page = this.pageFromPosition(command.position);
       if (page === null || page < 0 || page >= this.pages.length) throw new Error(LOCATION_RESTORE_FAILED);
       if (page === this.currentPage) {
         return this.ack(context.operation, true, { location: this.location(), position: this.positionReport() });
       }
-      nextPage = comicNormalizePage(this.pages, clampPage(page, this.pages.length), this.comicMode(), this.pairingPolicy());
+      nextPage = page;
     } else if (command.type === 'retry') {
       comicSpreadPages(this.pages, this.currentPage, this.comicMode(), this.pairingPolicy()).forEach((page) => {
         this.retryCounts.set(page, (this.retryCounts.get(page) ?? 0) + 1);
@@ -408,14 +385,14 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     } catch {
       return this.failOperation(context, 'stale-session');
     }
-    this.trackController.interrupt({ suspended: preferences.comic.zoom > 1 });
+    // A zoomed page handles panning natively. Pointer input is gated at
+    // pointerdown, while buttons and keyboard still use the same track.
+    this.trackController.interrupt();
     const previousFlow = this.preferences?.comic.flow;
     const modeChanged = preferences.comic.spreadMode !== this.preferences?.comic.spreadMode
       || preferences.comic.flow !== this.preferences?.comic.flow
       || preferences.comic.coverSingle !== this.preferences?.comic.coverSingle;
-    const pageBeforeModeChange = this.currentPage;
     this.preferences = preferences;
-    if (modeChanged) this.currentPage = comicNormalizePage(this.pages, this.currentPage, this.comicMode(preferences), this.pairingPolicy(preferences));
     this.zoom = preferences.comic.zoom;
     this.container.style.background = readerThemeSurfaces[preferences.appearance.theme].background;
     if (this.openContext && this.pages.length) {
@@ -427,9 +404,8 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
         this.track.recenter();
       }
     }
-    if (modeChanged || this.currentPage !== pageBeforeModeChange) this.emitLocation(context.operation);
+    if (modeChanged) this.emitLocation(context.operation);
     else this.emit({ type: 'capabilities-changed', capabilities: this.getCapabilities() }, context.operation);
-    this.emitView();
     return this.ack(context.operation, true, { location: this.location() });
   }
 
@@ -456,7 +432,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     const width = viewport.clientWidth || this.container.clientWidth;
     if (!Number.isFinite(width) || width <= 0 || Math.abs(width - this.viewportWidth) < 0.5) return;
     this.viewportWidth = width;
-    this.trackController.interrupt({ suspended: this.zoom > 1 });
+    this.trackController.interrupt();
     if (this.preferences?.comic.flow === 'scrolled') this.renderContinuous();
     else {
       this.track.render();
@@ -465,15 +441,14 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
   }
 
   private async executeAdjacentStep(step: PageStep, context: ReaderAdapterOperationContext): Promise<ReaderCommandAck> {
-    const target = comicAdjacentSpreadPage(this.pages, this.currentPage, this.comicMode(), step, this.pairingPolicy());
-    if (target === this.currentPage) {
+    if (this.adjacentSpread(step) === null) {
       if (step === 1) this.onEndOfResource?.();
       return this.failOperation(context, step === 1 ? 'end-of-resource' : 'start-of-resource');
     }
 
     this.emit({ type: 'activity' }, context.operation);
     this.status = 'loading';
-    this.emitView();
+    this.notifyView();
     try {
       const pending = this.trackController.snapshot();
       let moved = false;
@@ -481,7 +456,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
         if (pending.pendingStep !== step) {
           await this.trackController.rejectPending(pending.pendingGestureId ?? undefined, { signal: context.signal });
           this.status = 'ready';
-          this.emitView();
+          this.notifyView();
           return this.failOperation(context, 'pending-gesture-direction-mismatch');
         }
         moved = await this.trackController.acceptPending(step, {
@@ -493,24 +468,24 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
       }
       if (!moved) {
         this.status = 'ready';
-        this.emitView();
+        this.notifyView();
         if (context.signal.aborted) return this.failOperation(context, 'operation-cancelled');
         return this.failOperation(context, 'page-not-ready');
       }
 
       this.status = 'ready';
       this.emitLocation(context.operation);
-      this.emitView();
+      this.notifyView();
       return this.ack(context.operation, true, { location: this.location() });
     } catch (reason) {
       if (isAbortError(reason) || reason instanceof StaleReaderOperationError) {
         this.status = 'ready';
-        this.emitView();
+        this.notifyView();
         return this.failOperation(context, 'operation-cancelled');
       }
       this.status = 'ready';
       const message = errorMessage(reason, '漫画加载失败');
-      this.emitView();
+      this.notifyView();
       return this.failOperation(context, message);
     }
   }
@@ -519,15 +494,15 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     step: PageStep,
     context: ReaderAdapterOperationContext
   ): Promise<ReaderCommandAck> {
-    const target = comicAdjacentSpreadPage(this.pages, this.currentPage, 'single', step, this.pairingPolicy());
-    if (target === this.currentPage) {
+    const target = this.adjacentSpread(step);
+    if (target === null) {
       return this.failOperation(context, step === 1 ? 'end-of-resource' : 'start-of-resource');
     }
     this.emit({ type: 'activity' }, context.operation);
     this.currentPage = target;
     this.status = 'ready';
-    this.emitView();
     this.continuous.scrollToPage(target);
+    this.notifyView();
     this.emitLocation(context.operation);
     return this.ack(context.operation, true, { location: this.location() });
   }
@@ -613,26 +588,31 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
   }
 
   private emitView() {
-    const model = this.viewModel();
     const vertical = this.preferences?.comic.flow === 'scrolled';
     this.track.getViewportElement().style.display = vertical ? 'none' : 'block';
     this.continuous.setEnabled(vertical);
-    if (vertical) this.renderContinuous();
-    else this.track.render();
+    if (vertical) {
+      this.container.style.touchAction = 'pan-x pan-y';
+      this.renderContinuous();
+    } else this.track.render();
+    this.notifyView();
+  }
+
+  private notifyView() {
+    if (!this.viewListeners.size) return;
+    const model = this.viewModel();
     this.viewListeners.forEach((listener) => listener(model));
   }
 
   private trackView(): ComicTrackView {
     const preferences = this.preferences;
-    const current = this.pages.length ? this.currentPage : null;
     const mode = this.comicMode(preferences);
-    const pairing = this.pairingPolicy(preferences);
-    const previous = current === null ? null : comicAdjacentSpreadPage(this.pages, current, mode, -1, pairing);
-    const next = current === null ? null : comicAdjacentSpreadPage(this.pages, current, mode, 1, pairing);
+    const previous = this.adjacentSpread(-1);
+    const next = this.adjacentSpread(1);
     return {
-      previous: previous === null || previous === current ? null : this.trackSpread(previous),
-      current: current === null ? null : this.trackSpread(current),
-      next: next === null || next === current ? null : this.trackSpread(next),
+      previous: previous === null ? null : this.trackSpread(previous),
+      current: this.pages.length ? this.trackSpread(this.spreadAnchor) : null,
+      next: next === null ? null : this.trackSpread(next),
       direction: preferences?.comic.direction ?? 'ltr',
       mode,
       imageFit: preferences?.comic.imageFit ?? 'width',
@@ -662,6 +642,17 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
         };
       })
     };
+  }
+
+  // A spread can start one page before the reader's selected physical page.
+  private get spreadAnchor() {
+    return comicNormalizePage(this.pages, this.currentPage, this.comicMode(), this.pairingPolicy());
+  }
+
+  private adjacentSpread(step: PageStep) {
+    const anchor = this.spreadAnchor;
+    const target = comicAdjacentSpreadPage(this.pages, anchor, this.comicMode(), step, this.pairingPolicy());
+    return target === anchor ? null : target;
   }
 
   private comicMode(preferences = this.preferences): 'single' | 'double' {
@@ -697,18 +688,14 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
 
   private async prepareTrackSpread(step: -1 | 1, signal: AbortSignal) {
     this.assertActive(this.currentGeneration(), signal);
-    const preferences = this.preferences;
-    if (!preferences || !this.pages.length) return false;
-    const target = comicAdjacentSpreadPage(this.pages, this.currentPage, this.comicMode(preferences), step, this.pairingPolicy(preferences));
-    return target !== this.currentPage;
+    return this.preferences !== null && this.adjacentSpread(step) !== null;
   }
 
   private promoteTrackSpread(step: -1 | 1, signal: AbortSignal) {
     this.assertActive(this.currentGeneration(), signal);
-    const preferences = this.preferences;
-    if (!preferences) throw new StaleReaderOperationError();
-    const target = comicAdjacentSpreadPage(this.pages, this.currentPage, this.comicMode(preferences), step, this.pairingPolicy(preferences));
-    if (target === this.currentPage) throw new Error(step === 1 ? 'end-of-resource' : 'start-of-resource');
+    if (!this.preferences) throw new StaleReaderOperationError();
+    const target = this.adjacentSpread(step);
+    if (target === null) throw new Error(step === 1 ? 'end-of-resource' : 'start-of-resource');
     this.currentPage = target;
     this.status = 'ready';
     this.error = undefined;
@@ -723,7 +710,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
   }
 
   private retryPage(page: number) {
-    if (this.pageMeta.get(page)?.safetyError) return;
+    if (!this.lifecycleController || this.lifecycleController.signal.aborted || this.pageMeta.get(page)?.safetyError) return;
     this.retryCounts.set(page, (this.retryCounts.get(page) ?? 0) + 1);
     if (this.preferences?.comic.flow === 'scrolled') this.renderContinuous();
     else this.track.render();

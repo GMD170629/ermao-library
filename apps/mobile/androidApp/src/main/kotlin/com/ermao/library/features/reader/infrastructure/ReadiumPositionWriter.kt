@@ -2,6 +2,9 @@ package com.ermao.library.features.reader.infrastructure
 
 import com.ermao.library.shared.modules.reader.LocalReaderSource
 import com.ermao.library.shared.modules.reader.ReaderNavigationTargetReflowable
+import com.ermao.library.features.reader.application.flattenTableOfContents
+import com.ermao.library.shared.modules.reader.ReaderNavigationEntry
+import com.ermao.library.shared.modules.reader.resolveCurrentReaderNavigationEntryId
 import com.ermao.library.shared.modules.reader.createReaderProgressPresentationUpdate
 import com.ermao.library.shared.modules.reader.ReaderProgressPresentationUpdate
 import com.ermao.library.shared.modules.reader.ReaderPositionReport
@@ -30,7 +33,7 @@ internal class ReadiumPositionWriter(
     private val saveMutex = Mutex()
     var lastPersistedReport: ReaderPositionReport? = null
     var publicationPositionIndex = ReadiumPublicationPositionIndex.Empty
-    var tableOfContents: List<ReaderTocEntry> = emptyList()
+    var chapters: ReadiumChapterIndex? = null
     var speechLocator: Locator? = null
         private set
 
@@ -94,7 +97,7 @@ internal class ReadiumPositionWriter(
             publicationPositionIndex.totalProgression(locator)
                 ?: resourceProgression
             ).coerceIn(0.0, 1.0)
-        val chapter = currentReadiumChapter(tableOfContents, locator)?.let { entry ->
+        val chapter = chapters?.current(locator)?.let { entry ->
             ReaderChapterPresentation(
                 href = (entry.target as? ReaderNavigationTargetReflowable)?.href,
                 title = entry.title,
@@ -115,4 +118,33 @@ internal class ReadiumPositionWriter(
         )
     }
 
+}
+
+/** Keep the authored tree for display and use the shared selection rules on
+ * just the current resource instead of rebuilding the tree on every scroll. */
+internal class ReadiumChapterIndex(val entries: List<ReaderTocEntry>) {
+    val byId: Map<String, ReaderTocEntry>
+    private val byResource: Map<String, List<ReaderNavigationEntry>>
+
+    init {
+        val nodes = flattenTableOfContents(entries)
+        byId = nodes.associate { it.entry.id to it.entry }
+        byResource = nodes.mapNotNull { node ->
+            val target = node.entry.target as? ReaderNavigationTargetReflowable ?: return@mapNotNull null
+            ReaderNavigationEntry(node.entry.id, target.href, node.depth)
+        }.groupBy { resource(it.href) }
+    }
+
+    private fun resource(href: String) = href.substringBefore('#').removePrefix("./")
+
+    fun current(locator: Locator): ReaderTocEntry? {
+        val href = locator.href.toString()
+        val key = resolveCurrentReaderNavigationEntryId(
+            entries = byResource[resource(href)] ?: return null,
+            currentHref = href,
+            fragments = locator.locations.fragments.toSet(),
+            cssSelector = locator.locations["cssSelector"] as? String,
+        ) ?: return null
+        return byId[key]
+    }
 }

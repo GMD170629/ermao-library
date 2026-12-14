@@ -39,7 +39,8 @@ class EpubContentSecurityPolicyInstrumentedTest {
                   <spine><itemref idref="chapter"/></spine>
                 </package>
             """.trimIndent().encodeToByteArray(),
-            "OPS/chapter.bin" to "<html><head></head><body><p>Readable</p></body></html>".encodeToByteArray(),
+            "OPS/chapter.bin" to (" \n<?xml version=\"1.0\" encoding=\"GB18030\"?>" +
+                "<html><head/><body><p>可阅读的章节</p></body></html>").toByteArray(charset("GB18030")),
         )
         val resolver = EpubContentSecurityPolicy.ArchiveResourceRoleResolver()
         val protected = EpubContentSecurityPolicy.protectAsset(
@@ -59,6 +60,7 @@ class EpubContentSecurityPolicyInstrumentedTest {
         val chapter = checkNotNull(publication.get(readingOrder))
         val bytes = chapter.read().getOrNull() ?: error("First reading-order read failed")
         assertTrue(bytes.decodeToString().contains("data-shuku-safety-policy-version"))
+        assertTrue(bytes.decodeToString().contains("<p>可阅读的章节</p>"))
         assertEquals(ReaderSafetyResourceRole.READING_ORDER, resolver.roleFor("OPS/chapter.bin"))
         assertEquals(ReaderSafetyResourceRole.CONTROL_DOCUMENT, resolver.roleFor("OPS/package.bin"))
         publication.close()

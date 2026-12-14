@@ -20,7 +20,6 @@ import { openTextPublication } from '../original-publication/text-publication';
 import {
   authoredUriDisposition,
   preflightReflowableXml,
-  rejectReaderSafety,
   ReaderSafetyPolicyError,
   rewriteAuthoredDocumentReferences,
   sanitizeAuthoredCss,
@@ -195,6 +194,10 @@ function xmlEncoding(bytes: Uint8Array): XmlEncoding {
     closeSequence = [0x3f, 0x00, 0x3e, 0x00];
     declarationPrefix = [0x3c, 0x00, 0x3f, 0x00, 0x78, 0x00, 0x6d, 0x00, 0x6c, 0x00];
   }
+  // Extra XML whitespace before the declaration must not hide a legacy encoding.
+  if (label === 'utf-8') {
+    while (bytes[offset] === 0x20 || bytes[offset] === 0x09 || bytes[offset] === 0x0a || bytes[offset] === 0x0d) offset += 1;
+  }
   if (!byteSequenceStartsWith(bytes, offset, declarationPrefix)) {
     return { label, offset };
   }
@@ -231,7 +234,7 @@ function parseXml(
   code: string,
   requiredResource = true
 ): XMLDocument {
-  const safeSource = preflightReflowableXml(value);
+  const safeSource = preflightReflowableXml(value.replace(/^\s+(?=<\?xml\s)/u, ''));
   const document = new DOMParser().parseFromString(safeSource, 'application/xml');
   if (document.querySelector('parsererror')) {
     rejectEpubResourceReadFailure(new Error(code), requiredResource);
@@ -239,32 +242,26 @@ function parseXml(
   return document;
 }
 
-function publicationTextLength(bytes: Uint8Array): number {
-  const source = decodeXml(bytes, true);
-  const document = parseXml(source, 'PUBLICATION_MARKUP_INVALID');
-  return Math.max(1, (document.body?.textContent ?? document.documentElement.textContent ?? '').length);
+function decodeEpubPath(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch (cause) {
+    // Some publishers use a literal '%' in the ZIP name and its reference.
+    if (cause instanceof URIError) return path;
+    throw cause;
+  }
 }
 
 function resolveArchivePath(base: string, relative: string, canIsolate = false): string | null {
   const trimmed = relative.trim();
   if (!trimmed || trimmed.startsWith('#')) return null;
   if (authoredUriDisposition(trimmed, 'subresource') === 'remove') return null;
-  const path = bareHref(trimmed);
-  const baseSegments = base.split('/').slice(0, -1);
-  for (const segment of path.split('/')) {
-    if (!segment || segment === '.') continue;
-    if (segment === '..') {
-      if (baseSegments.length === 0) {
-        if (canIsolate) return null;
-        rejectReaderSafety(READER_SAFETY_RULE_IDS.EPUB_ARCHIVE_STRUCTURE);
-      }
-      baseSegments.pop();
-    } else {
-      baseSegments.push(segment);
-    }
-  }
+  // Hrefs are URIs, while the archive index contains literal member names.
+  // Decode once before resolving dot segments, never after the root check.
+  const path = decodeEpubPath(bareHref(trimmed));
+  const directory = base.slice(0, base.lastIndexOf('/') + 1);
   try {
-    return normalizeEpubArchivePath(baseSegments.join('/'));
+    return normalizeEpubArchivePath(directory + path);
   } catch (cause) {
     if (canIsolate && cause instanceof ReaderSafetyPolicyError
       && cause.ruleId === READER_SAFETY_RULE_IDS.EPUB_ARCHIVE_STRUCTURE) return null;
@@ -296,7 +293,7 @@ async function sanitizeEpubDocument(
   bytes: Uint8Array,
   href: string,
   assetUrl: (path: string) => Promise<string | null>
-): Promise<Uint8Array> {
+): Promise<{ bytes: Uint8Array; positionLength: number }> {
   const source = decodeXml(bytes, true);
   const document = parseXml(source, 'PUBLICATION_MARKUP_INVALID');
   sanitizeAuthoredMarkup(document);
@@ -304,7 +301,12 @@ async function sanitizeEpubDocument(
     const resolved = resolveArchivePath(href, raw, true);
     return resolved ? assetUrl(resolved) : null;
   });
-  return utf8(new XMLSerializer().serializeToString(document));
+  // Count the already sanitized document before serialization. Parsing the
+  // serialized copy again doubles the work on every spine item.
+  return {
+    bytes: utf8(new XMLSerializer().serializeToString(document)),
+    positionLength: Math.max(1, (document.body?.textContent ?? document.documentElement.textContent ?? '').length)
+  };
 }
 
 async function openEpub(
@@ -338,10 +340,11 @@ async function openEpub(
         && (cause.message === 'PUBLICATION_STRUCTURE_INVALID'
           || cause.message === 'PUBLICATION_MARKUP_INVALID');
     };
-    // The mimetype entry is read as part of the original package control
-    // path, while its authored value remains metadata. Actual archive and
-    // parser failures are classified at the concrete read/parse boundary.
-    await readZipEntry(required('mimetype'), signal, true);
+    // A missing format hint does not invalidate a readable container and OPF.
+    // If the entry exists it still goes through the same integrity checks.
+    if (byPath.has('mimetype') || archive.unreadablePaths.has('mimetype')) {
+      await readZipEntry(required('mimetype'), signal, true);
+    }
     const containerBytes = await readZipEntry(required('META-INF/container.xml'), signal, true);
     const container = parseXml(
       decodeXml(containerBytes, true),
@@ -356,16 +359,18 @@ async function openEpub(
       'PUBLICATION_STRUCTURE_INVALID'
     );
     const manifestItems = new Map<string, EpubManifestItem>();
-    const spineIds = new Set([...opf.querySelectorAll('spine > itemref')]
-      .map((itemref) => itemref.getAttribute('idref'))
-      .filter((id): id is string => id !== null));
+    const spine = [...opf.querySelectorAll('spine > itemref')]
+      .map((itemref) => itemref.getAttribute('idref')?.trim() ?? '');
+    const spineIds = new Set(spine);
     for (const item of opf.querySelectorAll('manifest > item')) {
-      const id = item.getAttribute('id');
+      const id = item.getAttribute('id')?.trim();
       const href = item.getAttribute('href');
       const type = item.getAttribute('media-type')?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
       if (!id || !href) continue;
       const path = resolveArchivePath(opfPath, href, !spineIds.has(id));
-      if (!path || !byPath.has(path)) continue;
+      if (!path) continue;
+      if (spineIds.has(id) && archive.unreadablePaths.has(path)) rejectUnreadableEpubResource();
+      if (!byPath.has(path)) continue;
       manifestItems.set(id, {
         path,
         type,
@@ -427,31 +432,15 @@ async function openEpub(
     // A declared media type is metadata and must not bypass the in-memory XML
     // sanitizer for an otherwise readable chapter.
     const spinePaths = new Set<string>();
-    for (const itemref of opf.querySelectorAll('spine > itemref')) {
-      const item = manifestItems.get(itemref.getAttribute('idref') ?? '');
+    for (const id of spine) {
+      const item = manifestItems.get(id);
       if (item) spinePaths.add(item.path);
     }
-    const rawReads = new Map<string, Promise<Uint8Array>>();
     const resourceReads = new Map<string, Promise<Uint8Array>>();
     const assetUrls = new Map<string, Promise<string | null>>();
-    const rawBytes = (path: string, requiredResource: boolean): Promise<Uint8Array> => {
-      const existing = rawReads.get(path);
-      if (existing) return existing;
-      let entry = byPath.get(path);
-      if (!entry && requiredResource) entry = required(path);
-      if (!entry) {
-        if (archive.unreadablePaths.has(path)) {
-          rejectEpubResourceReadFailure(new Error('PUBLICATION_RESOURCE_UNREADABLE'), false);
-        }
-        throw new Error('PUBLICATION_RESOURCE_NOT_FOUND');
-      }
-      const pending = readZipEntry(entry, signal, requiredResource);
-      rawReads.set(path, pending);
-      return pending;
-    };
     const assetUrl = (path: string, ancestors: ReadonlySet<string> = new Set()): Promise<string | null> => {
-      // Reading-order documents are parsed through resourceBytes and are
-      // never exposed as subresources merely because their MIME is unknown.
+      // Reading-order documents are sanitized separately and never exposed
+      // as subresources merely because their MIME is unknown.
       if (ancestors.has(path) || spinePaths.has(path) || !itemByPath.has(path)) return Promise.resolve(null);
       const existing = assetUrls.get(path);
       if (existing) return existing;
@@ -481,8 +470,7 @@ async function openEpub(
       const pending = (async () => {
         const item = itemByPath.get(path);
         if (!item) throw new Error('PUBLICATION_RESOURCE_NOT_FOUND');
-        const bytes = await rawBytes(path, spinePaths.has(path));
-        if (spinePaths.has(path)) return sanitizeEpubDocument(bytes, path, assetUrl);
+        const bytes = await readZipEntry(required(path), signal, false);
         const nextAncestors = new Set(ancestors);
         nextAncestors.add(path);
         if (item.type === 'text/css') {
@@ -525,38 +513,26 @@ async function openEpub(
       positionLength: number;
       read: () => Promise<Uint8Array>;
     }> = [];
-    const readingOrderPaths = new Set<string>();
-    for (const itemref of opf.querySelectorAll('spine > itemref')) {
-      const item = manifestItems.get(itemref.getAttribute('idref') ?? '');
-      const itemId = itemref.getAttribute('idref') ?? '';
-      if (!item) {
-        const rawManifestItem = [...opf.querySelectorAll('manifest > item')].find(
-          (candidate) => candidate.getAttribute('id') === itemId
-        );
-        const rawHref = rawManifestItem?.getAttribute('href');
-        const missingPath = rawHref ? resolveArchivePath(opfPath, rawHref) : null;
-        if (missingPath && archive.unreadablePaths.has(missingPath)) {
-          rejectUnreadableEpubResource();
-        }
-      }
+    const chapters = new Map<string, Awaited<ReturnType<typeof sanitizeEpubDocument>>>();
+    for (const id of spine) {
+      const item = manifestItems.get(id);
       if (!item) continue;
       const entry = required(item.path);
-      const normalizedBytes = await resourceBytes(item.path);
-      const positionLength = publicationTextLength(normalizedBytes);
-      readingOrderPaths.add(item.path);
+      const chapter = chapters.get(item.path)
+        ?? await sanitizeEpubDocument(await readZipEntry(entry, signal, true), item.path, assetUrl);
+      chapters.set(item.path, chapter);
       readingOrder.push({
         href: item.path,
         type: item.type,
         title: titleByPath.get(item.path) ?? item.path.split('/').pop() ?? item.path,
         size: entry.uncompressedSize,
-        positionLength,
-        read: () => resourceBytes(item.path)
+        positionLength: chapter.positionLength,
+        read: async () => chapter.bytes
       });
     }
     if (readingOrder.length === 0) throw new Error('PUBLICATION_STRUCTURE_INVALID');
-    const toc = resolveEpubNavigation(epub3Toc, ncxToc);
     const extraResources = [...manifestItems.values()]
-      .filter((item) => !readingOrderPaths.has(item.path))
+      .filter((item) => !spinePaths.has(item.path))
       .map((item) => ({
         href: item.path,
         type: item.type,
@@ -573,7 +549,7 @@ async function openEpub(
       writingMode,
       layout: renditionLayout === 'pre-paginated' ? 'fixed' : 'reflowable',
       readingOrder,
-      toc,
+      toc: authoredToc,
       extraResources,
       onClose: () => {
         for (const url of objectUrls) URL.revokeObjectURL(url);

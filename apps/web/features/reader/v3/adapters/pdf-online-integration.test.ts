@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { PDF_RANGE_CHUNK_BYTES } from '@shuku/reader-core';
-import { createPdfJsRangeTransport, PdfRangeByteSource } from './pdf-range-transport';
+import { createPdfJsDocumentSource, PdfRangeByteSource } from './pdf-range-transport';
 
 const require = createRequire(import.meta.url);
 pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(require.resolve('pdfjs-dist/legacy/build/pdf.worker.mjs')).href;
@@ -59,9 +60,7 @@ test('pinned PDF renderer opens and renders with all non-current content blocked
   const source = new PdfRangeByteSource({ url: '/api/assets/pdf', length: bytes.length }, fetcher);
   const initial = await source.prepare(new AbortController().signal);
   const failures: Error[] = [];
-  const range = createPdfJsRangeTransport(pdfjs, source, initial, (error) => failures.push(error));
-  const task = pdfjs.getDocument({ range, rangeChunkSize: PDF_RANGE_CHUNK_BYTES,
-    disableStream: true, disableAutoFetch: true, stopAtErrors: true });
+  const task = pdfjs.getDocument(createPdfJsDocumentSource(pdfjs, source, initial, (error) => failures.push(error)));
   try {
     const publication = await task.promise;
     assert.equal(publication.numPages, 1);
@@ -72,5 +71,30 @@ test('pinned PDF renderer opens and renders with all non-current content blocked
     assert.ok(operators.fnArray.length > 0);
     assert.deepEqual(failures, []);
     assert.ok(requested.reduce((total, [begin, end]) => total + end - begin, 0) < 1024 * 1024);
+  } finally { await task.destroy(); source.abort(); }
+});
+
+test('a complete first Range lets PDF.js read a damaged xref and a missing font without another GET', async () => {
+  const bytes = await readFile(new URL('../../../../../../test-data/library/pdf/reading-notes.pdf', import.meta.url));
+  let reads = 0;
+  const source = new PdfRangeByteSource({ url: '/api/assets/notes', length: bytes.length }, async (_input, init) => {
+    const headers = new Headers({
+      'Accept-Ranges': 'bytes', 'Content-Length': String(bytes.length), ETag: '"notes"'
+    });
+    if (init?.method === 'HEAD') return new Response(null, { headers });
+    reads++;
+    assert.equal(new Headers(init?.headers).get('Range'), `bytes=0-${bytes.length - 1}`);
+    headers.set('Content-Range', `bytes 0-${bytes.length - 1}/${bytes.length}`);
+    return new Response(bytes, { status: 206, headers });
+  });
+  const initial = await source.prepare(new AbortController().signal);
+  const task = pdfjs.getDocument(createPdfJsDocumentSource(pdfjs, source, initial, assert.fail));
+  try {
+    const publication = await task.promise;
+    await publication.setReadingWindow(0);
+    const page = await publication.getPage(1);
+    const text = await page.getTextContent();
+    assert.ok(text.items.some((item) => 'str' in item && item.str === 'Shuku Starship PDF'));
+    assert.equal(reads, 1);
   } finally { await task.destroy(); source.abort(); }
 });

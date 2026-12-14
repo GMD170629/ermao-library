@@ -81,7 +81,7 @@ export class BrowserPublicationStore {
         for (let offset = 0; offset < result.value.byteLength; offset += ORIGINAL_CHUNK_BYTES) {
           signal.throwIfAborted();
           const bytes = result.value.slice(offset, offset + ORIGINAL_CHUNK_BYTES);
-          await this.storage.append(artifact, new Blob([bytes]));
+          await this.storage.append(artifact, bytes.buffer);
           loadedBytes += bytes.byteLength;
           options.onProgress?.({ loadedBytes, totalBytes: descriptor.sizeBytes,
             percent: descriptor.sizeBytes === 0 ? 100 : Math.min(100, loadedBytes / descriptor.sizeBytes * 100) });

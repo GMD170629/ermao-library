@@ -53,6 +53,7 @@ import org.readium.r2.shared.publication.Locator
 internal class ReadiumComicSession(
     private val source: ReaderSource,
     private val canonicalPages: List<ReaderComicPage>,
+    private val onUnhandledTap: (Float) -> Unit,
     private val publicationStore: AndroidReaderPublicationStore,
     private val localPageSetDirectory: File? = null,
     private val progressStore: ReaderPositionSyncingStore,
@@ -185,7 +186,6 @@ internal class ReadiumComicSession(
                 }
                 is RemoteComicReaderSource -> RemoteComicReadiumPublicationFactory(
                     requireNotNull(comicPageServer) { "Comic page server is missing" },
-                    onFailure = { _contentError.value = it },
                 ).open(source, _preferences.value.comic.imageVariant)
                 else -> throw IllegalArgumentException("Comic source is unsupported")
             }
@@ -271,17 +271,8 @@ internal class ReadiumComicSession(
                 pages = canonicalPages,
                 preferences = _preferences.value,
                 initialPageIndex = restorePage?.pageIndex ?: 0,
-                onError = { error ->
-                    // A readable page recovers a page decoder failure, not a
-                    // publication, authorization, or transport failure.
-                    if (error != null || _contentError.value?.code in setOf(
-                            ReaderErrorCode.ComicPageDecodeFailed,
-                            ReaderErrorCode.ComicOutOfMemoryRisk,
-                        )
-                    ) {
-                        _contentError.value = error
-                    }
-                },
+                onUnhandledTap = onUnhandledTap,
+                onError = { _contentError.value = it },
             )
             navigator = it
         }
@@ -415,7 +406,6 @@ internal class ReadiumComicSession(
         ) {
             RemoteComicReadiumPublicationFactory(
                 requireNotNull(comicPageServer) { "Comic page server is missing" },
-                onFailure = { _contentError.value = it },
             ).open(source, updated.comic.imageVariant)
         } else {
             null

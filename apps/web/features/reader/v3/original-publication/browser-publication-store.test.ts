@@ -100,7 +100,7 @@ test('incomplete artifacts survive another connection but are never used as cach
   const { factory, storage } = await setup();
   const session = await storage.session(descriptor.namespace);
   const abandoned = await storage.begin(session, descriptor);
-  await storage.append(abandoned, new Blob([new Uint8Array([1, 2])]));
+  await storage.append(abandoned, new Uint8Array([1, 2]).buffer);
   const reopened = new IndexedDbPublicationStorage(() => factory);
   await reopened.activate(descriptor.namespace);
   const store = new BrowserPublicationStore(reopened, async () => { requests += 1; return response(); }, 'http://reader.test');
@@ -173,12 +173,12 @@ test('session changes in another tab invalidate old writes and reads, including 
   const { factory, storage } = await setup();
   const token = await storage.session(descriptor.namespace);
   const artifact = await storage.begin(token, descriptor);
-  await storage.append(artifact, new Blob([new Uint8Array(4)]));
+  await storage.append(artifact, new ArrayBuffer(4));
   const otherTab = new IndexedDbPublicationStorage(() => factory);
   await otherTab.activate(null);
   await assert.rejects(storage.session(descriptor.namespace), { name: 'AbortError' });
   await otherTab.activate(descriptor.namespace);
-  await assert.rejects(storage.append(artifact, new Blob([new Uint8Array(1)])), { name: 'AbortError' });
+  await assert.rejects(storage.append(artifact, new ArrayBuffer(1)), { name: 'AbortError' });
   await assert.rejects(storage.complete(artifact, options().signal), { name: 'AbortError' });
   await assert.rejects(storage.read(token, descriptor), { name: 'AbortError' });
   assert.deepEqual(await records(factory, 'chunks'), []);
@@ -224,9 +224,34 @@ test('transaction abort never exposes a partially committed chunk', async () => 
   const { storage, factory } = await setup();
   const token = await storage.session(descriptor.namespace);
   const artifact = await storage.begin(token, descriptor);
-  await assert.rejects(storage.append(artifact, new Blob([new Uint8Array(5)])), code('ORIGINAL_LENGTH_INVALID'));
+  await assert.rejects(storage.append(artifact, new ArrayBuffer(5)), code('ORIGINAL_LENGTH_INVALID'));
   assert.deepEqual(await records(factory, 'chunks'), []);
   assert.equal(await storage.read(token, descriptor), null);
+});
+
+test('existing Blob chunks reopen alongside newer binary chunks without another download', async () => {
+  let requests = 0;
+  const { store, factory } = await setup(async () => { requests += 1; return response(); });
+  await store.ensure(descriptor, options());
+  const [chunk] = await records(factory, 'chunks') as { artifact: string; index: number; bytes: ArrayBuffer }[];
+  assert.ok(chunk.bytes instanceof ArrayBuffer);
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const operation = factory.open(ORIGINAL_DATABASE_NAME);
+    operation.onsuccess = () => resolve(operation.result);
+    operation.onerror = () => reject(operation.error);
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('chunks', 'readwrite');
+      tx.objectStore('chunks').put({ artifact: chunk.artifact, index: chunk.index, blob: new Blob([chunk.bytes]) });
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+    const restored = await store.ensure(descriptor, options());
+    assert.equal(restored.cacheHit, true);
+    assert.deepEqual(await restored.blob.arrayBuffer(), chunk.bytes);
+    assert.equal(requests, 1);
+  } finally { db.close(); }
 });
 
 test('evicted or corrupt cached chunks are rebuilt with one fresh complete request', async () => {
@@ -254,7 +279,7 @@ test('cancellation before publication leaves the previous successful concurrent 
   await store.ensure(descriptor, options());
   const session = await storage.session(descriptor.namespace);
   const pending = await storage.begin(session, descriptor);
-  await storage.append(pending, new Blob([new Uint8Array([9, 8, 7, 6])]));
+  await storage.append(pending, new Uint8Array([9, 8, 7, 6]).buffer);
   const abort = new AbortController();
   abort.abort();
   await assert.rejects(storage.complete(pending, abort.signal), { name: 'AbortError' });

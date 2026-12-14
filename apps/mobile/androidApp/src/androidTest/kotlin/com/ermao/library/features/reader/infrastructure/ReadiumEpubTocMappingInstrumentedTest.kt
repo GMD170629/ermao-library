@@ -22,9 +22,7 @@ class ReadiumEpubTocMappingInstrumentedTest {
         val publication = Publication(Manifest(metadata = Metadata(), readingOrder = listOf(link("chapter.xhtml", "chapter-0"))))
         try {
             val mapper = ReadiumLocatorMapper()
-            val entry = mapReadiumTocEntries(listOf(link("chapter.xhtml#second", "chapter-7"))) {
-                publication.locatorFromLink(it)?.let(mapper::toDomain)
-            }.single()
+            val entry = mapReadiumTocEntries(listOf(link("chapter.xhtml#second", "chapter-7"))).single()
             assertEquals("chapter-7", entry.id)
             assertEquals(7, entry.index)
             assertEquals("chapter.xhtml", (entry.location as ReflowReaderLocation).resourceKey)
@@ -39,9 +37,7 @@ class ReadiumEpubTocMappingInstrumentedTest {
     fun preservesNonNavigableGroupsAndDistinctKeysForRepeatedTargets() {
         val children = listOf(link("chapter.xhtml#same", "chapter-1"), link("chapter.xhtml#same", "chapter-2"))
         val group = link("", "chapter-0").copy(children = children)
-        val mapped = mapReadiumTocEntries(listOf(group)) {
-            it.href.toString().takeIf(String::isNotBlank)?.let { href -> ReflowReaderLocation(resourceKey = href.substringBefore('#')) }
-        }
+        val mapped = mapReadiumTocEntries(listOf(group))
         assertEquals(1, mapped.size)
         assertEquals("chapter-0", mapped.single().id)
         assertTrue(mapped.single().target is ReaderNavigationTargetInvalid)
@@ -53,9 +49,7 @@ class ReadiumEpubTocMappingInstrumentedTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun missingCoreIdentityFailsInsteadOfInventingAnotherIdentity() {
-        mapReadiumTocEntries(listOf(Link(href = requireNotNull(Url("chapter.xhtml")), title = "Title"))) {
-            ReflowReaderLocation(resourceKey = "chapter.xhtml")
-        }
+        mapReadiumTocEntries(listOf(Link(href = requireNotNull(Url("chapter.xhtml")), title = "Title")))
     }
 
     private fun link(href: String, key: String) = Link(

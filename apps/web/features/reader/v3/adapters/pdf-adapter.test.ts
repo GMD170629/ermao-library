@@ -163,10 +163,19 @@ test('PDF above the former page count limit opens and resets a zoomed document o
     streamTextContent: () => ({}),
     cleanup() {}
   } as unknown as PDFPageProxy;
+  const targetRender = deferred();
+  const targetStarted = deferred();
   const document = {
     setReadingWindow: async () => undefined,
     numPages: READER_SAFETY_BUDGETS.pdfPageMaxCount + 1,
-    getPage: async () => page
+    getPage: async (index: number) => index !== 4 ? page : {
+      ...page,
+      render() {
+        targetStarted.resolve();
+        return { promise: targetRender.promise, cancel() {} };
+      },
+      streamTextContent() { throw new Error('malformed optional text stream'); }
+    }
   } as unknown as PDFDocumentProxy;
   const loadingTask = {
     promise: Promise.resolve(document),
@@ -182,7 +191,11 @@ test('PDF above the former page count limit opens and resets a zoomed document o
     getDocument: (parameters: unknown) => {
       assert.ok(parameters !== null && typeof parameters === 'object');
       assert.equal(Reflect.get(parameters, 'wasmUrl'), '/vendor/pdfjs/wasm/');
-      assert.equal(Reflect.get(parameters, 'stopAtErrors'), true);
+      assert.equal(Reflect.get(parameters, 'cMapUrl'), '/vendor/pdfjs/cmaps/');
+      assert.equal(Reflect.get(parameters, 'standardFontDataUrl'), '/vendor/pdfjs/standard_fonts/');
+      assert.equal(Reflect.get(parameters, 'stopAtErrors'), false);
+      assert.equal(Reflect.get(parameters, 'enableXfa'), false);
+      assert.deepEqual(Reflect.get(parameters, 'data'), PDF_FIXTURE_BYTES);
       return loadingTask;
     },
     TextLayer: FakeTextLayer as unknown as typeof TextLayer,
@@ -228,6 +241,19 @@ test('PDF above the former page count limit opens and resets a zoomed document o
 
     assert.equal(acknowledged.accepted, true);
     assert.equal(container.scrollTop, 0);
+    const visible = container.firstElementChild;
+    const jump = adapter.execute({ type: 'go-to-index', index: 4 }, {
+      operation: { sessionId: 'pdf-session', kind: 'navigation', sequence: 3 },
+      signal: new AbortController().signal
+    });
+    await targetStarted.promise;
+    const retained = container.firstElementChild === visible;
+    targetRender.resolve();
+    const result = await jump;
+    assert.equal(retained, true, 'keep the visible page during a cold jump');
+    assert.equal(result.accepted, true, 'a broken text stream should not hide the rendered canvas');
+    assert.notEqual(container.firstElementChild, visible);
+    assert.equal(container.firstElementChild?.children.length, 2);
   } finally {
     await adapter.dispose();
     Object.assign(globalThis, {
@@ -475,11 +501,18 @@ test('PDF resize and preference rerenders keep the committed page visible until 
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(renderCalls, 2);
 
+    await adapter.applyPreferences(DEFAULT_READER_PREFERENCES, {
+      operation: { sessionId: 'pdf-session', kind: 'preferences', sequence: 1 },
+      signal: new AbortController().signal
+    });
+    assert.equal(container.style.touchAction, 'pan-y');
+    assert.equal(renderCalls, 2, 'keep the bitmap for unchanged geometry');
+
     const preferenceUpdate = adapter.applyPreferences({
       ...DEFAULT_READER_PREFERENCES,
       pdf: { ...DEFAULT_READER_PREFERENCES.pdf, zoom: 1.2 }
     }, {
-      operation: { sessionId: 'pdf-session', kind: 'preferences', sequence: 1 },
+      operation: { sessionId: 'pdf-session', kind: 'preferences', sequence: 2 },
       signal: new AbortController().signal
     });
     await waitFor(() => renderCalls === 3, 'preference render did not start');

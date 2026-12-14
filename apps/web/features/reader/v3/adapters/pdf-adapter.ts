@@ -1,6 +1,5 @@
 import { ReaderResourceError } from '../../api/client';
 import {
-  READER_SAFETY_BUDGETS,
   READER_SAFETY_RULES,
   READER_SAFETY_RULE_IDS,
   quantizePageProgression,
@@ -39,7 +38,7 @@ import {
 import {
   PdfRangeByteSource,
   PdfRangeError,
-  createPdfJsRangeTransport,
+  createPdfJsDocumentSource,
   type PdfRangeAccess
 } from './pdf-range-transport';
 import {
@@ -57,7 +56,6 @@ import {
 
 type PdfJsModule = typeof import('pdfjs-dist/legacy/build/pdf.mjs');
 
-const PDF_RANGE_CHUNK_BYTES = READER_SAFETY_BUDGETS.pdfRangeChunkBytes;
 const PDF_PAGE_POLICY_ERROR_CODE =
   READER_SAFETY_RULES[READER_SAFETY_RULE_IDS.PDF_PAGE_VALIDITY].errorCode;
 const PDF_DRM_POLICY_ERROR_CODE =
@@ -264,19 +262,18 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
       this.rangeSource = rangeSource;
       const initialData = await rangeSource.prepare(context.signal);
       this.assertActive(generation, context.signal);
-      const range = createPdfJsRangeTransport(pdfjs, rangeSource, initialData, (error) => {
+      const source = createPdfJsDocumentSource(pdfjs, rangeSource, initialData, (error) => {
         this.rangeFailure = error;
         void this.loadingTask?.destroy();
       });
       const loadingTask = pdfjs.getDocument({
-        range,
-        rangeChunkSize: PDF_RANGE_CHUNK_BYTES,
-        disableRange: false,
-        disableStream: true,
-        disableAutoFetch: true,
+        ...source,
         useWorkerFetch: true,
         wasmUrl: withBasePath('/vendor/pdfjs/wasm/'),
-        stopAtErrors: true,
+        cMapUrl: withBasePath('/vendor/pdfjs/cmaps/'),
+        standardFontDataUrl: withBasePath('/vendor/pdfjs/standard_fonts/'),
+        // Use the renderer's standard recovery for missing fonts and minor content errors.
+        stopAtErrors: false,
         // The reader never evaluates PDF actions or XFA content. Links and
         // annotations are deliberately not rendered below either, leaving the
         // canvas plus selectable text as the complete execution surface.
@@ -423,7 +420,7 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
         targetProgression = progression ?? 0;
       } else if (command.type === 'retry') {
         this.continuousFailures.delete(this.pageNumber);
-        this.releasePage(this.pageNumber);
+        forceRender = true;
       }
       const clamped = clampPage(target, this.pageCount);
       if (command.type === 'go-to-position' && clamped === this.pageNumber && targetProgression === this.pageProgression) {
@@ -439,16 +436,21 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
       this.pageProgression = targetProgression;
     }
 
+    if (forceRender) this.applySurface();
     this.emit({ type: 'activity' }, context.operation);
     this.status = 'loading';
     this.emitView();
     try {
       await this.queueRender(this.currentGeneration(), context.signal, forceRender);
-      if (pageChanged && this.preferences.pdf.flow === 'paged') this.container.scrollTop = 0;
+      if (pageChanged && this.preferences.pdf.flow === 'paged') {
+        this.container.scrollLeft = 0;
+        this.container.scrollTop = 0;
+      }
       if ((pageChanged || command.type === 'go-to-position') && this.preferences.pdf.flow === 'continuous') {
         this.scrollToContinuousPage(this.pageNumber, this.pageProgression);
       }
       this.status = 'ready';
+      this.error = undefined;
       this.emitLocation(context.operation);
       this.emitView();
       return this.ack(context.operation, true, { location: this.location(), position: this.positionReport() });
@@ -474,13 +476,15 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
       return this.failOperation(context, 'stale-session');
     }
     const pagedPreferences = pagedPdfPreferences(preferences);
-    const renderingGeometryChanged = pagedPreferences.pdf.rotation !== this.preferences?.pdf.rotation
-      || pagedPreferences.pdf.pageWidth !== this.preferences?.pdf.pageWidth
-      || pagedPreferences.pdf.cropMargins !== this.preferences?.pdf.cropMargins;
+    const previous = this.preferences?.pdf;
+    const { pdf } = pagedPreferences;
+    const cropChanged = pdf.rotation !== previous?.rotation || pdf.cropMargins !== previous?.cropMargins;
+    const renderingGeometryChanged = cropChanged || pdf.pageWidth !== previous?.pageWidth
+      || pdf.fit !== previous?.fit || pdf.zoom !== previous?.zoom;
     this.preferences = pagedPreferences;
-    if (renderingGeometryChanged) this.cropBoxes.clear();
+    if (cropChanged) this.cropBoxes.clear();
     this.applySurface();
-    if (this.document) {
+    if (this.document && renderingGeometryChanged) {
       await this.queueRender(this.currentGeneration(), context.signal, true);
     }
     this.emitView();
@@ -507,11 +511,11 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
     this.cancelPendingRenders();
     await this.activateReadingWindow();
     const neighbor = this.neighborPage();
-    const keep = new Set([this.pageNumber, neighbor].filter((page): page is number => Boolean(page)));
-    Array.from(this.renderedPages.keys()).forEach((page) => {
-      if (!keep.has(page)) this.releasePage(page);
-    });
-
+    // Keep the committed canvas visible while a cold page is fetched and drawn.
+    for (const [page, entry] of this.renderedPages) {
+      if (entry.wrapper !== this.container.firstElementChild && page !== this.pageNumber
+        && (force || page !== neighbor)) this.releasePage(page);
+    }
     const current = await this.renderPage(this.pageNumber, generation, epoch, signal, force);
     try {
       this.assertRenderActive(generation, epoch, signal);
@@ -522,6 +526,9 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
     this.container.replaceChildren(current.entry.wrapper);
     this.continuousSlots.clear();
     this.commitPage(this.pageNumber, current);
+    for (const page of this.renderedPages.keys()) {
+      if (page !== this.pageNumber && (force || page !== neighbor)) this.releasePage(page);
+    }
     if (neighbor) {
       void this.renderPage(neighbor, generation, epoch, signal, force)
         .then((candidate) => {
@@ -534,7 +541,7 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
           this.commitPage(neighbor, candidate);
         })
         .catch((reason) => {
-          if (!this.isRenderingCancelled(reason) && !isAbortError(reason) && !(reason instanceof StaleReaderOperationError)) {
+          if (epoch === this.renderEpoch && !this.isRenderingCancelled(reason) && !isAbortError(reason) && !(reason instanceof StaleReaderOperationError)) {
             this.releasePage(neighbor);
           }
         });
@@ -782,19 +789,18 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
     try {
       await renderTask.promise;
       this.assertRenderActive(generation, epoch, signal);
-      const textLayer = new pdfjs.TextLayer({
-        textContentSource: page.streamTextContent({ includeMarkedContent: true }),
-        container: textLayerElement,
-        viewport
-      });
-      entry.textLayer = textLayer;
       try {
-        await textLayer.render();
+        entry.textLayer = new pdfjs.TextLayer({
+          textContentSource: page.streamTextContent({ includeMarkedContent: true }),
+          container: textLayerElement,
+          viewport
+        });
+        await entry.textLayer.render();
         this.assertRenderActive(generation, epoch, signal);
       } catch (reason) {
-        if (isAbortError(reason) || reason instanceof StaleReaderOperationError || this.isRenderingCancelled(reason)) throw reason;
+        if (reason instanceof PdfRangeError || isAbortError(reason) || reason instanceof StaleReaderOperationError || this.isRenderingCancelled(reason)) throw reason;
         // A malformed text stream should not hide an otherwise renderable page.
-        textLayer.cancel();
+        entry.textLayer?.cancel();
         textLayerElement.remove();
         entry.textLayer = null;
       }
@@ -1047,7 +1053,7 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
       height: '100%',
       justifyContent: '',
       overflow: 'auto',
-      touchAction: this.preferences.pdf.flow === 'continuous' || this.preferences.pdf.zoom > 1 ? 'pan-x pan-y' : 'none',
+      touchAction: this.preferences.pdf.flow === 'continuous' || this.preferences.pdf.zoom > 1 ? 'pan-x pan-y' : 'pan-y',
       width: '100%'
     });
   }

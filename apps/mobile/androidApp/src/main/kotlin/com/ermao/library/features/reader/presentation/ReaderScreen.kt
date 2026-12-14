@@ -413,11 +413,9 @@ internal fun ReaderScreen(
                     .align(Alignment.Center)
                     .fillMaxHeight()
                     .width(navigatorWidth)
-                    .padding(bottom = if (
-                        morphology == ReaderMorphology.Reflowable &&
-                        preferences.epub.flow != com.ermao.library.shared.modules.reader.ReaderReadingMode.ContinuousScroll &&
-                        preferences.epub.writingMode != com.ermao.library.shared.modules.reader.ReaderWritingMode.Vertical
-                    ) androidx.compose.ui.res.dimensionResource(R.dimen.reader_paginated_footer_padding) else 0.dp)
+                    .padding(bottom = if (morphology == ReaderMorphology.Reflowable) {
+                        androidx.compose.ui.res.dimensionResource(R.dimen.reader_text_footer_padding)
+                    } else 0.dp)
                     .testTag(READER_NAVIGATOR_TEST_TAG),
                 factory = { context ->
                     FragmentContainerView(context).apply {

@@ -336,7 +336,7 @@ test('openEpub decodes declared XML encodings before the first reading-order rea
     const publication = await openReadiumPublication(
       await epubBlob([
         { path: 'META-INF/container.xml', bytes: container },
-        { path: 'OPS/content.opf', bytes: encodeWindows1251(opf) },
+        { path: 'OPS/content.opf', bytes: encodeWindows1251(` \r\n\t${opf}`) },
         { path: 'OPS/chapter.xhtml', bytes: chapter }
       ]),
       'epub',
@@ -507,22 +507,24 @@ test('openEpub rejects an escaping reading-order path', async () => {
   const restoreDom = installDomStubs();
   try {
     const container = '<container><rootfiles><rootfile full-path="OPS/content.opf"/></rootfiles></container>';
-    const opf = '<package><manifest><item id="chapter" href="../../outside.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="chapter"/></spine></package>';
-    await assert.rejects(
-      openReadiumPublication(
-        await epubBlob([
-          { path: 'META-INF/container.xml', bytes: container },
-          { path: 'OPS/content.opf', bytes: opf }
-        ]),
-        'epub',
-        'Fallback',
-        'ltr',
-        'horizontal'
-      ),
-      (reason: unknown) => reason instanceof ReaderSafetyPolicyError
-        && reason.ruleId === READER_SAFETY_RULE_IDS.EPUB_ARCHIVE_STRUCTURE
-        && reason.code === 'PUBLICATION_SECURITY_REJECTED'
-    );
+    for (const href of ['../../outside.xhtml', '%2e%2e/%2e%2e/outside.xhtml']) {
+      const opf = `<package><manifest><item id="chapter" href="${href}" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="chapter"/></spine></package>`;
+      await assert.rejects(
+        openReadiumPublication(
+          await epubBlob([
+            { path: 'META-INF/container.xml', bytes: container },
+            { path: 'OPS/content.opf', bytes: opf }
+          ]),
+          'epub',
+          'Fallback',
+          'ltr',
+          'horizontal'
+        ),
+        (reason: unknown) => reason instanceof ReaderSafetyPolicyError
+          && reason.ruleId === READER_SAFETY_RULE_IDS.EPUB_ARCHIVE_STRUCTURE
+          && reason.code === 'PUBLICATION_SECURITY_REJECTED'
+      );
+    }
   } finally {
     restoreDom();
   }

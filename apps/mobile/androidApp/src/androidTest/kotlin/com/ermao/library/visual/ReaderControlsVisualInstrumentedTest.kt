@@ -10,11 +10,17 @@ import android.graphics.pdf.PdfDocument
 import android.app.KeyguardManager
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.ViewGroup
+import android.widget.ImageView
+import androidx.core.view.descendants
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -34,6 +40,7 @@ import com.ermao.library.features.reader.infrastructure.AndroidReaderPublication
 import com.ermao.library.features.reader.keepReaderTestFixtureVisible
 import com.ermao.library.features.reader.loadLocalReaderV5Position
 import com.ermao.library.features.reader.presentation.READER_CONTENTS_TEST_TAG
+import com.ermao.library.features.reader.presentation.READER_NAVIGATOR_TEST_TAG
 import com.ermao.library.features.reader.presentation.READER_PASSIVE_STATUS_TEST_TAG
 import com.ermao.library.features.reader.presentation.READER_PANEL_WORKSPACE_TEST_TAG
 import com.ermao.library.features.reader.presentation.READER_SETTINGS_TEST_TAG
@@ -290,6 +297,56 @@ class ReaderControlsVisualInstrumentedTest {
     }
 
     @Test
+    fun damagedComicPageCanRetryWithoutBlockingTheRestOfTheArchive() {
+        val resourceId = "comic-damaged-page-${UUID.randomUUID()}"
+        val source = runBlocking {
+            val pages = listOf(createIllustratedPage(1, Color.RED), null, createIllustratedPage(3, Color.BLUE))
+            ByteArrayInputStream(buildComicArchive(pages)).use { input ->
+                publicationStore.publishLocalPublication(
+                    resourceId = resourceId,
+                    displayTitle = "Partial image failure",
+                    input = input,
+                    sourceFormat = ReaderSourceFormat.Cbz,
+                )
+            }
+        }
+        try {
+            ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+                scenario.keepReaderTestFixtureVisible()
+                awaitReaderReady(scenario)
+                setComicGeometryPage(scenario, ReaderComicPreferences(), 0)
+                scenario.onActivity {
+                    val reader = checkNotNull(it.controllerForTesting)
+                    assertEquals(null, reader.contentError?.value)
+                }
+                composeRule.onNodeWithTag("comic-viewport").performTouchInput { click(Offset(right * 0.85f, centerY)) }
+                val message = context.getString(R.string.reader_error_comic_page_decode)
+                composeRule.waitUntil(READER_READY_TIMEOUT_MILLIS) {
+                    comicPageIndex(scenario) == 1 &&
+                        composeRule.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty()
+                }
+                scenario.onActivity { assertEquals(null, it.controllerForTesting?.contentError?.value) }
+                composeRule.onNodeWithText(context.getString(R.string.retry_action)).performTouchInput { click() }
+                composeRule.waitForIdle()
+                assertEquals(1, comicPageIndex(scenario))
+                scenario.onActivity { assertFalse(it.controlsVisibleForTesting) }
+                composeRule.onNodeWithTag("comic-viewport").performTouchInput { click(Offset(right * 0.85f, centerY)) }
+                composeRule.waitUntil(READER_READY_TIMEOUT_MILLIS) {
+                    comicPageIndex(scenario) == 2 && comicColorBounds(Color.BLUE) != null
+                }
+                scenario.onActivity { assertEquals(null, it.controllerForTesting?.contentError?.value) }
+                composeRule.onNodeWithTag("comic-viewport").performTouchInput { click() }
+                scenario.onActivity { assertTrue(it.controlsVisibleForTesting) }
+            }
+        } finally {
+            runBlocking {
+                deleteLocalReaderV5Position(context, source)
+                publicationStore.delete(resourceId)
+            }
+        }
+    }
+
+    @Test
     fun comicContinuousModeKeepsCurrentPage() {
         val resourceId = "comic-flow-${UUID.randomUUID()}"
         val source = runBlocking {
@@ -317,6 +374,7 @@ class ReaderControlsVisualInstrumentedTest {
                             direction = ReaderComicDirection.RightToLeft,
                             spreadMode = ReaderComicSpreadMode.Single,
                             flow = ReaderReadingMode.Paged,
+                            zoom = 1.0,
                         ),
                     )
                 }
@@ -357,6 +415,33 @@ class ReaderControlsVisualInstrumentedTest {
                     "pages/3",
                     org.json.JSONObject(checkNotNull(persisted).position.locator.canonicalJson).getString("href"),
                 )
+
+                // Stop with a strip of the fourth image still on screen. Changing the
+                // most visible page must not turn this drag into a jump to its top.
+                scenario.onActivity {
+                    controller.updatePreferences(continuous.copy(
+                        interaction = continuous.interaction.copy(swipePageTurn = false),
+                    ))
+                }
+                composeRule.waitForIdle()
+                val pageHeight = comicViewportSize().first * PAGE_HEIGHT.toFloat() / PAGE_WIDTH
+                composeRule.onNodeWithTag("comic-viewport").performTouchInput {
+                    down(Offset(centerX, bottom * 0.85f))
+                    repeat(12) { moveBy(Offset(0f, -pageHeight / 16f), 32L) }
+                    advanceEventTime(250L)
+                    up()
+                }
+                composeRule.waitForIdle()
+                scenario.onActivity { controller.updatePreferences(continuous) }
+                assertEquals(4, comicPageIndex(scenario))
+                assertTrue("Crossing the page boundary snapped to the next page", comicColorBounds(Color.RED) != null)
+                assertTrue("The following page was not rendered", comicColorBounds(Color.BLUE) != null)
+                scenario.onActivity {
+                    assertTrue(controller.goTo(ComicReaderLocation(resourceHref = "pages/0", pageIndex = 0)))
+                }
+                composeRule.waitForIdle()
+                assertEquals(0, comicPageIndex(scenario))
+                assertTrue("Explicit navigation must still scroll", comicColorBounds(Color.RED) == null)
             }
         } finally {
             runBlocking {
@@ -466,6 +551,49 @@ class ReaderControlsVisualInstrumentedTest {
             return if (right < left) null else Rect(left, top, right + 1, bottom + 1)
         } finally {
             bitmap.recycle()
+        }
+    }
+
+    @OptIn(ExperimentalReadiumApi::class)
+    @Test
+    fun pdfPinchAndPanDoNotTriggerReaderTaps() {
+        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, pdfSource)).use { scenario ->
+            scenario.keepReaderTestFixtureVisible()
+            awaitReaderReady(scenario)
+            lateinit var page: ImageView
+            composeRule.waitUntil(READER_READY_TIMEOUT_MILLIS) {
+                var rendered = false
+                scenario.onActivity { activity ->
+                    val view = activity.supportFragmentManager.fragments
+                        .filterIsInstance<PdfiumNavigatorFragment>().singleOrNull()?.view as? ViewGroup
+                    view?.descendants?.filterIsInstance<ImageView>()?.firstOrNull { it.drawable != null }?.let {
+                        page = it
+                        rendered = true
+                    }
+                }
+                rendered
+            }
+            val viewport = composeRule.onNodeWithTag(READER_NAVIGATOR_TEST_TAG)
+            viewport.performTouchInput {
+                down(0, center)
+                down(1, Offset(right * 0.65f, centerY))
+                repeat(10) { moveBy(1, Offset(right * 0.03f, 0f), 24L) }
+                up(1)
+                up(0)
+            }
+            var before = 0f
+            scenario.onActivity {
+                assertTrue("Pinch did not enlarge the page", page.scaleX > 1f)
+                assertFalse("The stationary finger opened the controls", it.controlsVisibleForTesting)
+                before = page.translationX
+            }
+            viewport.performTouchInput { swipeRight() }
+            scenario.onActivity {
+                assertTrue("The enlarged page did not pan", page.translationX > before)
+                assertFalse(it.controlsVisibleForTesting)
+            }
+            viewport.performTouchInput { click() }
+            scenario.onActivity { assertTrue("Center tap did not open controls", it.controlsVisibleForTesting) }
         }
     }
 
@@ -716,7 +844,7 @@ class ReaderControlsVisualInstrumentedTest {
     }
 
     private fun buildComicArchive(
-        pages: List<Bitmap> = COMIC_PAGE_COLORS.mapIndexed { index, color -> createIllustratedPage(index + 1, color) },
+        pages: List<Bitmap?> = COMIC_PAGE_COLORS.mapIndexed { index, color -> createIllustratedPage(index + 1, color) },
         format: Bitmap.CompressFormat = Bitmap.CompressFormat.PNG,
     ): ByteArray = ByteArrayOutputStream().use { output ->
         ZipOutputStream(output).use { archive ->
@@ -724,9 +852,10 @@ class ReaderControlsVisualInstrumentedTest {
                 val extension = if (format == Bitmap.CompressFormat.JPEG) "jpg" else "png"
                 archive.putNextEntry(ZipEntry("pages/page-${index + 1}.$extension"))
                 try {
-                    assertTrue(bitmap.compress(format, 100, archive))
+                    if (bitmap == null) archive.write("truncated".toByteArray())
+                    else assertTrue(bitmap.compress(format, 100, archive))
                 } finally {
-                    bitmap.recycle()
+                    bitmap?.recycle()
                 }
                 archive.closeEntry()
             }

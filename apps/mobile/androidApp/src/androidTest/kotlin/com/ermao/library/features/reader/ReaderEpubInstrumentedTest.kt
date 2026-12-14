@@ -362,6 +362,33 @@ class ReaderEpubInstrumentedTest {
             waitUntil(scenario, "continuous scroll native swipe") {
                 currentLocationOrNull(it)?.resourceKey?.contains("chapter2.xhtml") == true
             }
+            evaluateJavascript(scenario, "document.body.style.minHeight = '400vh'; scrollTo(0, 0)")
+            scenario.onActivity { assertTrue(checkNotNull(it.controllerForTesting).goPrevious()) }
+            waitUntil(scenario, "previous chapter") {
+                currentLocationOrNull(it)?.resourceKey?.contains("chapter1.xhtml") == true
+            }
+            waitUntilValue("previous chapter bottom") {
+                evaluateJavascript(
+                    scenario,
+                    "scrollY > 0 && Math.abs(document.scrollingElement.scrollHeight - innerHeight - scrollY) <= 1",
+                ) == "true"
+            }
+            // The first movement after crossing a chapter boundary belongs to the reader.
+            evaluateJavascript(scenario, "scrollBy(0, -innerHeight); window.firstOffset = scrollY")
+            SystemClock.sleep(500)
+            assertEquals(
+                "true",
+                evaluateJavascript(scenario, "Math.abs(scrollY - window.firstOffset) <= 1"),
+            )
+            evaluateJavascript(scenario, "scrollTo(0, document.scrollingElement.scrollHeight)")
+            scenario.onActivity { assertTrue(checkNotNull(it.controllerForTesting).goNext()) }
+            waitUntil(scenario, "next chapter") {
+                currentLocationOrNull(it)?.resourceKey?.contains("chapter2.xhtml") == true
+            }
+            assertEquals("true", evaluateJavascript(scenario, "scrollY <= 1"))
+            assertEquals("true", evaluateJavascript(scenario, "scrollBy(0, innerHeight); scrollY > 1"))
+            SystemClock.sleep(500)
+            assertEquals("true", evaluateJavascript(scenario, "scrollY > 1"))
         }
     }
 
@@ -371,11 +398,15 @@ class ReaderEpubInstrumentedTest {
             scenario.keepReaderTestFixtureVisible()
             waitForReader(scenario)
             val activeController = controller(scenario)
-            assertTrue(activeController.tableOfContents.isEmpty())
+            waitUntil(scenario, "EPUB contents prepared after first page") {
+                activeController.tableOfContents.isNotEmpty()
+            }
+            val preparedContents = activeController.tableOfContents
 
             val firstContents = runBlocking { activeController.loadTableOfContents() }
             val cachedContents = runBlocking { activeController.loadTableOfContents() }
             assertTrue(firstContents.isNotEmpty())
+            assertSame(preparedContents, firstContents)
             assertSame(firstContents, cachedContents)
 
             waitUntil(scenario, "initial whole-publication progression") {

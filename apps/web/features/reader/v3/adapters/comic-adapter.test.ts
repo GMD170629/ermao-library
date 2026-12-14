@@ -53,6 +53,12 @@ class FakeElement {
     });
   }
 
+  prepend(node: FakeElement) {
+    node.remove();
+    node.parentElement = this;
+    this.children.unshift(node);
+  }
+
   replaceChildren(...nodes: FakeElement[]) {
     this.children.forEach((child) => {
       child.parentElement = null;
@@ -368,6 +374,18 @@ test('comic adapter commits programmatic and pointer navigation once while reusi
   await new Promise<void>((resolve) => setTimeout(resolve, 20));
   assert.equal(adapter.getViewModel().currentPage, 0);
 
+  await adapter.applyPreferences({
+    ...swipeDisabled,
+    comic: { ...swipeDisabled.comic, zoom: 1.5 }
+  }, { operation: operation(++sequence, 'preferences'), signal: new AbortController().signal });
+  const zoomedNext = await adapter.execute({ type: 'next' }, {
+    operation: operation(++sequence),
+    signal: new AbortController().signal
+  });
+  assert.equal(zoomedNext.accepted, true, 'panning a zoomed comic must not disable button or keyboard turns');
+  assert.equal(adapter.getViewModel().currentPage, 1);
+  assert.equal(track.children[1].scrollTop, 0);
+
   adapter.dispose();
 });
 
@@ -607,10 +625,17 @@ test('comic continuous flow keeps every lazy image mounted and only explicit nav
     slot.offsetTop = index * 900;
     slot.offsetHeight = 900;
   });
+  let untouchedPageWrites = 0;
+  Object.defineProperty(slots[2].style, 'width', {
+    configurable: true,
+    set() { untouchedPageWrites += 1; }
+  });
   stream.scrollTop = 900;
   stream.dispatch('scroll', {});
 
   assert.equal(adapter.getViewModel().currentPage, 1);
+  assert.equal(untouchedPageWrites, 0, 'reading progress must not lay out the whole comic again');
+  delete slots[2].style.width;
   assert.equal(stream.scrollTop, 900);
   assert.equal(slots[0].children[0], images[0]);
   assert.deepEqual(slots.map((slot) => slot.children[0]), images);

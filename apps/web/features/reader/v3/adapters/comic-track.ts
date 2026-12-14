@@ -66,12 +66,8 @@ function spreadKey(spread: ComicTrackSpread | null, view: ComicTrackView, role: 
   if (!spread) return role === 'current' && view.error ? `error:${view.error}` : 'empty';
   return JSON.stringify({
     anchor: spread.anchor,
-    fit: view.imageFit,
     mode: view.mode,
-    pages: spread.pages.map((page) => [page.pageIndex, page.url, page.safetyError?.ruleId]),
-    zoom: view.zoom,
-    pageWidth: view.pageWidth,
-    pageGap: view.pageGap ?? 0
+    pages: spread.pages.map((page) => [page.pageIndex, page.url, page.safetyError?.ruleId])
   });
 }
 
@@ -87,6 +83,7 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
   private readonly track: HTMLElement;
   private slots: Record<ComicTrackSlot, HTMLElement>;
   private readonly renderedKeys = new WeakMap<HTMLElement, string>();
+  private physicalSign = 1;
   private animationHandle: number | null = null;
   private animationTimeout: ReturnType<typeof setTimeout> | null = null;
   private rejectAnimation: ((reason: unknown) => void) | null = null;
@@ -148,24 +145,19 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
     throwIfAborted(signal);
     const prepared = await this.source.prepare(step, signal);
     throwIfAborted(signal);
-    this.render(this.source.getView());
     return prepared;
   }
 
   setLogicalOffset(offsetPx: number) {
-    const view = this.source.getView();
     const center = this.viewportWidth();
-    const physicalSign = view.direction === 'rtl' ? -1 : 1;
-    this.viewport.scrollLeft = Math.max(0, Math.min(center * 2, center + offsetPx * physicalSign));
+    this.viewport.scrollLeft = Math.max(0, Math.min(center * 2, center + offsetPx * this.physicalSign));
   }
 
   animateTo(target: -1 | 0 | 1, durationMs: number, signal: AbortSignal) {
     this.stopAnimation(abortError());
     throwIfAborted(signal);
-    const view = this.source.getView();
     const width = this.viewportWidth();
-    const physicalSign = view.direction === 'rtl' ? -1 : 1;
-    const destination = Math.max(0, Math.min(width * 2, width + target * width * physicalSign));
+    const destination = Math.max(0, Math.min(width * 2, width + target * width * this.physicalSign));
     const start = this.viewport.scrollLeft;
     if (durationMs <= 0 || Math.abs(destination - start) < 0.5) {
       this.viewport.scrollLeft = destination;
@@ -219,13 +211,8 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
     this.stopAnimation(abortError());
     this.viewport.scrollLeft = this.viewportWidth();
     const current = this.slots.current;
-    if (this.source.getView().zoom > 1) {
+    if (resetVerticalToStart) {
       current.scrollLeft = Math.max(0, (current.scrollWidth - current.clientWidth) / 2);
-      current.scrollTop = resetVerticalToStart
-        ? 0
-        : Math.max(0, (current.scrollHeight - current.clientHeight) / 2);
-    } else {
-      current.scrollLeft = 0;
       current.scrollTop = 0;
     }
   }
@@ -242,6 +229,7 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
       touchAction: view.zoom > 1 ? 'pan-x pan-y' : 'pan-y'
     });
     this.viewport.style.touchAction = view.zoom > 1 ? 'pan-x pan-y' : 'pan-y';
+    this.physicalSign = view.direction === 'rtl' ? -1 : 1;
     this.orderSlots(view.direction);
     this.renderSlot('previous', view.previous, view);
     this.renderSlot('current', view.current, view);
@@ -275,6 +263,7 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
     Object.assign(slot.style, {
       alignItems: 'stretch',
       boxSizing: 'border-box',
+      display: 'flex',
       flex: '0 0 100%',
       height: '100%',
       minWidth: '100%',
@@ -290,11 +279,16 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
   }
 
   private orderSlots(direction: 'ltr' | 'rtl') {
-    const ordered = direction === 'rtl'
-      ? [this.slots.next, this.slots.current, this.slots.previous]
-      : [this.slots.previous, this.slots.current, this.slots.next];
-    if (this.track.children[0] === ordered[0] && this.track.children[1] === ordered[1] && this.track.children[2] === ordered[2]) return;
-    this.track.append(...ordered);
+    const left = direction === 'rtl' ? this.slots.next : this.slots.previous;
+    const right = direction === 'rtl' ? this.slots.previous : this.slots.next;
+    if (!this.track.children.length) {
+      this.track.append(left, this.slots.current, right);
+      return;
+    }
+    // Rotate only the off-screen slot. Re-appending all three interrupts
+    // painting of the image that has just slid into view.
+    if (this.track.children[0] === right) this.track.append(right);
+    if (this.track.children[0] !== left) this.track.prepend(left);
   }
 
   private rotateSlots(step: PageStep) {
@@ -316,34 +310,36 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
     else delete slot.dataset.comicSpreadAnchor;
     slot.style.overflow = role === 'current' && view.zoom > 1 ? 'auto' : 'hidden';
     const key = spreadKey(spread, view, role);
-    if (this.renderedKeys.get(slot) === key) {
-      const frame = slot.children[0] as HTMLElement | undefined;
-      if (frame) {
-        if (role === 'current') frame.dataset.comicView = 'true';
-        else delete frame.dataset.comicView;
-      }
-      return;
-    }
+    const existing = this.renderedKeys.get(slot) === key ? slot.children[0] as HTMLElement | undefined : undefined;
+    if (!existing) slot.replaceChildren();
     this.renderedKeys.set(slot, key);
-    slot.replaceChildren();
     if (!spread && !(view.error && role === 'current')) return;
-    const frame = this.document.createElement('div');
+    const frame = existing ?? this.document.createElement('div');
     if (role === 'current') frame.dataset.comicView = 'true';
+    else delete frame.dataset.comicView;
     Object.assign(frame.style, {
       alignItems: 'center',
       boxSizing: 'border-box',
       display: 'flex',
+      flex: 'none',
       gap: `${view.pageGap ?? 0}px`,
       height: `${view.zoom * 100}%`,
       justifyContent: 'center',
-      margin: view.zoom > 1 ? 'auto' : '0',
-      minHeight: '100%',
-      minWidth: '100%',
+      margin: 'auto',
+      maxWidth: `${view.pageWidth * view.zoom}px`,
       overflow: 'visible',
       padding: '24px 16px',
       width: `${view.zoom * 100}%`
     });
-    frame.style.maxWidth = `${view.pageWidth * view.zoom}px`;
+    const pages = spread?.pages ?? [];
+    const layoutMode = view.mode === 'double' && pages.length === 2 ? 'double' : 'single';
+    if (existing) {
+      pages.forEach((page, index) => {
+        const image = frame.children[index]?.children[0];
+        if (!page.safetyError && image) Object.assign((image as HTMLElement).style, comicImageSizing(view.imageFit, layoutMode));
+      });
+      return;
+    }
     if (view.error && role === 'current' && !spread?.pages.length) {
       const message = this.document.createElement('div');
       message.setAttribute('role', 'alert');
@@ -351,8 +347,6 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
       message.style.color = '#ef4444';
       frame.append(message);
     } else {
-      const pages = spread?.pages ?? [];
-      const layoutMode = view.mode === 'double' && pages.length === 2 ? 'double' : 'single';
       pages.forEach((page, index) => {
         const pageSlot = this.document.createElement('div');
         pageSlot.dataset.comicPageIndex = String(page.pageIndex);

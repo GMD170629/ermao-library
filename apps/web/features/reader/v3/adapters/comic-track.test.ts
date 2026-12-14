@@ -38,6 +38,12 @@ class FakeElement {
     });
   }
 
+  prepend(node: FakeElement) {
+    node.remove();
+    node.parentElement = this;
+    this.children.unshift(node);
+  }
+
   replaceChildren(...nodes: FakeElement[]) {
     this.children.forEach((child) => {
       child.parentElement = null;
@@ -151,10 +157,13 @@ test('comic spread width follows the bounded page-width preference', () => {
   const frame = harness.driver.getSlotElement('current').children[0] as HTMLElement;
 
   assert.equal(frame.style.maxWidth, '720px');
+  const image = frame.children[0].children[0];
 
   harness.setView(view({ pageWidth: 640, zoom: 1.5 }));
   harness.driver.render();
   assert.equal((harness.driver.getSlotElement('current').children[0] as HTMLElement).style.maxWidth, '960px');
+  assert.equal(harness.driver.getSlotElement('current').children[0].children[0].children[0], image,
+    'layout changes should not replace an already decoded image');
 });
 
 test('zoomed comic navigation starts the promoted spread at the top', async () => {

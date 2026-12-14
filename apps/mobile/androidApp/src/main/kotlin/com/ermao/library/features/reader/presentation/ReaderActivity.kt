@@ -8,7 +8,6 @@ import android.content.Intent
 import android.os.Bundle
 import android.net.ConnectivityManager
 import android.net.Network
-import android.view.MotionEvent
 import android.view.KeyEvent
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
@@ -113,9 +112,6 @@ class ReaderActivity : AppCompatActivity() {
     private var controlsVisible by mutableStateOf(false)
     private var readerPanelVisible = false
     private var readerSelectionMode: android.view.ActionMode? = null
-    private var touchDownX = 0f
-    private var touchDownY = 0f
-    private var touchDownAt = 0L
 
     private var session: AndroidReaderNavigatorSession? = null
     private val navigatorAttachment =
@@ -283,28 +279,6 @@ class ReaderActivity : AppCompatActivity() {
     override fun onActionModeFinished(mode: android.view.ActionMode) {
         super.onActionModeFinished(mode)
         if (readerSelectionMode == mode) readerSelectionMode = null
-    }
-
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        // Reflowable content uses Readium's unhandled-tap API, after links and selection.
-        if (controller?.morphology == ReaderMorphology.Reflowable || readerPanelVisible) {
-            return super.dispatchTouchEvent(event)
-        }
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                touchDownX = event.x
-                touchDownY = event.y
-                touchDownAt = event.eventTime
-            }
-            MotionEvent.ACTION_UP -> {
-                val moved = kotlin.math.hypot(event.x - touchDownX, event.y - touchDownY)
-                val tapSlop = 12 * resources.displayMetrics.density
-                if (!controlsVisible && moved <= tapSlop && event.eventTime - touchDownAt <= 600) {
-                    routeReaderTap(event.x / resources.displayMetrics.widthPixels.coerceAtLeast(1))
-                }
-            }
-        }
-        return super.dispatchTouchEvent(event)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -1147,6 +1121,7 @@ class ReaderActivity : AppCompatActivity() {
             return ReadiumComicSession(
                 source = source,
                 canonicalPages = sessionPages,
+                onUnhandledTap = ::routeReaderTap,
                 publicationStore = publicationStore,
                 localPageSetDirectory = localPageSetDirectory,
                 progressStore = progressStore,
@@ -1174,6 +1149,7 @@ class ReaderActivity : AppCompatActivity() {
             return ReadiumPdfSession(
                 source = source,
                 expectedPageCount = pageCount,
+                onUnhandledTap = ::routeReaderTap,
                 canonicalPages = pdfPages,
                 publicationStore = AndroidReaderPublicationStore(applicationContext, namespace, completedPublication),
                 progressStore = progressStore,

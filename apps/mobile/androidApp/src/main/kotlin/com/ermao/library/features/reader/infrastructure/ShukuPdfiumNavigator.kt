@@ -207,14 +207,22 @@ internal class ShukuPdfiumDocumentFragment(
     private fun installGestures(view: View) {
         var pendingTap = PointF()
         var clickPending = false
+        var multiTouch = false
         view.isClickable = true
         view.setOnClickListener { listener?.onTap(pendingTap) }
         val scaleDetector = ScaleGestureDetector(
             view.context,
             object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
                 override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    val previous = zoom
                     zoom = (zoom * detector.scaleFactor).coerceIn(MIN_ZOOM, MAX_ZOOM)
-                    applyZoom()
+                    val ratio = zoom / previous
+                    val focusX = detector.focusX - view.width / 2f
+                    val focusY = detector.focusY - view.height / 2f
+                    applyZoom(
+                        focusX + (imageView.translationX - focusX) * ratio,
+                        focusY + (imageView.translationY - focusY) * ratio,
+                    )
                     return true
                 }
             },
@@ -225,8 +233,20 @@ internal class ShukuPdfiumDocumentFragment(
                 override fun onDown(event: MotionEvent): Boolean = true
 
                 override fun onSingleTapUp(event: MotionEvent): Boolean {
+                    if (multiTouch) return false
                     pendingTap = PointF(event.x, event.y)
                     clickPending = true
+                    return true
+                }
+
+                override fun onScroll(
+                    first: MotionEvent?,
+                    second: MotionEvent,
+                    distanceX: Float,
+                    distanceY: Float,
+                ): Boolean {
+                    if (zoom <= MIN_ZOOM || second.pointerCount > 1) return false
+                    applyZoom(imageView.translationX - distanceX, imageView.translationY - distanceY)
                     return true
                 }
 
@@ -237,7 +257,7 @@ internal class ShukuPdfiumDocumentFragment(
                     velocityY: Float,
                 ): Boolean {
                     clickPending = false
-                    if (first == null || zoom > 1.01f || kotlin.math.abs(velocityX) <= kotlin.math.abs(velocityY)) {
+                    if (first == null || multiTouch || zoom > MIN_ZOOM || kotlin.math.abs(velocityX) <= kotlin.math.abs(velocityY)) {
                         return false
                     }
                     val target = if (velocityX < 0) mutablePageIndex.value + 1 else mutablePageIndex.value - 1
@@ -246,6 +266,8 @@ internal class ShukuPdfiumDocumentFragment(
             },
         )
         view.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) multiTouch = false
+            if (event.pointerCount > 1) multiTouch = true
             val scaled = scaleDetector.onTouchEvent(event)
             val gestured = gestureDetector.onTouchEvent(event)
             val clicked = if (event.actionMasked == MotionEvent.ACTION_UP && clickPending) {
@@ -258,10 +280,17 @@ internal class ShukuPdfiumDocumentFragment(
         }
     }
 
-    private fun applyZoom() {
+    private fun applyZoom(x: Float = 0f, y: Float = 0f) {
         if (!::imageView.isInitialized) return
         imageView.scaleX = zoom
         imageView.scaleY = zoom
+        // FIT_CENTER can leave margins on either axis. Only the drawn page can pan.
+        val image = bitmap ?: return
+        val scale = minOf(imageView.width.toFloat() / image.width, imageView.height.toFloat() / image.height) * zoom
+        val maxX = (image.width * scale - imageView.width).coerceAtLeast(0f) / 2f
+        val maxY = (image.height * scale - imageView.height).coerceAtLeast(0f) / 2f
+        imageView.translationX = x.coerceIn(-maxX, maxX)
+        imageView.translationY = y.coerceIn(-maxY, maxY)
     }
 
     private companion object {

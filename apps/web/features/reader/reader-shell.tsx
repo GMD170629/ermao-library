@@ -340,6 +340,9 @@ export function ReaderShell({ readerType, progress, progressExtra = {}, controls
     : readerType === 'comic' && settings.comicZoom > 1;
   const usesCompactPassiveProgress = readerType === 'reflowable' || readerType === 'comic';
   const passiveProgressAreaHeight = usesCompactPassiveProgress ? 'calc(2.75rem + var(--shuku-safe-area-bottom))' : readerBottomAreaHeight;
+  const reserveTextFooter = readerType === 'reflowable'
+    && (settings.ebookFlow === 'scrolled' || settings.writingMode === 'vertical')
+    && (settings.progressStyle !== 'hidden' || settings.showClock);
   const supportsTextAnnotations = readerType !== 'comic';
   const accentColor = themeSurface.accent;
   const pageWidth = readerType === 'reflowable'
@@ -806,6 +809,7 @@ export function ReaderShell({ readerType, progress, progressExtra = {}, controls
         ref={readerViewportRef}
         className="min-h-0 flex-1 w-full overflow-hidden"
         data-reader-viewport="stable"
+        style={reserveTextFooter ? { '--reader-footer-height': passiveProgressAreaHeight } as CSSProperties : undefined}
         aria-hidden={panel ? true : undefined}
         {...inertWhen(Boolean(panel) && readerType !== 'reflowable')}
       >
@@ -916,7 +920,7 @@ export function ReaderShell({ readerType, progress, progressExtra = {}, controls
           aria-modal={panel ? 'true' : undefined}
           aria-labelledby={panel ? 'reader-panel-title' : undefined}
           tabIndex={panel ? -1 : undefined}
-          className={cn('shuku-reader-console-surface shuku-reader-control-border pointer-events-auto relative mx-auto flex h-full flex-col overflow-hidden rounded-[var(--visual-component-reader-controls-outer-radius)] border shadow-[0_8px_28px_rgba(75,54,31,0.10)] md:rounded-[1.35rem]', readerBottomControlsMaxWidth)}
+          className={cn('shuku-reader-console-surface shuku-reader-control-border relative mx-auto flex h-full flex-col overflow-hidden rounded-[var(--visual-component-reader-controls-outer-radius)] border shadow-[0_8px_28px_rgba(75,54,31,0.10)] md:rounded-[1.35rem]', readerBottomControlsMaxWidth, panel && 'pointer-events-auto')}
           style={{ '--shuku-reader-surface': themeSurface.background, backgroundColor: themeSurface.background } as CSSProperties}
           data-reader-console-surface="true"
           data-reader-panel={panel ?? undefined}
@@ -1102,7 +1106,8 @@ export function ReaderShell({ readerType, progress, progressExtra = {}, controls
             </div>
           ) : null}
 
-          <div className="shuku-reader-console-home shuku-reader-console-bar flex min-w-0 shrink-0" data-reader-console-controls="true">
+          {/* The shrinking panel must hand touches back to the page outside the remaining controls. */}
+          <div className="shuku-reader-console-home shuku-reader-console-bar pointer-events-auto flex min-w-0 shrink-0" data-reader-console-controls="true">
           <div className="flex min-w-0 flex-1 flex-col md:hidden">
             <div data-reader-mobile-progress-controls="true" className="px-2 pb-1 pt-2">
               <div className="flex min-w-0 items-center gap-1">

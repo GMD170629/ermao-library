@@ -254,9 +254,7 @@ internal object EpubContentSecurityPolicy {
         path: String,
         resourceRoles: ArchiveResourceRoleResolver,
     ): ByteArray {
-        val text = runCatching { bytes.decodeToString(throwOnInvalidSequence = true) }
-            .getOrNull()
-            ?: decodeXmlText(bytes)
+        val text = decodeXmlText(bytes)
             ?: if (mediaType in TEXTUAL_MEDIA_TYPES) {
                 throw ReaderSafetyImplementationException(
                     ReaderSafetyFacade().engineFailureFor(ReaderSafetyRuleId.REFLOWABLE_PREPARE_XML),
@@ -276,7 +274,7 @@ internal object EpubContentSecurityPolicy {
                     throw ReaderSafetyException(result.failure)
             }
             root == "html" || mediaType == "application/xhtml+xml" || mediaType == "text/html" ->
-                decorateHtml(bytes)
+                decorateHtml(text, bytes.size.toLong())
             root == "svg" || mediaType == "image/svg+xml" -> when (val result = facade.sanitizeMarkup(text, bytes.size.toLong())) {
                 is com.ermao.library.shared.modules.reader.ReaderSafetyMarkupAccepted ->
                     result.value.markup.toByteArray(Charsets.UTF_8)
@@ -297,7 +295,7 @@ internal object EpubContentSecurityPolicy {
     }
 
     internal fun decodeXmlText(bytes: ByteArray): String? = try {
-        when {
+        val decoded = when {
             bytes.startsWith(UTF_8_BOM) -> strictDecode(bytes, Charsets.UTF_8, UTF_8_BOM.size)
             bytes.startsWith(UTF_16_LE_BOM) -> strictDecode(bytes, Charsets.UTF_16LE, UTF_16_LE_BOM.size)
             bytes.startsWith(UTF_16_BE_BOM) -> strictDecode(bytes, Charsets.UTF_16BE, UTF_16_BE_BOM.size)
@@ -316,21 +314,33 @@ internal object EpubContentSecurityPolicy {
                 strictDecode(bytes, charset, 0)
             }
         }
+        // Readers receive UTF-8. Match the declaration to the decoded bytes
+        // and tolerate publishers leaving a blank line before it.
+        val declaration = XML_DECLARATION.find(decoded)
+        if (declaration == null) decoded else decoded.replaceRange(
+            declaration.range,
+            XML_ENCODING.replaceFirst(declaration.value.trimStart(), "encoding=\"utf-8\""),
+        )
     } catch (_: IllegalArgumentException) {
         null
     }
 
-    internal fun decorateHtml(bytes: ByteArray): ByteArray {
-        val validated = decodeAndValidate(bytes)
-        val markup = validated.markup
-        val lexicalMarkup = markup
-        val open = HEAD_OPEN.find(lexicalMarkup)
+    internal fun decorateHtml(bytes: ByteArray): ByteArray =
+        decorateHtml(requireNotNull(decodeXmlText(bytes)), bytes.size.toLong())
+
+    private fun decorateHtml(text: String, sourceByteCount: Long): ByteArray {
+        val markup = validateHtml(text, sourceByteCount).markup
+        val open = HEAD_OPEN.find(markup)
             ?: throw IllegalArgumentException("Publication XHTML head is missing")
-        val close = HEAD_CLOSE.find(lexicalMarkup, open.range.last + 1)
+        if (open.value.endsWith("/>")) {
+            val name = open.value.drop(1).takeWhile { !it.isWhitespace() && it != '/' }
+            val expanded = open.value.dropLast(2) + ">" + securityHead(DEVICE_VIEWPORT) + "</$name>"
+            return markup.replaceRange(open.range, expanded).encodeToByteArray()
+        }
+        val close = HEAD_CLOSE.find(markup, open.range.last + 1)
             ?: throw IllegalArgumentException("Publication XHTML head is not closed")
         val headStart = open.range.last + 1
-        val originalHead = markup.substring(headStart, close.range.first)
-        val safeHead = originalHead
+        val safeHead = markup.substring(headStart, close.range.first)
         val viewport = if (META_TAG.findAll(safeHead).any { match ->
                 NAME.find(match.value)?.groups?.get("value")?.value?.trim()?.lowercase() == "viewport"
             }
@@ -339,23 +349,12 @@ internal object EpubContentSecurityPolicy {
         } else {
             DEVICE_VIEWPORT
         }
-        val decoration = securityHead(viewport)
-        val decorated = markup.substring(0, headStart) + decoration + safeHead + markup.substring(close.range.first)
-        val declaration = XML_DECLARATION.find(decorated)
-        val utf8Markup = if (declaration == null) {
-            decorated
-        } else {
-            decorated.replaceRange(
-                declaration.range,
-                XML_ENCODING.replaceFirst(declaration.value, "encoding=\"utf-8\""),
-            )
-        }
-        val decoratedBytes = utf8Markup.toByteArray(Charsets.UTF_8)
-        return decoratedBytes
+        return markup.replaceRange(headStart, headStart, securityHead(viewport)).encodeToByteArray()
     }
 
-    internal fun locatorBodyProjection(bytes: ByteArray): List<Map<String, String>> =
-        decodeAndValidate(bytes).bodyProjection.map { element ->
+    internal fun locatorBodyProjection(bytes: ByteArray): List<Map<String, String>> {
+        val body = validateHtml(requireNotNull(decodeXmlText(bytes)), bytes.size.toLong()).body
+        return projectElement(body, "/body[1]").map { element ->
             buildMap {
                 put("path", element.path)
                 put("localName", element.localName)
@@ -363,10 +362,11 @@ internal object EpubContentSecurityPolicy {
                 element.text?.let { put("text", it) }
             }
         }
+    }
 
     private data class ValidatedMarkup(
         val markup: String,
-        val bodyProjection: List<LocatorElementProjection>,
+        val body: Element,
     )
 
     private data class LocatorElementProjection(
@@ -376,25 +376,9 @@ internal object EpubContentSecurityPolicy {
         val text: String?,
     )
 
-    private fun decodeAndValidate(bytes: ByteArray): ValidatedMarkup {
-        require(bytes.isNotEmpty()) { "Publication markup is empty" }
-        val markup = when {
-            bytes.startsWith(UTF_8_BOM) -> strictDecode(bytes, Charsets.UTF_8, UTF_8_BOM.size)
-            bytes.startsWith(UTF_16_LE_BOM) -> strictDecode(bytes, Charsets.UTF_16LE, UTF_16_LE_BOM.size)
-            bytes.startsWith(UTF_16_BE_BOM) -> strictDecode(bytes, Charsets.UTF_16BE, UTF_16_BE_BOM.size)
-            else -> {
-                val encoding = XML_DECLARATION.find(bytes.copyOfRange(0, minOf(bytes.size, 512)).toString(Charsets.US_ASCII))
-                    ?.let { XML_ENCODING.find(it.value)?.groups?.get("encoding")?.value }
-                    ?.lowercase()
-                    ?.replace('_', '-')
-                    ?: "utf-8"
-                require(encoding == "utf-8" || encoding == "utf8") {
-                    "Publication markup encoding is unsupported"
-                }
-                strictDecode(bytes, Charsets.UTF_8, 0)
-            }
-        }
-        val sanitized = requireSafeMarkup(markup, bytes.size.toLong())
+    private fun validateHtml(markup: String, sourceByteCount: Long): ValidatedMarkup {
+        require(markup.isNotEmpty()) { "Publication markup is empty" }
+        val sanitized = requireSafeMarkup(markup, sourceByteCount)
         val parserMarkup = sanitized.parserMarkup
         val factory = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = true
@@ -427,7 +411,7 @@ internal object EpubContentSecurityPolicy {
             .filterIsInstance<Element>()
             .single { localName(it) == "body" }
         // WebView parses XHTML without the original DTD. Deliver the same entity-safe XML we validated.
-        return ValidatedMarkup(parserMarkup, projectElement(body, "/body[1]"))
+        return ValidatedMarkup(parserMarkup, body)
     }
 
     private fun requireSafeMarkup(markup: String, sourceByteCount: Long? = null): ReaderSanitizedMarkup =
@@ -509,7 +493,7 @@ internal object EpubContentSecurityPolicy {
     private val UTF_8_BOM = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
     private val UTF_16_LE_BOM = byteArrayOf(0xFF.toByte(), 0xFE.toByte())
     private val UTF_16_BE_BOM = byteArrayOf(0xFE.toByte(), 0xFF.toByte())
-    private val XML_DECLARATION = Regex("<\\?xml\\b[^?]*\\?>", RegexOption.IGNORE_CASE)
+    private val XML_DECLARATION = Regex("^\\s*<\\?xml\\s+[^?]*\\?>", RegexOption.IGNORE_CASE)
     private val XML_ENCODING = Regex(
         "encoding\\s*=\\s*['\"](?<encoding>[^'\"]+)['\"]",
         RegexOption.IGNORE_CASE,

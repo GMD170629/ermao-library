@@ -548,7 +548,7 @@ export function ReaderEngineRuntime({
         shellEventsRef.current = events;
         return (
           <div className={`relative h-full min-h-0 w-full overflow-hidden ${bootstrap.readerType === 'reflowable'
-            ? 'box-border py-[clamp(32px,5vh,64px)] max-[640px]:py-[clamp(16px,2.5vh,32px)]'
+            ? 'box-border [--reader-gutter:clamp(32px,5vh,64px)] max-[640px]:[--reader-gutter:clamp(16px,2.5vh,32px)] pt-[var(--reader-gutter)] pb-[max(var(--reader-gutter),var(--reader-footer-height,0px))]'
             : ''}`}>
             <div
               ref={setContainer}

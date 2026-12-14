@@ -5,7 +5,6 @@ import {
   type PdfReaderErrorCode,
   type ReaderSafetyRuleId
 } from '@shuku/reader-core';
-import type { PDFDataRangeTransport } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { readBoundedResponse } from '../../../../shared/api/bounded-response';
 import { readerResourceFailure, requestReaderResource } from '../../api/client';
 import {
@@ -313,12 +312,16 @@ export class PdfRangeByteSource {
   }
 }
 
-export function createPdfJsRangeTransport(
+export function createPdfJsDocumentSource(
   pdfjs: PdfJsModule,
   source: PdfRangeByteSource,
   initialData: Uint8Array,
   onError: (error: PdfRangeError) => void
-): PDFDataRangeTransport {
+) {
+  // A small file can already be complete after the first validated 206.
+  // Let PDF.js resolve a damaged xref from those bytes without another request.
+  if (initialData.byteLength === source.length) return { data: initialData };
+
   class ReaderPdfRangeTransport extends pdfjs.PDFDataRangeTransport {
     requestDataRange(begin: number, end: number) {
       void source.read(begin, end).then((bytes) => this.onDataRange(begin, bytes)).catch((reason: unknown) => {
@@ -334,5 +337,11 @@ export function createPdfJsRangeTransport(
       super.abort();
     }
   }
-  return new ReaderPdfRangeTransport(source.length, initialData.slice(), false);
+  return {
+    range: new ReaderPdfRangeTransport(source.length, initialData, false),
+    rangeChunkSize: PDF_RANGE_CHUNK_BYTES,
+    disableRange: false,
+    disableStream: true,
+    disableAutoFetch: true
+  };
 }

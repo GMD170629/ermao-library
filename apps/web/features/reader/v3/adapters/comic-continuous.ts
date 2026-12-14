@@ -22,8 +22,8 @@ type ComicPageSlot = {
 function pageHeight(page: ComicTrackPage, availableWidth: number, viewportHeight: number) {
   const width = typeof page.width === 'number' && page.width > 0 ? page.width : null;
   const height = typeof page.height === 'number' && page.height > 0 ? page.height : null;
-  const ratioHeight = width && height ? availableWidth * height / width : viewportHeight * 0.9;
-  return Math.max(240, Math.round(ratioHeight));
+  if (width && height) return Math.max(1, Math.round(availableWidth * height / width));
+  return Math.max(240, Math.round(viewportHeight * 0.9));
 }
 
 export class ComicContinuousController {
@@ -34,8 +34,8 @@ export class ComicContinuousController {
   private readonly onRetryPage: (page: number) => void;
   private readonly slots = new Map<number, ComicPageSlot>();
   private readonly preloadObserver: IntersectionObserver | null;
-  private currentPage = 1;
-  private programmaticScroll = false;
+  private currentPage = 0;
+  private programmaticTop: number | null = null;
 
   constructor(
     container: HTMLElement,
@@ -54,6 +54,7 @@ export class ComicContinuousController {
       overflowX: 'hidden',
       overflowY: 'auto',
       overscrollBehavior: 'contain',
+      position: 'relative',
       scrollBehavior: 'auto',
       width: '100%'
     });
@@ -85,17 +86,23 @@ export class ComicContinuousController {
     this.root.style.display = enabled ? 'block' : 'none';
   }
 
-  render(view: ComicContinuousView, scrollToCurrentPage = false) {
+  render(view: ComicContinuousView) {
     const hadSlots = this.slots.size > 0;
+    const anchor = this.slots.get(view.currentPage)?.element;
     this.currentPage = view.currentPage;
     this.root.dataset.comicContinuousCurrent = String(view.currentPage);
     this.root.style.paddingBlock = '0px';
     const viewportWidth = Math.max(1, this.root.clientWidth || this.container.clientWidth);
+    const viewportHeight = this.root.clientHeight;
     const availableWidth = Math.max(1, Math.round(Math.min(view.pageWidth, viewportWidth) * view.zoom));
+    const offsetRatio = anchor && anchor.style.width !== `${availableWidth}px`
+      ? (this.root.scrollTop - anchor.offsetTop) / Math.max(1, anchor.offsetHeight)
+      : null;
     this.root.style.overflowX = availableWidth > viewportWidth ? 'auto' : 'hidden';
     const knownPages = new Set(view.pages.map((page) => page.pageIndex));
     for (const [page, slot] of this.slots) {
       if (knownPages.has(page)) continue;
+      if (slot.image) this.preloadObserver?.unobserve(slot.image);
       slot.element.remove();
       this.slots.delete(page);
     }
@@ -105,21 +112,21 @@ export class ComicContinuousController {
       slot.element.style.width = `${availableWidth}px`;
       slot.element.style.marginInline = 'auto';
       slot.element.style.marginBlockEnd = '0px';
-      if (!slot.loaded) {
-        slot.element.style.minHeight = `${pageHeight(page, availableWidth, this.root.clientHeight)}px`;
-      }
       this.renderSlot(slot, page);
+      if (!slot.loaded) slot.element.style.minHeight = `${pageHeight(page, availableWidth, viewportHeight)}px`;
       if (slot.element.parentElement !== this.root) this.root.append(slot.element);
     });
-    if (scrollToCurrentPage || !hadSlots) this.scrollToPage(view.currentPage);
+    if (!hadSlots) this.scrollToPage(view.currentPage);
+    else if (anchor && offsetRatio !== null) this.scrollToPage(view.currentPage, offsetRatio);
   }
 
-  scrollToPage(page: number) {
+  scrollToPage(page: number, offsetRatio = 0) {
     const target = this.slots.get(page)?.element;
     if (!target) return;
-    this.programmaticScroll = true;
-    this.root.scrollTop = Math.max(0, target.offsetTop);
-    this.document.defaultView?.requestAnimationFrame?.(() => { this.programmaticScroll = false; });
+    this.currentPage = page;
+    this.root.dataset.comicContinuousCurrent = String(page);
+    this.root.scrollTop = Math.max(0, target.offsetTop + offsetRatio * target.offsetHeight);
+    this.programmaticTop = this.root.scrollTop;
   }
 
   destroy() {
@@ -160,6 +167,7 @@ export class ComicContinuousController {
       slot.contentKey = contentKey;
       slot.image = null;
       slot.loaded = false;
+      delete slot.element.dataset.comicContinuousLoaded;
       if (page.safetyError) {
         this.renderFailure(
           slot,
@@ -174,7 +182,7 @@ export class ComicContinuousController {
         slot.element.dataset.readerSafetyErrorCode = page.safetyError.code;
       } else if (page.url) {
         const image = this.document.createElement('img');
-        image.alt = String(page.pageIndex);
+        image.alt = translateMessage(normalizeLocale(this.document.documentElement.lang), '第 {value0} 页', { value0: page.pageIndex + 1 });
         image.decoding = 'async';
         image.loading = 'lazy';
         image.addEventListener('load', () => {
@@ -236,9 +244,13 @@ export class ComicContinuousController {
   }
 
   private readonly handleScroll = () => {
-    if (this.programmaticScroll) return;
-    const pages = Array.from(this.slots.values(), (slot) => slot.element);
-    const index = continuousItemAtReadingLine(pages, this.root.scrollTop, this.root.clientHeight);
+    const { scrollTop, scrollHeight, clientHeight } = this.root;
+    if (this.programmaticTop === scrollTop || !clientHeight) return;
+    this.programmaticTop = null;
+    const pages = this.root.children as HTMLCollectionOf<HTMLElement>;
+    const index = scrollHeight > clientHeight && scrollTop + clientHeight >= scrollHeight - 1
+      ? pages.length - 1
+      : continuousItemAtReadingLine(pages, scrollTop, clientHeight);
     const page = Number(pages[index]?.dataset.comicContinuousPage);
     if (!Number.isFinite(page) || page === this.currentPage) return;
     this.currentPage = page;

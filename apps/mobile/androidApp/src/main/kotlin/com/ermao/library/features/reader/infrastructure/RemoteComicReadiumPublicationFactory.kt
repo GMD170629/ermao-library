@@ -21,10 +21,9 @@ import org.readium.r2.shared.util.resource.InMemoryResource
 import org.readium.r2.shared.util.resource.LazyResource
 import org.readium.r2.shared.util.resource.Resource
 
-/** Readium image publication whose resources are fetched one page at a time from Reader V4. */
+/** Fetch each comic page independently, including failures in a prefetched page. */
 internal class RemoteComicReadiumPublicationFactory(
     private val server: ComicPageServerPort,
-    private val onFailure: (com.ermao.library.shared.modules.reader.ReaderError) -> Unit,
 ) {
     fun open(
         source: RemoteComicReaderSource,
@@ -41,10 +40,8 @@ internal class RemoteComicReadiumPublicationFactory(
                 return LazyResource {
                     when (val result = server.read(source, page.pageIndex, imageVariant)) {
                         is ComicPageReadResult.Content -> InMemoryResource(result.bytes)
-                        is ComicPageReadResult.Failure -> {
-                            onFailure(result.readerError)
+                        is ComicPageReadResult.Failure ->
                             FailureResource(ReadError.Decoding(ReaderOpenFailure(result.readerError)))
-                        }
                     }
                 }
             }

@@ -18,20 +18,20 @@ const chapterOne = `<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://ww
 </body></html>`;
 const chapterTwo = `<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>第二章</title></head><body><h1 id="chapter-two">第二章</h1><p id="second-opening">第二章正文。</p></body></html>`;
 
-type EpubFixtureItem = Readonly<{ href: string; title: string; body: string }>;
+type EpubFixtureItem = Readonly<{ href: string; archiveName?: string; title: string; body: string }>;
 
 async function createEpub(items: readonly EpubFixtureItem[] = [
   { href: 'chapter1.xhtml', title: '第一章', body: chapterOne },
   { href: 'chapter2.xhtml', title: '第二章', body: chapterTwo }
-], language: string | null = 'zh-CN', includeToc = true, paddingBytes = 0): Promise<Uint8Array> {
+], language: string | null = 'zh-CN', includeToc = true, paddingBytes = 0, includeMimeType = true): Promise<Uint8Array> {
   const writer = new ZipWriter(new Uint8ArrayWriter());
-  await writer.add('mimetype', new TextReader('application/epub+zip'), { level: 0 });
+  if (includeMimeType) await writer.add('mimetype', new TextReader('application/epub+zip'), { level: 0 });
   await writer.add('META-INF/container.xml', new TextReader('<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'));
   const manifest = items.map((item, index) => `<item id="item-${index}" href="${item.href}" media-type="application/xhtml+xml"/>`).join('');
   const spine = items.map((_item, index) => `<itemref idref="item-${index}"/>`).join('');
   await writer.add('content.opf', new TextReader(`<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Readium E2E</dc:title>${language ? `<dc:language>${language}</dc:language>` : ''}</metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>${manifest}</manifest><spine>${spine}</spine></package>`));
   await writer.add('nav.xhtml', new TextReader(`<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>目录</title></head><body><nav epub:type="toc"><ol>${includeToc ? items.map((item) => `<li><a href="${item.href}">${item.title}</a></li>`).join('') : ''}</ol></nav></body></html>`));
-  for (const item of items) await writer.add(item.href, new TextReader(item.body));
+  for (const item of items) await writer.add(item.archiveName ?? item.href, new TextReader(item.body));
   if (paddingBytes > 0) await writer.add('padding.bin', new Uint8ArrayReader(new Uint8Array(paddingBytes)), { level: 0 });
   return writer.close();
 }
@@ -152,6 +152,27 @@ async function emittedReadiumLocator(writes: readonly unknown[]): Promise<Locato
   expect(locator.serialize()).toEqual(write.position.locator);
   return locator;
 }
+
+test('EPUB resolves encoded chapter filenames in both the spine and navigation', async ({ page }) => {
+  const name = '章节 2.xhtml';
+  await installReaderRoutes(page, null, 0, [
+    { href: 'chapter1.xhtml', title: '第一章', body: chapterOne },
+    { href: `Text/${encodeURIComponent(name)}`, archiveName: `Text/${name}`, title: '第二章', body: chapterTwo }
+  ]);
+  await page.goto('/reader/epub-resource?chapterKey=chapter-1');
+  const frame = await visibleReadiumFrame(page);
+  await expect(frame.contentFrame().getByText('第二章正文。')).toBeVisible();
+});
+
+test('EPUB with an absent mimetype entry and extra whitespace before XML still renders', async ({ page }) => {
+  const epub = await createEpub([
+    { href: 'chapter1.xhtml', title: '第一章', body: `\r\n  ${chapterOne}` }
+  ], 'zh-CN', true, 0, false);
+  await page.route('**/api/**', (route) => fulfillApi(route, null, 0, [], epub));
+  await page.goto('/reader/epub-resource');
+  const frame = await visibleReadiumFrame(page);
+  await expect(frame.contentFrame().locator('#opening')).toHaveText('天地玄黄，宇宙洪荒。');
+});
 
 test('shared chapter key opens the same chapter and reports its identity', async ({ page }) => {
   await page.setViewportSize({ width: 411, height: 914 });
@@ -425,6 +446,15 @@ test('Readium scroll page turns stay in the visible long chapter after crossing 
   await page.mouse.click(bounds.x + bounds.width - 12, bounds.y + bounds.height / 2);
   frame = await visibleReadiumFrame(page);
   await expect(frame.contentFrame().locator('h1')).toHaveText('第二章');
+  // Allow the navigation callback to paint, then move during the old edge-reset window.
+  const firstScroll = await frame.contentFrame().locator('html').evaluate(async () => {
+    for (let frame = 0; frame < 4; frame++) await new Promise(requestAnimationFrame);
+    window.scrollBy(0, 150);
+    await new Promise(resolve => setTimeout(resolve, 500));
+    return window.scrollY;
+  });
+  expect(firstScroll).toBeGreaterThan(100);
+  await frame.contentFrame().locator('html').evaluate(() => window.scrollTo(0, 0));
   bounds = await frame.boundingBox();
   if (!bounds) throw new Error('READIUM_FRAME_BOUNDS_MISSING');
   await page.mouse.click(bounds.x + bounds.width - 12, bounds.y + bounds.height / 2);
@@ -483,6 +513,21 @@ test('Readium keeps the same body gutters when switching between paginated and s
   frame = await visibleReadiumFrame(page);
   await expect.poll(() => frame.contentFrame().locator('html').evaluate(root => root.style.getPropertyValue('--USER__view'))).toBe('readium-scroll-on');
   expect(await measure()).toEqual(paginated);
+  await page.mouse.click(195, 420);
+  await expect(page.getByRole('button', { name: '外观' })).toBeHidden();
+  await frame.contentFrame().locator('html').evaluate(root => window.scrollTo(0, root.scrollHeight));
+  await expect.poll(() => frame.contentFrame().locator('#target').evaluate(paragraph => {
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    const text = range.getBoundingClientRect();
+    return text.height > 0 && text.top >= 0 && text.bottom <= innerHeight;
+  })).toBe(true);
+  const footer = page.locator('.shuku-reader-bottom-bleed:not(.shuku-reader-bottom-console)');
+  await expect(footer).toHaveCSS('opacity', '1');
+  const bounds = await frame.boundingBox();
+  const label = await footer.locator('span').first().boundingBox();
+  if (!bounds || !label) throw new Error('READIUM_FOOTER_BOUNDS_MISSING');
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(label.y);
 });
 
 test('Readium iframe routes center and jittered edge mouse taps without leaving a blue selection', async ({ page }) => {
@@ -592,6 +637,57 @@ for (const direction of ['next', 'previous'] as const) {
 test.describe('Readium native touch input', () => {
   test.use({ hasTouch: true });
 
+  test('paginated text stays still while held and turns one page on release', async ({ page, context }) => {
+    await installReaderRoutes(page, null, 0, [{
+      href: 'chapter1.xhtml', title: '长章',
+      body: `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>长章</title></head><body>${'<p>分页时按住并拖动，正文始终停在原处。</p>'.repeat(150)}</body></html>`
+    }]);
+    await page.goto('/reader/epub-resource');
+    const frame = await visibleReadiumFrame(page);
+    const bounds = await frame.boundingBox();
+    if (!bounds) throw new Error('READIUM_FRAME_BOUNDS_MISSING');
+    const root = frame.contentFrame().locator('html');
+    const position = () => root.evaluate((html) => ({
+      x: window.scrollX, y: window.scrollY, transform: getComputedStyle(html).transform
+    }));
+    const width = await root.evaluate(() => window.innerWidth);
+    const y = bounds.y + bounds.height / 2;
+    await page.mouse.move(bounds.x + bounds.width / 3, y);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width - 2, y, { steps: 8 });
+    expect(await position()).toEqual({ x: 0, y: 0, transform: 'none' });
+    await page.mouse.up();
+    await root.evaluate(() => window.getSelection()?.removeAllRanges());
+
+    const input = await context.newCDPSession(page);
+    const drag = async (from: number, to: number, pageIndex: number, cancel = false) => {
+      const point = (x: number) => [{ x: bounds.x + bounds.width * x, y }];
+      await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(from) });
+      for (let step = 1; step <= 4; step += 1) {
+        await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(from + (to - from) * step / 4) });
+        expect(await position()).toEqual({ x: width * pageIndex, y: 0, transform: 'none' });
+      }
+      await input.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
+    };
+
+    await drag(0.2, 0.8, 0, true);
+    await drag(0.8, 0.2, 0);
+    await expect.poll(position).toEqual({ x: width, y: 0, transform: 'none' });
+    await drag(0.7, 0.6, 1);
+    await drag(0.2, 0.8, 1);
+    await expect.poll(position).toEqual({ x: 0, y: 0, transform: 'none' });
+
+    await revealReaderControls(page);
+    await page.getByRole('button', { name: '阅读设置', exact: true }).click();
+    await page.getByRole('button', { name: '高级设置', exact: true }).click();
+    const rtl = page.getByRole('group', { name: '阅读方向' }).getByRole('button', { name: 'RTL' });
+    await rtl.click();
+    await expect(rtl).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: '关闭面板', exact: true }).click();
+    await drag(0.2, 0.8, 0);
+    await expect.poll(async () => Math.abs((await position()).x)).toBe(width);
+  });
+
   test('scrolling remains native after reading-mode switches and reopening', async ({ page, context }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await installReaderRoutes(page, null, 0, [{
@@ -615,8 +711,20 @@ test.describe('Readium native touch input', () => {
       await page.keyboard.press('Tab');
       await expect(closePanel).toBeFocused();
       await page.getByRole('group', { name: '阅读方式' }).getByRole('button', { name: '滚动', exact: true }).click();
+      await page.evaluate(() => {
+        const consolePanel = document.querySelector('[data-reader-controller="bottom-console"]')!;
+        const observer = new MutationObserver(() => {
+          if (consolePanel.getAttribute('data-reader-panel-state') !== 'home') return;
+          observer.disconnect();
+          const target = document.elementFromPoint(innerWidth / 2, innerHeight * 0.75);
+          document.documentElement.dataset.testDismissHit = target?.closest('[data-reader-controller]')
+            ?.getAttribute('data-reader-controller') ?? target?.tagName;
+        });
+        observer.observe(consolePanel, { attributes: true, attributeFilter: ['data-reader-panel-state'] });
+      });
       await closePanel.click();
       await expect(viewport).not.toHaveAttribute('aria-hidden', 'true');
+      expect(await page.locator('html').getAttribute('data-test-dismiss-hit')).not.toBe('bottom-console');
       // The constructor must choose the same native snapper as a subsequent
       // submitPreferences call when the saved preference already enables scroll.
       if (round === 1) await page.reload();
@@ -853,9 +961,21 @@ test('reader keeps scrolling and paging across logout and login on this device',
 });
 
 test('Readium settings expose scrolling, auto spread and publisher styles with truthful context states', async ({ page }) => {
-  await installReaderRoutes(page, null, 0, undefined, null);
+  await page.addInitScript(() => {
+    const parse = DOMParser.prototype.parseFromString;
+    let packages = 0;
+    DOMParser.prototype.parseFromString = function (source, type) {
+      if (typeof source === 'string' && source.includes('<rootfile ')) {
+        document.documentElement.dataset.testPackageReads = String(++packages);
+      }
+      return parse.call(this, source, type);
+    };
+  });
+  const writes = await installReaderRoutes(page, null, 0, undefined, null);
   await page.goto('/reader/epub-resource');
   await visibleReadiumFrame(page);
+  await expect.poll(() => writes.length).toBeGreaterThan(0);
+  const initialWrites = writes.length;
 
   await revealReaderControls(page);
   await page.getByRole('button', { name: '阅读设置' }).click();
@@ -922,6 +1042,10 @@ test('Readium settings expose scrolling, auto spread and publisher styles with t
   const publisherLabel = page.getByText('出版方样式', { exact: true });
   await publisherLabel.scrollIntoViewIfNeeded();
   await expect(publisherLabel).toBeInViewport();
+  const horizontal = await visibleReadiumFrame(page);
+  await expect(horizontal.contentFrame().locator('html')).toHaveCSS('writing-mode', 'horizontal-tb');
+  expect(await page.locator('html').getAttribute('data-test-package-reads')).toBe('1');
+  expect(writes).toHaveLength(initialWrites);
   await page.screenshot({ path: 'test-results/reader-settings-publisher-master.png' });
 });
 
@@ -1068,10 +1192,10 @@ test('HTTP original download commits bounded chunks before EOF and a closed page
           operation.onsuccess = () => {
             let total = 0;
             for (const value of operation.result) {
-              if (!(value.blob instanceof Blob) || value.blob.size > 1024 * 1024) {
+              if (!(value.bytes instanceof ArrayBuffer) || value.bytes.byteLength > 1024 * 1024) {
                 reject(new Error('CHUNK_NOT_BOUNDED')); return;
               }
-              total += value.blob.size;
+              total += value.bytes.byteLength;
             }
             resolve(total);
           };

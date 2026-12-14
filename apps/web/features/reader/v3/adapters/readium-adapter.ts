@@ -1,5 +1,5 @@
 import { EpubNavigator, EpubPreferences, type EpubNavigatorListeners } from '@readium/navigator';
-import { Layout, Link, Locator, LocatorLocations } from '@readium/shared';
+import { Layout, Link, Locator, LocatorLocations, ReadingProgression, type Publication } from '@readium/shared';
 import {
   readerAdjacentResourceProgression,
   type OperationToken,
@@ -137,7 +137,6 @@ function locatorAtStartup(target: Readonly<{ position: Locator; fragment: string
 export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements ReaderAdapter, ReaderInteractiveAdapter {
   private navigator: EpubNavigator | null = null;
   private preferences: ReaderPreferences | null = null;
-  private source: Extract<ReaderAdapterOpenContext['source'], { kind: 'reflowable' }> | null = null;
   private format: ReflowableLocation['format'] = 'epub';
   private latestLocator: Locator | null = null;
   private latestPosition: ReaderPositionReport | null = null;
@@ -173,7 +172,6 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     this.navigation = [];
     this.locationOperation = context.operation;
     if (context.source.kind !== 'reflowable') throw new Error('READIUM_SOURCE_INVALID');
-    this.source = context.source;
     this.preferences = context.preferences; this.format = context.source.sourceFormat;
     this.emit({ type: 'phase-changed', phase: 'loading-font' }, context.operation);
     await this.resolveFont(context.preferences, context.signal);
@@ -192,23 +190,6 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     // Publication metadata is stable for this open. Position callbacks only
     // look up the current chapter; they must never rebuild the complete TOC.
     this.navigation = readiumNavigationEntries(opened.publication);
-    const handlePointer: EpubNavigatorListeners['tap'] = (event) => this.onPointer(event);
-    const listeners: EpubNavigatorListeners = {
-      frameLoaded: (window) => this.onFrameLoaded(window),
-      positionChanged: (value) => this.onPositionChanged(value),
-      timelineItemChanged: () => undefined,
-      tap: handlePointer,
-      click: handlePointer,
-      zoom: () => undefined,
-      miscPointer: () => undefined,
-      scroll: () => undefined,
-      customEvent: () => undefined,
-      handleLocator: (locator) => this.onUnhandledLocator(locator),
-      textSelected: () => undefined,
-      contentProtection: () => undefined,
-      contextMenu: () => undefined,
-      peripheral: () => undefined
-    };
     // Only the engine-owned opaque Locator is used for restoration. The
     // presentation projection and legacy domain location never navigate.
     let requestedRestoreLocator: Locator | null = null;
@@ -236,26 +217,20 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
       ? opened.positions.find((position) => samePublicationResource(position.href, requestedRestoreLocator.href)) ?? null
       : startupLocator ?? opened.positions[0];
     const initial = restoreInitial ?? undefined;
-    this.navigator = new EpubNavigator(this.options.container, opened.publication, listeners, opened.positions, initial, {
-      preferences: createReadiumEpubPreferences(context.preferences, this.viewportWidth(), this.resolvedFont ?? undefined),
-      defaults: { optimalLineLength: 66 }
-    });
-    await this.navigator.load(); this.assertActive(generation, context.signal);
-    this.applyPresentationToLoadedFrames();
-    this.observeViewport();
+    const navigator = await this.loadNavigator(opened.publication, context.preferences, initial, context.signal);
     if (requestedRestoreLocator) {
-      await this.navigateToPosition(this.navigator, requestedRestoreLocator).catch(() => false);
+      await this.navigateToPosition(navigator, requestedRestoreLocator).catch(() => false);
       this.assertActive(generation, context.signal);
     } else if (requestedHref && startupLocator) {
       // EpubNavigator can bootstrap its iframe at the publication start even
       // when a different initial Locator is provided. Re-issue the explicit
       // chapter intent after load so both another resource and an HTML anchor
       // are applied before the reader becomes ready.
-      await this.navigateToPosition(this.navigator, startupLocator);
+      await this.navigateToPosition(navigator, startupLocator);
       this.assertActive(generation, context.signal);
     }
     this.captureEnabled = true;
-    this.capturePosition(this.navigator.currentLocator);
+    this.capturePosition(navigator.currentLocator);
     // A restored opaque Locator must never be written back merely because the
     // publication was opened. A genuinely new session at the publication
     // start still reports Readium's first settled location so it can establish
@@ -268,11 +243,42 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     this.emit({ type: 'navigation-changed', items: this.navigation }, context.operation);
     this.emit({
       type: 'ready',
-      capabilities: capabilities(this.navigator),
-      location: this.latestLocator ? location(this.latestLocator, this.format, this.navigator) : null,
+      capabilities: capabilities(navigator),
+      location: this.latestLocator ? location(this.latestLocator, this.format, navigator) : null,
       position: this.latestPosition
     }, context.operation);
     this.emit({ type: 'phase-changed', phase: null }, context.operation);
+  }
+
+  private async loadNavigator(publication: Publication, preferences: ReaderPreferences, initial: Locator | undefined, signal: AbortSignal) {
+    const generation = this.currentGeneration();
+    const handlePointer: EpubNavigatorListeners['tap'] = (event) => this.onPointer(event);
+    const listeners: EpubNavigatorListeners = {
+      frameLoaded: (window) => this.onFrameLoaded(window),
+      positionChanged: (value) => this.onPositionChanged(value),
+      timelineItemChanged: () => undefined,
+      tap: handlePointer,
+      click: handlePointer,
+      zoom: () => undefined,
+      miscPointer: () => undefined,
+      scroll: () => undefined,
+      customEvent: () => undefined,
+      handleLocator: (locator) => this.onUnhandledLocator(locator),
+      textSelected: () => undefined,
+      contentProtection: () => undefined,
+      contextMenu: () => undefined,
+      peripheral: () => undefined
+    };
+    const navigator = new EpubNavigator(this.options.container, publication, listeners, this.positions, initial, {
+      preferences: createReadiumEpubPreferences(preferences, this.viewportWidth(), this.resolvedFont ?? undefined),
+      defaults: { optimalLineLength: 66 }
+    });
+    this.navigator = navigator;
+    await navigator.load();
+    this.assertActive(generation, signal);
+    this.applyPresentationToLoadedFrames();
+    this.observeViewport();
+    return navigator;
   }
 
   private scheduleFrameCapture(
@@ -627,13 +633,12 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     );
     if (!accepted || !this.preferences) return false;
     const document = this.currentContentDocument();
-    if (!document || !await positionScrollResourceEdge({
+    return !!document && positionScrollResourceEdge({
       document,
       direction,
       writingMode: this.preferences.epub.writingMode,
       readingProgression: this.preferences.epub.readingProgression
-    })) return false;
-    return true;
+    });
   }
 
   private async navigateToPosition(navigator: EpubNavigator, target: Locator | null) {
@@ -713,44 +718,39 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
 
   private async rebuildForTextLayout(preferences: ReaderPreferences, context: ReaderAdapterOperationContext) {
     const previous = this.preferences;
-    const source = this.source;
     const navigator = this.navigator;
-    if (!previous || !source || !navigator) return this.failOperation(context, 'READIUM_NOT_READY');
-    const current = navigator.currentLocator;
-    const initialLocation: ReflowableLocation = {
-      kind: 'reflowable',
-      format: this.format,
-      href: current.href,
-      resourceProgression: current.locations.progression
+    if (!previous || !navigator) return this.failOperation(context, 'READIUM_NOT_READY');
+    const generation = this.currentGeneration();
+    const publication = navigator.publication;
+    const current = this.latestLocator ?? navigator.currentLocator;
+    // Readium fixes script direction at construction. Retain the decoded
+    // publication, resource URLs, TOC and positions for this reading session.
+    const mount = async (next: ReaderPreferences) => {
+      await this.resolveFont(next, context.signal);
+      this.assertActive(generation, context.signal);
+      this.preferences = next;
+      publication.metadata.readingProgression = next.epub.readingProgression === 'rtl'
+        ? ReadingProgression.rtl : ReadingProgression.ltr;
+      publication.metadata.otherMetadata = {
+        ...publication.metadata.otherMetadata, 'shuku:writingMode': next.epub.writingMode
+      };
+      const replacement = await this.loadNavigator(publication, next, current, context.signal);
+      await this.navigateToPosition(replacement, current);
+      this.assertActive(generation, context.signal);
+      this.captureEnabled = true;
+      this.scheduleFrameCapture(this.options.container.ownerDocument.defaultView ?? window, true, false);
+      this.emit({ type: 'capabilities-changed', capabilities: capabilities(replacement) }, context.operation);
     };
-    const initialPosition = this.latestPosition;
     this.presentationOperation = context.operation;
     await this.closeActiveNavigator();
     try {
-      this.assertActive(this.currentGeneration(), context.signal);
-      await this.open({
-        sessionId: context.operation.sessionId,
-        operation: context.operation,
-        signal: context.signal,
-        source,
-        preferences,
-        initialLocation,
-        initialPosition
-      });
+      await mount(preferences);
       return this.ack(context.operation, true);
     } catch (reason) {
       await this.closeActiveNavigator();
-      if (this.isActive(this.currentGeneration(), context.signal)) {
+      if (this.isActive(generation, context.signal)) {
         try {
-          await this.open({
-            sessionId: context.operation.sessionId,
-            operation: context.operation,
-            signal: context.signal,
-            source,
-            preferences: previous,
-            initialLocation,
-            initialPosition
-          });
+          await mount(previous);
           return this.failOperation(context, 'READER_PREFERENCES_ENGINE_FAILED');
         } catch {
           await this.closeActiveNavigator();
@@ -761,6 +761,7 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
   }
 
   private async closeActiveNavigator() {
+    this.captureEnabled = false;
     if (this.pendingFrameCapture) {
       this.pendingFrameCapture.window.cancelAnimationFrame(this.pendingFrameCapture.requestId);
       this.pendingFrameCapture = null;
@@ -771,9 +772,6 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     this.viewportObserver = null;
     const navigator = this.navigator;
     this.navigator = null;
-    this.navigation = [];
-    this.closePublication?.();
-    this.closePublication = null;
     this.options.container.replaceChildren();
     if (navigator) await navigator.destroy();
   }
@@ -866,14 +864,19 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     this.resolvedFont = null;
     this.resolvedFontFamily = null;
     this.keyboardNavigation.reset();
-    await this.closeActiveNavigator();
+    try {
+      await this.closeActiveNavigator();
+    } finally {
+      this.closePublication?.();
+      this.closePublication = null;
+    }
+    this.navigation = [];
     this.positions = [];
     this.startLocator = null;
     this.latestLocator = null;
     this.latestPosition = null;
     this.locationOperation = null;
     this.presentationOperation = null;
-    this.source = null;
   }
 }
 

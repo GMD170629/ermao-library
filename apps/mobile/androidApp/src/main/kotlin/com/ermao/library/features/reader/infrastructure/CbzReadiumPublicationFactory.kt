@@ -112,11 +112,12 @@ private class ArchivePageResource(
     override suspend fun read(range: LongRange?): Try<ByteArray, ReadError> = try {
         val bytes = archive.readPage(page.index)
         val start = (range?.first ?: 0L).coerceAtLeast(0L)
-        if (range?.isEmpty() == true || start >= bytes.size) {
+        if (range == null) {
+            Try.success(bytes)
+        } else if (range.isEmpty() || start >= bytes.size) {
             Try.success(byteArrayOf())
         } else {
-            val endExclusive = ((range?.last ?: bytes.lastIndex.toLong()) + 1L)
-                .coerceAtMost(bytes.size.toLong())
+            val endExclusive = range.last.coerceAtMost(bytes.lastIndex.toLong()) + 1L
             Try.success(bytes.copyOfRange(start.toInt(), endExclusive.toInt()))
         }
     } catch (error: OutOfMemoryError) {

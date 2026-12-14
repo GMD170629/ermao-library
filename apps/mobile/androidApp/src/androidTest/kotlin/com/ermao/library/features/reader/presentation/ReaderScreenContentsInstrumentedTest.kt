@@ -53,6 +53,7 @@ import com.ermao.library.shared.modules.reader.ReaderErrorCode
 import com.ermao.library.shared.modules.reader.ReaderLocation
 import com.ermao.library.shared.modules.reader.ReaderMorphology
 import com.ermao.library.shared.modules.reader.ReaderPreferences
+import com.ermao.library.shared.modules.reader.ReaderReadingMode
 import com.ermao.library.shared.modules.reader.ReaderTocEntry
 import com.ermao.library.shared.modules.reader.ReflowReaderLocation
 import com.ermao.library.shared.modules.reader.readerPlatformCapabilities
@@ -739,6 +740,17 @@ class ReaderScreenContentsInstrumentedTest {
         showTestHostOverKeyguard()
 
         compose.onNodeWithTag(READER_PASSIVE_STATUS_TEST_TAG).assertIsDisplayed()
+        compose.onNodeWithText(progress).assertIsDisplayed()
+
+        val viewport = compose.onNodeWithTag(READER_NAVIGATOR_TEST_TAG)
+        val pagedBottom = viewport.getUnclippedBoundsInRoot().bottom
+        val preferences = controller.preferences.value
+        compose.runOnIdle {
+            controller.updatePreferences(preferences.copy(
+                epub = preferences.epub.copy(flow = ReaderReadingMode.ContinuousScroll),
+            ))
+        }
+        assertEquals(pagedBottom, viewport.getUnclippedBoundsInRoot().bottom)
         compose.onNodeWithText(progress).assertIsDisplayed()
 
         compose.runOnIdle { controlsVisible.value = true }

@@ -61,42 +61,27 @@ export function comicOrderedPages(pageCount: number) {
   return Array.from({ length: Math.max(0, Math.round(pageCount)) }, (_, index) => index);
 }
 
-export function comicSpreadStarts(orderedPages: number[], mode: 'single' | 'double', pairing: ComicPairingPolicy = 'paired-from-first') {
-  if (mode === 'single') return [...orderedPages];
-  if (!orderedPages.length) return [];
-  if (pairing === 'cover-single') return orderedPages.filter((_page, index) => index === 0 || index % 2 === 1);
-  const firstPage = orderedPages[0];
-  return orderedPages.filter((page) => (page - firstPage) % 2 === 0);
-}
-
 export function comicNormalizePage(orderedPages: number[], page: number, mode: 'single' | 'double', pairing: ComicPairingPolicy = 'paired-from-first') {
   if (!orderedPages.length) return 0;
   const clamped = Math.max(orderedPages[0], Math.min(orderedPages.at(-1) ?? orderedPages[0], Math.round(Number.isFinite(page) ? page : 0)));
   if (mode === 'single') return clamped;
-  if (pairing === 'cover-single') {
-    const index = orderedPages.indexOf(clamped);
-    if (index <= 0) return orderedPages[0];
-    return orderedPages[index % 2 === 1 ? index : index - 1] ?? orderedPages[0];
-  }
-  const firstPage = orderedPages[0];
-  return (clamped - firstPage) % 2 === 0 ? clamped : clamped - 1;
+  const firstPair = orderedPages[0] + (pairing === 'cover-single' ? 1 : 0);
+  return clamped <= firstPair ? clamped : clamped - (clamped - firstPair) % 2;
 }
 
 export function comicAdjacentSpreadPage(orderedPages: number[], page: number, mode: 'single' | 'double', offset: -1 | 1, pairing: ComicPairingPolicy = 'paired-from-first') {
-  const starts = comicSpreadStarts(orderedPages, mode, pairing);
   const current = comicNormalizePage(orderedPages, page, mode, pairing);
-  const index = Math.max(0, starts.indexOf(current));
-  return starts[index + offset] ?? current;
-}
-
-export function comicLastSpreadPage(orderedPages: number[], mode: 'single' | 'double', pairing: ComicPairingPolicy = 'paired-from-first') {
-  return comicSpreadStarts(orderedPages, mode, pairing).at(-1) ?? 0;
+  // The manifest always uses contiguous physical indices, including failed pages.
+  const index = current - orderedPages[0];
+  const paired = mode === 'double' && !(pairing === 'cover-single' && index === 0);
+  const adjacent = orderedPages[index + (offset < 0 ? -1 : paired ? 2 : 1)];
+  return adjacent === undefined ? current : comicNormalizePage(orderedPages, adjacent, mode, pairing);
 }
 
 export function comicSpreadPages(orderedPages: number[], page: number, mode: 'single' | 'double', pairing: ComicPairingPolicy = 'paired-from-first') {
   const normalized = comicNormalizePage(orderedPages, page, mode, pairing);
-  const index = orderedPages.indexOf(normalized);
-  if (index < 0) return [];
+  if (!orderedPages.length) return [];
+  const index = normalized - orderedPages[0];
   if (mode === 'single') return [normalized];
   if (pairing === 'cover-single' && index === 0) return [normalized];
   return orderedPages.slice(index, index + 2);
@@ -133,7 +118,7 @@ export function comicPagePercent(page: number, orderedPages: number[], mode: 'si
   if (!orderedPages.length) return 0;
   if (orderedPages.length === 1) return 100;
   const visibleLastPage = comicSpreadPages(orderedPages, page, mode, pairing).at(-1) ?? page;
-  const index = Math.max(0, orderedPages.indexOf(visibleLastPage));
+  const index = visibleLastPage - orderedPages[0];
   return (index / (orderedPages.length - 1)) * 100;
 }
 
