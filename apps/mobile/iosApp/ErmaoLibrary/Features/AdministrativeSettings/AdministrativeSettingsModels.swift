@@ -681,7 +681,7 @@ struct AdministrativeAppIdentity: Equatable, Sendable {
 
     static func current(
         bundle: Bundle = .main,
-        supportedFormats: [String] = ["EPUB", "Comic", "PDF", "Text", "Audiobook"],
+        supportedFormats: [String],
         license: String = "MIT License",
         repositoryURL: URL? = URL(string: "https://github.com/GMD170629/ermao-library"),
         releases: [AdministrativeRelease] = []

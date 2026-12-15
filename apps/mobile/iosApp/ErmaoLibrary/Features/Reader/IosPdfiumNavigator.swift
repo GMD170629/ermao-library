@@ -19,6 +19,7 @@ final class IosPdfiumNavigatorViewController: UIViewController, UIScrollViewDele
     private let scrollView = UIScrollView()
     private let imageView = UIImageView()
     private var readerBackgroundColor: UIColor = .systemBackground
+    private var fittedViewport = CGSize.zero
     private var preferredZoom = 1.0
     private var renderedPageIndex: Int?
     private var renderingPageIndex: Int?
@@ -56,7 +57,7 @@ final class IosPdfiumNavigatorViewController: UIViewController, UIScrollViewDele
         scrollView.minimumZoomScale = 0.6
         scrollView.maximumZoomScale = 5
         scrollView.bouncesZoom = true
-        imageView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.contentInsetAdjustmentBehavior = .never
         imageView.contentMode = .scaleAspectFit
         imageView.isAccessibilityElement = true
         scrollView.addSubview(imageView)
@@ -66,10 +67,6 @@ final class IosPdfiumNavigatorViewController: UIViewController, UIScrollViewDele
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.topAnchor.constraint(equalTo: view.topAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            imageView.leadingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.leadingAnchor),
-            imageView.trailingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.trailingAnchor),
-            imageView.topAnchor.constraint(equalTo: scrollView.frameLayoutGuide.topAnchor),
-            imageView.bottomAnchor.constraint(equalTo: scrollView.frameLayoutGuide.bottomAnchor),
         ])
         installGestures()
     }
@@ -87,7 +84,33 @@ final class IosPdfiumNavigatorViewController: UIViewController, UIScrollViewDele
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        if imageView.image == nil { renderCurrentPage() }
+        if imageView.image == nil {
+            renderCurrentPage()
+        } else if fittedViewport != scrollView.bounds.size {
+            fitPage(zoom: scrollView.zoomScale)
+        }
+    }
+
+    private func fitPage(zoom: CGFloat) {
+        let viewport = scrollView.bounds.size
+        guard let size = imageView.image?.size, size.width > 0, size.height > 0,
+              viewport.width > 0, viewport.height > 0 else { return }
+        fittedViewport = viewport
+        scrollView.setZoomScale(1, animated: false)
+        let scale = min(viewport.width / size.width, viewport.height / size.height)
+        let drawn = CGSize(width: size.width * scale, height: size.height * scale)
+        imageView.frame = CGRect(origin: .zero, size: drawn)
+        scrollView.contentSize = drawn
+        scrollView.setZoomScale(zoom, animated: false)
+        scrollViewDidZoom(scrollView)
+        scrollView.contentOffset = CGPoint(x: (scrollView.contentSize.width - viewport.width) / 2,
+                                           y: -scrollView.contentInset.top)
+    }
+
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        let horizontal = max(0, (scrollView.bounds.width - imageView.frame.width) / 2)
+        let vertical = max(0, (scrollView.bounds.height - imageView.frame.height) / 2)
+        scrollView.contentInset = UIEdgeInsets(top: vertical, left: horizontal, bottom: vertical, right: horizontal)
     }
 
     func goPrevious() async -> Bool { await goToPage(pageIndex - 1) }
@@ -174,6 +197,7 @@ final class IosPdfiumNavigatorViewController: UIViewController, UIScrollViewDele
                 )
                 guard !Task.isCancelled else { return false }
                 imageView.image = image
+                fitPage(zoom: CGFloat(preferredZoom))
                 renderedPageIndex = requestedPage
                 imageView.accessibilityLabel = String(
                     format: String(localized: "reader.pdf.page.description"),
@@ -182,7 +206,6 @@ final class IosPdfiumNavigatorViewController: UIViewController, UIScrollViewDele
                 )
                 if commitsNavigation {
                     pageIndex = requestedPage
-                    scrollView.setZoomScale(CGFloat(preferredZoom), animated: false)
                     onPageChanged?(requestedPage)
                 }
                 return true

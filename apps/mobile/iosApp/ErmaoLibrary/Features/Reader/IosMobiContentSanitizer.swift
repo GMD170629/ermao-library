@@ -19,12 +19,13 @@ enum IosPublicationSecurityPolicy {
         "frame-src 'none'; child-src 'none'; object-src 'none'; script-src 'none'; " +
         "style-src 'self' readium://assets blob: 'unsafe-inline'; img-src 'self' blob: data:; " +
         "font-src 'self' readium://assets blob: data:; media-src 'self' blob: data:"
-    private static var securityHead: String {
-        let meta = #"<meta http-equiv="Content-Security-Policy" content="\#(contentSecurityPolicy)"/>"#
+    private static let securityMeta = #"<meta http-equiv="Content-Security-Policy" content="\#(contentSecurityPolicy)"/>"#
+
+    private static var rendererStyle: String {
         let selectors = ErmaoShared.PublicKt.readerSafetySanitizedElementSelectors()
             .joined(separator: ",")
         let style = selectors.isEmpty ? "" : "<style>\(selectors){display:none!important;}</style>"
-        return meta + style + readerThemeStyle
+        return style + readerThemeStyle
     }
 
     private static var readerThemeStyle: String {
@@ -37,6 +38,12 @@ enum IosPublicationSecurityPolicy {
         :root[style*="--USER__backgroundColor"] body *::after {
           background-color: transparent !important;
           background-image: none !important;
+        }
+        :root body pre {
+          box-sizing: border-box;
+          max-inline-size: 100%;
+          white-space: pre-wrap !important;
+          overflow-wrap: anywhere !important;
         }
         :root.readium-sepia-on {
           --RS__linkColor: \(GeneratedDesignTokens.Reader.Warm.link) !important;
@@ -68,22 +75,15 @@ enum IosPublicationSecurityPolicy {
             throw IosPublicationSecurityError.invalidMarkup
         }
         let markup = try decode(data)
-        let sanitized = try sanitize(markup, sourceByteCount: Int64(data.count))
-        let safeMarkup = sanitized.markup
-        guard let open = HEAD_OPEN.firstMatch(in: safeMarkup),
-              let close = HEAD_CLOSE.firstMatch(in: safeMarkup, after: open.range.upperBound)
-        else {
+        let facade = ErmaoShared.ReaderSafetyFacade()
+        let sanitized = try sanitizedMarkup(facade: facade, source: markup, sourceByteCount: Int64(data.count))
+        // WebKit receives XHTML without its original DTD. Use the same numeric
+        // character references as the locator parser, including authored &nbsp;.
+        guard let decorated = facade.decorateSanitizedHead(
+            markup: sanitized.parserMarkup, securityMeta: securityMeta, rendererStyle: rendererStyle
+        ) else {
             throw IosPublicationSecurityError.invalidMarkup
         }
-        let headStart = open.range.upperBound
-        let originalHead = String(safeMarkup[headStart ..< close.range.lowerBound])
-        let viewport = META_TAG.find(in: originalHead).contains { match in
-            NAME.find(in: match.value).contains {
-                $0.groups["value"]?.lowercased() == "viewport"
-            }
-        } ? "" : DEVICE_VIEWPORT
-        let decorated = String(safeMarkup[..<headStart]) + securityHead + viewport + originalHead +
-            String(safeMarkup[close.range.lowerBound...])
         return Data(normalizeXmlDeclaration(decorated).utf8)
     }
 
@@ -129,33 +129,15 @@ enum IosPublicationSecurityPolicy {
 
     static func locatorBodyProjection(data: Data) throws -> [[String: String]] {
         let markup = try decode(data)
-        let sanitized = try sanitize(markup, sourceByteCount: Int64(data.count))
+        let sanitized = try sanitizedMarkup(
+            facade: ErmaoShared.ReaderSafetyFacade(), source: markup, sourceByteCount: Int64(data.count)
+        )
         return try parse(sanitized.parserMarkup).map { element in
             var value = ["path": element.path, "localName": element.localName]
             if let id = element.id { value["id"] = id }
             if let text = element.text { value["text"] = text }
             return value
         }
-    }
-
-    private static func sanitize(
-        _ markup: String,
-        sourceByteCount: Int64
-    ) throws -> ErmaoShared.ReaderSanitizedMarkup {
-        let result = ErmaoShared.ReaderSafetyFacade().sanitizeMarkup(
-            markup: markup,
-            sourceByteCount: sourceByteCount
-        )
-        if let accepted = result as? ErmaoShared.ReaderSafetyMarkupResultAccepted {
-            return accepted.value
-        }
-        if let rejected = result as? ErmaoShared.ReaderSafetyMarkupResultRejected {
-            throw IosPublicationSecurityError.rejected(
-                ruleId: rejected.failure.ruleId,
-                errorCode: rejected.failure.errorCode
-            )
-        }
-        throw IosPublicationSecurityError.invalidMarkup
     }
 
     private static func sanitizedMarkup(
@@ -325,55 +307,6 @@ enum IosPublicationSecurityPolicy {
         return result
     }
 
-    private struct RegexMatch {
-        let range: Range<String.Index>
-        let value: String
-        let groups: [String: String]
-    }
-
-    private struct Regex {
-        let expression: NSRegularExpression
-
-        init(_ pattern: String) {
-            expression = try! NSRegularExpression(pattern: pattern)
-        }
-
-        func firstMatch(in value: String, after: String.Index? = nil) -> RegexMatch? {
-            let start = after?.utf16Offset(in: value) ?? 0
-            let nsRange = NSRange(location: start, length: value.utf16.count - start)
-            guard let match = expression.firstMatch(in: value, range: nsRange),
-                  let range = Range(match.range, in: value)
-            else { return nil }
-            var groups: [String: String] = [:]
-            let valueRange = match.range(withName: "value")
-            if valueRange.location != NSNotFound, let captured = Range(valueRange, in: value) {
-                groups["value"] = String(value[captured])
-            }
-            return RegexMatch(range: range, value: String(value[range]), groups: groups)
-        }
-
-        func find(in value: String) -> [RegexMatch] {
-            expression.matches(
-                in: value,
-                range: NSRange(location: 0, length: value.utf16.count)
-            ).compactMap { match in
-                guard let range = Range(match.range, in: value) else { return nil }
-                var groups: [String: String] = [:]
-                let valueRange = match.range(withName: "value")
-                if valueRange.location != NSNotFound, let captured = Range(valueRange, in: value) {
-                    groups["value"] = String(value[captured])
-                }
-                return RegexMatch(range: range, value: String(value[range]), groups: groups)
-            }
-        }
-    }
-
-    private static let DEVICE_VIEWPORT =
-        #"<meta name="viewport" content="width=device-width, initial-scale=1.0"/>"#
-    private static let HEAD_OPEN = Regex(#"(?i)<(?:[A-Za-z_][\w.-]*:)?head\b[^>]*>"#)
-    private static let HEAD_CLOSE = Regex(#"(?i)</(?:[A-Za-z_][\w.-]*:)?head\s*>"#)
-    private static let META_TAG = Regex(#"(?i)<(?:[A-Za-z_][\w.-]*:)?meta\b[^>]*(?:/\s*)?>"#)
-    private static let NAME = Regex(#"(?i)\bname\s*=\s*[\"'](?<value>[^\"']+)[\"']"#)
 }
 
 private struct LocatorElementProjection: Equatable {

@@ -12,6 +12,7 @@ struct MeRootView: View {
     let onOpenAdministrativeRoute: @MainActor @Sendable (AdministrativeSettingsRoute) -> Void
 
     @State private var confirmsLogout = false
+    @State private var refreshAttempt = 0
 
     @Environment(\.appTheme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -37,42 +38,7 @@ struct MeRootView: View {
     }
 
     var body: some View {
-        SettingsScreen("tab.me", titleDisplayMode: .large) {
-            SettingsSection("settings.personalInformation") {
-                HStack(spacing: .space1) {
-                    SettingsAvatarView(data: viewModel.avatarData, size: SettingsMetrics.identityAvatarSize)
-                    Text(viewModel.snapshot.account.displayName)
-                        .font(.body)
-                        .lineLimit(1)
-                    Spacer(minLength: .space1)
-                    Button {
-                        confirmsLogout = true
-                    } label: {
-                        Label("me.logout.action", systemImage: "rectangle.portrait.and.arrow.right")
-                            .font(.subheadline)
-                            .frame(minHeight: .iosMinimumTouchTarget)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(theme.textSecondary)
-                    .disabled(viewModel.isBusy)
-                }
-                .frame(minHeight: SettingsMetrics.identityContentMinimumHeight)
-                .listRowInsets(SettingsMetrics.rowInsets)
-                .confirmationDialog(
-                    "me.logout.confirm.title",
-                    isPresented: $confirmsLogout,
-                    titleVisibility: .visible
-                ) {
-                    Button("me.logout.confirm.action", role: .destructive) {
-                        Task { await viewModel.signOut() }
-                    }
-                    .disabled(viewModel.isBusy)
-                    Button("common.cancel", role: .cancel) {}
-                } message: {
-                    Text("me.logout.confirm.message")
-                }
-            }
+        SettingsScreen("tab.me") {
             ForEach(visibleCatalogGroups, id: \.id.wireValue) { group in
                 if group.id.wireValue == SettingsGroupId.preferences.wireValue {
                     SettingsSection("me.server.section") {
@@ -82,18 +48,22 @@ struct MeRootView: View {
 
                 let items = visibleItems(in: group)
                 if !items.isEmpty {
-                    SettingsSection(LocalizedStringKey(groupTitleKey(group.id.wireValue))) {
+                    SettingsSection(groupTitle(group.id.wireValue)) {
                         ForEach(items, id: \.wireValue) { item in
                             settingsRow(item.wireValue)
                         }
                     }
                 }
             }
+            SettingsSection {
+                signOutRow
+            }
         }
         .settingsAlert(viewModel: viewModel)
-        .task {
+        .task(id: refreshAttempt) {
             administrativeStore.updateLocale(administrativeLocale)
             await viewModel.loadIfNeeded()
+            guard !Task.isCancelled, !viewModel.refreshFailed else { return }
             guard administrativeStore.permissions.isAdmin || administrativeStore.permissions.canManageSystem else {
                 return
             }
@@ -105,9 +75,58 @@ struct MeRootView: View {
         .environment(\.locale, activeLocale)
     }
 
+    private var profileRow: some View {
+        Button {
+            onOpenRoute(.profile)
+        } label: {
+            HStack(spacing: SettingsMetrics.iconTitleSpacing) {
+                SettingsAvatarView(data: viewModel.avatarData, size: SettingsMetrics.identityAvatarSize)
+                VStack(alignment: .leading, spacing: .spaceHalf) {
+                    Text(viewModel.snapshot.account.displayName)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(theme.textPrimary)
+                        .lineLimit(1)
+                    Text("settings.profile.title")
+                        .font(.subheadline)
+                        .foregroundStyle(theme.textSecondary)
+                }
+                Spacer(minLength: .space1)
+                SettingsChevron()
+            }
+            .frame(minHeight: SettingsMetrics.identityContentMinimumHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowInsets(SettingsMetrics.rowInsets)
+        .accessibilityLabel(Text("settings.profile.title"))
+        .accessibilityValue(Text(viewModel.snapshot.account.displayName))
+    }
+
+    private var signOutRow: some View {
+        Button(role: .destructive) {
+            confirmsLogout = true
+        } label: {
+            Text("me.logout.action")
+                .foregroundStyle(theme.danger)
+                .frame(maxWidth: .infinity, minHeight: SettingsMetrics.rowContentMinimumHeight)
+                .contentShape(Rectangle())
+        }
+        .listRowInsets(SettingsMetrics.rowInsets)
+        .disabled(viewModel.isBusy)
+        .alert("me.logout.confirm.title", isPresented: $confirmsLogout) {
+            Button("me.logout.confirm.action", role: .destructive) {
+                Task { await viewModel.signOut() }
+            }
+            .disabled(viewModel.isBusy)
+            Button("common.cancel", role: .cancel) {}
+        } message: {
+            Text("me.logout.confirm.message")
+        }
+    }
+
     private var serverIdentityRow: some View {
         HStack(alignment: .center, spacing: SettingsMetrics.iconTitleSpacing) {
-            SettingsIcon(systemImage: "server.rack")
+            AppRowIcon(systemImage: "server.rack")
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: .spaceHalf) {
                     serverIdentityText
@@ -146,13 +165,18 @@ struct MeRootView: View {
     }
 
     private var serverIdentityText: some View {
-        VStack(alignment: .leading, spacing: .spaceHalf) {
-            Text(viewModel.snapshot.server.displayName)
-                .font(.body)
-                .foregroundStyle(theme.textPrimary)
-            Text(viewModel.snapshot.server.displayAddress)
-                .appTextStyle(.caption)
-                .foregroundStyle(theme.textSecondary)
+        let server = viewModel.snapshot.server
+        let showsName = !server.displayName.isEmpty && server.displayName != server.displayAddress
+            && server.displayName != URL(string: server.baseURL)?.host
+        return VStack(alignment: .leading, spacing: .spaceHalf) {
+            if showsName {
+                Text(server.displayName)
+                    .font(.body)
+                    .foregroundStyle(theme.textPrimary)
+            }
+            Text(server.displayAddress)
+                .font(showsName ? .subheadline : .body)
+                .foregroundStyle(showsName ? theme.textSecondary : theme.textPrimary)
                 .textSelection(.enabled)
         }
     }
@@ -186,15 +210,15 @@ struct MeRootView: View {
         group.itemIds.filter { visibleItemIDs.contains($0.wireValue) }
     }
 
-    private func groupTitleKey(_ groupID: String) -> String {
+    private func groupTitle(_ groupID: String) -> LocalizedStringKey? {
         switch groupID {
-        case SettingsGroupId.account.wireValue: "me.account.section"
+        case SettingsGroupId.account.wireValue: nil
         case SettingsGroupId.readingAndStorage.wireValue: "me.offline.section"
         case SettingsGroupId.connectedServices.wireValue: "settings.connectedServices.section"
         case SettingsGroupId.systemManagement.wireValue: "settings.administration.section"
         case SettingsGroupId.preferences.wireValue: "settings.preferences.section"
-        case SettingsGroupId.product.wireValue: "settings.product.section"
-        default: ""
+        case SettingsGroupId.product.wireValue: nil
+        default: nil
         }
     }
 
@@ -202,11 +226,25 @@ struct MeRootView: View {
     private func settingsRow(_ itemID: String) -> some View {
         switch itemID {
         case SettingsItemId.profile.wireValue:
-            SettingsNavigationRow(
-                "settings.profile.title",
-                status: viewModel.snapshot.account.displayName,
-                systemImage: "person.crop.circle"
-            ) { onOpenRoute(.profile) }
+            profileRow
+            if viewModel.refreshFailed {
+                HStack(spacing: .space2) {
+                    Text("settings.profile.refreshFailed")
+                        .appTextStyle(.caption)
+                        .foregroundStyle(theme.textSecondary)
+                    Spacer(minLength: 0)
+                    Button { refreshAttempt += 1 } label: {
+                        Text("common.retry")
+                            .font(.subheadline.weight(.medium))
+                            .frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .tint(theme.brandAccent)
+                    .disabled(viewModel.isBusy)
+                    .accessibilityIdentifier("settings.profile.retry")
+                }
+            }
         case SettingsItemId.security.wireValue:
             SettingsNavigationRow("settings.security.title", systemImage: "lock.shield") { onOpenRoute(.security) }
         case SettingsItemId.downloads.wireValue:

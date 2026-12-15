@@ -1,7 +1,14 @@
 import Foundation
+@preconcurrency import ErmaoShared
 
 enum ContentUITestFixture {
-    static let launchEnvironmentKey = "ERMAO_UI_TEST_CONTENT_FIXTURE"
+    static var isEnabled: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["ERMAO_UI_TEST_CONTENT_FIXTURE"] == "1"
+        #else
+        false
+        #endif
+    }
 
     @MainActor
     static func makeRuntime() -> PreviewMobileRuntime {
@@ -37,6 +44,14 @@ enum ContentUITestFixture {
 
     static func makeContentClient() -> any ContentClient {
         FixtureContentClient()
+    }
+
+    static func makeWorkManagementRepository() -> (any ErmaoShared.WorkManagementRepository)? {
+        #if DEBUG
+        FixtureWorkManagementRepository()
+        #else
+        nil
+        #endif
     }
 
     static func makeShelfClient() -> any ShelfClient { FixtureShelfClient() }
@@ -183,6 +198,10 @@ private struct FixtureContentClient: ContentClient {
     }
 
     func fetchBookDetail(context: ContentRequestContext, query: BookDetailQuery) async throws -> BookDetailContent {
+        detail(query)
+    }
+
+    func detail(_ query: BookDetailQuery) -> BookDetailContent {
         let book = books.first(where: { $0.id == query.bookID }) ?? books[0]
         let selectedResourceID = query.resourceID ?? "resource-1"
         let resources: [BookResource] = if book.id == "the-left-hand-of-darkness" {
@@ -244,6 +263,20 @@ private struct FixtureContentClient: ContentClient {
                 BookChapter(id: "chapter-2", title: "Chapter 2", progress: nil, isCurrent: false),
             ],
             continueResourceID: "resource-1"
+        )
+    }
+
+    func fetchBookResources(
+        context: ContentRequestContext, bookID: String, page: Int, pageSize: Int
+    ) async throws -> BookResourcePage {
+        let detail = try await fetchBookDetail(context: context, query: BookDetailQuery(bookID: bookID, resourceID: nil))
+        let resources = detail.resources
+        let offset = (page - 1) * pageSize
+        return BookResourcePage(
+            resources: Array(resources.dropFirst(offset).prefix(pageSize)),
+            page: page,
+            total: resources.count,
+            totalPages: max(1, (resources.count + pageSize - 1) / pageSize)
         )
     }
 
@@ -354,12 +387,12 @@ private struct FixtureContentClient: ContentClient {
             resourceID: resourceID,
             units: [
                 BookResourceDetailUnit(
-                    id: "chapter-1", title: "Chapter 1", unitType: "chapter", assetID: nil,
+                    id: "chapter-1", navigationKey: "chapter-0", title: "Chapter 1", unitType: "chapter", assetID: nil,
                     href: "chapter-1.xhtml", sortOrder: 1, pageNumber: nil, previewURL: nil, level: 0,
                     durationMillis: nil, discNumber: nil, trackNumber: nil, chapterState: .current
                 ),
                 BookResourceDetailUnit(
-                    id: "chapter-2", title: "Chapter 2", unitType: "chapter", assetID: nil,
+                    id: "chapter-2", navigationKey: "chapter-1", title: "Chapter 2", unitType: "chapter", assetID: nil,
                     href: "chapter-2.xhtml", sortOrder: 2, pageNumber: nil, previewURL: nil, level: 0,
                     durationMillis: nil, discNumber: nil, trackNumber: nil, chapterState: .unread
                 ),
@@ -405,3 +438,54 @@ private struct FixtureContentClient: ContentClient {
         )
     }
 }
+
+#if DEBUG
+/// Uses the same books as the fixture catalog. No management request may leave the fixture.
+private final class FixtureWorkManagementRepository: NSObject, ErmaoShared.WorkManagementRepository {
+    private let content = FixtureContentClient()
+
+    func loadBookMenuContext(context: BookManagementContext, bookId: String) async throws -> any WorkManagementResult {
+        let detail = content.detail(BookDetailQuery(bookID: bookId, resourceID: nil))
+        return WorkManagementResultContent(value: ManagementMenuContext(
+            completed: KotlinBoolean(bool: detail.readingStatus == .finished),
+            kindleSendAvailable: false,
+            hasRepresentativeResource: false
+        ))
+    }
+
+    func loadManagementSnapshot(context: BookManagementContext, target: ManagementTarget) async throws -> any WorkManagementResult {
+        let detail = content.detail(BookDetailQuery(bookID: target.bookId, resourceID: nil))
+        guard target.kind == .book, detail.book.id == target.bookId else { return readOnly }
+        let book = ManagedBook(
+            id: detail.book.id, sourceNodeId: target.id, title: detail.book.title,
+            author: detail.book.author ?? "", description: detail.description ?? "",
+            seriesName: detail.seriesFacet?.name ?? "", seriesIndex: nil, tags: detail.tags,
+            coverUrl: "", completed: detail.readingStatus == .finished
+        )
+        return WorkManagementResultContent(value: ManagementSnapshot(book: book, resources: [], directory: nil))
+    }
+
+    private var readOnly: any WorkManagementResult {
+        WorkManagementResultFailure(error: WorkManagementError(kind: .unavailable, code: "FIXTURE_READ_ONLY", fieldErrors: [:]))
+    }
+
+    func applyDirectoryMetadata(context: BookManagementContext, bookId: String, sourceNodeId: String, title: String, description: String) async throws -> any WorkManagementResult { readOnly }
+    func applyRecognizedFields(context: BookManagementContext, target: ManagementTarget, candidate: MetadataCandidate, fields: [RecognizedField]) async throws -> any WorkManagementResult { readOnly }
+    func deleteBook(context: BookManagementContext, bookId: String) async throws -> any WorkManagementResult { readOnly }
+    func deleteResourceSource(context: BookManagementContext, bookId: String, resourceId: String, idempotencyKey: String) async throws -> any WorkManagementResult { readOnly }
+    func loadKindleSettings(context: BookManagementContext) async throws -> any WorkManagementResult { readOnly }
+    func loadMetadataProviders(context: BookManagementContext) async throws -> any WorkManagementResult { readOnly }
+    func regenerateBookImage(context: BookManagementContext, bookId: String) async throws -> any WorkManagementResult { readOnly }
+    func regenerateResourceCover(context: BookManagementContext, bookId: String, resourceId: String) async throws -> any WorkManagementResult { readOnly }
+    func replaceBookTags(context: BookManagementContext, bookId: String, current: [String], next: [String]) async throws -> any WorkManagementResult { readOnly }
+    func rescanBook(context: BookManagementContext, sourceNodeId: String) async throws -> any WorkManagementResult { readOnly }
+    func saveBookFields(context: BookManagementContext, bookId: String, draft: BookMetadataDraft) async throws -> any WorkManagementResult { readOnly }
+    func saveResourceFields(context: BookManagementContext, bookId: String, resourceId: String, fields: [ManagementFieldValue]) async throws -> any WorkManagementResult { readOnly }
+    func saveSourcePresentation(context: BookManagementContext, bookId: String, sourceNodeId: String, title: String, description: String) async throws -> any WorkManagementResult { readOnly }
+    func searchMetadata(context: BookManagementContext, bookId: String, sourceNodeId: String, providerId: String, query: String) async throws -> any WorkManagementResult { readOnly }
+    func sendToKindle(context: BookManagementContext, bookId: String, assetId: String) async throws -> any WorkManagementResult { readOnly }
+    func setBookReadingStatus(context: BookManagementContext, bookId: String, status: ManagedReadingStatus) async throws -> any WorkManagementResult { readOnly }
+    func setReadingStatus(context: BookManagementContext, resourceId: String, status: ManagedReadingStatus) async throws -> any WorkManagementResult { readOnly }
+    func uploadCover(context: BookManagementContext, bookId: String, resourceId: String, upload: CoverUpload) async throws -> any WorkManagementResult { readOnly }
+}
+#endif

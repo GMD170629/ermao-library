@@ -16,6 +16,7 @@ struct IosReflowableReaderView: View {
                 IosReaderContentStatusLayout(session: session) {
                     content
                         .frame(width: readerContentWidth(available: geometry.size.width, preferred: session.preferences.pageWidth))
+                        .onGeometryChange(for: Bool.self) { $0.size.width > 640 } action: { session.refreshViewport(wide: $0) }
                 }
                 if session.phase == .reading || session.phase == .background {
                     IosReaderControls(session: session, onClose: close)
@@ -172,6 +173,7 @@ func readerContentWidth(available: CGFloat, preferred: Int) -> CGFloat {
 }
 
 struct ReaderPalette {
+    let theme: IosReaderTheme
     let background: SwiftUI.Color
     let surface: SwiftUI.Color
     let foreground: SwiftUI.Color
@@ -180,6 +182,7 @@ struct ReaderPalette {
     let accent: SwiftUI.Color
 
     init(theme: IosReaderTheme) {
+        self.theme = theme
         let colors = theme.colors
         background = SwiftUI.Color(hex: colors.background)
         surface = SwiftUI.Color(hex: colors.surface)

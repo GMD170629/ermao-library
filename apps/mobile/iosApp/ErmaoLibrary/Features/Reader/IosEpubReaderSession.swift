@@ -438,7 +438,6 @@ enum IosReaderSessionPhase: Equatable, Sendable {
 
 @MainActor
 final class IosReflowableReaderSession: NSObject, ObservableObject {
-    private static let progressSaveDebounceMilliseconds = 500
     @Published private(set) var phase: IosReaderSessionPhase = .opening
     @Published private(set) var navigator: EPUBNavigatorViewController?
     @Published private(set) var progress = 0.0
@@ -446,6 +445,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     @Published private(set) var resumePrompt: IosReaderResumePrompt?
     @Published private(set) var resumeActionFailed = false
     @Published private(set) var presentationError: IosReaderFailureCode?
+    private(set) var chapterIndex = IosChapterIndex([])
     @Published private(set) var tableOfContents: [IosReaderTocEntry] = []
     @Published private(set) var bookmarks: [IosReaderBookmarkRecord] = []
     @Published private(set) var bookmarkSyncPending = false
@@ -475,11 +475,12 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     private var publication: Publication?
     private(set) var supportsTextDirectionPreferences = true
     private var openedPublication: IosOpenedReadiumPublication?
-    private var pendingSave: Task<Void, Never>?
+    private let progressCapture = IosReaderProgressCapture()
     private var latestLocationChange: Locator?
     private var remoteProgressSnapshot: ErmaoShared.ReaderProgressSnapshotV5?
     private var bookmarkSyncTask: Task<Void, Never>?
-    private var suppressNextPreferenceLocationChange = false
+    private var trackingUserMovement = false
+    private var unreadableResources: [String: Bool] = [:]
     private var didOpen = false
     private let navigationQueue = IosReaderNavigationQueue()
     private var lastHandledTapAt = TimeInterval.zero
@@ -534,7 +535,6 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     }
 
     deinit {
-        pendingSave?.cancel()
         bookmarkSyncTask?.cancel()
     }
 
@@ -584,28 +584,25 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
             // resource while locating the launch position. Recover the typed safety result before
             // an SDK error is flattened into a generic navigation failure.
             try openedPublication.checkForSafetyFailure()
+            let native = nativePreferences(preferences)
             let navigator = try makeIosReflowableNavigator(
                 publication: publication,
-                preferences: preferences.readium(
-                    for: systemAppearance,
-                    appliesTextDirectionPreferences: supportsTextDirectionPreferences
-                ),
+                preferences: native,
                 location: initial
             )
             // Navigator construction can perform the first content read on a background queue.
             try openedPublication.checkForSafetyFailure()
             self.publication = publication
             installControlNavigator(navigator)
-            submittedControlPreferences = preferences.readium(
-                for: systemAppearance,
-                appliesTextDirectionPreferences: supportsTextDirectionPreferences
-            )
+            submittedControlPreferences = native
             progressCoordination?.noticeHandler = { [weak self] snapshot in
                 self?.setRemoteProgress(snapshot)
             }
+            chapterIndex = IosChapterIndex(navigation)
             tableOfContents = navigation
             try openedPublication.checkForSafetyFailure()
             phase = .reading
+            trackingUserMovement = initialTarget != nil
             pendingLaunchTargetPayload = nil
             startBookmarkSynchronization()
             if let initial { reflectLocation(initial) }
@@ -665,11 +662,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     }
 
     private func turnPhysicalPage(_ side: ErmaoShared.ReaderPhysicalHorizontalSide) async {
-        let direction = ErmaoShared.ReaderNavigationPolicy.shared.physicalHorizontalPageTurn(
-            side: side,
-            readingProgression: preferences.readingProgression.shared
-        )
-        await turnPage(direction)
+        await turnPage(preferences.physicalPageTurn(side, for: controlMorphology))
     }
 
     private func turnPage(_ direction: ErmaoShared.ReaderPageTurnDirection) async {
@@ -775,17 +768,10 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         // command and overwrite its locator. The viewport movement itself still
         // follows the animation preference; resource changes must commit atomically.
         guard await navigator.go(to: target, options: .none) else { return false }
-        var resourceLoaded = false
-        for _ in 0 ..< 40 {
-            if navigator.currentLocation?.href.normalized == target.href.normalized {
-                resourceLoaded = true
-                break
-            }
-            do { try await Task.sleep(for: .milliseconds(50)) } catch { return false }
-        }
-        guard resourceLoaded,
-              await positionScrollResourceEdge(direction, navigator: navigator) else { return false }
-        return true
+        guard await waitForLocation(of: target, in: navigator) else { return false }
+        // Readium applies vertical scroll progression itself. Replaying it here undoes the first swipe.
+        guard preferences.writingMode == .vertical else { return true }
+        return await positionScrollResourceEdge(direction, navigator: navigator)
     }
 
     private func positionScrollResourceEdge(
@@ -809,14 +795,14 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         })()
         """
         var stableSamples = 0
-        for sampleIndex in 0 ..< 38 {
+        for _ in 0 ..< 38 {
             if case let .success(value) = await navigator.evaluateJavaScript(script),
                value as? Bool == true {
                 stableSamples += 1
             } else {
                 stableSamples = 0
             }
-            if sampleIndex >= 24, stableSamples >= 3 { return true }
+            if stableSamples >= 3 { return true }
             do { try await Task.sleep(for: .milliseconds(16)) } catch { return false }
         }
         return false
@@ -875,6 +861,14 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         return false
     }
 
+    var canSeekControlProgress: Bool {
+        guard controlReady, let publication, let viewport = navigator?.viewport else { return false }
+        // A complete publication can fit in one screen. Readium then accepts a
+        // seek but has no different location to publish, even at a chapter link.
+        return viewport.resources.count < publication.readingOrder.count ||
+            viewport.resources.contains { $0.progression != (0.0 ... 1.0) }
+    }
+
     func goToProgression(_ progression: Double) async -> Bool {
         await navigationQueue.enqueue { [weak self] in
             guard let self, let publication = self.publication, let navigator = self.navigator else {
@@ -885,13 +879,36 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
                 return false
             }
             if self.consumeSafetyFailure(defaultCode: .readFailed) { return false }
+            // Readium returns from go() before its idle-state location update.
+            // A target already on this page may legitimately have no callback.
+            let previous = navigator.currentLocation
+            let alreadyVisible = navigator.viewport?.resources.contains { resource in
+                resource.href.isEquivalentTo(locator.href) &&
+                    resource.progression.contains(locator.locations.progression ?? 0)
+            } == true
             self.beginUserNavigation()
             guard await navigator.go(to: locator, options: self.navigationOptions) else {
                 _ = self.consumeSafetyFailure(defaultCode: .readFailed)
                 return false
             }
-            return true
+            return await self.waitForLocation(
+                of: locator, in: navigator, differentFrom: alreadyVisible ? nil : previous
+            )
         }
+    }
+
+    private func waitForLocation(
+        of target: Locator, in navigator: EPUBNavigatorViewController, differentFrom previous: Locator? = nil
+    ) async -> Bool {
+        for _ in 0 ..< 40 {
+            guard self.navigator === navigator, controlReady, !Task.isCancelled else { return false }
+            if let current = navigator.currentLocation,
+               current.href.isEquivalentTo(target.href), current != previous {
+                return true
+            }
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return false }
+        }
+        return false
     }
 
     private func verifyNavigation(to target: Locator, in navigator: EPUBNavigatorViewController) async -> Bool {
@@ -926,16 +943,30 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     private var systemAppearance: UIUserInterfaceStyle = .light
     private var submittedControlPreferences: EPUBPreferences?
 
+    private var wideViewport = false
+
+    private func nativePreferences(_ updated: IosReaderPreferences) -> EPUBPreferences {
+        var native = updated.readium(
+            for: systemAppearance,
+            appliesTextDirectionPreferences: supportsTextDirectionPreferences
+        )
+        if updated.spreadMode == .auto {
+            native.columnCount = wideViewport ? .two : .one
+        }
+        return native
+    }
+
+    func refreshViewport(wide: Bool) {
+        guard wide != wideViewport else { return }
+        wideViewport = wide
+        guard preferences.spreadMode == .auto, let navigator, controlReady else { return }
+        submitPreferences(preferences, to: navigator)
+    }
+
     func refreshSystemAppearance(_ style: UIUserInterfaceStyle) {
         systemAppearance = style
-        guard preferences.themeMode == .system, navigator != nil,
-              submittedControlPreferences != preferences.readium(
-                  for: style,
-                  appliesTextDirectionPreferences: supportsTextDirectionPreferences
-              ) else { return }
-        if !executeControlPreferences(preferences) {
-            presentationError = .engineError
-        }
+        guard preferences.themeMode == .system, let navigator, controlReady else { return }
+        submitPreferences(preferences, to: navigator)
     }
 
     private func installControlNavigator(_ navigator: EPUBNavigatorViewController) {
@@ -955,20 +986,20 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     private func executeControlPreferences(_ updated: IosReaderPreferences) -> Bool {
         guard let navigator, controlReady, canApplyControlPreferences(updated),
               preferencesStore?.save(updated) != false else { return false }
-        let native = updated.readium(
-            for: systemAppearance,
-            appliesTextDirectionPreferences: supportsTextDirectionPreferences
-        )
+        submitPreferences(updated, to: navigator)
+        preferences = updated
+        return true
+    }
+
+    private func submitPreferences(_ updated: IosReaderPreferences, to navigator: EPUBNavigatorViewController) {
+        let native = nativePreferences(updated)
         if native != submittedControlPreferences {
-            pendingSave?.cancel()
-            suppressNextPreferenceLocationChange = true
+            trackingUserMovement = false
             // Readium owns reflow and location retention. A changed first-visible
             // paragraph after pagination is not a failed settings submission.
             navigator.submitPreferences(native)
             submittedControlPreferences = native
         }
-        preferences = updated
-        return true
     }
 
     var currentBookmarkActive: Bool {
@@ -1045,24 +1076,14 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         let now = Date.timeIntervalSinceReferenceDate
         guard now - lastHandledTapAt >= 0.15 else { return }
         lastHandledTapAt = now
-        guard preferences.tapZones != .disabled else {
-            controlsVisible.toggle()
-            return
-        }
-        switch point.x / max(1, width) {
-        case ..<0.3:
-            if preferences.tapZones == .reversed { await goRight() } else { await goLeft() }
-        case 0.7...:
-            if preferences.tapZones == .reversed { await goLeft() } else { await goRight() }
-        default:
-            controlsVisible.toggle()
+        if let direction = controlTapDirection(fraction: point.x / max(1, width)) {
+            await turnPage(direction)
         }
     }
 
     func enterBackground() async {
         phase = .background
-        pendingSave?.cancel()
-        try? await persistCurrentLocation(waitForSynchronization: false)
+        await progressCapture.flush(waitForSynchronization: false)
         try? await progressStore.retryPendingUpload()
         try? await progressStore.awaitPendingUpload()
     }
@@ -1082,9 +1103,8 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     func close() async throws {
         guard phase != .closed else { return }
         phase = .closing
-        pendingSave?.cancel()
         bookmarkSyncTask?.cancel()
-        try? await persistCurrentLocation(waitForSynchronization: false)
+        await progressCapture.flush(waitForSynchronization: false)
         try? await progressStore.retryPendingUpload()
         try? await progressStore.awaitPendingUpload()
         progressCoordination?.close()
@@ -1099,8 +1119,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     }
 
     func flushProgress() async {
-        pendingSave?.cancel()
-        try? await persistCurrentLocation()
+        await progressCapture.flush()
     }
 
     private func mergedNavigation() throws -> [IosReaderTocEntry] {
@@ -1246,21 +1265,18 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     }
 
     private func locationChanged(_ locator: Locator) {
+        let changed = latestLocationChange != locator
         latestLocationChange = locator
         reflectLocation(locator)
-        if suppressNextPreferenceLocationChange {
-            suppressNextPreferenceLocationChange = false
-            return
-        }
-        pendingSave?.cancel()
-        pendingSave = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(Self.progressSaveDebounceMilliseconds))
-            guard !Task.isCancelled else { return }
-            guard let self else { return }
+        guard changed, trackingUserMovement, controlReady else { return }
+        progressCapture.record { [weak self] synchronize in
+            guard let self else { return true }
             do {
-                try await self.persistCurrentLocation()
+                try await self.persistLocation(locator, waitForSynchronization: synchronize)
+                return true
             } catch {
                 self.presentationError = .persistenceFailed
+                return false
             }
         }
     }
@@ -1281,7 +1297,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     }
 
     private func beginUserNavigation() {
-        suppressNextPreferenceLocationChange = false
+        trackingUserMovement = true
     }
 
     func dismissResumePrompt() {
@@ -1308,9 +1324,16 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
             capturedAtEpochMillis: snapshot.capturedAtEpochMillis,
             position: snapshot.position
         )
-        try? await progressCoordination?.acceptRemote(position: local, snapshot: snapshot)
+        trackingUserMovement = false
         latestLocationChange = locator
         reflectLocation(locator)
+        await progressCapture.discardPending()
+        do {
+            try await progressCoordination?.acceptRemote(position: local, snapshot: snapshot)
+        } catch {
+            resumeActionFailed = true
+            return
+        }
         setRemoteProgress(nil)
     }
 
@@ -1330,8 +1353,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         )
     }
 
-    private func persistCurrentLocation(waitForSynchronization: Bool = true) async throws {
-        guard let locator = latestLocationChange else { return }
+    private func persistLocation(_ locator: Locator, waitForSynchronization: Bool) async throws {
         guard !(await isUnreadablePage(locator)) else { return }
         let position = try makePosition(from: locator)
         try await progressStore.save(position: position)
@@ -1348,20 +1370,19 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     }
 
     private func currentChapter(for locator: Locator) -> IosReaderTocEntry? {
-        guard let key = resolveIosReaderNavigationEntryID(
-            entries: tableOfContents,
+        guard let key = chapterIndex.currentID(
             currentHref: locator.href.normalized.string,
             fragments: Set(locator.locations.fragments),
             cssSelector: locator.locations["cssSelector"]?.string
         ) else { return nil }
-        return tableOfContents.first { $0.id == key }
+        return chapterIndex.entry(key)
     }
 
     private func makePosition(from locator: Locator) throws -> ErmaoShared.ReaderPositionLocalState {
         guard publication != nil else { throw IosReaderFailure(code: .persistenceFailed) }
-        let totalProgression = min(1, max(0, self.progress))
+        let totalProgression = min(1, max(0, resolvedTotalProgression(locator) ?? progress))
         let chapter = currentChapter(for: locator)
-        let chapterIndex = chapter.flatMap { current in tableOfContents.firstIndex { $0.id == current.id } }
+        let chapterIndex = chapter.flatMap { self.chapterIndex.ordinal($0.id) }
         let presentation = ErmaoShared.ReaderPositionPresentation(
             displayPercent: totalProgression * 100,
             totalProgression: totalProgression,
@@ -1387,14 +1408,19 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     }
 
     private func isUnreadablePage(_ locator: Locator) async -> Bool {
+        // Each resource is immutable for the lifetime of this open publication.
+        let href = locator.href.normalized.string
+        if let cached = unreadableResources[href] { return cached }
         guard let publication,
               let link = publication.linkWithHREF(locator.href),
-              let resource = publication.get(link),
-              case let .success(content) = await resource.read()
-        else { return false }
-        return content.range(
-            of: Data("data-shuku-resource-error=\"RESOURCE_UNREADABLE\"".utf8)
-        ) != nil
+              let resource = publication.get(link) else { return false }
+        if let mobi = resource as? IosMobiLazyResource, let unreadable = await mobi.renderedUnreadable {
+            return unreadable
+        }
+        guard case let .success(content) = await resource.read() else { return false }
+        let unreadable = IosOpenedReadiumPublication.containsUnreadableMarker(content)
+        unreadableResources[href] = unreadable
+        return unreadable
     }
 }
 

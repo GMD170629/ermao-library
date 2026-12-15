@@ -64,7 +64,7 @@ enum AdministrativeCopyKey: String, CaseIterable, Sendable {
     case manageLogs, exportFiltered, clearInformationWarning, saveRetention, retentionDays
     case clearLogsTitle, clearLogsMessage, clearAllLogs, information
     case aboutTitle, appVersion, serverVersion, compatibility, compatible, supportedFormats
-    case openSourceLicense, operationMode, selfHosted, releaseHistory, projectAddress, share, plainText
+    case openSourceLicense, selfHosted, releaseHistory, projectAddress, share
     case authorizationRequired, permissionDenied, conflict, temporarilyUnavailable
     case invalidInput, requestFailed, noResults, destructiveCannotUndo
 }
@@ -76,6 +76,18 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
     init(locale: AdministrativeSettingsLocale) {
         self.locale = locale
         values = locale == .zhCN ? Self.chinese : Self.english
+    }
+
+    func failureMessage(_ failure: AdministrativeFailure) -> String {
+        if let message = userFailure(failure.code) { return message }
+        return switch failure.kind {
+        case .validation: self[.invalidInput]
+        case .unauthorized: self[.authorizationRequired]
+        case .forbidden: self[.permissionDenied]
+        case .conflict: self[.conflict]
+        case .unavailable: self[.temporarilyUnavailable]
+        default: self[.requestFailed]
+        }
     }
 
     func userFailure(_ code: String) -> String? {
@@ -241,8 +253,8 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .clearLogsMessage: "All management event records will be permanently removed.", .clearAllLogs: "Clear All Logs", .information: "Information",
         .aboutTitle: "About Ermao Library", .appVersion: "App Version", .serverVersion: "Server Version",
         .compatibility: "Compatibility", .compatible: "Compatible", .supportedFormats: "Supported Formats",
-        .openSourceLicense: "Open-source License", .operationMode: "Operation Mode", .selfHosted: "Self-hosted Reading & Library Management",
-        .releaseHistory: "Release History", .projectAddress: "Project Address", .share: "Share", .plainText: "Text",
+        .openSourceLicense: "Open-source License", .selfHosted: "Self-hosted Reading & Library Management",
+        .releaseHistory: "Release History", .projectAddress: "Project Address", .share: "Share",
         .authorizationRequired: "Your session has expired. Sign in again to continue.",
         .permissionDenied: "You do not have permission to perform this action.",
         .conflict: "The server state changed. Refresh and try again.",
@@ -370,8 +382,8 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .retentionDays: "保留天数（包含今天）", .clearLogsTitle: "清空全部管理日志？",
         .clearLogsMessage: "全部管理事件记录将被永久移除。", .clearAllLogs: "清空全部日志", .information: "信息", .aboutTitle: "关于二毛图书",
         .appVersion: "App 版本", .serverVersion: "服务器版本", .compatibility: "兼容性", .compatible: "兼容",
-        .supportedFormats: "支持格式", .openSourceLicense: "开源许可", .operationMode: "运行方式",
-        .selfHosted: "自托管阅读与书库管理", .releaseHistory: "版本历史", .projectAddress: "项目地址", .share: "分享", .plainText: "文本",
+        .supportedFormats: "支持格式", .openSourceLicense: "开源许可",
+        .selfHosted: "自托管阅读与书库管理", .releaseHistory: "版本历史", .projectAddress: "项目地址", .share: "分享",
         .authorizationRequired: "登录状态已失效，请重新登录后继续。", .permissionDenied: "你没有执行此操作的权限。",
         .conflict: "服务器状态已变化，请刷新后重试。", .temporarilyUnavailable: "服务暂时不可用。",
         .invalidInput: "请检查标记的输入项。", .requestFailed: "请求未能完成。", .noResults: "没有符合条件的结果",

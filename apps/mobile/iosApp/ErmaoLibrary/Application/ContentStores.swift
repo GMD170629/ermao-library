@@ -15,6 +15,23 @@ final class HomeStore: ObservableObject {
     @Published private(set) var recentReading: HomeSectionState<[BookCard]> = .loading
     @Published private(set) var recentAdded: HomeSectionState<[BookCard]> = .loading
 
+    // Only the Home preview excludes the featured book. History and new arrivals stay intact.
+    var additionalRecent: HomeSectionState<[BookCard]> {
+        guard case .content(let books) = recentReading else { return recentReading }
+        let featuredID: String?
+        if case .content(let current) = continueReading { featuredID = current.book.id } else { featuredID = nil }
+        let remaining = Self.recentPreview(books, excluding: featuredID)
+        return remaining.isEmpty ? .empty : .content(remaining)
+    }
+
+    static func recentPreview(_ books: [BookCard], excluding featuredID: String?) -> [BookCard] {
+        var seen = Set<String>()
+        return books.filter {
+            ErmaoShared.PublicKt.isAdditionalRecentBook(bookId: $0.id, continueBookId: featuredID)
+                && seen.insert($0.id).inserted
+        }
+    }
+
     private let context: ContentRequestContext
     private let client: any ContentClient
     private let onUnauthorized: @MainActor () -> Void

@@ -14,6 +14,7 @@ final class ShelfCatalogStore: ObservableObject {
     @Published private(set) var state: ShelfCatalogLoadState = .loading
     @Published var scope: ShelfCatalogScope = .all
     @Published private var queries: [ShelfCatalogScope: String] = [:]
+    @Published private(set) var refreshing = false
     @Published private(set) var loadingMore = false
     @Published private(set) var paginationFailed = false
     @Published private(set) var creation: ShelfCreationState = .idle
@@ -49,7 +50,10 @@ final class ShelfCatalogStore: ObservableObject {
         let requestID = UUID()
         generation = requestID
         let previousPage = detail?.page ?? 1
-        loadingMore = true; paginationFailed = false
+        refreshing = true
+        loadingMore = false
+        paginationFailed = false
+        defer { if generation == requestID { refreshing = false } }
         do {
             let catalog = try await client.catalog(context: context)
             var detail: ShelfCatalogDetail?
@@ -74,7 +78,7 @@ final class ShelfCatalogStore: ObservableObject {
     }
 
     func loadMore() async {
-        guard let current = detail, current.shelf.kind != .collection, current.page < current.totalPages, !loadingMore else { return }
+        guard let current = detail, current.shelf.kind != .collection, current.page < current.totalPages, !refreshing, !loadingMore else { return }
         let requestID = generation
         loadingMore = true; paginationFailed = false
         defer { if generation == requestID { loadingMore = false } }

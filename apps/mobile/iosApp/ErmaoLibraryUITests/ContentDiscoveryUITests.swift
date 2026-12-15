@@ -40,7 +40,7 @@ final class ContentDiscoveryUITests: XCTestCase {
             XCTAssertTrue(picker.waitForExistence(timeout: 10))
         }
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: add.frame.midX, dy: add.frame.midY + 21.5)).tap()
-        let name = app.textFields.matching(NSPredicate(format: "placeholderValue == %@ OR placeholderValue == %@", "姓名", "Name")).firstMatch
+        let name = app.textFields["settings.user.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 10))
         XCTAssertTrue(app.secureTextFields.firstMatch.exists)
         attachScreenshot(named: "settings-user-form-fields", app: app)
@@ -310,8 +310,10 @@ final class ContentDiscoveryUITests: XCTestCase {
         app.buttons["work.directory.moreMenu"].tap()
         XCTAssertTrue(app.buttons["work.directory.download"].waitForExistence(timeout: 2))
         XCTAssertFalse(app.buttons["work.directory.shelf"].exists)
-        XCTAssertFalse(app.buttons["Edit"].exists)
-        app.tap()
+        // Administrators may edit a source directory, but cannot delete it like a book.
+        XCTAssertTrue(app.buttons["Edit"].exists)
+        XCTAssertFalse(app.buttons["Delete"].exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.68)).tap()
         resource.tap()
         XCTAssertTrue(app.buttons["work.reader.action"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["work.readingStatus.action"].isHittable)
@@ -360,7 +362,10 @@ final class ContentDiscoveryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 2))
         app.buttons["Edit"].tap()
         XCTAssertTrue(app.navigationBars["Edit Book"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Close"].isHittable)
+        XCTAssertTrue(app.textFields.matching(NSPredicate(format: "value == %@", "Pride and Prejudice")).firstMatch.exists)
+        XCTAssertTrue(app.buttons["Cancel"].isHittable)
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["work.book.moreMenu"].waitForExistence(timeout: 5))
     }
 
     func testLibraryWorkDetailAndFacetJourney() throws {
@@ -395,7 +400,7 @@ final class ContentDiscoveryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 2))
         app.tap()
         app.scrollViews["work.detail.screen"].swipeUp()
-        XCTAssertTrue(app.staticTexts["Contents"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Chapters"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Chapter 1"].exists)
         XCTAssertTrue(app.staticTexts["Currently Reading"].exists)
         XCTAssertTrue(app.staticTexts["Unread"].exists)
@@ -404,7 +409,8 @@ final class ContentDiscoveryUITests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.scrollViews["library.screen"].waitForExistence(timeout: 10))
 
-        app.segmentedControls.buttons["Series"].tap()
+        app.buttons["library.browse"].tap()
+        app.buttons["Series"].tap()
         let facet = app.buttons["facet.series.earthsea"]
         XCTAssertTrue(facet.waitForExistence(timeout: 10))
         facet.tap()
@@ -464,7 +470,7 @@ final class ContentDiscoveryUITests: XCTestCase {
         XCTAssertFalse(app.buttons["work.section.about"].exists)
         XCTAssertFalse(app.buttons["work.section.media"].exists)
         XCTAssertFalse(app.staticTexts["E-book"].exists)
-        XCTAssertTrue(app.staticTexts["Contents"].exists)
+        XCTAssertTrue(app.staticTexts["Chapters"].exists)
         XCTAssertTrue(app.staticTexts["Chapter 1"].exists)
         XCTAssertTrue(app.staticTexts["Currently Reading"].exists)
         XCTAssertTrue(app.staticTexts["Unread"].exists)
@@ -491,11 +497,11 @@ final class ContentDiscoveryUITests: XCTestCase {
         let folder = app.buttons["work.contents.folder.winter-cycle"]
         for _ in 0..<5 where !folder.isHittable { scroll.swipeUp() }
         XCTAssertEqual(app.buttons.matching(identifier: "work.contents.breadcrumb.root").count, 1)
-        XCTAssertTrue(app.staticTexts["The Left Hand of Darkness I"].exists)
-        XCTAssertFalse(app.staticTexts["The Left Hand of Darkness I.cbz"].exists)
-        XCTAssertFalse(app.staticTexts["Folder"].exists)
         let resourceOne = app.buttons["work.resource.resource-1"]
         XCTAssertTrue(resourceOne.waitForExistence(timeout: 5))
+        XCTAssertEqual(resourceOne.label, "The Left Hand of Darkness I")
+        XCTAssertFalse(app.staticTexts["The Left Hand of Darkness I.cbz"].exists)
+        XCTAssertFalse(app.staticTexts["Folder"].exists)
         XCTAssertTrue(folder.exists)
         folder.tap()
 
@@ -543,15 +549,25 @@ final class ContentDiscoveryUITests: XCTestCase {
         let selectedCount = app.staticTexts["work.downloadManagement.selectedCount"]
         XCTAssertTrue(selectedCount.waitForExistence(timeout: 5))
         XCTAssertTrue(selectedCount.label.contains("0"))
-        let actions = app.buttons["work.downloadManagement.actions"]
-        XCTAssertTrue(actions.exists)
+        let primaryBatch = app.buttons["work.downloadManagement.batchPrimary"]
+        XCTAssertTrue(primaryBatch.exists)
+        XCTAssertFalse(primaryBatch.isEnabled)
+        XCTAssertFalse(app.buttons["work.downloadManagement.actions"].exists)
 
         checkbox.tap()
         XCTAssertTrue(selectedCount.label.contains("1"))
+        XCTAssertEqual(primaryBatch.label, "Download (1)")
+        XCTAssertTrue(primaryBatch.isEnabled)
+        XCTAssertFalse(app.buttons["work.downloadManagement.actions"].exists)
         attachScreenshot(named: "download-management-selection-en", app: app)
-        actions.tap()
-        XCTAssertTrue(app.buttons["Download (1)"].waitForExistence(timeout: 5))
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.05)).tap()
+        let toggleAll = app.buttons["work.downloadManagement.selectAll"]
+        toggleAll.tap()
+        XCTAssertTrue(selectedCount.label.contains("3"))
+        XCTAssertEqual(primaryBatch.label, "Download (3)")
+        toggleAll.tap()
+        XCTAssertTrue(selectedCount.label.contains("0"))
+        XCTAssertFalse(primaryBatch.isEnabled)
+        checkbox.tap()
 
         app.buttons["work.downloadManagement.cancel"].tap()
         XCTAssertTrue(app.buttons["work.downloadManagement.select"].waitForExistence(timeout: 5))
@@ -561,7 +577,7 @@ final class ContentDiscoveryUITests: XCTestCase {
         app.buttons["work.downloadManagement.select"].tap()
         XCTAssertTrue(selectedCount.waitForExistence(timeout: 5))
         XCTAssertTrue(selectedCount.label.contains("0"), "Leaving selection mode must clear selected resources")
-        app.buttons["work.downloadManagement.done"].tap()
+        app.buttons["work.downloadManagement.cancel"].tap()
         app.buttons["work.downloadManagement.close"].tap()
         XCTAssertTrue(app.scrollViews["work.detail.screen"].waitForExistence(timeout: 10))
     }
@@ -637,10 +653,9 @@ final class ContentDiscoveryUITests: XCTestCase {
 
         let app = launchDownloadsCenter()
         for publication in Self.liveFormats {
-            XCTAssertTrue(
-                filteredDownloadRecord(publication, app: app).waitForExistence(timeout: 180),
-                "\(publication.format) completed original download"
-            )
+            let record = downloadRecord(publication, in: app)
+            XCTAssertTrue(record.wait(for: \.isEnabled, toEqual: true, timeout: 180), "\(publication.format) completed original download")
+            app.navigationBars.buttons["BackButton"].firstMatch.tap()
         }
         attachScreenshot(named: "live-downloads-all-originals-completed", app: app)
     }
@@ -663,7 +678,7 @@ final class ContentDiscoveryUITests: XCTestCase {
         readerTimeout: TimeInterval = 45
     ) throws {
         let app = launchDownloadsCenter(initialResourceID: publication.resourceID)
-        let offlineRecord = app.buttons["downloads.open.\(publication.resourceID)"]
+        let offlineRecord = downloadRecord(publication, in: app)
         XCTAssertTrue(offlineRecord.waitForExistence(timeout: 30), "\(publication.format) local record")
         offlineRecord.tap()
 
@@ -685,14 +700,15 @@ final class ContentDiscoveryUITests: XCTestCase {
         revealReaderControlsIfNeeded(app: app, readerScreen: readerScreen)
         XCTAssertFalse(app.staticTexts["Unable to Open Book"].exists)
         XCTAssertFalse(app.staticTexts["无法打开图书"].exists)
-        XCTAssertTrue(app.buttons["reader.next"].waitForExistence(timeout: 10))
-        app.buttons["reader.next"].tap()
+        let next = app.buttons[publication.expectsWebContent ? "reader.next.chapter" : "reader.next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        next.tap()
         app.swipeLeft()
         attachScreenshot(named: "live-reader-\(publication.format.lowercased())-offline", app: app)
         app.terminate()
 
         let relaunched = launchDownloadsCenter(initialResourceID: publication.resourceID)
-        let restoredRecord = relaunched.buttons["downloads.open.\(publication.resourceID)"]
+        let restoredRecord = downloadRecord(publication, in: relaunched)
         XCTAssertTrue(restoredRecord.waitForExistence(timeout: 30))
         restoredRecord.tap()
         let restoredScreen = relaunched.otherElements[publication.screenID]
@@ -749,7 +765,8 @@ final class ContentDiscoveryUITests: XCTestCase {
         XCTAssertTrue(closeReader.waitForExistence(timeout: 20), "\(format) controls")
         XCTAssertFalse(app.staticTexts["无法打开图书"].exists, "\(format) must not show an error")
         assertNoMarkupError(app: app)
-        XCTAssertTrue(app.buttons["reader.next"].waitForExistence(timeout: 10), "\(format) next action")
+        let next = app.buttons[expectsWebContent ? "reader.next.chapter" : "reader.next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10), "\(format) next action")
         attachScreenshot(named: "live-reader-\(format.lowercased())-online", app: app)
         let appearance = app.buttons["reader.appearance"]
         XCTAssertTrue(appearance.exists, "\(format) shared appearance entry")
@@ -799,18 +816,29 @@ final class ContentDiscoveryUITests: XCTestCase {
             center.tap()
             XCTAssertTrue(closeReader.waitForExistence(timeout: 5), "PDF selectable text must not trap controls")
         }
-        app.buttons["reader.next"].tap()
+        next.tap()
         app.swipeLeft()
         revealReaderControlsIfNeeded(app: app, readerScreen: readerScreen)
 
         let progress = app.sliders["reader.progress"]
         XCTAssertTrue(progress.waitForExistence(timeout: 10), "\(format) progress jump")
-        progress.adjust(toNormalizedSliderPosition: 0)
-        let startValue = progress.value as? String ?? ""
-        progress.adjust(toNormalizedSliderPosition: 0.72)
-        let savedValue = progress.value as? String ?? ""
-        XCTAssertFalse(savedValue.isEmpty, "\(format) precise location value")
-        XCTAssertNotEqual(savedValue, startValue, "\(format) precise location must change")
+        // The short MOBI6 fixture can fit on one screen. Verify both ends of
+        // the book independently of the slider before expecting a fixed position.
+        let fitsOneScreen = format == "MOBI" &&
+            app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "原生解析从这里开始")).firstMatch.isHittable &&
+            app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "章节跳转、返回")).firstMatch.isHittable
+        if fitsOneScreen {
+            XCTAssertFalse(progress.isEnabled)
+            XCTAssertEqual(progress.value as? String, "0%")
+        } else {
+            XCTAssertTrue(progress.isEnabled, "\(format) must allow progress jumps")
+            progress.adjust(toNormalizedSliderPosition: 0)
+            let startValue = progress.value as? String ?? ""
+            progress.adjust(toNormalizedSliderPosition: 0.72)
+            let savedValue = progress.value as? String ?? ""
+            XCTAssertFalse(savedValue.isEmpty, "\(format) precise location value")
+            XCTAssertNotEqual(savedValue, startValue, "\(format) precise location must change")
+        }
         XCTAssertFalse(
             app.staticTexts["reader.navigation.failed"].exists,
             "\(format) must not report a failed progress jump after Readium accepted it"
@@ -843,6 +871,10 @@ final class ContentDiscoveryUITests: XCTestCase {
         let restoredProgress = app.sliders["reader.progress"]
         XCTAssertTrue(restoredProgress.waitForExistence(timeout: 10), "\(format) restored progress")
         XCTAssertFalse((restoredProgress.value as? String ?? "").isEmpty, "\(format) restored location value")
+        if fitsOneScreen {
+            XCTAssertFalse(restoredProgress.isEnabled)
+            XCTAssertEqual(restoredProgress.value as? String, "0%")
+        }
         XCTAssertFalse(app.staticTexts["Unable to Open Book"].exists)
         XCTAssertFalse(app.staticTexts["无法打开图书"].exists)
         assertNoMarkupError(app: app)
@@ -903,14 +935,20 @@ final class ContentDiscoveryUITests: XCTestCase {
         action.tap()
         XCTAssertTrue(app.descendants(matching: .any)["work.downloadManagement.title"].waitForExistence(timeout: 10))
         let primary = app.buttons["work.downloadManagement.primary.\(publication.resourceID)"]
-        XCTAssertTrue(primary.waitForExistence(timeout: 30))
-        if ["Download", "Resume", "Retry", "下载", "继续", "重试"].contains(primary.label) {
+        let status = app.staticTexts["work.downloadManagement.status.\(publication.resourceID)"]
+        XCTAssertTrue(status.waitForExistence(timeout: 20))
+        if primary.exists, ["Download", "Resume", "Retry", "下载", "继续", "重试"].contains(primary.label) {
             primary.tap()
         }
-        let completed = NSPredicate(format: "label == %@ OR label == %@", "Delete", "删除")
-        let expectation = XCTNSPredicateExpectation(predicate: completed, object: primary)
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 180), .completed, "\(publication.format) download")
+        assertDownloadCompleted(publication, app: app)
         app.terminate()
+    }
+
+    private func assertDownloadCompleted(_ publication: LivePublication, app: XCUIApplication) {
+        let status = app.staticTexts["work.downloadManagement.status.\(publication.resourceID)"]
+        let completed = NSPredicate(format: "label == %@ OR label == %@", "Downloaded", "已下载")
+        let expectation = XCTNSPredicateExpectation(predicate: completed, object: status)
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 180), .completed, "\(publication.format) download")
     }
 
     private func enqueueMultiOriginals(bookID: String, publications: [LivePublication]) throws {
@@ -928,29 +966,22 @@ final class ContentDiscoveryUITests: XCTestCase {
             XCTAssertTrue(resource.exists, "\(publication.format) batch option")
             app.buttons["work.downloadManagement.checkbox.\(publication.resourceID)"].tap()
         }
-        for (english, chinese) in [("Download (", "下载（"), ("Resume (", "继续（"), ("Retry (", "重试（")] {
-            let actions = app.buttons["work.downloadManagement.actions"]
-            XCTAssertTrue(actions.wait(for: \.isEnabled, toEqual: true, timeout: 15))
-            actions.tap()
-            let command = app.buttons.matching(
-                NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", english, chinese)
-            ).firstMatch
-            XCTAssertTrue(command.waitForExistence(timeout: 5))
-            if command.isEnabled {
-                command.tap()
-            } else {
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.05)).tap()
-            }
+        let primary = app.buttons["work.downloadManagement.batchPrimary"]
+        XCTAssertTrue(primary.waitForExistence(timeout: 10))
+        let wanted = ["Download (", "下载（", "Resume (", "继续（", "Retry (", "重试（"]
+        // Never activate a destructive or pause action on an existing copy.
+        if primary.isEnabled, wanted.contains(where: { primary.label.hasPrefix($0) }) {
+            primary.tap()
         }
-        // Accepted transfers continue after dismissal; enqueueing must not be
-        // confused with transfer completion or automatically close this panel.
-        XCTAssertTrue(app.descendants(matching: .any)["work.downloadManagement.title"].exists)
-        let done = app.buttons["work.downloadManagement.done"]
-        XCTAssertTrue(done.wait(for: \.isEnabled, toEqual: true, timeout: 15))
-        done.tap()
-        let dismiss = app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Done", "完成")).firstMatch
-        XCTAssertTrue(dismiss.wait(for: \.isEnabled, toEqual: true, timeout: 15))
-        dismiss.tap()
+        let cancel = app.buttons["work.downloadManagement.cancel"]
+        XCTAssertTrue(cancel.wait(for: \.isEnabled, toEqual: true, timeout: 30))
+        cancel.tap()
+        for publication in publications {
+            assertDownloadCompleted(publication, app: app)
+        }
+        let close = app.buttons["work.downloadManagement.close"]
+        XCTAssertTrue(close.isHittable)
+        close.tap()
         XCTAssertTrue(app.descendants(matching: .any)["work.downloadManagement.title"].waitForNonExistence(timeout: 10))
         app.terminate()
     }
@@ -989,46 +1020,15 @@ final class ContentDiscoveryUITests: XCTestCase {
         return app
     }
 
-    private func filteredDownloadRecord(
-        _ publication: LivePublication,
-        query: String? = nil,
-        app: XCUIApplication
-    ) -> XCUIElement {
-        let record = app.buttons["downloads.open.\(publication.resourceID)"]
-        let search = app.searchFields.firstMatch
-        if !search.exists {
-            app.swipeDown()
+    private func downloadRecord(_ publication: LivePublication, in app: XCUIApplication) -> XCUIElement {
+        let book = app.buttons["downloads.book.\(publication.bookID)"]
+        XCTAssertTrue(book.waitForExistence(timeout: 15), "Missing download group for \(publication.format)")
+        if !book.isHittable {
+            for _ in 0 ..< 15 where !book.isHittable { app.swipeUp() }
         }
-        if search.waitForExistence(timeout: 3) {
-            search.tap()
-            let existingText = (search.value as? String) ?? ""
-            if !existingText.isEmpty {
-                search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existingText.count))
-            }
-            search.typeText(query ?? publication.format)
-            let keyboardAction = app.keyboards.buttons.matching(
-                NSPredicate(
-                    format: "label == %@ OR label == %@ OR label == %@ OR label == %@",
-                    "Search", "搜索", "Done", "完成"
-                )
-            ).firstMatch
-            if keyboardAction.waitForExistence(timeout: 2) {
-                keyboardAction.tap()
-            } else {
-                search.typeText(XCUIKeyboardKey.return.rawValue)
-            }
-            return record
-        }
-
-        for _ in 0..<20 {
-            if record.waitForExistence(timeout: 1) { return record }
-            app.swipeUp()
-        }
-        for _ in 0..<20 {
-            if record.waitForExistence(timeout: 1) { return record }
-            app.swipeDown()
-        }
-        return record
+        book.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["downloads.book.screen"].waitForExistence(timeout: 10))
+        return app.buttons["downloads.open.\(publication.resourceID)"]
     }
 
     private struct LivePublication {

@@ -3,7 +3,6 @@ import UIKit
 
 struct SetupRequiredView: View {
     @ObservedObject var store: SessionStore
-    @Environment(\.appTheme) private var theme
 
     @State private var name = ""
     @State private var account = ""
@@ -20,7 +19,7 @@ struct SetupRequiredView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AppForm {
                 if let profile = store.snapshot.profile {
                     Section {
                         ServerIdentityView(profile: profile)
@@ -90,7 +89,6 @@ struct SetupRequiredView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(theme.canvas)
             .navigationTitle("setup.required.navigationTitle")
             .navigationBarTitleDisplayMode(.inline)
             .disabled(store.snapshot.phase == .settingUp)

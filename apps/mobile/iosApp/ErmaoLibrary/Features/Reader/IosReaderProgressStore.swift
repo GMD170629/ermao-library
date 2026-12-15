@@ -3,6 +3,65 @@ import Combine
 import Network
 @preconcurrency import ErmaoShared
 
+/// Coalesce real navigator movements. Lifecycle flushes drain only captured changes,
+/// so a resize, preference reflow or second close cannot create a fresh timestamp.
+@MainActor
+final class IosReaderProgressCapture {
+    typealias Save = @MainActor (_ waitForSynchronization: Bool) async -> Bool
+
+    private var pending: Save?
+    private var deadline: ContinuousClock.Instant?
+    private var delay: Task<Void, Never>?
+    private var writing: Task<Void, Never>?
+    private var selectionRevision = 0
+
+    deinit { delay?.cancel() }
+
+    func record(_ save: @escaping Save) {
+        pending = save
+        let now = ContinuousClock.now
+        let limit = deadline ?? now.advanced(by: .milliseconds(ReaderProgressTiming.shared.periodicCaptureIntervalMillis))
+        deadline = limit
+        let due = min(now.advanced(by: .milliseconds(500)), limit)
+        delay?.cancel()
+        delay = Task { [weak self] in
+            do { try await Task.sleep(until: due, clock: .continuous) } catch { return }
+            guard !Task.isCancelled else { return }
+            await self?.flush()
+        }
+    }
+
+    /// A selected remote locator supersedes even a failed save already in flight.
+    /// Finish the local write before the coordinator commits the remote selection.
+    func discardPending() async {
+        selectionRevision &+= 1
+        clearPending()
+        await writing?.value
+    }
+
+    private func clearPending() {
+        delay?.cancel()
+        delay = nil
+        pending = nil
+        deadline = nil
+    }
+
+    func flush(waitForSynchronization: Bool = true) async {
+        while let writing { await writing.value }
+        guard let save = pending else { return }
+        clearPending()
+        let revision = selectionRevision
+        let task = Task {
+            defer { writing = nil }
+            if !(await save(waitForSynchronization)), revision == selectionRevision, pending == nil {
+                pending = save
+            }
+        }
+        writing = task
+        await task.value
+    }
+}
+
 /// Session-only coordination for lifecycle checks and non-modal remote notices.
 /// Durable mutations remain owned by the shared coordinator/runtime.
 @MainActor

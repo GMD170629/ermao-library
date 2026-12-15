@@ -14,7 +14,7 @@ actor SharedAdministrativeSettingsClient: AdministrativeSettingsClient {
     init(
         repository: any ErmaoShared.AdministrativeSettingsRepository,
         context: ErmaoShared.AdministrativeSettingsContext,
-        appIdentity: AdministrativeAppIdentity = .current(),
+        appIdentity: AdministrativeAppIdentity,
         permissions: AdministrativePermission,
         serverVersionLoader: @escaping @Sendable () async throws -> String
     ) {
@@ -213,7 +213,7 @@ actor SharedAdministrativeSettingsClient: AdministrativeSettingsClient {
     func saveOPDSConfiguration(_ configuration: OPDSConfiguration) async throws -> OPDSConfiguration { let wire: ErmaoShared.OpdsSettings = try value(try await repository.updateOpdsSettings(context: context, enabled: configuration.enabled, publicBaseUrl: configuration.publicBaseURL.isEmpty ? nil : configuration.publicBaseURL)); return map(wire) }
     func loadBackups() async throws -> [BackupRecord] { let values: [ErmaoShared.BackupArchive] = try value(try await repository.listBackups(context: context)); return values.map(map) }
     func createBackup() async throws -> BackupRecord { let wire: ErmaoShared.BackupArchive = try value(try await repository.createBackup(context: context)); return map(wire) }
-    func prepareBackupExport(id: String) async throws -> AdministrativeExportFile { let wire: ErmaoShared.BackupDownload = try value(try await repository.downloadBackup(context: context, backupId: id, maximumBytes: 200 * 1024 * 1024)); return AdministrativeExportFile(data: data(wire.bytes), filename: wire.fileName) }
+    func prepareBackupExport(id: String) async throws -> AdministrativeExportFile { let wire: ErmaoShared.BackupDownload = try value(try await repository.downloadBackup(context: context, backupId: id, maximumBytes: 200 * 1024 * 1024)); return AdministrativeExportFile(data: wire.bytes.foundationData(), filename: wire.fileName) }
     func restoreBackup(id: String, confirmation: String) async throws { guard confirmation == "RESTORE" else { throw AdministrativeFailure(kind: .validation, code: "CONFIRMATION_REQUIRED") }; let wire: ErmaoShared.BackupRestoreResult = try value(try await repository.restoreBackup(context: context, backupId: id, confirmation: .restore)); guard wire.restored else { throw protocolFailure() } }
     func deleteBackup(id: String) async throws { let deleted: KotlinBoolean = try value(try await repository.deleteBackup(context: context, backupId: id)); guard deleted.boolValue else { throw protocolFailure() } }
     func loadWorkDetailOrder() async throws -> [AdministrativeWorkDetailSection] { let wire: ErmaoShared.WorkDetailTabOrder = try value(try await repository.loadWorkDetailTabOrder(context: context)); return wire.tabs.map(map) }

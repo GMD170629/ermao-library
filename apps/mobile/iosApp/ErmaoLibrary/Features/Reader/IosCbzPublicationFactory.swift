@@ -243,9 +243,7 @@ private final class IosRemoteComicContainer: Container, @unchecked Sendable {
                     await onFailure(native)
                     return .failure(.decoding(native))
                 }
-                return .success(Data((0 ..< Int(content.bytes.size)).map {
-                    UInt8(bitPattern: content.bytes.get(index: Int32($0)))
-                }))
+                return .success(content.bytes.foundationData())
             } catch {
                 await onFailure(IosReaderFailure(code: .engineError, underlyingError: error as NSError))
                 return .failure(.decoding(error))

@@ -99,6 +99,14 @@ struct IosMobiResourceDescriptor: Equatable, Sendable {
 
 actor IosMobiPublicationLifetime {
     private var book: (any IosMobiBookAccess)?
+    private var unreadableByResource: [Int: Bool] = [:]
+
+    func recordReadability(at index: Int, content: Data) {
+        guard book != nil, unreadableByResource[index] == nil else { return }
+        unreadableByResource[index] = IosOpenedReadiumPublication.containsUnreadableMarker(content)
+    }
+
+    func isUnreadable(at index: Int) -> Bool? { unreadableByResource[index] }
 
     init(book: any IosMobiBookAccess) {
         self.book = book
@@ -119,6 +127,7 @@ actor IosMobiPublicationLifetime {
     func close() async {
         guard let book else { return }
         self.book = nil
+        unreadableByResource.removeAll()
         await book.close()
     }
 }
@@ -193,6 +202,10 @@ final class IosMobiLazyResource: ReadiumShared.Resource, @unchecked Sendable {
         self.securityAdapter = securityAdapter
     }
 
+    var renderedUnreadable: Bool? {
+        get async { await lifetime.isUnreadable(at: descriptor.index) }
+    }
+
     func estimatedLength() async -> ReadResult<UInt64?> {
         // This is intentionally only a hint. Head decoration can change length, but
         // calculating it here would materialize every chapter when positions are built.
@@ -208,7 +221,13 @@ final class IosMobiLazyResource: ReadiumShared.Resource, @unchecked Sendable {
         consume: @escaping (Data) -> Void
     ) async -> ReadResult<Void> {
         if descriptor.requiresSecurityDecoration {
-            return await decoratedData().map { data in
+            let result = await decoratedData()
+            // Progress and bookmarks only need the marker. Never re-decode a large
+            // immutable chapter or keep its bytes alive just to check that bit.
+            if requiredReadingOrder, case let .success(content) = result {
+                await lifetime.recordReadability(at: descriptor.index, content: content)
+            }
+            return result.map { data in
                 let length = UInt64(data.count)
                 let selected = Self.clamped(range, to: length)
                 if !selected.isEmpty {

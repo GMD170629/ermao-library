@@ -24,7 +24,7 @@ struct AddServerView: View {
     }
 
     var body: some View {
-        Form {
+        AppForm {
             Section {
                 TextField("server.name.placeholder", text: $store.serverDisplayName)
                     .textContentType(.organizationName)
@@ -95,7 +95,6 @@ struct AddServerView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(theme.canvas)
         .navigationTitle(isEditing ? "server.edit.title" : "server.add.title")
         .navigationBarTitleDisplayMode(.inline)
         .disabled(isChecking)

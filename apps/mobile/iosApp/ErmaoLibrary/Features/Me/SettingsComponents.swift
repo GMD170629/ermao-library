@@ -28,10 +28,6 @@ enum SettingsMetrics {
     }
 }
 
-enum SettingsColors {
-    static let rowBackground = Color(uiColor: .systemGroupedBackground)
-}
-
 struct SettingsAvatarView: View {
     let data: Data?
     var size: CGFloat = 64
@@ -39,19 +35,15 @@ struct SettingsAvatarView: View {
     @Environment(\.appTheme) private var theme
 
     var body: some View {
-        Group {
-            if let data, let image = UIImage(data: data) {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Color.clear
-            }
+        if let data, let image = UIImage(data: data) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(Circle())
+                .overlay(Circle().stroke(theme.divider, lineWidth: 1))
+                .accessibilityHidden(true)
         }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .overlay(Circle().stroke(theme.divider, lineWidth: 1))
-        .accessibilityHidden(true)
     }
 }
 
@@ -88,13 +80,16 @@ struct SettingsToolbarAction: View {
     var body: some View {
         let unavailable = disabled || working
         Button(action: action) {
-            if working {
-                ProgressView()
-                    .controlSize(.small)
-            } else {
-                Image(systemName: "checkmark")
-                    .accessibilityHidden(true)
+            Group {
+                if working {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "checkmark")
+                        .accessibilityHidden(true)
+                }
             }
+            .frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget)
+            .contentShape(Rectangle())
         }
         .accessibilityLabel(title)
         .opacity(disabled && !working ? 0.32 : 1)
@@ -110,26 +105,11 @@ struct SettingsRowLabel: View {
 
     var body: some View {
         HStack(spacing: SettingsMetrics.iconTitleSpacing) {
-            SettingsIcon(systemImage: systemImage)
+            AppRowIcon(systemImage: systemImage)
             Text(LocalizedStringKey(titleKey))
                 .font(.body)
                 .foregroundStyle(theme.textPrimary)
         }
-    }
-}
-
-struct SettingsIcon: View {
-    let systemImage: String
-
-    @Environment(\.appTheme) private var theme
-
-    var body: some View {
-        Image(systemName: systemImage)
-            .font(.system(size: SettingsMetrics.iconSize, weight: .medium))
-            .symbolRenderingMode(.monochrome)
-            .foregroundStyle(theme.textSecondary)
-            .frame(width: SettingsMetrics.iconSlotSize, height: SettingsMetrics.iconSlotSize)
-            .accessibilityHidden(true)
     }
 }
 
@@ -149,6 +129,10 @@ struct SettingsSectionHeader: View {
     let title: Text
 
     @Environment(\.appTheme) private var theme
+
+    init(title: Text) {
+        self.title = title
+    }
 
     init(_ titleKey: LocalizedStringKey) {
         title = Text(titleKey)
@@ -181,23 +165,9 @@ struct SettingsSection<Content: View>: View {
             content
         } header: {
             if let title {
-                SettingsSectionHeaderContent(title: title)
+                SettingsSectionHeader(title: title)
             }
         }
-    }
-}
-
-private struct SettingsSectionHeaderContent: View {
-    let title: Text
-
-    @Environment(\.appTheme) private var theme
-
-    var body: some View {
-        title
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(theme.textSecondary)
-            .textCase(nil)
-            .padding(.bottom, SettingsMetrics.sectionHeaderBottomSpacing)
     }
 }
 
@@ -249,7 +219,7 @@ struct SettingsNavigationRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: SettingsMetrics.iconTitleSpacing) {
-                SettingsIcon(systemImage: systemImage)
+                AppRowIcon(systemImage: systemImage)
                 if dynamicTypeSize.isAccessibilitySize, let status {
                     VStack(alignment: .leading, spacing: .spaceHalf) {
                         title
@@ -314,7 +284,7 @@ struct SettingsValueRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: SettingsMetrics.iconTitleSpacing) {
             if let systemImage {
-                SettingsIcon(systemImage: systemImage)
+                AppRowIcon(systemImage: systemImage)
             }
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: .spaceHalf) {
@@ -365,7 +335,7 @@ struct SettingsPickerRow<SelectionValue: Hashable, Options: View>: View {
         } label: {
             HStack(spacing: SettingsMetrics.iconTitleSpacing) {
                 if let systemImage {
-                    SettingsIcon(systemImage: systemImage)
+                    AppRowIcon(systemImage: systemImage)
                 }
                 title.font(.body)
             }
@@ -379,7 +349,9 @@ struct SettingsPickerRow<SelectionValue: Hashable, Options: View>: View {
 }
 
 struct SettingsToggleRow: View {
+    @Environment(\.appTheme) private var theme
     let title: Text
+    private var subtitle: String?
     let systemImage: String?
     @Binding var isOn: Bool
 
@@ -389,8 +361,9 @@ struct SettingsToggleRow: View {
         _isOn = isOn
     }
 
-    init(verbatim title: String, systemImage: String? = nil, isOn: Binding<Bool>) {
+    init(verbatim title: String, subtitle: String? = nil, systemImage: String? = nil, isOn: Binding<Bool>) {
         self.title = Text(verbatim: title)
+        self.subtitle = subtitle
         self.systemImage = systemImage
         _isOn = isOn
     }
@@ -399,9 +372,18 @@ struct SettingsToggleRow: View {
         Toggle(isOn: $isOn) {
             HStack(spacing: SettingsMetrics.iconTitleSpacing) {
                 if let systemImage {
-                    SettingsIcon(systemImage: systemImage)
+                    AppRowIcon(systemImage: systemImage)
                 }
-                title.font(.body)
+                VStack(alignment: .leading, spacing: .spaceHalf) {
+                    title.font(.body)
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(verbatim: subtitle)
+                            .font(.caption)
+                            .foregroundStyle(theme.textSecondary)
+                            .lineLimit(2)
+                            .truncationMode(.middle)
+                    }
+                }
             }
         }
         .frame(minHeight: SettingsMetrics.rowContentMinimumHeight)
@@ -504,9 +486,7 @@ struct SettingsTabPicker<SelectionValue: Hashable, Options: View>: View {
         } label: {
             title
         }
-        .pickerStyle(.segmented)
-        .frame(minHeight: SettingsMetrics.rowContentMinimumHeight)
-        .listRowInsets(SettingsMetrics.rowInsets)
+        .appSegmentBar()
         .accessibilityLabel(title)
     }
 }
@@ -648,65 +628,9 @@ struct SettingsScreen<Content: View>: View {
     }
 
     var body: some View {
-        SettingsList { content }
+        AppGroupedList { content }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(titleDisplayMode)
-    }
-}
-
-struct SettingsList<Content: View>: View {
-    let content: Content
-
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
-
-    var body: some View {
-        List {
-            content
-                .listRowBackground(SettingsColors.rowBackground)
-        }
-        .settingsListSurface()
-    }
-}
-
-struct SettingsForm<Content: View>: View {
-    let content: Content
-
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
-
-    var body: some View {
-        Form {
-            content
-                .listRowBackground(SettingsColors.rowBackground)
-        }
-        .settingsListSurface()
-    }
-}
-
-private struct SettingsPageSurfaceModifier: ViewModifier {
-    @Environment(\.appTheme) private var theme
-
-    func body(content: Content) -> some View {
-        content
-            .foregroundStyle(theme.textPrimary)
-            .background(theme.canvas.ignoresSafeArea())
-    }
-}
-
-private struct SettingsListSurfaceModifier: ViewModifier {
-    @Environment(\.appTheme) private var theme
-
-    func body(content: Content) -> some View {
-        content
-            .listStyle(.insetGrouped)
-            .listSectionSpacing(.custom(SettingsMetrics.sectionSpacing))
-            .contentMargins(.bottom, .space2, for: .scrollContent)
-            .scrollContentBackground(.hidden)
-            .settingsPageSurface()
-            .tint(theme.actionAccent)
     }
 }
 
@@ -742,14 +666,6 @@ private struct SettingsAlertModifier: ViewModifier {
 }
 
 extension View {
-    func settingsPageSurface() -> some View {
-        modifier(SettingsPageSurfaceModifier())
-    }
-
-    func settingsListSurface() -> some View {
-        modifier(SettingsListSurfaceModifier())
-    }
-
     func settingsAlert(viewModel: SettingsViewModel) -> some View {
         modifier(SettingsAlertModifier(viewModel: viewModel))
     }

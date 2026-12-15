@@ -3,6 +3,6 @@ import Foundation
 
 extension KotlinByteArray {
     nonisolated func foundationData() -> Data {
-        Data((0 ..< Int(size)).map { UInt8(bitPattern: get(index: Int32($0))) })
+        IosBinaryData.shared.data(bytes: self)
     }
 }

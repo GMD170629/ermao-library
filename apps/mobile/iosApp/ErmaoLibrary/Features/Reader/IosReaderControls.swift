@@ -9,6 +9,8 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
     let onClose: () -> Void
     @State private var sliderValue = 0.0
     @State private var sliderIsEditing = false
+    @State private var progressSeek: Task<Void, Never>?
+    @State private var wideViewport = false
     @State private var navigationFailed = false
     @State private var trigger: IosReaderPanel?
     @AccessibilityFocusState private var focusedPanel: IosReaderPanel?
@@ -22,17 +24,16 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
         }))
     }
 
-    private var palette: ReaderPalette {
-        ReaderPalette(theme: editor.draft.resolvedTheme(for: systemColorScheme == .dark ? .dark : .light))
+    private var activeTheme: IosReaderTheme {
+        editor.draft.resolvedTheme(for: systemColorScheme == .dark ? .dark : .light)
     }
+
+    private var palette: ReaderPalette { ReaderPalette(theme: activeTheme) }
 
     private func physicalTurn(
         _ side: ErmaoShared.ReaderPhysicalHorizontalSide
     ) -> ErmaoShared.ReaderPageTurnDirection {
-        ErmaoShared.ReaderNavigationPolicy.shared.physicalHorizontalPageTurn(
-            side: side,
-            readingProgression: editor.draft.readingProgression.shared
-        )
+        session.preferences.physicalPageTurn(side, for: session.controlMorphology)
     }
 
     private var leftChapter: IosReaderTocEntry? {
@@ -51,7 +52,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
         if session.controlMorphology == .reflowable {
             guard let chapter = side == .left ? leftChapter : rightChapter else { return }
             navigationFailed = !(await session.goToTOCEntry(chapter))
-        } else if side == .left {
+        } else if physicalTurn(side) == .previous {
             await session.goPrevious()
         } else {
             await session.goNext()
@@ -60,27 +61,35 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
 
     private func progressControlLabel(_ side: ErmaoShared.ReaderPhysicalHorizontalSide) -> String {
         guard session.controlMorphology == .reflowable else {
-            return side == .left ? "reader.previous" : "reader.next"
+            return physicalTurn(side) == .previous ? "reader.previous" : "reader.next"
         }
         return physicalTurn(side) == .previous ? "reader.previous.chapter" : "reader.next.chapter"
     }
 
     private var toolbar: some View {
-        VStack(spacing: 0) {
+        let supportsBookmarks = session.controlCapabilities.supportsBookmarks
+        return VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Button { Task { await editor.flush(); onClose() } } label: {
+                Button {
+                    Task {
+                        await progressSeek?.value
+                        await editor.flush()
+                        onClose()
+                    }
+                } label: {
                     Image(systemName: "chevron.backward").frame(width: 44, height: 44)
                 }.accessibilityLabel(Text("reader.close")).accessibilityIdentifier("reader.close")
                 VStack(spacing: 2) {
                     Text(session.chapterTitle ?? session.displayTitle).font(.headline).lineLimit(1)
                     if session.chapterTitle != nil { Text(session.displayTitle).font(.caption).lineLimit(1) }
                 }.frame(maxWidth: .infinity)
-                Group {
+                if supportsBookmarks {
                     Button { Task { await session.toggleCurrentBookmark() } } label: {
                         Image(systemName: session.currentBookmarkActive ? "bookmark.fill" : "bookmark").frame(width: 44, height: 44)
                     }.accessibilityLabel(Text("reader.bookmark.quick"))
-                        .disabled(!session.isEnabled(.bookmarks))
+                        .disabled(!session.controlReady)
                 }
+                if session.controlMorphology == .comic { Spacer().frame(width: .iosMinimumTouchTarget) }
                 if session.controlMorphology == .pdf {
                     Button { session.zoomControl(-1) } label: { Image(systemName: "minus.magnifyingglass").frame(width: 44, height: 44) }
                         .accessibilityLabel(Text("reader.pdf.zoom.out"))
@@ -108,8 +117,25 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                         .disabled(session.controlMorphology == .reflowable && leftChapter == nil)
                     Slider(value: $sliderValue, in: 0 ... 1) { editing in
                         sliderIsEditing = editing
-                        if !editing { Task { navigationFailed = !(await session.seekControlProgress(sliderValue)) } }
-                    }.tint(palette.accent).accessibilityLabel(Text("reader.progress")).accessibilityIdentifier("reader.progress")
+                        guard !editing else { return }
+                        navigationFailed = false
+                        let requested = sliderValue
+                        progressSeek?.cancel()
+                        progressSeek = Task {
+                            let moved = await session.seekControlProgress(requested)
+                            guard !Task.isCancelled else { return }
+                            progressSeek = nil
+                            guard !sliderIsEditing else { return }
+                            // A jump within the same page has no location callback.
+                            // Show the renderer’s actual position even on that path.
+                            sliderValue = session.progress
+                            navigationFailed = !moved
+                        }
+                    }
+                    .tint(palette.accent)
+                    .disabled(!session.canSeekControlProgress)
+                    .accessibilityLabel(Text("reader.progress"))
+                    .accessibilityIdentifier("reader.progress")
                     Button { Task { await activate(.right) } } label: {
                         Image(systemName: "chevron.right").frame(width: 44, height: 44)
                     }.accessibilityLabel(Text(LocalizedStringKey(progressControlLabel(.right))))
@@ -118,8 +144,10 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                 }
                 HStack(spacing: 0) {
                     panelButton(.contents, title: "reader.toc", image: "list.bullet")
-                    panelButton(.bookmarks, title: "reader.bookmarks", image: "bookmark")
-                        .disabled(!session.isEnabled(.bookmarks))
+                    if supportsBookmarks {
+                        panelButton(.bookmarks, title: "reader.bookmarks", image: "bookmark")
+                            .disabled(!session.controlReady)
+                    }
                     panelButton(.appearance, title: "reader.appearance", image: "textformat.size")
                     panelButton(.settings, title: "reader.settings", image: "gearshape")
                 }
@@ -133,9 +161,16 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
         ZStack {
             if session.controlsVisible { toolbar }
         }
+        .onGeometryChange(for: Bool.self) { $0.size.width > 640 } action: { wideViewport = $0 }
         .onAppear { sliderValue = session.progress }
         .task(id: scenePhase) { if scenePhase == .background { await editor.flush() } }
-        .onChange(of: session.progress) { _, value in if !sliderIsEditing { sliderValue = value } }
+        .onChange(of: session.progress) { _, value in
+            if !sliderIsEditing && progressSeek == nil { sliderValue = value }
+        }
+        .onDisappear {
+            progressSeek?.cancel()
+            progressSeek = nil
+        }
         .onChange(of: editor.draft.keepScreenAwake) { _, value in UIApplication.shared.isIdleTimerDisabled = value }
         .sheet(item: $session.activeControlPanel, onDismiss: {
             focusedPanel = trigger
@@ -143,12 +178,17 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
         }) { panel in
             Group {
                 switch panel {
-                case .contents: ReaderTOCSheet(session: session)
-                case .bookmarks: ReaderNotesSheet(session: session)
-                case .appearance: ReaderPreferenceSheet(session: session, editor: editor, panel: "appearance")
-                case .settings: ReaderPreferenceSheet(session: session, editor: editor, panel: "settings")
+                case .contents: ReaderTOCSheet(session: session, palette: palette)
+                case .bookmarks: ReaderNotesSheet(session: session, palette: palette)
+                case .appearance: ReaderPreferenceSheet(session: session, editor: editor, palette: palette, panel: "appearance", wideViewport: wideViewport)
+                case .settings: ReaderPreferenceSheet(session: session, editor: editor, palette: palette, panel: "settings", wideViewport: wideViewport)
                 }
             }
+            .foregroundStyle(palette.foreground, palette.secondary)
+            .environment(\.colorScheme, activeTheme.preferredColorScheme)
+            .preferredColorScheme(activeTheme.preferredColorScheme)
+            .presentationBackground(palette.surface)
+            .tint(palette.accent)
             .statusBarHidden(true)
         }
     }

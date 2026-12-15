@@ -52,8 +52,7 @@ final class ReaderSecurityTests: XCTestCase {
     @MainActor
     func testProtectedContainerAssetReachesPublicationOpenerBeforeFirstReadingOrderRead() async throws {
         let fixture = try XCTUnwrap(
-            Bundle(for: Self.self).url(forResource: "reader-v5-physical", withExtension: "epub")
-                ?? Bundle(for: Self.self).url(forResource: "reader-v2", withExtension: "epub")
+            Bundle(for: Self.self).url(forResource: "reader-v2", withExtension: "epub")
         )
         let values = try fixture.resourceValues(forKeys: [.fileSizeKey])
         let managed = IosManagedPublication(
@@ -94,6 +93,20 @@ final class ReaderSecurityTests: XCTestCase {
         XCTAssertFalse(try IosPublicationSecurityPolicy.locatorBodyProjection(data: decorated).isEmpty)
     }
 
+    func testHuffMobiWithHtml5DoctypeIsRenderedAsNamespacedXhtml() async throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "11-upstream-huff-cdic", withExtension: "mobi"))
+        let book = try IosMobiBook.open(fileURL: url)
+        let index = try await book.readingOrderResourceIndex(at: 0)
+        let source = try await book.readResource(at: index, offset: 0, length: 4096)
+        await book.close()
+        let decorated = try IosPublicationSecurityAdapter().decorate(data: source, mediaType: "application/xhtml+xml")
+        let markup = String(decoding: decorated, as: UTF8.self)
+        XCTAssertTrue(markup.contains("xmlns=\"http://www.w3.org/1999/xhtml\""))
+        XCTAssertTrue(markup.contains("Content-Security-Policy"))
+        XCTAssertTrue(markup.contains("This is a sample for testing libmobi project."))
+        XCTAssertFalse(try IosPublicationSecurityPolicy.locatorBodyProjection(data: decorated).isEmpty)
+    }
+
     override func setUp() {
         super.setUp()
         #if targetEnvironment(simulator)
@@ -105,7 +118,7 @@ final class ReaderSecurityTests: XCTestCase {
     func testPhysicalEpubLastPageUploadsTheActualReadiumLocationChangeLocator() async throws {
         let fixture = try XCTUnwrap(
             Bundle(for: Self.self).url(
-                forResource: "reader-v5-physical",
+                forResource: "reader-v2",
                 withExtension: "epub"
             )
         )
@@ -379,6 +392,8 @@ final class ReaderSecurityTests: XCTestCase {
         try await expectRendered("Math.abs(parseFloat(getComputedStyle(document.querySelector('p')).fontSize) - 18) < 0.7", "The initial 18 px size must render before the mid-chapter regression")
         let sought = await session.seekControlProgress(0.45)
         XCTAssertTrue(sought, "Move into the middle of the long chapter before testing reflow")
+        XCTAssertGreaterThan(session.progress, 0.30, "Seeking must return the new Readium position before another page turn")
+        XCTAssertLessThan(session.progress, 0.60)
         await session.goNext()
         try await Task.sleep(for: .milliseconds(750))
         await session.flushProgress()
@@ -483,7 +498,10 @@ final class ReaderSecurityTests: XCTestCase {
         try await applyNativePreferences()
         navigator = try XCTUnwrap(session.navigator)
         XCTAssertEqual(navigator.settings.columnCount, ColumnCount.two)
-        try await expectRendered("document.documentElement.scrollWidth > innerWidth && getComputedStyle(document.documentElement).columnWidth !== 'auto'", "Paged layout must restore horizontal columns")
+        try await expectRendered(
+            "document.documentElement.scrollWidth > innerWidth && getComputedStyle(document.documentElement).columnWidth !== 'auto' && getComputedStyle(document.documentElement).columnCount === '2' && document.querySelector('p').getBoundingClientRect().width <= innerWidth / 2",
+            "Two-page mode must render two columns, including below the tablet breakpoint"
+        )
 
         let editor = IosReaderPreferenceEditor(preferences: preferences) { updated in
             await session.applyControlPreferences(updated)
@@ -569,7 +587,9 @@ final class ReaderSecurityTests: XCTestCase {
         func expectChapter(_ index: Int, atEnd: Bool = false) async throws {
             // Input callbacks enqueue work asynchronously; wait for the public
             // location notification as well as the document's visible content.
-            for _ in 0 ..< 100 where session.navigator?.currentLocation?.href.string != session.tableOfContents[index].href {
+            let entry = session.tableOfContents[index]
+            let resource = try XCTUnwrap(entry.href?.split(separator: "#", maxSplits: 1).first.map(String.init))
+            for _ in 0 ..< 100 where session.currentNavigationEntryID != entry.id {
                 try await Task.sleep(for: .milliseconds(100))
             }
             let edge = atEnd
@@ -579,7 +599,8 @@ final class ReaderSecurityTests: XCTestCase {
                 "document.body.textContent.includes('第\(index + 44)章') && \(edge)",
                 "Scroll navigation must enter chapter \(index + 44) at its \(atEnd ? "end" : "top")"
             )
-            XCTAssertEqual(session.navigator?.currentLocation?.href.string, session.tableOfContents[index].href)
+            XCTAssertEqual(session.currentNavigationEntryID, entry.id)
+            XCTAssertEqual(session.navigator?.currentLocation?.href.string, resource)
             XCTAssertTrue(session.navigator === reopenedNavigator)
         }
 
@@ -591,7 +612,7 @@ final class ReaderSecurityTests: XCTestCase {
             "document.scrollingElement.scrollTop > innerHeight * 0.8 && document.scrollingElement.scrollTop < innerHeight * 0.96",
             "Scroll Next must move approximately 88 percent of the current viewport"
         )
-        XCTAssertEqual(session.navigator?.currentLocation?.href.string, session.tableOfContents[0].href)
+        XCTAssertEqual(session.currentNavigationEntryID, session.tableOfContents[0].id)
         _ = try await reopenedNavigator.evaluateJavaScript(
             "document.scrollingElement.scrollTop = document.scrollingElement.scrollHeight - innerHeight - 20; true"
         ).get()
@@ -645,7 +666,12 @@ final class ReaderSecurityTests: XCTestCase {
             JSONSerialization.jsonObject(with: Data(chapterStart.position.locator.canonicalJson.utf8))
                 as? [String: Any]
         )
-        XCTAssertEqual(chapterLocator["href"] as? String, session.tableOfContents[0].href)
+        let currentLocator = try XCTUnwrap(session.navigator?.currentLocation)
+        XCTAssertEqual(chapterLocator["href"] as? String, currentLocator.href.string)
+        XCTAssertEqual(
+            try canonicalJSONObjectData(chapterStart.position.locator.canonicalJson),
+            try canonicalJSONObjectData(currentLocator.jsonString())
+        )
         XCTAssertNotNil(chapterLocator["locations"],
                         "A chapter jump must persist the unmodified Readium Locator")
 
@@ -1089,6 +1115,19 @@ final class ReaderSecurityTests: XCTestCase {
         }
     }
 
+    func testDecoratingEmptyXHTMLHeadKeepsNamespaceAndSecurityPolicy() throws {
+        for name in ["head", "x:head"] {
+            let source = #"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:x="http://www.w3.org/1999/xhtml"><\#(name) id="h" /><body><p>Text</p></body></html>"#
+            let data = try IosPublicationSecurityPolicy.decorate(data: Data(source.utf8))
+            let markup = String(decoding: data, as: UTF8.self)
+            XCTAssertTrue(markup.contains("<\(name) id=\"h\""))
+            XCTAssertTrue(markup.contains("</\(name)><body><p>Text</p></body>"))
+            XCTAssertTrue(markup.contains("Content-Security-Policy"))
+            XCTAssertEqual(markup.components(separatedBy: #"name="viewport""#).count, 2)
+            XCTAssertTrue(XMLParser(data: data).parse())
+        }
+    }
+
     func testSecurityPolicySanitizesAuthorMarkupBeforeDecoratingHead() throws {
         let secured = try IosPublicationSecurityPolicy.decorate(data: Data("<html><head></head><body><p>Text</p></body></html>".utf8))
         let policy = String(decoding: secured, as: UTF8.self)
@@ -1110,7 +1149,8 @@ final class ReaderSecurityTests: XCTestCase {
         XCTAssertTrue(decorated.contains("script-src 'none'"))
     }
 
-    func testStandardEpubDoctypeAndNonbreakingSpaceRemainReadable() throws {
+    @MainActor
+    func testStandardEpubDoctypeAndNonbreakingSpaceRemainReadable() async throws {
         let markup = #"""
         <?xml version="1.0"?>
         <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN"
@@ -1125,8 +1165,27 @@ final class ReaderSecurityTests: XCTestCase {
         let decorated = try IosPublicationSecurityAdapter().decorateMarkup(markup)
 
         XCTAssertEqual(projection.last?["text"], "Chapter One")
-        XCTAssertTrue(decorated.contains("<!DOCTYPE html PUBLIC"))
-        XCTAssertTrue(decorated.contains("Chapter&nbsp;One"))
+        XCTAssertFalse(decorated.contains("<!DOCTYPE"))
+        XCTAssertFalse(decorated.contains("xhtml1-strict.dtd"))
+        let configuration = WKWebViewConfiguration()
+        let requests = ReaderSecuritySchemeHandler()
+        configuration.setURLSchemeHandler(requests, forURLScheme: "reader-test")
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: configuration)
+        let loaded = expectation(description: "Read sanitized XHTML without an external DTD")
+        let delegate = ReaderSecurityNavigationDelegate(loaded: loaded)
+        webView.navigationDelegate = delegate
+        defer {
+            webView.stopLoading()
+            webView.navigationDelegate = nil
+        }
+        webView.load(Data(decorated.utf8), mimeType: "application/xhtml+xml", characterEncodingName: "utf-8",
+                     baseURL: try XCTUnwrap(URL(string: "reader-test://publication/chapter.xhtml")))
+        await fulfillment(of: [loaded], timeout: 10)
+        let text = try await webView.evaluateJavaScript("document.querySelector('#chapter')?.textContent ?? ''")
+        XCTAssertEqual(text as? String, "Chapter\u{00A0}One")
+        let valid = try await webView.evaluateJavaScript("document.querySelector('parsererror') === null")
+        XCTAssertEqual(valid as? Bool, true)
+        XCTAssertEqual(requests.count, 0)
     }
 
     func testInvalidOrOversizedMarkupFailsClosedWithoutBlankDocument() {
@@ -1139,11 +1198,16 @@ final class ReaderSecurityTests: XCTestCase {
                 "<html><body><p>Missing head</p></body></html>"
             )
         )
-        XCTAssertThrowsError(
-            try IosPublicationSecurityAdapter().decorateMarkup(
-                #"<!DOCTYPE html SYSTEM "https://attacker.invalid/book.dtd"><html><head></head><body><p>Body</p></body></html>"#
-            )
+    }
+
+    func testUnknownExternalDoctypeIsRemovedWithoutLosingReadableBody() throws {
+        let decorated = try IosPublicationSecurityAdapter().decorateMarkup(
+            #"<!DOCTYPE html SYSTEM "https://attacker.invalid/book.dtd"><html><head></head><body><p>Body</p></body></html>"#
         )
+        XCTAssertFalse(decorated.contains("<!DOCTYPE"))
+        XCTAssertFalse(decorated.contains("attacker.invalid"))
+        XCTAssertTrue(decorated.contains("Content-Security-Policy"))
+        XCTAssertTrue(decorated.contains("<body><p>Body</p></body>"))
     }
 
     func testFakeHeadInsideCommentAndCdataCannotCaptureSecurityDecoration() throws {
@@ -1158,10 +1222,10 @@ final class ReaderSecurityTests: XCTestCase {
 
         let decorated = try IosPublicationSecurityAdapter().decorateMarkup(markup)
         let profile = try XCTUnwrap(decorated.range(of: "Content-Security-Policy"))
-        let comment = try XCTUnwrap(decorated.range(of: "<!-- <head>"))
+        let commentEnd = try XCTUnwrap(decorated.range(of: "-->"))
         let title = try XCTUnwrap(decorated.range(of: "<title>Real</title>"))
 
-        XCTAssertGreaterThan(profile.lowerBound, comment.lowerBound)
+        XCTAssertGreaterThan(profile.lowerBound, commentEnd.upperBound)
         XCTAssertLessThan(profile.lowerBound, title.lowerBound)
         XCTAssertFalse(decorated.contains(#"<![CDATA["<head>fake</head>"]]>"#))
     }

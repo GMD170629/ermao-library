@@ -1,0 +1,22 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSLocalNetworkUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect to your library on a nearby NAS to read books and stream audio."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接本地网络中的 NAS 书库，以便阅读图书和播放有声书。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

@@ -21,25 +21,23 @@ struct SecuritySettingsView: View {
     }
 
     var body: some View {
-        SettingsScreen("settings.security.title") {
-            Section {
-                SettingsTabPicker("settings.security.title", selection: $tab) {
-                    Text("settings.security.account.tab").tag(Tab.account)
-                    Text("settings.security.password.tab").tag(Tab.password)
+        VStack(spacing: 0) {
+            SettingsTabPicker("settings.security.title", selection: $tab) {
+                Text("settings.security.account.tab").tag(Tab.account)
+                Text("settings.security.password.tab").tag(Tab.password)
+            }
+            .disabled(viewModel.isBusy)
+
+            AppGroupedList {
+                switch tab {
+                case .account: accountForm
+                case .password: passwordForm
                 }
-                .disabled(viewModel.isBusy)
-                .listRowBackground(Color.clear)
             }
-
-            switch tab {
-            case .account:
-                accountForm
-            case .password:
-                passwordForm
-            }
-
-
         }
+        .appGroupedCanvas()
+        .navigationTitle("settings.security.title")
+        .navigationBarTitleDisplayMode(.inline)
         .settingsAlert(viewModel: viewModel)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -66,7 +64,7 @@ struct SecuritySettingsView: View {
                     .accessibilityHint(Text("settings.security.account.hint"))
             }
             SettingsTextInputRow("settings.security.currentPassword") {
-                SecureField("settings.security.currentPassword", text: $accountCurrentPassword)
+                SecureField("settings.security.currentPassword", text: $accountCurrentPassword, prompt: Text("common.required"))
                     .labelsHidden()
                     .textContentType(.password)
                     .submitLabel(.done)
@@ -75,8 +73,6 @@ struct SecuritySettingsView: View {
                         saveAccount()
                     }
             }
-        } header: {
-            SettingsSectionHeader("settings.security.account.section")
         } footer: {
             VStack(alignment: .leading, spacing: .spaceHalf) {
                 Text("settings.security.account.footer")
@@ -94,17 +90,17 @@ struct SecuritySettingsView: View {
     private var passwordForm: some View {
         Section {
             SettingsTextInputRow("settings.security.currentPassword") {
-                SecureField("settings.security.currentPassword", text: $currentPassword)
+                SecureField("settings.security.currentPassword", text: $currentPassword, prompt: Text("common.required"))
                     .labelsHidden()
                     .textContentType(.password)
             }
             SettingsTextInputRow("settings.security.newPassword") {
-                SecureField("settings.security.newPassword", text: $newPassword)
+                SecureField("settings.security.newPassword", text: $newPassword, prompt: Text("common.required"))
                     .labelsHidden()
                     .textContentType(.newPassword)
             }
             SettingsTextInputRow("settings.security.confirmPassword") {
-                SecureField("settings.security.confirmPassword", text: $confirmation)
+                SecureField("settings.security.confirmPassword", text: $confirmation, prompt: Text("common.required"))
                     .labelsHidden()
                     .textContentType(.newPassword)
                     .submitLabel(.done)
@@ -113,8 +109,6 @@ struct SecuritySettingsView: View {
                         changePassword()
                     }
             }
-        } header: {
-            SettingsSectionHeader("settings.security.password.section")
         } footer: {
             VStack(alignment: .leading, spacing: .spaceHalf) {
                 Text("settings.security.password.footer")

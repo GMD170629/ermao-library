@@ -16,6 +16,21 @@ class MobiMarkupEnvelopeTest {
     }
 
     @Test
+    fun html5PreambleKeepsItsDoctypeAndBindsOnlyTheMobiDocumentElement() {
+        val envelope = MobiMarkupEnvelope()
+        val content = """<head><title>Example</title></head><body><p id="p">Text</p></body></html>"""
+        for (preamble in listOf("<!doctype html>", "\uFEFF<?xml version=\"1.0\"?>\n<!DOCTYPE HTML >\n")) {
+            val source = preamble + """<html lang="en">""" + content
+            val result = envelope.prepare(source)
+            assertTrue(result.startsWith(preamble + """<html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:mbp="""))
+            assertTrue(result.endsWith(content))
+            assertEquals(result, envelope.prepare(result))
+        }
+        val other = "<!doctype html><html-other><html/></html-other>"
+        assertEquals(other, envelope.prepare(other))
+    }
+
+    @Test
     fun declaredNamespacesAndFakeRootsAreNeverRewritten() {
         val source = """<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:mbp="urn:original"><head/><body/></html>"""
         assertEquals(source, MobiMarkupEnvelope().prepare(source))

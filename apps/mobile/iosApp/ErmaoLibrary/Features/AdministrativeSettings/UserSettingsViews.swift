@@ -18,8 +18,8 @@ struct UsersSettingsView: View {
             Picker(copy[.accountStatus], selection: $filter) {
                 Text(copy[.all]).tag(Filter.all); Text(copy[.enabled]).tag(Filter.enabled); Text(copy[.disabled]).tag(Filter.disabled)
             }
-            .pickerStyle(.segmented).padding(.horizontal, .space2).padding(.top, .space1)
-            SettingsList {
+            .appSegmentBar()
+            AppGroupedList {
                 if case let .loaded(page) = state {
                     ForEach(page.users) { user in
                         SettingsNavigationRow(
@@ -45,10 +45,10 @@ struct UsersSettingsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .settingsPageSurface()
+        .appGroupedCanvas()
         .navigationTitle(copy[.usersTitle])
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: copy[.search])
+        .appSearch(text: $query, prompt: Text(verbatim: copy[.search]))
         .onSubmit(of: .search, load)
         .onChange(of: filter) { _, _ in load() }
         .toolbar {
@@ -57,6 +57,7 @@ struct UsersSettingsView: View {
                     Label(copy[.newUser], systemImage: "plus")
                         .labelStyle(.iconOnly)
                         .frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget)
+                        .contentShape(Rectangle())
                 }
                 .tint(nil)
             }
@@ -84,7 +85,7 @@ struct UsersSettingsView: View {
             case let .loaded(page) where page.users.isEmpty:
                 AdministrativeEmptyView(title: copy[.noResults], systemImage: "person.2")
             case let .failed(failure):
-                AdministrativeEmptyView(title: copy[.requestFailed], systemImage: "exclamationmark.triangle", detail: failure.code, actionTitle: copy[.retry], action: load)
+                AdministrativeEmptyView(title: copy.failureMessage(failure), systemImage: "exclamationmark.triangle", actionTitle: copy[.retry], action: load)
             default:
                 EmptyView()
             }
@@ -139,24 +140,28 @@ struct UserEditorView: View {
 
     var body: some View {
         AdministrativeStateView(state: state, retry: { reload += 1 }) { snapshot in
-            SettingsForm {
+            AppForm {
                 Section {
                     SettingsTextInputRow(LocalizedStringKey(copy[.userName])) {
-                        TextField(LocalizedStringKey(copy[.userName]), text: $draft.displayName)
+                        TextField(LocalizedStringKey(copy[.userName]), text: $draft.displayName, prompt: Text("common.required"))
                             .textContentType(.name)
+                            .accessibilityIdentifier("settings.user.name")
                     }
                     SettingsTextInputRow(LocalizedStringKey(copy[.account])) {
-                        TextField(LocalizedStringKey(copy[.account]), text: $draft.account)
+                        TextField(LocalizedStringKey(copy[.account]), text: $draft.account, prompt: Text("common.required"))
                             .keyboardType(.default).textContentType(.username)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
                     if userID == nil {
                         SettingsTextInputRow(LocalizedStringKey(copy[.initialPassword])) {
-                            SecureField(LocalizedStringKey(copy[.initialPassword]), text: $draft.initialPassword)
+                            SecureField(LocalizedStringKey(copy[.initialPassword]), text: $draft.initialPassword, prompt: Text("common.required"))
                                 .textContentType(.newPassword)
                         }
-                        Text(copy[.initialPasswordHint]).font(.footnote)
                     }
+                } footer: {
+                    if userID == nil { Text(copy[.initialPasswordHint]) }
+                }
+                Section {
                     SettingsFieldRow(LocalizedStringKey(copy[.interfaceLanguage])) {
                         Picker(copy[.interfaceLanguage], selection: $draft.locale) {
                             Text("简体中文").tag(AdministrativeSettingsLocale.zhCN)
@@ -186,19 +191,28 @@ struct UserEditorView: View {
                 } else {
                     Section {
                         SettingsToggleRow(LocalizedStringKey(copy[.manageSystemPermission]), isOn: $draft.canManageSystem)
-                        Text(copy[.managementPermissionsHint]).font(.footnote)
-                    } header: { Text(copy[.managementPermissions]) }
+                    } header: {
+                        SettingsSectionHeader(verbatim: copy[.managementPermissions])
+                    } footer: {
+                        Text(copy[.managementPermissionsHint])
+                    }
                     Section {
-                        Text(copy[.emptyPermissionsHint]).font(.footnote)
                         SettingsToggleRow(LocalizedStringKey(copy[.manualImports]), isOn: $draft.canViewManualImports)
-                        Text(copy[.manualImportsHint]).font(.footnote)
+                    } header: {
+                        SettingsSectionHeader(verbatim: copy[.libraryPermissions])
+                    } footer: {
+                        Text(copy[.manualImportsHint])
+                    }
+                    Section {
                         ForEach(snapshot.scopes) { scope in
-                            SettingsToggleRow(verbatim: "\(scope.displayName)\n\(scope.serverPath)", isOn: Binding(
+                            SettingsToggleRow(verbatim: scope.displayName, subtitle: scope.serverPath, isOn: Binding(
                                 get: { draft.libraryIDs.contains(scope.id) },
                                 set: { if $0 { draft.libraryIDs.insert(scope.id) } else { draft.libraryIDs.remove(scope.id) } }
                             ))
                         }
-                    } header: { Text(copy[.libraryPermissions]) }
+                    } footer: {
+                        Text(copy[.emptyPermissionsHint])
+                    }
                 }
                 if let user = snapshot.user {
                     Section {
@@ -213,7 +227,7 @@ struct UserEditorView: View {
             .disabled(working)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .settingsPageSurface()
+        .appGroupedCanvas()
         .navigationTitle(userID == nil ? copy[.newUser] : copy[.editUser])
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(hasChanges || working)
@@ -250,7 +264,7 @@ struct UserEditorView: View {
     private var loaded: Bool { if case .loaded = state { true } else { false } }
     private var resetPasswordSheet: some View {
         NavigationStack {
-            SettingsForm {
+            AppForm {
                 Section {
                     Text(copy[.resetSessionsHint])
                     SettingsTextInputRow(LocalizedStringKey(copy[.newPassword])) {
@@ -325,7 +339,7 @@ private struct UserDeletionSheet: View {
 
     var body: some View {
         NavigationStack {
-            SettingsForm {
+            AppForm {
                 Section {
                     Text(copy[.permanentDeleteHint])
                     Text(verbatim: user.account)

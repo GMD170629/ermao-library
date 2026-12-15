@@ -536,6 +536,12 @@ final class IosReaderComposition: ObservableObject {
         IosManagedPublicationStore.sourceFormat(storedFormat)
     }
 
+    static var supportedFileKinds: [String] {
+        ErmaoShared.ReaderSourceFormat.entries
+            .filter { hasCompleteReaderEngine(for: $0) && !$0.isComic }
+            .map(\.fileKind)
+    }
+
     /// Keep download/validation capability separate from actual reader capability.
     private static func hasCompleteReaderEngine(for sourceFormat: ErmaoShared.ReaderSourceFormat) -> Bool {
         switch sourceFormat {

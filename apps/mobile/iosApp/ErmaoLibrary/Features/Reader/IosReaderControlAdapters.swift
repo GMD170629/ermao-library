@@ -8,7 +8,13 @@ import UIKit
 func makeIosReflowableNavigator(publication: Publication, preferences: EPUBPreferences, location: Locator?) throws -> EPUBNavigatorViewController {
     let configuration = EPUBNavigatorViewController.Configuration(
         preferences: preferences, editingActions: [], preloadPreviousPositionCount: 1, preloadNextPositionCount: 1,
-        fontFamilyDeclarations: try iosReaderFontDeclarations()
+        fontFamilyDeclarations: try iosReaderFontDeclarations(),
+        // Readium CSS normally ignores the user column count below its tablet breakpoint.
+        // Keep pagination in Readium and let the submitted preference set the column count.
+        readiumCSSRSProperties: CSSRSProperties(overrides: [
+            "--RS__colCount": "var(--USER__colCount, 1)",
+            "--RS__colWidth": "50vw",
+        ])
     )
     return try EPUBNavigatorViewController(publication: publication, initialLocation: location, config: configuration)
 }
@@ -20,32 +26,22 @@ extension IosReflowableReaderSession: IosReaderControlSession {
     var controlContents: [IosReaderTocEntry] { tableOfContents }
     var currentNavigationEntryID: String? {
         let location = navigator?.currentLocation
-        return resolveIosReaderNavigationEntryID(
-            entries: tableOfContents,
+        return chapterIndex.currentID(
             currentHref: location?.href.normalized.string,
             fragments: Set(location?.locations.fragments ?? []),
             cssSelector: location?.locations["cssSelector"]?.string
         )
     }
     var controlAdjacentChapters: IosReaderAdjacentChapters {
-        let location = navigator?.currentLocation
-        return resolveIosReaderAdjacentChapters(
-            entries: tableOfContents,
-            currentHref: location?.href.normalized.string,
-            fragments: Set(location?.locations.fragments ?? []),
-            cssSelector: location?.locations["cssSelector"]?.string
-        )
+        chapterIndex.adjacent(to: currentNavigationEntryID)
     }
     var controlPosition: String {
         navigator?.currentLocation?.locations.position.map { $0.formatted() }
             ?? progress.formatted(.percent.precision(.fractionLength(0)))
     }
 
-    func isEnabled(_ control: ErmaoShared.ReaderControl) -> Bool {
-        if !supportsTextDirectionPreferences && (control == .readingprogression || control == .writingmode) {
-            return false
-        }
-        guard let navigator else { return false }
+    var nativeUnavailableControls: Set<ErmaoShared.ReaderControl> {
+        guard let navigator else { return [] }
         var native = preferences.readium(
             for: navigator.traitCollection.userInterfaceStyle,
             appliesTextDirectionPreferences: supportsTextDirectionPreferences
@@ -59,11 +55,11 @@ extension IosReflowableReaderSession: IosReaderControlSession {
             .letterspacing: editor.letterSpacing.isEffective, .pagemargins: editor.pageMargins.isEffective,
             .paragraphindent: editor.paragraphIndent.isEffective, .paragraphspacing: editor.paragraphSpacing.isEffective,
             .textalignment: editor.textAlign.isEffective, .readingmode: editor.scroll.isEffective,
-            .readingprogression: editor.readingProgression.isEffective,
-            .writingmode: editor.verticalText.isEffective,
+            .readingprogression: supportsTextDirectionPreferences && editor.readingProgression.isEffective,
+            .writingmode: supportsTextDirectionPreferences && editor.verticalText.isEffective,
             .spread: editor.columnCount.isEffective, .publisherstyles: editor.publisherStyles.isEffective,
         ]
-        return platformControlEnabled(control, unavailable: Set(effective.filter { !$0.value }.map(\.key)))
+        return Set(effective.filter { !$0.value }.map(\.key))
     }
 
     func seekControlProgress(_ progress: Double) async -> Bool {
@@ -91,7 +87,8 @@ extension IosComicReaderSession: IosReaderControlSession {
             volumeKeys: false,
             pdfZoom: false,
             pdfFit: false,
-            comic: comic
+            comic: comic,
+            swipeToggle: preferences.comicFlow == .paginated
         )
     }
     var controlReady: Bool { navigator != nil && (phase == .reading || phase == .background) }
@@ -102,8 +99,8 @@ extension IosComicReaderSession: IosReaderControlSession {
             IosReaderTocEntry(id: String(page.pageIndex), title: page.title ?? String(format: String(localized: "reader.comic.page.format"), locale: .current, page.pageIndex + 1), href: nil, depth: 0)
         }
     }
-    func isEnabled(_ control: ErmaoShared.ReaderControl) -> Bool { platformControlEnabled(control) }
     func applyControlPreferences(_ updated: IosReaderPreferences) async -> Bool { await applyPreferences(updated) }
+    var canSeekControlProgress: Bool { controlReady && pageCount > 1 }
     func seekControlProgress(_ progress: Double) async -> Bool { await goToPage(Int((progress * Double(max(0, pageCount - 1))).rounded())) }
     func goToTOCEntry(_ entry: IosReaderTocEntry) async -> Bool {
         guard let index = Int(entry.id) else { return false }
@@ -119,8 +116,8 @@ extension IosPdfReaderSession: IosReaderControlSession {
     }
     var controlPosition: String { pageLabel }
     var controlContents: [IosReaderTocEntry] { tableOfContents }
-    func isEnabled(_ control: ErmaoShared.ReaderControl) -> Bool { platformControlEnabled(control) }
     func applyControlPreferences(_ updated: IosReaderPreferences) async -> Bool { await applyPreferences(updated) }
+    var canSeekControlProgress: Bool { controlReady && canonicalPageCount > 1 }
     func seekControlProgress(_ progress: Double) async -> Bool { await goToPage(Int((progress * Double(max(0, canonicalPageCount - 1))).rounded())) }
     func zoomControl(_ direction: Int) {
         if direction < 0 { zoomOut() } else if direction > 0 { zoomIn() } else { zoomToFit() }

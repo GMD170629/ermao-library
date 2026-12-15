@@ -18,7 +18,7 @@ struct OPDSSettingsView: View {
     var body: some View {
         AdministrativeStateView(state: state, retry: load) { _ in
             if let editor {
-                SettingsForm {
+                AppForm {
                     Section {
                         SettingsToggleRow(
                             LocalizedStringKey(copy[.opdsEnabled]),
@@ -27,12 +27,12 @@ struct OPDSSettingsView: View {
                         .disabled(editor.isSubmitting || store.operationInFlight != nil)
                         .accessibilityIdentifier("opds-enabled")
                     }
-                    Section(copy[.publicBaseURL]) {
+                    Section {
                         SettingsTextInputRow(LocalizedStringKey(copy[.publicBaseURL])) {
                             TextField(LocalizedStringKey(copy[.publicBaseURL]), text: Binding(
                                 get: { editor.draft.publicBaseUrl },
                                 set: { self.editor = self.editor?.editAddress(address: $0) }
-                            ))
+                            ), prompt: Text(verbatim: "https://…"))
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                             .submitLabel(.done).focused($addressFocused)
                             .disabled(editor.isSubmitting || store.operationInFlight != nil)
@@ -155,7 +155,7 @@ struct BackupsView: View {
 
     var body: some View {
         AdministrativeStateView(state: state, retry: load) { backups in
-            SettingsList {
+            AppGroupedList {
                 ForEach(backups) { backup in
                     VStack(alignment: .leading, spacing: .space1) {
                         HStack {
@@ -200,7 +200,7 @@ struct BackupsView: View {
     }
     private func restoreSheet(_ backup: BackupRecord) -> some View {
         NavigationStack {
-            SettingsForm {
+            AppForm {
                 Section {
                     Text(copy[.restoreWarning]).foregroundStyle(.orange).listRowInsets(SettingsMetrics.rowInsets)
                     SettingsTextInputRow(LocalizedStringKey(copy[.enterRestore])) {
@@ -273,13 +273,13 @@ struct WorkDetailOrderView: View {
 
     var body: some View {
         AdministrativeStateView(state: state, retry: load) { _ in
-            SettingsList {
+            AppGroupedList {
                 Section { Text(copy[.workOrderHint]).font(.footnote).foregroundStyle(.secondary).listRowInsets(SettingsMetrics.rowInsets) }
                 Section {
                     SettingsActionRow(LocalizedStringKey(copy[.restoreDefault])) { order = AdministrativeWorkDetailSection.allCases }
                     ForEach(Array(order.enumerated()), id: \.element) { index, item in
                         HStack {
-                            SettingsIcon(systemImage: "line.3.horizontal")
+                            AppRowIcon(systemImage: "line.3.horizontal")
                             Text("\(index + 1)")
                             Text(title(item))
                             Spacer()
@@ -334,7 +334,7 @@ struct SystemLogsView: View {
 
     var body: some View {
         AdministrativeStateView(state: state, retry: load) { page in
-            SettingsList {
+            AppGroupedList {
                 Section {
                     SettingsValueRow(LocalizedStringKey(copy[.logRetention]), value: "\(page.retentionDays)", systemImage: "doc")
                     SettingsActionRow(LocalizedStringKey(copy[.manageLogs])) { manageShown = true }
@@ -344,7 +344,11 @@ struct SystemLogsView: View {
                     VStack(alignment: .leading, spacing: .spaceHalf) { HStack { Text(event.timestamp.administrativeFormatted(locale: copy.locale)).font(.caption).foregroundStyle(theme.textSecondary); Text(level(event.level)).font(.caption).foregroundStyle(event.level == .error ? .red : event.level == .warning ? .orange : .blue); Text(event.source).font(.caption) }; Text(event.summary) }
                 }
             }.overlay { if page.events.isEmpty { AdministrativeEmptyView(title: copy[.noResults], systemImage: "doc.text.magnifyingglass") } }
-        }.navigationTitle(copy[.logsTitle]).navigationBarTitleDisplayMode(.inline).searchable(text: $filter.query, prompt: copy[.searchLogs]).onSubmit(of: .search, load)
+        }
+        .navigationTitle(copy[.logsTitle])
+        .navigationBarTitleDisplayMode(.inline)
+        .appSearch(text: $filter.query, prompt: Text(verbatim: copy[.searchLogs]))
+        .onSubmit(of: .search, load)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Menu { ForEach(LogLevel.allCases, id: \.self) { levelValue in Toggle(level(levelValue), isOn: Binding(get: { filter.levels.contains(levelValue) }, set: { enabled in if enabled { filter.levels.insert(levelValue) } else { filter.levels.remove(levelValue) }; load() })) } } label: { Image(systemName: "line.3.horizontal.decrease.circle") } } }
         .sheet(isPresented: $manageShown) { manageSheet }
         .confirmationDialog(copy[.clearLogsTitle], isPresented: $clearShown, titleVisibility: .visible) {
@@ -357,7 +361,7 @@ struct SystemLogsView: View {
     }
     private var manageSheet: some View {
         NavigationStack {
-            SettingsForm {
+            AppForm {
                 Section(copy[.logRetention]) {
                     SettingsFieldRow(LocalizedStringKey(copy[.retentionDays])) {
                         Stepper(
@@ -434,16 +438,16 @@ struct SystemLogsView: View {
 struct AdministrativeAboutView: View {
     @ObservedObject var store: AdministrativeSettingsStore
     @State private var state: AdministrativeLoadState<AdministrativeAbout> = .idle
+    @Environment(\.locale) private var locale
     @Environment(\.administrativeCopy) private var copy
     @Environment(\.appTheme) private var theme
 
     var body: some View {
         AdministrativeStateView(state: state, retry: load) { about in
-            SettingsList {
+            AppGroupedList {
                 Section {
                     VStack(spacing: .space1) {
-                        Image("BrandMark").resizable().scaledToFit().frame(width: 72, height: 72).accessibilityHidden(true)
-                        Text(copy[.aboutTitle]).appTextStyle(.title)
+                        AppBrandMark(size: 72)
                         Text(copy[.selfHosted]).multilineTextAlignment(.center).foregroundStyle(theme.textSecondary)
                     }.frame(maxWidth: .infinity).padding(.vertical, .space2)
                 }
@@ -452,20 +456,30 @@ struct AdministrativeAboutView: View {
                     SettingsValueRow(LocalizedStringKey(copy[.serverVersion]), value: about.serverVersion)
                 }
                 Section {
-                    SettingsValueRow(LocalizedStringKey(copy[.supportedFormats]), value: about.supportedFormats.map(formatName).joined(separator: ", "))
+                    if !about.supportedFormats.isEmpty {
+                        VStack(alignment: .leading, spacing: .space1) {
+                            Text(copy[.supportedFormats])
+                            Text(about.supportedFormats.map(formatName).formatted(.list(type: .and).locale(locale)))
+                                .font(.subheadline)
+                                .foregroundStyle(theme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .listRowInsets(SettingsMetrics.rowInsets)
+                    }
                     SettingsValueRow(LocalizedStringKey(copy[.openSourceLicense]), value: about.license)
-                    SettingsValueRow(LocalizedStringKey(copy[.operationMode]), value: copy[.selfHosted])
                 }
-                Section(copy[.releaseHistory]) {
-                    ForEach(about.releases) { release in
-                        DisclosureGroup {
-                            Text(release.notes)
-                        } label: {
-                            HStack {
-                                Text(release.version)
-                                Spacer()
-                                if let date = release.date {
-                                    Text(date.formatted(.dateTime.year().month().day())).foregroundStyle(theme.textSecondary)
+                if !about.releases.isEmpty {
+                    Section(copy[.releaseHistory]) {
+                        ForEach(about.releases) { release in
+                            DisclosureGroup {
+                                Text(release.notes)
+                            } label: {
+                                HStack {
+                                    Text(release.version)
+                                    Spacer()
+                                    if let date = release.date {
+                                        Text(date.formatted(.dateTime.year().month().day())).foregroundStyle(theme.textSecondary)
+                                    }
                                 }
                             }
                         }
@@ -482,6 +496,7 @@ struct AdministrativeAboutView: View {
                             Spacer()
                             ShareLink(item: url) { Label(copy[.share], systemImage: "square.and.arrow.up") }
                         }
+                        .buttonStyle(.borderless)
                     }
                 }
             }
@@ -496,7 +511,6 @@ struct AdministrativeAboutView: View {
     private func formatName(_ value: String) -> String {
         switch value.lowercased() {
         case "comic": copy[.comic]
-        case "text": copy[.plainText]
         case "audiobook": copy[.audiobook]
         default: value
         }

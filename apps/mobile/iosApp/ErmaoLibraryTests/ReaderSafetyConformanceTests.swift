@@ -11,8 +11,8 @@ import XCTest
 final class ReaderSafetyConformanceTests: XCTestCase {
     func testIosReaderSafetyConformanceReport() async throws {
         let bundle = Bundle(for: Self.self)
-        let suite = try load(ConformanceSuite.self, bundle: bundle, resource: "reader-safety-v2-conformance-suite")
-        let manifest = try load(ConformanceManifest.self, bundle: bundle, resource: "reader-safety-v2-manifest")
+        let suite = try load(ConformanceSuite.self, bundle: bundle, resource: "conformance-suite")
+        let manifest = try load(ConformanceManifest.self, bundle: bundle, resource: "manifest")
         XCTAssertEqual(suite.policyId, "shuku.reader-safety")
         XCTAssertEqual(suite.policyVersion, Int(ErmaoShared.PublicKt.readerSafetyPolicyVersion()))
         XCTAssertEqual(suite.policyDigest, ErmaoShared.PublicKt.readerSafetyPolicyDigest())
@@ -240,15 +240,21 @@ final class ReaderSafetyConformanceTests: XCTestCase {
         let fileURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("reader-safety-\(UUID().uuidString).epub")
         defer { try? FileManager.default.removeItem(at: fileURL) }
-        try XCTUnwrap(Data(base64Encoded: encoded)).write(to: fileURL, options: .atomic)
+        let bytes = try XCTUnwrap(Data(base64Encoded: encoded))
+        try bytes.write(to: fileURL, options: .atomic)
         let archive = try await IosEpubArchiveSafetyPreflight.verify(fileURL: fileURL)
         let expected = try XCTUnwrap(archive.expectedFor(path: "unused.bin"))
+        // This digest-checked fixture stores unused.bin uncompressed with no
+        // extra field. The first byte in the payload, not its header, is corrupt.
+        let filename = try XCTUnwrap(bytes.range(of: Data("unused.bin".utf8)))
+        let payload = bytes[filename.upperBound...].prefix(Int(expected.uncompressedSize))
+        XCTAssertEqual(payload.count, Int(expected.uncompressedSize))
         var actualRuleId: String?
         var actualErrorCode: String?
         XCTAssertThrowsError(
             try IosEpubArchiveSafetyPreflight.verifyResourceBytes(
                 expected: expected,
-                data: Data("unused-entry-crc-payload".utf8)
+                data: Data(payload)
             )
         ) { error in
             guard case let IosPublicationSecurityError.rejected(ruleId, errorCode) = error else {

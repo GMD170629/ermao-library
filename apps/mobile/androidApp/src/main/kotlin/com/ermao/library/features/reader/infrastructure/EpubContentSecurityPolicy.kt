@@ -46,12 +46,16 @@ internal object EpubContentSecurityPolicy {
             "img-src 'self' blob: data:; " +
             "font-src 'self' https://*/readium/readium-css/fonts/ https://*/readium/fonts/ https://*/fonts/reader/ blob: data:; " +
             "media-src 'self' blob: data:"
-    private const val DEVICE_VIEWPORT =
-        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"/>"
-    private fun securityHead(viewport: String): String =
+    private val securityMeta =
         "<meta http-equiv=\"Content-Security-Policy\" content=\"$CONTENT_SECURITY_POLICY\" " +
-            "data-shuku-safety-policy-version=\"${ReaderSafetyPolicy.policyVersion}\"/>" + viewport +
-            safetyStyle() + ReadiumPublicationVisualStyle.markup
+            "data-shuku-safety-policy-version=\"${ReaderSafetyPolicy.policyVersion}\"/>"
+
+    private fun decorateSanitizedHead(markup: String): ByteArray =
+        requireNotNull(
+            ReaderSafetyFacade().decorateSanitizedHead(
+                markup, securityMeta, safetyStyle() + ReadiumPublicationVisualStyle.markup,
+            ),
+        ) { "Publication XHTML head is missing or incomplete" }.encodeToByteArray()
 
     private fun safetyStyle(): String {
         val selectors = readerSafetySanitizedElementSelectors().joinToString(",")
@@ -63,8 +67,7 @@ internal object EpubContentSecurityPolicy {
     /** Only accepts output from the owned TXT/FB2 templates, never original chapters. */
     fun generatedChapter(markup: String): ByteArray {
         val safeMarkup = requireSafeMarkup(markup).markup
-        return safeMarkup.replaceFirst("<head>", "<head>" + securityHead(DEVICE_VIEWPORT))
-            .toByteArray(Charsets.UTF_8)
+        return decorateSanitizedHead(safeMarkup)
     }
 
     fun apply(container: Container<Resource>, onFailure: ((Exception) -> Unit)? = null): Container<Resource> =
@@ -330,26 +333,7 @@ internal object EpubContentSecurityPolicy {
 
     private fun decorateHtml(text: String, sourceByteCount: Long): ByteArray {
         val markup = validateHtml(text, sourceByteCount).markup
-        val open = HEAD_OPEN.find(markup)
-            ?: throw IllegalArgumentException("Publication XHTML head is missing")
-        if (open.value.endsWith("/>")) {
-            val name = open.value.drop(1).takeWhile { !it.isWhitespace() && it != '/' }
-            val expanded = open.value.dropLast(2) + ">" + securityHead(DEVICE_VIEWPORT) + "</$name>"
-            return markup.replaceRange(open.range, expanded).encodeToByteArray()
-        }
-        val close = HEAD_CLOSE.find(markup, open.range.last + 1)
-            ?: throw IllegalArgumentException("Publication XHTML head is not closed")
-        val headStart = open.range.last + 1
-        val safeHead = markup.substring(headStart, close.range.first)
-        val viewport = if (META_TAG.findAll(safeHead).any { match ->
-                NAME.find(match.value)?.groups?.get("value")?.value?.trim()?.lowercase() == "viewport"
-            }
-        ) {
-            ""
-        } else {
-            DEVICE_VIEWPORT
-        }
-        return markup.replaceRange(headStart, headStart, securityHead(viewport)).encodeToByteArray()
+        return decorateSanitizedHead(markup)
     }
 
     internal fun locatorBodyProjection(bytes: ByteArray): List<Map<String, String>> {
@@ -498,14 +482,7 @@ internal object EpubContentSecurityPolicy {
         "encoding\\s*=\\s*['\"](?<encoding>[^'\"]+)['\"]",
         RegexOption.IGNORE_CASE,
     )
-    private val HEAD_OPEN = Regex("<(?:[A-Za-z_][\\w.-]*:)?head\\b[^>]*>", RegexOption.IGNORE_CASE)
-    private val HEAD_CLOSE = Regex("</(?:[A-Za-z_][\\w.-]*:)?head\\s*>", RegexOption.IGNORE_CASE)
     private val TEXTUAL_MEDIA_TYPES = setOf(
         "application/xhtml+xml", "text/html", "application/xml", "text/xml", "image/svg+xml", "text/css",
-    )
-    private val META_TAG = Regex("<(?:[A-Za-z_][\\w.-]*:)?meta\\b[^>]*(?:/\\s*)?>", RegexOption.IGNORE_CASE)
-    private val NAME = Regex(
-        "\\bname\\s*=\\s*['\"](?<value>[^'\"]+)['\"]",
-        RegexOption.IGNORE_CASE,
     )
 }

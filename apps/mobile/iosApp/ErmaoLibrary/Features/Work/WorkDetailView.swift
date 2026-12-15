@@ -164,14 +164,11 @@ private enum WorkDetailSheet: Identifiable {
     }
 }
 
-// Keep the existing chapter, page, and track preview implementation available
-// while the product surface is temporarily hidden.
-private let resourcePreviewIsVisible = false
-
 struct WorkDetailView: View {
     let context: ContentRequestContext
     let client: any ContentClient
     let shelfClient: any ShelfClient
+    private let onUnauthorized: @MainActor () -> Void
     let cache: AuthenticatedCoverCache
     @ObservedObject var downloads: DownloadCenterStore
     let openFacet: (FacetKind, String) -> Void
@@ -188,14 +185,13 @@ struct WorkDetailView: View {
     @State private var shelfRequestGeneration = UUID()
     @State private var isLoadingShelves = false
     @State private var isSavingShelves = false
-    @State private var shelfError = false
+    @State private var shelfError: LocalizedStringKey?
     @SceneStorage private var isDescriptionExpanded: Bool
     @SceneStorage private var savedScrollOffset: Double
     @SceneStorage private var savedAnchorID: String
     @SceneStorage private var savedAnchorOffset: Double
     @State private var contentAnchorFrames: [String: CGRect] = [:]
     @SceneStorage private var savedPageState: String
-    @State private var unavailableFeature: UnavailableWorkFeature?
     @State private var readerAccessErrorCode: String?
     @StateObject private var managementHolder: WorkManagementStoreHolder
     @State private var pendingReadingStatusTarget: WorkControlTarget?
@@ -233,6 +229,7 @@ struct WorkDetailView: View {
         self.context = context
         self.client = client
         self.shelfClient = shelfClient
+        self.onUnauthorized = onUnauthorized
         self.cache = cache
         self.downloads = downloads
         self.managementRepository = managementRepository
@@ -286,9 +283,11 @@ struct WorkDetailView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Color.clear.frame(height: .space2)
         }
-        .navigationTitle(currentDetail.map { pageDetail($0).book.title } ?? String(localized: "work.detail.title"))
+        .navigationTitle(
+            store.isBookRoot ? Text("work.detail.title") :
+                currentDetail.map { Text(pageDetail($0).book.title) } ?? Text("work.detail.title")
+        )
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             if currentDetail != nil, !store.isBookRoot, store.selectedResourceID == nil, store.contentsPage != nil {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -304,7 +303,8 @@ struct WorkDetailView: View {
             switch sheet {
             case .shelves:
                 shelfPicker
-                    .interactiveDismissDisabled(isLoadingShelves || isSavingShelves)
+                    .task(id: shelfRequestGeneration) { await performShelfRequest() }
+                    .interactiveDismissDisabled(isSavingShelves)
             case let .downloads(scope):
                 if let detail = currentDetail {
                     MultiDownloadSheet(
@@ -338,16 +338,6 @@ struct WorkDetailView: View {
 
     private var availabilityDialogScreen: some View {
         sheetScreen
-        .confirmationDialog(
-            "work.unavailable.title",
-            isPresented: unavailableFeatureIsPresented,
-            titleVisibility: .visible,
-            presenting: unavailableFeature
-        ) { _ in
-            Button("common.done", role: .cancel) { unavailableFeature = nil }
-        } message: { feature in
-            Text(feature.message)
-        }
         .alert(
             "reader.handoff.error.title",
             isPresented: readerAccessErrorIsPresented
@@ -406,13 +396,6 @@ struct WorkDetailView: View {
             clearOwnedFeedback()
             pendingSheetSuccessMessage = nil
         }
-    }
-
-    private var unavailableFeatureIsPresented: Binding<Bool> {
-        Binding(
-            get: { unavailableFeature != nil },
-            set: { if !$0 { unavailableFeature = nil } }
-        )
     }
 
     private var readerAccessErrorIsPresented: Binding<Bool> {
@@ -486,15 +469,13 @@ struct WorkDetailView: View {
     @ViewBuilder
     private func readyContent(_ detail: BookDetailContent) -> some View {
         let presented = pageDetail(detail)
-        if store.isBookRoot && store.selectedResourceID == nil {
+        if store.isBookRoot {
             VStack(alignment: .leading, spacing: 0) {
                 hero(detail)
                     .bookContentAnchor("identity")
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("work.book.identity")
                     .padding(.top, .space1)
-                    .padding(.bottom, 18)
-
-                bookReadingProgress(detail)
                     .padding(.bottom, .space1)
 
                 detailActions(detail)
@@ -506,7 +487,7 @@ struct WorkDetailView: View {
                 }
 
                 Divider().overlay(theme.divider.opacity(0.72))
-                contentBrowserSection(detail)
+                mediaSection(detail)
                     .bookContentAnchor("contents")
                     .padding(.top, .space3)
             }
@@ -518,9 +499,10 @@ struct WorkDetailView: View {
             VStack(alignment: .leading, spacing: 0) {
                 hero(presented)
                     .bookContentAnchor("identity")
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("work.resource.identity")
                     .padding(.top, .space1)
-                    .padding(.bottom, 18)
+                    .padding(.bottom, .space1)
 
                 detailActions(detail)
                     .padding(.bottom, .space3)
@@ -539,15 +521,14 @@ struct WorkDetailView: View {
 
     @ViewBuilder
     private func hero(_ detail: BookDetailContent) -> some View {
-        VStack(alignment: .center, spacing: .space1Half) {
-            cover(detail)
-                .frame(
-                    width: dynamicTypeSize.isAccessibilitySize ? 124 : 132,
-                    height: dynamicTypeSize.isAccessibilitySize ? 186 : 198
-                )
-            identity(detail)
-                .frame(maxWidth: .infinity)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: .space2))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: .space2))
+        layout {
+            cover(detail).frame(width: BookCoverLayout.horizontalCardWidth)
+            identity(detail).frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(.vertical, .space1)
     }
 
     private func pageManagementTarget(_ detail: BookDetailContent) -> NativeManagementTarget {
@@ -585,7 +566,8 @@ struct WorkDetailView: View {
             client: client,
             cache: cache,
             cornerRadius: CGFloat(GeneratedDesignTokens.Radii.coverHero),
-            managementTarget: pageManagementTarget(detail)
+            managementTarget: pageManagementTarget(detail),
+            isAudio: readingResource(detail)?.readerType.lowercased() == "audio"
         )
         .id("work-cover-\(coverRefreshToken)")
     }
@@ -608,11 +590,8 @@ struct WorkDetailView: View {
     }
 
     private func identity(_ detail: BookDetailContent) -> some View {
-        VStack(alignment: .center, spacing: .spaceHalf) {
-            Text(detail.book.title)
-                .appTextStyle(.title)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: .spaceHalf) {
+            BookIdentityTitle(title: detail.book.title, role: .title)
 
             creatorSeriesLine(detail)
             if let metadataState = detail.metadataState,
@@ -624,15 +603,16 @@ struct WorkDetailView: View {
                 Text(String(localized: "book.metadata.partial.import")).appTextStyle(.body)
             }
 
-
             let chips = identityChips(detail)
             if !chips.isEmpty {
                 FlowTags(tags: chips)
             }
 
-            if store.selectedResourceID != nil {
-                Spacer(minLength: .spaceHalf)
+            if store.isBookRoot {
+                bookReadingProgress(detail)
+            } else if store.selectedResourceID != nil {
                 progressSummary(detail)
+                    .padding(.top, .space1)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -709,22 +689,45 @@ struct WorkDetailView: View {
         }
     }
 
+    @ViewBuilder
     private func bookReadingProgress(_ detail: BookDetailContent) -> some View {
-        let resource = readingResource(detail)
-        let progress = resource?.progress ?? 0
-        let isAudio = resource?.readerType.lowercased() == "audio"
-        return VStack(alignment: .leading, spacing: .space1) {
-            if let resource, progress > 0 {
-                Text(String(format: String(localized: isAudio ? "work.book.listening.format" : "work.book.reading.format"), resource.title))
+        if let resource = readingResource(detail), let progress = resource.progress {
+            let isAudio = resource.readerType.lowercased() == "audio"
+            let progressKey: LocalizedStringKey = isAudio ? "work.listening.progress" : "work.reading.progress"
+            let position = ErmaoShared.PublicKt.selectContinuePositionLabel(
+                bookTitle: detail.book.title,
+                positionLabel: detail.chapters.first(where: \.isCurrent)?.title,
+                resourceTitle: resource.title,
+                bookAuthor: detail.book.author ?? ""
+            )
+            let fraction = min(100, max(0, progress)) / 100
+            VStack(alignment: .leading, spacing: .space1) {
+                HStack(alignment: .firstTextBaseline, spacing: .space1) {
+                    Group {
+                        if let position {
+                            Text(String(
+                                format: localizedAppString(isAudio ? "work.book.listening.format" : "work.book.reading.format", locale: locale),
+                                locale: locale,
+                                position
+                            ))
+                        } else {
+                            Text(progressKey)
+                        }
+                    }
                     .appTextStyle(.label)
                     .foregroundStyle(theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(2)
                     .accessibilityIdentifier("work.book.readingResource")
-                ProgressView(value: min(100, max(0, progress)), total: 100)
+                    Spacer(minLength: 0)
+                    Text(fraction, format: .percent.precision(.fractionLength(0)))
+                        .appTextStyle(.label).monospacedDigit().fixedSize()
+                }
+                ProgressView(value: fraction)
                     .tint(theme.brandAccent)
-                    .accessibilityLabel(Text("work.reading.progress"))
-                    .accessibilityValue(Text((progress / 100).formatted(.percent.precision(.fractionLength(0)))))
+                    .accessibilityLabel(Text(progressKey))
+                    .accessibilityValue(Text(fraction, format: .percent.precision(.fractionLength(0))))
             }
+            .padding(.top, .space1Half)
         }
     }
 
@@ -743,22 +746,17 @@ struct WorkDetailView: View {
             downloadImage = resourceDownloadImage(downloadResource)
         }
         let isAudio = selected?.readerType.lowercased() == "audio"
-        let hasProgress = (selected?.progress ?? 0) > 0 && (selected?.progress ?? 0) < 100
+        let hasProgress = readingStatus == .reading || resourceReadingStatus(selected) == .reading
         let title: LocalizedStringKey = isAudio
             ? (hasProgress ? "work.listener.continue.action" : "work.listener.start.action")
             : (hasProgress ? "work.reader.continue.action" : "work.reader.start.action")
         return VStack(spacing: .space1) {
-            PrimaryActionButton(
-                title,
-                systemImage: isAudio ? "headphones" : "play.fill",
-                isDisabled: selected?.isReadable != true,
-                action: {
-                    guard let selected else { return }
+            if let selected, selected.isReadable == true {
+                PrimaryActionButton(title, systemImage: isAudio ? "headphones" : "book") {
                     requestReaderAccess(detail: detail, resource: selected)
                 }
-            )
-            .frame(minHeight: 52)
-            .accessibilityIdentifier("work.reader.action")
+                .accessibilityIdentifier("work.reader.action")
+            }
             HStack(spacing: 0) {
                 quickAction(downloadTitle, systemImage: downloadImage) {
                     if store.isBookRoot {
@@ -781,12 +779,6 @@ struct WorkDetailView: View {
                 } else if let selected {
                     bookControlMenu(detail, target: .resource(selected.id))
                 }
-            }
-            .accessibilityIdentifier("work.detail.actions")
-            if selected?.isReadable != true {
-                Text("work.reader.unavailable.action")
-                    .appTextStyle(.label)
-                    .foregroundStyle(theme.textSecondary)
             }
         }
     }
@@ -935,12 +927,9 @@ struct WorkDetailView: View {
 
     private func quickActionLabel(_ title: LocalizedStringKey, systemImage: String) -> some View {
         VStack(spacing: .spaceHalf) {
-            Image(systemName: systemImage)
-                .font(.system(size: 24, weight: .regular))
-                .frame(width: 28, height: 28)
-                .accessibilityHidden(true)
+            AppRowIcon(systemImage: systemImage)
             Text(title)
-                .appTextStyle(.caption)
+                .font(.caption.weight(.medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
@@ -1150,6 +1139,7 @@ struct WorkDetailView: View {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier(
                 item.kind == .sourceDirectory
                     ? "work.contents.folder.\(item.entry.sourceNodeID)"
@@ -1386,7 +1376,7 @@ struct WorkDetailView: View {
     @ViewBuilder
     private func resourceDetailSection(_ detail: BookDetailContent, resource: BookResource) -> some View {
         VStack(alignment: .leading, spacing: .space2) {
-            selectedResourceMetadata(resource)
+            if !store.isBookRoot { selectedResourceMetadata(resource) }
             if let status = resource.importStatus, status.uppercased() != "READY" {
                 Text("work.resource.importPending").appTextStyle(.body).foregroundStyle(theme.textSecondary)
             }
@@ -1394,83 +1384,76 @@ struct WorkDetailView: View {
                 Button("work.contents.openChildren") { openContent(.directory(sourceNodeID: node.sourceNodeID)) }
                     .frame(minHeight: .iosMinimumTouchTarget)
             }
-            if resourcePreviewIsVisible {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(resourceDetailTitle(resource)).appTextStyle(.sectionTitle)
-                    Spacer()
-                    if let page = store.resourceDetailPage {
-                        let count = resource.readerType.lowercased() == "reflowable"
-                            ? (page.chapterCount ?? resource.chapterCount ?? 0)
-                            : page.total
-                        Text(String(
-                            format: String(localized: "work.resource.units.count.format"),
-                            locale: locale,
-                            count
-                        ))
-                        .appTextStyle(.label)
-                        .foregroundStyle(theme.textSecondary)
-                    }
-                }
-                Text("\(resource.title) · \(resource.formatLabel)")
-                    .appTextStyle(.caption)
-                    .foregroundStyle(theme.textSecondary)
-                    .padding(.top, .spaceHalf)
-                    .padding(.bottom, .space1)
-
+            HStack(alignment: .firstTextBaseline) {
+                Text(resourceDetailTitle(resource)).appTextStyle(.sectionTitle)
+                Spacer()
                 if let page = store.resourceDetailPage {
-                    if page.units.isEmpty {
-                        Text("work.resource.units.empty")
-                            .appTextStyle(.body)
-                            .foregroundStyle(theme.textTertiary)
-                            .frame(maxWidth: .infinity, minHeight: 96, alignment: .center)
-                    } else {
-                        if resource.readerType.lowercased() == "comic" || resource.readerType.lowercased() == "pdf" {
-                            LazyVGrid(
-                                columns: [
-                                    GridItem(
-                                        .adaptive(
-                                            minimum: BookCoverLayout.horizontalCardWidth,
-                                            maximum: BookCoverLayout.horizontalCardWidth
-                                        ),
-                                        spacing: .space2,
-                                        alignment: .top
-                                    )
-                                ],
-                                alignment: .leading,
-                                spacing: .space2
-                            ) {
-                                ForEach(page.units) { unit in
-                                    resourcePageTile(unit, detail: detail)
-                                }
-                            }
-                        } else {
-                            VStack(spacing: 0) {
-                                ForEach(Array(page.units.enumerated()), id: \.element.id) { index, unit in
-                                    resourceUnitRow(
-                                        unit,
-                                        displayIndex: (page.page - 1) * page.pageSize + index + 1,
-                                        detail: detail
-                                    )
-                                    Divider().overlay(theme.divider.opacity(0.72))
-                                }
-                            }
-                        }
-                        if page.totalPages > 1 {
-                            paginationRow(page: page.page, totalPages: page.totalPages, action: store.selectResourceDetailPage)
-                                .padding(.top, .space2)
-                        }
-                    }
-                } else if store.isLoadingContentBrowser {
-                    HStack(spacing: .space1) {
-                        ProgressView()
-                        Text("common.loading")
-                            .appTextStyle(.body)
-                            .foregroundStyle(theme.textSecondary)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 112, alignment: .center)
-                } else if store.contentBrowserFailed {
-                    contentBrowserRetry
+                    let count = resource.readerType.lowercased() == "reflowable"
+                        ? (page.chapterCount ?? resource.chapterCount ?? 0)
+                        : page.total
+                    Text(String(
+                        format: String(localized: "work.resource.units.count.format"),
+                        locale: locale,
+                        count
+                    ))
+                    .appTextStyle(.label)
+                    .foregroundStyle(theme.textSecondary)
                 }
+            }
+
+            if let page = store.resourceDetailPage {
+                if page.units.isEmpty {
+                    Text("work.resource.units.empty")
+                        .appTextStyle(.body)
+                        .foregroundStyle(theme.textTertiary)
+                        .frame(maxWidth: .infinity, minHeight: 96, alignment: .center)
+                } else {
+                    if resource.readerType.lowercased() == "comic" || resource.readerType.lowercased() == "pdf" {
+                        LazyVGrid(
+                            columns: [
+                                GridItem(
+                                    .adaptive(
+                                        minimum: BookCoverLayout.horizontalCardWidth,
+                                        maximum: BookCoverLayout.horizontalCardWidth
+                                    ),
+                                    spacing: .space2,
+                                    alignment: .top
+                                )
+                            ],
+                            alignment: .leading,
+                            spacing: .space2
+                        ) {
+                            ForEach(page.units) { unit in
+                                resourcePageTile(unit, detail: detail)
+                            }
+                        }
+                    } else {
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(page.units.enumerated()), id: \.element.id) { index, unit in
+                                resourceUnitRow(
+                                    unit,
+                                    displayIndex: (page.page - 1) * page.pageSize + index + 1,
+                                    detail: detail
+                                )
+                                Divider().overlay(theme.divider.opacity(0.72))
+                            }
+                        }
+                    }
+                    if page.totalPages > 1 {
+                        paginationRow(page: page.page, totalPages: page.totalPages, action: store.selectResourceDetailPage)
+                            .padding(.top, .space2)
+                    }
+                }
+            } else if store.isLoadingContentBrowser {
+                HStack(spacing: .space1) {
+                    ProgressView()
+                    Text("common.loading")
+                        .appTextStyle(.body)
+                        .foregroundStyle(theme.textSecondary)
+                }
+                .frame(maxWidth: .infinity, minHeight: 112, alignment: .center)
+            } else if store.contentBrowserFailed {
+                contentBrowserRetry
             }
         }
     }
@@ -1506,7 +1489,7 @@ struct WorkDetailView: View {
         }
         .buttonStyle(.plain)
         .bookContentAnchor("unit:\(unit.id)")
-        .disabled(selectedResource(detail)?.readerType.lowercased() == "reflowable" && unit.href == nil)
+        .accessibilityIdentifier("work.unit.\(unit.id)")
     }
 
     private func resourceUnitRow(
@@ -1514,9 +1497,10 @@ struct WorkDetailView: View {
         displayIndex: Int,
         detail: BookDetailContent
     ) -> some View {
-        Button { requestReaderAccess(detail: detail, unit: unit) } label: {
+        let isGroup = unit.unitType.lowercased() == "chapter" && (unit.href?.isEmpty != false || unit.navigationKey?.isEmpty != false)
+        return Button { requestReaderAccess(detail: detail, unit: unit) } label: {
             HStack(spacing: .space1) {
-                Text(String(format: "%02d", displayIndex))
+                Text(String(format: "%02d", locale: locale, displayIndex))
                     .appTextStyle(.body)
                     .monospacedDigit()
                     .foregroundStyle(unit.chapterState == .current ? theme.brandAccent : theme.textSecondary)
@@ -1541,14 +1525,19 @@ struct WorkDetailView: View {
                         .appTextStyle(.caption)
                         .foregroundStyle(state == .current ? theme.brandAccent : theme.textSecondary)
                 }
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(theme.textTertiary)
+                if !isGroup {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(theme.textTertiary)
+                        .accessibilityHidden(true)
+                }
             }
             .frame(minHeight: 56)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(isGroup)
+        .accessibilityIdentifier("work.unit.\(unit.id)")
         .bookContentAnchor("unit:\(unit.id)")
     }
 
@@ -1684,6 +1673,7 @@ struct WorkDetailView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("work.resource.\(resource.id)")
                 .accessibilityLabel(Text(resourceAccessibilityLabel(resource, index: index)))
                 .accessibilityValue(resourceAccessibilityValue(resource))
@@ -1937,24 +1927,17 @@ struct WorkDetailView: View {
     }
 
     private func openShelfPicker() {
-        let generation = UUID()
-        shelfRequestGeneration = generation
-        activeSheet = .shelves
+        shelves = []
+        selectedShelfIDs = []
         isLoadingShelves = true
-        shelfError = false
-        Task {
-            do {
-                let loaded = try await shelfClient.fetchShelves(context: context, bookID: store.bookIDValue)
-                guard shelfRequestGeneration == generation, case .shelves? = activeSheet else { return }
-                shelves = loaded
-                selectedShelfIDs = Set(loaded.filter(\.containsWork).map(\.id))
-                isLoadingShelves = false
-            } catch {
-                guard shelfRequestGeneration == generation, case .shelves? = activeSheet else { return }
-                isLoadingShelves = false
-                shelfError = true
-            }
-        }
+        isSavingShelves = false
+        shelfError = nil
+        shelfRequestGeneration = UUID()
+        activeSheet = .shelves
+    }
+
+    private var membershipChanges: [ShelfOption] {
+        shelves.filter { $0.containsWork != selectedShelfIDs.contains($0.id) }
     }
 
     @ViewBuilder
@@ -1963,11 +1946,12 @@ struct WorkDetailView: View {
             Group {
                 if isLoadingShelves {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if shelfError {
+                } else if let shelfError {
                     ContentStatusView(
                         systemImage: "wifi.exclamationmark",
-                        title: "work.shelf.error.title",
-                        message: "work.shelf.error.message"
+                        title: shelfError,
+                        message: "work.shelf.error.message",
+                        actionTitle: "common.retry", action: openShelfPicker
                     )
                 } else if shelves.isEmpty {
                     ContentStatusView(
@@ -1976,23 +1960,11 @@ struct WorkDetailView: View {
                         message: "work.shelf.empty.message"
                     )
                 } else {
-                    List(shelves) { shelf in
-                        Button {
-                            guard shelf.isMembershipEditable else { return }
-                            if !selectedShelfIDs.insert(shelf.id).inserted { selectedShelfIDs.remove(shelf.id) }
-                        } label: {
-                            HStack {
-                                Text(shelf.name).foregroundStyle(theme.textPrimary)
-                                Spacer()
-                                if selectedShelfIDs.contains(shelf.id) {
-                                    Image(systemName: "checkmark").foregroundStyle(theme.actionAccent)
-                                }
-                            }
-                            .frame(minHeight: .iosMinimumTouchTarget)
-                            .contentShape(Rectangle())
+                    AppGroupedList {
+                        ForEach(shelves) { shelf in
+                            AppSelectionRow(shelf.name, id: shelf.id, selection: $selectedShelfIDs)
+                                .disabled(isSavingShelves)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(isSavingShelves || !shelf.isMembershipEditable)
                     }
                 }
             }
@@ -2001,49 +1973,60 @@ struct WorkDetailView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("common.cancel") { activeSheet = nil }
+                        .disabled(isSavingShelves)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("common.save") { saveShelves() }
-                        .disabled(isLoadingShelves || isSavingShelves || shelfError || shelves.isEmpty)
+                    if isSavingShelves {
+                        ProgressView()
+                    } else {
+                        Button("common.save") {
+                            isSavingShelves = true
+                            shelfRequestGeneration = UUID()
+                        }
+                        .disabled(isLoadingShelves || shelfError != nil || membershipChanges.isEmpty)
+                    }
                 }
             }
         }
         .presentationDetents([.medium, .large])
     }
 
-    private func saveShelves() {
-        let generation = UUID()
-        shelfRequestGeneration = generation
-        let editableShelves = shelves.filter(\.isMembershipEditable)
-        let original = Set(editableShelves.filter(\.containsWork).map(\.id))
-        let additions = selectedShelfIDs.subtracting(original)
-        let removals = original.subtracting(selectedShelfIDs)
-        isSavingShelves = true
-        Task {
-            do {
-                for shelfID in additions {
-                    guard let shelf = editableShelves.first(where: { $0.id == shelfID }) else { continue }
-                    try await shelfClient.updateShelf(context: context, bookID: store.bookIDValue, shelf: shelf, add: true)
-                }
-                for shelfID in removals {
-                    guard let shelf = editableShelves.first(where: { $0.id == shelfID }) else { continue }
-                    try await shelfClient.updateShelf(context: context, bookID: store.bookIDValue, shelf: shelf, add: false)
-                }
-                let refreshed = try await shelfClient.fetchShelves(
-                    context: context,
-                    bookID: store.bookIDValue
-                )
-                guard shelfRequestGeneration == generation, case .shelves? = activeSheet else { return }
-                shelves = refreshed
-                selectedShelfIDs = Set(refreshed.filter(\.containsWork).map(\.id))
-                isSavingShelves = false
-                pendingSheetSuccessMessage = localizedAppString("work.shelf.saved", locale: locale)
-                activeSheet = nil
-            } catch {
-                guard shelfRequestGeneration == generation, case .shelves? = activeSheet else { return }
-                isSavingShelves = false
-                shelfError = true
+    private func performShelfRequest() async {
+        let generation = shelfRequestGeneration
+        let bookID = store.bookIDValue
+        guard isLoadingShelves || isSavingShelves else { return }
+        do {
+            if isLoadingShelves {
+                let loaded = try await shelfClient.fetchShelves(context: context, bookID: bookID)
+                guard !Task.isCancelled, shelfRequestGeneration == generation, case .shelves? = activeSheet else { return }
+                shelves = loaded.filter(\.isMembershipEditable)
+                selectedShelfIDs = Set(shelves.filter(\.containsWork).map(\.id))
+                isLoadingShelves = false
+                return
             }
+            let changes = membershipChanges
+            // Keep the original memberships if adding a new destination fails.
+            for adding in [true, false] {
+                for shelf in changes where shelf.containsWork != adding {
+                    try Task.checkCancellation()
+                    try await shelfClient.updateShelf(context: context, bookID: bookID, shelf: shelf, add: adding)
+                }
+            }
+            guard !Task.isCancelled, shelfRequestGeneration == generation, case .shelves? = activeSheet else { return }
+            isSavingShelves = false
+            pendingSheetSuccessMessage = localizedAppString("work.shelf.saved", locale: locale)
+            activeSheet = nil
+        } catch {
+            guard !Task.isCancelled, shelfRequestGeneration == generation, case .shelves? = activeSheet else { return }
+            if error as? ContentClientError == .unauthorized {
+                activeSheet = nil
+                onUnauthorized()
+                return
+            }
+            // A partial write must be reloaded before another edit; don't replay completed changes.
+            shelfError = isSavingShelves ? "work.shelf.saveFailed" : "work.shelf.error.title"
+            isLoadingShelves = false
+            isSavingShelves = false
         }
     }
 
@@ -2062,9 +2045,9 @@ struct WorkDetailView: View {
             audioPlaybackRuntime.openForListening(
                 AudioLaunchIntent(
                     resourceID: resource.id,
-                    assetID: resource.primaryAssetID,
-                    chapterID: unit?.id,
-                    positionMillis: nil,
+                    assetID: unit?.assetID,
+                    chapterID: unit?.unitType.lowercased() == "chapter" ? unit?.id : nil,
+                    positionMillis: unit?.unitType.lowercased() == "track" ? 0 : nil,
                     autoplay: true
                 ),
                 namespace: context.namespaceKey
@@ -2114,6 +2097,8 @@ struct WorkDetailView: View {
         case "DOWNLOAD_TRANSPORT_UNAVAILABLE": "downloads.error.transportUnavailable"
         case "DOWNLOAD_UNAUTHORIZED": "downloads.error.unauthorized"
         case "DOWNLOAD_CONTENT_UNAVAILABLE": "downloads.error.inaccessible"
+        case "READER_TYPE_UNSUPPORTED": "reader.error.UNSUPPORTED_FORMAT"
+        case "AUDIO_ENGINE_UNAVAILABLE": "audio.error.unavailable"
         default: "reader.handoff.error.message"
         }
     }
@@ -2257,26 +2242,6 @@ private struct FlowTags: View {
                 .padding(.horizontal, .space1Half)
                 .padding(.vertical, .spaceHalf)
                 .background(theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 3))
-        }
-    }
-}
-
-private enum UnavailableWorkFeature: Identifiable {
-    case reader
-    case editing
-    case cover
-    case download
-    case readingStatus
-
-    var id: Self { self }
-
-    var message: LocalizedStringKey {
-        switch self {
-        case .reader: "work.reader.unavailable.message"
-        case .editing: "work.action.edit.unavailable"
-        case .cover: "work.action.setCover.unavailable"
-        case .download: "work.action.download.unavailable"
-        case .readingStatus: "work.action.readingStatus.unavailable"
         }
     }
 }

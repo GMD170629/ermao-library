@@ -262,8 +262,12 @@ internal fun JsonElement.toDeletedFlag(expectedId: String): Boolean {
 internal fun JsonElement.toLibrary(): Library {
     val library = objectValue("INVALID_LIBRARY").expectKeys(
         "id", "name", "rootPath", "organizationMode", "enabled", "ignorePatterns", "ignoreHidden",
-        "minFileSizeBytes", "description", "createdAt", "updatedAt",
+        "allowEmptyLibraryCleanup", "filenameTemplate", "minFileSizeBytes", "description", "createdAt", "updatedAt",
     )
+    // Library permissions use this response too. Validate the server-owned fields
+    // without copying them into a mobile edit draft or overwriting them on PATCH.
+    if ("allowEmptyLibraryCleanup" in library) library.requiredBoolean("allowEmptyLibraryCleanup")
+    library.optionalString("filenameTemplate")
     return Library(
         id = library.requiredString("id"),
         name = library.requiredString("name"),

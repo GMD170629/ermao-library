@@ -13,6 +13,7 @@ struct LibraryView: View {
     @Environment(\.managementRevision) private var managementRevision
     @Environment(\.appTheme) private var theme
     @State private var presentsFilter = false
+    @State private var pendingFilters: LibraryFilters?
     @AccessibilityFocusState private var moreButtonFocused: Bool
 
     init(
@@ -40,7 +41,7 @@ struct LibraryView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: .space2) {
-                scopePicker
+                if store.selectedScope == .books && !usesLibraryMenu { scopePicker }
                 resultsHeader
                 resultContent
             }
@@ -49,26 +50,25 @@ struct LibraryView: View {
         }
         .refreshable { await store.refresh() }
         .navigationTitle("tab.library")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("library.screen")
-        .searchable(
+        .appSearch(
             text: Binding(
                 get: { store.current.query },
                 set: { value in store.setQuery(value) }
             ),
-            placement: .navigationBarDrawer(displayMode: .always),
             prompt: Text(searchPrompt)
         )
         .toolbar { libraryToolbar }
-        .sheet(isPresented: $presentsFilter) {
-            LibraryFilterSheet(
-                applied: store.current.filters,
-                onApply: store.applyFilters
-            )
-            .presentationDetents([.medium, .large])
-        }
-        .onChange(of: presentsFilter) { _, isPresented in
-            if !isPresented { moreButtonFocused = true }
+        .sheet(isPresented: $presentsFilter, onDismiss: {
+            if let pendingFilters {
+                self.pendingFilters = nil
+                store.applyFilters(pendingFilters)
+            }
+            moreButtonFocused = true
+        }) {
+            LibraryFilterSheet(applied: store.current.filters) { pendingFilters = $0 }
+                .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         }
         .appCanvas()
         .onChange(of: managementRevision, initial: true) { _, _ in guard managementRevision > 0 else { return }; store.refreshAfterManagement() }
@@ -79,10 +79,22 @@ struct LibraryView: View {
     }
 
     private var searchPrompt: LocalizedStringKey {
-        "library.search.works"
+        switch store.selectedScope {
+        case .books: "library.search.works"
+        case .series: "library.search.series"
+        case .authors: "library.search.authors"
+        }
+    }
+
+    private var usesLibraryMenu: Bool {
+        dynamicTypeSize.isAccessibilitySize || store.libraryOptions.count > 3
     }
 
     private var scopePicker: some View {
+        libraryPicker.pickerStyle(.segmented)
+    }
+
+    private var libraryPicker: some View {
         Picker("library.scope.accessibility", selection: Binding(
             get: { store.selectedLibraryID },
             set: { store.selectLibrary($0) }
@@ -92,8 +104,6 @@ struct LibraryView: View {
                 Text(option.name).tag(Optional(option.id))
             }
         }
-        .pickerStyle(.segmented)
-        .padding(.vertical, .space2)
         .accessibilityIdentifier("library.sourcePicker")
     }
 
@@ -101,10 +111,13 @@ struct LibraryView: View {
     private var resultsHeader: some View {
         VStack(alignment: .leading, spacing: .space1) {
             HStack(spacing: .space1) {
+                if store.selectedScope == .books && usesLibraryMenu {
+                    libraryPicker.pickerStyle(.menu).frame(minHeight: .iosMinimumTouchTarget)
+                }
                 if case .ready(_, let total) = store.current.results {
                     Text(
                         String(
-                            format: String(localized: "library.results.works.format", locale: locale),
+                            format: String(localized: countFormat, locale: locale),
                             locale: locale,
                             total
                         )
@@ -126,7 +139,14 @@ struct LibraryView: View {
             }
 
         }
-        .frame(minHeight: .iosMinimumTouchTarget, alignment: .top)
+    }
+
+    private var countFormat: String.LocalizationValue {
+        switch store.selectedScope {
+        case .books: "library.results.works.format"
+        case .series: "library.results.series.format"
+        case .authors: "library.results.authors.format"
+        }
     }
 
     private var activeReadingFilters: [LibraryReadingStatus] {
@@ -185,7 +205,11 @@ struct LibraryView: View {
         case .empty:
             emptyResultsView
         case .ready(let items, _):
-            worksContent(items.compactMap(\.book))
+            if store.selectedScope == .books {
+                worksContent(items.compactMap(\.book))
+            } else {
+                groupingContent(items.compactMap(\.grouping))
+            }
             PaginationStatusView(
                 isLoading: store.current.isLoadingNextPage,
                 hasError: store.current.hasPaginationError,
@@ -216,7 +240,11 @@ struct LibraryView: View {
     }
 
     private var emptyTitle: LocalizedStringKey {
-        "library.empty.works.title"
+        switch store.selectedScope {
+        case .books: "library.empty.works.title"
+        case .series: "library.empty.series.title"
+        case .authors: "library.empty.authors.title"
+        }
     }
 
     @ViewBuilder
@@ -315,6 +343,18 @@ struct LibraryView: View {
 
     @ToolbarContentBuilder
     private var libraryToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Picker("library.scope.accessibility", selection: Binding(
+                get: { store.selectedScope },
+                set: store.selectScope
+            )) {
+                Text("library.scope.books").tag(LibraryScope.books)
+                Text("library.scope.series").tag(LibraryScope.series)
+                Text("library.scope.authors").tag(LibraryScope.authors)
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("library.browse")
+        }
         if store.selectedScope == .books {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -529,16 +569,13 @@ private struct LibraryFilterSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            AppGroupedList {
                 Section("library.filter.reading.section") {
                     filterRow("library.reading.unread", value: .unread, selection: $draft.readingStatus)
                     filterRow("library.reading.reading", value: .reading, selection: $draft.readingStatus)
                     filterRow("library.reading.finished", value: .finished, selection: $draft.readingStatus)
                 }
             }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(theme.canvas)
             .safeAreaInset(edge: .bottom) {
                 PrimaryActionButton("library.filter.apply") {
                     onApply(draft)
@@ -546,7 +583,7 @@ private struct LibraryFilterSheet: View {
                 }
                 .padding(.horizontal, .space2)
                 .padding(.vertical, .space1)
-                .background(theme.canvas)
+                .background(theme.navigation)
             }
             .navigationTitle("library.filter.title")
             .navigationBarTitleDisplayMode(.inline)
@@ -568,27 +605,9 @@ private struct LibraryFilterSheet: View {
         value: Value,
         selection: Binding<Value?>
     ) -> some View {
-        Button {
+        AppSelectionRow(Text(title), selected: selection.wrappedValue == value) {
             selection.wrappedValue = selection.wrappedValue == value ? nil : value
-        } label: {
-            HStack {
-                Text(title).foregroundStyle(Color.primary)
-                Spacer()
-                if selection.wrappedValue == value {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(theme.brandAccent)
-                        .accessibilityHidden(true)
-                } else {
-                    Image(systemName: "circle")
-                        .foregroundStyle(theme.textTertiary)
-                        .accessibilityHidden(true)
-                }
-            }
-            .frame(minHeight: .iosMinimumTouchTarget)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selection.wrappedValue == value ? .isSelected : [])
     }
 }
 

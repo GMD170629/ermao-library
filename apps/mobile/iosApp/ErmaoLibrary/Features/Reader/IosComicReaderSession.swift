@@ -8,7 +8,6 @@ import UIKit
 @MainActor
 final class IosComicReaderSession: NSObject, ObservableObject {
     private let navigationQueue = IosReaderNavigationQueue()
-    static let progressSaveDebounceMilliseconds = 500
 
     @Published private(set) var phase: IosReaderSessionPhase = .opening
     @Published private(set) var navigator: IosComicNavigatorViewController?
@@ -37,8 +36,7 @@ final class IosComicReaderSession: NSObject, ObservableObject {
     private let comicPageServer: (any ErmaoShared.ComicPageServerPort)?
     private let preferencesStore: IosReaderPreferencesStore
     private var openedPublication: IosOpenedReadiumPublication?
-    private var pendingSave: Task<Void, Never>?
-    private var latestLocationChange: Locator?
+    private let progressCapture = IosReaderProgressCapture()
     private var didOpen = false
 
     init(
@@ -75,10 +73,6 @@ final class IosComicReaderSession: NSObject, ObservableObject {
         self.deviceIdentity = deviceIdentity
         self.remoteSource = remoteSource
         self.comicPageServer = comicPageServer
-    }
-
-    deinit {
-        pendingSave?.cancel()
     }
 
     var pageCount: Int { pages.count }
@@ -253,8 +247,7 @@ final class IosComicReaderSession: NSObject, ObservableObject {
     func close() async throws {
         guard phase != .closed else { return }
         phase = .closing
-        pendingSave?.cancel()
-        try? await persistCurrentPage(waitForSynchronization: false)
+        await progressCapture.flush(waitForSynchronization: false)
         try? await progressStore.retryPendingUpload()
         try? await progressStore.awaitPendingUpload()
         progressCoordination?.close()
@@ -267,8 +260,7 @@ final class IosComicReaderSession: NSObject, ObservableObject {
     }
 
     func flushProgress() async {
-        pendingSave?.cancel()
-        try? await persistCurrentPage()
+        await progressCapture.flush()
     }
 
     private func restorePage(
@@ -329,19 +321,21 @@ final class IosComicReaderSession: NSObject, ObservableObject {
             presentationError = .engineError
             return
         }
-        latestLocationChange = locator
         pageIndex = page.pageIndex
-        pendingSave?.cancel()
-        pendingSave = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(Self.progressSaveDebounceMilliseconds))
-            guard !Task.isCancelled else { return }
-            await self?.flushProgress()
+        progressCapture.record { [weak self] synchronize in
+            guard let self else { return true }
+            do {
+                try await self.persistPage(locator, waitForSynchronization: synchronize)
+                return true
+            } catch {
+                self.presentationError = .persistenceFailed
+                return false
+            }
         }
     }
 
-    private func persistCurrentPage(waitForSynchronization: Bool = true) async throws {
+    private func persistPage(_ locator: Locator, waitForSynchronization: Bool) async throws {
         guard phase == .reading || phase == .background || phase == .closing,
-              let locator = latestLocationChange,
               let page = page(for: locator)
         else { return }
         guard let position = makePosition(page: page, locator: locator) else { return }
@@ -414,7 +408,13 @@ final class IosComicReaderSession: NSObject, ObservableObject {
             capturedAtEpochMillis: snapshot.capturedAtEpochMillis,
             position: snapshot.position
         )
-        try? await progressCoordination?.acceptRemote(position: local, snapshot: snapshot)
+        await progressCapture.discardPending()
+        do {
+            try await progressCoordination?.acceptRemote(position: local, snapshot: snapshot)
+        } catch {
+            remoteProgressActionFailed = true
+            return
+        }
         setRemoteProgress(nil)
     }
 

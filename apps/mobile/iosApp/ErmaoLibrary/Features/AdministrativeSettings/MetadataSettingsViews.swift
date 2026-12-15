@@ -9,7 +9,7 @@ struct MetadataProvidersView: View {
 
     var body: some View {
         AdministrativeStateView(state: state, retry: load) { providers in
-            SettingsList {
+            AppGroupedList {
                 Section(copy[.provider]) {
                     ForEach(Array(providers.enumerated()), id: \.element.id) { index, provider in
                         HStack {
@@ -67,7 +67,7 @@ struct MetadataProviderDetailView: View {
     var body: some View {
         AdministrativeStateView(state: state, retry: load) { _ in
             if let binding = Binding($configuration) {
-                SettingsForm {
+                AppForm {
                     Section(copy[.provider]) {
                         SettingsValueRow(LocalizedStringKey(copy[.provider]), value: providerName(binding.wrappedValue.provider))
                     }

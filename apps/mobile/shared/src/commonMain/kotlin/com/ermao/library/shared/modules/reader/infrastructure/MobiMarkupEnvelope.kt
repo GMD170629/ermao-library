@@ -20,7 +20,12 @@ class MobiMarkupEnvelope {
 
     private companion object {
         // Anchor to the real root: a fake <html> in a comment or CDATA must never match.
-        val ROOT = Regex("""^\s*(?:<\?xml\b[^?]*\?>\s*)?(<html\b[^>]*>)""", RegexOption.IGNORE_CASE)
+        // Some HUFF/CDIC books use an HTML5 doctype before an unnamespaced root.
+        // Keep the preamble untouched for the shared XML safety pass.
+        val ROOT = Regex(
+            """^\uFEFF?\s*(?:<\?xml\b[^?]*\?>\s*)?(?:<!DOCTYPE\s+html\s*>\s*)?(<html(?=[\s>])[^>]*>)""",
+            RegexOption.IGNORE_CASE,
+        )
         val DEFAULT_NAMESPACE = Regex("""\sxmlns\s*=""", RegexOption.IGNORE_CASE)
         val MBP_NAMESPACE = Regex("""\sxmlns:mbp\s*=""", RegexOption.IGNORE_CASE)
     }

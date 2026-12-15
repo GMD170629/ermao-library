@@ -99,11 +99,7 @@ private struct ServerEmptyGateView: View {
         ScrollView {
             VStack(spacing: .space3) {
                 Spacer(minLength: .space5)
-                Image("BrandMark")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 124, height: 124)
-                    .accessibilityHidden(true)
+                AppBrandMark(size: 124)
                 VStack(spacing: .space1Half) {
                     Text("server.empty.title")
                         .appTextStyle(.display)

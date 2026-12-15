@@ -3,6 +3,18 @@ package com.ermao.library.shared.modules.reader.domain
 /** Transient TOC projection; the native renderer remains the owner of its locator. */
 data class ReaderNavigationEntry(val id: String, val href: String, val depth: Int)
 
+private fun String.resourceKey(): String = substringBefore('#').removePrefix("./")
+
+/** Bound locator matching to the chapters in one resource, preserving ambiguous peers. */
+class ReaderNavigationIndex(entries: List<ReaderNavigationEntry>) {
+    private val byResource = entries.filter { it.href.substringBefore('#').isNotBlank() }.groupBy { it.href.resourceKey() }
+
+    fun currentId(currentHref: String, fragments: Set<String>, cssSelector: String?): String? {
+        val candidates = byResource[currentHref.resourceKey()] ?: return null
+        return resolveCurrentReaderNavigationEntryId(candidates, currentHref, fragments, cssSelector)
+    }
+}
+
 /** Resolve only evidenced targets. Duplicate peer targets cannot identify a unique chapter. */
 fun resolveCurrentReaderNavigationEntryId(
     entries: List<ReaderNavigationEntry>,
@@ -13,7 +25,7 @@ fun resolveCurrentReaderNavigationEntryId(
     if (currentHref.isNullOrBlank()) return null
     val candidates = entries.filter { entry ->
         entry.href.substringBefore('#').isNotBlank() &&
-            entry.href.substringBefore('#').removePrefix("./") == currentHref.substringBefore('#').removePrefix("./")
+            entry.href.resourceKey() == currentHref.resourceKey()
     }
     val evidenced = candidates.filter { entry ->
         entry.href.substringAfter('#', "").isNotEmpty() &&
@@ -33,9 +45,7 @@ fun matchesReaderNavigationHref(
     fragments: Set<String> = emptySet(),
     cssSelector: String? = null,
 ): Boolean {
-    if (currentHref.substringBefore('#').removePrefix("./") !=
-        expectedHref.substringBefore('#').removePrefix("./")
-    ) return false
+    if (currentHref.resourceKey() != expectedHref.resourceKey()) return false
     val fragment = expectedHref.substringAfter('#', "")
     if (fragment.isEmpty()) return true
     return currentHref.substringAfter('#', "") == fragment || fragment in fragments ||

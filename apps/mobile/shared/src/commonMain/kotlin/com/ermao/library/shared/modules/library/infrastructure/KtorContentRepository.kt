@@ -38,6 +38,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import io.ktor.http.encodeURLPathPart
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -598,6 +599,8 @@ private data class ResourceReadingUnitsPayloadWire(
     val currentChapterSortOrder: Int? = null,
     val currentPageNumber: Int? = null,
     val progress: Double,
+    // v5 also returns a display projection. The reader owns its exact position.
+    val presentation: JsonObject? = null,
 ) {
     fun toDomain() = ResourceReadingUnitsPage(
         bookId = bookId,

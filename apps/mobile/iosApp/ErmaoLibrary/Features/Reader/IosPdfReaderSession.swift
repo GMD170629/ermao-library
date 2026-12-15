@@ -4,7 +4,6 @@ import Foundation
 @MainActor
 final class IosPdfReaderSession: NSObject, ObservableObject {
     private let navigationQueue = IosReaderNavigationQueue()
-    static let progressSaveDebounceMilliseconds = 500
 
     @Published private(set) var phase: IosReaderSessionPhase = .opening
     @Published private(set) var navigator: IosPdfiumNavigatorViewController?
@@ -38,7 +37,7 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
     private let bookID: String
     private let publishProgressUpdate: @MainActor (ErmaoShared.ReaderProgressPresentationUpdate) -> Void
     private let deviceIdentity: IosReaderDeviceIdentity
-    private var pendingSave: Task<Void, Never>?
+    private let progressCapture = IosReaderProgressCapture()
     private var didOpen = false
 
     init(
@@ -84,10 +83,6 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
         self.bookID = bookID
         self.publishProgressUpdate = publishProgressUpdate
         self.deviceIdentity = deviceIdentity
-    }
-
-    deinit {
-        pendingSave?.cancel()
     }
 
     var pageLabel: String { "\(pageIndex + 1) / \(canonicalPageCount)" }
@@ -220,8 +215,7 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
     func close() async throws {
         guard phase != .closed else { return }
         phase = .closing
-        pendingSave?.cancel()
-        try? await persistCurrentPage(waitForSynchronization: false)
+        await progressCapture.flush(waitForSynchronization: false)
         try? await progressStore.retryPendingUpload()
         try? await progressStore.awaitPendingUpload()
         progressCoordination?.close()
@@ -230,8 +224,7 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
     }
 
     func flushProgress() async {
-        pendingSave?.cancel()
-        try? await persistCurrentPage()
+        await progressCapture.flush()
     }
 
     private func restorePage(
@@ -262,10 +255,9 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
         return index
     }
 
-    private func persistCurrentPage(waitForSynchronization: Bool = true) async throws {
+    private func persistPage(_ index: Int, waitForSynchronization: Bool) async throws {
         guard phase == .reading || phase == .background || phase == .closing
         else { return }
-        guard let index = navigator?.pageIndex else { return }
         guard let position = makePosition(index: index) else { return }
         try await progressStore.save(position: position)
         if waitForSynchronization {
@@ -418,12 +410,17 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
             presentationError = .pdfPageLoadFailed
             return
         }
+        guard index != pageIndex else { return }
         pageIndex = index
-        pendingSave?.cancel()
-        pendingSave = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(Self.progressSaveDebounceMilliseconds))
-            guard !Task.isCancelled else { return }
-            await self?.flushProgress()
+        progressCapture.record { [weak self] synchronize in
+            guard let self else { return true }
+            do {
+                try await self.persistPage(index, waitForSynchronization: synchronize)
+                return true
+            } catch {
+                self.presentationError = .persistenceFailed
+                return false
+            }
         }
     }
 
@@ -453,7 +450,13 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
             capturedAtEpochMillis: snapshot.capturedAtEpochMillis,
             position: snapshot.position
         )
-        try? await progressCoordination?.acceptRemote(position: local, snapshot: snapshot)
+        await progressCapture.discardPending()
+        do {
+            try await progressCoordination?.acceptRemote(position: local, snapshot: snapshot)
+        } catch {
+            remoteProgressActionFailed = true
+            return
+        }
         setRemoteProgress(nil)
     }
 

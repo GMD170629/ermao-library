@@ -2,6 +2,8 @@ import SwiftUI
 
 struct AppTheme: Equatable, Sendable {
     let canvas: Color
+    let navigation: Color
+    let danger: Color
     let surface: Color
     let surfaceRaised: Color
     let textPrimary: Color
@@ -15,6 +17,8 @@ struct AppTheme: Equatable, Sendable {
 
     static let app = AppTheme(
         canvas: Color(hex: GeneratedDesignTokens.App.canvas),
+        navigation: Color(hex: GeneratedDesignTokens.App.navigation),
+        danger: Color(hex: GeneratedDesignTokens.App.danger),
         surface: Color(hex: GeneratedDesignTokens.App.surface),
         surfaceRaised: Color(hex: GeneratedDesignTokens.App.surfaceRaised),
         textPrimary: Color(hex: GeneratedDesignTokens.App.textPrimary),
@@ -51,6 +55,90 @@ extension EnvironmentValues {
 extension View {
     func appCanvas() -> some View {
         modifier(AppCanvasModifier())
+    }
+}
+
+/// Native grouped lists and forms share the same paper, separators and page gutters.
+struct AppGroupedList<Content: View>: View {
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        List { content.modifier(AppGroupedRows()) }
+            .modifier(AppGroupedSurface())
+    }
+}
+
+struct AppForm<Content: View>: View {
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        Form { content.modifier(AppGroupedRows()) }
+            .modifier(AppGroupedSurface())
+    }
+}
+
+private struct AppGroupedRows: ViewModifier {
+    @Environment(\.appTheme) private var theme
+
+    func body(content: Content) -> some View {
+        content
+            .listRowBackground(theme.surfaceRaised)
+            .listRowSeparatorTint(theme.divider)
+    }
+}
+
+private struct AppGroupedSurface: ViewModifier {
+    @Environment(\.appTheme) private var theme
+
+    func body(content: Content) -> some View {
+        content
+            .appGroupedLayout()
+            .appGroupedCanvas()
+            .tint(theme.actionAccent)
+    }
+}
+
+private struct AppGroupedCanvas: ViewModifier {
+    @Environment(\.appTheme) private var theme
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(theme.textPrimary)
+            .background(theme.navigation.ignoresSafeArea())
+    }
+}
+
+extension View {
+    func appGroupedLayout() -> some View {
+        listStyle(.insetGrouped)
+            .listSectionSpacing(.custom(CGFloat(GeneratedDesignTokens.Settings.sectionSpacing)))
+            .contentMargins(.horizontal, .space2, for: .scrollContent)
+            .contentMargins(.top, .space1Half, for: .scrollContent)
+            .contentMargins(.bottom, .space2, for: .scrollContent)
+            .scrollContentBackground(.hidden)
+    }
+
+    func appGroupedCanvas() -> some View {
+        modifier(AppGroupedCanvas())
+    }
+
+    func appSearch(text: Binding<String>, prompt: Text) -> some View {
+        searchable(text: text, placement: .navigationBarDrawer(displayMode: .always), prompt: prompt)
+            .scrollDismissesKeyboard(.interactively)
+    }
+
+    func appSegmentBar() -> some View {
+        pickerStyle(.segmented)
+            .padding(.horizontal, .space2)
+            .padding(.vertical, .space1)
     }
 }
 

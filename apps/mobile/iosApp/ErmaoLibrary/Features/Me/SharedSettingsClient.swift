@@ -56,7 +56,7 @@ actor SharedSettingsClient: SettingsClient {
         )
         let value: ErmaoShared.PersonalAvatar = try settingsValue(result)
         return SettingsAvatarContent(
-            data: data(from: value.bytes),
+            data: value.bytes.foundationData(),
             contentType: value.contentType,
             etag: value.etag,
             notModified: value.notModified
@@ -67,7 +67,7 @@ actor SharedSettingsClient: SettingsClient {
         let result = try await repository.uploadAvatar(
             context: context,
             upload: ErmaoShared.PersonalAvatarUpload(
-                bytes: kotlinBytes(from: upload.data),
+                bytes: try IosBinaryData.shared.bytes(data: upload.data),
                 mimeType: mapAvatarMimeType(upload.mimeType)
             )
         )
@@ -162,17 +162,5 @@ actor SharedSettingsClient: SettingsClient {
         case "Transport": .transport
         default: .protocolViolation
         }
-    }
-
-    private func data(from bytes: KotlinByteArray) -> Data {
-        Data((0..<Int(bytes.size)).map { UInt8(bitPattern: bytes.get(index: Int32($0))) })
-    }
-
-    private func kotlinBytes(from data: Data) -> KotlinByteArray {
-        let bytes = KotlinByteArray(size: Int32(data.count))
-        for (index, value) in data.enumerated() {
-            bytes.set(index: Int32(index), value: Int8(bitPattern: value))
-        }
-        return bytes
     }
 }

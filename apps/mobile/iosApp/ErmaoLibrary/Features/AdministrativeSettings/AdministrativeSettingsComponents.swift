@@ -66,7 +66,7 @@ struct AdministrativeSettingsDestination: View {
                     .navigationTitle("tab.me")
             }
         }
-        .settingsPageSurface()
+        .appGroupedCanvas()
         .environment(\.administrativeCopy, store.copy)
     }
 }
@@ -87,7 +87,7 @@ struct AdministrativeStateView<Value: Equatable & Sendable, Content: View>: View
         case let .loaded(value):
             content(value)
         case let .failed(failure):
-            AdministrativeEmptyView(title: copy[.requestFailed], systemImage: "exclamationmark.triangle", detail: failure.code, actionTitle: copy[.retry], action: retry)
+            AdministrativeEmptyView(title: copy.failureMessage(failure), systemImage: "exclamationmark.triangle", actionTitle: copy[.retry], action: retry)
         }
     }
 }
@@ -209,7 +209,7 @@ struct ActivityOverlayModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .bottom, spacing: 0) {
-            if let notice = store.notice, notice.style != .success {
+            if let notice = store.notice, notice.style != .success, !notice.presentedInline {
                 AdministrativeNoticeView(notice: notice) { store.replaceNotice(nil) }
             }
         }

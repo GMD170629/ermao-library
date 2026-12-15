@@ -22,7 +22,13 @@ actor SharedContentClient: ContentClient {
                 progress: item.progress
             ),
             resourceTitle: item.resourceTitle,
-            positionLabel: item.narrator ?? item.chapter
+            positionLabel: item.narrator ?? item.chapter,
+            readerType: item.readerType,
+            resumeResourceID: item.resumeResourceId,
+            lastReadAt: item.lastReadAt.flatMap { raw in
+                (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(raw))
+                    ?? (try? Date.ISO8601FormatStyle().parse(raw))
+            }
         )
     }
 
@@ -317,7 +323,7 @@ actor SharedContentClient: ContentClient {
     func fetchCoverData(context: ContentRequestContext, reference: CoverReference) async throws -> Data {
         let result = try await repository.loadCover(context: sharedContext(context), apiPath: reference.path, etag: nil)
         let value: ErmaoShared.AuthenticatedCover = try contentValue(result)
-        return Data((0..<Int(value.bytes.size)).map { UInt8(bitPattern: value.bytes.get(index: Int32($0))) })
+        return value.bytes.foundationData()
     }
 
     private func sharedContext(_ value: ContentRequestContext) -> ErmaoShared.ContentRequestContext {

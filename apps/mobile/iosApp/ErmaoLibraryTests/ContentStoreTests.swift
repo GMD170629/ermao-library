@@ -10,6 +10,17 @@ import XCTest
 
 @MainActor
 final class ContentStoreTests: XCTestCase {
+    func testHomePreviewExcludesOnlyFeaturedIDAndPreservesHistory() {
+        let books = [work("a"), work("b"), work("c")]
+        XCTAssertEqual(HomeStore.recentPreview(books, excluding: "b").map(\.id), ["a", "c"])
+        XCTAssertTrue(HomeStore.recentPreview([work("a")], excluding: "a").isEmpty)
+        XCTAssertEqual(HomeStore.recentPreview(books + books, excluding: nil).map(\.id), ["a", "b", "c"])
+        XCTAssertEqual(books.map(\.id), ["a", "b", "c"])
+        let audio = ContinueReadingItem(book: books[0], resourceTitle: nil, positionLabel: "Track 2", readerType: "AUDIO")
+        XCTAssertTrue(audio.isAudio)
+        XCTAssertEqual(audio.position, "Track 2")
+    }
+
     func testBookRootIdentitySurvivesItsBoundAudioResource() {
         let resource = BookResource(id: "audio", bookID: "book", sourceNodeID: "root",
             title: "Old resource title", format: "AUDIOBOOK_DIR", sizeLabel: nil,

@@ -119,14 +119,15 @@
 		B19500000000000000000195 /* IosFb2PublicationFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = F19400000000000000000194 /* IosFb2PublicationFactory.swift */; };
 		B19600000000000000000196 /* IosImageDirectoryPublicationFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = F19600000000000000000196 /* IosImageDirectoryPublicationFactory.swift */; };
 		B19700000000000000000197 /* IosArchiveCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F19700000000000000000197 /* IosArchiveCore.swift */; };
-		B19800000000000000000198 /* 04 归山.cbr in Resources */ = {isa = PBXBuildFile; fileRef = F19800000000000000000198 /* 04 归山.cbr */; };
-		B19900000000000000000199 /* 02 雨师借伞.rar in Resources */ = {isa = PBXBuildFile; fileRef = F19900000000000000000199 /* 02 雨师借伞.rar */; };
+		B19800000000000000000198 /* reader-pages.cbr in Resources */ = {isa = PBXBuildFile; fileRef = F19800000000000000000198 /* reader-pages.cbr */; };
+		B19900000000000000000199 /* reader-pages.rar in Resources */ = {isa = PBXBuildFile; fileRef = F19900000000000000000199 /* reader-pages.rar */; };
 		B19100000000000000000191 /* ShukuPdfium.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = F19100000000000000000191 /* ShukuPdfium.xcframework */; };
 		B19300000000000000000193 /* Pdfium.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = F19300000000000000000193 /* Pdfium.xcframework */; };
 		B19400000000000000000194 /* Pdfium.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = F19300000000000000000193 /* Pdfium.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		B08700000000000000000087 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = F08700000000000000000087 /* libsqlite3.tbd */; };
 		B02000000000000000000020 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F02000000000000000000020 /* Assets.xcassets */; };
 		B02100000000000000000021 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = F02100000000000000000021 /* Localizable.xcstrings */; };
+		BE2100000000000000000021 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = FE2100000000000000000021 /* InfoPlist.xcstrings */; };
 		B02200000000000000000022 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F02200000000000000000022 /* PrivacyInfo.xcprivacy */; };
 		B12400000000000000000124 /* ReaderFonts in Resources */ = {isa = PBXBuildFile; fileRef = F12400000000000000000124 /* ReaderFonts */; };
 		B03000000000000000000030 /* SessionStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F03000000000000000000030 /* SessionStoreTests.swift */; };
@@ -194,7 +195,7 @@
 		C22600000000000000000226 /* reader-v5-pdf.json in Resources */ = {isa = PBXBuildFile; fileRef = D22600000000000000000226; };
 		C22700000000000000000227 /* reader-v5-comic.json in Resources */ = {isa = PBXBuildFile; fileRef = D22700000000000000000227; };
 		C22800000000000000000228 /* reader-v5-audio.json in Resources */ = {isa = PBXBuildFile; fileRef = D22800000000000000000228; };
-		C22900000000000000000229 /* reader-v5-physical.epub in Resources */ = {isa = PBXBuildFile; fileRef = D22900000000000000000229; };
+		C22900000000000000000229 /* reader-v2.epub in Resources */ = {isa = PBXBuildFile; fileRef = D22900000000000000000229; };
 		C23000000000000000000230 /* reader-safety-v2-conformance-suite.json in Resources */ = {isa = PBXBuildFile; fileRef = D23000000000000000000230; };
 		C23100000000000000000231 /* reader-safety-v2-manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = D23100000000000000000231; };
 /* End PBXBuildFile section */
@@ -329,11 +330,12 @@
 		F19400000000000000000194 /* IosFb2PublicationFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosFb2PublicationFactory.swift; sourceTree = "<group>"; };
 		F19600000000000000000196 /* IosImageDirectoryPublicationFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosImageDirectoryPublicationFactory.swift; sourceTree = "<group>"; };
 		F19700000000000000000197 /* IosArchiveCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosArchiveCore.swift; sourceTree = "<group>"; };
-		F19800000000000000000198 /* 04 归山.cbr */ = {isa = PBXFileReference; lastKnownFileType = file; name = "04 归山.cbr"; path = "../../../books/comics/山海邮差/典藏版/终章/04 归山.cbr"; sourceTree = SOURCE_ROOT; };
-		F19900000000000000000199 /* 02 雨师借伞.rar */ = {isa = PBXFileReference; lastKnownFileType = file; name = "02 雨师借伞.rar"; path = "../../../books/comics/山海邮差/单行本/02 雨师借伞.rar"; sourceTree = SOURCE_ROOT; };
+		F19800000000000000000198 /* reader-pages.cbr */ = {isa = PBXFileReference; lastKnownFileType = file; name = "reader-pages.cbr"; path = "../../../test-data/library/comics/reader-pages.cbr"; sourceTree = SOURCE_ROOT; };
+		F19900000000000000000199 /* reader-pages.rar */ = {isa = PBXFileReference; lastKnownFileType = file; name = "reader-pages.rar"; path = "../../../test-data/library/comics/reader-pages.rar"; sourceTree = SOURCE_ROOT; };
 		F08700000000000000000087 /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.text-based-dylib-definition; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
 		F02000000000000000000020 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F02100000000000000000021 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		FE2100000000000000000021 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		F02200000000000000000022 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		F12400000000000000000124 /* ReaderFonts */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ReaderFonts; path = ../../web/public/fonts/reader; sourceTree = SOURCE_ROOT; };
 		F02300000000000000000023 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -399,7 +401,7 @@
 		D22600000000000000000226 /* reader-v5-pdf.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "reader-v5-pdf.json"; path = "../../../packages/reader-contracts/fixtures/reader-v5/pdf.json"; sourceTree = SOURCE_ROOT; };
 		D22700000000000000000227 /* reader-v5-comic.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "reader-v5-comic.json"; path = "../../../packages/reader-contracts/fixtures/reader-v5/comic.json"; sourceTree = SOURCE_ROOT; };
 		D22800000000000000000228 /* reader-v5-audio.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "reader-v5-audio.json"; path = "../../../packages/reader-contracts/fixtures/reader-v5/audio.json"; sourceTree = SOURCE_ROOT; };
-		D22900000000000000000229 /* reader-v5-physical.epub */ = {isa = PBXFileReference; lastKnownFileType = file; name = "reader-v5-physical.epub"; path = "../../../test-data/library/epub/reader-v2.epub"; sourceTree = SOURCE_ROOT; };
+		D22900000000000000000229 /* reader-v2.epub */ = {isa = PBXFileReference; lastKnownFileType = file; name = "reader-v2.epub"; path = "../../../test-data/library/epub/reader-v2.epub"; sourceTree = SOURCE_ROOT; };
 		D23000000000000000000230 /* reader-safety-v2-conformance-suite.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "reader-safety-v2-conformance-suite.json"; path = "../../../packages/reader-contracts/fixtures/reader-safety-v2/conformance-suite.json"; sourceTree = SOURCE_ROOT; };
 		D23100000000000000000231 /* reader-safety-v2-manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "reader-safety-v2-manifest.json"; path = "../../../packages/reader-contracts/fixtures/reader-safety-v2/manifest.json"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
@@ -510,8 +512,8 @@
 				F08900000000000000000089 /* MobiCoreTests.swift */,
 				F16000000000000000000160 /* MobiPublicationFactoryTests.swift */,
 				F18300000000000000000183 /* CbzPublicationTests.swift */,
-				F19800000000000000000198 /* 04 归山.cbr */,
-				F19900000000000000000199 /* 02 雨师借伞.rar */,
+				F19800000000000000000198 /* reader-pages.cbr */,
+				F19900000000000000000199 /* reader-pages.rar */,
 				F18700000000000000000187 /* PdfReaderTests.swift */,
 				E13800000000000000000138 /* DownloadStoreTests.swift */,
 				E13900000000000000000139 /* DownloadManagementAdapterTests.swift */,
@@ -638,6 +640,7 @@
 			children = (
 				F02000000000000000000020 /* Assets.xcassets */,
 				F02100000000000000000021 /* Localizable.xcstrings */,
+				FE2100000000000000000021 /* InfoPlist.xcstrings */,
 				F02200000000000000000022 /* PrivacyInfo.xcprivacy */,
 				F12400000000000000000124 /* ReaderFonts */,
 				F02300000000000000000023 /* Info.plist */,
@@ -934,6 +937,7 @@
 			files = (
 				B02000000000000000000020 /* Assets.xcassets in Resources */,
 				B02100000000000000000021 /* Localizable.xcstrings in Resources */,
+				BE2100000000000000000021 /* InfoPlist.xcstrings in Resources */,
 				B02200000000000000000022 /* PrivacyInfo.xcprivacy in Resources */,
 				B12400000000000000000124 /* ReaderFonts in Resources */,
 			);
@@ -954,7 +958,7 @@
 				C22600000000000000000226 /* reader-v5-pdf.json in Resources */,
 				C22700000000000000000227 /* reader-v5-comic.json in Resources */,
 				C22800000000000000000228 /* reader-v5-audio.json in Resources */,
-				C22900000000000000000229 /* reader-v5-physical.epub in Resources */,
+				C22900000000000000000229 /* reader-v2.epub in Resources */,
 				C23000000000000000000230 /* reader-safety-v2-conformance-suite.json in Resources */,
 				C23100000000000000000231 /* reader-safety-v2-manifest.json in Resources */,
 				B09000000000000000000090 /* 01-basic-mobi6.mobi in Resources */,
@@ -980,8 +984,8 @@
 				B11000000000000000000110 /* negative-truncated.mobi in Resources */,
 				B11100000000000000000111 /* negative-corrupt-record-offset.mobi in Resources */,
 				B11200000000000000000112 /* negative-pseudo.mobi in Resources */,
-				B19800000000000000000198 /* 04 归山.cbr in Resources */,
-				B19900000000000000000199 /* 02 雨师借伞.rar in Resources */,
+				B19800000000000000000198 /* reader-pages.cbr in Resources */,
+				B19900000000000000000199 /* reader-pages.rar in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1015,7 +1019,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\ncd \"$SRCROOT/..\"\npython3 iosApp/verify_readium.py\n./gradlew generateDesignTokens :shared:embedAndSignAppleFrameworkForXcode\n";
+			shellScript = "set -euo pipefail\ncd \"$SRCROOT/..\"\npython3 iosApp/verify_readium.py\n./gradlew --configure-on-demand :generateDesignTokens :shared:embedAndSignAppleFrameworkForXcode\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

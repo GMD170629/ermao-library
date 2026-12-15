@@ -23,17 +23,13 @@ struct AboutSettingsView: View {
                             .foregroundStyle(theme.textSecondary)
                             .textSelection(.enabled)
                     } else {
-                        VStack(alignment: .trailing, spacing: .spaceHalf) {
-                            Text("settings.about.unavailable")
-                                .foregroundStyle(theme.textTertiary)
-                            Button("common.retry") {
-                                Task { await viewModel.loadServerVersionIfNeeded(force: true) }
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(theme.actionAccent)
-                            .frame(minHeight: .iosMinimumTouchTarget)
-                            .accessibilityHint(Text("settings.about.serverVersion.retry.hint"))
+                        Button("common.retry") {
+                            Task { await viewModel.loadServerVersionIfNeeded(force: true) }
                         }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(theme.actionAccent)
+                        .frame(minHeight: .iosMinimumTouchTarget)
+                        .accessibilityHint(Text("settings.about.serverVersion.retry.hint"))
                     }
                 }
             }

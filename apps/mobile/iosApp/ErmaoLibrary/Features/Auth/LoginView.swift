@@ -6,6 +6,7 @@ struct LoginView: View {
     var canCancel = false
 
     @Environment(\.appTheme) private var theme
+    @Environment(\.openURL) private var openURL
 
     @FocusState private var focusedField: Field?
     @State private var isShowingServerSwitcher = false
@@ -43,11 +44,7 @@ struct LoginView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: .space3) {
-                    Image("BrandMark")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 88, height: 88)
-                        .accessibilityHidden(true)
+                    AppBrandMark(size: 88)
                     VStack(spacing: .space1) {
                         Text("auth.login.welcome")
                             .appTextStyle(.display)
@@ -118,7 +115,7 @@ struct LoginView: View {
                     }
                     .padding(.space3)
                     .background(
-                        theme.surface,
+                        theme.surfaceRaised,
                         in: RoundedRectangle(
                             cornerRadius: CGFloat(GeneratedDesignTokens.Radii.task),
                             style: .continuous
@@ -132,29 +129,52 @@ struct LoginView: View {
                         action: loginIfValid
                     )
 
-                    HStack(spacing: .space1) {
-                        Button {
-                            isShowingServerSwitcher = true
-                        } label: {
-                            Label("server.switch.action", systemImage: "arrow.triangle.2.circlepath")
-                                .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget)
+                    if store.snapshot.phase == .serverConnectionFailed, !hasInvalidServerAddress,
+                       let url = URL(string: UIApplication.openSettingsURLString) {
+                        VStack(spacing: .spaceHalf) {
+                            Text("auth.network.hint")
+                                .appTextStyle(.label)
+                                .foregroundStyle(theme.textSecondary)
+                                .multilineTextAlignment(.center)
+                            Button { openURL(url) } label: {
+                                Label("auth.network.settings", systemImage: "gearshape")
+                                    .frame(minHeight: .iosMinimumTouchTarget)
+                            }
+                            .foregroundStyle(theme.actionAccent)
+                            .accessibilityIdentifier("auth.network.settings")
                         }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(theme.actionAccent)
-                        .disabled(store.otherServerLoginSummaries.isEmpty)
-                        .accessibilityHint(Text("server.switch.hint"))
-
-                        Button(role: .destructive) {
-                            presentedAlert = .deleteServer
-                        } label: {
-                            Label("server.delete.current.action", systemImage: "trash")
-                                .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(store.selectedLoginProfile == nil)
-                        .accessibilityHint(Text("server.delete.current.hint"))
                     }
-                    .appTextStyle(.label)
+
+                    if !store.otherServerLoginSummaries.isEmpty || store.selectedLoginProfile != nil {
+                        HStack(spacing: .space1) {
+                            if !store.otherServerLoginSummaries.isEmpty {
+                                Button {
+                                    isShowingServerSwitcher = true
+                                } label: {
+                                    Label("server.switch.action", systemImage: "arrow.triangle.2.circlepath")
+                                        .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(theme.actionAccent)
+                                .accessibilityHint(Text("server.switch.hint"))
+                            }
+
+                            if store.selectedLoginProfile != nil {
+                                Button(role: .destructive) {
+                                    presentedAlert = .deleteServer
+                                } label: {
+                                    Label("server.delete.current.action", systemImage: "trash")
+                                        .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(theme.danger)
+                                .accessibilityHint(Text("server.delete.current.hint"))
+                            }
+                        }
+                        .appTextStyle(.label)
+                    }
 
                     Spacer(minLength: .space3)
                     Label("auth.privateDeployment", systemImage: "lock")

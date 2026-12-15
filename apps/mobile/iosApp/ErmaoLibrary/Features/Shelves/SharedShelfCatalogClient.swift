@@ -77,7 +77,7 @@ actor SharedShelfCatalogClient: ShelfCatalogClient {
 enum ShelfCatalogComposition {
     static func makeClient() -> any ShelfCatalogClient {
         #if DEBUG
-        if ProcessInfo.processInfo.environment[ContentUITestFixture.launchEnvironmentKey] == "1" {
+        if ContentUITestFixture.isEnabled {
             return FixtureShelfCatalogClient()
         }
         #endif

@@ -15,7 +15,6 @@ extension SharedAdministrativeSettingsClient {
     }
     nonisolated func date(_ value: String?) -> Date? { guard let value else { return nil }; return ISO8601DateFormatter().date(from: value) }
     nonisolated func date(epoch: KotlinLong?) -> Date? { epoch.map { Date(timeIntervalSince1970: Double($0.int64Value) / 1000) } }
-    nonisolated func data(_ bytes: KotlinByteArray) -> Data { Data((0..<Int(bytes.size)).map { UInt8(bitPattern: bytes.get(index: Int32($0))) }) }
 
     nonisolated func map(_ value: ErmaoShared.KindleSettings) -> KindleSettings { KindleSettings(recipient: value.recipientEmail, smtpConfigured: value.smtpConfigured, senderEmail: value.senderEmail) }
     nonisolated func map(_ value: ErmaoShared.SmtpSettings) -> SMTPSettings { SMTPSettings(host: value.host, port: Int(value.port), encryption: map(value.security), senderEmail: value.fromEmail, username: value.username, senderName: value.fromName, maximumAttachmentMegabytes: value.maximumAttachmentMegabytes?.doubleValue, hasPassword: value.passwordConfigured, replacementPassword: "") }

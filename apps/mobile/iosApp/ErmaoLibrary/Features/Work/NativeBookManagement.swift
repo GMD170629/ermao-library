@@ -266,8 +266,7 @@ final class NativeBookManagementStore: ObservableObject {
                   let mime = type.preferredMIMEType else { throw NativeManagementFileError.invalid }
             let bytes = try Data(contentsOf: url, options: .mappedIfSafe)
             guard !bytes.isEmpty, bytes.count <= 10 * 1024 * 1024 else { throw NativeManagementFileError.invalid }
-            let array = KotlinByteArray(size: Int32(bytes.count))
-            for (index, byte) in bytes.enumerated() { array.set(index: Int32(index), value: Int8(bitPattern: byte)) }
+            let array = try IosBinaryData.shared.bytes(data: bytes)
             let upload = ErmaoShared.CoverUpload(fileName: url.lastPathComponent, mimeType: mime, bytes: array)
             try await session.uploadResourceCover(upload: upload, expectedInteractionId: expectedInteractionId)
         }
@@ -397,9 +396,12 @@ struct NativeManagementMore<Label: View>: View {
     }
 
     var body: some View {
-        Button { isPresented = true } label: { label() }
+        Button { isPresented = true } label: {
+            label()
+                .frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget)
+                .contentShape(Rectangle())
+        }
             .buttonStyle(.plain)
-            .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget)
             .disabled(store == nil && supplementalActions.isEmpty)
             .popover(isPresented: $isPresented, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
                 VStack(spacing: 0) {
@@ -885,7 +887,7 @@ private struct NativeManagementSheet: View {
     private var state: ErmaoShared.ManagementSessionState { store.state }
     var body: some View {
         NavigationStack {
-            Form {
+            AppForm {
                 if store.running { ProgressView() }
                 if store.transportFailed || state.error != nil {
                     managementText(state.error?.code == "KINDLE_ATTACHMENT_TOO_LARGE" ? "management.kindle_too_large" : "nativeManagement.failure.\(state.saveStage?.name ?? "General")").foregroundStyle(.red)
@@ -910,7 +912,11 @@ private struct NativeManagementSheet: View {
                 default: EmptyView()
                 }
             }
-            .navigationTitle(state.target?.title ?? "")
+            .navigationTitle(
+                state.phase.name == "Editing" && state.target?.kind == .book
+                    ? Text("work.action.edit")
+                    : Text(state.target?.title ?? "")
+            )
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

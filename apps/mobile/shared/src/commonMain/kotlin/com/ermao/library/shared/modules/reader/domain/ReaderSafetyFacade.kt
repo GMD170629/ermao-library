@@ -45,8 +45,10 @@ class ReaderSafetyFacade {
             is ReaderSafetyMarkupResult.Rejected -> return result
         }
         var sanitized = prepared.markup
-        sanitized = sanitizeElements(sanitized, ReaderSafetyPolicy.reflowableProfile.sanitizedElements)
-        sanitized = sanitizeElements(sanitized, ReaderSafetyPolicy.reflowableProfile.svgSanitizedElements)
+        if (SANITIZED_ELEMENT_START.containsMatchIn(sanitized)) {
+            sanitized = sanitizeElements(sanitized, ReaderSafetyPolicy.reflowableProfile.sanitizedElements)
+            sanitized = sanitizeElements(sanitized, ReaderSafetyPolicy.reflowableProfile.svgSanitizedElements)
+        }
         sanitized = sanitizeMetaElements(sanitized)
         sanitized = sanitizeAttributes(sanitized)
         sanitized = sanitizeStyleElements(sanitized)
@@ -91,6 +93,55 @@ class ReaderSafetyFacade {
         }
         return ROOT_ELEMENT.find(NON_MARKUP.replace(prepared) { " ".repeat(it.value.length) })
             ?.groups?.get("name")?.value?.lowercase()
+    }
+
+    /**
+     * Inserts the platform's renderer tags into a sanitized chapter, preserving its
+     * original body and qualified head name. Comments, CDATA, processing instructions
+     * and quoted tag attributes cannot provide the insertion point or a viewport.
+     */
+    fun decorateSanitizedHead(markup: String, securityMeta: String, rendererStyle: String): String? {
+        var cursor = 0
+        var headStart = -1
+        var headName: String? = null
+        var hasViewport = false
+        while (cursor < markup.length) {
+            val opening = markup.indexOf('<', cursor)
+            if (opening < 0) return null
+            val specialEnd = specialMarkupEnd(markup, opening)
+            if (specialEnd != null) {
+                cursor = specialEnd
+                continue
+            }
+            val closing = findTagEnd(markup, opening + 1)
+            if (closing < 0) return null
+            cursor = closing + 1
+            val tag = markup.substring(opening, cursor)
+            if (tag.startsWith("</")) {
+                if (headStart >= 0 && tag.substring(2, tag.lastIndex).trimEnd().equals(headName, ignoreCase = true)) {
+                    val viewport = if (hasViewport) "" else DEVICE_VIEWPORT
+                    return markup.replaceRange(headStart, headStart, securityMeta + viewport + rendererStyle)
+                }
+                continue
+            }
+            val name = TAG_NAME.find(tag)?.groups?.get("name")?.value ?: continue
+            when (name.substringAfterLast(':').lowercase()) {
+                "body" -> return null
+                "head" -> {
+                    if (headStart >= 0) return null
+                    if (tag.endsWith("/>")) {
+                        val expanded = ">" + securityMeta + DEVICE_VIEWPORT + rendererStyle + "</$name>"
+                        return markup.replaceRange(closing - 1, cursor, expanded)
+                    }
+                    headStart = cursor
+                    headName = name
+                }
+                "meta" -> if (headStart >= 0 && attributeValue(tag, "name")?.trim().equals("viewport", ignoreCase = true)) {
+                    hasViewport = true
+                }
+            }
+        }
+        return null
     }
 
     /** Applies the generated CSS sanitizer to a standalone stylesheet in memory. */
@@ -254,7 +305,7 @@ class ReaderSafetyFacade {
                 break
             }
             val tag = markup.substring(opening, closing + 1)
-            val rawElement = TAG_NAME.find(tag)?.groups?.get("name")?.value
+            val rawElement = if ('=' in tag) TAG_NAME.find(tag)?.groups?.get("name")?.value else null
             if (rawElement == null) {
                 output.append(tag)
             } else {
@@ -431,6 +482,7 @@ class ReaderSafetyFacade {
     }
 
     private fun replaceGeneratedEntitiesForParsing(markup: String): String {
+        if ('&' !in markup) return markup
         fun replaceMarkup(segment: String): String = NAMED_ENTITY_REFERENCE.replace(segment) { match ->
             val name = match.groups["name"]?.value ?: return@replace match.value
             val codepoint = ReaderSafetyPolicy.reflowableProfile.namedEntityCodepoints[name]
@@ -483,14 +535,17 @@ class ReaderSafetyFacade {
         }
     }
 
-    private fun sanitizeMetaElements(markup: String): String = META_ELEMENT.replace(markup) { match ->
-        val httpEquiv = ATTRIBUTE.findAll(match.value).firstOrNull { attribute ->
-            attribute.groups["name"]?.value.equals("http-equiv", ignoreCase = true)
+    private fun attributeValue(tag: String, name: String): String? =
+        ATTRIBUTE.findAll(tag).firstOrNull { attribute ->
+            attribute.groups["name"]?.value.equals(name, ignoreCase = true)
         }?.let { attribute ->
             attribute.groups["double"]?.value
                 ?: attribute.groups["single"]?.value
                 ?: attribute.groups["bare"]?.value
         }
+
+    private fun sanitizeMetaElements(markup: String): String = META_ELEMENT.replace(markup) { match ->
+        val httpEquiv = attributeValue(match.value, "http-equiv")
         if (httpEquiv?.trim()?.lowercase() in ReaderSafetyPolicy.reflowableProfile.sanitizedMetaHttpEquivValues
         ) "" else match.value
     }
@@ -511,6 +566,15 @@ class ReaderSafetyFacade {
         }
 
     private companion object {
+        const val DEVICE_VIEWPORT = """<meta name="viewport" content="width=device-width, initial-scale=1.0"/>"""
+
+        // Long text-only chapters need just one probe for the generated element names.
+        // A match runs both existing passes in policy order, including repeated names.
+        val SANITIZED_ELEMENT_START = ReaderSafetyPolicy.reflowableProfile.run {
+            val names = (sanitizedElements + svgSanitizedElements)
+                .filter(String::isNotBlank).distinct().joinToString("|") { Regex.escape(it) }
+            Regex("(?is)<(?:$names)\\b", RegexOption.IGNORE_CASE)
+        }
         val META_ELEMENT = Regex("<meta\\b[^>]*>?", RegexOption.IGNORE_CASE)
         val STYLE_ELEMENT = Regex(
             "(?is)<style\\b[^>]*>(?<body>.*?)</style\\s*>",
@@ -553,6 +617,17 @@ class ReaderSafetyFacade {
     }
 }
 
+private fun specialMarkupEnd(source: String, start: Int): Int? {
+    val endMarker = when {
+        source.startsWith("<!--", start) -> "-->"
+        source.startsWith("<![CDATA[", start) -> "]]" + ">"
+        source.startsWith("<?", start) -> "?>"
+        else -> return null
+    }
+    val end = source.indexOf(endMarker, start + endMarker.length)
+    return if (end < 0) source.length else end + endMarker.length
+}
+
 private data class PreparedXml(
     val markup: String,
     val changed: Boolean,
@@ -593,9 +668,17 @@ private class XmlControlPreprocessor(
     }
 
     private fun removeDeclarations(source: String): String {
+        if ("<!" !in source) return source
         val output = StringBuilder(source.length)
         var cursor = 0
         while (cursor < source.length) {
+            val nextTag = source.indexOf('<', cursor)
+            if (nextTag == -1) {
+                output.append(source, cursor, source.length)
+                break
+            }
+            output.append(source, cursor, nextTag)
+            cursor = nextTag
             val specialEnd = specialMarkupEnd(source, cursor)
             if (specialEnd != null) {
                 output.append(source, cursor, specialEnd)
@@ -678,43 +761,36 @@ private class XmlControlPreprocessor(
     )
 
     private fun replaceReferences(source: String): ReferenceReplacement {
+        if ('&' !in source) return ReferenceReplacement(source)
         val output = StringBuilder(source.length)
-        var outputBytes = 0L
-        var sourceBytesRemaining = source.encodeToByteArray().size.toLong()
-
-        fun appendOriginal(value: String) {
-            output.append(value)
-            val bytes = value.encodeToByteArray().size.toLong()
-            outputBytes += bytes
-            sourceBytesRemaining -= bytes
-        }
+        // Bytes in unchanged runs already count toward the total. Only references
+        // change that total, so ordinary text needs no per-character UTF-8 encoding.
+        var projectedBytes = source.encodeToByteArray().size.toLong()
 
         fun appendReference(rawReference: String, replacement: String, fallback: String) {
-            val rawBytes = rawReference.encodeToByteArray().size.toLong()
-            sourceBytesRemaining -= rawBytes
-            val replacementBytes = replacement.encodeToByteArray().size.toLong()
-            // Keep the unprocessed original text inside the role's existing budget. If an
-            // expansion cannot fit, preserve the whole authored reference as escaped text.
-            if (outputBytes + replacementBytes + sourceBytesRemaining <= maximumExpansionBytes) {
+            val withoutReference = projectedBytes - rawReference.encodeToByteArray().size
+            val withReplacement = withoutReference + replacement.encodeToByteArray().size
+            if (withReplacement <= maximumExpansionBytes) {
                 output.append(replacement)
-                outputBytes += replacementBytes
-                return
+                projectedBytes = withReplacement
+            } else {
+                output.append(fallback)
+                projectedBytes = withoutReference + fallback.encodeToByteArray().size
             }
-            output.append(fallback)
-            outputBytes += fallback.encodeToByteArray().size.toLong()
         }
 
         var cursor = 0
         while (cursor < source.length) {
-            val specialEnd = specialMarkupEnd(source, cursor)
-            if (specialEnd != null) {
-                appendOriginal(source.substring(cursor, specialEnd))
-                cursor = specialEnd
-                continue
-            }
             if (source[cursor] != '&') {
-                appendOriginal(source[cursor].toString())
-                cursor += 1
+                val start = cursor
+                do {
+                    cursor = if (source[cursor] == '<') {
+                        specialMarkupEnd(source, cursor) ?: (cursor + 1)
+                    } else {
+                        cursor + 1
+                    }
+                } while (cursor < source.length && source[cursor] != '&')
+                output.append(source, start, cursor)
                 continue
             }
             val semicolon = source.indexOf(';', cursor + 1)
@@ -897,17 +973,6 @@ private class XmlControlPreprocessor(
         val start = value.indexOf(quote)
         val end = value.indexOf(quote, start + 1)
         return end.takeIf { it > start }?.let { value.substring(start + 1, it) }
-    }
-
-    private fun specialMarkupEnd(source: String, start: Int): Int? {
-        val endMarker = when {
-            source.startsWith("<!--", start) -> "-->"
-            source.startsWith("<![CDATA[", start) -> "]]" + ">"
-            source.startsWith("<?", start) -> "?>"
-            else -> return null
-        }
-        val end = source.indexOf(endMarker, start + endMarker.length)
-        return if (end < 0) source.length else end + endMarker.length
     }
 
     private fun literalReference(name: String): String = "&amp;$name;"

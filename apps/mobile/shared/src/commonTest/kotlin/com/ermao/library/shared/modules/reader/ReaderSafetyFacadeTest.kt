@@ -38,6 +38,50 @@ class ReaderSafetyFacadeTest {
     }
 
     @Test
+    fun decoratesOnlyTheRealHeadAndKeepsAnAuthoredViewport() {
+        val prefix = """<html><?note <head/>?><!--<head/>--><![CDATA[<head/>]]><x:head data-a=">">"""
+        val content = """<meta name="Viewport" content="width=750"/></x:head><body>1 &amp; 2</body></html>"""
+        assertEquals(
+            prefix + "<policy/><style/>" + content,
+            facade.decorateSanitizedHead(prefix + content, "<policy/>", "<style/>"),
+        )
+        val noHead = listOf(
+            "<html><!-- <head/> --><body/></html>",
+            "<html><head><!-- </head> --><body/></html>",
+            "<html><body><head/></body></html>",
+        )
+        noHead.forEach { assertNull(facade.decorateSanitizedHead(it, "<policy/>", "")) }
+    }
+
+    @Test
+    fun addsViewportToAnEmptyHeadAndIgnoresCommentedOrMislabeledMeta() {
+        val viewport = """<meta name="viewport" content="width=device-width, initial-scale=1.0"/>"""
+        assertEquals(
+            """<html><x:head id="h"><policy/>$viewport<style/></x:head><body/></html>""",
+            facade.decorateSanitizedHead("""<html><x:head id="h"/><body/></html>""", "<policy/>", "<style/>"),
+        )
+        val original = """<!-- <meta name="viewport"/> --><meta data-name="viewport"/></head><body/></html>"""
+        assertEquals(
+            "<html><head><policy/>$viewport<style/>$original",
+            facade.decorateSanitizedHead("<html><head>$original", "<policy/>", "<style/>"),
+        )
+    }
+
+    @Test
+    fun longUnicodeRunsPreserveReferencesAndGeneratedElementFiltering() {
+        val text = "山与海🐋".repeat(4096)
+        val source = """<!DOCTYPE html [<!ENTITY coast "海岸">]><html><head/><body>""" +
+            text + """&coast;<![CDATA[&coast;]]><!--&coast;--><ScRiPt>x</ScRiPt>""" +
+            """<svg><foreignObject/></svg>$text&nbsp;</body></html>"""
+        val safe = facade.requireSanitizedMarkup(source)
+        assertEquals(
+            "<html><head/><body>$text" + "海岸<![CDATA[&coast;]]><!--&coast;--><svg></svg>$text&nbsp;</body></html>",
+            safe.markup,
+        )
+        assertTrue(safe.parserMarkup.endsWith("&#160;</body></html>"))
+    }
+
+    @Test
     fun literalizesExternalEntityWithoutRejectingReadableMarkup() {
         val accepted = assertIs<ReaderSafetyMarkupResult.Accepted>(facade.sanitizeMarkup(
             "<!DOCTYPE book [<!ENTITY x SYSTEM \"file:///tmp/secret\">]><html><head></head><body>&x;</body></html>",

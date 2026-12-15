@@ -4,7 +4,7 @@ import com.ermao.library.shared.modules.reader.LocalReaderSource
 import com.ermao.library.shared.modules.reader.ReaderNavigationTargetReflowable
 import com.ermao.library.features.reader.application.flattenTableOfContents
 import com.ermao.library.shared.modules.reader.ReaderNavigationEntry
-import com.ermao.library.shared.modules.reader.resolveCurrentReaderNavigationEntryId
+import com.ermao.library.shared.modules.reader.ReaderNavigationIndex
 import com.ermao.library.shared.modules.reader.createReaderProgressPresentationUpdate
 import com.ermao.library.shared.modules.reader.ReaderProgressPresentationUpdate
 import com.ermao.library.shared.modules.reader.ReaderPositionReport
@@ -124,23 +124,20 @@ internal class ReadiumPositionWriter(
  * just the current resource instead of rebuilding the tree on every scroll. */
 internal class ReadiumChapterIndex(val entries: List<ReaderTocEntry>) {
     val byId: Map<String, ReaderTocEntry>
-    private val byResource: Map<String, List<ReaderNavigationEntry>>
+    private val navigation: ReaderNavigationIndex
 
     init {
         val nodes = flattenTableOfContents(entries)
         byId = nodes.associate { it.entry.id to it.entry }
-        byResource = nodes.mapNotNull { node ->
+        navigation = ReaderNavigationIndex(nodes.mapNotNull { node ->
             val target = node.entry.target as? ReaderNavigationTargetReflowable ?: return@mapNotNull null
             ReaderNavigationEntry(node.entry.id, target.href, node.depth)
-        }.groupBy { resource(it.href) }
+        })
     }
-
-    private fun resource(href: String) = href.substringBefore('#').removePrefix("./")
 
     fun current(locator: Locator): ReaderTocEntry? {
         val href = locator.href.toString()
-        val key = resolveCurrentReaderNavigationEntryId(
-            entries = byResource[resource(href)] ?: return null,
+        val key = navigation.currentId(
             currentHref = href,
             fragments = locator.locations.fragments.toSet(),
             cssSelector = locator.locations["cssSelector"] as? String,

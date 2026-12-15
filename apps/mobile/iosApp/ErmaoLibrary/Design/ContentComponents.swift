@@ -4,7 +4,7 @@ import UIKit
 
 enum BookCoverLayout {
     static let horizontalCardWidth: CGFloat = 104
-    static let aspectRatio: CGFloat = 2 / 3
+    static let aspectRatio = CGFloat(GeneratedDesignTokens.Cover.aspectWidth / GeneratedDesignTokens.Cover.aspectHeight)
     static let horizontalCardHeight = horizontalCardWidth / aspectRatio
 }
 
@@ -16,6 +16,9 @@ struct BookCoverView: View {
     let cache: AuthenticatedCoverCache
     var cornerRadius: CGFloat = CGFloat(GeneratedDesignTokens.Radii.coverCompact)
     var managementTarget: NativeManagementTarget? = nil
+    var progress: Double? = nil
+    var aspectRatio = BookCoverLayout.aspectRatio
+    var isAudio = false
     @Environment(\.managementRevision) private var managementRevision
 
     @Environment(\.appTheme) private var theme
@@ -24,23 +27,71 @@ struct BookCoverView: View {
     private var requestIdentity: String { "\(context.namespaceKey)|\(reference?.path ?? "")|\(managementRevision)" }
     @State private var coverLoadIssue: ContentClientError?
 
-    var body: some View {
-        ZStack {
-            if imageIdentity == requestIdentity, let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                Image(systemName: "book.closed")
-                    .font(.title2)
-                    .foregroundStyle(theme.textTertiary)
-                    .accessibilityHidden(true)
+    private var fallbackCover: some View {
+        GeometryReader { frame in
+            let side = max(1, min(frame.size.width, frame.size.height))
+            ZStack {
+                LinearGradient(
+                    colors: [theme.accentSoft, theme.surfaceRaised],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                )
+                if isAudio {
+                    Circle().fill(theme.surface.opacity(0.7))
+                        .frame(width: side * 0.65)
+                    Image(systemName: "waveform")
+                        .font(.system(size: side * 0.32, weight: .medium))
+                        .foregroundStyle(theme.actionAccent)
+                } else {
+                    HStack(spacing: 0) {
+                        Rectangle().fill(theme.brandAccent.opacity(0.14))
+                            .frame(width: side * 0.06)
+                        VStack(alignment: .leading, spacing: .spaceHalf) {
+                            if side >= 80, !title.isEmpty {
+                                Text(verbatim: title)
+                                    .font(.system(size: min(22, side * 0.13), weight: .semibold, design: .serif))
+                                    .foregroundStyle(theme.textPrimary)
+                                    .lineLimit(3)
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                            }
+                            Image(systemName: "book")
+                                .font(.system(size: side * (side >= 80 ? 0.22 : 0.38)))
+                                .foregroundStyle(theme.actionAccent)
+                        }
+                        .frame(maxWidth: .infinity, alignment: side >= 80 ? .leading : .center)
+                        .padding(side * 0.10)
+                        .padding(.bottom, (progress ?? 0) > 0 ? .space1Half : 0)
+                    }
+                }
             }
         }
-        .aspectRatio(BookCoverLayout.aspectRatio, contentMode: .fit)
+    }
+
+    var body: some View {
+        theme.surface
+            .aspectRatio(aspectRatio, contentMode: .fit)
+            .overlay {
+                if imageIdentity == requestIdentity, let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                } else {
+                    fallbackCover.accessibilityHidden(true)
+                }
+            }
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .shadow(color: theme.textPrimary.opacity(0.10), radius: 4, x: 0, y: 2)
+        .overlay(alignment: .bottom) {
+            if let progress, progress > 0 {
+                CoverProgressView(progress: progress)
+                    .padding(.horizontal, CGFloat(GeneratedDesignTokens.Progress.coverHorizontalInset))
+                    .padding(.vertical, .spaceHalf)
+                    .background(theme.surface)
+                    .clipShape(Capsule())
+                    .padding(.horizontal, .spaceHalf)
+                    .padding(.bottom, .spaceHalf)
+            }
+        }
         .accessibilityLabel(Text(title))
         .modifier(OptionalManagementCover(target: managementTarget))
         .task(id: requestIdentity) {
@@ -91,9 +142,65 @@ struct CoverProgressView: View {
             ProgressView(value: min(100, max(0, progress)), total: 100)
                 .progressViewStyle(.linear)
                 .tint(theme.brandAccent)
-                .frame(height: 2)
+                .frame(height: CGFloat(GeneratedDesignTokens.Progress.coverHeight))
                 .accessibilityValue(Text(progress / 100, format: .percent.precision(.fractionLength(0))))
         }
+    }
+}
+
+/// Prefer the catalog subtitle boundary only if both lines fit the available width.
+struct BookIdentityTitle: View {
+    let title: String
+    var role: AppTextRole = .headline
+    var lines: Int? = nil
+
+    var body: some View {
+        let split = Int(ErmaoShared.PublicKt.bookSubtitleBreakOffset(title: title))
+        ViewThatFits(in: .horizontal) {
+            if split > 0 {
+                Text(verbatim: title).fixedSize()
+                let index = String.Index(utf16Offset: split, in: title)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(verbatim: String(title[..<index]).trimmingCharacters(in: .whitespaces))
+                    Text(verbatim: String(title[index...]))
+                }.fixedSize()
+            }
+            Text(verbatim: title).lineLimit(lines).fixedSize(horizontal: false, vertical: true)
+        }
+        .appTextStyle(role)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: title))
+    }
+}
+
+struct BookGridTile: View {
+    let work: BookCard
+    let context: ContentRequestContext
+    let client: any ContentClient
+    let cache: AuthenticatedCoverCache
+    var titleLines = 2
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: .spaceHalf) {
+            BookCoverView(reference: work.cover, title: work.title, context: context,
+                          client: client, cache: cache,
+                          managementTarget: .book(work.id, work.title, completed: work.completed),
+                          progress: work.progress)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: work.title)
+                .appTextStyle(.label)
+                .lineLimit(titleLines)
+                .fontWeight(.semibold)
+                .foregroundStyle(theme.textPrimary)
+            if !work.displayAuthor.isEmpty {
+                Text(verbatim: work.displayAuthor)
+                    .appTextStyle(.caption)
+                    .lineLimit(1)
+                    .foregroundStyle(theme.textSecondary)
+            }
+        }
+        .contentShape(Rectangle())
     }
 }
 
@@ -118,28 +225,7 @@ struct WorkGrid: View {
                 Button {
                     onSelect(work.id)
                 } label: {
-                    VStack(alignment: .leading, spacing: .spaceHalf) {
-                        BookCoverView(
-                            reference: work.cover,
-                            title: work.title,
-                            context: context,
-                            client: client,
-                            cache: cache,
-                            managementTarget: .book(work.id, work.title, completed: work.completed)
-                        )
-                        Text(work.title)
-                            .appTextStyle(.label)
-                            .lineLimit(1)
-                            .foregroundStyle(theme.textPrimary)
-                        Text(work.displayAuthor)
-                            .appTextStyle(.caption)
-                            .lineLimit(1)
-                            .foregroundStyle(theme.textSecondary)
-                        if let progress = work.progress, progress > 0 {
-                            CoverProgressView(progress: progress)
-                        }
-                    }
-                    .contentShape(Rectangle())
+                    BookGridTile(work: work, context: context, client: client, cache: cache)
                 }
                 .buttonStyle(.borderless)
                 .bookManagementMenu(.book(work.id, work.title, completed: work.completed))
@@ -185,18 +271,16 @@ struct WorkList: View {
                             context: context,
                             client: client,
                             cache: cache,
-                            managementTarget: .book(work.id, work.title, completed: work.completed)
+                            managementTarget: .book(work.id, work.title, completed: work.completed),
+                            progress: work.progress
                         )
                         .frame(width: 56)
                         VStack(alignment: .leading, spacing: .spaceHalf) {
-                            Text(work.title).appTextStyle(.headline).lineLimit(2)
+                            BookIdentityTitle(title: work.title, lines: 2)
                             Text(work.displayAuthor)
                                 .appTextStyle(.label)
                                 .foregroundStyle(theme.textSecondary)
                                 .lineLimit(1)
-                            if let progress = work.progress, progress > 0 {
-                                CoverProgressView(progress: progress)
-                            }
                         }
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.forward")
@@ -299,7 +383,8 @@ struct ContentListRow<Cover: View, Actions: View, Description: View>: View {
         HStack(alignment: .center, spacing: .space1 + .spaceHalf) {
             cover()
                 .frame(width: .iosMinimumTouchTarget)
-                .aspectRatio(BookCoverLayout.aspectRatio, contentMode: .fit)
+                .background(theme.surface)
+        .aspectRatio(BookCoverLayout.aspectRatio, contentMode: .fit)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: .spaceHalf) {
                 Text(title).appTextStyle(.headline).foregroundStyle(theme.textPrimary)

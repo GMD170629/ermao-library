@@ -8,6 +8,17 @@ import XCTest
 final class ReaderPersistenceTests: XCTestCase {
     private var temporaryRoot: URL!
 
+    func testComicViewportChoosesLargestVisiblePageAndStableTie() {
+        let frames = (0 ..< 1000).map { CGRect(x: 0, y: $0 * 100, width: 80, height: 100) }
+        let tie = IosComicNavigatorViewController.visiblePages(in: frames, viewport: CGRect(x: 0, y: 9050, width: 80, height: 100))
+        XCTAssertEqual(tie.indices, 90 ..< 92)
+        XCTAssertEqual(tie.anchor, 90)
+        let end = IosComicNavigatorViewController.visiblePages(in: frames, viewport: CGRect(x: 0, y: 99890, width: 80, height: 110))
+        XCTAssertEqual(end.indices, 998 ..< 1000)
+        XCTAssertEqual(end.anchor, 999)
+        XCTAssertNil(IosComicNavigatorViewController.visiblePages(in: frames, viewport: .zero).anchor)
+    }
+
     func testPublicationContentsPreserveNestedChaptersAndAnchors() throws {
         let links = [
             Link(
@@ -110,13 +121,14 @@ final class ReaderPersistenceTests: XCTestCase {
             IosReaderTocEntry(id: "two", title: "Two", href: "two.xhtml", depth: 0),
             IosReaderTocEntry(id: "three", title: "Three", href: "three.xhtml", depth: 0),
         ]
-        let first = resolveIosReaderAdjacentChapters(entries: chapters, currentHref: "one.xhtml")
+        let index = IosChapterIndex(chapters)
+        let first = index.adjacent(to: index.currentID(currentHref: "one.xhtml"))
         XCTAssertNil(first.previous)
         XCTAssertEqual(first.next?.id, "two")
-        let middle = resolveIosReaderAdjacentChapters(entries: chapters, currentHref: "two.xhtml")
+        let middle = index.adjacent(to: index.currentID(currentHref: "two.xhtml"))
         XCTAssertEqual(middle.previous?.id, "one")
         XCTAssertEqual(middle.next?.id, "three")
-        let last = resolveIosReaderAdjacentChapters(entries: chapters, currentHref: "three.xhtml")
+        let last = index.adjacent(to: index.currentID(currentHref: "three.xhtml"))
         XCTAssertEqual(last.previous?.id, "two")
         XCTAssertNil(last.next)
 
@@ -125,11 +137,8 @@ final class ReaderPersistenceTests: XCTestCase {
             IosReaderTocEntry(id: "two", title: "Two", href: "book.xhtml#two", depth: 0),
             IosReaderTocEntry(id: "three", title: "Three", href: "book.xhtml#three", depth: 0),
         ]
-        let adjacent = resolveIosReaderAdjacentChapters(
-            entries: fragmentChapters,
-            currentHref: "book.xhtml",
-            fragments: ["two"]
-        )
+        let fragments = IosChapterIndex(fragmentChapters)
+        let adjacent = fragments.adjacent(to: fragments.currentID(currentHref: "book.xhtml", fragments: ["two"]))
         XCTAssertEqual(adjacent.previous?.id, "one")
         XCTAssertEqual(adjacent.next?.id, "three")
     }
@@ -141,7 +150,8 @@ final class ReaderPersistenceTests: XCTestCase {
             IosReaderTocEntry(id: "three", title: "Next", href: "next.xhtml", depth: 0),
         ]
 
-        let adjacent = resolveIosReaderAdjacentChapters(entries: chapters, currentHref: "book.xhtml#two")
+        let index = IosChapterIndex(chapters)
+        let adjacent = index.adjacent(to: index.currentID(currentHref: "book.xhtml#two"))
 
         XCTAssertEqual(adjacent.previous?.id, "one")
         XCTAssertEqual(adjacent.next?.id, "three")
@@ -155,12 +165,127 @@ final class ReaderPersistenceTests: XCTestCase {
             IosReaderTocEntry(id: "chapter-3", title: "Two", href: "two.xhtml#start", depth: 1),
             IosReaderTocEntry(id: "chapter-4", title: "Also Two", href: "two.xhtml#start", depth: 2),
         ]
-        let first = resolveIosReaderAdjacentChapters(entries: chapters, currentHref: "one.xhtml")
+        let index = IosChapterIndex(chapters)
+        let first = index.adjacent(to: index.currentID(currentHref: "one.xhtml"))
         XCTAssertNil(first.previous)
         XCTAssertEqual(first.next?.id, "chapter-3")
-        let ambiguous = resolveIosReaderAdjacentChapters(entries: chapters, currentHref: "two.xhtml#start")
+        let ambiguous = index.adjacent(to: index.currentID(currentHref: "two.xhtml#start"))
         XCTAssertNil(ambiguous.previous)
         XCTAssertNil(ambiguous.next)
+    }
+
+    @MainActor
+    func testReadingProgressOnlyFlushesNewMovementsAndRetainsFailedChanges() async {
+        let capture = IosReaderProgressCapture()
+        var records: [Int] = []
+        await capture.flush()
+        capture.record { _ in records.append(1); return true }
+        capture.record { _ in records.append(2); return true }
+        await capture.flush()
+        await capture.flush(waitForSynchronization: false)
+        XCTAssertEqual(records, [2])
+
+        var didFail = false
+        capture.record { _ in
+            if !didFail { didFail = true; return false }
+            records.append(3)
+            return true
+        }
+        await capture.flush()
+        await capture.flush()
+        XCTAssertEqual(records, [2, 3])
+
+        capture.record { _ in records.append(4); return true }
+        await capture.discardPending()
+        await capture.flush()
+        XCTAssertEqual(records, [2, 3])
+    }
+
+    @MainActor
+    func testSelectedRemotePositionDoesNotRetryAnOlderInFlightSave() async {
+        let capture = IosReaderProgressCapture()
+        var writes = 0
+        var held: CheckedContinuation<Bool, Never>?
+        capture.record { _ in
+            writes += 1
+            guard writes == 1 else { return true }
+            return await withCheckedContinuation { held = $0 }
+        }
+        let flush = Task { await capture.flush() }
+        while held == nil { await Task.yield() }
+        let resume = Task { held?.resume(returning: false) }
+        await capture.discardPending()
+        await resume.value
+        await flush.value
+        await capture.flush()
+        XCTAssertEqual(writes, 1)
+    }
+
+    @MainActor
+    func testContinuousPageChangesStillCaptureWithinThePeriodicWindow() async throws {
+        let capture = IosReaderProgressCapture()
+        let interval = ReaderProgressTiming.shared.periodicCaptureIntervalMillis
+        let end = ContinuousClock.now.advanced(by: .milliseconds(interval + 300))
+        var changes = 0
+        var records: [Int] = []
+        while ContinuousClock.now < end {
+            changes += 1
+            capture.record { [changes] _ in records.append(changes); return true }
+            try await Task.sleep(for: .milliseconds(150))
+        }
+        XCTAssertEqual(records.count, 1)
+        XCTAssertGreaterThan(records.first ?? 0, 1)
+        await capture.flush()
+        XCTAssertEqual(records.last, changes)
+        let count = records.count
+        await capture.flush()
+        XCTAssertEqual(records.count, count)
+    }
+
+    func testNativePageDataOwnsItsBytesAcrossKotlinBoundary() throws {
+        let bridge = IosBinaryData.shared
+        for input in [Data(), Data(UInt8.min ... UInt8.max), Data(repeating: 0xff, count: 1_048_576)] {
+            let bytes = try bridge.bytes(data: input)
+            let copied = bytes.foundationData()
+            if !input.isEmpty {
+                bytes.set(index: 0, value: 31)
+                XCTAssertNotEqual(bytes.foundationData(), copied)
+            }
+            XCTAssertEqual(copied, input)
+        }
+    }
+
+    func testReaderSettingsOnlyShowApplicableControlsAndOptions() throws {
+        var draft = IosReaderPreferences()
+        draft.letterSpacing = -0.02
+        let capabilities = ErmaoShared.ReaderCapabilities.companion.Epub
+        func rows(wide: Bool, unavailable: Set<ErmaoShared.ReaderControl> = []) throws -> [IosReaderSettingRow] {
+            IosReaderSettingRow.visible(
+                definitions: ReaderSettingsCatalog.shared.settings,
+                preferences: try ReaderPreferencesJson.shared.decode(payload: draft.canonicalJSON()),
+                morphology: .reflowable,
+                capabilities: capabilities,
+                nativeUnavailable: unavailable,
+                wideViewport: wide,
+                ready: true
+            )
+        }
+        let compact = try rows(wide: false, unavailable: [.paragraphindent])
+        let ids = Set(compact.map(\.definition.id))
+        XCTAssertTrue(ids.isSuperset(of: ["textFlow", "textSpread", "fontSize", "keyboardPageTurn"]))
+        XCTAssertTrue(ids.isDisjoint(with: [
+            "swipePageTurn", "volumeKeyPageTurn", "textPageWidth", "comicSpread", "pdfFit",
+            "paragraphIndent", "optimization", "deduplicateIndent", "indentUnindented",
+        ]))
+        let spacing = try XCTUnwrap(compact.first { $0.definition.id == "letterSpacing" })
+        XCTAssertTrue(spacing.options.allSatisfy { (Double($0.value) ?? -1) >= 0 })
+        XCTAssertEqual(Double(spacing.value), 0)
+        XCTAssertEqual(draft.letterSpacing, -0.02)
+        draft.readingMode = .continuousScroll
+        draft.preservePublisherStyles = true
+        let scrolled = Set(try rows(wide: true).map(\.definition.id))
+        XCTAssertTrue(scrolled.isSuperset(of: ["textPageWidth", "textFlow", "preservePublisherStyles"]))
+        XCTAssertTrue(scrolled.isDisjoint(with: ["textSpread", "letterSpacing", "fontFamily", "lineHeight"]))
     }
 
     func testReaderPreferencesMatchWebDefaultsAndPersistPerServerUser() {
@@ -253,6 +378,21 @@ final class ReaderPersistenceTests: XCTestCase {
         defaults.set(invalid, forKey: key)
         XCTAssertEqual(store.load(), IosReaderPreferences())
         XCTAssertEqual(defaults.data(forKey: key), invalid)
+    }
+
+    func testPageTurnsUseTheDirectionOfTheOpenPublication() {
+        var preferences = IosReaderPreferences()
+        preferences.comicDirection = .rtl
+        preferences.readingProgression = .ltr
+        XCTAssertEqual(preferences.physicalPageTurn(.left, for: .comic), .next)
+        XCTAssertEqual(preferences.physicalPageTurn(.right, for: .comic), .previous)
+        XCTAssertEqual(preferences.physicalPageTurn(.left, for: .reflowable), .previous)
+
+        preferences.readingProgression = .rtl
+        preferences.comicDirection = .ltr
+        XCTAssertEqual(preferences.physicalPageTurn(.left, for: .reflowable), .next)
+        XCTAssertEqual(preferences.physicalPageTurn(.left, for: .comic), .previous)
+        XCTAssertEqual(preferences.physicalPageTurn(.right, for: .pdf), .next)
     }
 
     func testReadingProgressionAndWritingModeIndependentlyControlReadium() {

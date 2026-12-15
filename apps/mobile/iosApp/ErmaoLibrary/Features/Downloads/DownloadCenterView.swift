@@ -8,29 +8,12 @@ struct DownloadCenterView: View {
     let openReader: (ReaderHandoff) -> Void
     @Environment(\.appTheme) private var theme
     @Environment(\.locale) private var locale
-    @FocusState private var searchFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: .space1) {
-                Image(systemName: "magnifyingglass").foregroundStyle(theme.textSecondary)
-                TextField("downloads.search.prompt", text: $store.search)
-                    .focused($searchFocused)
-                    .submitLabel(.search)
-                    .accessibilityIdentifier("downloads.search")
-                if !store.search.isEmpty {
-                    Button { store.search = "" } label: { Image(systemName: "xmark.circle.fill") }
-                        .foregroundStyle(theme.textSecondary)
-                        .accessibilityLabel(Text("downloads.search.clear"))
-                }
-            }
-            .padding(.horizontal, .space1)
-            .frame(minHeight: .iosMinimumTouchTarget)
-            .background(Color(hex: GeneratedDesignTokens.App.navigation), in: RoundedRectangle(cornerRadius: CGFloat(GeneratedDesignTokens.Radii.control)))
-            .padding(.horizontal, .space2)
             HStack {
                 Text("downloads.storage.used")
-                Text(ByteCountFormatter.string(fromByteCount: store.usedBytes, countStyle: .file))
+                Text(store.usedBytes.formatted(.byteCount(style: .file).locale(locale)))
                 Spacer()
             }
             .appTextStyle(.callout).foregroundStyle(theme.textSecondary)
@@ -55,9 +38,10 @@ struct DownloadCenterView: View {
                     }
                     .listRowBackground(theme.canvas)
                     .accessibilityIdentifier("downloads.book.\(group.bookID)")
-                    .simultaneousGesture(TapGesture().onEnded { searchFocused = false })
+                    .listRowSeparatorTint(theme.divider)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .listStyle(.plain).scrollContentBackground(.hidden)
             .overlay {
                 if store.bookGroups.isEmpty, store.storageErrorCode == nil {
@@ -69,6 +53,7 @@ struct DownloadCenterView: View {
             }
         }
         .appCanvas().navigationTitle("downloads.title").navigationBarTitleDisplayMode(.inline)
+        .appSearch(text: $store.search, prompt: Text("downloads.search.prompt"))
         .accessibilityIdentifier("downloads.screen")
         .task { _ = await store.reloadAndAwait() }
     }
@@ -149,11 +134,11 @@ private struct DownloadedBookView: View {
                 Button { perform(action, record) } label: {
                     Image(systemName: downloadActionImage(action)).frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
                 }
-                .buttonStyle(.borderless).disabled(isActing)
+                .buttonStyle(.borderless).foregroundStyle(theme.actionAccent).disabled(isActing)
                 .accessibilityLabel(Text(downloadActionLabel(action)))
             }
             if projected.actions.contains(.remove) {
-                Button { pendingRemoval = record } label: {
+                Button(role: .destructive) { pendingRemoval = record } label: {
                     Image(systemName: "trash").frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
                 }
                 .buttonStyle(.borderless).disabled(isActing)
@@ -210,12 +195,11 @@ struct DownloadResourceContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: .spaceHalf) {
-            Text("Ag").appTextStyle(.body).hidden()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(alignment: .leading) {
-                    Text(title).appTextStyle(.body).foregroundStyle(theme.textPrimary).lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false).accessibilityLabel(Text(accessibilityTitle ?? title))
-                }.clipped()
+            Text(verbatim: title)
+                .accessibilityLabel(Text(verbatim: accessibilityTitle ?? title))
+                .appTextStyle(.body)
+                .foregroundStyle(theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: .spaceHalf) {
                     Text(metadata).fixedSize()
@@ -294,47 +278,5 @@ func downloadFailureMessage(_ code: String?) -> LocalizedStringKey {
     case "DOWNLOAD_TRANSPORT_UNAVAILABLE": "downloads.error.transportUnavailable"
     case "DOWNLOAD_MANIFEST_READ_FAILED", "DOWNLOAD_MANIFEST_WRITE_FAILED", "DOWNLOAD_REMOVE_FAILED": "downloads.error.storage"
     default: "downloads.error.generic"
-    }
-}
-
-struct ReaderHandoffView: View {
-    let handoff: ReaderHandoff
-
-    var body: some View {
-        VStack(spacing: .space2) {
-            Image(systemName: readerImage)
-                .font(.system(size: 44))
-                .accessibilityHidden(true)
-            Text("reader.handoff.unavailable.title").appTextStyle(.headline)
-            VStack(spacing: .space1) {
-                Text(handoff.title).appTextStyle(.headline)
-                Text(handoff.resourceTitle)
-                Text(message)
-                    .multilineTextAlignment(.center)
-            }
-        }
-        .padding(.space3)
-        .frame(maxWidth: 520)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle("reader.handoff.navigationTitle")
-        .navigationBarTitleDisplayMode(.inline)
-        .appCanvas()
-        .accessibilityIdentifier("reader.handoff.screen")
-    }
-
-    private var readerImage: String {
-        switch handoff.readerType {
-        case .reflowable: "book.pages"
-        case .comic: "photo.on.rectangle.angled"
-        case .pdf: "doc.richtext"
-        case .audio: "headphones"
-        }
-    }
-
-    private var message: LocalizedStringKey {
-        switch handoff.source {
-        case .verifiedLocal: "reader.handoff.localUnavailable.message"
-        case .remoteStream: "reader.handoff.streamUnavailable.message"
-        }
     }
 }

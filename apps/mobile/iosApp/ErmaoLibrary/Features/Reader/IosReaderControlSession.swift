@@ -17,6 +17,7 @@ protocol IosReaderControlSession: ObservableObject {
     var displayTitle: String { get }
     var chapterTitle: String? { get }
     var progress: Double { get }
+    var canSeekControlProgress: Bool { get }
     var controlPosition: String { get }
     var preferences: IosReaderPreferences { get }
     var controlContents: [IosReaderTocEntry] { get }
@@ -27,7 +28,7 @@ protocol IosReaderControlSession: ObservableObject {
     var bookmarks: [IosReaderBookmarkRecord] { get }
     var bookmarkSyncPending: Bool { get }
     var currentBookmarkActive: Bool { get }
-    func isEnabled(_ control: ErmaoShared.ReaderControl) -> Bool
+    var nativeUnavailableControls: Set<ErmaoShared.ReaderControl> { get }
     func applyControlPreferences(_ updated: IosReaderPreferences) async -> Bool
     func goPrevious() async
     func goNext() async
@@ -86,11 +87,14 @@ extension IosReaderControlSession {
                 supportsQuality: false,
                 supportsAnimation: false,
                 supportsPageWidth: false
-            )
+            ),
+            swipeToggle: controlMorphology == .pdf
         )
     }
 
-    func platformControlEnabled(_ control: ErmaoShared.ReaderControl, unavailable: Set<ErmaoShared.ReaderControl> = []) -> Bool {
+    var nativeUnavailableControls: Set<ErmaoShared.ReaderControl> { [] }
+
+    func isEnabled(_ control: ErmaoShared.ReaderControl) -> Bool {
         guard let payload = try? preferences.canonicalJSON(),
               let sharedPreferences = try? ReaderPreferencesJson.shared.decode(payload: payload)
         else { return false }
@@ -98,7 +102,7 @@ extension IosReaderControlSession {
             control: control, morphology: controlMorphology,
             capabilities: controlCapabilities,
             preferences: sharedPreferences, ready: controlReady,
-            nativeUnavailable: unavailable
+            nativeUnavailable: nativeUnavailableControls
         ) == .available
     }
 
@@ -107,14 +111,36 @@ extension IosReaderControlSession {
         return updated.changedControls(from: preferences).allSatisfy(isEnabled)
     }
 
-    func routeControlTap(fraction: CGFloat) {
-        guard activeControlPanel == nil else { return }
-        if preferences.tapZones == .disabled || (0.3 ... 0.7).contains(fraction) {
+    func controlTapDirection(fraction: CGFloat) -> ErmaoShared.ReaderPageTurnDirection? {
+        guard activeControlPanel == nil else { return nil }
+        guard preferences.tapZones != .disabled, fraction < 0.3 || fraction >= 0.7 else {
             controlsVisible.toggle()
-            return
+            return nil
         }
-        let previous = (fraction < 0.3) != (preferences.tapZones == .reversed)
-        Task { if previous { await goPrevious() } else { await goNext() } }
+        let left = (fraction < 0.3) != (preferences.tapZones == .reversed)
+        return preferences.physicalPageTurn(left ? .left : .right, for: controlMorphology)
+    }
+
+    func routeControlTap(fraction: CGFloat) {
+        guard let direction = controlTapDirection(fraction: fraction) else { return }
+        Task { if direction == .previous { await goPrevious() } else { await goNext() } }
+    }
+}
+
+extension IosReaderPreferences {
+    func physicalPageTurn(
+        _ side: ErmaoShared.ReaderPhysicalHorizontalSide,
+        for morphology: ErmaoShared.ReaderMorphology
+    ) -> ErmaoShared.ReaderPageTurnDirection {
+        let progression: ErmaoShared.ReaderReadingProgression
+        switch morphology {
+        case .comic: progression = comicDirection == .rtl ? .righttoleft : .lefttoright
+        case .reflowable: progression = readingProgression.shared
+        default: progression = .lefttoright
+        }
+        return ErmaoShared.ReaderNavigationPolicy.shared.physicalHorizontalPageTurn(
+            side: side, readingProgression: progression
+        )
     }
 }
 
@@ -128,46 +154,40 @@ struct IosReaderAdjacentChapters: Equatable, Sendable {
     }
 }
 
-func resolveIosReaderNavigationEntryID(
-    entries: [IosReaderTocEntry],
-    currentHref: String?,
-    fragments: Set<String> = [],
-    cssSelector: String? = nil
-) -> String? {
-    guard let currentHref else { return nil }
-    let navigationEntries = entries.compactMap { entry -> ErmaoShared.ReaderNavigationEntry? in
-        guard let href = entry.href else { return nil }
-        return ErmaoShared.ReaderNavigationEntry(id: entry.id, href: href, depth: Int32(entry.depth))
-    }
-    return ErmaoShared.PublicKt.resolveCurrentReaderNavigationEntryId(
-        entries: navigationEntries,
-        currentHref: currentHref,
-        fragments: fragments,
-        cssSelector: cssSelector
-    )
-}
+/// One immutable projection per publication. Group rows retain their original ordinal.
+struct IosChapterIndex {
+    private let entries: [IosReaderTocEntry]
+    private let indices: [String: Int]
+    private let targets: [IosReaderTocEntry]
+    private let targetIndices: [String: Int]
+    private let navigation: ErmaoShared.ReaderNavigationIndex
 
-func resolveIosReaderAdjacentChapters(
-    entries: [IosReaderTocEntry],
-    currentHref: String?,
-    fragments: Set<String> = [],
-    cssSelector: String? = nil
-) -> IosReaderAdjacentChapters {
-    let navigable = entries.filter { $0.href?.isEmpty == false }
-    guard !navigable.isEmpty else { return IosReaderAdjacentChapters() }
-    guard let currentID = resolveIosReaderNavigationEntryID(
-        entries: entries,
-        currentHref: currentHref,
-        fragments: fragments,
-        cssSelector: cssSelector
-    ),
-    let currentIndex = navigable.firstIndex(where: { $0.id == currentID }) else {
-        return IosReaderAdjacentChapters()
+    init(_ entries: [IosReaderTocEntry]) {
+        self.entries = entries
+        indices = Dictionary(uniqueKeysWithValues: entries.enumerated().map { ($1.id, $0) })
+        targets = entries.filter { $0.href?.isEmpty == false }
+        targetIndices = Dictionary(uniqueKeysWithValues: targets.enumerated().map { ($1.id, $0) })
+        navigation = ErmaoShared.ReaderNavigationIndex(entries: targets.compactMap { entry in
+            guard let href = entry.href else { return nil }
+            return ErmaoShared.ReaderNavigationEntry(id: entry.id, href: href, depth: Int32(entry.depth))
+        })
     }
-    return IosReaderAdjacentChapters(
-        previous: navigable.indices.contains(currentIndex - 1) ? navigable[currentIndex - 1] : nil,
-        next: navigable.indices.contains(currentIndex + 1) ? navigable[currentIndex + 1] : nil
-    )
+
+    func currentID(currentHref: String?, fragments: Set<String> = [], cssSelector: String? = nil) -> String? {
+        guard let currentHref else { return nil }
+        return navigation.currentId(currentHref: currentHref, fragments: fragments, cssSelector: cssSelector)
+    }
+
+    func entry(_ id: String) -> IosReaderTocEntry? { indices[id].map { entries[$0] } }
+    func ordinal(_ id: String) -> Int? { indices[id] }
+
+    func adjacent(to id: String?) -> IosReaderAdjacentChapters {
+        guard let id, let i = targetIndices[id] else { return IosReaderAdjacentChapters() }
+        return IosReaderAdjacentChapters(
+            previous: i > 0 ? targets[i - 1] : nil,
+            next: i + 1 < targets.count ? targets[i + 1] : nil
+        )
+    }
 }
 
 /// One owned writer coalesces slider changes while retaining the final requested value.

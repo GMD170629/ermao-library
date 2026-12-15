@@ -9,7 +9,7 @@ struct LibrarySourcesView: View {
 
     var body: some View {
         AdministrativeStateView(state: state, retry: load) { snapshot in
-            SettingsList {
+            AppGroupedList {
                 if let storage = snapshot.storage {
                     Section {
                         SettingsValueRow(
@@ -59,8 +59,28 @@ struct LibrarySourcesView: View {
         Section {
             VStack(alignment: .leading, spacing: .space1) {
                 Text("\(copy[.scanning]) \(scan.path)")
-                ProgressView(value: Double(scan.processed), total: Double(max(scan.discovered ?? scan.processed + 1, 1))).tint(theme.brandAccent)
-                HStack { Text("\(scan.processed)/\(scan.discovered.map(String.init) ?? "—")").font(.caption); Spacer(); if scan.canCancel { Button(copy[.cancelScan]) { Task { if await store.perform(id: "cancel-scan", operation: { try await store.client.cancelDirectoryScan() }) { await loadAsync() } } } } }
+                if let total = scan.discovered, total > 0 {
+                    ProgressView(value: Double(scan.processed), total: Double(total)).tint(theme.brandAccent)
+                }
+                HStack {
+                    if let total = scan.discovered {
+                        Text("\(scan.processed.formatted())/\(total.formatted())")
+                    } else {
+                        ProgressView().tint(theme.brandAccent)
+                        Text(scan.processed, format: .number)
+                    }
+                    Spacer()
+                    if scan.canCancel {
+                        Button(copy[.cancelScan]) {
+                            Task {
+                                if await store.perform(id: "cancel-scan", operation: { try await store.client.cancelDirectoryScan() }) {
+                                    await loadAsync()
+                                }
+                            }
+                        }
+                    }
+                }
+                .font(.caption)
             }
         }
     }
@@ -79,12 +99,14 @@ struct LibrarySourceEditorView: View {
     @Environment(\.administrativeNavigate) private var navigate
 
     var body: some View {
-        SettingsForm {
+        AppForm {
             Section {
                 SettingsTextInputRow(LocalizedStringKey(copy[.sourceName])) {
                     TextField(LocalizedStringKey(copy[.sourceName]), text: $source.displayName)
                 }
-                SettingsValueRow(LocalizedStringKey(copy[.serverPath]), value: source.serverPath.isEmpty ? "—" : source.serverPath)
+                if !source.serverPath.isEmpty {
+                    SettingsValueRow(LocalizedStringKey(copy[.serverPath]), value: source.serverPath)
+                }
                 SettingsActionRow(LocalizedStringKey(copy[.browseDirectory])) {
                     navigate(.serverDirectoryPicker(purpose: sourceID.map(ServerDirectoryPurpose.updateSource) ?? .createSource))
                 }
@@ -151,7 +173,7 @@ struct ServerDirectoryPickerView: View {
 
     var body: some View {
         AdministrativeStateView(state: state, retry: load) { page in
-            SettingsList {
+            AppGroupedList {
                 Section { SettingsValueRow(LocalizedStringKey(copy[.serverPath]), value: page.currentPath) }
                 Section {
                     ForEach(page.directories) { entry in
@@ -189,9 +211,9 @@ struct ImportTasksView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker(copy[.importTasksTitle], selection: $filter) { Text(copy[.all]).tag(Filter.all); Text(copy[.active]).tag(Filter.active); Text(copy[.failed]).tag(Filter.failed) }.pickerStyle(.segmented).padding()
+            Picker(copy[.importTasksTitle], selection: $filter) { Text(copy[.all]).tag(Filter.all); Text(copy[.active]).tag(Filter.active); Text(copy[.failed]).tag(Filter.failed) }.appSegmentBar()
             AdministrativeStateView(state: state, retry: load) { tasks in
-                SettingsList {
+                AppGroupedList {
                     ForEach(filtered(tasks)) { task in
                     VStack(alignment: .leading, spacing: .space1) {
                         Button { navigate(.importTaskDetail(taskID: task.id)) } label: {
@@ -205,7 +227,7 @@ struct ImportTasksView: View {
                 }.overlay { if filtered(tasks).isEmpty { AdministrativeEmptyView(title: copy[.empty], systemImage: "tray") } }
             }
         }
-        .settingsPageSurface()
+        .appGroupedCanvas()
         .navigationTitle(copy[.importTasksTitle]).navigationBarTitleDisplayMode(.inline)
         .task { await loadAsync() }.onDisappear { store.cancelPendingRequests() }.administrativeNotice(store: store)
     }
@@ -223,7 +245,7 @@ struct ImportTaskDetailView: View {
 
     var body: some View {
         AdministrativeStateView(state: state, retry: load) { detail in
-            SettingsList {
+            AppGroupedList {
                 Section {
                     if let libraryName = detail.task.libraryName { LabeledContent(copy[.importLibrary], value: libraryName) }
                     if let bookTitle = detail.task.bookTitle { LabeledContent(copy[.importBook], value: bookTitle) }
@@ -278,7 +300,7 @@ struct ImportScansView: View {
 
     var body: some View {
         AdministrativeStateView(state: state, retry: load) { jobs in
-            SettingsList {
+            AppGroupedList {
                 ForEach(jobs) { job in
                 VStack(alignment: .leading, spacing: .space1) {
                     HStack { Text(job.path).lineLimit(2); Spacer(); Text(scanStatus(job.status)).foregroundStyle(job.status == .failed ? .red : theme.textSecondary) }
@@ -328,7 +350,7 @@ struct ImportPreferencesView: View {
     var body: some View {
         AdministrativeStateView(state: state, retry: load) { _ in
             if let binding = Binding($preferences) {
-                SettingsForm {
+                AppForm {
                     Section(
                         header: SettingsSectionHeader(verbatim: copy[.scanning]),
                         footer: Text(copy[.periodicScanningHint])

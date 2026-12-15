@@ -11,9 +11,9 @@ struct OrganizeQueueView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker(copy[.organizeTitle], selection: $filter) { Text(copy[.all]).tag(Filter.all); Text(copy[.pending]).tag(Filter.pending); Text(copy[.completed]).tag(Filter.completed) }.pickerStyle(.segmented).padding()
+            Picker(copy[.organizeTitle], selection: $filter) { Text(copy[.all]).tag(Filter.all); Text(copy[.pending]).tag(Filter.pending); Text(copy[.completed]).tag(Filter.completed) }.appSegmentBar()
             AdministrativeStateView(state: state, retry: load) { jobs in
-                SettingsList {
+                AppGroupedList {
                     ForEach(filtered(jobs)) { job in
                     VStack(alignment: .leading, spacing: .space1) {
                         HStack { Text(job.title).appTextStyle(.headline); Spacer(); Text(status(job.status)).foregroundStyle(statusColor(job.status)) }
@@ -40,7 +40,7 @@ struct OrganizeQueueView: View {
             }
         }
         .task { await loadAsync() }.onDisappear { store.cancelPendingRequests() }.administrativeNotice(store: store)
-        .settingsPageSurface()
+        .appGroupedCanvas()
     }
     private func filtered(_ jobs: [OrganizeJob]) -> [OrganizeJob] { switch filter { case .all: jobs; case .pending: jobs.filter { $0.status != .organized && $0.status != .cancelled }; case .completed: jobs.filter { $0.status == .organized } } }
     private func status(_ status: OrganizeJobStatus) -> String { switch status { case .pendingRecognition: copy[.pending]; case .needsConfirmation: copy[.viewCandidates]; case .organized: copy[.completed]; case .failed: copy[.failed]; case .cancelled: copy[.cancelled] } }
@@ -57,7 +57,7 @@ struct OrganizeRunsView: View {
 
     var body: some View {
         AdministrativeStateView(state: state, retry: load) { runs in
-            SettingsList {
+            AppGroupedList {
                 ForEach(runs) { run in
                 VStack(alignment: .leading, spacing: .space1) {
                     HStack { Text(runStatus(run.status)); Spacer(); if let started = run.startedAt { Text(started.administrativeFormatted(locale: copy.locale)).font(.caption).foregroundStyle(theme.textSecondary) } }
@@ -91,7 +91,7 @@ struct RecognitionCandidatesView: View {
 
     var body: some View {
         AdministrativeStateView(state: state, retry: load) { candidates in
-            SettingsList {
+            AppGroupedList {
                 ForEach(candidates) { candidate in
                     HStack {
                         VStack(alignment: .leading) { Text(candidate.title); if let author = candidate.author { Text(author).foregroundStyle(theme.textSecondary) } }
@@ -116,7 +116,7 @@ struct RecognitionPolicyView: View {
     var body: some View {
         AdministrativeStateView(state: state, retry: load) { _ in
             if let binding = Binding($policy) {
-                SettingsForm {
+                AppForm {
                     Section {
                         SettingsToggleRow(LocalizedStringKey(copy[.scheduledRecognition]), isOn: binding.scheduled)
                         SettingsFieldRow(LocalizedStringKey(copy[.schedule])) {
@@ -191,7 +191,7 @@ struct LibraryOperationsView: View {
 
     var body: some View {
         AdministrativeStateView(state: state, retry: load) { operations in
-            SettingsList {
+            AppGroupedList {
                 ForEach(operations) { operation in
                 VStack(alignment: .leading, spacing: .spaceHalf) {
                     HStack { Text(operationAction(operation.action)); Spacer(); Text(operationStatus(operation.status)).foregroundStyle(theme.textSecondary) }
@@ -246,15 +246,19 @@ struct CategoryGovernanceView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker(copy[.categoryGovernanceTitle], selection: $kind) { Text(copy[.author]).tag(CategoryKind.author); Text(copy[.tag]).tag(CategoryKind.tag); Text(copy[.series]).tag(CategoryKind.series) }.pickerStyle(.segmented).padding(.horizontal)
+            Picker(copy[.categoryGovernanceTitle], selection: $kind) { Text(copy[.author]).tag(CategoryKind.author); Text(copy[.tag]).tag(CategoryKind.tag); Text(copy[.series]).tag(CategoryKind.series) }.appSegmentBar()
             AdministrativeStateView(state: state, retry: load) { categories in
-                SettingsList {
+                AppGroupedList {
                     ForEach(categories) { category in
                     HStack { Button { if selected.contains(category.id) { selected.remove(category.id) } else { selected.insert(category.id) } } label: { Image(systemName: selected.contains(category.id) ? "checkmark.square.fill" : "square") }; VStack(alignment: .leading) { Text(category.name); if !category.aliases.isEmpty { Text(category.aliases.joined(separator: ", ")).font(.caption).foregroundStyle(theme.textSecondary) } }; Spacer(); Text("\(category.bookCount)").foregroundStyle(theme.textSecondary); Menu { Button(copy[.renameCategory]) { renamedValue = category.name; renameCategory = category }; Button(copy[.deleteCategory], role: .destructive) { deleteCategory = category } } label: { Image(systemName: "ellipsis") } }
                     }
                 }.administrativeNotice(store: store).safeAreaInset(edge: .bottom) { if selected.count > 1 { AdministrativeBottomAction(title: "\(copy[.merge]) · \(selected.count)") { targetID = selected.first; mergeShown = true } } }
             }
-        }.settingsPageSurface().searchable(text: $query, prompt: copy[.search]).onSubmit(of: .search, load).onChange(of: kind) { _, _ in selected.removeAll(); load() }
+        }
+        .appGroupedCanvas()
+        .appSearch(text: $query, prompt: Text(verbatim: copy[.search]))
+        .onSubmit(of: .search, load)
+        .onChange(of: kind) { _, _ in selected.removeAll(); load() }
         .sheet(isPresented: $mergeShown) { mergeSheet }
         .sheet(item: $renameCategory) { category in renameSheet(category) }
         .confirmationDialog(copy[.deleteCategory], isPresented: Binding(get: { deleteCategory != nil }, set: { if !$0 { deleteCategory = nil } }), titleVisibility: .visible) { if let value = deleteCategory { Button(copy[.delete], role: .destructive) { delete(value) } }; Button(copy[.cancel], role: .cancel) {} }
@@ -263,7 +267,7 @@ struct CategoryGovernanceView: View {
     private var categories: [GovernedCategory] { guard case let .loaded(values) = state else { return [] }; return values }
     private var mergeSheet: some View {
         NavigationStack {
-            SettingsForm {
+            AppForm {
                 Section(copy[.targetCategory]) {
                     ForEach(categories.filter { selected.contains($0.id) }) { category in
                         SettingsToggleRow(
@@ -289,7 +293,7 @@ struct CategoryGovernanceView: View {
 
     private func renameSheet(_ category: GovernedCategory) -> some View {
         NavigationStack {
-            SettingsForm {
+            AppForm {
                 SettingsTextInputRow(LocalizedStringKey(copy[.newCategoryName])) {
                     TextField(LocalizedStringKey(copy[.newCategoryName]), text: $renamedValue)
                 }

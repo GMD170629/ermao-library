@@ -139,6 +139,18 @@ struct ContinueReadingItem: Codable, Equatable, Sendable {
     let book: BookCard
     let resourceTitle: String?
     let positionLabel: String?
+    var readerType: String? = nil
+    var resumeResourceID: String? = nil
+    var lastReadAt: Date? = nil
+
+    var isAudio: Bool { readerType?.lowercased() == "audio" }
+
+    var position: String? {
+        ErmaoShared.PublicKt.selectContinuePositionLabel(
+            bookTitle: book.title, positionLabel: positionLabel,
+            resourceTitle: resourceTitle, bookAuthor: book.author ?? ""
+        )
+    }
 }
 
 struct BookPage: Codable, Equatable, Sendable {

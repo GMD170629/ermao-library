@@ -452,6 +452,24 @@ class KtorAdministrativeSettingsRepositoryTest {
     }
 
     @Test
+    fun libraryScopesAcceptServerScanSettingsButKeepStrictTypes() = runBlocking {
+        val valid = LIBRARIES.replace("[]", "[$LIBRARY_OBJECT]")
+        val success = Harness(Response(200, valid))
+        assertIs<AdministrativeSettingsContent<*>>(success.repository.loadLibraries(context()))
+        for ((change, code) in listOf(
+            valid.replace("\"allowEmptyLibraryCleanup\":true", "\"allowEmptyLibraryCleanup\":\"true\"") to
+                "INVALID_allowEmptyLibraryCleanup",
+            valid.replace("\"filenameTemplate\":null", "\"filenameTemplate\":4") to "INVALID_filenameTemplate",
+            valid.replace("\"filenameTemplate\":null", "\"unknown\":null") to "UNEXPECTED_unknown",
+        )) {
+            val harness = Harness(Response(200, change))
+            val failure = assertIs<AdministrativeSettingsFailure>(harness.repository.loadLibraries(context()))
+            assertEquals(AdministrativeSettingsErrorKind.Protocol, failure.error.kind)
+            assertEquals(code, failure.error.code)
+        }
+    }
+
+    @Test
     fun malformedLibraryScanSettingsAreProtocolFailures() = runBlocking {
         for (interval in listOf("\"1440\"", "30", "1441")) {
             val harness = Harness(
@@ -801,7 +819,8 @@ class KtorAdministrativeSettingsRepositoryTest {
         const val PASSWORD_CHANGED = """{"ok":true,"data":{"passwordChanged":true,"sessionsRevoked":true}}"""
         const val DELETED_USER = """{"ok":true,"data":{"deleted":true,"userId":"user-1"}}"""
         const val LIBRARIES = """{"ok":true,"data":{"libraries":[],"lastUploadTargetPath":null,"lastDownloadTargetPath":null}}"""
-        const val LIBRARY_PAYLOAD = """{"ok":true,"data":{"library":{"id":"folder-1","name":"Books","rootPath":"/books","organizationMode":"VOLUMES","enabled":true,"ignorePatterns":"*.tmp","ignoreHidden":true,"minFileSizeBytes":10240,"description":null,"createdAt":"2026-08-12T00:00:00Z","updatedAt":"2026-08-12T00:00:00Z"}}}"""
+        const val LIBRARY_OBJECT = """{"id":"folder-1","name":"Books","rootPath":"/books","organizationMode":"VOLUMES","enabled":true,"ignorePatterns":"*.tmp","ignoreHidden":true,"allowEmptyLibraryCleanup":true,"filenameTemplate":null,"minFileSizeBytes":10240,"description":null,"createdAt":"2026-08-12T00:00:00Z","updatedAt":"2026-08-12T00:00:00Z"}"""
+        const val LIBRARY_PAYLOAD = """{"ok":true,"data":{"library":$LIBRARY_OBJECT}}"""
         const val DIRECTORY = """{"ok":true,"data":{"node":{"name":"books","path":"/books","readable":true,"error":null,"children":[]}}}"""
         const val IMPORT_TASK_DETAIL = """{"ok":true,"data":{"task":{"id":"task-1","kind":"IMPORT_ASSET","libraryId":"folder-1","libraryName":"Books","resourceId":"resource-1","resourceTitle":"Book","sourceNodeId":"node-1","sourceName":"book.epub","sourceRelativePath":"book.epub","bookTitle":"Book","role":"PRIMARY","state":"SUCCEEDED","errorSummary":null,"createdAt":"2026-08-12T00:00:00Z","startedAt":"2026-08-12T00:00:01Z","finishedAt":"2026-08-12T00:00:02Z"}}}"""
         const val IMPORT_TASK_PAGE = """{"ok":true,"data":{"tasks":[{"id":"task-1","kind":"IMPORT_ASSET","libraryId":"folder-1","libraryName":"Books","resourceId":"resource-1","resourceTitle":"Book","sourceNodeId":"node-1","sourceName":"book.epub","sourceRelativePath":"book.epub","bookTitle":"Book","role":"PRIMARY","state":"FAILED","errorSummary":"parse failed","createdAt":"2026-08-12T00:00:00Z","startedAt":"2026-08-12T00:00:01Z","finishedAt":"2026-08-12T00:00:02Z"}],"page":2,"pageSize":50,"total":51,"totalPages":2,"queued":3,"running":1,"completed":47,"failed":1}}"""

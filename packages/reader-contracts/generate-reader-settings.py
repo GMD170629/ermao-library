@@ -325,11 +325,11 @@ resource = ROOT / 'apps/mobile/iosApp/ErmaoLibrary/Resources/Localizable.xcstrin
 localization = json.loads(resource.read_text(encoding='utf-8'))
 strings = localization['strings']
 for key in list(strings):
-    if key.startswith('reader.catalog.') and key != 'reader.catalog.unavailable': del strings[key]
+    if key.startswith('reader.catalog.'): del strings[key]
 labels = [('reader.catalog.'+r['id'],r['label']) for r in rows]
 labels += [('reader.catalog.section.'+s['id'],s['label']) for s in common_sections if s['label']['zh-CN']]
 labels += [('reader.catalog.option.'+name+'.'+o['value'],o['label']) for name,options in groups.items() for o in options]
-labels += [('reader.catalog.reason.'+name,label) for name,label in availability_reasons.items()]
+# iOS omits unavailable controls. Shared reason IDs remain available to other clients.
 for key,label in labels:
     strings[key] = {'extractionState':'manual','localizations':{locale:{'stringUnit':{'state':'translated','value':label[source]}} for locale,source in [('en','en-US'),('zh-Hans','zh-CN')]}}
 write(resource,json.dumps(localization,ensure_ascii=False,indent=2)+'\n')

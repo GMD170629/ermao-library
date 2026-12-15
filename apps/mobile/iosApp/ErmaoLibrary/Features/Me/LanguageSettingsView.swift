@@ -11,6 +11,7 @@ struct LanguageSettingsView: View {
             Section {
                 ForEach(SettingsLocale.allCases) { locale in
                     Button {
+                        guard locale != viewModel.snapshot.locale else { return }
                         pendingLocale = locale
                         Task {
                             _ = await viewModel.updateLocale(locale)
@@ -36,12 +37,8 @@ struct LanguageSettingsView: View {
                     }
                     .buttonStyle(.plain)
                     .listRowInsets(SettingsMetrics.rowInsets)
-                    .disabled(viewModel.isBusy || viewModel.snapshot.locale == locale)
-                    .accessibilityValue(
-                        viewModel.snapshot.locale == locale
-                            ? Text("common.selected")
-                            : Text("")
-                    )
+                    .disabled(viewModel.isBusy)
+                    .accessibilityAddTraits(viewModel.snapshot.locale == locale ? .isSelected : [])
                 }
             } footer: {
                 Text("settings.language.footer")

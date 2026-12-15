@@ -9,6 +9,9 @@ struct HomeView: View {
     let context: ContentRequestContext
     let client: any ContentClient
     let cache: AuthenticatedCoverCache
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.locale) private var locale
+    let resume: (ContinueReadingItem) -> Void
     let openWork: (String) -> Void
     let openCollection: (HomeCollectionKind) -> Void
 
@@ -21,12 +24,14 @@ struct HomeView: View {
         client: any ContentClient,
         cache: AuthenticatedCoverCache,
         onUnauthorized: @escaping @MainActor () -> Void,
+        resume: @escaping (ContinueReadingItem) -> Void,
         openWork: @escaping (String) -> Void,
         openCollection: @escaping (HomeCollectionKind) -> Void
     ) {
         self.context = context
         self.client = client
         self.cache = cache
+        self.resume = resume
         self.openWork = openWork
         self.openCollection = openCollection
         _store = StateObject(
@@ -41,10 +46,16 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: .space3) {
-                continueSection
+                if case .empty = store.continueReading {
+                    if case .empty = store.recentReading, case .empty = store.recentAdded {
+                        continueSection
+                    }
+                } else {
+                    continueSection
+                }
                 horizontalSection(
                     title: "home.recentReading.title",
-                    state: store.recentReading,
+                    state: store.additionalRecent,
                     collection: .recentReading,
                     retry: store.retryRecentReading
                 )
@@ -56,19 +67,16 @@ struct HomeView: View {
                 )
             }
             .padding(.horizontal, .space2)
+            .padding(.top, .space1)
             .padding(.bottom, .space4)
         }
         .refreshable { store.load() }
         .navigationTitle("tab.home")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button("common.refresh", systemImage: "arrow.clockwise") { store.load() }
-                } label: {
-                    Image(systemName: "ellipsis")
-                }
-                .accessibilityLabel(Text("common.more"))
+                Button("common.refresh", systemImage: "arrow.clockwise") { store.load() }
+                    .labelStyle(.iconOnly)
             }
         }
         .appCanvas()
@@ -79,7 +87,6 @@ struct HomeView: View {
     @ViewBuilder
     private var continueSection: some View {
         VStack(alignment: .leading, spacing: .space1Half) {
-            Text("home.continue.title").appTextStyle(.headline)
             switch store.continueReading {
             case .loading:
                 HStack { Spacer(); ProgressView(); Spacer() }
@@ -99,52 +106,82 @@ struct HomeView: View {
                     action: store.retryContinueReading
                 )
             case .content(let item):
-                VStack(spacing: .space1Half) {
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: .space2))
+                    : AnyLayout(HStackLayout(spacing: .space2))
+                layout {
                     Button { openWork(item.book.id) } label: {
-                        HStack(spacing: .space2) {
-                            BookCoverView(
-                                reference: item.book.cover,
-                                title: item.book.title,
-                                context: context,
-                                client: client,
-                                cache: cache,
-                                cornerRadius: CGFloat(GeneratedDesignTokens.Radii.coverHero),
-                                managementTarget: .book(item.book.id, item.book.title, completed: item.book.completed)
-                            )
-                            .frame(width: BookCoverLayout.horizontalCardWidth)
-                            VStack(alignment: .leading, spacing: .spaceHalf) {
-                                Text(item.book.title).appTextStyle(.headline).lineLimit(2)
-                                Text(item.book.displayAuthor)
-                                    .appTextStyle(.callout)
-                                    .foregroundStyle(theme.textSecondary)
-                                    .lineLimit(1)
-                                if let position = item.positionLabel ?? item.resourceTitle {
-                                    Text(String(format: String(localized: "home.continue.reading.format"), locale: .current, position))
-                                        .appTextStyle(.label)
-                                        .foregroundStyle(theme.textSecondary)
-                                        .lineLimit(1)
-                                        .truncationMode(.tail)
-                                }
-                                if let progress = item.book.progress {
-                                    CoverProgressView(progress: progress)
-                                }
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .contentShape(Rectangle())
+                        BookCoverView(
+                            reference: item.book.cover,
+                            title: item.book.title,
+                            context: context,
+                            client: client,
+                            cache: cache,
+                            cornerRadius: CGFloat(GeneratedDesignTokens.Radii.coverHero),
+                            managementTarget: .book(item.book.id, item.book.title, completed: item.book.completed),
+                            isAudio: item.isAudio
+                        )
+                        .frame(width: BookCoverLayout.horizontalCardWidth)
                     }
-                    .buttonStyle(.borderless)
-                    PrimaryActionButton("home.continue.action") { openWork(item.book.id) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(item.book.title))
+                    VStack(alignment: .leading, spacing: .space1Half) {
+                        Button { openWork(item.book.id) } label: {
+                            continueInformation(item)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        PrimaryActionButton(
+                            item.isAudio ? "work.listener.continue.action" : "home.continue.action",
+                            systemImage: item.isAudio ? "headphones" : "book",
+                            expands: false
+                        ) { resume(item) }
+                    }
                 }
-                .padding(.space1Half)
-                .background(theme.surface)
-                .clipShape(RoundedRectangle(cornerRadius: CGFloat(GeneratedDesignTokens.Radii.task)))
+                .padding(.space2)
+                .background(theme.surfaceRaised, in: RoundedRectangle(cornerRadius: CGFloat(GeneratedDesignTokens.Radii.task)))
                 .overlay {
                     RoundedRectangle(cornerRadius: CGFloat(GeneratedDesignTokens.Radii.task))
-                        .stroke(theme.divider, lineWidth: 1)
+                        .strokeBorder(theme.divider, lineWidth: 0.5)
+                        .allowsHitTesting(false)
                 }
             }
         }
+    }
+
+    private func continueInformation(_ item: ContinueReadingItem) -> some View {
+        VStack(alignment: .leading, spacing: .spaceHalf) {
+            BookIdentityTitle(title: item.book.title, role: .title, lines: 2)
+                .foregroundStyle(theme.textPrimary)
+            if !item.book.displayAuthor.isEmpty {
+                Text(verbatim: item.book.displayAuthor)
+                    .appTextStyle(.callout)
+                    .lineLimit(1)
+            }
+            if let position = item.position {
+                Text(verbatim: position)
+                    .appTextStyle(.label)
+                    .lineLimit(2)
+            }
+            HStack(spacing: .space1) {
+                if let progress = item.book.progress {
+                    let percent = (min(100, max(0, progress)) / 100)
+                        .formatted(.percent.precision(.fractionLength(0)).locale(locale))
+                    let label: LocalizedStringKey = item.isAudio
+                        ? "home.audio.progress \(percent)" : "home.reading.progress \(percent)"
+                    Text(label)
+                        .foregroundStyle(theme.textPrimary)
+                        .monospacedDigit()
+                }
+                if let date = item.lastReadAt {
+                    Text(date, format: .dateTime.month().day().hour().minute())
+                }
+            }
+            .appTextStyle(.caption)
+        }
+        .foregroundStyle(theme.textSecondary)
+        .multilineTextAlignment(.leading)
     }
 
     @ViewBuilder
@@ -154,9 +191,20 @@ struct HomeView: View {
         collection: HomeCollectionKind,
         retry: @escaping () -> Void
     ) -> some View {
-        VStack(alignment: .leading, spacing: .space1Half) {
+        if case .empty = state {
+            EmptyView()
+        } else {
+            sectionContent(title: title, state: state, collection: collection, retry: retry)
+        }
+    }
+
+    private func sectionContent(
+        title: LocalizedStringKey, state: HomeSectionState<[BookCard]>,
+        collection: HomeCollectionKind, retry: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: .spaceHalf) {
             HStack {
-                Text(title).appTextStyle(.headline)
+                Text(title).appTextStyle(.sectionTitle)
                 Spacer()
                 Button { openCollection(collection) } label: {
                     HStack(spacing: .spaceHalf) {
@@ -166,7 +214,7 @@ struct HomeView: View {
                             .font(.caption.weight(.semibold))
                             .accessibilityHidden(true)
                     }
-                    .foregroundStyle(theme.actionAccent)
+                    .foregroundStyle(theme.textSecondary)
                     .frame(minHeight: .iosMinimumTouchTarget)
                     .contentShape(Rectangle())
                 }
@@ -176,12 +224,7 @@ struct HomeView: View {
             switch state {
             case .loading:
                 HStack { Spacer(); ProgressView(); Spacer() }.frame(minHeight: 176)
-            case .empty:
-                ContentStatusView(
-                    systemImage: "books.vertical",
-                    title: "home.section.empty.title",
-                    message: "home.section.empty.message"
-                )
+            case .empty: EmptyView()
             case .failure:
                 ContentStatusView(
                     systemImage: "wifi.exclamationmark",
@@ -191,37 +234,26 @@ struct HomeView: View {
                     action: retry
                 )
             case .content(let works):
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: .space2) {
-                        ForEach(works) { work in
-                            Button { openWork(work.id) } label: {
-                                VStack(alignment: .leading, spacing: .spaceHalf) {
-                                    BookCoverView(
-                                        reference: work.cover,
-                                        title: work.title,
-                                        context: context,
-                                        client: client,
-                                        cache: cache,
-                            managementTarget: .book(work.id, work.title, completed: work.completed)
-                                    )
-                                    Text(work.title)
-                                        .appTextStyle(.label)
-                                        .foregroundStyle(theme.textPrimary)
-                                        .lineLimit(1)
-                                    if let progress = work.progress, progress > 0 {
-                                        CoverProgressView(progress: progress)
-                                    }
+                if works.count == 1 {
+                    WorkList(works: works, context: context, client: client, cache: cache, onSelect: openWork)
+                } else {
+                    ScrollView(.horizontal) {
+                        LazyHStack(alignment: .top, spacing: .space2) {
+                            ForEach(works) { work in
+                                Button { openWork(work.id) } label: {
+                                    BookGridTile(work: work, context: context, client: client, cache: cache, titleLines: 1)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .containerRelativeFrame(.horizontal, count: dynamicTypeSize.isAccessibilitySize ? 2 : 3, spacing: .space2)
                                 }
-                                .frame(width: BookCoverLayout.horizontalCardWidth)
-                                .contentShape(Rectangle())
+                                .buttonStyle(.plain)
+                                .bookManagementMenu(.book(work.id, work.title, completed: work.completed))
                             }
-                            .buttonStyle(.borderless)
                         }
+                        .padding(.vertical, .spaceHalf)
                     }
+                    .scrollIndicators(.hidden)
                 }
-                .scrollIndicators(.hidden)
             }
         }
     }
-
 }

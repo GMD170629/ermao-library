@@ -3,6 +3,7 @@ import SwiftUI
 struct PrimaryActionButton: View {
     let title: LocalizedStringKey
     let systemImage: String?
+    let expands: Bool
     let isWorking: Bool
     let isDisabled: Bool
     let action: () -> Void
@@ -12,12 +13,14 @@ struct PrimaryActionButton: View {
     init(
         _ title: LocalizedStringKey,
         systemImage: String? = nil,
+        expands: Bool = true,
         isWorking: Bool = false,
         isDisabled: Bool = false,
         action: @escaping () -> Void
     ) {
         self.title = title
         self.systemImage = systemImage
+        self.expands = expands
         self.isWorking = isWorking
         self.isDisabled = isDisabled
         self.action = action
@@ -41,10 +44,11 @@ struct PrimaryActionButton: View {
                         .accessibilityLabel(Text("common.loading"))
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget)
+            .frame(maxWidth: expands ? .infinity : nil)
             .contentShape(Rectangle())
         }
         .buttonStyle(.borderedProminent)
+        .controlSize(.large)
         .buttonBorderShape(
             .roundedRectangle(radius: CGFloat(GeneratedDesignTokens.Radii.control))
         )
@@ -52,6 +56,71 @@ struct PrimaryActionButton: View {
         .foregroundStyle(theme.onAction)
         .disabled(isDisabled || isWorking)
         .accessibilityAddTraits(.isButton)
+    }
+}
+
+struct AppBrandMark: View {
+    let size: CGFloat
+
+    var body: some View {
+        Image("BrandMark")
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .clipShape(Circle())
+            .accessibilityHidden(true)
+    }
+}
+
+struct AppRowIcon: View {
+    let systemImage: String
+    private let slotSize = CGFloat(GeneratedDesignTokens.Settings.iconSlotSize)
+
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: CGFloat(GeneratedDesignTokens.Settings.iconSize), weight: .regular))
+            .symbolVariant(.none)
+            .symbolRenderingMode(.monochrome)
+            .foregroundStyle(theme.textPrimary)
+            .frame(width: slotSize, height: slotSize)
+            .accessibilityHidden(true)
+    }
+}
+
+struct AppSelectionRow: View {
+    @Environment(\.appTheme) private var theme
+    let title: Text
+    let selected: Bool
+    let action: () -> Void
+
+    init(_ title: Text, selected: Bool, action: @escaping () -> Void) {
+        self.title = title
+        self.selected = selected
+        self.action = action
+    }
+
+    init(_ title: String, id: String, selection: Binding<Set<String>>) {
+        self.init(Text(verbatim: title), selected: selection.wrappedValue.contains(id)) {
+            if !selection.wrappedValue.insert(id).inserted { selection.wrappedValue.remove(id) }
+        }
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                title.foregroundStyle(theme.textPrimary)
+                Spacer()
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(selected ? theme.brandAccent : theme.textTertiary)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: .iosMinimumTouchTarget)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

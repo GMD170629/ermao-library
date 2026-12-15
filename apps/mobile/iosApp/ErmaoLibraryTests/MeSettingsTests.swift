@@ -161,6 +161,36 @@ final class AvatarImageProcessorTests: XCTestCase {
 
 @MainActor
 final class SettingsViewModelTests: XCTestCase {
+    func testRefreshFailurePreservesCachedAccountAndDoesNotInterruptDownloads() async {
+        let client = SettingsClientSpy()
+        await client.setError(SettingsClientError(kind: .transport, code: "NETWORK_UNAVAILABLE"))
+        let viewModel = makeViewModel(client: client)
+        let cached = viewModel.snapshot.account
+
+        await viewModel.loadIfNeeded()
+        XCTAssertEqual(viewModel.snapshot.account, cached)
+        XCTAssertNil(viewModel.alert)
+        XCTAssertTrue(viewModel.refreshFailed)
+        XCTAssertFalse(viewModel.isBusy)
+
+        await client.setError(nil)
+        await viewModel.loadIfNeeded()
+        XCTAssertFalse(viewModel.refreshFailed)
+        XCTAssertNil(viewModel.alert)
+    }
+
+    func testUnauthorizedRefreshStillRequiresReauthentication() async {
+        let client = SettingsClientSpy()
+        await client.setError(SettingsClientError(kind: .unauthorized, code: "UNAUTHORIZED"))
+        let count = MainActorCounter()
+        let viewModel = makeViewModel(client: client, showReauthentication: { count.value += 1 })
+
+        await viewModel.loadIfNeeded()
+        XCTAssertEqual(count.value, 1)
+        XCTAssertFalse(viewModel.refreshFailed)
+        XCTAssertNil(viewModel.alert)
+    }
+
     func testServerDefaultLoadsWithoutACustomAvatar() async {
         let client = SettingsClientSpy()
         let bytes = Data("server-default-avatar".utf8)
@@ -449,7 +479,7 @@ private actor SettingsClientSpy: SettingsClient {
         self.events = events
     }
 
-    func setError(_ error: SettingsClientError) {
+    func setError(_ error: SettingsClientError?) {
         self.error = error
     }
 

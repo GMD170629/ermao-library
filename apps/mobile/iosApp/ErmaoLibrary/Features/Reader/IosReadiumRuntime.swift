@@ -22,6 +22,10 @@ struct IosOpenedReadiumPublication {
         self.checkSafetyFailure = checkSafetyFailure
     }
 
+    nonisolated static func containsUnreadableMarker(_ data: Data) -> Bool {
+        data.range(of: Data("data-shuku-resource-error=\"RESOURCE_UNREADABLE\"".utf8)) != nil
+    }
+
     func close() async {
         await closePublication()
     }

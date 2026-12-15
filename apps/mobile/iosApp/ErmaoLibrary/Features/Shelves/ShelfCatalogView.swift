@@ -28,7 +28,7 @@ struct ShelfCatalogView: View {
     var body: some View {
         searchableContent
             .navigationTitle(store.detail.map { Text($0.shelf.name) } ?? Text("tab.shelves"))
-            .navigationBarTitleDisplayMode(shelfID == nil ? .large : .inline)
+            .navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier(shelfID == nil ? "shelves.root" : "shelves.detail")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -37,7 +37,7 @@ struct ShelfCatalogView: View {
                             store.clearCreationError(); presentsCreate = true
                         } label: { Image(systemName: "plus") }
                         .accessibilityLabel(Text("shelves.create"))
-                        .disabled(!isReady)
+                        .disabled(!isReady || store.refreshing)
                     } else {
                         Menu {
                             Button("common.refresh", systemImage: "arrow.clockwise") { refresh() }
@@ -51,7 +51,7 @@ struct ShelfCatalogView: View {
             }
             .appCanvas()
             .onChange(of: managementRevision, initial: true) { _, _ in guard managementRevision > 0 else { return }; Task { await store.refresh() } }
-        .task { await store.loadIfNeeded() }
+            .task { await store.loadIfNeeded() }
             .onDisappear { action?.cancel(); action = nil }
     }
 
@@ -59,8 +59,10 @@ struct ShelfCatalogView: View {
 
     @ViewBuilder private var searchableContent: some View {
         if showsShelves {
-            scrollContent.searchable(text: $store.query, placement: .navigationBarDrawer(displayMode: .always),
-                                     prompt: Text(shelfID == nil ? "shelves.search" : "shelves.search.collection"))
+            scrollContent.appSearch(
+                text: $store.query,
+                prompt: Text(shelfID == nil ? "shelves.search" : "shelves.search.collection")
+            )
         } else { scrollContent }
     }
 
@@ -103,12 +105,13 @@ struct ShelfCatalogView: View {
             )
         case .ready(let catalog, let detail):
             if showsShelves {
-                if store.visibleShelves.isEmpty {
+                let visible = store.visibleShelves
+                if visible.isEmpty {
                     ContentStatusView(systemImage: "books.vertical",
                         title: store.query.isEmpty ? "shelves.empty" : "shelves.noResults",
                         message: store.query.isEmpty ? "shelves.empty.message" : "shelves.noResults.message")
                 }
-                ForEach(store.visibleShelves) { shelf in
+                ForEach(visible) { shelf in
                     Button { openShelf(shelf.id) } label: {
                         shelfRow(shelf, catalog: catalog)
                     }
@@ -125,7 +128,7 @@ struct ShelfCatalogView: View {
                         HStack(spacing: .space2) {
                             cover(book, manage: true).frame(width: 64).accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: .spaceHalf) {
-                                Text(book.title).appTextStyle(.headline).foregroundStyle(theme.textPrimary).lineLimit(3)
+                                BookIdentityTitle(title: book.title, lines: 3).foregroundStyle(theme.textPrimary)
                                 let author = ErmaoShared.AuthorDisplay.shared.label(author: book.author)
                                 if !author.isEmpty {
                                     Text(author).appTextStyle(.callout).foregroundStyle(theme.textSecondary)
@@ -137,7 +140,7 @@ struct ShelfCatalogView: View {
                     Divider().overlay(theme.divider)
                 }
                 if detail.page < detail.totalPages {
-                    if store.loadingMore { ProgressView().padding(.space2) }
+                    if store.refreshing || store.loadingMore { ProgressView().padding(.space2) }
                     else {
                         Button(store.paginationFailed ? "shelves.loadMore.retry" : "shelves.loadMore") {
                             action?.cancel(); action = Task { await store.loadMore() }
@@ -149,15 +152,15 @@ struct ShelfCatalogView: View {
     }
 
     private func shelfRow(_ shelf: ShelfCatalogItem, catalog: [ShelfCatalogItem]) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: .space1Half) {
             VStack(alignment: .leading, spacing: .space1) {
                 Text(shelf.name).appTextStyle(.headline).foregroundStyle(theme.textPrimary).lineLimit(3)
                 ShelfCountLabel(shelf: shelf).appTextStyle(.caption).foregroundStyle(theme.textSecondary)
                 if shelf.kind == .smart {
                     if let description = shelf.description, !description.isEmpty {
                         Text(description).appTextStyle(.caption).foregroundStyle(theme.textSecondary).lineLimit(2)
-                    } else {
-                        Text(shelf.rulesSupported ? "shelves.smart.hint" : "shelves.rules.unsupported")
+                    } else if shelf.rulesSupported {
+                        Text("shelves.smart.hint")
                             .appTextStyle(.caption).foregroundStyle(theme.textSecondary).lineLimit(2)
                     }
                 }
@@ -169,8 +172,8 @@ struct ShelfCatalogView: View {
             }.accessibilityHidden(true)
             chevron
         }
-        .padding(.vertical, 20)
-        .frame(minHeight: 116)
+        .padding(.vertical, .space2)
+        .frame(minHeight: .iosMinimumTouchTarget)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -180,7 +183,7 @@ struct ShelfCatalogView: View {
     }
 
     private func cover(_ book: ShelfPreview, manage: Bool = false) -> some View {
-        BookCoverView(reference: book.cover, title: book.title, context: context, client: contentClient, cache: cache, managementTarget: manage ? .book(book.id, book.title) : nil)
+        BookCoverView(reference: book.cover, title: book.title, context: context, client: contentClient, cache: cache, managementTarget: manage ? .book(book.id, book.title) : nil, progress: book.progress)
             .id("\(context.namespaceKey)|\(book.id)|\(book.cover?.path ?? "")")
     }
 
@@ -212,23 +215,20 @@ private struct ShelfCreateView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AppForm {
                 Picker("shelves.scope", selection: $draft.isCollection) {
                     Text("tab.shelves").tag(false)
                     Text("shelves.collections").tag(true)
-                }.pickerStyle(.segmented)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("shelves.create.kind")
                 TextField("shelves.name", text: $draft.name)
                 TextField("shelves.description", text: $draft.description, axis: .vertical)
+                    .lineLimit(3...6)
                 if draft.isCollection {
                     Section("shelves.chooseMembers") {
                         ForEach(store.catalog.filter { $0.kind != .collection }) { shelf in
-                            Toggle(shelf.name, isOn: Binding(
-                                get: { draft.memberIDs.contains(shelf.id) },
-                                set: { selected in
-                                    if selected { draft.memberIDs.insert(shelf.id) }
-                                    else { draft.memberIDs.remove(shelf.id) }
-                                }
-                            ))
+                            AppSelectionRow(shelf.name, id: shelf.id, selection: $draft.memberIDs)
                         }
                     }
                 }

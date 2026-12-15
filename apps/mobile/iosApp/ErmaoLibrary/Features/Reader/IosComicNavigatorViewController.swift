@@ -47,11 +47,13 @@ final class IosComicNavigatorViewController: UIViewController {
     private var plan: ErmaoShared.ComicPresentationPlan
     private var spreadAnchors: [Int] = []
     private var renderUnits: [[Int]] = []
+    private var displayIndices: [Int] = []
     private var currentDisplayIndex = 0
     private var hasPresentedInitialLocation = false
     private var isApplyingPreferences = false
     private var loadTasks: [Int: Task<Void, Never>] = [:]
     private var loadGeneration = 0
+    private var failedPreloads = Set<Int>()
     private var imageSizes: [Int: CGSize] = [:]
     private var imageCache: [Int: UIImage] = [:]
     private let reuseIdentifier = "IosComicImageCell"
@@ -59,7 +61,7 @@ final class IosComicNavigatorViewController: UIViewController {
     private var continuousScrollView: UIScrollView?
     private var continuousCanvasView: UIView?
     private var continuousPageViews: [Int: IosComicContinuousPageView] = [:]
-    private var continuousPageFrames: [Int: CGRect] = [:]
+    private var continuousPageFrames: [CGRect] = []
     private var lastLaidOutViewSize = CGSize.zero
     private var singleTapGesture: UITapGestureRecognizer!
 
@@ -148,9 +150,7 @@ final class IosComicNavigatorViewController: UIViewController {
             rebuildRenderUnits()
             if oldFlow != plan.flow {
                 configurePresentationSurface(resetZoom: true)
-            } else if plan.flow == .continuousscroll {
-                updateContinuousLayout()
-            } else {
+            } else if plan.flow != .continuousscroll {
                 collectionView?.reloadData()
             }
             preloadPages()
@@ -161,6 +161,10 @@ final class IosComicNavigatorViewController: UIViewController {
                 updateContinuousLayout()
             } else {
                 collectionView?.collectionViewLayout.invalidateLayout()
+                // The previous pixel offset is meaningless once a spread changes width.
+                if hasPresentedInitialLocation, view.bounds.width > 0, view.bounds.height > 0 {
+                    scrollToDisplayIndex(currentDisplayIndex, animated: false)
+                }
             }
         }
         presentInitialLocationIfNeeded()
@@ -320,7 +324,7 @@ final class IosComicNavigatorViewController: UIViewController {
     }
 
     private func configurePagedSurface() {
-        let layout = IosComicPagingFlowLayout()
+        let layout = UICollectionViewFlowLayout()
         layout.scrollDirection = .horizontal
         let collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
         collectionView.translatesAutoresizingMaskIntoConstraints = false
@@ -328,7 +332,7 @@ final class IosComicNavigatorViewController: UIViewController {
         collectionView.contentInsetAdjustmentBehavior = .never
         collectionView.showsVerticalScrollIndicator = false
         collectionView.showsHorizontalScrollIndicator = false
-        collectionView.decelerationRate = .fast
+        collectionView.isPagingEnabled = true
         collectionView.semanticContentAttribute = .forceLeftToRight
         collectionView.register(IosComicImageCell.self, forCellWithReuseIdentifier: reuseIdentifier)
         collectionView.dataSource = self
@@ -379,7 +383,7 @@ final class IosComicNavigatorViewController: UIViewController {
 
     private func configureCollectionLayout() {
         guard let collectionView,
-              let layout = collectionView.collectionViewLayout as? IosComicPagingFlowLayout else { return }
+              let layout = collectionView.collectionViewLayout as? UICollectionViewFlowLayout else { return }
         layout.scrollDirection = .horizontal
         layout.minimumLineSpacing = 0
         layout.minimumInteritemSpacing = 0
@@ -403,11 +407,12 @@ final class IosComicNavigatorViewController: UIViewController {
             max(1, CGFloat(plan.effectivePageWidth)),
             max(1, scrollView.bounds.width)
         )
-        var nextFrames: [Int: CGRect] = [:]
+        var nextFrames: [CGRect] = []
+        nextFrames.reserveCapacity(pages.count)
         var offsetY: CGFloat = 0
         for pageIndex in pages.indices {
             let height = continuousPageHeight(for: pageIndex, width: width)
-            nextFrames[pageIndex] = CGRect(x: 0, y: offsetY, width: width, height: height)
+            nextFrames.append(CGRect(x: 0, y: offsetY, width: width, height: height))
             offsetY += height
         }
         continuousPageFrames = nextFrames
@@ -474,38 +479,47 @@ final class IosComicNavigatorViewController: UIViewController {
         )
     }
 
-    private func continuousVisiblePageIndex(in rect: CGRect? = nil) -> Int? {
-        guard !continuousPageFrames.isEmpty else { return nil }
-        let visibleRect = rect ?? continuousVisibleRect()
-        let best = continuousPageFrames.max { lhs, rhs in
-            let lhsArea = lhs.value.intersection(visibleRect).area
-            let rhsArea = rhs.value.intersection(visibleRect).area
-            if lhsArea == rhsArea { return lhs.key > rhs.key }
-            return lhsArea < rhsArea
+    // Frames are contiguous in page order. Skip all pages above the viewport.
+    nonisolated static func visiblePages(in frames: [CGRect], viewport: CGRect) -> (indices: Range<Int>, anchor: Int?) {
+        var start = 0
+        var end = frames.count
+        while start < end {
+            let middle = start + (end - start) / 2
+            if frames[middle].maxY <= viewport.minY {
+                start = middle + 1
+            } else {
+                end = middle
+            }
         }
-        return best?.key
+        var anchor: Int?
+        var largest: CGFloat = 0
+        while end < frames.count, frames[end].minY < viewport.maxY {
+            let area = frames[end].intersection(viewport).area
+            if area > largest {
+                largest = area
+                anchor = end
+            }
+            end += 1
+        }
+        return (start ..< end, anchor)
     }
 
     private func updateContinuousPageViews() {
         guard let canvas = continuousCanvasView,
               !continuousPageFrames.isEmpty else { return }
-        let visibleRect = continuousVisibleRect()
-        let visibleIndexes = continuousPageFrames.compactMap { pageIndex, frame in
-            frame.intersects(visibleRect) ? pageIndex : nil
-        }
-        let anchor = continuousVisiblePageIndex(in: visibleRect)
+        let (visibleIndexes, anchor) = Self.visiblePages(in: continuousPageFrames, viewport: continuousVisibleRect())
         var keep = Set(visibleIndexes)
         if let anchor {
             keep.insert(anchor - 1)
             keep.insert(anchor + 1)
         }
-        keep = keep.filter { continuousPageFrames[$0] != nil }
+        keep = keep.filter { continuousPageFrames.indices.contains($0) }
 
         for pageIndex in Array(continuousPageViews.keys) where !keep.contains(pageIndex) {
             continuousPageViews.removeValue(forKey: pageIndex)?.removeFromSuperview()
         }
         for pageIndex in keep.sorted() {
-            guard let frame = continuousPageFrames[pageIndex] else { continue }
+            let frame = continuousPageFrames[pageIndex]
             let pageView = continuousPageViews[pageIndex] ?? {
                 let pageView = IosComicContinuousPageView()
                 continuousPageViews[pageIndex] = pageView
@@ -526,7 +540,8 @@ final class IosComicNavigatorViewController: UIViewController {
     private func scrollToContinuousDisplayIndex(_ index: Int, animated: Bool) {
         guard let scrollView = continuousScrollView,
               let anchor = renderUnits.indices.contains(index) ? renderUnits[index].first : nil,
-              let frame = continuousPageFrames[anchor] else { return }
+              continuousPageFrames.indices.contains(anchor) else { return }
+        let frame = continuousPageFrames[anchor]
         let y = frame.minY * scrollView.zoomScale - scrollView.contentInset.top
         scrollView.setContentOffset(
             CGPoint(x: scrollView.contentOffset.x, y: max(-scrollView.contentInset.top, y)),
@@ -552,12 +567,20 @@ final class IosComicNavigatorViewController: UIViewController {
             delegate?.comicNavigator(self, didRequest: .escape)
             return
         }
-        let isBackwardKey = command.input == UIKeyCommand.inputLeftArrow || command.input == UIKeyCommand.inputUpArrow
-        let isForwardKey = command.input == UIKeyCommand.inputRightArrow || command.input == UIKeyCommand.inputDownArrow || command.input == " "
-        guard isBackwardKey || isForwardKey else { return }
-        let rtl = plan.direction == .righttoleft
-        let shouldGoForward = isForwardKey != rtl
-        delegate?.comicNavigator(self, didRequest: shouldGoForward ? .next : .previous)
+        let next: Bool
+        switch command.input {
+        case UIKeyCommand.inputLeftArrow:
+            next = preferences.physicalPageTurn(.left, for: .comic) == .next
+        case UIKeyCommand.inputRightArrow:
+            next = preferences.physicalPageTurn(.right, for: .comic) == .next
+        case UIKeyCommand.inputUpArrow:
+            next = false
+        case UIKeyCommand.inputDownArrow, " ":
+            next = true
+        default:
+            return
+        }
+        delegate?.comicNavigator(self, didRequest: next ? .next : .previous)
     }
 
     private func rebuildRenderUnits() {
@@ -568,6 +591,11 @@ final class IosComicNavigatorViewController: UIViewController {
             pairing: plan.pairingPolicy
         )
         spreadAnchors = starts.map { Int($0.intValue) }
+        // The collection always lays out left-to-right. Map visual slots to the shared
+        // anchors so an interactive swipe and the toolbar land on the same spread.
+        if plan.flow == .paged && plan.direction == .righttoleft {
+            spreadAnchors.reverse()
+        }
         renderUnits = spreadAnchors.map { anchor in
             let visualPages = ErmaoShared.PublicKt.comicVisualPages(
                 orderedPages: orderedPages,
@@ -581,14 +609,20 @@ final class IosComicNavigatorViewController: UIViewController {
                 return pages.indices.contains(index) ? index : nil
             }
         }
+        displayIndices = Array(repeating: 0, count: pages.count)
+        for (display, indices) in renderUnits.enumerated() {
+            for index in indices { displayIndices[index] = display }
+        }
+        updateDisplayIndex()
+    }
+
+    private func updateDisplayIndex() {
         currentDisplayIndex = displayIndex(containing: Int(plan.anchorPageIndex))
         trimImageCache()
     }
 
     private func displayIndex(containing pageIndex: Int) -> Int {
-        spreadAnchors.indices.first { index in
-            renderUnits[index].contains(pageIndex)
-        } ?? 0
+        displayIndices.indices.contains(pageIndex) ? displayIndices[pageIndex] : 0
     }
 
     private func displayPageIndices(at displayIndex: Int) -> [Int] {
@@ -606,22 +640,24 @@ final class IosComicNavigatorViewController: UIViewController {
     @discardableResult
     private func applyNavigationResult(
         _ result: ErmaoShared.ComicNavigationResult,
-        animated: Bool
+        animated: Bool,
+        followsViewport: Bool = false
     ) -> Bool {
-        let oldUnits = renderUnits
+        let layoutChanged = plan.spreadMode != result.plan.spreadMode
+            || plan.pairingPolicy != result.plan.pairingPolicy || plan.direction != result.plan.direction
         let oldDisplayIndex = currentDisplayIndex
         plan = result.plan
         currentPageIndex = Int(plan.currentPageIndex)
-        rebuildRenderUnits()
+        if layoutChanged { rebuildRenderUnits() } else { updateDisplayIndex() }
         if isViewLoaded {
             if plan.flow == .continuousscroll {
-                if currentDisplayIndex != oldDisplayIndex {
+                if !followsViewport, currentDisplayIndex != oldDisplayIndex {
                     scrollToDisplayIndex(currentDisplayIndex, animated: animated && plan.animatePageTurn)
                 }
             } else if let collectionView {
-                if oldUnits != renderUnits { collectionView.reloadData() }
+                if layoutChanged { collectionView.reloadData() }
                 collectionView.layoutIfNeeded()
-                if currentDisplayIndex != oldDisplayIndex {
+                if !followsViewport, currentDisplayIndex != oldDisplayIndex {
                     scrollToDisplayIndex(currentDisplayIndex, animated: animated && plan.animatePageTurn)
                 }
             }
@@ -666,12 +702,19 @@ final class IosComicNavigatorViewController: UIViewController {
         )
     }
 
+    private func isPageVisible(_ index: Int) -> Bool {
+        if plan.flow == .continuousscroll, continuousPageFrames.indices.contains(index) {
+            return continuousPageFrames[index].intersects(continuousVisibleRect())
+        }
+        return plan.logicalPageIndices.contains { Int($0.intValue) == index }
+    }
+
     private func loadPage(_ pageIndex: Int) {
         guard pages.indices.contains(pageIndex), loadTasks[pageIndex] == nil else { return }
-        if let image = imageCache[pageIndex] {
-            imageSizes[pageIndex] = image.size
-            apply(image: image, toPage: pageIndex)
-            return
+        guard imageCache[pageIndex] == nil else { return }
+        if failedPreloads.contains(pageIndex) {
+            guard isPageVisible(pageIndex) else { return }
+            failedPreloads.remove(pageIndex)
         }
         let generation = loadGeneration
         loadTasks[pageIndex] = Task { [weak self] in
@@ -687,7 +730,12 @@ final class IosComicNavigatorViewController: UIViewController {
             } catch {
                 guard let self, !Task.isCancelled, self.loadGeneration == generation else { return }
                 self.loadTasks[pageIndex] = nil
-                self.delegate?.comicNavigator(self, didFail: error)
+                if self.isPageVisible(pageIndex) {
+                    self.delegate?.comicNavigator(self, didFail: error)
+                } else {
+                    // Retry once the page enters the viewport, never on every scroll event.
+                    self.failedPreloads.insert(pageIndex)
+                }
             }
         }
     }
@@ -704,13 +752,19 @@ final class IosComicNavigatorViewController: UIViewController {
         let data = try await IosComicResourceBox(resource).resource.read().get()
         let logicalMaximum = max(plan.decodeMaxWidth, plan.decodeMaxHeight)
         let maximumPixelSize = min(8_192, max(1, Int(Double(logicalMaximum) * UIScreen.main.scale * 2.4)))
+        return try await Self.decode(data, maximumPixelSize: maximumPixelSize, href: page.resourceHref)
+    }
+
+    nonisolated private static func decode(_ data: Data, maximumPixelSize: Int, href: String) async throws -> UIImage {
+        try Task.checkCancellation()
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceShouldCacheImmediately: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceThumbnailMaxPixelSize: maximumPixelSize,
               ] as CFDictionary)
-        else { throw IosComicNavigatorError.imageDecodeFailed(page.resourceHref) }
+        else { throw IosComicNavigatorError.imageDecodeFailed(href) }
         return UIImage(cgImage: image)
     }
 
@@ -723,6 +777,7 @@ final class IosComicNavigatorViewController: UIViewController {
             // is not evicted before scrolling settles.
             allowed.formUnion(continuousPageViews.keys)
         }
+        failedPreloads.formIntersection(allowed)
         let staleTaskIndexes = loadTasks.keys.filter { !allowed.contains($0) }
         for pageIndex in staleTaskIndexes {
             loadTasks.removeValue(forKey: pageIndex)?.cancel()
@@ -733,6 +788,7 @@ final class IosComicNavigatorViewController: UIViewController {
 
     private func cancelLoads() {
         loadGeneration &+= 1
+        failedPreloads.removeAll()
         loadTasks.values.forEach { $0.cancel() }
         loadTasks.removeAll()
     }
@@ -747,8 +803,19 @@ final class IosComicNavigatorViewController: UIViewController {
 
     private func apply(image: UIImage, toPage pageIndex: Int) {
         if plan.flow == .continuousscroll {
-            // Intrinsic height may become known here. Let the document reflow
-            // naturally, but never preserve an anchor or write contentOffset.
+            if continuousPageFrames.indices.contains(pageIndex) {
+                let frame = continuousPageFrames[pageIndex]
+                if frame.height == continuousPageHeight(for: pageIndex, width: frame.width) {
+                    continuousPageViews[pageIndex]?.configure(
+                        image: image,
+                        sourceSize: continuousLayoutSourceSize(for: pageIndex, width: frame.width),
+                        fit: plan.imageFit.wireValue,
+                        viewportHeight: max(1, CGFloat(viewport.height))
+                    )
+                    return
+                }
+            }
+            // Only a newly discovered page height requires reflow of the document.
             updateContinuousLayout()
             return
         }
@@ -756,16 +823,14 @@ final class IosComicNavigatorViewController: UIViewController {
             guard let offset = cell.pageIndices.firstIndex(of: pageIndex) else { continue }
             cell.setImage(image, at: offset)
         }
-        collectionView?.collectionViewLayout.invalidateLayout()
     }
 
     private func updateCurrentPageFromVisibleItems() {
         guard !isApplyingPreferences else { return }
         if plan.flow == .continuousscroll {
-            guard let visiblePage = continuousVisiblePageIndex() else { return }
+            guard let visiblePage = Self.visiblePages(in: continuousPageFrames, viewport: continuousVisibleRect()).anchor else { return }
             let displayIndex = displayIndex(containing: visiblePage)
             guard spreadAnchors.indices.contains(displayIndex) else { return }
-            currentDisplayIndex = displayIndex
             let targetPage = spreadAnchors[displayIndex]
             // A double-page spread can make the exact current page differ from
             // its anchor. Only dispatch when the user actually entered another
@@ -774,7 +839,7 @@ final class IosComicNavigatorViewController: UIViewController {
             guard targetPage != Int(plan.anchorPageIndex) else { return }
             _ = applyNavigationResult(
                 runtime.dispatch(command: ErmaoShared.PublicKt.comicNavigationGoToIndex(pageIndex: Int32(targetPage))),
-                animated: false
+                animated: false, followsViewport: true
             )
             return
         }
@@ -784,11 +849,10 @@ final class IosComicNavigatorViewController: UIViewController {
         let displayIndex = indexPath.item
         guard spreadAnchors.indices.contains(displayIndex) else { return }
         let targetPage = spreadAnchors[displayIndex]
-        currentDisplayIndex = displayIndex
         guard targetPage != Int(plan.anchorPageIndex) else { return }
         _ = applyNavigationResult(
             runtime.dispatch(command: ErmaoShared.PublicKt.comicNavigationGoToIndex(pageIndex: Int32(targetPage))),
-            animated: false
+            animated: false, followsViewport: true
         )
     }
 
@@ -881,18 +945,24 @@ extension IosComicNavigatorViewController: UICollectionViewDataSource {
             gap: CGFloat(plan.pageGap),
             effectivePageWidth: CGFloat(plan.effectivePageWidth)
         )
-        indices.enumerated().forEach { offset, pageIndex in
-            if let image = images[offset] {
-                comicCell.setImage(image, at: offset)
-            } else {
-                loadPage(pageIndex)
-            }
-        }
         return comicCell
     }
 }
 
 extension IosComicNavigatorViewController: UICollectionViewDelegateFlowLayout {
+    func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        guard let comicCell = cell as? IosComicImageCell else { return }
+        // UIKit may prepare a cell offscreen, then finish preloading its pages before
+        // the cell joins visibleCells. Bind the latest images at the display boundary.
+        for (offset, pageIndex) in comicCell.pageIndices.enumerated() {
+            if let image = imageCache[pageIndex] {
+                comicCell.setImage(image, at: offset)
+            } else {
+                loadPage(pageIndex)
+            }
+        }
+    }
+
     func collectionView(
         _ collectionView: UICollectionView,
         layout collectionViewLayout: UICollectionViewLayout,
@@ -932,37 +1002,6 @@ extension IosComicNavigatorViewController: UIScrollViewDelegate {
         if !decelerate { updateCurrentPageFromVisibleItems() }
     }
 
-    func scrollViewWillEndDragging(
-        _ scrollView: UIScrollView,
-        withVelocity velocity: CGPoint,
-        targetContentOffset: UnsafeMutablePointer<CGPoint>
-    ) {
-        guard scrollView === collectionView,
-              plan.flow != .continuousscroll,
-              preferences.swipePageTurn,
-              abs(velocity.x) > 0.1 else { return }
-        // A leftward drag activates the physical right-side turn affordance;
-        // the shared policy maps that affordance for LTR/RTL. The collection
-        // itself remains in canonical order and is held at its current offset
-        // while the KMP adjacent anchor performs the actual navigation.
-        let side: ErmaoShared.ReaderPhysicalHorizontalSide = velocity.x < 0 ? .right : .left
-        let progression: ErmaoShared.ReaderReadingProgression = plan.direction == .righttoleft ? .righttoleft : .lefttoright
-        let turn = ErmaoShared.ReaderNavigationPolicy.shared.physicalHorizontalPageTurn(
-            side: side,
-            readingProgression: progression
-        )
-        targetContentOffset.pointee = scrollView.contentOffset
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let command = turn == .next
-                ? ErmaoShared.PublicKt.comicNavigationNext()
-                : ErmaoShared.PublicKt.comicNavigationPrevious()
-            _ = self.applyNavigationResult(
-                self.runtime.dispatch(command: command),
-                animated: self.plan.animatePageTurn
-            )
-        }
-    }
 }
 
 /// Readium resources are safe to read concurrently, but the SDK's legacy
@@ -973,36 +1012,6 @@ private final class IosComicResourceBox: @unchecked Sendable {
 
     init(_ resource: any ReadiumShared.Resource) {
         self.resource = resource
-    }
-}
-
-private final class IosComicPagingFlowLayout: UICollectionViewFlowLayout {
-    override func targetContentOffset(
-        forProposedContentOffset proposedContentOffset: CGPoint,
-        withScrollingVelocity velocity: CGPoint
-    ) -> CGPoint {
-        guard let collectionView else { return proposedContentOffset }
-        // Continuous reading must preserve the user's exact scroll position.
-        // Only horizontal pagination snaps to the nearest spread.
-        guard scrollDirection == .horizontal else { return proposedContentOffset }
-        let proposedCenter: CGPoint
-        proposedCenter = CGPoint(
-            x: proposedContentOffset.x + collectionView.bounds.width / 2,
-            y: collectionView.bounds.midY
-        )
-        let attributes = layoutAttributesForElements(in: CGRect(
-            x: proposedContentOffset.x - collectionView.bounds.width,
-            y: proposedContentOffset.y - collectionView.bounds.height,
-            width: collectionView.bounds.width * 3,
-            height: collectionView.bounds.height * 3
-        )) ?? []
-        guard let closest = attributes.min(by: {
-            let l = $0.center.x
-            let r = $1.center.x
-            let p = proposedCenter.x
-            return abs(l - p) < abs(r - p)
-        }) else { return proposedContentOffset }
-        return CGPoint(x: closest.center.x - collectionView.bounds.width / 2, y: proposedContentOffset.y)
     }
 }
 
@@ -1114,6 +1123,8 @@ private final class IosComicImageCell: UICollectionViewCell, UIScrollViewDelegat
         backgroundColor = .clear
         contentView.backgroundColor = .clear
         scrollView.delegate = self
+        scrollView.contentInsetAdjustmentBehavior = .never
+        scrollView.isDirectionalLockEnabled = true
         scrollView.minimumZoomScale = 0.6
         scrollView.maximumZoomScale = 2.4
         scrollView.showsVerticalScrollIndicator = false
@@ -1141,8 +1152,10 @@ private final class IosComicImageCell: UICollectionViewCell, UIScrollViewDelegat
         imageSizes = []
         imageViews.forEach { $0.removeFromSuperview() }
         imageViews.removeAll()
-        zoomContentView.frame = .zero
         scrollView.setZoomScale(1, animated: false)
+        zoomContentView.frame = .zero
+        scrollView.contentInset = .zero
+        scrollView.contentOffset = .zero
         shouldApplyConfiguredZoom = true
     }
 
@@ -1176,7 +1189,8 @@ private final class IosComicImageCell: UICollectionViewCell, UIScrollViewDelegat
     }
 
     func setImage(_ image: UIImage, at offset: Int) {
-        guard imageViews.indices.contains(offset), images.indices.contains(offset) else { return }
+        guard imageViews.indices.contains(offset), images.indices.contains(offset),
+              imageViews[offset].image !== image else { return }
         images[offset] = image
         imageSizes[offset] = image.size
         imageViews[offset].image = image
@@ -1206,7 +1220,14 @@ private final class IosComicImageCell: UICollectionViewCell, UIScrollViewDelegat
         let totalWidth = sizes.reduce(0) { $0 + $1.width } + pageGap * CGFloat(max(0, sizes.count - 1))
         let contentWidth = max(viewport.width, totalWidth)
         let contentHeight = max(viewport.height, maxHeight)
-        zoomContentView.frame = CGRect(origin: .zero, size: CGSize(width: contentWidth, height: contentHeight))
+        let contentSize = CGSize(width: contentWidth, height: contentHeight)
+        if zoomContentView.bounds.size != contentSize {
+            zoomContentView.bounds.size = contentSize
+            zoomContentView.center = CGPoint(
+                x: contentWidth * scrollView.zoomScale / 2,
+                y: contentHeight * scrollView.zoomScale / 2
+            )
+        }
         let pageOriginX = max(0, (viewport.width - layoutWidth) / 2)
         x = pageOriginX + max(0, (layoutWidth - totalWidth) / 2)
         for (offset, size) in sizes.enumerated() {
@@ -1215,10 +1236,13 @@ private final class IosComicImageCell: UICollectionViewCell, UIScrollViewDelegat
             x += size.width + pageGap
             imageViews[offset].image = images[offset]
         }
-        scrollView.contentSize = zoomContentView.bounds.size
+        if scrollView.contentSize != zoomContentView.frame.size {
+            scrollView.contentSize = zoomContentView.frame.size
+        }
         if shouldApplyConfiguredZoom {
-            scrollView.setZoomScale(configuredZoom, animated: false)
             shouldApplyConfiguredZoom = false
+            scrollView.setZoomScale(configuredZoom, animated: false)
+            scrollView.contentOffset = .zero
         }
         updatePanGestureAvailability()
         centerContent()
@@ -1232,8 +1256,12 @@ private final class IosComicImageCell: UICollectionViewCell, UIScrollViewDelegat
     }
 
     private func updatePanGestureAvailability() {
-        scrollView.panGestureRecognizer.isEnabled = scrollView.zoomScale > 1.001
-        scrollView.pinchGestureRecognizer?.isEnabled = true
+        let content = zoomContentView.frame.size
+        let viewport = scrollView.bounds.size
+        let canPan = content.width > viewport.width + 0.5 || content.height > viewport.height + 0.5
+        if scrollView.panGestureRecognizer.isEnabled != canPan {
+            scrollView.panGestureRecognizer.isEnabled = canPan
+        }
     }
 
     private func centerContent() {
@@ -1242,6 +1270,7 @@ private final class IosComicImageCell: UICollectionViewCell, UIScrollViewDelegat
         let scale = scrollView.zoomScale
         let horizontal = max(0, (boundsSize.width - contentSize.width * scale) / 2)
         let vertical = max(0, (boundsSize.height - contentSize.height * scale) / 2)
-        scrollView.contentInset = UIEdgeInsets(top: vertical, left: horizontal, bottom: vertical, right: horizontal)
+        let insets = UIEdgeInsets(top: vertical, left: horizontal, bottom: vertical, right: horizontal)
+        if scrollView.contentInset != insets { scrollView.contentInset = insets }
     }
 }

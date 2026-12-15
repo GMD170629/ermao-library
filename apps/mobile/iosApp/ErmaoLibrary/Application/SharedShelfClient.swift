@@ -20,7 +20,7 @@ actor SharedShelfClient: ShelfClient {
                     id: shelf.id,
                     name: shelf.name,
                     containsWork: shelf.containsBook,
-                    isMembershipEditable: shelf.kind.name == "Static"
+                    isMembershipEditable: shelf.kind == .static_
                 )
             }
         }

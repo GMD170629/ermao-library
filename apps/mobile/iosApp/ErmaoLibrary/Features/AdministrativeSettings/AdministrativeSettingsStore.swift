@@ -100,7 +100,7 @@ final class AdministrativeSettingsStore: ObservableObject {
         } catch {
             guard isCurrent(request, scope: scope) else { return .idle }
             let failure = map(error)
-            handle(failure)
+            handle(failure, presentedInline: true)
             return .failed(failure)
         }
     }
@@ -143,18 +143,6 @@ final class AdministrativeSettingsStore: ObservableObject {
         return directorySelection?.path
     }
 
-    func failureMessage(_ failure: AdministrativeFailure) -> String {
-        if let message = copy.userFailure(failure.code) { return message }
-        return switch failure.kind {
-        case .validation: copy[.invalidInput]
-        case .unauthorized: copy[.authorizationRequired]
-        case .forbidden: copy[.permissionDenied]
-        case .conflict: copy[.conflict]
-        case .unavailable: copy[.temporarilyUnavailable]
-        default: copy[.requestFailed]
-        }
-    }
-
     private func beginRequest(scope: String) -> Int {
         generations[scope, default: 0] += 1
         return generations[scope, default: 0]
@@ -169,11 +157,13 @@ final class AdministrativeSettingsStore: ObservableObject {
             ?? AdministrativeFailure(kind: .transport, code: "transport")
     }
 
-    private func handle(_ failure: AdministrativeFailure) {
+    private func handle(_ failure: AdministrativeFailure, presentedInline: Bool = false) {
         if failure.kind == .unauthorized {
             onUnauthorized()
         }
-        notice = AdministrativeNotice(style: .error, message: failureMessage(failure))
+        notice = AdministrativeNotice(
+            style: .error, message: copy.failureMessage(failure), presentedInline: presentedInline
+        )
     }
 }
 
@@ -188,8 +178,9 @@ struct AdministrativeNotice: Identifiable, Equatable, Sendable {
     let id = UUID()
     let style: Style
     let message: String
+    var presentedInline = false
 
     static func == (lhs: AdministrativeNotice, rhs: AdministrativeNotice) -> Bool {
-        lhs.style == rhs.style && lhs.message == rhs.message
+        lhs.style == rhs.style && lhs.message == rhs.message && lhs.presentedInline == rhs.presentedInline
     }
 }

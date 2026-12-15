@@ -37,17 +37,19 @@ final class CbzPublicationTests: XCTestCase {
     }
 
     func testReadsOriginalRar5AndCbrPagesOnPhysicalDevice() throws {
-        for (name, extensionName) in [("04 归山", "cbr"), ("02 雨师借伞", "rar")] {
-            let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: extensionName))
+        for extensionName in ["cbr", "rar"] {
+            let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "reader-pages", withExtension: extensionName))
             let index = try IosCbzArchiveIndex(fileURL: url)
-            XCTAssertFalse(index.pages.isEmpty)
+            XCTAssertEqual(index.pages.count, 2)
             XCTAssertEqual(index.pages.map(\.pageIndex), Array(index.pages.indices))
             XCTAssertEqual(index.pages.map(\.resourceHref), index.pages.indices.map { "pages/\($0)" })
             let core = try IosArchiveCore(fileURL: url)
             defer { core.close() }
-            let firstPage = try core.readPage(at: 0)
-            XCTAssertGreaterThan(firstPage.count, 16)
-            XCTAssertNotNil(detectImageMime(firstPage))
+            for page in index.pages.indices {
+                let bytes = try core.readPage(at: page)
+                XCTAssertGreaterThan(bytes.count, 16)
+                XCTAssertEqual(detectImageMime(bytes), "image/png")
+            }
             XCTAssertEqual(IosArchiveCore.version, "libarchive 3.8.9")
         }
     }

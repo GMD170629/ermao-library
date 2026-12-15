@@ -367,13 +367,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Works"
+            "value": "Details"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "作品"
+            "value": "详情"
           }
         }
       }
@@ -383,13 +383,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Returns to the host screen."
+            "value": "Opens details for the current audiobook."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "返回宿主页面。"
+            "value": "打开正在收听的图书详情。"
           }
         }
       }
@@ -1738,39 +1738,6 @@
         }
       }
     },
-    "reader.settings.fontMapping": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "PingFang uses Source Han Sans; Songti uses Source Han Serif; Kaiti uses LXGW WenKai."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "苹方使用思源黑体；宋体使用思源宋体；楷体使用霞鹜文楷。"
-          }
-        }
-      }
-    },
-    "reader.settings.negativeSpacingRetained": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This SDK supports only nonnegative letter spacing. Saved negative values are retained but not applied."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前 SDK 仅支持非负字间距；已保存的负值会保留，但不会应用。"
-          }
-        }
-      }
-    },
     "reader.animation.off": {
       "localizations": {
         "en": {
@@ -2023,22 +1990,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "根据规则自动更新"
-          }
-        }
-      }
-    },
-    "shelves.rules.unsupported": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Some rules require the Web app"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "部分规则需在 Web 端查看"
           }
         }
       }
@@ -2789,13 +2740,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This resource can’t be prepared for reading right now."
+            "value": "Refresh the book details and try opening it again."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "暂时无法准备这个资源。"
+            "value": "打开失败，请刷新图书详情后重试。"
           }
         }
       }
@@ -2812,70 +2763,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法打开"
-          }
-        }
-      }
-    },
-    "reader.handoff.localUnavailable.message": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The local file is verified and ready. The native reader renderer is not included in this build."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "本地文件已校验并可用，但此版本尚未包含原生阅读渲染器。"
-          }
-        }
-      }
-    },
-    "reader.handoff.navigationTitle": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reading Availability"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "阅读可用性"
-          }
-        }
-      }
-    },
-    "reader.handoff.streamUnavailable.message": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This PDF or comic supports streaming. The native streaming renderer is not included in this build."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "该 PDF 或漫画支持流式阅读，但此版本尚未包含原生流式渲染器。"
-          }
-        }
-      }
-    },
-    "reader.handoff.unavailable.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reader Not Available in This Build"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此版本尚未提供阅读器"
           }
         }
       }
@@ -3084,6 +2971,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "刷新"
+          }
+        }
+      }
+    },
+    "common.required": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Required"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "必填"
           }
         }
       }
@@ -3344,6 +3247,38 @@
         }
       }
     },
+    "home.audio.progress %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listened %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已听 %@"
+          }
+        }
+      }
+    },
+    "home.reading.progress %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已读 %@"
+          }
+        }
+      }
+    },
     "home.continue.action": {
       "localizations": {
         "en": {
@@ -3388,22 +3323,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "暂无阅读进度"
-          }
-        }
-      }
-    },
-    "home.continue.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Continue Reading"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "继续阅读"
           }
         }
       }
@@ -4112,6 +4031,22 @@
         }
       }
     },
+    "library.scope.books": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Books"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图书"
+          }
+        }
+      }
+    },
     "library.scope.authors": {
       "localizations": {
         "en": {
@@ -4389,29 +4324,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Edit Work"
+            "value": "Edit Book"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "编辑图书"
-          }
-        }
-      }
-    },
-    "work.action.edit.unavailable": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Editing is not available in this build."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前版本尚未接入图书编辑。"
           }
         }
       }
@@ -4428,22 +4347,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "设置封面"
-          }
-        }
-      }
-    },
-    "work.action.setCover.unavailable": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cover editing is not available in this build."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前版本尚未接入封面设置。"
           }
         }
       }
@@ -5040,22 +4943,6 @@
         }
       }
     },
-    "work.action.download.unavailable": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Downloads will be available in a later release."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下载功能将在后续版本开放。"
-          }
-        }
-      }
-    },
     "work.action.readingStatus": {
       "localizations": {
         "en": {
@@ -5072,22 +4959,6 @@
         }
       }
     },
-    "work.action.readingStatus.unavailable": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reading status editing will be available in a later release."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "阅读状态编辑将在后续版本开放。"
-          }
-        }
-      }
-    },
     "work.action.shelf": {
       "localizations": {
         "en": {
@@ -5100,38 +4971,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "加入书架"
-          }
-        }
-      }
-    },
-    "work.action.shelf.unavailable": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shelf organization will be available in a later release."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "书架整理将在后续版本开放。"
-          }
-        }
-      }
-    },
-    "work.description.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "About This Work"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "内容简介"
           }
         }
       }
@@ -5164,38 +5003,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "收起"
-          }
-        }
-      }
-    },
-    "work.description.empty.message": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No description has been added for this book."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "这本图书暂未添加简介。"
-          }
-        }
-      }
-    },
-    "work.description.empty.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No Description"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暂无简介"
           }
         }
       }
@@ -5372,38 +5179,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "开始阅读"
-          }
-        }
-      }
-    },
-    "work.reader.unavailable.action": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reading unavailable"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暂不可开始阅读"
-          }
-        }
-      }
-    },
-    "work.reader.unavailable.message": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reader handoff is not available in this build."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前版本尚未接入阅读器。"
           }
         }
       }
@@ -5692,22 +5467,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "资源"
-          }
-        }
-      }
-    },
-    "work.unavailable.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not Available"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暂不可用"
           }
         }
       }
@@ -6800,6 +6559,38 @@
         }
       }
     },
+    "auth.network.hint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For a NAS on the same Wi-Fi network, check that this app can access the local network."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若 NAS 和手机连在同一无线局域网，请检查是否已允许二毛图书访问本地网络。"
+          }
+        }
+      }
+    },
+    "auth.network.settings": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open App Settings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开应用设置"
+          }
+        }
+      }
+    },
     "server.unavailable.message": {
       "localizations": {
         "en": {
@@ -6928,22 +6719,6 @@
         }
       }
     },
-    "setup.required.message": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stage 0 freezes this state but does not include the setup form. Complete server setup on the Web, then check again."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "阶段 0 仅冻结此状态，不包含初始化表单。请先在 Web 完成服务器初始化，然后重新检查。"
-          }
-        }
-      }
-    },
     "setup.required.navigationTitle": {
       "localizations": {
         "en": {
@@ -7052,22 +6827,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "选择其他服务器"
-          }
-        }
-      }
-    },
-    "me.account.section": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Account"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "账户"
           }
         }
       }
@@ -7968,22 +7727,6 @@
         }
       }
     },
-    "settings.about.unavailable": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unavailable"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暂不可用"
-          }
-        }
-      }
-    },
     "settings.about.version": {
       "localizations": {
         "en": {
@@ -8432,22 +8175,6 @@
         }
       }
     },
-    "settings.personalInformation": {
-      "localizations": {
-        "en-US": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Personal information"
-          }
-        },
-        "zh-CN": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "个人信息"
-          }
-        }
-      }
-    },
     "settings.identity.accessibility.format": {
       "localizations": {
         "en": {
@@ -8476,6 +8203,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "English"
+          }
+        }
+      }
+    },
+    "settings.field.optional": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optional"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选填"
           }
         }
       }
@@ -8540,22 +8283,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "偏好"
-          }
-        }
-      }
-    },
-    "settings.product.section": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Product"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "产品"
           }
         }
       }
@@ -8652,6 +8379,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "头像与显示名称"
+          }
+        }
+      }
+    },
+    "settings.profile.refreshFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t refresh your profile."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "个人资料刷新失败"
           }
         }
       }
@@ -8816,22 +8560,6 @@
         }
       }
     },
-    "settings.security.account.section": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Login Account"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "登录账号"
-          }
-        }
-      }
-    },
     "settings.security.account.tab": {
       "localizations": {
         "en": {
@@ -8956,22 +8684,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "两次输入的新密码不一致。"
-          }
-        }
-      }
-    },
-    "settings.security.password.section": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Password"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "密码"
           }
         }
       }
@@ -9333,13 +9045,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "格式解析器解析失败，未提供更具体的原因。"
+            "value": "无法解析这本书，请检查文件是否完整。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The format parser failed. No more specific reason was provided."
+            "value": "This book could not be opened. Check that the file is complete."
           }
         }
       },
@@ -9526,13 +9238,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "阅读引擎失败，未提供详细原因。"
+            "value": "阅读中断，请重新打开这本书。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The reading engine failed without providing a detailed reason."
+            "value": "Reading was interrupted. Reopen the book to continue."
           }
         }
       },
@@ -10018,22 +9730,6 @@
         }
       }
     },
-    "reader.annotations": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Highlights & Notes"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "标注与批注"
-          }
-        }
-      }
-    },
     "reader.appearance": {
       "localizations": {
         "en": {
@@ -10103,13 +9799,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Device first · Pending sync"
+            "value": "Bookmarks are saved on this device and waiting to sync."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "本机优先 · 待同步"
+            "value": "书签已保存在本机，等待同步。"
           }
         }
       }
@@ -10254,22 +9950,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "下一章"
-          }
-        }
-      }
-    },
-    "reader.notes": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Notes"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "笔记"
           }
         }
       }
@@ -10654,6 +10334,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "保存"
+          }
+        }
+      }
+    },
+    "work.listening.progress": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listening progress"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收听进度"
           }
         }
       }
@@ -11762,22 +11458,6 @@
         }
       }
     },
-    "management.unavailable": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This server version doesn’t support native book management."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前服务端版本不支持 App 原生图书管理。"
-          }
-        }
-      }
-    },
     "management.failed.format": {
       "localizations": {
         "en": {
@@ -12130,6 +11810,23 @@
         }
       }
     },
+    "work.shelf.saveFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t save shelf changes"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能保存书架更改"
+          }
+        }
+      }
+    },
     "work.shelf.saved": {
       "localizations": {
         "en": {
@@ -12350,22 +12047,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "下载已暂停"
-          }
-        }
-      }
-    },
-    "reader.download.reason": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Online reading is unavailable for this resource. Downloading the original before opening."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此资源暂不支持在线阅读，将下载原文件后打开。"
           }
         }
       }
@@ -12930,74 +12611,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "阅读器无法读取所请求的图书资源。"
-          }
-        }
-      }
-    },
-    "reader.catalog.unavailable": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The current engine exposes no usable %@ interface for this reading source. Saved value: %@; not applied."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前引擎没有可用于此阅读入口的“%@”接口。保存值：%@；未应用。"
-          }
-        }
-      }
-    },
-    "reader.pdf.fit.unavailable": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This PDF reading source cannot switch to width fit; Readium pagination always fits the whole page."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前 PDF 阅读入口不能切换宽度适配；Readium 分页模式固定使用整页适配。"
-          }
-        }
-      }
-    },
-    "reader.settings.swipeFixed": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This SDK always enables swipe page turning and exposes no option to disable it."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前 SDK 固定开启滑动翻页，没有提供关闭接口。"
-          }
-        }
-      }
-    },
-    "reader.settings.contextUnavailable": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "For this publication or preference combination, the SDK marks %@ as ineffective. Saved value: %@; not applied."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前出版物或偏好组合下，SDK 将“%@”标为无效。保存值：%@；未应用。"
           }
         }
       }
@@ -15082,13 +14695,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "LTR"
+            "value": "Left to Right"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "LTR"
+            "value": "左至右"
           }
         }
       }
@@ -15099,13 +14712,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "RTL"
+            "value": "Right to Left"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "RTL"
+            "value": "右至左"
           }
         }
       }
@@ -16092,193 +15705,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "自动"
-          }
-        }
-      }
-    },
-    "reader.catalog.reason.engineNotReady": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The reader engine is not ready yet"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "阅读引擎尚未就绪"
-          }
-        }
-      }
-    },
-    "reader.catalog.reason.notImplemented": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not implemented on this platform"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前平台尚未实现"
-          }
-        }
-      }
-    },
-    "reader.catalog.reason.publicationConstraint": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This publication does not support the setting"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前出版物不支持此设置"
-          }
-        }
-      }
-    },
-    "reader.catalog.reason.narrowViewport": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Full width is used when the available width is 640 or less"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "可用宽度不大于 640 时自动使用全宽"
-          }
-        }
-      }
-    },
-    "reader.catalog.reason.scrollingMode": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Temporarily unavailable while scrolling"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "滚动模式下暂不可用"
-          }
-        }
-      }
-    },
-    "reader.catalog.reason.requiresDoubleSpread": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Available only in two-page mode"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "仅在双页模式下可用"
-          }
-        }
-      }
-    },
-    "reader.catalog.reason.optimizationDisabled": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Turn on Smart Optimization first"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请先开启智能优化"
-          }
-        }
-      }
-    },
-    "reader.catalog.reason.publisherStylesActive": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Controlled by the publication while Publisher Styles is on"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "出版方样式开启时由出版物控制"
-          }
-        }
-      }
-    },
-    "reader.catalog.reason.wakeLockUnavailable": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The current environment does not support keeping the screen awake"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前环境不支持保持屏幕唤醒"
-          }
-        }
-      }
-    },
-    "reader.catalog.reason.zoomUnavailable": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The current reader does not support configurable zoom"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前阅读器不支持可配置缩放"
-          }
-        }
-      }
-    },
-    "reader.catalog.reason.verticalWritingMode": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vertical text uses scrolling mode"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "竖排模式使用滚动阅读"
           }
         }
       }

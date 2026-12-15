@@ -20,9 +20,7 @@ struct ErmaoLibraryApp: App {
     private let readerComposition: IosReaderComposition?
 
     init() {
-        let usesContentFixture = ProcessInfo.processInfo.environment[
-            ContentUITestFixture.launchEnvironmentKey
-        ] == "1"
+        let usesContentFixture = ContentUITestFixture.isEnabled
         let cookieStore = KeychainCookiePayloadStore()
         let managedDownloads = ManagedDownloadStore()
         let readerPrivateContentCache = IosReaderPrivateContentCache()
@@ -54,7 +52,7 @@ struct ErmaoLibraryApp: App {
             ? nil
             : IosCompositionKt.createIosAdministrativeSettingsRepository(cookieStore: cookieStore)
         workManagementRepository = usesContentFixture
-            ? nil
+            ? ContentUITestFixture.makeWorkManagementRepository()
             : ErmaoShared.PublicKt.withReadingStatusReset(
                 repository: IosCompositionKt.createIosWorkManagementRepository(cookieStore: cookieStore),
                 resetPort: IosReadingStatusResetPort()

@@ -8,11 +8,11 @@ struct ReaderControlButton: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 3) {
+            VStack(spacing: .spaceHalf) {
                 Image(systemName: systemImage).font(.title3)
-                Text(title).font(.caption2)
+                Text(title).font(.caption.weight(.medium))
             }
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget)
         }
         .accessibilityLabel(Text(title))
     }
@@ -30,6 +30,7 @@ struct ReaderClockView: View {
 struct ReaderTOCSheet<Session: IosReaderControlSession>: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var session: Session
+    let palette: ReaderPalette
     @State private var pendingEntryID: String?
     @State private var navigationFailed = false
     @State private var didInitialScroll = false
@@ -70,20 +71,24 @@ struct ReaderTOCSheet<Session: IosReaderControlSession>: View {
                                             .truncationMode(.tail)
                                             .padding(.leading, CGFloat(entry.depth) * 16)
                                         Spacer()
-                                        if pendingEntryID == entry.id { ProgressView().tint(.accentColor) }
+                                        if pendingEntryID == entry.id {
+                                            ProgressView()
+                                        } else if selected {
+                                            Image(systemName: "checkmark").accessibilityHidden(true)
+                                        }
                                     }
-                                    .font(.body)
-                                    .foregroundStyle(selected ? Color.accentColor : Color.primary)
-                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                    .font(.body.weight(selected ? .semibold : .regular))
+                                    .foregroundStyle(selected ? palette.accent : palette.foreground)
+                                    .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget, alignment: .leading)
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .disabled(pendingEntryID != nil)
                                 .accessibilityLabel(Text(entry.title))
                                 .accessibilityAddTraits(selected ? .isSelected : [])
-                                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                                .listRowInsets(EdgeInsets(top: 0, leading: .space2, bottom: 0, trailing: .space2))
                                 .listRowSeparator(.hidden)
-                                .listRowBackground(selected ? Color.accentColor.opacity(0.12) : Color.clear)
+                                .listRowBackground(selected ? palette.accent.opacity(0.1) : palette.surface)
                                 .id(entry.id)
                             }
                         }
@@ -102,7 +107,9 @@ struct ReaderTOCSheet<Session: IosReaderControlSession>: View {
                     proxy.scrollTo(target, anchor: .center)
                 }
             }
+            .background(palette.surface.ignoresSafeArea())
             .navigationTitle("reader.toc")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { closeToolbar }
         }
         .presentationDetents([.medium, .large])
@@ -129,54 +136,51 @@ struct ReaderTOCSheet<Session: IosReaderControlSession>: View {
 struct ReaderNotesSheet<Session: IosReaderControlSession>: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var session: Session
-    @State private var tab = 0
+    let palette: ReaderPalette
     @State private var navigationFailed = false
 
     var body: some View {
         NavigationStack {
             VStack {
                 if navigationFailed { Text("reader.navigation.failed").foregroundStyle(.red) }
-                Picker("reader.notes", selection: $tab) {
-                    Text("reader.bookmarks").tag(0)
-                    Text("reader.annotations").tag(1)
+                if session.bookmarkSyncPending {
+                    Text("reader.bookmarks.pending").font(.caption).foregroundStyle(.tint)
                 }
-                .pickerStyle(.segmented)
-                .padding()
-                .disabled(tab == 1 || !session.isEnabled(.annotations))
-                if tab == 0 {
-                    if session.bookmarkSyncPending {
-                        Text("reader.bookmarks.pending").font(.caption).foregroundStyle(.tint)
-                    }
-                    if session.bookmarks.isEmpty {
-                        ReaderEmptyState(title: "reader.bookmarks.empty", systemImage: "bookmark")
-                    } else {
-                        List(session.bookmarks) { bookmark in
-                            HStack {
-                                Button {
-                                    Task {
-                                        if await session.goToBookmark(id: bookmark.id) { dismiss() }
-                                        else { navigationFailed = true }
-                                    }
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(bookmark.label).lineLimit(1)
-                                        Text(bookmark.percent / 100, format: .percent.precision(.fractionLength(0)))
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                                Button(role: .destructive) { session.removeBookmark(id: bookmark.id) } label: {
-                                    Image(systemName: "trash")
-                                }
-                                .accessibilityLabel(Text("reader.bookmark.remove"))
-                            }
-                        }
-                    }
+                if session.bookmarks.isEmpty {
+                    ReaderEmptyState(title: "reader.bookmarks.empty", systemImage: "bookmark")
                 } else {
-                    ReaderEmptyState(title: "reader.annotations", systemImage: "highlighter")
+                    List(session.bookmarks) { bookmark in
+                        HStack {
+                            Button {
+                                Task {
+                                    if await session.goToBookmark(id: bookmark.id) { dismiss() }
+                                    else { navigationFailed = true }
+                                }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(bookmark.label).lineLimit(1)
+                                    Text(bookmark.percent / 100, format: .percent.precision(.fractionLength(0)))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .buttonStyle(.plain)
+                            Button(role: .destructive) { session.removeBookmark(id: bookmark.id) } label: {
+                                Image(systemName: "trash")
+                            }
+                            .accessibilityLabel(Text("reader.bookmark.remove"))
+                            .buttonStyle(.borderless)
+                        }
+                        .listRowBackground(palette.surface)
+                        .listRowSeparatorTint(palette.divider)
+                    }
+                    .appGroupedLayout()
                 }
             }
-            .navigationTitle("reader.notes")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(palette.background.ignoresSafeArea())
+            .navigationTitle("reader.bookmarks")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("common.done") { dismiss() }.accessibilityIdentifier("reader.panel.done") }
             }
@@ -186,43 +190,105 @@ struct ReaderNotesSheet<Session: IosReaderControlSession>: View {
     }
 }
 
+/// Resolve the whole panel from one snapshot so section headers and controls stay in sync.
+struct IosReaderSettingRow {
+    let definition: ReaderSettingDefinition
+    let options: [ReaderSettingOption]
+    let value: String
+
+    static func visible(
+        definitions: [ReaderSettingDefinition],
+        preferences: ErmaoShared.ReaderPreferences,
+        morphology: ErmaoShared.ReaderMorphology,
+        capabilities: ErmaoShared.ReaderCapabilities,
+        nativeUnavailable: Set<ErmaoShared.ReaderControl>,
+        wideViewport: Bool,
+        ready: Bool
+    ) -> [Self] {
+        let catalog = ReaderSettingsCatalog.shared
+        return definitions.compactMap { setting in
+            guard catalog.resolveReaderSetting(
+                setting: setting,
+                morphology: morphology,
+                capabilities: capabilities,
+                preferences: preferences,
+                ready: ready,
+                nativeUnavailable: nativeUnavailable,
+                wideViewport: wideViewport,
+                wakeLockSupported: true,
+                canZoom: true
+            ).availability == .available else { return nil }
+            var options = setting.options
+            var value = setting.value(preferences: preferences)
+            if setting.id == "letterSpacing" && !capabilities.supportsNegativeLetterSpacing {
+                options.removeAll { (Double($0.value) ?? 0) < 0 }
+                // Readium renders a saved negative spacing as zero. Keep the stored preference intact.
+                if (Double(value) ?? 0) < 0 { value = "0" }
+            }
+            return Self(definition: setting, options: options, value: value)
+        }
+    }
+}
+
 struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @ObservedObject var session: Session
     @ObservedObject var editor: IosReaderPreferenceEditor
+    let palette: ReaderPalette
     let panel: String
+    let wideViewport: Bool
     @State private var advanced = false
 
-    private var sections: [ReaderSettingSection] {
-        ReaderSettingsCatalog.shared.sections.filter { section in
-            section.panel == panel && !settings(in: section).isEmpty
-        }
-    }
-
-    private func settings(in section: ReaderSettingSection) -> [ReaderSettingDefinition] {
-        ReaderSettingsCatalog.shared.settings.filter { $0.section == section.id && $0.formats.contains(session.controlMorphology) }
-    }
-
     var body: some View {
+        let catalog = ReaderSettingsCatalog.shared
+        let sections = catalog.sections.filter { $0.panel == panel && $0.id != "reset" }
+        let sectionIDs = Set(sections.map(\.id))
+        let definitions = catalog.settings
+        let preferences = try? ReaderPreferencesJson.shared.decode(payload: editor.draft.canonicalJSON())
+        let rows = preferences.map {
+            IosReaderSettingRow.visible(
+                definitions: definitions.filter { sectionIDs.contains($0.section) },
+                preferences: $0,
+                morphology: session.controlMorphology,
+                capabilities: session.controlCapabilities,
+                nativeUnavailable: session.nativeUnavailableControls,
+                wideViewport: wideViewport,
+                ready: session.controlReady
+            )
+        } ?? []
+        let grouped = Dictionary(grouping: rows) { $0.definition.section }
+        let visibleSections = sections.filter { grouped[$0.id] != nil }
+        let advancedSections = visibleSections.filter(\.advanced)
         NavigationStack {
             Form {
-                if editor.applyFailed { Text("reader.preferences.apply.failed").foregroundStyle(.red).accessibilityIdentifier("reader.preferences.failure") }
-                ForEach(sections.filter { !$0.advanced && $0.id != "reset" }, id: \.id) { section in
-                    catalogSection(section)
-                }
-                if panel == "settings" {
-                    DisclosureGroup("reader.settings.advanced", isExpanded: $advanced) {
-                        ForEach(sections.filter { $0.advanced }, id: \.id) { section in catalogSection(section) }
+                Group {
+                    if editor.applyFailed || preferences == nil {
+                        Text("reader.preferences.apply.failed").foregroundStyle(.red).accessibilityIdentifier("reader.preferences.failure")
                     }
-                    if let reset = ReaderSettingsCatalog.shared.settings.first(where: { $0.id == "reset" }) {
+                    ForEach(visibleSections.filter { !$0.advanced }, id: \.id) { section in
+                        catalogSection(section, rows: grouped[section.id] ?? [])
+                    }
+                    if !advancedSections.isEmpty {
+                        DisclosureGroup("reader.settings.advanced", isExpanded: $advanced) {
+                            ForEach(advancedSections, id: \.id) { section in
+                                catalogSection(section, rows: grouped[section.id] ?? [])
+                            }
+                        }
+                    }
+                    if panel == "settings", let reset = definitions.first(where: { $0.id == "reset" }) {
                         Button(
                             catalogText(key: reset.key, chinese: reset.chinese, english: reset.english),
                             role: .destructive
                         ) { editor.reset() }
                     }
                 }
+                .listRowBackground(palette.surface)
+                .listRowSeparatorTint(palette.divider)
             }
+            .appGroupedLayout()
+            .background(palette.background.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
             .navigationTitle(panel == "appearance" ? "reader.appearance" : "reader.settings")
             .accessibilityIdentifier("reader.panel.\(panel)")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("common.done") { dismiss() }.accessibilityIdentifier("reader.panel.done") } }
@@ -231,109 +297,61 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
         .presentationContentInteraction(.resizes)
     }
 
-    @ViewBuilder private func catalogSection(_ section: ReaderSettingSection) -> some View {
+    @ViewBuilder private func catalogSection(_ section: ReaderSettingSection, rows: [IosReaderSettingRow]) -> some View {
         Section {
-            ForEach(settings(in: section), id: \.id) { setting in settingRow(setting) }
+            ForEach(rows, id: \.definition.id) { row in settingRow(row) }
         } header: {
             if !section.chinese.isEmpty {
                 Text(verbatim: catalogText(key: section.key, chinese: section.chinese, english: section.english))
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(palette.secondary)
+                    .textCase(nil)
             }
         }
     }
 
-    @ViewBuilder private func settingRow(_ setting: ReaderSettingDefinition) -> some View {
-        let sharedPreferences = try? ReaderPreferencesJson.shared.decode(payload: editor.draft.canonicalJSON())
-        let capabilities = session.controlCapabilities
-        let baseState = sharedPreferences.map { preferences in
-            ErmaoShared.ReaderSettingsCatalog.shared.resolveReaderSetting(
-                setting: setting,
-                morphology: session.controlMorphology,
-                capabilities: capabilities,
-                preferences: preferences,
-                ready: session.controlReady,
-                nativeUnavailable: Set<ErmaoShared.ReaderControl>(),
-                wideViewport: UIScreen.main.bounds.width > 640,
-                wakeLockSupported: true,
-                canZoom: true
-            )
-        }
-        let nativeUnavailable: Set<ErmaoShared.ReaderControl> = {
-            guard baseState?.availability == .available,
-                  let control = setting.control,
-                  !session.isEnabled(control)
-            else { return [] }
-            return [control]
-        }()
-        let state = nativeUnavailable.isEmpty ? baseState : sharedPreferences.map { preferences in
-            ErmaoShared.ReaderSettingsCatalog.shared.resolveReaderSetting(
-                setting: setting,
-                morphology: session.controlMorphology,
-                capabilities: capabilities,
-                preferences: preferences,
-                ready: session.controlReady,
-                nativeUnavailable: nativeUnavailable,
-                wideViewport: UIScreen.main.bounds.width > 640,
-                wakeLockSupported: true,
-                canZoom: true
-            )
-        }
-        let available = state?.availability == .available
-        let stored = sharedPreferences.map { setting.value(preferences: $0) } ?? ""
-        let value = setting.options.first { option in
+    @ViewBuilder private func settingRow(_ row: IosReaderSettingRow) -> some View {
+        let setting = row.definition
+        let stored = setting.id == "theme" ? palette.theme.rawValue : row.value
+        let value = row.options.first { option in
             option.value == stored || Double(option.value).map { $0 == Double(stored) } == true
         }?.value ?? stored
-        let displayedValue = Double(value)?.formatted(.number.precision(.fractionLength(0 ... 4))) ?? value
-        let fixedSwipe = setting.id == "swipePageTurn" && !available
-        let binding = Binding(get: { value }, set: { editor.changeSetting(setting, value: $0) })
         let title = catalogText(key: setting.key, chinese: setting.chinese, english: setting.english)
-        VStack(alignment: .leading, spacing: 6) {
-            if setting.kind == "toggle" {
-                Toggle(isOn: Binding(
-                    get: { fixedSwipe || available && (stored == "true" || stored == "system") },
-                    set: { editor.changeSetting(setting, value: setting.id == "themeMode" ? ($0 ? "system" : "manual") : String($0)) }
-                )) {
-                    Text(verbatim: title)
-                }.disabled(!available)
-            } else if setting.kind == "number" {
-                ReaderValueSlider(
-                    title: title,
-                    value: Binding(get: { Double(stored) ?? setting.minimum }, set: { number in
-                        let value = setting.step >= 1 ? String(Int(number.rounded())) : String((number * 100).rounded() / 100)
-                        editor.changeSetting(setting, value: value)
-                    }),
-                    range: setting.minimum ... setting.maximum,
-                    step: setting.step,
-                    valueText: (Double(stored) ?? 0).formatted(),
-                    identifier: "reader.setting.\(setting.id)"
-                ).disabled(!available)
-            } else {
-                Picker(selection: binding) {
-                    ForEach(setting.options, id: \.value) { option in
-                        Text(verbatim: catalogText(key: option.key, chinese: option.chinese, english: option.english))
-                            .tag(option.value)
-                            .disabled(setting.id == "letterSpacing" && (Double(option.value) ?? 0) < 0 && !session.isEnabled(.negativeletterspacing))
-                    }
-                    if !setting.options.contains(where: { $0.value == value }) {
-                        Text(verbatim: displayedValue).tag(value)
-                    }
-                } label: {
-                    Text(verbatim: title)
-                }.disabled(!available)
+        let identifier = setting.id == "preservePublisherStyles" ? "reader.setting.publisherStyles" : "reader.setting.\(setting.id)"
+        if setting.kind == "toggle" {
+            Toggle(isOn: Binding(
+                get: { stored == "true" || stored == "system" },
+                set: { editor.changeSetting(setting, value: setting.id == "themeMode" ? ($0 ? "system" : "manual") : String($0)) }
+            )) {
+                Text(verbatim: title)
             }
-            if setting.id == "pdfFit" { Text("reader.pdf.fit.unavailable").font(.caption).foregroundStyle(.secondary) }
-            if fixedSwipe { Text("reader.settings.swipeFixed").font(.caption).foregroundStyle(.secondary) }
-            if !available, !fixedSwipe, let reasonID = state?.reasonId {
-                if let reason = ReaderSettingsCatalog.shared.availabilityReasons[reasonID] {
-                    Text(verbatim: catalogText(key: reason.key, chinese: reason.chinese, english: reason.english))
-                        .font(.caption).foregroundStyle(.secondary)
+            .accessibilityIdentifier(identifier)
+        } else if setting.kind == "number" {
+            ReaderValueSlider(
+                title: title,
+                value: Binding(get: { Double(stored) ?? setting.minimum }, set: { number in
+                    let value = setting.step >= 1 ? String(Int(number.rounded())) : String((number * 100).rounded() / 100)
+                    editor.changeSetting(setting, value: value)
+                }),
+                range: setting.minimum ... setting.maximum,
+                step: setting.step,
+                valueText: (Double(stored) ?? 0).formatted(),
+                identifier: identifier
+            )
+        } else {
+            Picker(selection: Binding(get: { value }, set: { editor.changeSetting(setting, value: $0) })) {
+                ForEach(row.options, id: \.value) { option in
+                    Text(verbatim: catalogText(key: option.key, chinese: option.chinese, english: option.english))
+                        .tag(option.value)
                 }
+                if !row.options.contains(where: { $0.value == value }) {
+                    Text(verbatim: Double(value)?.formatted(.number.precision(.fractionLength(0 ... 4))) ?? value).tag(value)
+                }
+            } label: {
+                Text(verbatim: title)
             }
-            if setting.id == "letterSpacing" && !session.isEnabled(.negativeletterspacing) {
-                Text("reader.settings.negativeSpacingRetained").font(.caption).foregroundStyle(.secondary)
-            }
-            if setting.id == "fontFamily" { Text("reader.settings.fontMapping").font(.caption).foregroundStyle(.secondary) }
+            .accessibilityIdentifier(identifier)
         }
-        .accessibilityIdentifier(setting.id == "preservePublisherStyles" ? "reader.setting.publisherStyles" : "reader.setting.\(setting.id)")
     }
 
     private func catalogText(key: String, chinese: String, english: String) -> String {
@@ -352,8 +370,12 @@ struct ReaderValueSlider: View {
     var identifier: String = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack { Text(verbatim: title); Spacer(); Text(valueText).foregroundStyle(.secondary) }
+        VStack(alignment: .leading, spacing: .space1) {
+            HStack {
+                Text(verbatim: title)
+                Spacer()
+                Text(valueText).monospacedDigit().foregroundStyle(.secondary)
+            }
             Slider(value: $value, in: range, step: step)
                 .accessibilityLabel(Text(verbatim: title))
                 .accessibilityValue(Text(valueText))

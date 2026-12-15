@@ -340,7 +340,7 @@ private struct AuthenticatedShellHost: View {
             let administrativeClient = SharedAdministrativeSettingsClient(
                 repository: administrativeSettingsRepository,
                 context: administrativeContext,
-                appIdentity: .current(),
+                appIdentity: .current(supportedFormats: IosReaderComposition.supportedFileKinds + ["Comic", "Audiobook"]),
                 permissions: administrativePermissions,
                 serverVersionLoader: { try await client.loadServerVersion() }
             )

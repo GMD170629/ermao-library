@@ -15,20 +15,20 @@ struct EmailKindleSettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingsTabPicker(verbatim: copy[.emailKindle], selection: $tab) {
-                Text(copy[.kindleTab]).tag(Tab.kindle)
-                if snapshot?.canManageSMTP == true { Text(copy[.smtpTab]).tag(Tab.smtp) }
+            if snapshot?.canManageSMTP == true {
+                SettingsTabPicker(verbatim: copy[.emailKindle], selection: $tab) {
+                    Text(copy[.kindleTab]).tag(Tab.kindle)
+                    Text(copy[.smtpTab]).tag(Tab.smtp)
+                }
+                .disabled(store.operationInFlight != nil)
             }
-            .padding(.horizontal, .space2)
-            .padding(.vertical, .space1)
-            .disabled(store.operationInFlight != nil)
 
             AdministrativeStateView(state: state, retry: load) { _ in
                 if tab == .kindle { kindleForm } else { smtpForm }
             }
             .disabled(store.operationInFlight != nil)
         }
-        .settingsPageSurface()
+        .appGroupedCanvas()
         .navigationTitle(copy[.emailKindle])
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -56,23 +56,25 @@ struct EmailKindleSettingsView: View {
     private var kindleForm: some View {
         Group {
             if let binding = Binding($kindle) {
-                SettingsForm {
-                Section(copy[.kindleRecipient]) {
-                    SettingsTextInputRow(LocalizedStringKey(copy[.kindleRecipient])) {
-                        TextField(LocalizedStringKey(copy[.kindleRecipient]), text: binding.recipient)
-                            .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                AppForm {
+                    Section {
+                        SettingsTextInputRow(LocalizedStringKey(copy[.kindleRecipient])) {
+                            TextField(LocalizedStringKey(copy[.kindleRecipient]), text: binding.recipient, prompt: Text(verbatim: "…@kindle.com"))
+                                .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        }
                     }
-                }
-                Section {
-                    SettingsValueRow(
-                        verbatim: "SMTP",
-                        value: binding.wrappedValue.smtpConfigured ? copy[.enabled] : copy[.disabled]
-                    )
-                    SettingsValueRow(
-                        LocalizedStringKey(copy[.senderEmail]),
-                        value: binding.wrappedValue.senderEmail.isEmpty ? "—" : binding.wrappedValue.senderEmail
-                    )
-                }
+                    Section {
+                        SettingsValueRow(
+                            verbatim: "SMTP",
+                            value: binding.wrappedValue.smtpConfigured ? copy[.enabled] : copy[.disabled]
+                        )
+                        if !binding.wrappedValue.senderEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            SettingsValueRow(
+                                LocalizedStringKey(copy[.senderEmail]),
+                                value: binding.wrappedValue.senderEmail
+                            )
+                        }
+                    }
                 }
                 .administrativeNotice(store: store)
             } else {
@@ -84,51 +86,56 @@ struct EmailKindleSettingsView: View {
     private var smtpForm: some View {
         Group {
             if let binding = Binding($smtp) {
-                SettingsForm {
-                Section {
-                    SettingsTextInputRow(LocalizedStringKey(copy[.smtpHost])) {
-                        TextField(LocalizedStringKey(copy[.smtpHost]), text: binding.host)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    }
-                    SettingsTextInputRow(LocalizedStringKey(copy[.smtpPort])) {
-                        TextField(LocalizedStringKey(copy[.smtpPort]), value: binding.port, format: .number)
-                            .keyboardType(.numberPad)
-                    }
-                    SettingsFieldRow(LocalizedStringKey(copy[.smtpEncryption])) {
-                        Picker(LocalizedStringKey(copy[.smtpEncryption]), selection: binding.encryption) {
-                            ForEach(SMTPEncryption.allCases, id: \.self) { value in
-                                Text(encryptionTitle(value)).tag(value)
-                            }
+                AppForm {
+                    Section {
+                        SettingsTextInputRow(LocalizedStringKey(copy[.smtpHost])) {
+                            TextField(LocalizedStringKey(copy[.smtpHost]), text: binding.host, prompt: Text(verbatim: "smtp.example.com"))
+                                .textInputAutocapitalization(.never).autocorrectionDisabled()
                         }
+                        SettingsTextInputRow(LocalizedStringKey(copy[.smtpPort])) {
+                            TextField(LocalizedStringKey(copy[.smtpPort]), value: binding.port, format: .number)
+                                .keyboardType(.numberPad)
+                        }
+                        SettingsFieldRow(LocalizedStringKey(copy[.smtpEncryption])) {
+                            Picker(LocalizedStringKey(copy[.smtpEncryption]), selection: binding.encryption) {
+                                ForEach(SMTPEncryption.allCases, id: \.self) { value in
+                                    Text(encryptionTitle(value)).tag(value)
+                                }
+                            }
+                            .labelsHidden()
+                        }
+                        SettingsTextInputRow(LocalizedStringKey(copy[.senderEmail])) {
+                            TextField(LocalizedStringKey(copy[.senderEmail]), text: binding.senderEmail, prompt: Text(verbatim: "name@example.com"))
+                                .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        }
+                        SettingsTextInputRow(LocalizedStringKey(copy[.username])) {
+                            TextField(LocalizedStringKey(copy[.username]), text: binding.username, prompt: Text("settings.field.optional"))
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        }
+                        SettingsTextInputRow(LocalizedStringKey(copy[.senderName])) {
+                            TextField(LocalizedStringKey(copy[.senderName]), text: binding.senderName, prompt: Text("settings.field.optional"))
+                        }
+                        SettingsTextInputRow(LocalizedStringKey(copy[.maximumAttachment])) {
+                            TextField(LocalizedStringKey(copy[.maximumAttachment]), value: binding.maximumAttachmentMegabytes, format: .number)
+                                .keyboardType(.decimalPad)
+                        }
+                        SettingsTextInputRow(LocalizedStringKey(copy[.password])) {
+                            SecureField(
+                                LocalizedStringKey(copy[.password]),
+                                text: binding.replacementPassword,
+                                prompt: binding.wrappedValue.hasPassword ? Text(verbatim: copy[.passwordConfigured]) : Text("settings.field.optional")
+                            )
+                        }
+                    } footer: {
+                        Text("management.attachmentHint")
                     }
-                    SettingsTextInputRow(LocalizedStringKey(copy[.senderEmail])) {
-                        TextField(LocalizedStringKey(copy[.senderEmail]), text: binding.senderEmail)
-                            .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Section {
+                        SettingsActionRow(
+                            LocalizedStringKey(testSucceeded ? copy[.smtpTestSucceeded] : copy[.sendTestEmail])
+                        ) { testSMTP() }
+                        .disabled(smtpTestIsDisabled)
                     }
-                    SettingsTextInputRow(LocalizedStringKey(copy[.username])) {
-                        TextField(LocalizedStringKey(copy[.username]), text: binding.username).textInputAutocapitalization(.never)
-                    }
-                    SettingsTextInputRow(LocalizedStringKey(copy[.senderName])) {
-                        TextField(LocalizedStringKey(copy[.senderName]), text: binding.senderName)
-                    }
-                    SettingsTextInputRow(LocalizedStringKey(copy[.maximumAttachment])) {
-                        TextField(LocalizedStringKey(copy[.maximumAttachment]), value: binding.maximumAttachmentMegabytes, format: .number)
-                            .keyboardType(.decimalPad)
-                    }
-                    Text("management.attachmentHint").font(.footnote).foregroundStyle(.secondary)
-                    SettingsTextInputRow(LocalizedStringKey(copy[.password])) {
-                        SecureField(
-                            LocalizedStringKey(binding.wrappedValue.hasPassword ? copy[.passwordConfigured] : copy[.password]),
-                            text: binding.replacementPassword
-                        )
-                    }
-                }
-                Section {
-                    SettingsActionRow(
-                        LocalizedStringKey(testSucceeded ? copy[.smtpTestSucceeded] : copy[.sendTestEmail])
-                    ) { testSMTP() }
-                    .disabled(smtpTestIsDisabled)
-                }
                 }
                 .administrativeNotice(store: store)
             } else {
@@ -245,14 +252,14 @@ struct KindleQueueView: View {
             Picker(copy[.kindleQueueTitle], selection: $filter) {
                 Text(copy[.all]).tag(Filter.all); Text(copy[.sending]).tag(Filter.sending); Text(copy[.failed]).tag(Filter.failed)
             }
-            .pickerStyle(.segmented).padding(.horizontal, .space2).padding(.vertical, .space1)
+            .appSegmentBar()
             AdministrativeStateView(state: state, retry: load) { tasks in
-                SettingsList { ForEach(filtered(tasks)) { task in taskRow(task) } }
+                AppGroupedList { ForEach(filtered(tasks)) { task in taskRow(task) } }
                     .overlay { if filtered(tasks).isEmpty { AdministrativeEmptyView(title: copy[.empty], systemImage: "paperplane") } }
             }
             .disabled(store.operationInFlight != nil)
         }
-        .settingsPageSurface()
+        .appGroupedCanvas()
         .navigationTitle(copy[.kindleQueueTitle])
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

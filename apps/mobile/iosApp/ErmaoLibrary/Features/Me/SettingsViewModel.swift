@@ -24,6 +24,7 @@ final class SettingsViewModel: ObservableObject {
     @Published private(set) var snapshot: SettingsSnapshot
     @Published private(set) var avatarData: Data?
     @Published private(set) var operation: SettingsOperation?
+    @Published private(set) var refreshFailed = false
     @Published private(set) var alert: SettingsAlert?
     @Published private(set) var serverVersionState: SettingsServerVersionState
 
@@ -66,15 +67,24 @@ final class SettingsViewModel: ObservableObject {
 
         do {
             let loaded = try await client.loadSettings()
-            guard loadRequestID == requestID else { return }
+            guard loadRequestID == requestID, !Task.isCancelled else { return }
+            refreshFailed = false
             snapshot.account = loaded.account
             snapshot.locale = loaded.locale
             hasLoaded = true
 
             await loadAvatarIfPresent()
             await loadServerVersionIfNeeded()
+        } catch is CancellationError {
+            return
         } catch {
-            handle(error)
+            guard loadRequestID == requestID, !Task.isCancelled else { return }
+            if let failure = error as? SettingsClientError, failure.kind == .unauthorized {
+                handle(failure)
+            } else {
+                // A background refresh must not interrupt access to local downloads.
+                refreshFailed = true
+            }
         }
     }
 

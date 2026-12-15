@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 @preconcurrency import ErmaoShared
 
@@ -12,6 +13,8 @@ private enum AudioPresentation: String, Identifiable {
 @MainActor
 final class AudioShellPresentation: ObservableObject {
     @Published private(set) var chromeState: ErmaoShared.AudioChromeState = .hidden
+
+    let bookRequested = PassthroughSubject<(namespace: String, bookID: String), Never>()
 
     var isNowPlayingPresented: Bool { chromeState == .nowplaying }
     var isMiniPlayerVisible: Bool { chromeState == .mini }
@@ -62,7 +65,12 @@ struct AudioApplicationHost<Content: View>: View {
                     }
                 }
             )) {
-                AudioNowPlayingView(runtime: runtime, context: context, client: client, cache: cache)
+                AudioNowPlayingView(
+                    runtime: runtime, context: context, client: client, cache: cache,
+                    openBook: { namespace, bookID in
+                        presentation.bookRequested.send((namespace: namespace, bookID: bookID))
+                    }
+                )
             }
             .environment(\.audioPlaybackRuntime, runtime)
             .onAppear {
@@ -189,6 +197,7 @@ struct AudioNowPlayingView: View {
     let context: ContentRequestContext?
     let client: any ContentClient
     let cache: AuthenticatedCoverCache
+    var openBook: ((String, String) -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appTheme) private var theme
     @State private var presentation: AudioPresentation?
@@ -392,16 +401,32 @@ struct AudioNowPlayingView: View {
             Divider()
                 .overlay(theme.divider)
             HStack(spacing: 0) {
-                speedMenu
-                    .frame(maxWidth: .infinity)
-                chaptersButton
-                    .frame(maxWidth: .infinity)
-                tracksButton
-                    .frame(maxWidth: .infinity)
-                sleepButton
-                    .frame(maxWidth: .infinity)
-                worksButton
-                    .frame(maxWidth: .infinity)
+                if runtime.snapshot.supportedPlaybackRates.count > 1 {
+                    speedMenu.frame(maxWidth: .infinity)
+                }
+                if let publication = runtime.snapshot.bootstrap {
+                    if !publication.chapters.isEmpty {
+                        chaptersButton.frame(maxWidth: .infinity)
+                    }
+                    if !publication.tracks.isEmpty {
+                        tracksButton.frame(maxWidth: .infinity)
+                    }
+                    sleepButton.frame(maxWidth: .infinity)
+                    if let openBook, let namespace = runtime.snapshot.namespace,
+                       namespace == context?.namespaceKey, let bookID = runtime.snapshot.bookID {
+                        Button {
+                            openBook(namespace, bookID)
+                            dismiss()
+                        } label: {
+                            AudioSecondaryControlLabel(
+                                systemImage: "books.vertical",
+                                title: "audio.action.works"
+                            )
+                        }
+                        .accessibilityLabel(Text("audio.action.works"))
+                        .accessibilityHint(Text("audio.action.works.hint"))
+                    }
+                }
             }
             .frame(maxWidth: .infinity, minHeight: 76)
         }
@@ -441,7 +466,6 @@ struct AudioNowPlayingView: View {
                 title: "audio.action.chapters"
             )
         }
-        .disabled(runtime.snapshot.bootstrap == nil)
         .accessibilityLabel(Text("audio.action.chapters"))
     }
 
@@ -454,7 +478,6 @@ struct AudioNowPlayingView: View {
                 title: "audio.sheet.tracks"
             )
         }
-        .disabled(runtime.snapshot.bootstrap?.tracks.isEmpty != false)
         .accessibilityLabel(Text("audio.sheet.tracks"))
     }
 
@@ -463,26 +486,12 @@ struct AudioNowPlayingView: View {
             presentation = .sleep
         } label: {
             AudioSecondaryControlLabel(
-                systemImage: "moon.zzz",
+                systemImage: runtime.snapshot.sleepTimerMode == nil ? "moon.zzz" : "moon.zzz.fill",
                 title: "audio.action.sleepTimer"
             )
         }
         .accessibilityLabel(Text("audio.action.sleepTimer"))
-    }
-
-    private var worksButton: some View {
-        Button {
-            // There is no native works destination in the audio presentation contract yet.
-            // Dismissing returns to the host, which is the least surprising existing action.
-            dismiss()
-        } label: {
-            AudioSecondaryControlLabel(
-                systemImage: "books.vertical",
-                title: "audio.action.works"
-            )
-        }
-        .accessibilityLabel(Text("audio.action.works"))
-        .accessibilityHint(Text("audio.action.works.hint"))
+        .accessibilityAddTraits(runtime.snapshot.sleepTimerMode == nil ? [] : .isSelected)
     }
 
     @ViewBuilder
@@ -551,11 +560,11 @@ struct AudioNowPlayingView: View {
     private func artworkSize(for viewport: CGSize) -> CGFloat {
         // The slot contracts on short screens but never below a readable cover
         // size. Its height is independent of the artwork's intrinsic ratio.
-        min(260, max(180, min(viewport.width - 32, viewport.height * 0.38)))
+        min(340, max(180, min(viewport.width - .space4, viewport.height * 0.42)))
     }
 
     private func rateLabel(_ value: Double) -> String {
-        value.formatted(.number.precision(.fractionLength(value.rounded() == value ? 0 : 2))) + "×"
+        value.formatted(.number.precision(.fractionLength(0...2))) + "×"
     }
 
     private func formattedTime(_ milliseconds: Int64) -> String {
@@ -951,14 +960,16 @@ struct AudioSleepTimerSheet: View {
                         runtime.setSleepTimer(sharedMode(minutes))
                         dismiss()
                     } label: {
-                        timerRow(minutesLabel(minutes), selected: isSelected(minutes))
+                        timerRow(minutesLabel(minutes), selected: runtime.snapshot.sleepTimerMode == .timer(minutes: minutes))
                     }
                 }
-                Button {
-                    runtime.setSleepTimer(.endofchapter)
-                    dismiss()
-                } label: {
-                    timerRow("audio.sleep.chapter", selected: runtime.snapshot.sleepTimerMode == .chapter)
+                if runtime.snapshot.chapter != nil {
+                    Button {
+                        runtime.setSleepTimer(.endofchapter)
+                        dismiss()
+                    } label: {
+                        timerRow("audio.sleep.chapter", selected: runtime.snapshot.sleepTimerMode == .chapter)
+                    }
                 }
                 Button {
                     runtime.setSleepTimer(.endoftrack)
@@ -981,8 +992,9 @@ struct AudioSleepTimerSheet: View {
         HStack {
             Text(title)
             Spacer()
-            if selected { Image(systemName: "checkmark") }
+            if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
         }
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func minutesLabel(_ minutes: Int) -> LocalizedStringKey {
@@ -992,12 +1004,6 @@ struct AudioSleepTimerSheet: View {
         case 45: return "audio.sleep.45"
         default: return "audio.sleep.60"
         }
-    }
-
-    private func isSelected(_ minutes: Int) -> Bool {
-        guard let deadline = runtime.snapshot.sleepTimerEndsAtEpochMillis else { return false }
-        let remaining = deadline - Int64(Date().timeIntervalSince1970 * 1_000)
-        return abs(remaining - Int64(minutes * 60_000)) < 2_000
     }
 
     private func sharedMode(_ minutes: Int) -> ErmaoShared.AudioSleepTimerMode {
@@ -1034,13 +1040,16 @@ private struct AudioArtworkView: View {
                     context: context,
                     client: client,
                     cache: cache,
-                    cornerRadius: cornerRadius
+                    cornerRadius: cornerRadius,
+                    aspectRatio: 1,
+                    isAudio: true
                 )
                 .id("\(context.namespaceKey)|\(snapshot.bookID ?? "")|\(snapshot.bootstrap?.book.coverReference ?? "")")
             } else {
-                Image(systemName: "book.closed")
-                    .font(.title2)
-                    .foregroundStyle(theme.textTertiary)
+                theme.accentSoft
+                Image(systemName: "waveform")
+                    .font(.system(size: size / 3, weight: .medium))
+                    .foregroundStyle(theme.actionAccent)
                     .accessibilityHidden(true)
             }
         }

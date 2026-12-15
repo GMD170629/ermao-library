@@ -89,8 +89,9 @@ fun readerPlatformCapabilities(
     pdfZoom: Boolean,
     pdfFit: Boolean,
     comic: ReaderComicCapabilities = ReaderComicCapabilities(),
+    swipeToggle: Boolean = false,
 ): ReaderCapabilities {
-    val reflowable = ReaderCapabilities.epub(supportsVolumeKeys = volumeKeys)
+    val reflowable = ReaderCapabilities.epub(supportsVolumeKeys = volumeKeys).copy(supportsSwipeToggle = swipeToggle)
     if (morphology == ReaderMorphology.Reflowable) return reflowable
     val comicSurface = morphology == ReaderMorphology.Comic
     return reflowable.copy(
@@ -901,6 +902,7 @@ fun resolveReflowableTotalProgressionFromNavigation(
 fun readingUnitLaunchTarget(readerType: String, href: String?, pageNumber: Int?, navigationKey: String? = null): ReaderNavigationTarget =
     com.ermao.library.shared.modules.reader.application.readingUnitLaunchTarget(readerType, href, pageNumber, navigationKey)
 
+typealias ReaderNavigationIndex = com.ermao.library.shared.modules.reader.domain.ReaderNavigationIndex
 typealias ReaderNavigationEntry = com.ermao.library.shared.modules.reader.domain.ReaderNavigationEntry
 
 fun resolveCurrentReaderNavigationEntryId(

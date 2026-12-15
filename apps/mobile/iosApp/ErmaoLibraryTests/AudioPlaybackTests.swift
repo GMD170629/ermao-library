@@ -121,6 +121,34 @@ final class AudioPlaybackRuntimeStateMachineTests: XCTestCase {
         XCTAssertEqual(system.activationCount, 1)
     }
 
+    func testSleepTimerKeepsSelectedDurationInPlaybackSnapshot() async throws {
+        let context = makeAudioTestContext()
+        let envelope = makeAudioEnvelope(resourceID: "resource-a", context: context)
+        let engine = RuntimeFakeAudioEngine()
+        let runtime = makeRuntime(
+            gateway: RuntimeFakeBootstrapGateway(envelopes: ["resource-a": envelope]),
+            progress: RuntimeFakeProgressAdapter(),
+            engine: engine,
+            system: RuntimeFakeSystemMedia()
+        )
+        runtime.sessionDidChange(isAuthenticated: true, session: context)
+        runtime.launch(AudioLaunchIntent(resourceID: "resource-a", autoplay: true), namespace: context.namespaceKey)
+        try await waitUntil { engine.pendingSourceID != nil }
+        let source = try XCTUnwrap(engine.pendingSourceID)
+        engine.emit(.prepared(sourceID: source, durationMillis: 60_000))
+        engine.confirmCommit()
+        engine.emit(.playing(sourceID: source))
+        for (mode, minutes) in [(ErmaoShared.AudioSleepTimerMode.minutes15, 15), (.minutes30, 30), (.minutes45, 45), (.minutes60, 60)] {
+            runtime.setSleepTimer(mode)
+            XCTAssertEqual(runtime.snapshot.sleepTimerMode, .timer(minutes: minutes))
+            XCTAssertNotNil(runtime.snapshot.sleepTimerEndsAtEpochMillis)
+        }
+        runtime.setSleepTimer(.off)
+        XCTAssertNil(runtime.snapshot.sleepTimerMode)
+        XCTAssertNil(runtime.snapshot.sleepTimerEndsAtEpochMillis)
+        runtime.stopAndClear()
+    }
+
     func testBothListeningEntrancesPreserveLoadedSessionAcrossPlaybackStates() async throws {
         let context = makeAudioTestContext()
         let envelope = makeAudioEnvelope(resourceID: "resource-a", context: context, multipleTracks: true)
@@ -200,7 +228,10 @@ final class AudioPlaybackRuntimeStateMachineTests: XCTestCase {
 
     func testListeningViewsRenderBookCoverFromAuthenticatedCache() async throws {
         let context = makeAudioTestContext()
-        let envelope = makeAudioEnvelope(resourceID: "resource-a", context: context, multipleTracks: true)
+        let envelope = makeAudioEnvelope(
+            resourceID: "resource-a", context: context, multipleTracks: true,
+            coverPath: "/api/books/book-1/cover?v=7"
+        )
         let engine = RuntimeFakeAudioEngine()
         let runtime = makeRuntime(
             gateway: RuntimeFakeBootstrapGateway(envelopes: ["resource-a": envelope]),
@@ -226,6 +257,7 @@ final class AudioPlaybackRuntimeStateMachineTests: XCTestCase {
             canvas.fill(CGRect(x: 0, y: 0, width: 80, height: 120))
         }
         let coverPath = try XCTUnwrap(runtime.snapshot.bootstrap?.book.coverReference)
+        XCTAssertTrue(ErmaoShared.PublicKt.hasVersionedCover(apiPath: coverPath))
         try await cache.save(cover, namespace: context.namespaceKey,
                              key: "cover|\(ErmaoShared.PublicKt.smallCoverRequestPath(apiPath: coverPath))")
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -862,7 +894,8 @@ private func makeAudioTestContext() -> IosAudioSessionContext {
 private func makeAudioEnvelope(
     resourceID: String,
     context: IosAudioSessionContext,
-    multipleTracks: Bool = false
+    multipleTracks: Bool = false,
+    coverPath: String = "/api/books/book-1/cover"
 ) -> AudioBootstrapEnvelope {
     let publication = ErmaoShared.LocalAudioPublicationFactory().create(
         namespace: context.sharedNamespace,
@@ -887,7 +920,7 @@ private func makeAudioEnvelope(
         publication: ErmaoShared.AudioPublication(
             namespace: publication.namespace_, bookId: publication.bookId,
             bookTitle: publication.bookTitle, author: publication.author,
-            coverApiPath: "/api/books/book-1/cover", resource: publication.resource,
+            coverApiPath: coverPath, resource: publication.resource,
             availableResources: publication.availableResources,
             assets: publication.assets + [second], chapters: [
                 ErmaoShared.AudioChapter(

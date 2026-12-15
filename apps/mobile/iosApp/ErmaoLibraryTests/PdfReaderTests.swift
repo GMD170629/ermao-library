@@ -118,6 +118,17 @@ final class PdfReaderTests: XCTestCase {
         navigator.setReaderBackgroundColor(greenBackground)
         XCTAssertEqual(navigator.view.backgroundColor, greenBackground)
         XCTAssertEqual(scrollView.backgroundColor, greenBackground)
+
+        navigator.view.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
+        navigator.view.layoutIfNeeded()
+        let rendered = await navigator.ensureCurrentPageRendered()
+        XCTAssertTrue(rendered)
+        XCTAssertEqual(scrollView.contentSize.width, 200, accuracy: 1)
+        XCTAssertEqual(scrollView.contentInset.left, 100, accuracy: 1)
+        navigator.setZoom(1.5)
+        XCTAssertEqual(scrollView.contentInset.left, 50, accuracy: 1)
+        XCTAssertEqual(scrollView.contentInset.top, 0, accuracy: 1)
+        XCTAssertEqual(scrollView.contentSize.height, 450, accuracy: 1)
         #else
         XCTFail("The locked repository-owned ShukuPdfium artifact is required on physical iOS.")
         #endif

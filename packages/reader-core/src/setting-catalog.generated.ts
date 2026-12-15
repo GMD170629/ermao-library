@@ -353,15 +353,15 @@ export const READER_SETTINGS_CATALOG = {
       {
         "value": "ltr",
         "label": {
-          "zh-CN": "LTR",
-          "en-US": "LTR"
+          "zh-CN": "左至右",
+          "en-US": "Left to Right"
         }
       },
       {
         "value": "rtl",
         "label": {
-          "zh-CN": "RTL",
-          "en-US": "RTL"
+          "zh-CN": "右至左",
+          "en-US": "Right to Left"
         }
       }
     ],

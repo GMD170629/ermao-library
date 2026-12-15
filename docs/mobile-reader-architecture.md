@@ -449,10 +449,10 @@ Publication-specific effectiveness comes from the SDK preference editor. Web
 implements the same bounded semantic at its presentation boundary: enabling it
 releases publisher-owned font family, weight, letter spacing, line height,
 paragraph indentation/spacing and alignment. Theme colors, font size, page
-geometry, reading mode and spread remain reader-owned. The released controls
-stay visible and retain their saved values while contextually unavailable;
-disabling Publisher Styles applies those values again without reopening or
-navigating the publication.
+geometry, reading mode and spread remain reader-owned. All clients retain the
+saved values. Web and Android keep the released controls visible. iOS hides
+them until they apply again. Disabling Publisher Styles restores those values
+without reopening or navigating the publication.
 
 `textPageWidth`, `comicPageWidth` and `pdfPageWidth` are logical widths: CSS px
 on Web, dp on Android and pt on iOS. At an available width of 640 or less the
@@ -470,10 +470,13 @@ retain the common settings. Existing V6 records remain valid.
 The five themes and Web option values remain authoritative. Appearance contains
 text typography or comic/PDF page width and zoom; Settings contains interface,
 page turning, format layout, text optimization and the unified advanced groups.
-The native-only gesture-animation setting is removed. Unsupported controls keep
-their names and positions; saved values are not represented as effective values.
-The SDK's fixed-on swipe behavior is explained explicitly. Native command
-animation controls public navigation options, not the engine's swipe animation.
+The native-only gesture-animation setting is removed. On iOS, display only
+controls and options that are effective for the current publication, viewport,
+preferences and renderer. Omit empty groups and implementation messages.
+The reflowable reader uses the SDK's fixed swipe behavior. PDF and paginated
+comics expose the native swipe switch. Android keeps unsupported controls in
+place and explains a fixed swipe behavior. Native command animation controls
+public navigation options independently of the engine's swipe animation.
 
 Android and iOS both use the existing preference writer and session:
 **edit → persist locally → submit necessary public SDK preferences**. Submission

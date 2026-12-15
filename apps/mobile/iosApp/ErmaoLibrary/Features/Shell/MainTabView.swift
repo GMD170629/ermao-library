@@ -68,7 +68,6 @@ enum AppRoute: Hashable, Sendable {
     case work(bookID: String)
     case bookContent(bookID: String, destination: BookContentDestination)
     case downloads
-    case reader(ReaderHandoff)
     case facet(kind: FacetKind, facetID: String)
     case collection(HomeCollectionKind)
     case shelf(shelfID: String)
@@ -85,7 +84,6 @@ enum AppRoute: Hashable, Sendable {
         case .work(let bookID): "work:\(bookID)"
         case .bookContent(let bookID, let destination): "book-content:\(bookID):\(destination)"
         case .downloads: "downloads"
-        case .reader(let handoff): "reader:\(handoff.resourceID):\(handoff.source)"
         case .facet(let kind, let facetID): "facet:\(kind.rawValue):\(facetID)"
         case .collection(let kind): "collection:\(kind.rawValue)"
         case .shelf(let shelfID): "shelf:\(shelfID)"
@@ -160,8 +158,11 @@ struct MainTabView: View {
     @State private var paths = RootTabPaths()
     @State private var restoredNavigationNamespace: String?
     @State private var readerLaunch: IosReaderLaunchRequest?
+    @State private var readerLaunchFailure: LocalizedStringKey?
     @State private var didOpenUITestRoute = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.locale) private var locale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.audioPlaybackRuntime) private var audioPlaybackRuntime
     @Environment(\.appTheme) private var theme
     @EnvironmentObject private var audioPresentation: AudioShellPresentation
@@ -206,6 +207,7 @@ struct MainTabView: View {
                 ForEach(rootTabs.filter { visitedTabIDs.contains($0.id) || $0.id == selectedTabID }) { tab in
                     let isSelected = selectedTabID == tab.id
                     tabRoot(presentation: tab.presentation, context: context)
+                        .accessibilityElement(children: .contain)
                         .opacity(isSelected ? 1 : 0)
                         .allowsHitTesting(isSelected)
                         .accessibilityHidden(!isSelected)
@@ -254,14 +256,13 @@ struct MainTabView: View {
                 onSelect: { selection.wrappedValue = $0 }
             )
         }
-        .background(theme.surface)
         .background(theme.surface.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) {
             Divider()
                 .overlay(theme.divider)
                 .allowsHitTesting(false)
         }
-        .animation(.easeInOut(duration: 0.2), value: audioPresentation.isMiniPlayerVisible)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: audioPresentation.isMiniPlayerVisible)
         .background {
             GeometryReader { proxy in
                 Color.clear.preference(key: MainTabBottomChromeHeightKey.self, value: proxy.size.height)
@@ -319,12 +320,25 @@ struct MainTabView: View {
                 ProgressView().accessibilityLabel(Text("common.loading"))
             }
         }
+        .alert("reader.handoff.error.title", isPresented: Binding(
+            get: { readerLaunchFailure != nil },
+            set: { if !$0 { readerLaunchFailure = nil } }
+        )) {
+            Button("common.done", role: .cancel) { readerLaunchFailure = nil }
+        } message: {
+            if let readerLaunchFailure { Text(readerLaunchFailure) }
+        }
         .fullScreenCover(item: $readerLaunch) { request in
             if let readerComposition {
                 IosReaderBootstrapView(request: request, composition: readerComposition)
             }
         }
 
+        .onReceive(audioPresentation.bookRequested) { request in
+            guard request.namespace == contentContext?.namespaceKey,
+                  let selected = rootTabs.first(where: { $0.id == selectedTabID }) else { return }
+            open(.work(bookID: request.bookID), in: selected.presentation)
+        }
         .onChange(of: selectedTabID) { _, value in
             visitedTabIDs.insert(value)
             guard let namespace = restoredNavigationNamespace else { return }
@@ -339,9 +353,12 @@ struct MainTabView: View {
                 downloads.activate(context: contentContext)
                 if restoredNavigationNamespace != contentContext.namespaceKey {
                     restoredNavigationNamespace = contentContext.namespaceKey
-                    paths = restoreContentPaths(namespace: contentContext.namespaceKey)
-                    if let tab = UserDefaults.standard.string(forKey: "book-content.tab.\(contentContext.namespaceKey)") {
-                        selectedTabID = RootTabContract.normalizedID(tab)
+                    let namespace = contentContext.namespaceKey
+                    if !ContentUITestFixture.isEnabled {
+                        paths = restoreContentPaths(namespace: namespace)
+                        if let tab = UserDefaults.standard.string(forKey: "book-content.tab.\(namespace)") {
+                            selectedTabID = RootTabContract.normalizedID(tab)
+                        }
                     }
                 }
                 openInitialUITestRouteIfNeeded()
@@ -383,7 +400,7 @@ struct MainTabView: View {
             openDownloadsCenter()
             return
         }
-        let fixtureBookID = environment[ContentUITestFixture.launchEnvironmentKey] == "1"
+        let fixtureBookID = ContentUITestFixture.isEnabled
             ? environment["ERMAO_UI_TEST_INITIAL_WORK_ID"]
             : nil
         let liveBookID = environment["ERMAO_UI_TEST_LIVE_INITIAL_WORK_ID"]
@@ -418,6 +435,7 @@ struct MainTabView: View {
                             client: contentClient,
                             cache: cache,
                             onUnauthorized: store.refreshForForeground,
+                            resume: { resumeReading($0, context: context) },
                             openWork: { open(.work(bookID: $0), in: .home) },
                             openCollection: { open(.collection($0), in: .home) }
                         )
@@ -432,7 +450,11 @@ struct MainTabView: View {
                                 administrativeStore: administrativeSettingsStore,
                                 onOpenRoute: { open(.settings($0), in: .me) },
                                 onOpenDownloads: openDownloadsCenter,
-                                downloadStatus: downloads.records.isEmpty ? nil : "\(downloads.records.count)",
+                                downloadStatus: downloads.records.isEmpty ? nil : String(
+                                    format: localizedAppString("downloads.resourceCount", locale: locale),
+                                    locale: locale,
+                                    downloads.records.count
+                                ),
                                 onOpenEmailAndKindle: {
                                     open(.administrative(.emailAndKindle), in: .me)
                                 },
@@ -520,7 +542,7 @@ struct MainTabView: View {
                 onUnauthorized: store.refreshForForeground,
                 openFacet: { open(.facet(kind: $0, facetID: $1), in: presentation) },
                 openDownloads: openDownloadsCenter,
-                openReader: { openReader($0, context: context, fallbackTab: presentation) }
+                openReader: { openReader($0, context: context) }
             )
         case .downloads:
             DownloadCenterView(
@@ -528,10 +550,8 @@ struct MainTabView: View {
                     title: title, context: context, client: contentClient, cache: cache)) },
                 store: downloads,
                 openAudio: { openAudioDownload($0, context: context) },
-                openReader: { openReader($0, context: context, fallbackTab: presentation) }
+                openReader: { openReader($0, context: context) }
             )
-        case .reader(let handoff):
-            ReaderHandoffView(handoff: handoff)
         case .facet(let kind, let facetID):
             FacetView(
                 context: context,
@@ -633,6 +653,22 @@ struct MainTabView: View {
         )
     }
 
+    private func resumeReading(_ item: ContinueReadingItem, context: ContentRequestContext) {
+        guard let id = item.resumeResourceID, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            open(.work(bookID: item.book.id), in: .home)
+            return
+        }
+        if item.isAudio, let audioPlaybackRuntime {
+            audioPlaybackRuntime.openForListening(
+                AudioLaunchIntent(resourceID: id, autoplay: true), namespace: context.namespaceKey
+            )
+        } else if !item.isAudio, readerComposition != nil {
+            openReader(WorkReaderSelection(bookID: item.book.id, resourceID: id, displayTitle: item.book.title), context: context)
+        } else {
+            open(.work(bookID: item.book.id), in: .home)
+        }
+    }
+
     private func openAudioDownload(
         _ record: ManagedDownloadRecord,
         context: ContentRequestContext
@@ -664,30 +700,32 @@ struct MainTabView: View {
 
     private func openReader(
         _ handoff: ReaderHandoff,
-        context: ContentRequestContext,
-        fallbackTab: TabPresentation
+        context: ContentRequestContext
     ) {
-        if ManagedReaderAccessPolicy.supportsNativeHandoff(handoff),
-           readerComposition != nil {
-            let recordID: String?
-            if case .verifiedLocal(let value) = handoff.source {
-                recordID = value
-            } else {
-                recordID = nil
-            }
-            openReader(
-                WorkReaderSelection(
-                    bookID: handoff.bookID,
-                    resourceID: handoff.resourceID,
-                    displayTitle: handoff.title
-                ),
-                context: context,
-                managedDownloadRecordID: recordID,
-                initialTargetPayload: handoff.initialTargetPayload
-            )
-        } else {
-            open(.reader(handoff), in: fallbackTab)
+        guard ManagedReaderAccessPolicy.supportsNativeHandoff(handoff) else {
+            readerLaunchFailure = "reader.error.UNSUPPORTED_FORMAT"
+            return
         }
+        guard readerComposition != nil else {
+            readerLaunchFailure = "reader.handoff.error.message"
+            return
+        }
+        let recordID: String?
+        if case .verifiedLocal(let value) = handoff.source {
+            recordID = value
+        } else {
+            recordID = nil
+        }
+        openReader(
+            WorkReaderSelection(
+                bookID: handoff.bookID,
+                resourceID: handoff.resourceID,
+                displayTitle: handoff.title
+            ),
+            context: context,
+            managedDownloadRecordID: recordID,
+            initialTargetPayload: handoff.initialTargetPayload
+        )
     }
 
     private func openDownloadsCenter() {
@@ -712,14 +750,15 @@ private struct RootTabControls: View {
                 } label: {
                     VStack(spacing: .spaceHalf) {
                         Image(systemName: tab.presentation.systemImage(isSelected: isSelected))
-                            .font(.title3.weight(.semibold))
-                            .frame(height: 24)
+                            .font(.title3.weight(isSelected ? .semibold : .regular))
+                            .symbolRenderingMode(.monochrome)
+                            .frame(minHeight: .space3)
                         Text(tab.presentation.title)
-                            .appTextStyle(.caption)
+                            .font(.caption.weight(isSelected ? .semibold : .medium))
                             .lineLimit(2)
                             .multilineTextAlignment(.center)
                     }
-                    .foregroundStyle(isSelected ? theme.brandAccent : theme.textPrimary)
+                    .foregroundStyle(isSelected ? theme.brandAccent : theme.textSecondary)
                     .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget)
                     .padding(.vertical, .spaceHalf)
                     .contentShape(Rectangle())
@@ -731,7 +770,7 @@ private struct RootTabControls: View {
             }
         }
         .padding(.horizontal, .space1)
-        .padding(.top, .space1)
+        .padding(.top, .spaceHalf)
     }
 }
 

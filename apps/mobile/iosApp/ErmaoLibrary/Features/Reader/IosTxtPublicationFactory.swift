@@ -86,8 +86,8 @@ private struct IosTxtResources {
     let toc: [Toc]
     static let stylesheet = """
 html { color-scheme: light dark; }
-body { margin: 0; padding: 1rem; line-height: 1.6; overflow-wrap: anywhere; }
-h1 { font-size: 1.35em; margin: 1.5em 0 1em; }
+body { margin: 0; padding: 0 1rem 1rem; line-height: 1.6; overflow-wrap: anywhere; }
+h1 { font-size: 1.35em; margin: 0 0 1em; }
 p { margin: 0 0 1em; white-space: normal; }
 """
 
@@ -174,7 +174,7 @@ enum IosTxtDecoder {
 
     private static func decodeGB18030(_ data: Data) throws -> String {
         guard let converter = iconv_open("UTF-8", "GB18030"),
-              converter != UnsafeMutableRawPointer(bitPattern: -1) else {
+              converter != iconv_t(bitPattern: -1) else {
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
         }
         defer { iconv_close(converter) }

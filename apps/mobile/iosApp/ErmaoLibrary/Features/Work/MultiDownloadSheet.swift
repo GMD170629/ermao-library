@@ -414,8 +414,10 @@ struct MultiDownloadSheet: View {
                         }
                     }
                     .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
                 }
             }
+            .appCanvas()
             .overlay(alignment: .bottom) {
                 OperationFeedbackOverlay(presenter: feedbackPresenter, clearsOnDisappear: false)
             }
@@ -425,7 +427,7 @@ struct MultiDownloadSheet: View {
                 if mode == .selection { selectionBar }
             }
         }
-        .tint(theme.textSecondary)
+        .tint(theme.actionAccent)
         .task {
             tree.load(hierarchy: loadsHierarchy)
             _ = await downloads.reloadAndAwait(expectedNamespace: context.namespaceKey)
@@ -462,7 +464,7 @@ struct MultiDownloadSheet: View {
                 if mode == .selection { leaveSelectionMode() } else { onDismiss() }
             } label: {
                 if mode == .selection {
-                    Label("common.cancel", systemImage: "xmark").labelStyle(.titleAndIcon)
+                    Text("common.cancel")
                 } else {
                     Image(systemName: "xmark")
                         .accessibilityLabel(Text("common.close"))
@@ -476,21 +478,27 @@ struct MultiDownloadSheet: View {
             )
         }
         ToolbarItem(placement: .principal) {
-            Text(mode == .selection ? String(format: String(localized: "work.downloadManagement.selectedCount"), selectedResourceIDs.count) : String(localized: "work.downloadManagement.title"))
-                .font(.headline)
-                .accessibilityIdentifier("work.downloadManagement.title")
+            if mode == .selection {
+                Text(String(
+                    format: localizedAppString("work.downloadManagement.selectedCount", locale: locale),
+                    locale: locale,
+                    selectedResourceIDs.count
+                ))
+                .font(.headline.monospacedDigit())
+                .accessibilityIdentifier("work.downloadManagement.selectedCount")
+            } else {
+                Text("work.downloadManagement.title")
+                    .font(.headline)
+                    .accessibilityIdentifier("work.downloadManagement.title")
+            }
         }
-        ToolbarItem(placement: .confirmationAction) {
+        ToolbarItem(placement: .topBarTrailing) {
             if mode == .overview {
-                Button { mode = .selection } label: {
-                    Label("work.downloadManagement.select", systemImage: "checklist").labelStyle(.titleAndIcon)
-                }
+                Button("work.downloadManagement.select") { mode = .selection }
                     .disabled(isActing || !projectedResources.contains(where: { $0.selectable }))
                     .accessibilityIdentifier("work.downloadManagement.select")
             } else {
-                Button { toggleAll() } label: {
-                    Label(selectionControlTitle, systemImage: "checkmark.square").labelStyle(.titleAndIcon)
-                }
+                Button(selectionControlTitle) { toggleAll() }
                     .disabled(isActing)
                     .accessibilityIdentifier("work.downloadManagement.selectAll")
             }
@@ -501,28 +509,28 @@ struct MultiDownloadSheet: View {
         Section {
             VStack(alignment: .leading, spacing: .spaceHalf) {
                 Text(detail.book.title)
-                    .appTextStyle(.caption)
-                    .foregroundStyle(theme.textSecondary)
+                    .appTextStyle(.headline)
+                    .foregroundStyle(theme.textPrimary)
                     .lineLimit(bookTitleExpanded ? nil : 2)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                         if !bookTitleExpanded { collapsedBookTitleHeight = height }
                     }
                     .background(alignment: .topLeading) {
                         Text(detail.book.title)
-                            .appTextStyle(.caption)
+                            .appTextStyle(.headline)
                             .fixedSize(horizontal: false, vertical: true)
                             .hidden()
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullBookTitleHeight = $0 }
                     }
                 if bookTitleExpanded || fullBookTitleHeight > collapsedBookTitleHeight {
-                Button {
-                    bookTitleExpanded.toggle()
-                } label: {
-                    Label(bookTitleExpanded ? "work.description.collapse" : "work.description.expand",
-                          systemImage: bookTitleExpanded ? "chevron.up" : "chevron.down")
-                }
-                .buttonStyle(.borderless)
-                .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget, alignment: .trailing)
+                    Button {
+                        bookTitleExpanded.toggle()
+                    } label: {
+                        Label(bookTitleExpanded ? "work.description.collapse" : "work.description.expand",
+                              systemImage: bookTitleExpanded ? "chevron.up" : "chevron.down")
+                    }
+                    .buttonStyle(.borderless)
+                    .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget, alignment: .trailing)
                 }
             }
             .padding(.vertical, .space1)
@@ -658,6 +666,7 @@ struct MultiDownloadSheet: View {
     private func resourceRow(_ resource: BookResource, depth: Int) -> some View {
         let projected = downloads.managementResource(for: resource)
         let selected = selectedResourceIDs.contains(resource.id)
+        let selecting = mode == .selection
         return HStack(alignment: .center, spacing: .spaceHalf) {
             if mode == .selection {
                 Button { toggleResource(resource.id) } label: {
@@ -720,7 +729,7 @@ struct MultiDownloadSheet: View {
         .listRowInsets(EdgeInsets(top: .space1, leading: mode == .selection ? .space1 : .space2,
                                  bottom: .space1, trailing: .space2))
         .alignmentGuide(.listRowSeparatorLeading) { _ in
-            CGFloat(depth) * 20 + (mode == .selection ? CGFloat.iosMinimumTouchTarget + .spaceHalf : 0)
+            CGFloat(depth) * 20 + (selecting ? CGFloat.iosMinimumTouchTarget + .spaceHalf : 0)
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .contain)
@@ -737,25 +746,24 @@ struct MultiDownloadSheet: View {
         let primary = actions.first(where: { $0 != .remove }) ?? actions.first ?? .download
         let ids = applicableIDs(for: primary)
         return VStack(spacing: .space1) {
-            Text(selectionSummary)
-                .appTextStyle(.caption)
-                .foregroundStyle(theme.textSecondary)
-                .accessibilityIdentifier("work.downloadManagement.selectedCount")
+            if let summary = selectionSummary {
+                Text(summary)
+                    .appTextStyle(.caption)
+                    .foregroundStyle(theme.textSecondary)
+            }
             HStack(spacing: .space1) {
                 Button {
                     executeBatch(primary)
                 } label: {
                     Label(actionLabel(primary, count: ids.count), systemImage: actionImage(primary))
-                        .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget)
+                        .appTextStyle(.button)
+                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
                 .buttonBorderShape(.roundedRectangle(radius: CGFloat(GeneratedDesignTokens.Radii.control)))
-                .background {
-                    if ids.isEmpty || isActing {
-                        RoundedRectangle(cornerRadius: CGFloat(GeneratedDesignTokens.Radii.control))
-                            .fill(Color(hex: GeneratedDesignTokens.App.navigation))
-                    }
-                }
+                .tint(primary == .remove ? theme.danger : theme.actionAccent)
+                .foregroundStyle(theme.onAction)
                 .disabled(ids.isEmpty || isActing)
                 .accessibilityIdentifier("work.downloadManagement.batchPrimary")
                 if actions.contains(where: { $0 != primary }) {
@@ -790,16 +798,18 @@ struct MultiDownloadSheet: View {
         else { perform(action: action, resourceIDs: ids) }
     }
 
-    private var selectionSummary: String {
+    private var selectionSummary: String? {
         guard !selectedResourceIDs.isEmpty else {
-            return String(localized: "work.downloadManagement.selection.hint")
+            return localizedAppString("work.downloadManagement.selection.hint", locale: locale)
         }
-        let count = String(format: String(localized: "work.downloadManagement.selectedCount"), selectedResourceIDs.count)
         let selected = scopedResources.filter { selectedResourceIDs.contains($0.id) }
-        let sizes = selected.compactMap(\.sizeBytes)
-        guard sizes.count == selectedResourceIDs.count, sizes.allSatisfy({ $0 > 0 }) else { return count }
-        let size = sizes.reduce(Int64(0), +).formatted(.byteCount(style: .file).locale(locale))
-        return "\(count) · \(size)"
+        guard selected.count == selectedResourceIDs.count else { return nil }
+        var total: Int64 = 0
+        for resource in selected {
+            guard let bytes = resource.sizeBytes, bytes > 0, bytes <= Int64.max - total else { return nil }
+            total += bytes
+        }
+        return total.formatted(.byteCount(style: .file).locale(locale))
     }
 
     private func actionImage(_ action: DownloadManagementAction) -> String {

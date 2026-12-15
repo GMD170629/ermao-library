@@ -123,6 +123,28 @@ final class MobiPublicationFactoryTests: XCTestCase {
         await result.close()
     }
 
+    func testReadingOrderRetainsOnlyRenderedReadabilityAcrossLookups() async throws {
+        for unreadable in [false, true] {
+            let marker = unreadable ? #" data-shuku-resource-error="RESOURCE_UNREADABLE""# : ""
+            let book = FixedMobiBook.fixture(
+                markup: #"<html xmlns="http://www.w3.org/1999/xhtml"><head/><body\#(marker)>Text</body></html>"#
+            )
+            let result = try await IosMobiPublicationFactory().build(book: book, resourceID: "rendered-marker")
+            let link = try XCTUnwrap(result.publication.readingOrder.first)
+            let resource = try XCTUnwrap(result.publication.get(link) as? IosMobiLazyResource)
+            let before = await resource.renderedUnreadable
+            XCTAssertNil(before)
+            _ = try await resource.read().get()
+            let requestsAfterRead = await book.readRequests().count
+            let secondLookup = try XCTUnwrap(result.publication.get(link) as? IosMobiLazyResource)
+            let rendered = await secondLookup.renderedUnreadable
+            XCTAssertEqual(rendered, unreadable)
+            let requestsAfterLookup = await book.readRequests().count
+            XCTAssertEqual(requestsAfterLookup, requestsAfterRead)
+            await result.close()
+        }
+    }
+
     func testLegacyMarkupAndCssAreSanitizedBeforeReadiumDelivery() async throws {
         let book = FixedMobiBook.fixture(
             markup: """

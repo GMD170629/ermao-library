@@ -168,7 +168,7 @@ final class LocalizationTests: XCTestCase {
             "settings.security.title",
             "settings.security.subtitle",
             "settings.security.account.tab",
-            "settings.security.account.section",
+            "settings.field.optional",
             "settings.security.account.unchanged",
             "settings.security.password.tab",
             "settings.security.currentPassword.maximum",
@@ -198,7 +198,7 @@ final class LocalizationTests: XCTestCase {
             "tab.library",
             "tab.shelves",
             "tab.me",
-            "home.continue.title",
+            "work.listening.progress",
             "home.recentReading.title",
             "home.recentAdded.title",
             "library.search.works",
@@ -213,7 +213,7 @@ final class LocalizationTests: XCTestCase {
             "facet.series.book.accessibility.format",
             "content.inaccessible.title",
             "work.detail.title",
-            "work.reader.unavailable.message",
+            "reader.handoff.error.message",
             "work.reader.accessibility.hint",
             "reader.close",
             "reader.loading.publication",
@@ -222,7 +222,7 @@ final class LocalizationTests: XCTestCase {
             "reader.settings",
             "reader.progress",
             "reader.appearance",
-            "reader.notes",
+            "reader.bookmark.quick",
             "reader.bookmarks",
             "reader.bookmarks.pending",
             "reader.theme.day",
@@ -378,9 +378,6 @@ final class LocalizationTests: XCTestCase {
         labels += ReaderSettingsCatalog.shared.settings.flatMap { setting in
             setting.options.map { ($0.key, $0.chinese, $0.english) }
         }
-        labels += ReaderSettingsCatalog.shared.availabilityReasons.values.map {
-            ($0.key, $0.chinese, $0.english)
-        }
 
         for label in labels {
             let chinese = localizedAppString(
@@ -398,6 +395,21 @@ final class LocalizationTests: XCTestCase {
             XCTAssertNotEqual(english, label.key)
         }
     }
+    func testAppDoesNotShipUnavailableSettingOrPlaceholderCopy() {
+        let removed = ReaderSettingsCatalog.shared.availabilityReasons.values.map(\.key) + [
+            "reader.catalog.unavailable", "reader.settings.swipeFixed", "reader.settings.negativeSpacingRetained",
+            "reader.settings.contextUnavailable", "reader.pdf.fit.unavailable", "reader.handoff.unavailable.title",
+            "reader.handoff.localUnavailable.message", "reader.handoff.streamUnavailable.message",
+            "work.reader.unavailable.message", "work.action.edit.unavailable", "work.action.setCover.unavailable",
+            "work.action.download.unavailable", "work.action.readingStatus.unavailable", "work.action.shelf.unavailable",
+        ]
+        for locale in [Locale(identifier: "zh-Hans-CN"), Locale(identifier: "en-US")] {
+            for key in removed {
+                XCTAssertEqual(localizedAppString(key, locale: locale), key, "Obsolete copy still ships: \(key)")
+            }
+        }
+    }
+
     func testOperationFeedbackResolvesRuntimeKeysInTheActiveAppLanguage() {
         let notices = ["saved", "queued", "alreadyQueued", "deleted", "metadataPartial", "refreshFailed"]
         for notice in notices {

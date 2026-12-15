@@ -166,8 +166,8 @@ enum AudioSyncState: String, Codable, Equatable, Sendable {
     case failed
 }
 
-enum AudioSleepTimerMode: String, Codable, Equatable, Sendable {
-    case timer
+enum AudioSleepTimerMode: Codable, Equatable, Sendable {
+    case timer(minutes: Int)
     case chapter
     case track
 }
@@ -385,7 +385,10 @@ extension AudioPlaybackSnapshot {
     private static func sleepMode(_ mode: ErmaoShared.AudioSleepTimerMode) -> AudioSleepTimerMode? {
         switch mode {
         case .off: nil
-        case .minutes15, .minutes30, .minutes45, .minutes60: .timer
+        case .minutes15: .timer(minutes: 15)
+        case .minutes30: .timer(minutes: 30)
+        case .minutes45: .timer(minutes: 45)
+        case .minutes60: .timer(minutes: 60)
         case .endofchapter: .chapter
         case .endoftrack: .track
         default: nil
