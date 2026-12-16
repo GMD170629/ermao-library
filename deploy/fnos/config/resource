@@ -6,12 +6,5 @@
         "path": "docker"
       }
     ]
-  },
-  "data-share": {
-    "shares": [
-      {
-        "name": "shuku.library"
-      }
-    ]
   }
 }

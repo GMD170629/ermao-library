@@ -29,6 +29,7 @@ fi
 rm -rf "$BUILD_ROOT"
 mkdir -p "$PACKAGE_DIR" "$OUTPUT_DIR"
 cp -R "$TEMPLATE_DIR"/. "$PACKAGE_DIR"/
+cp "$ROOT_DIR"/scripts/{fnos-gateway,unified-http-gateway}.mjs "$PACKAGE_DIR/app/docker/"
 
 sed -i.bak "s|__APP_VERSION__|$APP_VERSION|g" "$PACKAGE_DIR/manifest"
 sed -i.bak "s|__IMAGE_REFERENCE__|$IMAGE_REFERENCE|g" \
@@ -40,10 +41,20 @@ chmod 755 \
   "$PACKAGE_DIR/app/docker/prepare-storage.sh" \
   "$PACKAGE_DIR/app/docker/validate-port.sh"
 for lifecycle_script in "$PACKAGE_DIR"/cmd/*; do
+  # The Python entry is exercised below when rendering the initial project.
+  if [[ "$lifecycle_script" == */library-mounts.py ]]; then continue; fi
   bash -n "$lifecycle_script"
 done
 bash -n "$PACKAGE_DIR/app/docker/prepare-storage.sh"
 bash -n "$PACKAGE_DIR/app/docker/validate-port.sh"
+
+# Keep the versioned template with the lifecycle scripts. Ship a ready-to-start
+# project with no grants, regardless of the build machine's environment.
+compose="$PACKAGE_DIR/app/docker/docker-compose.yaml"
+cp "$compose" "$PACKAGE_DIR/cmd/web.compose"
+TRIM_APPDEST="$PACKAGE_DIR/app" TRIM_DATA_ACCESSIBLE_PATHS='' \
+  python3 -I "$PACKAGE_DIR/cmd/library-mounts.py" prepare
+chmod 644 "$compose" "$PACKAGE_DIR/cmd/web.compose"
 
 if grep -R -n -E '__APP_VERSION__|__IMAGE_REFERENCE__' "$PACKAGE_DIR"; then
   echo "fnOS package still contains unresolved template placeholders" >&2
@@ -59,6 +70,7 @@ python3 - \
   "$PACKAGE_DIR/wizard/upgrade" \
   "$PACKAGE_DIR/wizard/config" <<'PY'
 import json
+import re
 import sys
 
 (
@@ -80,9 +92,8 @@ if privilege.get("join-groups"):
 
 with open(resource_path, encoding="utf-8") as file:
     resource = json.load(file)
-shares = resource.get("data-share", {}).get("shares", [])
-if shares != [{"name": "shuku.library"}]:
-    raise SystemExit("fnOS must declare the shuku.library shared data directory")
+if "data-share" in resource:
+    raise SystemExit("fnOS libraries must use user-authorized folders, not app shares")
 projects = resource.get("docker-project", {}).get("projects", [])
 if projects != [{"name": "ermao-books", "path": "docker"}]:
     raise SystemExit("fnOS Docker project resource declaration is invalid")
@@ -93,8 +104,8 @@ with open(manifest_path, encoding="utf-8") as file:
         for line in file
         if line.strip() and not line.lstrip().startswith("#") and "=" in line
     )
-if manifest.get("disable_authorization_path") != "true":
-    raise SystemExit("fnOS arbitrary directory authorization must remain disabled")
+if manifest.get("disable_authorization_path") != "false":
+    raise SystemExit("fnOS folder authorization must be enabled in App settings")
 if manifest.get("platform") != "all":
     raise SystemExit("fnOS package must support all published image architectures")
 expected_metadata = {
@@ -123,7 +134,7 @@ for required_description_text in (
     "睡眠定时",
     "进度同步",
     "https://embook.xyz/",
-    "核心功能 / Highlights",
+    "核心功能",
     "https://www.bilibili.com/video/BV1r2KA6FEfL/",
     "154560969",
 ):
@@ -153,6 +164,20 @@ entry_errors = [
 if entry_errors:
     raise SystemExit("Invalid fnOS desktop entry:\n- " + "\n- ".join(entry_errors))
 
+gateway = ui_config[".url"].get("ermao-books.gateway", {})
+prefix = "/app/" + manifest["appname"]
+if (
+    prefix != "/app/ermao-books"
+    or gateway.get("gatewayPrefix") != prefix
+    or gateway.get("gatewaySocket") != "app.sock"
+    or gateway.get("url") != prefix + "/api/health"
+    or gateway.get("protocol") != ""
+    or "port" in gateway
+    or gateway.get("allUsers") is not True
+    or gateway.get("noDisplay") is not True
+):
+    raise SystemExit("Invalid fnOS mobile gateway registration")
+
 expected_pattern = (
     r"^(102[4-9]|10[3-9][0-9]|1[1-9][0-9]{2}|[2-9][0-9]{3}|"
     r"[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$"
@@ -161,6 +186,22 @@ for wizard_path in (install_wizard_path, upgrade_wizard_path, config_wizard_path
     with open(wizard_path, encoding="utf-8") as file:
         steps = json.load(file)
     items = [item for step in steps for item in step.get("items", [])]
+    fields = [item["field"] for item in items if "field" in item]
+    expected_fields = ["wizard_port"] if wizard_path == config_wizard_path else [
+        "wizard_install_mode", "wizard_port"
+    ]
+    if fields != expected_fields:
+        raise SystemExit(f"Unexpected fnOS wizard fields in {wizard_path}: {fields}")
+    visible = [step["stepTitle"] for step in steps]
+    for item in items:
+        visible.extend([item.get("label", ""), item.get("helpText", "")])
+        visible.extend(option["label"] for option in item.get("options", []))
+        visible.extend(rule["message"] for rule in item.get("rules", []))
+    if any(re.search(r"[A-Za-z]", text) for text in visible):
+        raise SystemExit(f"{wizard_path} must use Chinese prompts")
+    help_text = " ".join(item.get("helpText", "") for item in items)
+    if "可访问的文件" not in help_text:
+        raise SystemExit(f"{wizard_path} must explain where to authorize folders")
     port_item = next((item for item in items if item.get("field") == "wizard_port"), None)
     if port_item is None or port_item.get("initValue") != "3000":
         raise SystemExit(f"{wizard_path} must collect wizard_port with a 3000 default")
@@ -183,29 +224,16 @@ for wizard_path in (install_wizard_path, upgrade_wizard_path, config_wizard_path
         or not any(rule.get("required") is True for rule in mode_item.get("rules", []))
     ):
         raise SystemExit(f"{wizard_path} must require fresh/update with an update default")
-    help_text = " ".join(item.get("helpText", "") for item in items)
-    for required_text in ("不备份", "原始书库", "0.x", "v1", "without a backup", "Original library files"):
+    for required_text in ("清空应用数据", "不备份", "原书", "更新保留数据"):
         if required_text not in help_text:
             raise SystemExit(f"{wizard_path} must explain {required_text!r}")
-
-with open(install_wizard_path, encoding="utf-8") as file:
-    install_steps = json.load(file)
-install_help = " ".join(
-    item.get("helpText", "")
-    for step in install_steps
-    for item in step.get("items", [])
-)
-for required_text in ("/shuku.library", "/libraries/books", "共享书库目录"):
-    if required_text not in install_help:
-        raise SystemExit(f"fnOS install guide must explain {required_text!r}")
 PY
 
-compose="$PACKAGE_DIR/app/docker/docker-compose.yaml"
 if ! grep -Fq "image: $IMAGE_REFERENCE" "$compose" || \
    ! grep -Fq 'user: "${TRIM_UID}:${TRIM_GID}"' "$compose" || \
    ! grep -Fq '${TRIM_PKGVAR}/storage:/app/storage' "$compose" || \
-   ! grep -Fq '${TRIM_DATA_SHARE_PATHS}:/libraries/books' "$compose" || \
-   grep -Fq 'MONITOR_ROOT' "$compose"; then
+   ! grep -Fq 'org.ermao.fnos.folders:' "$compose" || \
+   grep -Eq 'MONITOR_ROOT|@FOLDERS_HASH@|SELECTED_FOLDERS|/libraries/' "$compose"; then
   echo "fnOS Compose is missing the versioned image, package user, or required data mounts" >&2
   exit 1
 fi
@@ -215,9 +243,9 @@ if grep -Eq '^[[:space:]]*platform:[[:space:]]*(linux/)?(amd64|arm64)' "$compose
   exit 1
 fi
 
-if grep -R -n -E 'TRIM_DATA_ACCESSIBLE_PATHS|sync-accessible-mounts|run-as["'"'"':[:space:]]+root' \
+if grep -R -n -E 'TRIM_DATA_SHARE_PATHS|wizard_library_read_only|wizard_library_path|run-as["'"'"':[:space:]]+root' \
   "$PACKAGE_DIR/cmd" "$PACKAGE_DIR/app" "$PACKAGE_DIR/config"; then
-  echo "fnOS package still contains root or dynamic authorized-path handling" >&2
+  echo "fnOS package still contains root or legacy library settings" >&2
   exit 1
 fi
 
@@ -236,14 +264,6 @@ for callback in install_callback config_callback upgrade_callback; do
     exit 1
   fi
 done
-
-if ! grep -Fq 'label=com.docker.compose.project=ermao-books' "$PACKAGE_DIR/cmd/docker-runtime.sh" || \
-   ! grep -Fq 'label=com.docker.compose.service=web' "$PACKAGE_DIR/cmd/docker-runtime.sh" || \
-   ! grep -Fq 'web_container_states' "$PACKAGE_DIR/cmd/main" || \
-   ! grep -Fq 'exit 3' "$PACKAGE_DIR/cmd/main"; then
-  echo "fnOS cmd/main does not accurately report the Docker service status" >&2
-  exit 1
-fi
 
 if ! cmp -s "$PACKAGE_DIR/ICON.PNG" "$PACKAGE_DIR/app/ui/images/icon_64.png" || \
    ! cmp -s "$PACKAGE_DIR/ICON_256.PNG" "$PACKAGE_DIR/app/ui/images/icon_256.png" || \
@@ -278,22 +298,49 @@ for invalid_port in 0 80 1023 65536 not-a-port; do
 done
 
 FNOS_TEMPLATE_DIR="$PACKAGE_DIR" python3 "$ROOT_DIR/scripts/test_fnos_installation.py"
+FNOS_TEMPLATE_DIR="$PACKAGE_DIR" node --test "$ROOT_DIR/scripts/fnos-gateway.test.mjs"
 
 if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
   validation_dir="$BUILD_ROOT/validation"
-  mkdir -p "$validation_dir/var" "$validation_dir/library"
-  services="$(
-    TRIM_PKGVAR="$validation_dir/var" \
-    TRIM_DATA_SHARE_PATHS="$validation_dir/library" \
-    TRIM_UID=1000 \
-    TRIM_GID=1000 \
-    wizard_port=3000 \
-      docker compose -f "$compose" config --services
-  )"
-  if [ "$services" != "web" ]; then
-    echo "fnOS Compose services do not match the expected topology" >&2
-    exit 1
-  fi
+  mkdir -p "$validation_dir/var" "$validation_dir/docker" "$validation_dir/a/books" "$validation_dir/b/books"
+  TRIM_APPDEST="$validation_dir" \
+    TRIM_DATA_ACCESSIBLE_PATHS="$validation_dir/a/books:$validation_dir/b/books" \
+    python3 -I "$PACKAGE_DIR/cmd/library-mounts.py" prepare
+  for project in "$compose" "$validation_dir/docker/docker-compose.yaml"; do
+    TRIM_PKGVAR="$validation_dir/var" TRIM_APPDEST="$validation_dir" \
+    TRIM_UID=1000 TRIM_GID=1000 wizard_port=3000 \
+      docker compose -f "$project" config --format json > "$validation_dir/project.json"
+    python3 - "$validation_dir" "$project" "$compose" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+directory, project, initial = map(Path, sys.argv[1:])
+services = json.loads((directory / "project.json").read_text())["services"]
+if set(services) != {"web", "gateway"}:
+    raise SystemExit("fnOS Compose services do not match the expected topology")
+gateway = services["gateway"]
+if (
+    gateway["image"] != services["web"]["image"]
+    or gateway["user"] != services["web"]["user"]
+    or gateway.get("ports")
+    or gateway["command"] != ["node", "/run/ermao-fnos/docker/fnos-gateway.mjs"]
+    or [(v["type"], v["source"], v["target"], bool(v.get("read_only")))
+        for v in gateway["volumes"]] != [("bind", str(directory), "/run/ermao-fnos", False)]
+):
+    raise SystemExit("fnOS gateway must use only the app target directory and a Unix socket")
+volumes = services["web"]["volumes"]
+expected = {"/app/storage": str(directory / "var/storage")}
+if project != initial:
+    for folder in ("a/books", "b/books"):
+        source = str(directory / folder)
+        expected["/libraries" + source] = source
+if {v["target"]: v["source"] for v in volumes} != expected or any(
+    v["type"] != "bind" or v.get("read_only") for v in volumes
+):
+    raise SystemExit("fnOS Compose mounts must follow the selected folders and fnOS ACLs")
+PY
+  done
 fi
 
 if [ "$VALIDATE_ONLY" = "true" ]; then
@@ -317,6 +364,12 @@ if ! cmp -s "$PACKAGE_DIR/ICON.PNG" <(tar -xOzf "$artifact" ICON.PNG) || \
   echo "Built fnOS artifact does not contain the current package icons" >&2
   exit 1
 fi
+for member in ui/config docker/docker-compose.yaml docker/fnos-gateway.mjs docker/unified-http-gateway.mjs; do
+  if ! tar -xOzf "$artifact" app.tgz | tar -xOzf - "$member" | cmp -s "$PACKAGE_DIR/app/$member" -; then
+    echo "Built fnOS app is missing or changed $member" >&2
+    exit 1
+  fi
+done
 
 destination="$OUTPUT_DIR/ermao-books-${APP_VERSION}-all.fpk"
 cp "$artifact" "$destination"

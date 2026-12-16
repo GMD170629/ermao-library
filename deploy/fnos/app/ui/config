@@ -8,6 +8,17 @@
       "port": "${wizard_port}",
       "url": "/",
       "allUsers": true
+    },
+    "ermao-books.gateway": {
+      "title": "二毛图书移动接口",
+      "icon": "images/icon_v2_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/ermao-books",
+      "gatewaySocket": "app.sock",
+      "url": "/app/ermao-books/api/health",
+      "noDisplay": true,
+      "allUsers": true
     }
   }
 }

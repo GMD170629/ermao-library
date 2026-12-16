@@ -10,10 +10,12 @@ services:
       COOKIE_PATH: /
       SECURE_COOKIES: "false"
     ports:
-      - "${wizard_port:?Web 访问端口未配置}:3000"
+      - "${wizard_port:?请设置访问端口}:3000"
+    labels:
+      org.ermao.fnos.folders: "@FOLDERS_HASH@-${wizard_port}"
     volumes:
       - "${TRIM_PKGVAR}/storage:/app/storage"
-      - "${TRIM_DATA_SHARE_PATHS}:/libraries/books"
+      # SELECTED_FOLDERS
     command: ["/usr/local/bin/python3.11", "/opt/shuku-launcher/container-entry.py"]
     stop_grace_period: 60s
     healthcheck:
@@ -22,3 +24,11 @@ services:
       timeout: 5s
       retries: 10
       start_period: 90s
+  gateway:
+    image: __IMAGE_REFERENCE__
+    restart: unless-stopped
+    user: "${TRIM_UID}:${TRIM_GID}"
+    depends_on: [web]
+    volumes:
+      - "${TRIM_APPDEST:?缺少应用安装目录}:/run/ermao-fnos"
+    command: ["node", "/run/ermao-fnos/docker/fnos-gateway.mjs"]

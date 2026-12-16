@@ -87,7 +87,10 @@ function proxyHttpRequest(request, response, target, recordFailure) {
   let responseStarted = false;
   upstream.on('response', (upstreamResponse) => {
     responseStarted = true;
-    response.writeHead(upstreamResponse.statusCode ?? 502, upstreamResponse.statusMessage, upstreamResponse.headers);
+    const headers = target.responseHeaders
+      ? target.responseHeaders(upstreamResponse.headers)
+      : upstreamResponse.headers;
+    response.writeHead(upstreamResponse.statusCode ?? 502, upstreamResponse.statusMessage, headers);
     upstreamResponse.pipe(response);
     upstreamResponse.on('error', (error) => {
       recordFailure('upstream_response', error);
@@ -138,17 +141,26 @@ export function createUnifiedGateway({
   basePath = ''
 } = {}) {
   const normalizedBasePath = normalizeBasePath(basePath);
-  const resolveTarget = (requestUrl) => {
+  return createProxyServer(({ url: requestUrl }) => {
     const backendPath = backendUpstreamPath(requestUrl, normalizedBasePath);
     if (backendPath !== null) {
       return { hostname: apiHostname, port: apiPort, path: backendPath };
     }
     return { hostname: webHostname, port: webPort, path: requestUrl || '/' };
-  };
+  });
+}
+
+// Both the application port and fnOS socket use the same streaming transport.
+export function createProxyServer(resolveTarget) {
   const server = http.createServer((request, response) => {
     const recordFailure = diagnosticRecorder();
     try {
-      proxyHttpRequest(request, response, resolveTarget(request.url), recordFailure);
+      const target = resolveTarget(request);
+      if (!target) {
+        response.writeHead(404).end();
+        return;
+      }
+      proxyHttpRequest(request, response, target, recordFailure);
     } catch (error) {
       recordFailure('create_upstream_request', error);
       response.destroy();
@@ -157,7 +169,12 @@ export function createUnifiedGateway({
   server.on('upgrade', (request, socket, head) => {
     const recordFailure = diagnosticRecorder();
     try {
-      proxyUpgrade(request, socket, head, resolveTarget(request.url), recordFailure);
+      const target = resolveTarget(request);
+      if (!target) {
+        socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+        return;
+      }
+      proxyUpgrade(request, socket, head, target, recordFailure);
     } catch (error) {
       recordFailure('create_upgrade', error);
       socket.destroy();

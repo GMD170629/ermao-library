@@ -1,33 +1,33 @@
 [
   {
-    "stepTitle": "初始化二毛图书",
+    "stepTitle": "安装设置",
     "items": [
       {
         "type": "radio",
         "field": "wizard_install_mode",
-        "label": "安装方式 / Installation mode",
+        "label": "安装方式",
         "initValue": "update",
         "options": [
-          { "label": "全新安装 / Fresh install", "value": "fresh" },
-          { "label": "更新 / Update", "value": "update" }
+          { "label": "全新安装", "value": "fresh" },
+          { "label": "更新", "value": "update" }
         ],
         "rules": [
-          { "required": true, "message": "请选择安装方式 / Select an installation mode" }
+          { "required": true, "message": "请选择安装方式" }
         ]
       },
       {
         "type": "tips",
-        "helpText": "全新安装会直接清空应用配置及数据（账户、书库配置、阅读进度、封面、索引、日志和会话密钥），不备份；原始书库文件保留。更新保留原有数据。0.x 无法自动升级到 v1，必须选择全新安装；选择更新将在提交后提示并终止。 / Fresh install permanently erases application settings and data (accounts, library settings, reading progress, covers, indexes, logs and session secrets), without a backup. Original library files are retained. Update preserves existing data. Upgrading from 0.x to v1 requires Fresh install; choosing Update will display an error and stop installation after submission."
+        "helpText": "更新保留数据。全新安装会清空应用数据且不备份，原书不受影响。"
       },
       {
         "type": "text",
         "field": "wizard_port",
-        "label": "Web 访问端口",
+        "label": "访问端口",
         "initValue": "3000",
         "rules": [
           {
             "required": true,
-            "message": "请输入 Web 访问端口"
+            "message": "请输入访问端口"
           },
           {
             "pattern": "^(102[4-9]|10[3-9][0-9]|1[1-9][0-9]{2}|[2-9][0-9]{3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$",
@@ -37,7 +37,7 @@
       },
       {
         "type": "tips",
-        "helpText": "fnOS 将在安装时创建“/shuku.library”共享书库目录，并将它挂载为应用的 /libraries/books 书库根目录。请按所选组织方式放置读物。应用通过所选端口提供 Web 服务，首次打开页面时会引导创建管理账户并添加 /libraries/books 书库根目录。"
+        "helpText": "安装后，在「应用设置 → 可访问的文件」中添加书库文件夹并设置权限，保存后重启应用。"
       }
     ]
   }

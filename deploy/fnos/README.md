@@ -1,6 +1,6 @@
 # fnOS 应用包
 
-这个目录是二毛图书的 fnOS Docker 应用模板。它与仓库根目录的原生 Docker Compose 部署相互独立，二者使用同一个生产镜像。fnOS 包通过独立宿主端口提供 Web 服务，不注册统一网关路径或 Unix Socket。
+这个目录是二毛图书的 fnOS Docker 应用模板。它与仓库根目录的原生 Docker Compose 部署相互独立，二者使用同一个生产镜像。fnOS 包保留独立端口的 Web 服务，并通过飞牛统一网关提供移动接口。三种登录方式的设计见[移动端登录与飞牛接入](../../docs/design/mobile-login.md)。
 
 应用开发者与发布者均为“六面体”。[官网](https://embook.xyz/)提供功能演示、部署说明和下载入口；[项目源码](https://github.com/GMD170629/ermao-library)托管于 GitHub。
 
@@ -16,15 +16,15 @@
 
 ## 构建
 
-安装官方 `fnpack` 后，在仓库根目录运行：
+在 Linux 或 WSL 中安装官方 `fnpack`，然后在仓库根目录运行：
 
 ```bash
 pnpm fnos:build
 ```
 
-产物生成在 `dist/fnos/`。版本默认读取根目录 `package.json`，包内镜像同步使用 `gamersgu/shuku-starship-web:<应用版本>`，例如版本 `0.2.0` 会引用 `gamersgu/shuku-starship-web:0.2.0`。构建脚本会检查版本化镜像引用、回调脚本语法、模板占位符、应用用户权限、共享书库目录、`/libraries/books` 挂载、独立端口入口、端口向导与范围校验、SQLite 持久化挂载和桌面图标资源。
+产物为 `dist/fnos/ermao-books-<版本>-all.fpk`。版本默认读取根目录 `package.json`，引用同版本的 `gamersgu/shuku-starship-web` 镜像。正式应用和 Compose 项目名均为 `ermao-books`，与测试包的身份和数据相互独立。
 
-GitHub Actions 会先构建并推送同版本的 Docker 镜像，再生成引用该镜像的 `.fpk`。正式发布版本时，同一次构建还会同步更新 `prod` 和 `latest` 镜像标签。Actions 页面中的 Artifact 会被 GitHub 固定包装成 ZIP，解压后是 `.fpk`。推送 `v*.*.*` 标签，或手动运行工作流并启用 `publish_release`，会把原始 `.fpk` 上传到 GitHub Releases，供 fnOS 直接下载和安装。
+正式发布的 `fnos-package` 工作流在构建并推送版本镜像后调用同一打包脚本。仅应用代码更新不生成 FPK。
 
 未安装 `fnpack` 时，可以只运行同步校验：
 
@@ -42,44 +42,56 @@ fnOS 包声明为 `platform=all`，安装时会根据设备架构拉取对应的
 http://192.168.1.10:3000/
 ```
 
-入口不经过 fnOS 统一网关，也不依赖 fnOS 的登录态；首次打开应用时由页面向导创建管理账户并添加书库根目录。安装后可以从 fnOS 应用设置修改端口。端口发生冲突时，应选择其他未占用端口后重新保存。
+桌面主入口 `ermao-books.main` 保持端口直连，首次打开应用时由页面向导创建管理账户并添加书库根目录。安装后可以从 fnOS 应用设置修改端口。端口发生冲突时，应选择其他未占用端口后重新保存。
 
-安装和升级向导均提供“全新安装 / Fresh install”和“更新 / Update”，默认选择更新，并保留独立访问端口设置。fnOS 根据实际安装或升级操作选择对应向导，单选框不会改变系统生命周期。
+### 统一网关
 
-从 `0.x` 升级到 `1.x` 必须选择全新安装，不能自动升级旧配置。选择更新后提交，前置脚本会展示原因并终止；重新执行安装并选择全新安装后才能继续。判断只使用 fnOS 提供的 `TRIM_OLD_APPVER` 和 `TRIM_APPVER`，不检查数据库、残留目录或其他版本来源。旧的 `/app/ermao-books` 地址不再使用。
+第二个入口 `ermao-books.gateway` 在 `app/ui/config` 中注册，隐藏额外的桌面图标。经飞牛登录后，客户端使用实际的 fnOS 访问域名加 `/app/ermao-books` 作为服务根地址。不要附加独立端口，也不要把 FN ID 导航页当作 API 根地址。
 
-Both installation and upgrade offer **Fresh install** and **Update**, defaulting to Update. Upgrading from `0.x` to `1.x` requires Fresh install. Selecting Update displays an error and stops the operation after submission. Compatibility is checked only against the versions provided by fnOS.
+| 使用场景 | 地址示例 |
+| --- | --- |
+| 现有 Web 和普通客户端 | `http://192.168.1.10:3000/` |
+| 飞牛网关健康检查 | `https://<FN-ID>.fnos.net/app/ermao-books/api/health` |
+| 飞牛网关移动协议 | `https://<FN-ID>.fnos.net/app/ermao-books/api/mobile/compatibility` |
+
+网关根路径返回实际的健康检查结果。完整 Web 界面及 PWA 继续使用独立入口。飞牛先验证 NAS 登录状态，书库接口仍验证二毛会话。当前包不自动绑定账号，旧客户端也不会自动取得飞牛登录态。
+
+安装后用已登录的飞牛页面或测试客户端访问健康接口，确认 JSON 包含 `service=ermao-books`、`status=ok`。再对比移动协议的 `serverIdentity` 与**同一套 FPK 实例**的直连结果。返回纯文本 `invalid token` 时先登录飞牛。登录后若返回 404，检查安装的包是否已注册上述路径。若返回 502，检查 `gateway` 和 `web` 服务及 Socket。普通 Docker 实例不会因更新 FPK 获得网关。
+
+### 安装与升级
+
+安装和升级向导只需选择安装方式并填写访问端口。默认选择「更新」，保留已有数据。选择「全新安装」会清空应用数据且不备份，原书不受影响。
+
+从 `0.x` 升级到 `1.x` 必须选择全新安装，不能自动升级旧配置。选择更新后提交，前置脚本会展示原因并终止。重新执行安装并选择全新安装后才能继续。判断只使用 fnOS 提供的 `TRIM_OLD_APPVER` 和 `TRIM_APPVER`，不检查数据库、残留目录或其他版本来源。
 
 应用本身支持 PWA，但浏览器只允许 Service Worker 在 HTTPS 或 localhost 安全上下文中运行。直接通过 NAS 局域网 HTTP 地址访问不影响普通 Web 使用；如需安装 PWA、离线缓存等能力，请自行配置带证书的 HTTPS 反向代理，并把它转发到这里选择的独立端口。
 
-## 数据位置
+## 添加和修改书库
 
-- SQLite、封面、索引、日志和会话密钥：`TRIM_PKGVAR/storage`
-- 原始读物：按所选组织方式放入 fnOS 创建的 `/shuku.library` 共享目录，该目录整体挂载到 `/libraries/books`
+1. 在飞牛「应用设置 → 可访问的文件」中添加一个或多个普通文件夹，为各目录分别设置权限。
+2. 保存后重启二毛图书。在二毛图书的「添加书库」中选择对应的已挂载目录。
+3. 增删文件夹或调整权限时，回到同一设置页操作。撤销授权不会删除原书。未授权文件夹时，应用可以启动，书库目录列表中不会出现默认书库。
 
-fnOS 会自动为专用应用用户授予共享目录所需的 ACL 权限。应用持久数据位于 `TRIM_PKGVAR/storage`，容器和生命周期脚本都使用同一个专用应用用户运行。
+容器路径在原始路径前加 `/libraries`。例如 `/vol2/1000/media/books` 对应 `/libraries/vol2/1000/media/books`。不同卷中的同名文件夹互不覆盖。授权父目录和子目录时只挂载父目录，子目录仍可按原路径选择。读写权限由飞牛对应用用户的授权决定。
 
-**全新安装会直接清空 `TRIM_PKGVAR/storage` 内的全部内容（包括隐藏文件），不备份。** 账户、书库配置、阅读进度、封面、索引、日志和会话密钥都会重新初始化。保留 `storage` 目录本身，不清空 fnOS 的 `TRIM_PKGETC`，也不删除 `/shuku.library` 原始书库文件。清空后复用现有目录初始化逻辑，首次打开应用需重新创建管理员并添加书库。
+**从旧版升级**：新版不再创建或挂载应用共享目录。若原书位于旧版 `/shuku.library`，请先将原书复制到普通文件夹，升级后授权该目录并在二毛图书中选择新路径。旧的 `/libraries/books` 路径不会自动转换。安装脚本不会搬移原书或改写书库记录。
 
-**Fresh install permanently erases all contents of `TRIM_PKGVAR/storage`, including hidden files, without a backup.** Accounts, library settings, reading progress, covers, indexes, logs and session secrets are reset. The storage directory itself, fnOS `TRIM_PKGETC`, and original files in `/shuku.library` are retained. Create an administrator and add the library again after installation. Update adds no cleanup or data migration; existing port validation and directory preparation remain in place.
+## 应用数据
 
-安装、升级前置脚本共用 `cmd/install-policy.sh` 的校验；两个完成回调在端口检查通过后调用同一策略执行清空，再调用 `prepare-storage.sh`。应用状态与清空前检查共用 `cmd/docker-runtime.sh` 的只读容器发现逻辑。只有在确认无活动应用容器后才允许清空；查询失败、容器仍活动、路径不合法或清空失败都会终止。清空失败可能已删除部分配置，不提供自动恢复。应用设置、普通启动和重启不会执行清空。
+账户、阅读进度、书库配置、封面、索引、日志和密钥保存在 `TRIM_PKGVAR/storage`，容器内路径为 `/app/storage`。密码重置文件位于 `TRIM_PKGVAR/storage/password-reset/reset-password.html`。
 
-Both lifecycle entry points reuse one installation policy and the existing storage preparation script. Container status and reset checks share one read-only discovery implementation. Active containers, failed Docker queries, invalid paths or removal failures stop fresh installation. A removal failure may leave partially erased settings; there is no automatic recovery. Changing settings, starting or restarting the application never repeats the reset.
+**全新安装会清空应用数据且不备份。** 原书和飞牛的 `TRIM_PKGETC` 配置目录保留。首次打开页面需重新创建管理员并添加书库。更新、修改设置和重启均不会执行清空。
 
-`config/resource` 声明稳定的 `shuku.library` 共享书库目录，fnOS 安装时自动创建为 `/shuku.library`，并通过 `TRIM_DATA_SHARE_PATHS` 注入 Compose。`manifest` 设置 `disable_authorization_path=true`，不再额外申请任意 NAS 目录访问权限。
+## 打包与运行
 
-fnOS 根据 `config/resource` 中的 `docker-project` 统一管理 Compose 项目的创建、启动、停止、升级和配置变更。生命周期回调校验端口、按安装方式处理应用数据，并以应用用户预创建持久化目录；本安装流程约定由 fnOS 在升级前关闭应用；安装和升级回调不再查询容器状态，不执行 `sudo` 或 `docker compose`，也不动态重写 Compose 文件。`cmd/main` 的 `start/stop` 交给应用中心处理，`status` 则通过 Compose 项目和服务标签准确判断 `web` 容器是否正在运行。Docker 查询失败时返回错误，不将查询失败当作容器已停止。
+- 构建脚本将版本化的 Compose 模板放入 `cmd/web.compose`，并生成不含任何用户路径的初始 `app/docker/docker-compose.yaml`。
+- 同一项目的 `gateway` 服务复用 `web` 的镜像和应用用户。它仅挂载 `${TRIM_APPDEST}`，在该目录创建 `app.sock`，复用打包时随附的 HTTP 代理，将带前缀的请求转到项目内的 `web:3000`。它不发布新端口，不挂载书库或数据库。网关脚本随 FPK 更新。
+- `config/resource` 声明 Docker 项目。`disable_authorization_path=false` 开启飞牛原生目录授权。容器使用 `TRIM_UID:TRIM_GID`，无需给应用用户加入 Docker 组。
+- 安装、升级和配置回调通过 `cmd/library-mounts.py prepare` 读取 `TRIM_DATA_ACCESSIBLE_PATHS` 并原子更新挂载配置，不调用 Docker。安装和升级沿用 `cmd/install-policy.sh`，在重置数据前检查端口、安装方式和挂载配置。
+- 飞牛管理项目的启动和停止。单独修改授权可能不触发配置回调，因此 `cmd/main status` 还会比对运行中容器的目录摘要和端口。仅当配置变化或旧版容器缺少目录标签时，才通过 Compose 更新本项目的 `web` 服务。调整目录顺序不会重建服务。已停止的服务保持停止，查询或应用失败会报告错误。
+- `pnpm fnos:validate` 检查向导、安装策略、多目录映射、授权撤销、网关声明和实际 Socket 转发。发布前在飞牛上确认原生选择器、权限变更、网关注册及服务重启后的实际访问结果。
 
-应用的生命周期脚本通过 `config/privilege` 以 `run-as=package` 模式运行，不使用 root 权限。权限模型参考 fnOS 官方的[应用权限文档](https://developer.fnnas.com/docs/core-concepts/privilege/)，共享目录声明参考[应用资源文档](https://developer.fnnas.com/docs/core-concepts/resource/)。
-
-fnOS 安装及升级向导通过 `wizard_install_mode` 收集 `fresh` 或 `update`，并通过 `wizard_port` 收集端口。端口注入 Compose 并用于宿主机端口映射和桌面 URL。安装模式不进入应用设置向导。管理账户在首次打开 Web 页面时创建，构建、安装和配置回调均不依赖管理员账号或密码变量。
-
-`pnpm fnos:validate` 会执行隔离临时目录中的安装行为测试，覆盖版本拦截、清空范围、书库保留、无 Docker 权限时安装和失败终止。它不能替代 fnOS 实机验收：发布前还需确认两个向导、错误展示、平台关闭应用与清空顺序，以及全新安装后的管理员初始化页面。
-
-使用登录页的“忘记密码”后，应用会在 fnOS 共享书库目录中创建 `reset-password.html`。在文件管理器中打开该文件并点击链接，即可设置新密码。
-
-安装完成后，在二毛图书设置页添加 `/libraries/books` 作为书库根目录并选择组织方式。扫描器会把 `/shuku.library` 中的目录结构直接解释为 Work、Version 和 Volume。
+参考飞牛官方的[统一网关](https://developer.fnnas.com/docs/core-concepts/gateway-registration/)、[应用入口](https://developer.fnnas.com/docs/core-concepts/app-entry/)、[应用权限](https://developer.fnnas.com/docs/core-concepts/privilege/)、[环境变量](https://developer.fnnas.com/docs/core-concepts/environment-variables/)和 [Docker 应用示例](https://developer.fnnas.com/docs/examples/docker/)。
 
 ## 原生 Docker Compose
 

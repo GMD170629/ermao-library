@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 import os
+import re
+import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-TEMPLATE = Path(
-    os.environ.get(
-        "FNOS_TEMPLATE_DIR", Path(__file__).resolve().parents[1] / "deploy" / "fnos"
-    )
-).resolve()
+SOURCE = Path(__file__).resolve().parents[1] / "deploy" / "fnos"
+TEMPLATE = Path(os.environ.get("FNOS_TEMPLATE_DIR", SOURCE)).resolve()
 
 
 class FnosInstallationTests(unittest.TestCase):
@@ -20,6 +19,12 @@ class FnosInstallationTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix="fnos-install-test-")
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
+        self.app = shutil.copytree(TEMPLATE / "app", self.root / "app")
+        self.cmd = shutil.copytree(TEMPLATE / "cmd", self.root / "cmd")
+        self.compose = self.app / "docker" / "docker-compose.yaml"
+        if TEMPLATE == SOURCE:
+            # Mirror the build step for direct test runs against the source tree.
+            shutil.copyfile(self.compose, self.cmd / "web.compose")
         self.package_var = self.root / "var"
         self.storage = self.package_var / "storage"
         self.library = self.root / "library"
@@ -42,10 +47,12 @@ class FnosInstallationTests(unittest.TestCase):
         }
         self.environment.update(
             PATH=f"{self.bin}:{os.environ['PATH']}",
-            TRIM_APPDEST=str(TEMPLATE / "app"),
+            TRIM_APPDEST=str(self.app),
+            TRIM_UID="969",
+            TRIM_GID="901",
             TRIM_PKGVAR=str(self.package_var),
             TRIM_PKGETC=str(self.etc),
-            TRIM_DATA_SHARE_PATHS=str(self.library),
+            TRIM_DATA_ACCESSIBLE_PATHS=str(self.library),
             TRIM_OLD_APPVER="1.0.0",
             TRIM_APPVER="1.0.1",
             TRIM_SYS_LANGUAGE="en-US",
@@ -54,18 +61,29 @@ class FnosInstallationTests(unittest.TestCase):
             wizard_port="3000",
             TEST_DOCKER_CALLS=str(self.docker_calls),
             TEST_CONTAINER_STATES="exited",
+            TEST_FOLDER_LABEL="",
             TEST_DOCKER_EXIT="0",
         )
         self.write_executable(
             "docker",
-            """#!/bin/bash
+            r"""#!/bin/bash
 set -eu
-printf '%s\\n' "$*" >> "$TEST_DOCKER_CALLS"
-if [ "$*" != "ps --all --filter label=com.docker.compose.project=ermao-books --filter label=com.docker.compose.service=web --format {{.State}}" ]; then
-  exit 99
+root="$(dirname "$(dirname "$0")")"
+if [ "$1" = ps ]; then
+  printf '%s\n' "$*" >> "$TEST_DOCKER_CALLS"
+  test "$*" = 'ps --all --filter label=com.docker.compose.project=ermao-books --filter label=com.docker.compose.service=web --format {{.State}} {{.Label "org.ermao.fnos.folders"}}'
+  while read -r state; do
+    printf '%s %s\n' "$state" "$TEST_FOLDER_LABEL"
+  done <<< "$TEST_CONTAINER_STATES"
+  exit "$TEST_DOCKER_EXIT"
 fi
-printf '%s\\n' "$TEST_CONTAINER_STATES"
-exit "$TEST_DOCKER_EXIT"
+printf '%s\n' "$*" >> "$root/docker.calls"
+test "$*" = "compose --env-file /dev/null --project-directory $root/app/docker -p ermao-books -f - up -d --no-deps web"
+test "$TRIM_UID:$TRIM_GID" = 969:901
+test "$TRIM_APPDEST" = "$root/app"
+test -z "${wizard_library_read_only:-}${TRIM_DATA_SHARE_PATHS:-}${TRIM_API_TOKEN:-}"
+cat > "$root/applied.yaml"
+test ! -f "$root/fail-compose"
 """,
         )
 
@@ -76,7 +94,7 @@ exit "$TEST_DOCKER_EXIT"
 
     def invoke(self, script: str, *arguments: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            ["bash", str(TEMPLATE / "cmd" / script), *arguments],
+            ["bash", str(self.cmd / script), *arguments],
             env=self.environment,
             cwd=self.root,
             capture_output=True,
@@ -99,6 +117,132 @@ exit "$TEST_DOCKER_EXIT"
     def assert_success(self, result: subprocess.CompletedProcess[str]) -> None:
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def folder_label(self, compose: str) -> str:
+        match = re.search(
+            r'org\.ermao\.fnos\.folders: "([0-9a-f]{64})-\$\{wizard_port\}"', compose
+        )
+        self.assertIsNotNone(match)
+        assert match is not None
+        return f"{match[1]}-{self.environment['wizard_port']}"
+
+    def settings(self, *folders: Path) -> str:
+        self.environment["TRIM_DATA_ACCESSIBLE_PATHS"] = ":".join(map(str, folders))
+        self.assert_success(self.invoke("config_callback"))
+        return self.compose.read_text(encoding="utf-8")
+
+    def test_multiple_folders_follow_fnos_permissions_and_keep_their_paths(
+        self,
+    ) -> None:
+        first = self.library / "Books"
+        second = self.root / "书库 $5" / "Books"
+        child = first / "分卷"
+        child.mkdir(parents=True)
+        second.mkdir(parents=True)
+        self.environment.update(
+            wizard_library_read_only="true",
+            wizard_library_path="/vol2/obsolete",
+            TRIM_DATA_SHARE_PATHS="/vol1/@appshare/shuku.library",
+        )
+        both = self.settings(
+            first, second, first, child, Path("/vol1/@appshare/shuku.library")
+        )
+        self.assertEqual(both.count("type: bind"), 2)
+        self.assertEqual(both.count("create_host_path: false"), 2)
+        for folder in (first, second):
+            quoted = str(folder).replace("$", "$$")
+            self.assertIn(f'source: "{quoted}"', both)
+            self.assertIn(f'target: "/libraries{quoted}"', both)
+        for forbidden in (
+            "read_only",
+            ":ro",
+            "wizard_library",
+            "obsolete",
+            "@appshare",
+        ):
+            self.assertNotIn(forbidden, both)
+        self.environment.pop("wizard_library_read_only")
+        self.assertEqual(self.settings(second, first), both)
+        self.assertFalse(self.docker_calls.exists())
+        self.assert_storage_preserved()
+
+    def test_install_upgrade_and_revoke_never_use_app_shares(self) -> None:
+        self.environment["TRIM_DATA_SHARE_PATHS"] = "/vol2/@appshare/shuku.library"
+        for script in ("install_callback", "upgrade_callback"):
+            self.assert_success(self.invoke(script))
+            self.assertIn(
+                f'target: "/libraries{self.library}"', self.compose.read_text()
+            )
+        empty = self.settings()
+        self.assertNotIn("/libraries", empty)
+        self.assertNotIn("shuku.library", empty)
+        self.assertIn("${TRIM_PKGVAR}/storage:/app/storage", empty)
+        self.assertEqual(empty, self.settings(Path("/var/apps/other/share/ebooks")))
+        self.assertFalse(self.docker_calls.exists())
+        self.assert_storage_preserved()
+
+    def test_invalid_grant_does_not_replace_compose_or_reset_storage(self) -> None:
+        initial = self.settings(self.library)
+        alias = self.root / "alias"
+        alias.symlink_to("/vol1/@appshare/other", target_is_directory=True)
+        self.environment.update(wizard_install_mode="fresh")
+        for invalid in (
+            "relative",
+            "/vol1/books/../other",
+            alias,
+            self.library / "book.epub",
+        ):
+            self.environment["TRIM_DATA_ACCESSIBLE_PATHS"] = str(invalid)
+            for script in ("install_callback", "upgrade_callback", "config_callback"):
+                with self.subTest(script=script, folder=invalid):
+                    self.assertEqual(self.invoke(script).returncode, 1)
+                    self.assertEqual(self.compose.read_text(), initial)
+                    self.assert_storage_preserved()
+
+    def test_running_service_only_recreated_when_mounts_or_port_change(self) -> None:
+        initial = self.settings(self.library)
+        applied = self.root / "applied.yaml"
+        self.environment.update(
+            TEST_CONTAINER_STATES="running",
+            TEST_FOLDER_LABEL=self.folder_label(initial),
+            wizard_library_read_only="true",
+            TRIM_API_TOKEN="test-only",
+        )
+        self.assert_success(self.invoke("main", "status"))
+        self.assertFalse(applied.exists())
+        self.environment["TRIM_DATA_ACCESSIBLE_PATHS"] += f":{self.etc}"
+        self.assert_success(self.invoke("main", "status"))
+        both = applied.read_text()
+        self.assertIn(f'target: "/libraries{self.etc}"', both)
+        self.assertNotIn("read_only", both)
+        self.environment.update(
+            TEST_FOLDER_LABEL=self.folder_label(both),
+            TRIM_DATA_ACCESSIBLE_PATHS=f"{self.etc}:{self.library}",
+            wizard_library_read_only="false",
+        )
+        self.assert_success(self.invoke("main", "status"))
+        self.assertEqual(self.docker_calls.read_text().count("compose --env-file"), 1)
+        self.environment["wizard_port"] = "3001"
+        self.assert_success(self.invoke("main", "status"))
+        self.assertEqual(self.docker_calls.read_text().count("compose --env-file"), 2)
+        self.environment["TEST_FOLDER_LABEL"] = self.folder_label(both)
+        self.environment.pop("TRIM_DATA_ACCESSIBLE_PATHS")
+        self.assert_success(self.invoke("main", "status"))
+        self.assertNotIn("/libraries", applied.read_text())
+        self.assert_storage_preserved()
+
+    def test_legacy_service_and_failed_recreation(self) -> None:
+        self.environment["TEST_CONTAINER_STATES"] = "running"
+        (self.root / "fail-compose").touch()
+        self.assertEqual(self.invoke("main", "status").returncode, 1)
+        self.assertIn("folder access", self.log.read_text())
+        (self.root / "fail-compose").unlink()
+        self.assert_success(self.invoke("main", "status"))
+        self.assertIn(
+            f'target: "/libraries{self.library}"',
+            (self.root / "applied.yaml").read_text(),
+        )
+        self.assert_storage_preserved()
+
     def test_legacy_update_is_rejected_in_both_entrypoints_and_callbacks(self) -> None:
         self.environment.update(TRIM_OLD_APPVER="0.9.0", TRIM_APPVER="1.0.0")
         for script in (
@@ -108,7 +252,7 @@ exit "$TEST_DOCKER_EXIT"
             "upgrade_callback",
         ):
             for locale, message in (
-                ("zh-CN", "当前版本无法自动升级到 v1"),
+                ("zh-CN", "旧版无法直接更新"),
                 ("en-US", "cannot be upgraded automatically to v1"),
             ):
                 with self.subTest(script=script, locale=locale):
@@ -255,6 +399,9 @@ exit "$TEST_DOCKER_EXIT"
         self.assertFalse(self.docker_calls.exists())
 
     def test_status_uses_shared_discovery_and_distinguishes_query_failure(self) -> None:
+        self.environment["TEST_FOLDER_LABEL"] = self.folder_label(
+            self.settings(self.library)
+        )
         for states, docker_exit, expected in (
             ("running", "0", 0),
             ("exited\nrunning", "0", 0),
@@ -267,6 +414,7 @@ exit "$TEST_DOCKER_EXIT"
                     TEST_CONTAINER_STATES=states, TEST_DOCKER_EXIT=docker_exit
                 )
                 self.assertEqual(self.invoke("main", "status").returncode, expected)
+                self.assertFalse((self.root / "applied.yaml").exists())
                 self.assert_storage_preserved()
 
 

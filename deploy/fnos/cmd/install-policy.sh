@@ -22,8 +22,8 @@ validate_installation() {
   case "${TRIM_OLD_APPVER:-}:${TRIM_APPVER:-}:$wizard_install_mode" in
     0.*:1.*:update)
       installation_error \
-        '当前版本无法自动升级到 v1，请重新执行安装并选择“全新安装”。应用配置和数据将被清空，原始书库保留。' \
-        'This version cannot be upgraded automatically to v1. Run installation again and select Fresh install. Application settings and data will be erased; original library files will be retained.'
+        '旧版无法直接更新，请选择“全新安装”。' \
+        'This version cannot be upgraded automatically to v1. Select Fresh install.'
       ;;
   esac
 }
@@ -61,6 +61,8 @@ validate_installation
 case "${1:-}" in
   validate) ;;
   apply)
+    # Check the mapping before a fresh installation can erase application data.
+    /usr/bin/python3 -I "$(dirname "$0")/library-mounts.py" prepare
     if [ "$wizard_install_mode" = fresh ]; then
       # fnOS owns stopping the application before the upgrade callback.
       reset_application_storage
