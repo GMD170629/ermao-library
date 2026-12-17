@@ -305,7 +305,7 @@ final class DownloadStoreTests: XCTestCase {
         )
         XCTAssertEqual(continuousScrollView.decelerationRate, .normal)
         XCTAssertEqual(continuousScrollView.zoomScale, 1.25, accuracy: 0.001)
-        let continuousCanvas = try XCTUnwrap(continuousScrollView.subviews.first)
+        let continuousCanvas = try XCTUnwrap(navigator.viewForZooming(in: continuousScrollView))
         let continuousFrames = continuousCanvas.subviews.map(\.frame).sorted { $0.minY < $1.minY }
         XCTAssertEqual(continuousFrames.count, 2)
         if continuousFrames.count == 2 {
@@ -390,7 +390,7 @@ final class DownloadStoreTests: XCTestCase {
         window.layoutIfNeeded()
 
         let offsetBeforeDecode = scrollView.contentOffset
-        let canvas = try XCTUnwrap(scrollView.subviews.first)
+        let canvas = try XCTUnwrap(navigator.viewForZooming(in: scrollView))
         let pageFramesBeforeDecode = canvas.subviews.map(\.frame).sorted { $0.minY < $1.minY }
         XCTAssertEqual(pageFramesBeforeDecode.count, pages.count)
 

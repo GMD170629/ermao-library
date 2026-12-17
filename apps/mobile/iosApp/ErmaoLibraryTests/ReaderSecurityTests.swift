@@ -571,6 +571,14 @@ final class ReaderSecurityTests: XCTestCase {
             XCTAssertTrue(applied)
             XCTAssertTrue(session.navigator === reopenedNavigator, "Settings must not rebuild the navigator")
             try await expectLoadedChapters(scrolled: mode == .continuousScroll, size: size)
+            window.layoutIfNeeded()
+            let view = try XCTUnwrap(reopenedNavigator.viewIfLoaded)
+            let bottom = view.convert(view.bounds, to: window).maxY
+            if mode == .continuousScroll {
+                XCTAssertEqual(bottom, window.bounds.maxY, accuracy: 1, "Scrolling text must reach the screen edge")
+            } else {
+                XCTAssertLessThanOrEqual(bottom, window.safeAreaLayoutGuide.layoutFrame.maxY + 1)
+            }
             for index in [2, 0, 1] {
                 let navigated = await session.goToTOCEntry(session.tableOfContents[index])
                 XCTAssertTrue(navigated, "Normal TOC navigation must reach original chapter \(index + 44)")

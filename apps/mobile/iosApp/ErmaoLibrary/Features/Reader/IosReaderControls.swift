@@ -209,15 +209,34 @@ struct IosReaderContentStatusLayout<Session: IosReaderControlSession, Content: V
     @ObservedObject var session: Session
     @ViewBuilder let content: () -> Content
 
+    private var scrollsContinuously: Bool {
+        switch session.controlMorphology {
+        case .reflowable: session.preferences.readingMode == .continuousScroll
+        case .comic: session.preferences.comicFlow == .scrolled
+        default: false
+        }
+    }
+
     var body: some View {
+        // Keep the navigator mounted when switching modes. Only paginated
+        // content needs a reserved footer so the last line stays visible.
         VStack(spacing: 0) {
             content().frame(maxHeight: .infinity)
-            if session.controlReady &&
-                (session.preferences.progressStyle != .hidden || session.preferences.showClock) {
-                IosReaderPassiveStatus(session: session)
-                    .opacity(session.controlsVisible ? 0 : 1)
-                    .accessibilityHidden(session.controlsVisible)
-            }
+            if !scrollsContinuously { status }
+        }
+        // Extend the scroll surface only. Keep both labels above the rounded corners.
+        .ignoresSafeArea(.container, edges: scrollsContinuously ? .bottom : [])
+        .overlay(alignment: .bottom) {
+            if scrollsContinuously { status }
+        }
+    }
+
+    @ViewBuilder private var status: some View {
+        if session.controlReady &&
+            (session.preferences.progressStyle != .hidden || session.preferences.showClock) {
+            IosReaderPassiveStatus(session: session, floating: scrollsContinuously)
+                .opacity(session.controlsVisible ? 0 : 1)
+                .accessibilityHidden(session.controlsVisible)
         }
     }
 }
@@ -230,18 +249,27 @@ private struct IosReaderPassiveStatus<Session: IosReaderControlSession>: View {
         ReaderPalette(theme: session.preferences.resolvedTheme(for: systemColorScheme == .dark ? .dark : .light))
     }
 
+    let floating: Bool
+
+    private func label<Label: View>(_ label: Label) -> some View {
+        label
+            .padding(.horizontal, floating ? 6 : 0)
+            .padding(.vertical, floating ? 2 : 0)
+            .background(palette.background.opacity(floating ? 0.88 : 0), in: Capsule())
+    }
+
     var body: some View {
         HStack(spacing: 12) {
-            progressLabel
+            if session.preferences.progressStyle != .hidden { label(progressLabel) }
             Spacer(minLength: 12)
-            if session.preferences.showClock { ReaderClockView() }
+            if session.preferences.showClock { label(ReaderClockView()) }
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 20)
         .padding(.vertical, 6)
         .font(.caption.monospacedDigit())
         .foregroundStyle(palette.secondary)
-        .background(palette.background)
+        .background(floating ? Color.clear : palette.background)
         .allowsHitTesting(false)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reader.passive.status")
