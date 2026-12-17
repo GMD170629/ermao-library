@@ -6,7 +6,7 @@ import android.net.NetworkCapabilities
 
 data class MobileAccessState(
     val checking: Boolean = false,
-    val code: String? = null,
+    val awaitingApproval: Boolean = false,
     val webAddress: String? = null,
     val gateway: String? = null,
     val message: String? = null,

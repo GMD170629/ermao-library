@@ -26,8 +26,12 @@ export function usePairing() {
     async function start() {
       if (signal.aborted) return;
       try {
-        const current = await api.start(signal);
-        if (signal.aborted) return;
+        // A late start response still carries the ID needed to revoke the invitation.
+        const current = await api.start();
+        if (signal.aborted) {
+          await api.cancel(current.invitationId);
+          return;
+        }
         invitation = current;
         setInvite(current);
         const session: Active = {

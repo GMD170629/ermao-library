@@ -225,7 +225,7 @@ export function AccountPanel() {
         </div>
       </section>
 
-      {user?.account && <MobileLoginPanel key={user.id} account={user.account} />}
+      {user?.account && <MobileLoginPanel key={user.id} />}
 
       <form onSubmit={saveName} className="mt-4 border-t border-[#E8E3DD] pt-4">
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">

@@ -370,7 +370,7 @@ class AndroidShellSmokeTest {
     }
 
     @Test
-    fun signInStartsWithEditableFieldsAndBothDirectShortcuts() {
+    fun signInKeepsAccountFieldsAndOnlyScanShortcut() {
         composeRule.setContent {
             WarmPageTheme(darkTheme = false) {
                 ErmaoLibraryRoot(
@@ -386,16 +386,28 @@ class AndroidShellSmokeTest {
         composeRule.onNodeWithTag("login-password").assertIsDisplayed()
         composeRule.onNodeWithTag("login-submit").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("login-scan").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("login-fnos").assertIsDisplayed().performClick()
-        composeRule.onNodeWithTag("login-fnos-id").performScrollTo().assertIsDisplayed()
-        val hint = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.mobile_fnos_hint)
-        composeRule.onNodeWithText(hint).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("login-password").assertDoesNotExist()
-        composeRule.onNodeWithTag("login-account").performScrollTo().performClick()
-        composeRule.onNodeWithText(hint).assertDoesNotExist()
+        composeRule.onNodeWithTag("login-fnos").assertDoesNotExist()
+        composeRule.onNodeWithTag("login-fnos-id").assertDoesNotExist()
+        composeRule.onNodeWithTag("login-other-fnos").assertDoesNotExist()
         composeRule.onNodeWithTag("login-server-address").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("login-password").assertExists()
         composeRule.onAllNodesWithTag("login-entry-close").assertCountEquals(0)
+    }
+
+    @Test
+    fun pairingWaitShowsProgressAndCancelWithoutCode() {
+        var cancelled = false
+        composeRule.setContent {
+            WarmPageTheme(darkTheme = false) {
+                com.ermao.library.features.auth.LoginProgress(awaitingApproval = true) { cancelled = true }
+            }
+        }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        composeRule.onNodeWithTag("login-pair-wait").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.mobile_pair_wait)).assertIsDisplayed()
+        composeRule.onNodeWithTag("login-pair-code").assertDoesNotExist()
+        composeRule.onNodeWithText(context.getString(R.string.cancel)).performClick()
+        composeRule.runOnIdle { check(cancelled) }
     }
 
     @Test

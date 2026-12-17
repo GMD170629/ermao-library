@@ -2,6 +2,7 @@
 <resources>
     <string name="mobile_fnos_hint">如需公网访问，请在飞牛中开启 FN Connect。</string>
     <string name="mobile_fnos_title">飞牛登录</string>
+    <string name="mobile_camera_busy">相机正忙，请稍后重试或从相册扫码</string>
     <string name="mobile_camera_unavailable">相机暂不可用</string>
     <string name="mobile_invalid_address">请检查服务器地址。</string>
     <string name="mobile_address">IP 地址或域名</string>
@@ -24,8 +25,7 @@
     <string name="mobile_fnos_offline">飞牛网关暂时无法连接二毛图书，请检查应用运行状态。</string>
     <string name="mobile_fnos_forget">忘记本机飞牛登录</string>
     <string name="mobile_pair_device">正在连接书库…</string>
-    <string name="mobile_pair_wait">在网页端确认登录</string>
-    <string name="mobile_pair_camera">打开相机</string>
+    <string name="mobile_pair_wait">等待网页确认</string>
     <string name="mobile_pair_photos">相册</string>
     <string name="mobile_pair_paste">粘贴邀请</string>
     <string name="mobile_pair_only">只填入地址</string>

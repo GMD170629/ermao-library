@@ -181,7 +181,10 @@ tasks.named("preBuild") {
 }
 
 dependencies {
-    implementation(libs.zxing.embedded)
+    implementation(libs.zxing.core)
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.camera.view)
     implementation(libs.androidx.exifinterface)
     implementation(project(":shared"))
     implementation(project(":mobiCore"))

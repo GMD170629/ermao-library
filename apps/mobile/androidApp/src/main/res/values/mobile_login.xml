@@ -2,6 +2,7 @@
 <resources>
     <string name="mobile_fnos_hint">Enable FN Connect on your NAS for remote access.</string>
     <string name="mobile_fnos_title">Sign in to fnOS</string>
+    <string name="mobile_camera_busy">Camera busy. Try again or scan a photo.</string>
     <string name="mobile_camera_unavailable">Camera unavailable</string>
     <string name="mobile_invalid_address">Check the server address.</string>
     <string name="mobile_address">IP address or domain</string>
@@ -24,8 +25,7 @@
     <string name="mobile_fnos_offline">The fnOS gateway cannot reach Ermao Books. Check that the app is running.</string>
     <string name="mobile_fnos_forget">Forget fnOS session</string>
     <string name="mobile_pair_device">Connecting to library…</string>
-    <string name="mobile_pair_wait">Confirm this code on the web</string>
-    <string name="mobile_pair_camera">Open camera</string>
+    <string name="mobile_pair_wait">Waiting for web approval</string>
     <string name="mobile_pair_photos">Photos</string>
     <string name="mobile_pair_paste">Paste invitation</string>
     <string name="mobile_pair_only">Fill address only</string>

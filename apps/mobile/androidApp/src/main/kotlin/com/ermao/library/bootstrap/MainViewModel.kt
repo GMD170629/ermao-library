@@ -211,8 +211,8 @@ class MainViewModel(
         mobileJob = viewModelScope.launch {
             cancelInitialSessionRestore()
             val result = performRuntimeOperation {
-                runtime.signIn(request, web) { code ->
-                    mutableUiState.update { it.copy(mobileAccess = MobileAccessState(checking = true, code = code)) }
+                runtime.signIn(request, web) {
+                    mutableUiState.update { it.copy(mobileAccess = MobileAccessState(checking = true, awaitingApproval = true)) }
                 }
             }
             val error = (result as? RuntimeOperationResult.Failure)?.error

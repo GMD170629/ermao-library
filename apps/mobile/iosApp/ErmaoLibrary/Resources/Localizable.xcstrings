@@ -517,13 +517,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Confirm this code on the web"
+            "value": "Waiting for web approval"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在网页端确认登录"
+            "value": "等待网页确认"
           }
         }
       }

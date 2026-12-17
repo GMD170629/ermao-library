@@ -42,7 +42,6 @@ struct LoginView: View {
             store.operationErrorCode == "INVALID_CREDENTIALS"
     }
 
-    @State private var fnosEntry: String?
     @State private var scanning = false
     @State private var scanResult: (text: String, addressOnly: Bool)?
 
@@ -67,7 +66,7 @@ struct LoginView: View {
                             .padding(.top, .space1Half)
                             .padding(.bottom, compact ? .space3 : .space5)
                         if store.mobile.checking {
-                            LoginProgress(code: store.mobile.code, cancel: store.cancelMobileLogin)
+                            LoginProgress(awaitingApproval: store.mobile.awaitingApproval, cancel: store.cancelMobileLogin)
                         } else {
                             fields.disabled(isAuthenticating)
                             feedback
@@ -78,12 +77,9 @@ struct LoginView: View {
                             .accessibilityIdentifier("login-submit")
                             .padding(.top, .space3)
                             Spacer(minLength: .space4)
-                            LoginShortcuts(
-                                isFnosEntry: fnosEntry != nil, onScan: openScanner,
-                                onAlternate: chooseAlternate
-                            )
-                            .disabled(isAuthenticating)
-                            .padding(.bottom, compact ? .space2 : .space6)
+                            LoginShortcuts(onScan: openScanner)
+                                .disabled(isAuthenticating)
+                                .padding(.bottom, compact ? .space2 : .space6)
                         }
                     }
                     .padding(.horizontal, .space3)
@@ -114,13 +110,6 @@ struct LoginView: View {
         .onAppear { presentAlert(for: store.snapshot.phase) }
         .onChange(of: store.snapshot.phase) { _, phase in presentAlert(for: phase) }
         .onChange(of: store.serverBaseURL) { _, _ in passwordVisible = false }
-        .onChange(of: store.mobile.gateway) { _, selection in
-            if selection != nil { fnosEntry = nil }
-        }
-        .onChange(of: fnosEntry != nil) { _, isFnos in
-            passwordVisible = false
-            focusedField = isFnos ? .server : nil
-        }
     }
 
     private var toolbar: some View {
@@ -138,10 +127,6 @@ struct LoginView: View {
             if gateway != nil || store.selectedLoginProfile != nil {
                 Menu {
                     if let gateway {
-                        Button { fnosEntry = "" } label: {
-                            Label("mobile_fnos_other", systemImage: "arrow.left.arrow.right")
-                        }
-                        .accessibilityIdentifier("login-other-fnos")
                         Button { store.forgetFnos(gateway) } label: {
                             Label("mobile_fnos_forget", systemImage: "rectangle.portrait.and.arrow.right")
                         }
@@ -177,64 +162,32 @@ struct LoginView: View {
     private func submitScan() {
         guard let result = scanResult else { return }
         scanResult = nil
-        fnosEntry = nil
         store.scanInvitation(result.text, device: UIDevice.current.model, addressOnly: result.addressOnly)
     }
 
-    private func chooseAlternate() {
-        focusedField = nil
-        if fnosEntry != nil {
-            fnosEntry = nil
-            store.dismissMobileNotice()
-        } else if let gateway {
-            store.signInWithFnos(gateway)
-        } else {
-            store.dismissMobileNotice()
-            fnosEntry = ""
-        }
-    }
-
     private var address: Binding<String> {
-        Binding(
-            get: { fnosEntry ?? store.serverBaseURL },
-            set: { value in
-                if fnosEntry != nil {
-                    fnosEntry = value
-                } else {
-                    store.updateLoginAddress(value)
-                }
-            }
-        )
+        Binding(get: { store.serverBaseURL }, set: { store.updateLoginAddress($0) })
     }
 
     private var fields: some View {
         VStack(alignment: .leading, spacing: 0) {
             addressField
-            if fnosEntry != nil {
-                Text("mobile_fnos_hint")
-                    .appTextStyle(.caption)
-                    .foregroundStyle(theme.textSecondary)
-                    .padding(.leading, .space1)
-                    .padding(.top, .space1)
+            if hasInvalidServerAddress { fieldError("mobile_invalid_address") }
+            field(.account, icon: "person") {
+                TextField("auth.account.placeholder", text: $store.account)
+                    .textContentType(.username)
+                    .focused($focusedField, equals: .account)
+                    .submitLabel(.next)
+                    .onSubmit { focusedField = .password }
+                    .accessibilityLabel(Text("auth.account.label"))
+                    .accessibilityIdentifier("login-username")
             }
-            if fnosEntry == nil {
-                if hasInvalidServerAddress { fieldError("mobile_invalid_address") }
-                field(.account, icon: "person") {
-                    TextField("auth.account.placeholder", text: $store.account)
-                        .textContentType(.username)
-                        .focused($focusedField, equals: .account)
-                        .submitLabel(.next)
-                        .onSubmit { focusedField = .password }
-                        .accessibilityLabel(Text("auth.account.label"))
-                        .accessibilityIdentifier("login-username")
-                }
-                .padding(.top, .space3)
-                passwordField.padding(.top, .space1Half)
-                if hasInvalidCredentials {
-                    fieldError("auth.invalidCredentials")
-                } else if store.snapshot.phase == .loginFailed && store.mobile.notice == nil {
-                    fieldError("common.requestFailed")
-                }
+            .padding(.top, .space3)
+            passwordField.padding(.top, .space1Half)
+            if hasInvalidCredentials {
+                fieldError("auth.invalidCredentials")
+            } else if store.snapshot.phase == .loginFailed && store.mobile.notice == nil {
+                fieldError("common.requestFailed")
             }
         }
         .textInputAutocapitalization(.never)
@@ -265,23 +218,19 @@ struct LoginView: View {
     }
 
     private var addressField: some View {
-        let isFnos = fnosEntry != nil
-        let label = LocalizedStringKey(isFnos ? "mobile_fnos_id" : "mobile_address")
-        return field(.server, icon: isFnos ? "cloud" : "server.rack") {
+        let label = LocalizedStringKey("mobile_address")
+        return field(.server, icon: "server.rack") {
             TextField(label, text: address)
                 .keyboardType(.URL)
                 .textContentType(.URL)
                 .focused($focusedField, equals: .server)
-                .submitLabel(isFnos ? .go : .next)
-                .onSubmit {
-                    if isFnos { loginIfValid() } else { focusedField = .account }
-                }
+                .submitLabel(.next)
+                .onSubmit { focusedField = .account }
                 .accessibilityLabel(Text(label))
-                .accessibilityIdentifier(isFnos ? "login-fnos-id" : "login-server-address")
+                .accessibilityIdentifier("login-server-address")
             if !store.serverLoginSummaries.isEmpty {
                 Button {
                     focusedField = nil
-                    fnosEntry = nil
                     isShowingServerSwitcher = true
                 } label: {
                     Image(systemName: "clock.arrow.circlepath")
@@ -350,7 +299,6 @@ struct LoginView: View {
     }
 
     private var isFormValid: Bool {
-        if let fnosEntry { return !fnosEntry.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         return store.loginDestination != nil &&
             !store.account.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
             !store.password.isEmpty
@@ -364,11 +312,7 @@ struct LoginView: View {
     private func loginIfValid() {
         guard isFormValid, !isAuthenticating else { return }
         focusedField = nil
-        if let fnosEntry {
-            store.signInWithFnos(fnosEntry.trimmingCharacters(in: .whitespacesAndNewlines))
-        } else {
-            store.loginToCurrentServer()
-        }
+        store.loginToCurrentServer()
     }
 
     private func fieldError(_ key: LocalizedStringKey) -> some View {

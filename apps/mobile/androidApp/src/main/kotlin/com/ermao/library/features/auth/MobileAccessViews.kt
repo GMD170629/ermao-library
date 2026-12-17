@@ -10,17 +10,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -28,7 +24,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,39 +60,22 @@ internal fun withLocalNetworkPermission(continueAction: () -> Unit): () -> Unit 
 
 @Composable
 internal fun LoginShortcuts(
-    isFnosEntry: Boolean,
     enabled: Boolean,
     onScan: () -> Unit,
-    onAlternate: () -> Unit,
 ) {
     val theme = WarmPageThemeValues
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(
-            onClick = onScan, enabled = enabled,
-            modifier = Modifier.weight(1f).heightIn(min = theme.spacing.six).testTag("login-scan"),
-        ) {
-            Icon(Icons.Outlined.QrCodeScanner, null)
-            Spacer(Modifier.size(theme.spacing.one))
-            Text(stringResource(R.string.mobile_scan), style = theme.typography.button, color = theme.colors.textPrimary)
-        }
-        VerticalDivider(Modifier.height(theme.spacing.three), color = theme.colors.divider)
-        TextButton(
-            onClick = onAlternate, enabled = enabled,
-            modifier = Modifier.weight(1f).heightIn(min = theme.spacing.six)
-                .testTag(if (isFnosEntry) "login-account" else "login-fnos"),
-        ) {
-            Icon(if (isFnosEntry) Icons.Outlined.Person else Icons.Outlined.Cloud, null)
-            Spacer(Modifier.size(theme.spacing.one))
-            Text(
-                stringResource(if (isFnosEntry) R.string.mobile_account else R.string.mobile_fnos),
-                style = theme.typography.button, color = theme.colors.textPrimary,
-            )
-        }
+    TextButton(
+        onClick = onScan, enabled = enabled,
+        modifier = Modifier.fillMaxWidth().heightIn(min = theme.spacing.six).testTag("login-scan"),
+    ) {
+        Icon(Icons.Outlined.QrCodeScanner, null)
+        Spacer(Modifier.size(theme.spacing.one))
+        Text(stringResource(R.string.mobile_scan), style = theme.typography.button, color = theme.colors.textPrimary)
     }
 }
 
 @Composable
-internal fun LoginProgress(code: String?, cancel: () -> Unit) {
+internal fun LoginProgress(awaitingApproval: Boolean, cancel: () -> Unit) {
     val theme = WarmPageThemeValues
     BackHandler(onBack = cancel)
     Column(
@@ -105,21 +83,16 @@ internal fun LoginProgress(code: String?, cancel: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(theme.spacing.three),
     ) {
-        if (code == null) {
-            val label = stringResource(R.string.mobile_pair_device)
-            CircularProgressIndicator(Modifier.semantics { contentDescription = label })
-        } else {
+        if (awaitingApproval) {
+            CircularProgressIndicator()
             Text(
                 stringResource(R.string.mobile_pair_wait),
                 style = theme.typography.headline, color = theme.colors.textPrimary,
+                modifier = Modifier.testTag("login-pair-wait").semantics { liveRegion = LiveRegionMode.Polite },
             )
-            Text(
-                code, style = theme.typography.display, color = theme.colors.textPrimary,
-                modifier = Modifier.testTag("login-pair-code").semantics {
-                    liveRegion = LiveRegionMode.Polite
-                    contentDescription = code.toList().joinToString(" ")
-                },
-            )
+        } else {
+            val label = stringResource(R.string.mobile_pair_device)
+            CircularProgressIndicator(Modifier.semantics { contentDescription = label })
         }
         TextButton(onClick = cancel) {
             Icon(Icons.Outlined.Close, null)

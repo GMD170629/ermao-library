@@ -43,7 +43,7 @@ async function write(path: string, body: object, signal?: AbortSignal) {
 }
 
 export const mobileLoginApi = {
-  async start(signal: AbortSignal): Promise<Invitation> {
+  async start(signal?: AbortSignal): Promise<Invitation> {
     const { invitationId, serverIdentity, expiresAt, pollIntervalMs, fnosGateway } =
       await request('pair/start', { method: 'POST', signal });
     if (!token(invitationId) || !serverIdentity || typeof serverIdentity !== 'string' ||

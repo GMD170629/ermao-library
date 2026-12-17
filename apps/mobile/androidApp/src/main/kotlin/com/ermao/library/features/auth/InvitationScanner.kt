@@ -10,6 +10,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,14 +33,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,24 +55,37 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ermao.library.R
 import com.ermao.library.shared.modules.auth.isMobileInvitation
 import com.ermao.library.ui.components.WarmPageIconAction
-import com.ermao.library.ui.components.WarmPageSecondaryAction
 import com.ermao.library.ui.theme.WarmPageThemeValues
-import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
+import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
-import com.journeyapps.barcodescanner.DecoratedBarcodeView
-import com.journeyapps.barcodescanner.DefaultDecoderFactory
 import java.io.IOException
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+@Composable
+internal fun rememberScanLauncher(open: () -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { open() }
+    return {
+        if (context.cameraAllowed()) open() else permission.launch(Manifest.permission.CAMERA)
+    }
+}
+
+private fun Context.cameraAllowed() =
+    ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
 @Composable
 internal fun InvitationScanner(
@@ -81,19 +99,10 @@ internal fun InvitationScanner(
     var decoding by remember { mutableStateOf(false) }
     var delivered by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<Int?>(null) }
-    var allowed by remember {
-        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
-    }
-    var requested by rememberSaveable { mutableStateOf(false) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        allowed = granted
-        if (!granted) problem = R.string.mobile_camera_denied
-    }
-    LaunchedEffect(Unit) {
-        if (!allowed && !requested) {
-            requested = true
-            permission.launch(Manifest.permission.CAMERA)
-        }
+    var allowed by remember { mutableStateOf(context.cameraAllowed()) }
+    LifecycleResumeEffect(context) {
+        allowed = context.cameraAllowed()
+        onPauseOrDispose { }
     }
     fun accept(value: String?) {
         if (delivered) return
@@ -138,15 +147,8 @@ internal fun InvitationScanner(
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             when {
                 decoding -> CircularProgressIndicator()
-                allowed && problem != R.string.mobile_camera_unavailable -> CameraPreview(
-                    onDecoded = ::accept,
-                    onFailure = { problem = R.string.mobile_camera_unavailable },
-                )
-                requested -> WarmPageSecondaryAction(
-                    stringResource(R.string.mobile_pair_camera),
-                    onClick = { problem = null; permission.launch(Manifest.permission.CAMERA) },
-                    leadingIcon = Icons.Outlined.QrCodeScanner,
-                )
+                allowed -> CameraPreview(onDecoded = ::accept)
+                else -> Text(stringResource(R.string.mobile_camera_denied), color = theme.colors.textSecondary)
             }
         }
         problem?.let { message ->
@@ -188,44 +190,110 @@ internal fun InvitationScanner(
 }
 
 @Composable
-private fun CameraPreview(onDecoded: (String) -> Unit, onFailure: () -> Unit) {
+private fun CameraPreview(onDecoded: (String) -> Unit) {
     val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
     val deliver by rememberUpdatedState(onDecoded)
-    val failed by rememberUpdatedState(onFailure)
-    var active by remember { mutableStateOf(false) }
-    val preview = remember(context) {
-        DecoratedBarcodeView(context).apply {
+    var streaming by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<Int?>(null) }
+    val view = remember(context) {
+        PreviewView(context).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
             keepScreenOn = true
-            setStatusText("")
-            barcodeView.addStateListener(object : com.journeyapps.barcodescanner.CameraPreview.StateListener {
-                override fun previewSized() = Unit
-                override fun previewStarted() = Unit
-                override fun previewStopped() = Unit
-                override fun cameraError(error: Exception) { if (active) failed() }
-                override fun cameraClosed() = Unit
-            })
-            decoderFactory = DefaultDecoderFactory(listOf(BarcodeFormat.QR_CODE))
         }
     }
-    AndroidView(
-        factory = { preview },
-        modifier = Modifier.fillMaxSize().testTag("login-camera"),
-    )
-    LifecycleResumeEffect(preview) {
-        active = true
-        var lastRead: String? = null
-        preview.decodeContinuous { result ->
-            if (active && result.text != lastRead) {
-                lastRead = result.text
-                deliver(result.text)
+    AndroidView(factory = { view }, modifier = Modifier.fillMaxSize().testTag("login-camera"))
+    if (!streaming) {
+        val theme = WarmPageThemeValues
+        Box(Modifier.fillMaxSize().background(theme.colors.canvas), contentAlignment = Alignment.Center) {
+            val error = failure
+            if (error == null) CircularProgressIndicator()
+            else Text(stringResource(error), color = theme.colors.textSecondary)
+        }
+    }
+    DisposableEffect(owner, view) {
+        val main = ContextCompat.getMainExecutor(context)
+        val worker = Executors.newSingleThreadExecutor()
+        val future = ProcessCameraProvider.getInstance(context)
+        val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
+        val analysis = ImageAnalysis.Builder()
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .build()
+        val reader = QRCodeReader()
+        var active = true
+        var provider: ProcessCameraProvider? = null
+        var camera: androidx.camera.core.Camera? = null
+        val streamObserver = Observer<PreviewView.StreamState> { state ->
+            streaming = state == PreviewView.StreamState.STREAMING
+            if (streaming) failure = null
+        }
+        view.previewStreamState.observe(owner, streamObserver)
+        val observer = Observer<CameraState> { state ->
+            when (state.error?.code) {
+                CameraState.ERROR_CAMERA_IN_USE, CameraState.ERROR_MAX_CAMERAS_IN_USE ->
+                    failure = R.string.mobile_camera_busy
+                null -> if (state.type == CameraState.Type.OPEN) failure = null
+                else -> failure = R.string.mobile_camera_unavailable
             }
         }
-        preview.resume()
-        onPauseOrDispose {
-            active = false
-            preview.barcodeView.stopDecoding()
-            preview.pause()
+        var luminance = ByteArray(0)
+        analysis.setAnalyzer(worker) { frame ->
+            val value = try {
+                val plane = frame.planes.first()
+                val buffer = plane.buffer
+                if (luminance.size < buffer.remaining()) luminance = ByteArray(buffer.remaining())
+                buffer.get(luminance, 0, buffer.remaining())
+                reader.readFrame(luminance, frame.width, frame.height, plane.rowStride)
+            } finally {
+                frame.close()
+            }
+            if (value != null) main.execute {
+                if (active && owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                    deliver(value)
+                }
+            }
         }
+        future.addListener({
+            if (active) {
+                try {
+                    val cameras = future.get()
+                    provider = cameras
+                    val selector = if (cameras.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) {
+                        CameraSelector.DEFAULT_BACK_CAMERA
+                    } else CameraSelector.DEFAULT_FRONT_CAMERA
+                    camera = cameras.bindToLifecycle(owner, selector, preview, analysis)
+                    camera.cameraInfo.cameraState.observe(owner, observer)
+                } catch (_: ExecutionException) {
+                    failure = R.string.mobile_camera_unavailable
+                } catch (_: androidx.camera.core.CameraInfoUnavailableException) {
+                    failure = R.string.mobile_camera_unavailable
+                } catch (_: IllegalArgumentException) {
+                    failure = R.string.mobile_camera_unavailable
+                } catch (_: SecurityException) {
+                    failure = R.string.mobile_camera_unavailable
+                }
+            }
+        }, main)
+        onDispose {
+            active = false
+            view.previewStreamState.removeObserver(streamObserver)
+            camera?.cameraInfo?.cameraState?.removeObserver(observer)
+            analysis.clearAnalyzer()
+            provider?.unbind(preview, analysis)
+            worker.shutdown()
+        }
+    }
+}
+
+// YUV_420_888 exposes a full-resolution luminance plane, with optional row padding.
+internal fun QRCodeReader.readFrame(data: ByteArray, width: Int, height: Int, stride: Int): String? {
+    val source = PlanarYUVLuminanceSource(data, stride, height, 0, 0, width, height, false)
+    return try {
+        decode(BinaryBitmap(HybridBinarizer(source))).text
+    } catch (_: ReaderException) {
+        null
+    } finally {
+        reset()
     }
 }
 

@@ -1,6 +1,5 @@
 package com.ermao.library.features.auth
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,7 +28,6 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.History
@@ -37,7 +35,6 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -51,7 +48,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,11 +56,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -124,17 +117,16 @@ fun LoginScreen(
     val enabled = !isAuthenticating
     var showServerSheet by remember { mutableStateOf(false) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
-    var fnosEntry by rememberSaveable { mutableStateOf<String?>(null) }
     var scan by rememberSaveable { mutableStateOf(false) }
     var invitation by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     val submitInvitation = withLocalNetworkPermission {
         invitation?.let { (value, only) -> mobileAccess.scanInvitation(value, only) }
         invitation = null
     }
+    val openScanner = rememberScanLauncher { scan = true }
     if (scan) {
         InvitationScanner(onClose = { scan = false }) { value, only ->
             scan = false
-            fnosEntry = null
             invitation = value to only
             submitInvitation()
         }
@@ -143,19 +135,7 @@ fun LoginScreen(
     val passwordLogin = withLocalNetworkPermission(onLogin)
     val submit = {
         focus.clearFocus()
-        val fnos = fnosEntry
-        when {
-            fnos != null -> mobileAccess.loginWithFnos(fnos.trim())
-            form.destination == null -> onLogin()
-            else -> passwordLogin()
-        }
-    }
-    LaunchedEffect(accessState.gateway) {
-        if (accessState.gateway != null) fnosEntry = null
-    }
-    BackHandler(enabled = fnosEntry != null && !accessState.checking) {
-        focus.clearFocus()
-        fnosEntry = null
+        if (form.destination == null) onLogin() else passwordLogin()
     }
 
     BoxWithConstraints(
@@ -175,7 +155,6 @@ fun LoginScreen(
             LoginToolbar(
                 canClose = canClose, onClose = onClose,
                 current = current, gateway = gateway, enabled = enabled && !accessState.checking,
-                onChangeGateway = { fnosEntry = "" },
                 onForgetGateway = { if (gateway != null) mobileAccess.forgetFnos(gateway) },
                 onDelete = { showDeleteConfirmation = true },
             )
@@ -188,11 +167,11 @@ fun LoginScreen(
             )
             Spacer(Modifier.height(if (compact) spacing.three else spacing.five))
             if (accessState.checking) {
-                LoginProgress(accessState.code, mobileAccess::cancelMobileLogin)
+                LoginProgress(accessState.awaitingApproval, mobileAccess::cancelMobileLogin)
             } else {
                 LoginFields(
-                    form = form, fnosEntry = fnosEntry, enabled = enabled,
-                    onAddress = { if (fnosEntry == null) onServerAddressChanged(it) else fnosEntry = it },
+                    form = form, enabled = enabled,
+                    onAddress = onServerAddressChanged,
                     onAccount = onAccountChanged, onPassword = onPasswordChanged,
                     onHistory = if (profiles.isEmpty()) null else {
                         { focus.clearFocus(); showServerSheet = true }
@@ -219,33 +198,18 @@ fun LoginScreen(
                 Spacer(Modifier.height(spacing.three))
                 WarmPagePrimaryAction(
                     label = stringResource(if (enabled) R.string.login_action else R.string.login_in_progress),
-                    onClick = submit, enabled = enabled && (fnosEntry?.isNotBlank() ?: true), loading = !enabled,
+                    onClick = submit, enabled = enabled, loading = !enabled,
                     trailingIcon = Icons.AutoMirrored.Outlined.ArrowForward,
                     modifier = Modifier.fillMaxWidth().heightIn(min = spacing.six + spacing.one).testTag("login-submit"),
                 )
                 Spacer(Modifier.height(spacing.four))
                 Spacer(Modifier.weight(1f))
                 LoginShortcuts(
-                    isFnosEntry = fnosEntry != null,
                     enabled = enabled,
                     onScan = {
                         focus.clearFocus()
                         mobileAccess.dismissMobileMessage()
-                        scan = true
-                    },
-                    onAlternate = {
-                        focus.clearFocus()
-                        when {
-                            fnosEntry != null -> {
-                                fnosEntry = null
-                                mobileAccess.dismissMobileMessage()
-                            }
-                            gateway != null -> mobileAccess.loginWithFnos(gateway)
-                            else -> {
-                                mobileAccess.dismissMobileMessage()
-                                fnosEntry = ""
-                            }
-                        }
+                        openScanner()
                     },
                 )
                 Spacer(Modifier.height(if (compact) spacing.two else spacing.six))
@@ -272,7 +236,6 @@ fun LoginScreen(
                             .heightIn(min = 64.dp)
                             .clickable {
                                 showServerSheet = false
-                                fnosEntry = null
                                 onSelectServer(profile.id)
                             }
                             .semantics { contentDescription = label }
@@ -356,7 +319,7 @@ fun LoginScreen(
     }
 }
 
-private enum class ServerAction { ChangeGateway, ForgetGateway, Delete }
+private enum class ServerAction { ForgetGateway, Delete }
 
 @Composable
 private fun LoginToolbar(
@@ -365,7 +328,6 @@ private fun LoginToolbar(
     current: ServerProfileSnapshot?,
     gateway: String?,
     enabled: Boolean,
-    onChangeGateway: () -> Unit,
     onForgetGateway: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -393,10 +355,6 @@ private fun LoginToolbar(
                     title = current?.displayName,
                     actions = listOfNotNull(
                         if (gateway != null) WarmPageMenuAction(
-                            ServerAction.ChangeGateway, stringResource(R.string.mobile_fnos_other),
-                            Icons.Outlined.SwapHoriz, testTag = "login-other-fnos",
-                        ) else null,
-                        if (gateway != null) WarmPageMenuAction(
                             ServerAction.ForgetGateway, stringResource(R.string.mobile_fnos_forget),
                             Icons.AutoMirrored.Outlined.Logout,
                         ) else null,
@@ -408,7 +366,6 @@ private fun LoginToolbar(
                     onSelect = { action ->
                         menuOpen = false
                         when (action) {
-                            ServerAction.ChangeGateway -> onChangeGateway()
                             ServerAction.ForgetGateway -> onForgetGateway()
                             ServerAction.Delete -> onDelete()
                         }
@@ -423,7 +380,6 @@ private fun LoginToolbar(
 @Composable
 private fun LoginFields(
     form: LoginFormState,
-    fnosEntry: String?,
     enabled: Boolean,
     onAddress: (String) -> Unit,
     onAccount: (String) -> Unit,
@@ -433,15 +389,6 @@ private fun LoginFields(
 ) {
     val theme = WarmPageThemeValues
     val spacing = theme.spacing
-    val serverFocus = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-    val isFnos = fnosEntry != null
-    LaunchedEffect(isFnos) {
-        if (isFnos) {
-            serverFocus.requestFocus()
-            keyboard?.show()
-        }
-    }
     val colors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = theme.colors.surfaceRaised,
         unfocusedContainerColor = theme.colors.surfaceRaised,
@@ -453,16 +400,16 @@ private fun LoginFields(
         unfocusedLeadingIconColor = theme.colors.textTertiary,
     )
     val shape = RoundedCornerShape(theme.radii.panel)
-    val addressHint = stringResource(if (isFnos) R.string.mobile_fnos_id else R.string.mobile_address)
+    val addressHint = stringResource(R.string.mobile_address)
     OutlinedTextField(
-        value = fnosEntry ?: form.serverAddress,
+        value = form.serverAddress,
         onValueChange = onAddress,
-        modifier = Modifier.fillMaxWidth().focusRequester(serverFocus)
-            .testTag(if (isFnos) "login-fnos-id" else "login-server-address")
+        modifier = Modifier.fillMaxWidth()
+            .testTag("login-server-address")
             .semantics { contentDescription = addressHint },
-        enabled = enabled, isError = !isFnos && form.serverAddressError,
+        enabled = enabled, isError = form.serverAddressError,
         placeholder = { Text(addressHint, style = theme.typography.callout) },
-        leadingIcon = { Icon(if (isFnos) Icons.Outlined.Cloud else Icons.Outlined.Dns, null) },
+        leadingIcon = { Icon(Icons.Outlined.Dns, null) },
         trailingIcon = onHistory?.let { show ->
             {
                 WarmPageIconAction(
@@ -471,21 +418,12 @@ private fun LoginFields(
                 )
             }
         },
-        supportingText = if (!isFnos && form.serverAddressError) {
+        supportingText = if (form.serverAddressError) {
             { Text(stringResource(R.string.mobile_invalid_address)) }
         } else null,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = if (isFnos) ImeAction.Go else ImeAction.Next),
-        keyboardActions = KeyboardActions(onGo = { if (!isFnos || !fnosEntry.isNullOrBlank()) onSubmit() }),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
         singleLine = true, colors = colors, shape = shape,
     )
-    if (isFnos) {
-        Text(
-            stringResource(R.string.mobile_fnos_hint), style = theme.typography.caption,
-            color = theme.colors.textSecondary,
-            modifier = Modifier.fillMaxWidth().padding(start = spacing.one, top = spacing.one),
-        )
-        return
-    }
 
     var passwordVisible by remember(form.serverAddress) { mutableStateOf(false) }
     val accountLabel = stringResource(R.string.login_account_label)

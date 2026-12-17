@@ -174,7 +174,7 @@ struct FnosLinkOffer: Identifiable, Sendable {
 
 struct MobileAccessState {
     var checking = false
-    var code: String?
+    var awaitingApproval = false
     var webAddress: String?
     var gateway: String?
     var notice: String?

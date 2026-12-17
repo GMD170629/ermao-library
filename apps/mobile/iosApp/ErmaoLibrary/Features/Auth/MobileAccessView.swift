@@ -2,35 +2,20 @@ import SwiftUI
 import UIKit
 
 struct LoginShortcuts: View {
-    let isFnosEntry: Bool
     let onScan: () -> Void
-    let onAlternate: () -> Void
     @Environment(\.appTheme) private var theme
 
     var body: some View {
-        HStack(spacing: 0) {
-            Button(action: onScan) {
-                Label {
-                    Text("mobile_scan")
-                } icon: {
-                    Image(systemName: "qrcode.viewfinder").foregroundStyle(theme.actionAccent)
-                }
-                .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget)
-                .contentShape(Rectangle())
+        Button(action: onScan) {
+            Label {
+                Text("mobile_scan")
+            } icon: {
+                Image(systemName: "qrcode.viewfinder").foregroundStyle(theme.actionAccent)
             }
-            .accessibilityIdentifier("login-scan")
-            Divider().frame(height: .space3)
-            Button(action: onAlternate) {
-                Label {
-                    Text(LocalizedStringKey(isFnosEntry ? "mobile_account" : "mobile_fnos"))
-                } icon: {
-                    Image(systemName: isFnosEntry ? "person" : "cloud").foregroundStyle(theme.actionAccent)
-                }
-                .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget)
-                .contentShape(Rectangle())
-            }
-            .accessibilityIdentifier(isFnosEntry ? "login-account" : "login-fnos")
+            .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget)
+            .contentShape(Rectangle())
         }
+        .accessibilityIdentifier("login-scan")
         .buttonStyle(.plain)
         .appTextStyle(.button)
         .foregroundStyle(theme.textPrimary)
@@ -38,18 +23,16 @@ struct LoginShortcuts: View {
 }
 
 struct LoginProgress: View {
-    let code: String?
+    let awaitingApproval: Bool
     let cancel: () -> Void
 
     var body: some View {
         VStack(spacing: .space3) {
-            if let code {
-                Text("mobile_pair_wait").appTextStyle(.headline)
-                Text(verbatim: code)
-                    .appTextStyle(.display)
-                    .monospacedDigit()
-                    .accessibilityIdentifier("login-pair-code")
-                    .accessibilityLabel(Text(verbatim: code.map(String.init).joined(separator: " ")))
+            if awaitingApproval {
+                ProgressView()
+                Text("mobile_pair_wait")
+                    .appTextStyle(.headline)
+                    .accessibilityIdentifier("login-pair-wait")
             } else {
                 ProgressView().accessibilityLabel(Text("mobile_pair_device"))
             }

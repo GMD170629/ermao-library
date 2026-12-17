@@ -8,27 +8,22 @@ const invite: Invitation = {
   expiresAt: 1_800_000_000_000, pollIntervalMs: 2000, fnosGateway: '/app/ermao-login-check'
 };
 
-test('phone invitation preserves the deployment and de-duplicates official FN ID forms', () => {
-  const payload = invitationText(
-    invite, 'http://192.168.1.20:13021/books/',
-    'My-Nas https://fnos.net/my-nas https://My-Nas.fnos.net/ https://library.example:8443/prefix/'
-  );
-  assert.ok(payload);
-  assert.deepEqual(JSON.parse(payload), {
-    v: 1, kind: 'ermao.pair', serverIdentity: invite.serverIdentity, invitationId: invite.invitationId,
-    endpoints: [
-      'http://192.168.1.20:13021/books',
-      'https://my-nas.fnos.net/app/ermao-login-check',
-      'https://library.example:8443/prefix'
-    ]
-  });
+test('QR contains only the current origin and deployment path', () => {
+  for (const address of ['http://192.168.1.20:13021/books', 'https://my-nas.fnos.net/app/ermao-login-check', 'https://books.example']) {
+    const payload = invitationText(invite, address + '/');
+    assert.ok(payload);
+    assert.deepEqual(JSON.parse(payload), {
+      v: 1, kind: 'ermao.pair', serverIdentity: invite.serverIdentity, invitationId: invite.invitationId,
+      endpoints: [address]
+    });
+  }
 });
 
 test('QR codes never embed credentials, parameters or fragments from an invalid address', () => {
   for (const bad of [
     'https://user:pass@host.example', 'https://host.example/?t=value', 'https://host.example/#state',
-    'javascript:alert(1)', 'https://fnos.net/user/other', '//invalid', 'bad.example/path'
-  ]) assert.equal(invitationText(invite, 'https://books.example', bad), null, bad);
+    'javascript:alert(1)', 'My-Nas', '//invalid', 'bad.example/path'
+  ]) assert.equal(invitationText(invite, bad), null, bad);
 });
 
 test('web poll uses the owner view, keeps identifiers out of the URL and validates applicants', async t => {

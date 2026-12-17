@@ -287,9 +287,9 @@ final class SessionStore: ObservableObject {
         mobile = MobileAccessState(checking: true)
         perform(
             { [runtime, weak self] in
-                try await runtime.signIn(request, session: session) { [weak self] code in
+                try await runtime.signIn(request, session: session) { [weak self] _ in
                     guard let self, self.accessID == id, self.mobile.checking else { return }
-                    self.mobile.code = code
+                    self.mobile.awaitingApproval = true
                 }
             },
             onSuccess: { [weak self] outcome in
