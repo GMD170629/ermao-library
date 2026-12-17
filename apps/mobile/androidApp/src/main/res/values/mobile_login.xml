@@ -27,8 +27,6 @@
     <string name="mobile_pair_device">Connecting to library…</string>
     <string name="mobile_pair_wait">Waiting for web approval</string>
     <string name="mobile_pair_photos">Photos</string>
-    <string name="mobile_pair_paste">Paste invitation</string>
-    <string name="mobile_pair_only">Fill address only</string>
     <string name="mobile_pair_invalid">No valid Ermao invitation found.</string>
     <string name="mobile_pair_expired">Invitation expired. Generate a new one on the website.</string>
     <string name="mobile_pair_rejected">Sign-in was declined on the website.</string>

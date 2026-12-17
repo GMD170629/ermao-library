@@ -1,7 +1,6 @@
 package com.ermao.library.features.auth
 
 import android.Manifest
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
@@ -17,27 +16,20 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -45,14 +37,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Observer
@@ -60,7 +51,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ermao.library.R
 import com.ermao.library.shared.modules.auth.isMobileInvitation
-import com.ermao.library.ui.components.WarmPageIconAction
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.PlanarYUVLuminanceSource
@@ -90,12 +80,11 @@ private fun Context.cameraAllowed() =
 @Composable
 internal fun InvitationScanner(
     onClose: () -> Unit,
-    onScan: (String, Boolean) -> Unit,
+    onScan: (String) -> Unit,
 ) {
     val theme = WarmPageThemeValues
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var onlyAddress by rememberSaveable { mutableStateOf(false) }
     var decoding by remember { mutableStateOf(false) }
     var delivered by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<Int?>(null) }
@@ -111,7 +100,7 @@ internal fun InvitationScanner(
             return
         }
         delivered = true
-        onScan(value, onlyAddress)
+        onScan(value)
     }
     val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -124,66 +113,39 @@ internal fun InvitationScanner(
         } else decoding = false
     }
     BackHandler(onBack = onClose)
-    Column(Modifier.fillMaxSize().background(theme.colors.canvas).safeDrawingPadding()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = theme.spacing.one, vertical = theme.spacing.half),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            WarmPageIconAction(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.navigate_back), onClose)
-            Text(
-                stringResource(R.string.mobile_scan),
-                style = theme.typography.headline, color = theme.colors.textPrimary,
-                modifier = Modifier.weight(1f).padding(horizontal = theme.spacing.one),
-            )
-            WarmPageIconAction(
-                Icons.Outlined.ContentPaste, stringResource(R.string.mobile_pair_paste),
-                onClick = {
-                    val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip
-                    accept(clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString())
-                },
-                enabled = !decoding,
-            )
+    val control = Modifier.size(theme.components.controls.minimumTouchTarget)
+        .background(Color.Black.copy(alpha = 0.45f), CircleShape)
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        when {
+            decoding -> CircularProgressIndicator(color = Color.White)
+            allowed -> CameraPreview(onDecoded = ::accept)
+            else -> Text(stringResource(R.string.mobile_camera_denied), color = Color.White)
         }
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            when {
-                decoding -> CircularProgressIndicator()
-                allowed -> CameraPreview(onDecoded = ::accept)
-                else -> Text(stringResource(R.string.mobile_camera_denied), color = theme.colors.textSecondary)
-            }
-        }
-        problem?.let { message ->
-            Text(
-                stringResource(message), color = theme.colors.textSecondary, style = theme.typography.callout,
-                modifier = Modifier.padding(horizontal = theme.spacing.two, vertical = theme.spacing.one),
-            )
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = theme.spacing.one, vertical = theme.spacing.two),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                Modifier.weight(1f).toggleable(
-                    value = onlyAddress, role = Role.Checkbox, enabled = !decoding,
-                    onValueChange = { onlyAddress = it },
-                ).heightIn(min = theme.components.controls.minimumTouchTarget).padding(horizontal = theme.spacing.one),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(theme.spacing.one),
+        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(theme.spacing.two)) {
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier.align(Alignment.TopStart).then(control).testTag("login-camera-back"),
             ) {
-                Checkbox(checked = onlyAddress, onCheckedChange = null)
-                Text(stringResource(R.string.mobile_pair_only), style = theme.typography.label)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.navigate_back), tint = Color.White)
             }
-            TextButton(
+            problem?.let { message ->
+                Text(
+                    stringResource(message), color = Color.White, style = theme.typography.callout,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = theme.spacing.eight)
+                        .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(theme.radii.panel))
+                        .padding(theme.spacing.one),
+                )
+            }
+            IconButton(
                 enabled = !decoding,
                 onClick = {
+                    problem = null
                     decoding = true
                     photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 },
-                modifier = Modifier.testTag("login-photo"),
+                modifier = Modifier.align(Alignment.BottomEnd).then(control).testTag("login-photo"),
             ) {
-                Icon(Icons.Outlined.PhotoLibrary, null)
-                Spacer(Modifier.size(theme.spacing.one))
-                Text(stringResource(R.string.mobile_pair_photos))
+                Icon(Icons.Outlined.PhotoLibrary, stringResource(R.string.mobile_pair_photos), tint = Color.White)
             }
         }
     }
@@ -198,17 +160,17 @@ private fun CameraPreview(onDecoded: (String) -> Unit) {
     var failure by remember { mutableStateOf<Int?>(null) }
     val view = remember(context) {
         PreviewView(context).apply {
+            scaleType = PreviewView.ScaleType.FILL_CENTER
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
             keepScreenOn = true
         }
     }
     AndroidView(factory = { view }, modifier = Modifier.fillMaxSize().testTag("login-camera"))
     if (!streaming) {
-        val theme = WarmPageThemeValues
-        Box(Modifier.fillMaxSize().background(theme.colors.canvas), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             val error = failure
-            if (error == null) CircularProgressIndicator()
-            else Text(stringResource(error), color = theme.colors.textSecondary)
+            if (error == null) CircularProgressIndicator(color = Color.White)
+            else Text(stringResource(error), color = Color.White)
         }
     }
     DisposableEffect(owner, view) {

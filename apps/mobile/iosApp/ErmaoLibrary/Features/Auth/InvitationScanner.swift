@@ -6,74 +6,66 @@ import Vision
 import VisionKit
 
 struct InvitationScanner: View {
-    let scanned: (String, Bool) -> Void
+    let scanned: (String) -> Void
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.appTheme) private var theme
     @State private var cameraReady = false
     @State private var cameraRequested = false
     @State private var photo: PhotosPickerItem?
     @State private var showPhotos = false
     @State private var notice: LocalizedStringKey?
-    @State private var addressOnly = false
     @State private var completed = false
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                if cameraReady && !completed && !showPhotos && photo == nil {
-                    QRScanner { value in
-                        guard let value else {
-                            notice = "mobile_camera_unavailable"
-                            cameraReady = false
-                            return true
-                        }
-                        return accept(value)
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if cameraReady && !completed && !showPhotos && photo == nil {
+                QRScanner { value in
+                    guard let value else {
+                        notice = "mobile_camera_unavailable"
+                        cameraReady = false
+                        return true
                     }
-                    .accessibilityIdentifier("login-camera")
-                } else {
-                    Spacer()
-                    if notice == nil { ProgressView() }
-                    Spacer()
+                    return accept(value)
                 }
+                .ignoresSafeArea()
+                .accessibilityIdentifier("login-camera")
+            } else if notice == nil {
+                ProgressView().tint(.white)
+            }
+
+            VStack(spacing: .space2) {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.backward")
+                        .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                        .background(.black.opacity(0.45), in: Circle())
+                }
+                .accessibilityLabel(Text("common.back"))
+                .accessibilityIdentifier("login-camera-back")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Spacer()
                 if let notice {
                     Text(notice)
                         .appTextStyle(.callout)
-                        .foregroundStyle(theme.textSecondary)
-                        .padding(.space2)
+                        .multilineTextAlignment(.center)
+                        .padding(.space1)
+                        .background(.black.opacity(0.65), in: Capsule())
                 }
-                HStack(spacing: .space2) {
-                    Toggle("mobile_pair_only", isOn: $addressOnly)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Button { showPhotos = true } label: {
-                        Label("mobile_pair_photos", systemImage: "photo")
-                            .frame(minHeight: .iosMinimumTouchTarget)
-                    }
-                    .accessibilityIdentifier("login-photo")
+                Button {
+                    if cameraReady { notice = nil }
+                    showPhotos = true
+                } label: {
+                    Image(systemName: "photo")
+                        .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                        .background(.black.opacity(0.45), in: Circle())
                 }
-                .appTextStyle(.label)
-                .padding(.horizontal, .space3)
-                .padding(.vertical, .space1)
+                .accessibilityLabel(Text("mobile_pair_photos"))
+                .accessibilityIdentifier("login-photo")
+                .disabled(showPhotos || photo != nil || completed)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .navigationTitle("mobile_scan")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: {
-                        Image(systemName: "chevron.backward")
-                    }
-                    .accessibilityLabel(Text("common.cancel"))
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    PasteButton(payloadType: String.self) { values in
-                        if let value = values.first { accept(value) }
-                    }
-                    .labelStyle(.iconOnly)
-                    .accessibilityLabel(Text("mobile_pair_paste"))
-                    .disabled(showPhotos || photo != nil || completed)
-                }
-            }
-            .appCanvas()
+            .buttonStyle(.plain)
+            .foregroundStyle(.white)
+            .padding(.space2)
         }
         .task {
             guard !cameraRequested else { return }
@@ -120,7 +112,7 @@ struct InvitationScanner: View {
             return false
         }
         completed = true
-        scanned(value, addressOnly)
+        scanned(value)
         return true
     }
 
@@ -142,7 +134,8 @@ private struct QRScanner: UIViewControllerRepresentable {
         let scanner = DataScannerViewController(
             recognizedDataTypes: [.barcode(symbologies: [.qr])],
             recognizesMultipleItems: false,
-            isHighlightingEnabled: true
+            isGuidanceEnabled: false,
+            isHighlightingEnabled: false
         )
         scanner.delegate = context.coordinator
         return scanner

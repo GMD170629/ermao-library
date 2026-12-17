@@ -223,11 +223,11 @@ final class SessionStore: ObservableObject {
         perform { [runtime] in try await runtime.acceptInsecureTLS() }
     }
 
-    func scanInvitation(_ text: String, device: String, addressOnly: Bool) {
-        let selected = !addressOnly && mobile.gateway == serverBaseURL ? serverBaseURL : ""
+    func scanInvitation(_ text: String, device: String) {
+        let selected = mobile.gateway == serverBaseURL ? serverBaseURL : ""
         submitMobile(MobileAccessRequest(
             invitation: text, deviceName: device, fnosAddress: selected,
-            addressOnly: addressOnly, preferLocal: preferLocal
+            addressOnly: false, preferLocal: preferLocal
         ))
     }
 

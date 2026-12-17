@@ -118,16 +118,16 @@ fun LoginScreen(
     var showServerSheet by remember { mutableStateOf(false) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
     var scan by rememberSaveable { mutableStateOf(false) }
-    var invitation by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var invitation by remember { mutableStateOf<String?>(null) }
     val submitInvitation = withLocalNetworkPermission {
-        invitation?.let { (value, only) -> mobileAccess.scanInvitation(value, only) }
+        invitation?.let(mobileAccess::scanInvitation)
         invitation = null
     }
     val openScanner = rememberScanLauncher { scan = true }
     if (scan) {
-        InvitationScanner(onClose = { scan = false }) { value, only ->
+        InvitationScanner(onClose = { scan = false }) { value ->
             scan = false
-            invitation = value to only
+            invitation = value
             submitInvitation()
         }
         return

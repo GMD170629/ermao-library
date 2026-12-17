@@ -79,7 +79,7 @@ final class SessionStoreTests: XCTestCase {
         store.serverBaseURL = "https://books.example.com"
         store.account = "reader"
         store.password = "sample"
-        store.scanInvitation("invitation", device: "Phone", addressOnly: true)
+        store.scanInvitation("invitation", device: "Phone")
         XCTAssertTrue(store.mobile.checking)
         store.cancelMobileLogin()
         await Task.yield()

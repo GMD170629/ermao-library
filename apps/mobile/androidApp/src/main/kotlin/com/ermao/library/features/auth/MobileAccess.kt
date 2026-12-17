@@ -16,7 +16,7 @@ data class MobileAccessState(
 data class BindingOffer(val subject: String, val username: String, val userId: String, val account: String)
 
 interface MobileAccessActions {
-    fun scanInvitation(text: String, addressOnly: Boolean)
+    fun scanInvitation(text: String)
     fun loginWithFnos(address: String)
     fun cancelMobileLogin()
     fun finishFnosWebLogin(address: String?, cookies: String?)

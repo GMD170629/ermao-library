@@ -545,40 +545,6 @@
         }
       }
     },
-    "mobile_pair_paste": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Paste invitation"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "粘贴邀请"
-          }
-        }
-      }
-    },
-    "mobile_pair_only": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fill address only"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "只填入地址"
-          }
-        }
-      }
-    },
     "mobile_pair_invalid": {
       "extractionState": "manual",
       "localizations": {

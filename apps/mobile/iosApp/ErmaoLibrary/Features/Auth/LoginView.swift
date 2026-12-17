@@ -43,7 +43,7 @@ struct LoginView: View {
     }
 
     @State private var scanning = false
-    @State private var scanResult: (text: String, addressOnly: Bool)?
+    @State private var scanResult: String?
 
     private var gateway: String? {
         store.mobile.gateway ?? store.selectedLoginProfile?.fnosBaseURL
@@ -101,8 +101,8 @@ struct LoginView: View {
             ServerSwitcherSheet(store: store, isPresented: $isShowingServerSwitcher)
         }
         .fullScreenCover(isPresented: $scanning, onDismiss: submitScan) {
-            InvitationScanner { text, addressOnly in
-                scanResult = (text, addressOnly)
+            InvitationScanner { text in
+                scanResult = text
                 scanning = false
             }
         }
@@ -162,7 +162,7 @@ struct LoginView: View {
     private func submitScan() {
         guard let result = scanResult else { return }
         scanResult = nil
-        store.scanInvitation(result.text, device: UIDevice.current.model, addressOnly: result.addressOnly)
+        store.scanInvitation(result, device: UIDevice.current.model)
     }
 
     private var address: Binding<String> {

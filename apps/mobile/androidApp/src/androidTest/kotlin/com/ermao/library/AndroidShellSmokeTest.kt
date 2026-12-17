@@ -599,7 +599,7 @@ private class CatalogNavigationRepository(delegate: ContentRepository) : Content
 }
 
 private object TestMobileAccess : MobileAccessActions {
-    override fun scanInvitation(text: String, addressOnly: Boolean) = Unit
+    override fun scanInvitation(text: String) = Unit
     override fun loginWithFnos(address: String) = Unit
     override fun cancelMobileLogin() = Unit
     override fun finishFnosWebLogin(address: String?, cookies: String?) = Unit

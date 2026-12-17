@@ -189,9 +189,8 @@ class MainViewModel(
     private var pendingRequest: MobileSignInRequest? = null
     private var resumePassword = false
 
-    override fun scanInvitation(text: String, addressOnly: Boolean) {
-        val gateway = if (addressOnly) "" else uiState.value.mobileAccess.gateway.orEmpty()
-        beginMobileLogin(text, gateway, addressOnly)
+    override fun scanInvitation(text: String) {
+        beginMobileLogin(text, uiState.value.mobileAccess.gateway.orEmpty(), addressOnly = false)
     }
 
     override fun loginWithFnos(address: String) = beginMobileLogin("", address, false)

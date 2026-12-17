@@ -289,37 +289,38 @@ class MainViewModelTest {
     }
 
     @Test
-    fun addressOnlyScanFillsTheServerWithoutSubmittingOrClearingAnUnassignedDraft() = runTest(dispatcher) {
+    fun scanAlwaysRequestsLoginAndKeepsTheAccountDraft() = runTest(dispatcher) {
         val runtime = FakeMobileRuntime(AppSession.NoServer)
         val viewModel = viewModel(runtime)
         advanceUntilIdle()
         viewModel.updateLoginAccount("reader")
         runtime.signInResult = RuntimeOperationResult.Failure(AppError(AppErrorKind.Validation, "PAIR_INVALID"))
-        viewModel.scanInvitation("invalid", addressOnly = true)
+        viewModel.scanInvitation("invalid")
         advanceUntilIdle()
 
         assertEquals("PAIR_INVALID", viewModel.uiState.value.mobileAccess.message)
         viewModel.dismissMobileMessage()
-        runtime.signInResult = RuntimeOperationResult.Success(
-            "ADDRESS_READY", parameters = mapOf("baseUrl" to "https://books.example.com"),
-        )
-        viewModel.scanInvitation("invitation", addressOnly = true)
+        runtime.signInResult = RuntimeOperationResult.Success()
+        viewModel.scanInvitation("invitation")
         advanceUntilIdle()
 
-        assertEquals("https://books.example.com", viewModel.uiState.value.loginForm.serverAddress)
+        assertEquals("invitation", runtime.lastInvitation)
+        assertEquals(false, runtime.lastAddressOnly)
         assertEquals("reader", viewModel.uiState.value.loginForm.account)
         assertEquals(0, runtime.loginToServerCalls)
     }
 
     @Test
-    fun signInRecognizesAnIdWithoutCredentialsAndRoutesALocalAddressToPasswordLogin() = runTest(dispatcher) {
+    fun ordinaryLoginRequiresCredentialsAndNeverConvertsAHostToFnId() = runTest(dispatcher) {
         val runtime = FakeMobileRuntime(AppSession.NoServer)
         val viewModel = viewModel(runtime)
         advanceUntilIdle()
         viewModel.updateLoginServerAddress("reading-home")
         viewModel.loginFromEntry()
         advanceUntilIdle()
-        assertEquals(ServerBaseUrl.fnos("reading-home")?.value, runtime.lastGateway)
+        assertNull(runtime.lastGateway)
+        assertTrue(viewModel.uiState.value.loginForm.accountRequired)
+        assertTrue(viewModel.uiState.value.loginForm.passwordRequired)
         assertEquals(0, runtime.loginToServerCalls)
         viewModel.updateLoginServerAddress("192.168.22.20:3000/books")
         viewModel.updateLoginAccount("reader")
@@ -339,7 +340,7 @@ class MainViewModelTest {
         viewModel.updateLoginAccount("reader")
         viewModel.updateLoginPassword("sample")
         runtime.signInResult = RuntimeOperationResult.Failure(AppError(AppErrorKind.Validation, "PAIR_EXPIRED"))
-        viewModel.scanInvitation("expired", addressOnly = false)
+        viewModel.scanInvitation("expired")
         advanceUntilIdle()
         assertEquals("PAIR_EXPIRED", viewModel.uiState.value.mobileAccess.message)
         viewModel.loginFromEntry()
@@ -464,6 +465,8 @@ class MainViewModelTest {
         initialProfiles: List<ServerProfileSnapshot> = emptyList(),
     ) : MobileRuntime {
         var lastGateway: String? = null
+        var lastInvitation: String? = null
+        var lastAddressOnly: Boolean? = null
         var signInResult: RuntimeOperationResult = RuntimeOperationResult.Success()
         override suspend fun signIn(
             request: com.ermao.library.shared.modules.auth.MobileSignInRequest,
@@ -471,6 +474,8 @@ class MainViewModelTest {
             observer: com.ermao.library.shared.modules.auth.PairingObserver,
         ): RuntimeOperationResult {
             lastGateway = request.fnosAddress
+            lastInvitation = request.invitation
+            lastAddressOnly = request.addressOnly
             return signInResult
         }
         override suspend fun bindFnos(subject: String, userId: String) = RuntimeOperationResult.Success()

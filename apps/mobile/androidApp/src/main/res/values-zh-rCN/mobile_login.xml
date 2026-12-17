@@ -27,8 +27,6 @@
     <string name="mobile_pair_device">正在连接书库…</string>
     <string name="mobile_pair_wait">等待网页确认</string>
     <string name="mobile_pair_photos">相册</string>
-    <string name="mobile_pair_paste">粘贴邀请</string>
-    <string name="mobile_pair_only">只填入地址</string>
     <string name="mobile_pair_invalid">未识别到二毛图书邀请</string>
     <string name="mobile_pair_expired">邀请已失效，请在网页重新生成。</string>
     <string name="mobile_pair_rejected">网页已拒绝本次登录。</string>
