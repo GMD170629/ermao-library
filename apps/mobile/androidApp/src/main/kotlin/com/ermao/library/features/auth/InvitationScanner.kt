@@ -191,11 +191,15 @@ private fun CameraPreview(onDecoded: (String) -> Unit) {
         }
         view.previewStreamState.observe(owner, streamObserver)
         val observer = Observer<CameraState> { state ->
-            when (state.error?.code) {
-                CameraState.ERROR_CAMERA_IN_USE, CameraState.ERROR_MAX_CAMERAS_IN_USE ->
-                    failure = R.string.mobile_camera_busy
-                null -> if (state.type == CameraState.Type.OPEN) failure = null
-                else -> failure = R.string.mobile_camera_unavailable
+            val error = state.error
+            if (error == null) {
+                if (state.type == CameraState.Type.OPEN) failure = null
+            } else {
+                failure = when (error.code) {
+                    CameraState.ERROR_CAMERA_IN_USE, CameraState.ERROR_MAX_CAMERAS_IN_USE ->
+                        R.string.mobile_camera_busy
+                    else -> R.string.mobile_camera_unavailable
+                }
             }
         }
         var luminance = ByteArray(0)

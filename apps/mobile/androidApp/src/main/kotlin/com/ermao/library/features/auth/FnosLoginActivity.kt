@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -182,7 +183,7 @@ class FnosLoginActivity : AppCompatActivity() {
             }
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                    val uri = android.net.Uri.parse(url)
+                    val uri = url.toUri()
                     if (uri.scheme == "https" && uri.host != null) {
                         shownOrigin = "https://" + uri.host + if (uri.port > 0) ":${uri.port}" else ""
                     }

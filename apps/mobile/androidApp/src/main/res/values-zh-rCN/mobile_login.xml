@@ -1,17 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="mobile_fnos_hint">如需公网访问，请在飞牛中开启 FN Connect。</string>
     <string name="mobile_fnos_title">飞牛登录</string>
     <string name="mobile_camera_busy">相机正忙，请稍后重试或从相册扫码</string>
     <string name="mobile_camera_unavailable">相机暂不可用</string>
     <string name="mobile_invalid_address">请检查服务器地址。</string>
     <string name="mobile_address">IP 地址或域名</string>
-    <string name="mobile_account">账号登录</string>
     <string name="mobile_manage_servers">管理服务器</string>
     <string name="mobile_delete_server">删除当前服务器</string>
     <string name="mobile_scan">扫码登录</string>
-    <string name="mobile_fnos">飞牛一键登录</string>
-    <string name="mobile_fnos_id">飞牛 ID 或访问地址</string>
     <string name="mobile_fnos_done">完成登录</string>
     <string name="mobile_fnos_browser">飞牛页面选项</string>
     <string name="mobile_fnos_sign_in">请先登录飞牛，再继续。</string>
@@ -36,7 +32,6 @@
     <string name="mobile_try_again">连接失败，请检查地址和网络后重试。</string>
     <string name="mobile_alert_ok">知道了</string>
     <string name="mobile_camera_denied">未开启相机权限</string>
-    <string name="mobile_fnos_other">更换飞牛 ID</string>
     <string name="mobile_network_denied">未授予本地网络权限，将尝试其他可用地址。</string>
     <string name="mobile_fnos_verify">重新验证</string>
     <string name="mobile_version_error">服务器协议不兼容，请检查应用和服务端版本。</string>

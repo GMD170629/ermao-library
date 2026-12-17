@@ -99,7 +99,8 @@ for attempt in $(seq 1 20); do
   fi
   if adb shell uiautomator dump /sdcard/mobile-stage-1.xml >/dev/null \
     && ui_dump="$(adb shell cat /sdcard/mobile-stage-1.xml)" \
-    && grep -F -e 'Log in to your library' -e '登录你的书库' <<<"$ui_dump" >/dev/null; then
+    && grep -F -e 'content-desc="IP address or domain"' -e 'content-desc="IP 地址或域名"' <<<"$ui_dump" >/dev/null \
+    && grep -F -e 'text="Scan to sign in"' -e 'text="扫码登录"' <<<"$ui_dump" >/dev/null; then
     app_ready=true
     break
   fi

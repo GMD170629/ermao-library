@@ -29,10 +29,12 @@ adb() {
     'shell uiautomator dump /sdcard/mobile-stage-1.xml') :;;
     'shell cat /sdcard/mobile-stage-1.xml')
       if [[ "$STARTUP_SCENARIO" == zh-CN ]]; then
-        echo '登录你的书库'
+        echo '<node content-desc="IP 地址或域名"/><node text="扫码登录"/>'
+      elif [[ "$STARTUP_SCENARIO" == incomplete ]]; then
+        echo '<node content-desc="IP address or domain"/>'
       elif [[ "$STARTUP_SCENARIO" == healthy || "$STARTUP_SCENARIO" == crash ]] \\
         || { [[ "$STARTUP_SCENARIO" == launcher && "$recovered" == true ]]; }; then
-        echo 'Log in to your library'
+        echo '<node content-desc="IP address or domain"/><node text="Scan to sign in"/>'
       else
         echo 'ANR dialog'
       fi;;
@@ -54,7 +56,7 @@ test('login succeeds normally and after a single Quickstep recovery', () => {
 });
 
 test('persistent launcher ANR fails after one recovery; other ANRs and crashes remain failures', () => {
-  for (const scenario of ['persistent', 'app', 'other', 'crash']) {
+  for (const scenario of ['persistent', 'app', 'other', 'crash', 'incomplete']) {
     const result = run(scenario);
     assert.equal(result.status, 1, result.stderr);
     assert.equal((result.stdout.match(/stopped-launcher/g) ?? []).length, scenario === 'persistent' ? 1 : 0);

@@ -1,17 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="mobile_fnos_hint">Enable FN Connect on your NAS for remote access.</string>
     <string name="mobile_fnos_title">Sign in to fnOS</string>
     <string name="mobile_camera_busy">Camera busy. Try again or scan a photo.</string>
     <string name="mobile_camera_unavailable">Camera unavailable</string>
     <string name="mobile_invalid_address">Check the server address.</string>
     <string name="mobile_address">IP address or domain</string>
-    <string name="mobile_account">Account login</string>
     <string name="mobile_manage_servers">Manage servers</string>
     <string name="mobile_delete_server">Delete current server</string>
     <string name="mobile_scan">Scan to sign in</string>
-    <string name="mobile_fnos">fnOS sign-in</string>
-    <string name="mobile_fnos_id">FN ID or fnOS URL</string>
     <string name="mobile_fnos_done">Continue</string>
     <string name="mobile_fnos_browser">fnOS page options</string>
     <string name="mobile_fnos_sign_in">Sign in to fnOS to continue.</string>
@@ -36,7 +32,6 @@
     <string name="mobile_try_again">Could not connect. Check your address and network, then try again.</string>
     <string name="mobile_alert_ok">OK</string>
     <string name="mobile_camera_denied">Camera access is off</string>
-    <string name="mobile_fnos_other">Change FN ID</string>
     <string name="mobile_network_denied">Local network access is off. Trying other available addresses.</string>
     <string name="mobile_fnos_verify">Verify again</string>
     <string name="mobile_version_error">Incompatible protocol. Check the app and server versions.</string>
