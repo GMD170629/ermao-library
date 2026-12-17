@@ -11,6 +11,8 @@ data class VerifiedSession(
 )
 
 interface AuthGateway {
+    val grants: MobileGrantGateway
+
     suspend fun setupStatus(profile: ServerProfile): ApiResult<Boolean>
 
     suspend fun setupInitialAdmin(

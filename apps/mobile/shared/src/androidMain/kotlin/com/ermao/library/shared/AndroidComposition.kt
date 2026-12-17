@@ -45,13 +45,12 @@ fun createAndroidMobileRuntime(
         requestTimeoutMillis = 15_000,
         connectTimeoutMillis = 5_000,
     )
-    val clientProvider = clients::create
     return DefaultMobileRuntime(
         profileRepository = profileRepository,
         cookieVault = cookieVault,
         verifiedSessionRepository = verifiedSessionRepository,
-        serverProbe = KtorServerProbe(clientProvider = clientProvider),
-        authGateway = KtorAuthGateway(clients, clientProvider),
+        serverProbe = KtorServerProbe(clientProvider = clients::createProbe),
+        authGateway = KtorAuthGateway(clients),
     )
 }
 

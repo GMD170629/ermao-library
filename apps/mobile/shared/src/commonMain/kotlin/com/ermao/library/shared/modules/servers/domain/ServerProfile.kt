@@ -9,7 +9,16 @@ data class ServerProfile(
     val serverIdentity: String,
     val isActive: Boolean,
     val tlsMode: TlsMode,
-)
+    val alternateUrls: List<ServerBaseUrl> = emptyList(),
+) {
+    val routes: List<ServerBaseUrl> get() = (listOf(baseUrl) + alternateUrls).distinct()
+
+    fun at(address: ServerBaseUrl): ServerProfile = copy(
+        baseUrl = address,
+        alternateUrls = routes.filterNot { it == address },
+        tlsMode = if (address == baseUrl) tlsMode else TlsMode.SystemTrust,
+    )
+}
 
 /** Flat immutable projection for the Objective-C-compatible Swift framework boundary. */
 data class ServerProfileSnapshot(
@@ -19,6 +28,7 @@ data class ServerProfileSnapshot(
     val serverIdentity: String,
     val isActive: Boolean,
     val tlsMode: TlsMode,
+    val fnosBaseUrl: String? = null,
 )
 
 fun ServerProfile.toSnapshot(): ServerProfileSnapshot = ServerProfileSnapshot(
@@ -28,6 +38,7 @@ fun ServerProfile.toSnapshot(): ServerProfileSnapshot = ServerProfileSnapshot(
     serverIdentity = serverIdentity,
     isActive = isActive,
     tlsMode = tlsMode,
+    fnosBaseUrl = routes.firstOrNull { it.isFnosGateway }?.value,
 )
 
 data class ServerConnectionDraft(

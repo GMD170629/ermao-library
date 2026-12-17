@@ -9,7 +9,12 @@ FNPACK_BIN="${FNPACK_BIN:-fnpack}"
 VALIDATE_ONLY="${FNOS_VALIDATE_ONLY:-false}"
 OUTPUT_DIR="${OUTPUT_DIR:-$ROOT_DIR/dist/fnos}"
 BUILD_ROOT="${BUILD_ROOT:-$ROOT_DIR/.fnos-build}"
-PACKAGE_DIR="$BUILD_ROOT/ermao-books"
+APP_ID="${FNOS_APP_ID:-ermao-books}"
+if [[ ! "$APP_ID" =~ ^[a-z][a-z0-9-]*$ ]]; then
+  echo "Invalid FNOS_APP_ID" >&2
+  exit 2
+fi
+PACKAGE_DIR="$BUILD_ROOT/$APP_ID"
 
 if [[ ! "$APP_VERSION" =~ ^[0-9]+([.][0-9]+){0,2}(-[A-Za-z0-9._-]+)?$ ]]; then
   echo "Invalid APP_VERSION: $APP_VERSION" >&2
@@ -30,6 +35,15 @@ rm -rf "$BUILD_ROOT"
 mkdir -p "$PACKAGE_DIR" "$OUTPUT_DIR"
 cp -R "$TEMPLATE_DIR"/. "$PACKAGE_DIR"/
 cp "$ROOT_DIR"/scripts/{fnos-gateway,unified-http-gateway}.mjs "$PACKAGE_DIR/app/docker/"
+
+# An isolated installation needs its own fnOS account, Compose project and
+# gateway prefix. Keep both packages on the same lifecycle and transport code.
+if [ "$APP_ID" != ermao-books ]; then
+  for file in manifest config/resource config/privilege app/ui/config app/docker/docker-compose.yaml cmd/library-mounts.py; do
+    sed -i.bak -e "s/ermao-books/$APP_ID/g" -e 's/二毛图书/二毛图书（测试）/g' "$PACKAGE_DIR/$file"
+    rm -f "$PACKAGE_DIR/$file.bak"
+  done
+fi
 
 sed -i.bak "s|__APP_VERSION__|$APP_VERSION|g" "$PACKAGE_DIR/manifest"
 sed -i.bak "s|__IMAGE_REFERENCE__|$IMAGE_REFERENCE|g" \
@@ -61,7 +75,7 @@ if grep -R -n -E '__APP_VERSION__|__IMAGE_REFERENCE__' "$PACKAGE_DIR"; then
   exit 1
 fi
 
-python3 - \
+FNOS_APP_ID="$APP_ID" python3 - \
   "$PACKAGE_DIR/config/privilege" \
   "$PACKAGE_DIR/config/resource" \
   "$PACKAGE_DIR/app/ui/config" \
@@ -70,8 +84,11 @@ python3 - \
   "$PACKAGE_DIR/wizard/upgrade" \
   "$PACKAGE_DIR/wizard/config" <<'PY'
 import json
+import os
 import re
 import sys
+
+app_id = os.environ["FNOS_APP_ID"]
 
 (
     privilege_path,
@@ -95,7 +112,9 @@ with open(resource_path, encoding="utf-8") as file:
 if "data-share" in resource:
     raise SystemExit("fnOS libraries must use user-authorized folders, not app shares")
 projects = resource.get("docker-project", {}).get("projects", [])
-if projects != [{"name": "ermao-books", "path": "docker"}]:
+if projects != [{"name": app_id, "path": "docker"}] or any(
+    privilege.get(field) != app_id for field in ("username", "groupname")
+):
     raise SystemExit("fnOS Docker project resource declaration is invalid")
 
 with open(manifest_path, encoding="utf-8") as file:
@@ -164,10 +183,10 @@ entry_errors = [
 if entry_errors:
     raise SystemExit("Invalid fnOS desktop entry:\n- " + "\n- ".join(entry_errors))
 
-gateway = ui_config[".url"].get("ermao-books.gateway", {})
+gateway = ui_config[".url"].get(app_id + ".gateway", {})
 prefix = "/app/" + manifest["appname"]
 if (
-    prefix != "/app/ermao-books"
+    prefix != "/app/" + app_id
     or gateway.get("gatewayPrefix") != prefix
     or gateway.get("gatewaySocket") != "app.sock"
     or gateway.get("url") != prefix + "/api/health"
@@ -230,6 +249,7 @@ for wizard_path in (install_wizard_path, upgrade_wizard_path, config_wizard_path
 PY
 
 if ! grep -Fq "image: $IMAGE_REFERENCE" "$compose" || \
+   ! grep -Fq "FNOS_APP_ID: $APP_ID" "$compose" || \
    ! grep -Fq 'user: "${TRIM_UID}:${TRIM_GID}"' "$compose" || \
    ! grep -Fq '${TRIM_PKGVAR}/storage:/app/storage' "$compose" || \
    ! grep -Fq 'org.ermao.fnos.folders:' "$compose" || \
@@ -297,8 +317,8 @@ for invalid_port in 0 80 1023 65536 not-a-port; do
   fi
 done
 
-FNOS_TEMPLATE_DIR="$PACKAGE_DIR" python3 "$ROOT_DIR/scripts/test_fnos_installation.py"
-FNOS_TEMPLATE_DIR="$PACKAGE_DIR" node --test "$ROOT_DIR/scripts/fnos-gateway.test.mjs"
+FNOS_APP_ID="$APP_ID" FNOS_TEMPLATE_DIR="$PACKAGE_DIR" python3 "$ROOT_DIR/scripts/test_fnos_installation.py"
+FNOS_APP_ID="$APP_ID" FNOS_TEMPLATE_DIR="$PACKAGE_DIR" node --test "$ROOT_DIR/scripts/fnos-gateway.test.mjs"
 
 if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
   validation_dir="$BUILD_ROOT/validation"
@@ -320,23 +340,25 @@ services = json.loads((directory / "project.json").read_text())["services"]
 if set(services) != {"web", "gateway"}:
     raise SystemExit("fnOS Compose services do not match the expected topology")
 gateway = services["gateway"]
+identity = ("bind", str(directory / "var/fnos-identity"), "/run/ermao-identity", True)
 if (
     gateway["image"] != services["web"]["image"]
     or gateway["user"] != services["web"]["user"]
     or gateway.get("ports")
     or gateway["command"] != ["node", "/run/ermao-fnos/docker/fnos-gateway.mjs"]
     or [(v["type"], v["source"], v["target"], bool(v.get("read_only")))
-        for v in gateway["volumes"]] != [("bind", str(directory), "/run/ermao-fnos", False)]
+        for v in gateway["volumes"]] != [("bind", str(directory), "/run/ermao-fnos", False), identity]
+    or any(s["environment"]["FNOS_IDENTITY_DIR"] != identity[2] for s in services.values())
 ):
-    raise SystemExit("fnOS gateway must use only the app target directory and a Unix socket")
+    raise SystemExit("fnOS gateway requires the application socket and read-only installation key")
 volumes = services["web"]["volumes"]
-expected = {"/app/storage": str(directory / "var/storage")}
+expected = {"/app/storage": str(directory / "var/storage"), identity[2]: identity[1]}
 if project != initial:
     for folder in ("a/books", "b/books"):
         source = str(directory / folder)
         expected["/libraries" + source] = source
 if {v["target"]: v["source"] for v in volumes} != expected or any(
-    v["type"] != "bind" or v.get("read_only") for v in volumes
+    v["type"] != "bind" or bool(v.get("read_only")) != (v["target"] == identity[2]) for v in volumes
 ):
     raise SystemExit("fnOS Compose mounts must follow the selected folders and fnOS ACLs")
 PY
@@ -364,14 +386,14 @@ if ! cmp -s "$PACKAGE_DIR/ICON.PNG" <(tar -xOzf "$artifact" ICON.PNG) || \
   echo "Built fnOS artifact does not contain the current package icons" >&2
   exit 1
 fi
-for member in ui/config docker/docker-compose.yaml docker/fnos-gateway.mjs docker/unified-http-gateway.mjs; do
+for member in ui/config docker/docker-compose.yaml docker/fnos-gateway.mjs docker/unified-http-gateway.mjs docker/prepare-identity.py; do
   if ! tar -xOzf "$artifact" app.tgz | tar -xOzf - "$member" | cmp -s "$PACKAGE_DIR/app/$member" -; then
     echo "Built fnOS app is missing or changed $member" >&2
     exit 1
   fi
 done
 
-destination="$OUTPUT_DIR/ermao-books-${APP_VERSION}-all.fpk"
+destination="$OUTPUT_DIR/$APP_ID-${APP_VERSION}-all.fpk"
 cp "$artifact" "$destination"
 
 echo "Built fnOS package: $destination"

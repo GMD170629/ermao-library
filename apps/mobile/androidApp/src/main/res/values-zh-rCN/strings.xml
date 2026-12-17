@@ -93,8 +93,6 @@
     <string name="cancel">取消</string>
 
 
-    <string name="login_entry_title">登录你的书库</string>
-    <string name="login_entry_description">输入服务器与账号信息后继续。</string>
     <string name="login_account_label">账号</string>
     <string name="setup_account_label">账号（1–16 个字符）</string>
     <string name="login_password_label">密码</string>
@@ -108,7 +106,6 @@
     <string name="login_delete_confirm_title">删除此服务器？</string>
     <string name="login_delete_confirm_message">将从此设备移除已保存的登录信息和本地服务器信息，并清空当前输入框。</string>
     <string name="login_delete_confirm_action">删除</string>
-    <string name="login_secure_storage_note">登录成功后，登录信息会安全保存在此设备上。</string>
     <string name="login_invalid_credentials">账号或密码不正确。</string>
     <string name="login_required_account">请输入账号。</string>
     <string name="login_required_password">请输入密码。</string>

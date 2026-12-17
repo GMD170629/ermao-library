@@ -18,6 +18,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.hasText
@@ -31,6 +33,7 @@ import com.ermao.library.bootstrap.LoginFormState
 import com.ermao.library.bootstrap.MainActions
 import com.ermao.library.bootstrap.MainUiState
 import com.ermao.library.design.GeneratedDesignTokens
+import com.ermao.library.features.auth.MobileAccessActions
 import com.ermao.library.features.shell.MainShell
 import com.ermao.library.shared.createAndroidContentRepository
 import com.ermao.library.shared.modules.auth.domain.AppSession
@@ -367,7 +370,7 @@ class AndroidShellSmokeTest {
     }
 
     @Test
-    fun noProfileShowsInlineServerAndLoginFields() {
+    fun signInStartsWithEditableFieldsAndBothDirectShortcuts() {
         composeRule.setContent {
             WarmPageTheme(darkTheme = false) {
                 ErmaoLibraryRoot(
@@ -379,7 +382,19 @@ class AndroidShellSmokeTest {
         }
 
         composeRule.onNodeWithTag("login-server-address").assertIsDisplayed()
-        composeRule.onNodeWithTag("login-submit").assertIsDisplayed()
+        composeRule.onNodeWithTag("login-username").assertIsDisplayed()
+        composeRule.onNodeWithTag("login-password").assertIsDisplayed()
+        composeRule.onNodeWithTag("login-submit").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("login-scan").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("login-fnos").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("login-fnos-id").performScrollTo().assertIsDisplayed()
+        val hint = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.mobile_fnos_hint)
+        composeRule.onNodeWithText(hint).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("login-password").assertDoesNotExist()
+        composeRule.onNodeWithTag("login-account").performScrollTo().performClick()
+        composeRule.onNodeWithText(hint).assertDoesNotExist()
+        composeRule.onNodeWithTag("login-server-address").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("login-password").assertExists()
         composeRule.onAllNodesWithTag("login-entry-close").assertCountEquals(0)
     }
 
@@ -407,8 +422,16 @@ class AndroidShellSmokeTest {
             }
         }
 
-        composeRule.onNodeWithTag("login-submit").assertIsDisplayed().assertIsNotEnabled()
-        composeRule.onNodeWithTag("primary-action-loading").assertIsDisplayed()
+        val loading = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.login_in_progress)
+        composeRule.onNodeWithTag("login-submit").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+            .assertContentDescriptionEquals(loading)
+        composeRule.onNode(
+            SemanticsMatcher.expectValue(
+                androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo,
+                androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate,
+            ),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
     }
 
     @Test
@@ -434,7 +457,7 @@ class AndroidShellSmokeTest {
             }
         }
 
-        composeRule.onNodeWithTag("login-submit").assertIsDisplayed().assertIsEnabled()
+        composeRule.onNodeWithTag("login-submit").performScrollTo().assertIsDisplayed().assertIsEnabled()
     }
 
     @Test
@@ -446,6 +469,7 @@ class AndroidShellSmokeTest {
                     state = MainUiState(
                         session = session,
                         serverProfiles = listOf(session.profile.toSnapshot()),
+                        loginProfileId = session.profile.id,
                         showServerCenter = true,
                     ),
                     actions = noOpMainActions,
@@ -455,7 +479,11 @@ class AndroidShellSmokeTest {
         }
 
         composeRule.onNodeWithTag("login-server-address").assertIsDisplayed()
+        composeRule.onNodeWithTag("login-switch-server").assertIsDisplayed()
         composeRule.onNodeWithTag("login-entry-close").assertIsDisplayed()
+        composeRule.onNodeWithTag("login-delete-server").assertDoesNotExist()
+        composeRule.onNodeWithTag("login-servers").performClick()
+        composeRule.onNodeWithTag("login-delete-server").assertIsDisplayed()
     }
 
     @Test
@@ -558,7 +586,18 @@ private class CatalogNavigationRepository(delegate: ContentRepository) : Content
     }
 }
 
+private object TestMobileAccess : MobileAccessActions {
+    override fun scanInvitation(text: String, addressOnly: Boolean) = Unit
+    override fun loginWithFnos(address: String) = Unit
+    override fun cancelMobileLogin() = Unit
+    override fun finishFnosWebLogin(address: String?, cookies: String?) = Unit
+    override fun forgetFnos(address: String) = Unit
+    override fun answerBinding(confirm: Boolean) = Unit
+    override fun dismissMobileMessage() = Unit
+}
+
 private val noOpMainActions = MainActions(
+    mobileAccess = TestMobileAccess,
     onOpenServerCenter = {},
     onCloseServerCenter = {},
     onLoginAccountChanged = {},

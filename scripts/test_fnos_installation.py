@@ -84,7 +84,7 @@ test "$TRIM_APPDEST" = "$root/app"
 test -z "${wizard_library_read_only:-}${TRIM_DATA_SHARE_PATHS:-}${TRIM_API_TOKEN:-}"
 cat > "$root/applied.yaml"
 test ! -f "$root/fail-compose"
-""",
+""".replace("ermao-books", os.environ.get("FNOS_APP_ID", "ermao-books")),
         )
 
     def write_executable(self, name: str, source: str) -> None:
@@ -130,6 +130,22 @@ test ! -f "$root/fail-compose"
         self.assert_success(self.invoke("config_callback"))
         return self.compose.read_text(encoding="utf-8")
 
+    def test_gateway_identity_outside_storage_survives_updates(self) -> None:
+        self.settings()
+        directory = self.package_var / "fnos-identity"
+        key = directory / "gateway.key"
+        original = key.read_bytes()
+        self.assertEqual(len(original), 32)
+        self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+        self.assertIn("0", (directory / "peers").read_text().split(","))
+        self.settings(self.library)
+        self.assertEqual(key.read_bytes(), original)
+        (directory / "host").write_bytes(b"different NAS")
+        self.settings()
+        self.assertNotEqual(key.read_bytes(), original)
+        self.assert_storage_preserved()
+
     def test_multiple_folders_follow_fnos_permissions_and_keep_their_paths(
         self,
     ) -> None:
@@ -152,6 +168,8 @@ test ! -f "$root/fail-compose"
             quoted = str(folder).replace("$", "$$")
             self.assertIn(f'source: "{quoted}"', both)
             self.assertIn(f'target: "/libraries{quoted}"', both)
+        identity_mount = "${TRIM_PKGVAR}/fnos-identity:/run/ermao-identity:ro"
+        self.assertEqual(both.count(identity_mount), 2)
         for forbidden in (
             "read_only",
             ":ro",
@@ -159,7 +177,7 @@ test ! -f "$root/fail-compose"
             "obsolete",
             "@appshare",
         ):
-            self.assertNotIn(forbidden, both)
+            self.assertNotIn(forbidden, both.replace(identity_mount, ""))
         self.environment.pop("wizard_library_read_only")
         self.assertEqual(self.settings(second, first), both)
         self.assertFalse(self.docker_calls.exists())

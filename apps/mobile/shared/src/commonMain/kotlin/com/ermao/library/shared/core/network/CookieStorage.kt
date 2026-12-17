@@ -1,5 +1,7 @@
 package com.ermao.library.shared.core.network
 
+import com.ermao.library.shared.modules.servers.domain.ServerBaseUrl
+
 import io.ktor.client.plugins.cookies.AcceptAllCookiesStorage
 import io.ktor.client.plugins.cookies.CookiesStorage
 import io.ktor.http.Cookie
@@ -58,11 +60,14 @@ data class PersistedCookie(
     val secure: Boolean,
     val httpOnly: Boolean,
     val extensions: Map<String, String?>,
+    val deployment: String? = null,
 )
 
 internal class PersistentCookiesStorage(
     private val profileId: String,
     private val vault: CookieVault,
+    private val deployment: ServerBaseUrl? = null,
+    private val probeOnly: Boolean = false,
     private val nowMillis: () -> Long = { currentEpochMillis() },
 ) : CookiesStorage {
     private val mutex = Mutex()
@@ -71,12 +76,31 @@ internal class PersistentCookiesStorage(
     private var persistedCookies: List<PersistedCookie> = emptyList()
 
     override suspend fun get(requestUrl: Url): List<Cookie> = mutex.withLock {
-        ensureLoaded()
-        delegate.get(requestUrl)
+        if (!appliesTo(requestUrl)) return@withLock emptyList()
+        if (!probeOnly) ensureLoaded()
+        val own = if (probeOnly) emptyList() else delegate.get(requestUrl)
+        if (deployment?.isFnosGateway != true) return@withLock own
+        val nas = vault.load(fnosCookieKey(profileId)).filter {
+            it.deployment == deployment.value && !it.isExpired(nowMillis())
+        }.map { it.toKtorCookie() }
+        own + nas
     }
 
+    private fun appliesTo(url: Url): Boolean = deployment == null ||
+        url.toString().startsWith(deployment.value + "/")
+
     override suspend fun addCookie(requestUrl: Url, cookie: Cookie) {
+        if (!appliesTo(requestUrl)) return
         mutex.withLock {
+            if (deployment?.isFnosGateway == true && !cookie.name.startsWith("shuku_")) {
+                val persisted = cookie.toPersisted(requestUrl, nowMillis())
+                vault.mutate(fnosCookieKey(profileId)) { previous ->
+                    (previous.filterNot { it.deployment == deployment.value && it.name == cookie.name } + persisted)
+                        .filterNot { it.isExpired(nowMillis()) }
+                }
+                return@withLock
+            }
+            if (probeOnly) return@withLock
             ensureLoaded()
             delegate.addCookie(requestUrl, cookie)
             val persisted = cookie.toPersisted(requestUrl, nowMillis())
@@ -99,7 +123,7 @@ internal class PersistentCookiesStorage(
         persistedCookies = vault.mutate(profileId) { latestCookies ->
             latestCookies.filterNot { it.isExpired(now) }
         }
-        persistedCookies.forEach { persisted ->
+        persistedCookies.filter { it.deployment == deployment?.value }.forEach { persisted ->
             val sourceUrl = persisted.sourceUrl()
             delegate.addCookie(sourceUrl, persisted.toKtorCookie())
         }
@@ -126,6 +150,7 @@ internal class PersistentCookiesStorage(
         secure = secure,
         httpOnly = httpOnly,
         extensions = extensions,
+        deployment = deployment?.value,
     )
 
     private fun PersistedCookie.toKtorCookie(): Cookie = Cookie(
@@ -142,6 +167,7 @@ internal class PersistentCookiesStorage(
 
     private fun PersistedCookie.sameIdentityAs(other: PersistedCookie): Boolean =
         name == other.name &&
+            deployment == other.deployment &&
             domain.orEmpty().lowercase() == other.domain.orEmpty().lowercase() &&
             (domain != null || requestHost.equals(other.requestHost, ignoreCase = true)) &&
             path.orEmpty() == other.path.orEmpty()

@@ -103,6 +103,18 @@ final class PreviewMobileRuntime: MobileRuntimeClient {
 
     func acceptInsecureTLS() async throws -> RuntimeOperationOutcome { .success }
 
+    func signIn(_ request: MobileAccessRequest, session: GatewayWebSession?,
+                onCode: @escaping @MainActor @Sendable (String) -> Void) async throws -> RuntimeOperationOutcome {
+        throw RuntimeOperationFailure(errorKind: "ServiceUnavailable", errorCode: "PREVIEW_OFFLINE", fieldViolations: [], parameters: [:])
+    }
+
+    func bindFnos(subject: String, userID: String) async throws -> RuntimeOperationOutcome {
+        throw RuntimeOperationFailure(errorKind: "ServiceUnavailable", errorCode: "PREVIEW_OFFLINE", fieldViolations: [], parameters: [:])
+    }
+
+    func forgetFnos(address: String) async throws -> RuntimeOperationOutcome { .success }
+    func networkChanged(preferLocal: Bool) async throws -> RuntimeOperationOutcome { .success }
+
     func loginToServer(
         baseURL: String,
         account: String,

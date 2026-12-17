@@ -1,6 +1,6 @@
 # fnOS 应用包
 
-这个目录是二毛图书的 fnOS Docker 应用模板。它与仓库根目录的原生 Docker Compose 部署相互独立，二者使用同一个生产镜像。fnOS 包保留独立端口的 Web 服务，并通过飞牛统一网关提供移动接口。三种登录方式的设计见[移动端登录与飞牛接入](../../docs/design/mobile-login.md)。
+这个目录是二毛图书的 fnOS Docker 应用模板。它与仓库根目录的原生 Docker Compose 部署相互独立，二者使用同一个生产镜像。fnOS 包保留独立端口的 Web 服务，并通过飞牛统一网关提供移动接口。三种登录方式与验收说明见[移动端登录与飞牛接入](../../docs/design/mobile-login.md)。
 
 应用开发者与发布者均为“六面体”。[官网](https://embook.xyz/)提供功能演示、部署说明和下载入口；[项目源码](https://github.com/GMD170629/ermao-library)托管于 GitHub。
 
@@ -23,6 +23,8 @@ pnpm fnos:build
 ```
 
 产物为 `dist/fnos/ermao-books-<版本>-all.fpk`。版本默认读取根目录 `package.json`，引用同版本的 `gamersgu/shuku-starship-web` 镜像。正式应用和 Compose 项目名均为 `ermao-books`，与测试包的身份和数据相互独立。
+
+独立测试包可在运行同一脚本时设置 `FNOS_APP_ID=ermao-login-check`，对应的移动端构建使用 `-PfnosAppId=ermao-login-check`。未设置时两者都使用 `ermao-books`。应用标识决定网关路径，扫码邀请会返回实际安装的路径。测试使用独立端口和存储。若 `APP_VERSION` 指向未发布的测试镜像，安装前先将相同版本和架构的镜像导入目标 NAS，FPK 本身不包含镜像。
 
 正式发布的 `fnos-package` 工作流在构建并推送版本镜像后调用同一打包脚本。仅应用代码更新不生成 FPK。
 
@@ -54,7 +56,7 @@ http://192.168.1.10:3000/
 | 飞牛网关健康检查 | `https://<FN-ID>.fnos.net/app/ermao-books/api/health` |
 | 飞牛网关移动协议 | `https://<FN-ID>.fnos.net/app/ermao-books/api/mobile/compatibility` |
 
-网关根路径返回实际的健康检查结果。完整 Web 界面及 PWA 继续使用独立入口。飞牛先验证 NAS 登录状态，书库接口仍验证二毛会话。当前包不自动绑定账号，旧客户端也不会自动取得飞牛登录态。
+网关根路径返回实际的健康检查结果。完整 Web 界面及 PWA 继续使用独立入口。飞牛先验证 NAS 登录状态，书库接口仍验证二毛会话。新版客户端输入飞牛 ID 后可通过官方页面登录。首次使用需先通过书库账号或网页扫码确认身份，再确认关联。之后飞牛会话有效时点「飞牛一键登录」即可。退出书库保留本机飞牛登录，可在手机单独忘记，或在网页「个人信息」中解除账号关联。
 
 安装后用已登录的飞牛页面或测试客户端访问健康接口，确认 JSON 包含 `service=ermao-books`、`status=ok`。再对比移动协议的 `serverIdentity` 与**同一套 FPK 实例**的直连结果。返回纯文本 `invalid token` 时先登录飞牛。登录后若返回 404，检查安装的包是否已注册上述路径。若返回 502，检查 `gateway` 和 `web` 服务及 Socket。普通 Docker 实例不会因更新 FPK 获得网关。
 
@@ -85,8 +87,9 @@ http://192.168.1.10:3000/
 ## 打包与运行
 
 - 构建脚本将版本化的 Compose 模板放入 `cmd/web.compose`，并生成不含任何用户路径的初始 `app/docker/docker-compose.yaml`。
-- 同一项目的 `gateway` 服务复用 `web` 的镜像和应用用户。它仅挂载 `${TRIM_APPDEST}`，在该目录创建 `app.sock`，复用打包时随附的 HTTP 代理，将带前缀的请求转到项目内的 `web:3000`。它不发布新端口，不挂载书库或数据库。网关脚本随 FPK 更新。
+- 同一项目的 `gateway` 服务复用 `web` 的镜像和应用用户。它挂载 `${TRIM_APPDEST}` 和只读的身份目录，在该目录创建 `app.sock`，复用打包时随附的 HTTP 代理，将带前缀的请求转到项目内的 `web:3000`。它不发布新端口，不挂载书库或数据库。网关脚本随 FPK 更新。
 - `config/resource` 声明 Docker 项目。`disable_authorization_path=false` 开启飞牛原生目录授权。容器使用 `TRIM_UID:TRIM_GID`，无需给应用用户加入 Docker 组。
+- `prepare-identity.py` 在 `${TRIM_PKGVAR}/fnos-identity` 管理安装密钥，两个服务只读挂载。密钥不随 FPK 或书库备份分发。网关核验 Unix Socket 对端，仅对飞牛身份接口生成短期签名。后端不将普通端口传来的飞牛用户名、UID 或管理员标识视为登录凭据。
 - 安装、升级和配置回调通过 `cmd/library-mounts.py prepare` 读取 `TRIM_DATA_ACCESSIBLE_PATHS` 并原子更新挂载配置，不调用 Docker。安装和升级沿用 `cmd/install-policy.sh`，在重置数据前检查端口、安装方式和挂载配置。
 - 飞牛管理项目的启动和停止。单独修改授权可能不触发配置回调，因此 `cmd/main status` 还会比对运行中容器的目录摘要和端口。仅当配置变化或旧版容器缺少目录标签时，才通过 Compose 更新本项目的 `web` 服务。调整目录顺序不会重建服务。已停止的服务保持停止，查询或应用失败会报告错误。
 - `pnpm fnos:validate` 检查向导、安装策略、多目录映射、授权撤销、网关声明和实际 Socket 转发。发布前在飞牛上确认原生选择器、权限变更、网关注册及服务重启后的实际访问结果。

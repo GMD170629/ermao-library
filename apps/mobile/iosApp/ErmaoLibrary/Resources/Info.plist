@@ -22,6 +22,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan the QR code on the Ermao Books website to sign in.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connect to your library on a nearby NAS to read books and stream audio.</string>
 	<key>NSAppTransportSecurity</key>

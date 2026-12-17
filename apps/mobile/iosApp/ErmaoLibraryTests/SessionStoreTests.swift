@@ -73,6 +73,31 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertTrue(store.password.isEmpty)
     }
 
+    func testPairingCancellationAndOfflineGatewayLeaveTheExistingDraftAlone() async {
+        let store = SessionStore(runtime: PreviewMobileRuntime(), credentialStore: InMemoryCredentialStore())
+        defer { store.close() }
+        store.serverBaseURL = "https://books.example.com"
+        store.account = "reader"
+        store.password = "sample"
+        store.scanInvitation("invitation", device: "Phone", addressOnly: true)
+        XCTAssertTrue(store.mobile.checking)
+        store.cancelMobileLogin()
+        await Task.yield()
+        XCTAssertFalse(store.isPerformingOperation)
+        XCTAssertFalse(store.mobile.checking)
+        XCTAssertNil(store.mobile.notice)
+        store.signInWithFnos("example")
+        await waitUntilIdle(store)
+        XCTAssertEqual(store.mobile.notice, "PREVIEW_OFFLINE")
+        XCTAssertEqual(store.serverBaseURL, "https://books.example.com")
+        XCTAssertEqual(store.account, "reader")
+        XCTAssertEqual(store.password, "sample")
+        store.loginToCurrentServer()
+        await waitUntilIdle(store)
+        XCTAssertNil(store.mobile.notice)
+        XCTAssertEqual(store.snapshot.phase, .authenticated)
+    }
+
     func testAllAuthenticationStatesKeepTheExistingLoginForm() async throws {
         let profile = makeProfile(id: "saved", baseURL: "https://books.example.com/base", active: true)
         let runtime = PreviewMobileRuntime(snapshot: RuntimeSessionSnapshot(
@@ -98,7 +123,7 @@ final class SessionStoreTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(20))
         }
         let originalFields = fields(in: window)
-        XCTAssertEqual(originalFields.count, 3, "Expiry must show server, account, and password fields")
+        XCTAssertEqual(originalFields.count, 3, "The sign-in page must expose all three fields")
         XCTAssertTrue(originalFields.contains { $0.text == profile.baseURL })
         XCTAssertTrue(originalFields.contains { $0.text == "reader@example.com" })
         XCTAssertEqual(originalFields.filter(\.isSecureTextEntry).count, 1)
@@ -152,6 +177,20 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(store.snapshot.profile?.id, first.id, "Selection must not connect before sign-in")
         XCTAssertEqual(store.otherServerLoginSummaries.map(\.id), [first.id])
         XCTAssertEqual(store.serverLoginSummaries.first(where: { $0.id == second.id })?.accountOrAddress, "second@example.com")
+    }
+
+    func testAccountLoginDoesNotExpandFNIDAndLANAddressKeepsItsPort() async {
+        let store = SessionStore(runtime: PreviewMobileRuntime(), credentialStore: InMemoryCredentialStore())
+        defer { store.close() }
+        store.updateLoginAddress("my-home")
+        XCTAssertEqual(store.loginDestination, "https://my-home")
+        store.updateLoginAddress("192.168.1.6:3000/books")
+        XCTAssertNil(store.mobile.notice)
+        store.account = "reader"
+        store.password = "sample"
+        store.loginToCurrentServer()
+        await waitUntilIdle(store)
+        XCTAssertEqual(store.snapshot.profile?.baseURL, "http://192.168.1.6:3000/books")
     }
 
     func testUnifiedLoginSavesHostnameProfileAndCredentialsAfterAuthentication() async throws {

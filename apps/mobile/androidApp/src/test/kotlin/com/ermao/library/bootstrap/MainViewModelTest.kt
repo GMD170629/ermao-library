@@ -289,6 +289,66 @@ class MainViewModelTest {
     }
 
     @Test
+    fun addressOnlyScanFillsTheServerWithoutSubmittingOrClearingAnUnassignedDraft() = runTest(dispatcher) {
+        val runtime = FakeMobileRuntime(AppSession.NoServer)
+        val viewModel = viewModel(runtime)
+        advanceUntilIdle()
+        viewModel.updateLoginAccount("reader")
+        runtime.signInResult = RuntimeOperationResult.Failure(AppError(AppErrorKind.Validation, "PAIR_INVALID"))
+        viewModel.scanInvitation("invalid", addressOnly = true)
+        advanceUntilIdle()
+
+        assertEquals("PAIR_INVALID", viewModel.uiState.value.mobileAccess.message)
+        viewModel.dismissMobileMessage()
+        runtime.signInResult = RuntimeOperationResult.Success(
+            "ADDRESS_READY", parameters = mapOf("baseUrl" to "https://books.example.com"),
+        )
+        viewModel.scanInvitation("invitation", addressOnly = true)
+        advanceUntilIdle()
+
+        assertEquals("https://books.example.com", viewModel.uiState.value.loginForm.serverAddress)
+        assertEquals("reader", viewModel.uiState.value.loginForm.account)
+        assertEquals(0, runtime.loginToServerCalls)
+    }
+
+    @Test
+    fun signInRecognizesAnIdWithoutCredentialsAndRoutesALocalAddressToPasswordLogin() = runTest(dispatcher) {
+        val runtime = FakeMobileRuntime(AppSession.NoServer)
+        val viewModel = viewModel(runtime)
+        advanceUntilIdle()
+        viewModel.updateLoginServerAddress("reading-home")
+        viewModel.loginFromEntry()
+        advanceUntilIdle()
+        assertEquals(ServerBaseUrl.fnos("reading-home")?.value, runtime.lastGateway)
+        assertEquals(0, runtime.loginToServerCalls)
+        viewModel.updateLoginServerAddress("192.168.22.20:3000/books")
+        viewModel.updateLoginAccount("reader")
+        viewModel.updateLoginPassword("sample")
+        viewModel.loginFromEntry()
+        advanceUntilIdle()
+        assertEquals("http://192.168.22.20:3000/books", runtime.loginToServerAddress)
+        assertEquals(1, runtime.loginToServerCalls)
+    }
+
+    @Test
+    fun signingInWithPasswordAfterAScanFailureClearsThePreviousNotice() = runTest(dispatcher) {
+        val runtime = FakeMobileRuntime(AppSession.NoServer)
+        val viewModel = viewModel(runtime)
+        advanceUntilIdle()
+        viewModel.updateLoginServerAddress("https://books.example.com")
+        viewModel.updateLoginAccount("reader")
+        viewModel.updateLoginPassword("sample")
+        runtime.signInResult = RuntimeOperationResult.Failure(AppError(AppErrorKind.Validation, "PAIR_EXPIRED"))
+        viewModel.scanInvitation("expired", addressOnly = false)
+        advanceUntilIdle()
+        assertEquals("PAIR_EXPIRED", viewModel.uiState.value.mobileAccess.message)
+        viewModel.loginFromEntry()
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.mobileAccess.message)
+        assertEquals(1, runtime.loginToServerCalls)
+    }
+
+    @Test
     fun successfulEntryLoginStoresCredentialForTheActivatedProfile() = runTest(dispatcher) {
         val profile = profile("home", "https://home.example", active = true)
         val runtime = FakeMobileRuntime(AppSession.NoServer, listOf(profile.toSnapshot())).apply {
@@ -403,6 +463,20 @@ class MainViewModelTest {
         initialSession: AppSession,
         initialProfiles: List<ServerProfileSnapshot> = emptyList(),
     ) : MobileRuntime {
+        var lastGateway: String? = null
+        var signInResult: RuntimeOperationResult = RuntimeOperationResult.Success()
+        override suspend fun signIn(
+            request: com.ermao.library.shared.modules.auth.MobileSignInRequest,
+            webSession: com.ermao.library.shared.modules.auth.FnosWebSession?,
+            observer: com.ermao.library.shared.modules.auth.PairingObserver,
+        ): RuntimeOperationResult {
+            lastGateway = request.fnosAddress
+            return signInResult
+        }
+        override suspend fun bindFnos(subject: String, userId: String) = RuntimeOperationResult.Success()
+        override suspend fun forgetFnos(address: String) = RuntimeOperationResult.Success()
+        override suspend fun networkChanged(preferLocal: Boolean) = RuntimeOperationResult.Success()
+
         private var observer: SessionObserver? = null
         override var currentSession: AppSession = initialSession
             private set

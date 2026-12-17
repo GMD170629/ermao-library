@@ -23,6 +23,9 @@ class ServerBaseUrl private constructor(
     val basePath: String
         get() = value.removePrefix(origin).ifEmpty { "/" }
 
+    val isFnosGateway: Boolean
+        get() = basePath.endsWith(FNOS_GATEWAY_PREFIX)
+
     fun resolveApiPath(apiPath: String): String {
         require(apiPath.startsWith("/api/")) { "API path must start with /api/" }
         return value + apiPath
@@ -35,6 +38,24 @@ class ServerBaseUrl private constructor(
     override fun toString(): String = value
 
     companion object {
+        const val FNOS_GATEWAY_PREFIX = "/app/$FNOS_APP_ID"
+
+        fun fnos(raw: String): ServerBaseUrl? {
+            val input = raw.trim().trimEnd('/')
+            val id = when {
+                '/' !in input && '.' !in input && ':' !in input -> input
+                input.startsWith("fnos.net/", ignoreCase = true) -> input.drop("fnos.net/".length)
+                input.startsWith("https://fnos.net/", ignoreCase = true) -> input.drop("https://fnos.net/".length)
+                else -> null
+            }
+            val location = if (id != null) {
+                if (id.isEmpty() || id.any { !it.isLetterOrDigit() && it != '-' }) return null
+                "https://$id.fnos.net"
+            } else if ("://" !in input) "https://$input" else input
+            val base = (parse(location) as? ServerBaseUrlParseResult.Valid)?.baseUrl ?: return null
+            return if (base.isFnosGateway) base else ServerBaseUrl(base.value + FNOS_GATEWAY_PREFIX)
+        }
+
         fun parse(rawValue: String): ServerBaseUrlParseResult {
             val trimmed = rawValue.trim()
             if (trimmed.any { it.code < 0x20 || it.code == 0x7f }) {

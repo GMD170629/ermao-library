@@ -336,6 +336,8 @@ def create_app(
             )
         if not _requires_system_manager(request.url.path, request.method):
             response = await call_next(request)
+            if request.url.path.startswith(("/api/auth/pair/", "/api/auth/fnos/")):
+                response.headers["Cache-Control"] = "no-store"
             return (
                 _vary_api_response_by_cookie(response)
                 if request.url.path.startswith("/api")

@@ -4,6 +4,11 @@ import com.ermao.library.shared.core.network.ApiClient
 import com.ermao.library.shared.core.network.ApiClientFactory
 import com.ermao.library.shared.core.network.AppErrorKind
 import com.ermao.library.shared.core.network.InMemoryCookieVault
+import com.ermao.library.shared.core.network.PersistentCookiesStorage
+import com.ermao.library.shared.core.network.fnosCookieKey
+import com.ermao.library.shared.modules.auth.FnosWebSession
+import com.ermao.library.shared.modules.auth.MobileSignInRequest
+import com.ermao.library.shared.modules.auth.isMobileInvitation
 import com.ermao.library.shared.modules.auth.RuntimeOperationResult
 import com.ermao.library.shared.modules.auth.domain.AppSession
 import com.ermao.library.shared.modules.auth.domain.EpochMillisClock
@@ -20,11 +25,15 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
 import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 
@@ -442,6 +451,285 @@ class DefaultMobileRuntimeTest {
         loginResponse,
     ).also { harness -> harness.profiles.upsert(profile()) }
 
+    private val gatewayUrl = requireNotNull(ServerBaseUrl.fnos("case-a")).value
+    private fun access(
+        endpoints: String = "\"http://192.168.1.20:3000/team\",\"$gatewayUrl\"",
+        fnos: String = "",
+        addressOnly: Boolean = false,
+        pair: Boolean = true,
+    ) = MobileSignInRequest(
+        if (pair) """{"v":1,"kind":"ermao.pair","invitationId":"${"a".repeat(43)}","serverIdentity":"server-fixture","endpoints":[$endpoints]}""" else "",
+        "Phone", fnos, addressOnly, preferLocal = true,
+    )
+
+    private fun enteredPhone(state: String) = Response(200, """{"ok":true,"data":{"state":"$state"}}""")
+    private fun joinedPhone() = Response(200, """{"ok":true,"data":{"device":"Phone","code":"030201","applicationId":"${"b".repeat(43)}","pollIntervalMs":1,"remainingMs":300000}}""")
+    private fun accountStatus(bound: Boolean) = Response(200, """{"ok":true,"data":{"bound":$bound,"supported":true,"subject":"${"c".repeat(64)}","username":"Home"}}""")
+    private fun sessionIssued() = Response(200, """{"ok":true,"data":{"userId":"user-1"}}""")
+    private fun accepted() = Response(200, """{"ok":true,"data":{"accepted":true}}""")
+    private fun ready() = arrayOf(Response(200, HEALTHY), Response(200, COMPATIBLE), Response(200, SETUP_COMPLETE))
+
+    @Test
+    fun mobileGrantChoosesLanChecksCodeAndVerifiesReceiptBeforeKeepingBothAddresses() = runBlocking {
+        val harness = RuntimeHarness(
+            *ready(), joinedPhone(), enteredPhone("waiting"), Response(503, UNAVAILABLE),
+            enteredPhone("approved"), sessionIssued(), Response(200, SESSION),
+        )
+        val runtime = harness.runtime()
+        val codes = mutableListOf<String>()
+        val result = runtime.signIn(access(), null) { codes += it }
+        assertIs<RuntimeOperationResult.Success>(result)
+        assertEquals(listOf("030201"), codes)
+        val saved = requireNotNull(harness.profiles.activeProfile())
+        assertEquals("http://192.168.1.20:3000/team", saved.baseUrl.value)
+        assertEquals(listOf(gatewayUrl), saved.alternateUrls.map { it.value })
+        assertEquals(1, harness.requestPaths.count { it.endsWith("/exchange") })
+        assertEquals("/team/api/auth/me", harness.requestPaths.last())
+        assertEquals("user-1", assertIs<AppSession.Authenticated>(runtime.currentSession).identity.userId)
+        assertEquals(4, harness.clientsCreated)
+    }
+
+    @Test
+    fun mobileGrantWebConsentIsRequiredAndCancellationDiscardsPhoneProof() = runBlocking {
+        val harness = RuntimeHarness(*ready(), joinedPhone(), enteredPhone("rejected"))
+        val runtime = harness.runtime()
+        val result = runtime.signIn(access(), null) {}
+        assertEquals("PAIR_REJECTED", assertIs<RuntimeOperationResult.Failure>(result).error.code)
+        assertTrue(harness.requestPaths.none { it.endsWith("/exchange") || it.endsWith("/me") })
+        assertEquals(null, harness.profiles.activeProfile())
+
+        val cancelled = RuntimeHarness(*ready(), joinedPhone(), accepted())
+        val waiting = CompletableDeferred<Unit>()
+        val job = launch { cancelled.runtime().signIn(access(), null) { waiting.complete(Unit) } }
+        waiting.await()
+        job.cancelAndJoin()
+        assertEquals("/team/api/auth/pair/cancel", cancelled.requestPaths.last())
+        assertEquals(null, cancelled.profiles.activeProfile())
+    }
+
+    @Test
+    fun mobileGrantLostExchangeChecksItsStatusAndMeWithoutDoubleConsumption() = runBlocking {
+        val harness = RuntimeHarness(
+            *ready(), joinedPhone(), enteredPhone("approved"), Response(503, UNAVAILABLE),
+            enteredPhone("consumed"), Response(401, UNAUTHORIZED), accepted(),
+        )
+        val result = harness.runtime().signIn(access(), null) {}
+        assertIs<RuntimeOperationResult.Failure>(result)
+        assertEquals(1, harness.requestPaths.count { it.endsWith("/exchange") })
+        assertEquals(
+            listOf("/team/api/auth/pair/status", "/team/api/auth/me", "/team/api/auth/pair/cancel"),
+            harness.requestPaths.takeLast(3),
+        )
+        assertEquals(null, harness.profiles.activeProfile())
+    }
+
+    @Test
+    fun scannerKeepsReadingUntilItRecognizesACompleteInvitation() {
+        assertEquals(false, isMobileInvitation("https://books.example.com"))
+        assertEquals(false, isMobileInvitation("""{"kind":"ermao.pair"}"""))
+        assertEquals(false, isMobileInvitation(access("\"https://name@server.example\"").invitation))
+        assertTrue(isMobileInvitation(" " + access().invitation + "\n"))
+    }
+
+    @Test
+    fun mobileGrantRejectsMalformedInvitationsAndWrongServerWithoutSendingGrantOrPassword() = runBlocking {
+        val wrong = Response(200, COMPATIBLE.replace("server-fixture", "wrong-server"))
+        val harness = RuntimeHarness(Response(200, HEALTHY), wrong)
+        val runtime = harness.runtime()
+        val bad = access("\"https://name@server.example\"")
+        assertEquals("PAIR_INVALID", assertIs<RuntimeOperationResult.Failure>(runtime.signIn(bad, null) {}).error.code)
+        assertTrue(harness.requestPaths.isEmpty())
+        val result = runtime.signIn(access("\"https://books.example\""), null) {}
+        assertEquals("PAIR_WRONG_SERVER", assertIs<RuntimeOperationResult.Failure>(result).error.code)
+        assertEquals(listOf("/api/health", "/api/mobile/compatibility"), harness.requestPaths)
+        val fillOnly = RuntimeHarness(*ready(), Response(200, HEALTHY), wrong)
+        val manual = fillOnly.runtime()
+        val ready = manual.signIn(access(addressOnly = true), null) {}
+        val address = assertIs<RuntimeOperationResult.Success>(ready).parameters.getValue("baseUrl")
+        assertEquals(null, fillOnly.profiles.activeProfile())
+        assertEquals("PAIR_WRONG_SERVER", assertIs<RuntimeOperationResult.Failure>(
+            manual.loginToServer(address, "reader", "fixture"),
+        ).error.code)
+        assertTrue(fillOnly.requestPaths.none { it.endsWith("/login") || it.endsWith("/join") })
+    }
+
+    @Test
+    fun mobileGrantFnosNeedsCurrentWebSessionThenSeparateAccountProofAndExplicitBinding() = runBlocking {
+        val harness = RuntimeHarness(
+            Response(200, "invalid token\n"), *ready(), accountStatus(false),
+            *ready(), joinedPhone(), enteredPhone("approved"), sessionIssued(), Response(200, SESSION), accepted(),
+        )
+        val runtime = harness.runtime()
+        val request = access(fnos = "https://fnos.net/case-a", pair = false)
+        val first = assertIs<RuntimeOperationResult.Failure>(runtime.signIn(request, null) {})
+        assertEquals("FNOS_LOGIN_REQUIRED", first.error.code)
+        assertEquals(gatewayUrl, first.error.parameters["baseUrl"])
+        val mismatch = runtime.signIn(request, FnosWebSession("https://elsewhere.example", "nas=other")) {}
+        assertEquals("FNOS_USER_CHANGED", assertIs<RuntimeOperationResult.Failure>(mismatch).error.code)
+        val needBinding = runtime.signIn(request, FnosWebSession(gatewayUrl, "nas=ok; shuku_session=untrusted")) {}
+        assertEquals("FNOS_BINDING_REQUIRED", assertIs<RuntimeOperationResult.Failure>(needBinding).error.code)
+        assertEquals(null, harness.profiles.activeProfile())
+        val signed = assertIs<RuntimeOperationResult.Success>(runtime.signIn(access(fnos = gatewayUrl), null) {})
+        assertEquals("Home", signed.parameters["fnosUsername"])
+        assertEquals("reader", signed.parameters["account"])
+        assertTrue(harness.requestPaths.none { it.endsWith("/bind") })
+        val subject = signed.parameters.getValue("fnosSubject")
+        assertIs<RuntimeOperationResult.Failure>(runtime.bindFnos(subject, "other"))
+        assertIs<RuntimeOperationResult.Success>(runtime.bindFnos(subject, "user-1"))
+        assertEquals(ServerBaseUrl.FNOS_GATEWAY_PREFIX + "/api/auth/fnos/bind", harness.requestPaths.last())
+        assertTrue(harness.requestPaths.all { it.startsWith(ServerBaseUrl.FNOS_GATEWAY_PREFIX + "/api/") })
+        val profile = requireNotNull(harness.profiles.activeProfile())
+        val key = fnosCookieKey(profile.id)
+        assertEquals("nas", harness.cookieVault.load(key).single().name)
+        runtime.forgetFnos(gatewayUrl)
+        assertTrue(harness.cookieVault.load(key).isEmpty())
+        assertIs<AppSession.Authenticated>(runtime.currentSession)
+        Unit
+    }
+
+    @Test
+    fun signedOutGatewayStartsAtTheChooserAndOnlyRenewsOnAnExplicitLogin() = runBlocking {
+        val harness = RuntimeHarness(
+            *ready(), accountStatus(true), sessionIssued(), Response(200, SESSION),
+            Response(200, """{"ok":true,"data":{"loggedOut":true}}"""),
+            Response(200, "invalid token\n"),
+        )
+        val runtime = harness.runtime()
+        val request = access(fnos = "case-a", pair = false)
+        val login = runtime.signIn(request, FnosWebSession(gatewayUrl, "nas=ok")) {}
+        assertIs<RuntimeOperationResult.Success>(login)
+        val profile = requireNotNull(harness.profiles.activeProfile())
+        assertIs<RuntimeOperationResult.Success>(runtime.logout())
+        runtime.close()
+        val count = harness.requestPaths.size
+        val restarted = harness.runtime()
+        assertIs<RuntimeOperationResult.Success>(restarted.start())
+        assertIs<AppSession.SignedOut>(restarted.currentSession)
+        assertEquals(count, harness.requestPaths.size)
+        assertEquals("nas", harness.cookieVault.load(fnosCookieKey(profile.id)).single().name)
+        val retry = restarted.signIn(request, null) {}
+        assertEquals("FNOS_LOGIN_REQUIRED", assertIs<RuntimeOperationResult.Failure>(retry).error.code)
+        assertEquals(count + 1, harness.requestPaths.size)
+    }
+
+    @Test
+    fun pairedLanRoutePreservesThePreviouslyVerifiedGatewayForNextSignIn() = runBlocking {
+        val signedOut = Response(200, """{"ok":true,"data":{"loggedOut":true}}""")
+        val harness = RuntimeHarness(
+            *ready(), accountStatus(true), sessionIssued(), Response(200, SESSION), signedOut,
+            *ready(), joinedPhone(), enteredPhone("approved"), sessionIssued(), Response(200, SESSION), signedOut,
+            *ready(), Response(401, UNAUTHORIZED),
+            *ready(), accountStatus(true), sessionIssued(), Response(200, SESSION),
+        )
+        val runtime = harness.runtime()
+        val request = access(fnos = "case-a", pair = false)
+        assertIs<RuntimeOperationResult.Success>(runtime.signIn(request, FnosWebSession(gatewayUrl, "nas=ok")) {})
+        val first = requireNotNull(harness.profiles.activeProfile())
+        assertIs<RuntimeOperationResult.Success>(runtime.logout())
+        assertIs<RuntimeOperationResult.Success>(runtime.signIn(access(), null) {})
+        assertIs<RuntimeOperationResult.Success>(runtime.logout())
+        runtime.close()
+
+        val restarted = harness.runtime()
+        restarted.start()
+        val summary = restarted.serverProfiles.single()
+        assertEquals(first.id, summary.id)
+        assertEquals("http://192.168.1.20:3000/team", summary.baseUrl)
+        assertEquals(gatewayUrl, summary.fnosBaseUrl)
+        val probe = PersistentCookiesStorage(summary.id, harness.cookieVault, first.baseUrl, probeOnly = true)
+        assertEquals(listOf("nas"), probe.get(Url("$gatewayUrl/api/health")).map { it.name })
+        assertTrue(probe.get(Url(summary.baseUrl + "/api/health")).isEmpty())
+        assertIs<RuntimeOperationResult.Success>(restarted.signIn(access(fnos = requireNotNull(summary.fnosBaseUrl), pair = false), null) {})
+        assertIs<AppSession.Authenticated>(restarted.currentSession)
+        assertEquals(first.id, restarted.serverProfiles.single().id)
+        assertEquals(gatewayUrl, restarted.serverProfiles.single().baseUrl)
+    }
+
+    @Test
+    fun authenticatedGatewayStillReportsAStaleFnosLoginOnColdStart() = runBlocking {
+        val harness = RuntimeHarness(
+            *ready(), accountStatus(true), sessionIssued(), Response(200, SESSION),
+            Response(200, "invalid token\n"),
+        )
+        val runtime = harness.runtime()
+        val login = runtime.signIn(access(fnos = "case-a", pair = false), null) {}
+        assertIs<RuntimeOperationResult.Success>(login)
+        runtime.close()
+        val restarted = harness.runtime()
+        val refresh = assertIs<RuntimeOperationResult.Failure>(restarted.start())
+        assertEquals("FNOS_LOGIN_REQUIRED", refresh.error.code)
+        assertIs<AppSession.Authenticated>(restarted.currentSession)
+        Unit
+    }
+
+    @Test
+    fun explicitFnosLoginCanRelinkAfterReinstallWithoutInheritingOldRoutes() = runBlocking {
+        val harness = RuntimeHarness(
+            *ready(), accountStatus(false),
+            *ready(), joinedPhone(), enteredPhone("approved"), sessionIssued(), Response(200, SESSION),
+        )
+        val gateway = requireNotNull(ServerBaseUrl.fnos("case-a"))
+        val previous = profile().copy(
+            id = "saved", serverIdentity = "removed-instance", baseUrl = gateway,
+            alternateUrls = listOf(profile().baseUrl),
+        )
+        harness.profiles.upsert(previous)
+        val runtime = harness.runtime()
+        val start = runtime.signIn(access(fnos = gatewayUrl, pair = false), null) {}
+        assertEquals("FNOS_BINDING_REQUIRED", assertIs<RuntimeOperationResult.Failure>(start).error.code)
+        assertEquals(previous, harness.profiles.activeProfile())
+        assertTrue(harness.requestPaths.none { it.endsWith("/login") || it.endsWith("/bind") })
+        val confirmed = runtime.signIn(access(fnos = gatewayUrl), null) {}
+        assertIs<RuntimeOperationResult.Success>(confirmed)
+        assertEquals("Home", confirmed.parameters["fnosUsername"])
+        val saved = requireNotNull(harness.profiles.activeProfile())
+        assertEquals("saved", saved.id)
+        assertEquals("server-fixture", saved.serverIdentity)
+        assertEquals(listOf("http://192.168.1.20:3000/team"), saved.alternateUrls.map { it.value })
+    }
+
+    @Test
+    fun mobileGrantBoundFnosIssuesAnIndependentSessionAndRejectsMismatchedUser() = runBlocking {
+        for (valid in listOf(true, false)) {
+            val harness = RuntimeHarness(
+                *ready(), accountStatus(true), sessionIssued(),
+                Response(200, if (valid) SESSION else SESSION.replace("user-1", "different")),
+            )
+            val runtime = harness.runtime()
+            val result = runtime.signIn(access(fnos = "case-a", pair = false), null) {}
+            if (valid) {
+                assertIs<RuntimeOperationResult.Success>(result)
+                assertEquals(gatewayUrl, harness.profiles.activeProfile()?.baseUrl?.value)
+            } else {
+                assertEquals("LOGIN_USER_CHANGED", assertIs<RuntimeOperationResult.Failure>(result).error.code)
+                assertEquals(null, harness.profiles.activeProfile())
+            }
+            assertTrue(harness.requestPaths.takeLast(2).first().endsWith("/fnos/login"))
+            assertTrue(harness.requestPaths.last().endsWith("/auth/me"))
+        }
+    }
+
+    @Test
+    fun mobileGrantRouteChangeRechecksServerUserAndKeepsProfileIdentity() = runBlocking {
+        val harness = RuntimeHarness(
+            *ready(), joinedPhone(), enteredPhone("approved"), sessionIssued(), Response(200, SESSION),
+            *ready(), Response(401, UNAUTHORIZED), accountStatus(true), sessionIssued(), Response(200, SESSION),
+            Response(200, HEALTHY), Response(200, COMPATIBLE.replace("server-fixture", "another")),
+            Response(200, HEALTHY), Response(200, COMPATIBLE),
+        )
+        val runtime = harness.runtime()
+        assertIs<RuntimeOperationResult.Success>(runtime.signIn(access(), null) {})
+        val original = requireNotNull(harness.profiles.activeProfile())
+        assertIs<RuntimeOperationResult.Success>(runtime.networkChanged(preferLocal = false))
+        val remote = requireNotNull(harness.profiles.activeProfile())
+        assertEquals(original.id, remote.id)
+        assertEquals(gatewayUrl, remote.baseUrl.value)
+        assertEquals(listOf(original.baseUrl), remote.alternateUrls)
+        assertIs<RuntimeOperationResult.Success>(runtime.networkChanged(preferLocal = true))
+        assertEquals(remote, harness.profiles.activeProfile())
+        assertEquals(1, runtime.serverProfiles.size)
+    }
+
     private class RuntimeHarness(vararg responses: Response) {
         val profiles = InMemoryServerProfileRepository()
         val verifiedSessions = InMemoryVerifiedSessionRepository()
@@ -455,12 +743,14 @@ class DefaultMobileRuntimeTest {
             cookieVault = cookieVault,
             verifiedSessionRepository = verifiedSessions,
             serverProbe = KtorServerProbe(clientProvider = clientProvider),
-            authGateway = KtorAuthGateway(ApiClientFactory(cookieVault), clientProvider),
+            authGateway = KtorAuthGateway(ApiClientFactory(cookieVault), clientProvider, clientProvider),
             clock = EpochMillisClock { now },
         )
 
-        private val cookieVault = InMemoryCookieVault()
+        val cookieVault = InMemoryCookieVault()
+        var clientsCreated = 0
         private val clientProvider: (ServerProfile) -> ApiClient = { profile ->
+                clientsCreated += 1
                 val engine = MockEngine { request ->
                     requestPaths += request.url.encodedPath
                     val response = remaining.removeFirst()

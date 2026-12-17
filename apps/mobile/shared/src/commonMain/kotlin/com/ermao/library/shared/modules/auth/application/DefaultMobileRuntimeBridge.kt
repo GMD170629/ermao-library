@@ -1,6 +1,9 @@
 package com.ermao.library.shared.modules.auth.application
 
 import com.ermao.library.shared.modules.auth.MobileRuntime
+import com.ermao.library.shared.modules.auth.MobileSignInRequest
+import com.ermao.library.shared.modules.auth.FnosWebSession
+import com.ermao.library.shared.modules.auth.PairingObserver
 import com.ermao.library.shared.modules.auth.MobileRuntimeBridge
 import com.ermao.library.shared.modules.auth.Observation
 import com.ermao.library.shared.modules.auth.OperationCompletion
@@ -74,6 +77,22 @@ class DefaultMobileRuntimeBridge(
 
     override fun login(account: String, password: String, completion: OperationCompletion) =
         launch(completion) { runtime.login(account, password) }
+
+    override fun signIn(
+        request: MobileSignInRequest,
+        webSession: FnosWebSession?,
+        pairing: PairingObserver,
+        completion: OperationCompletion,
+    ) = launch(completion) { runtime.signIn(request, webSession, pairing) }
+
+    override fun bindFnos(subject: String, userId: String, completion: OperationCompletion) =
+        launch(completion) { runtime.bindFnos(subject, userId) }
+
+    override fun forgetFnos(address: String, completion: OperationCompletion) =
+        launch(completion) { runtime.forgetFnos(address) }
+
+    override fun networkChanged(preferLocal: Boolean, completion: OperationCompletion) =
+        launch(completion) { runtime.networkChanged(preferLocal) }
 
     override fun loginToServer(
         baseUrl: String,

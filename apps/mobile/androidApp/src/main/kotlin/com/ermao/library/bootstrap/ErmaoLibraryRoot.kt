@@ -14,6 +14,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ermao.library.features.auth.LoginScreen
+import com.ermao.library.features.auth.MobileAccessActions
+import com.ermao.library.features.auth.MobileAccessDialogs
 import com.ermao.library.features.auth.LoginEntryAlert
 import com.ermao.library.features.auth.SetupScreen
 import com.ermao.library.shared.modules.library.ContentRepository
@@ -45,6 +47,10 @@ fun ErmaoLibraryRoot(
     onAudioPlayerRequestConsumed: () -> Unit = {},
 ) {
     val shellStateHolder = rememberSaveableStateHolder()
+    MobileAccessDialogs(
+        state.mobileAccess, actions.mobileAccess,
+        showNotice = state.session is AppSession.Authenticated && !state.showServerCenter,
+    )
     val accountLocale = when (val session = state.session) {
         is AppSession.Authenticated -> PersonalSettingsLocale.fromWireValue(session.identity.locale.orEmpty())
         else -> null
@@ -215,6 +221,7 @@ data class MainActions(
     val onPurgeCurrentNamespace: suspend () -> Unit,
     val onLogoutAwaiting: suspend (purgeNamespace: Boolean) -> Unit,
     val onLogout: () -> Unit,
+    val mobileAccess: MobileAccessActions,
 )
 
 @Composable
@@ -231,7 +238,12 @@ private fun LoginEntry(
         savedLoginAccounts = state.savedLoginAccounts,
         form = state.loginForm,
         isAuthenticating = state.operationInProgress,
-        alert = alert,
+        alert = alert.takeUnless {
+            state.mobileAccess.checking || state.mobileAccess.message != null || state.mobileAccess.webAddress != null ||
+                state.operationErrorCode?.startsWith("FNOS_") == true
+        },
+        mobileAccess = actions.mobileAccess,
+        accessState = state.mobileAccess,
         unexpectedFailure = state.operationErrorCode == "RUNTIME_FAILURE",
         accountDisabled = state.session is AppSession.AccountDisabled,
         onServerAddressChanged = actions.onLoginServerAddressChanged,

@@ -1,6 +1,10 @@
 package com.ermao.library.shared.core.network
 
 import com.ermao.library.shared.core.storage.PlatformStoragePayload
+import com.ermao.library.shared.modules.servers.domain.ServerBaseUrl
+import com.ermao.library.shared.modules.servers.domain.ServerBaseUrlParseResult
+import com.ermao.library.shared.modules.servers.domain.ServerProfile
+import com.ermao.library.shared.modules.servers.domain.TlsMode
 import io.ktor.http.Cookie
 import io.ktor.http.Url
 import kotlin.test.Test
@@ -12,6 +16,44 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 
 class PersistentCookiesStorageTest {
+    @Test
+    fun fnosWebSessionAndLibrarySessionAreScopedToOneDeploymentAndHaveSeparateLogout() = runBlocking {
+        val vault = InMemoryCookieVault()
+        val gateway = requireNotNull(ServerBaseUrl.fnos("home"))
+        val profile = ServerProfile("profile", "Books", gateway, "server", true, TlsMode.SystemTrust)
+        val local = (ServerBaseUrl.parse("https://home.fnos.net:13021") as ServerBaseUrlParseResult.Valid).baseUrl
+        val url = Url(gateway.resolveApiPath("/api/auth/me"))
+        val other = Url(local.resolveApiPath("/api/auth/me"))
+        assertTrue(vault.saveFnosSession(profile, "nas=web==; shuku_session=browser; shuku_locale=zh-CN"))
+        val stored = PersistentCookiesStorage(profile.id, vault, gateway)
+        stored.addCookie(url, Cookie("shuku_session", "phone", path = gateway.basePath))
+        val probe = PersistentCookiesStorage(profile.id, vault, gateway, probeOnly = true)
+        assertEquals(listOf("web=="), probe.get(url).map { it.value })
+        assertEquals(setOf("phone", "web=="), stored.get(url).map { it.value }.toSet())
+        assertTrue(stored.get(other).isEmpty())
+        assertTrue(stored.get(Url(gateway.value + "-other/api/auth/me")).isEmpty())
+        assertTrue(PersistentCookiesStorage(profile.id, vault, local).get(other).isEmpty())
+        assertTrue(PersistentCookiesStorage("different-profile", vault, gateway).get(url).isEmpty())
+        vault.clear(profile.id)
+        assertEquals(listOf("web=="), PersistentCookiesStorage(profile.id, vault, gateway).get(url).map { it.value })
+        vault.forgetFnosSession(profile.id, gateway)
+        assertTrue(probe.get(url).isEmpty())
+    }
+
+    @Test
+    fun legacyCookieMigrationDoesNotCopyLibraryCookieToANewGateway() = runBlocking {
+        val vault = InMemoryCookieVault()
+        val local = (ServerBaseUrl.parse("https://books.example") as ServerBaseUrlParseResult.Valid).baseUrl
+        val gateway = requireNotNull(ServerBaseUrl.fnos(local.value))
+        val profile = ServerProfile("library", "Books", local, "s", true, TlsMode.SystemTrust, listOf(gateway))
+        val url = Url(local.resolveApiPath("/api/auth/me"))
+        PersistentCookiesStorage(profile.id, vault).addCookie(url, Cookie("shuku_session", "old", path = "/"))
+        vault.scopeLegacySession(profile)
+        vault.scopeLegacySession(profile.at(gateway))
+        assertEquals("old", PersistentCookiesStorage(profile.id, vault, local).get(url).single().value)
+        assertTrue(PersistentCookiesStorage(profile.id, vault, gateway).get(Url(gateway.resolveApiPath("/api/auth/me"))).isEmpty())
+    }
+
     @Test
     fun restoresHostOnlyCookiesAgainstTheirOriginalHostAndIsolatesProfiles() = runBlocking {
         val vault = InMemoryCookieVault()

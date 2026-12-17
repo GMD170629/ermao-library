@@ -48,6 +48,7 @@ struct AppRootView: View {
         ) {
             rootContent
         }
+            .modifier(MobileAccessPresenter(store: store))
             .environmentObject(feedbackPresenter)
             .environment(\.appTheme, AppTheme.app)
             .environment(\.locale, activeLocale)

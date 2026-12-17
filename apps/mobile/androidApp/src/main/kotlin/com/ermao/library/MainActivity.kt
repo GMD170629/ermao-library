@@ -1,6 +1,10 @@
 package com.ermao.library
 
 import android.os.Bundle
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import com.ermao.library.features.auth.prefersLocalRoute
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
@@ -17,6 +21,21 @@ import com.ermao.library.ui.theme.WarmPageTheme
 import com.ermao.library.features.me.platform.AndroidXAppLocaleController
 
 class MainActivity : AppCompatActivity() {
+    private var previousNetwork: Network? = null
+    private var previousLocal: Boolean? = null
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                val local = prefersLocalRoute()
+                if (previousLocal != null && (network != previousNetwork || local != previousLocal)) {
+                    mainViewModel.onNetworkChanged(local)
+                }
+                previousLocal = local
+                previousNetwork = network
+            }
+        }
+    }
     private var hasStarted = false
     private var audioPlayerRequested by mutableStateOf(false)
     private val localeController = AndroidXAppLocaleController()
@@ -33,6 +52,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkCallback)
         audioPlayerRequested = savedInstanceState == null && intent?.action == ACTION_OPEN_AUDIO_PLAYER
         // The App shell owns the light navigation surface, including the gesture inset.
         // An automatic platform scrim would insert a differently colored strip below it.
@@ -56,6 +76,7 @@ class MainActivity : AppCompatActivity() {
                     sharedDownloadCatalog = (application as ErmaoLibraryApplication).sharedDownloadCatalog,
                     localeController = localeController,
                     actions = MainActions(
+                        mobileAccess = mainViewModel,
                         onOpenServerCenter = mainViewModel::openServerCenter,
                         onCloseServerCenter = mainViewModel::closeServerCenter,
                         onLoginAccountChanged = mainViewModel::updateLoginAccount,
@@ -83,6 +104,11 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }
+    }
+
+    override fun onDestroy() {
+        getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: android.content.Intent) {

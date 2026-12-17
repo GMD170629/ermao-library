@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { copyFile, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
@@ -14,7 +15,7 @@ const app = packaged ? join(packaged, 'app') : fileURLToPath(new URL('../deploy/
 const { startFnGateway } = await import(packaged
   ? pathToFileURL(join(app, 'docker/fnos-gateway.mjs'))
   : './fnos-gateway.mjs');
-const prefix = '/app/ermao-books';
+const prefix = '/app/' + (process.env.FNOS_APP_ID || 'ermao-books');
 
 async function fixture(t) {
   const target = await mkdtemp(join(tmpdir(), 'ermao-fnos-'));
@@ -24,10 +25,10 @@ async function fixture(t) {
   return { target, socketPath: join(target, 'app.sock') };
 }
 
-async function start(t, web, target) {
+async function start(t, web, target, identityDir) {
   web.listen(0, '127.0.0.1');
   await once(web, 'listening');
-  const gateway = await startFnGateway(target, { hostname: '127.0.0.1', port: web.address().port });
+  const gateway = await startFnGateway(target, { hostname: '127.0.0.1', port: web.address().port }, identityDir);
   t.after(() => {
     gateway.close();
     web.close();
@@ -108,6 +109,43 @@ test('keeps fnOS identity separate from Ermao sessions and scopes refresh/logout
   await request(socketPath, prefix + '/api/health', { headers: { cookie: 'nas=private' } });
   assert.equal(seen[1].headers.cookie, undefined);
 });
+
+test('Linux authenticates the Unix peer and signs only the requested fnOS operation',
+  { skip: process.platform !== 'linux' }, async t => {
+    for (const trusted of [true, false]) {
+      const { target, socketPath } = await fixture(t);
+      const key = randomBytes(32);
+      await writeFile(join(target, 'gateway.key'), key);
+      await writeFile(join(target, 'peers'), String(process.getuid() + (trusted ? 0 : 1)));
+      await start(t, http.createServer((req, res) => {
+        assert.equal(req.headers['x-trim-userid'], undefined);
+        assert.equal(req.headers['x-ermao-fnos'] === 'forged', false);
+        res.end(req.headers['x-ermao-fnos'] ?? '');
+      }), target, target);
+      const headers = { 'X-Trim-Userid': '123', 'X-Trim-Username': 'reader',
+        'X-Ermao-Fnos': 'forged', cookie: 'nas=other; shuku_session=sample' };
+      const path = '/api/auth/fnos/bind';
+      const send = async (overrides = {}, route = path) => (await request(socketPath, prefix + route,
+        { headers: {...headers, ...overrides}, body: '{}' })).body;
+      assert.equal(await send({}, '/api/auth/pair/join'), '');
+      assert.equal(await send({ 'X-Trim-Userid': ['123', '456'] }), '');
+      assert.equal(await send({ 'X-Trim-Username': ['alice', 'bob'] }), '');
+      const proof = await send();
+      if (!trusted) {
+        assert.equal(proof, '');
+        continue;
+      }
+      const fields = proof.split('.');
+      assert.equal(fields.length, 6);
+      assert.equal(fields[3], '123');
+      assert.equal(Buffer.from(fields[4], 'base64url').toString(), 'reader');
+      const signature = fields.pop();
+      const digest = createHash('sha256').update('sample').digest('hex');
+      assert.equal(signature, createHmac('sha256', key)
+        .update(['POST', path, digest, fields.join('.')].join('\n')).digest('hex'));
+      assert.notEqual(await send(), proof);
+    }
+  });
 
 test('passes the prefixed WebSocket handshake through the same transport', {timeout: 5000}, async t => {
   const { target, socketPath } = await fixture(t);

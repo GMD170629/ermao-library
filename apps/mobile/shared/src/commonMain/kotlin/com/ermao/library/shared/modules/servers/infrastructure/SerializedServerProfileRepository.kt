@@ -184,13 +184,15 @@ private data class ServerProfilesAggregateWire(
     val profiles: List<ServerProfileWire>,
 )
 
+/** V2 profile shared by the serialized store and Android's transactional DataStore. */
 @Serializable
-private data class ServerProfileWire(
+data class ServerProfileWire(
     val id: String,
     val displayName: String,
     val baseUrl: String,
     val serverIdentity: String,
     val tlsMode: TlsMode,
+    val alternateUrls: List<String> = emptyList(),
 ) {
     fun toDomain(isActive: Boolean): ServerProfile = ServerProfile(
         id = id,
@@ -199,6 +201,7 @@ private data class ServerProfileWire(
         serverIdentity = serverIdentity,
         isActive = isActive,
         tlsMode = tlsMode,
+        alternateUrls = alternateUrls.map(::parseBaseUrl).distinct().filterNot { it.value == baseUrl },
     )
 
     companion object {
@@ -208,6 +211,7 @@ private data class ServerProfileWire(
             baseUrl = profile.baseUrl.value,
             serverIdentity = profile.serverIdentity,
             tlsMode = profile.tlsMode,
+            alternateUrls = profile.alternateUrls.map { it.value },
         )
     }
 }

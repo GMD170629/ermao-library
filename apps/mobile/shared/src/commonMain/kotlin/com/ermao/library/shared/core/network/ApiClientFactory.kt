@@ -19,8 +19,12 @@ class ApiClientFactory(
         isLenient = false
     }
 
-    fun create(profile: ServerProfile): ApiClient {
-        val cookies = PersistentCookiesStorage(profile.id, cookieVault)
+    fun create(profile: ServerProfile): ApiClient = build(profile, probeOnly = false)
+
+    fun createProbe(profile: ServerProfile): ApiClient = build(profile, probeOnly = true)
+
+    private fun build(profile: ServerProfile, probeOnly: Boolean): ApiClient {
+        val cookies = PersistentCookiesStorage(profile.id, cookieVault, deployment = profile.baseUrl, probeOnly = probeOnly)
         val client = createPlatformHttpClient(profile) {
             followRedirects = false
             install(HttpCookies) {

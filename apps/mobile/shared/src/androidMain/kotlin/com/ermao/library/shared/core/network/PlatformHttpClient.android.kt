@@ -6,11 +6,14 @@ import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.okhttp.OkHttp
 import java.io.IOException
+import java.io.EOFException
+import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
+import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
@@ -37,6 +40,12 @@ internal actual fun createPlatformHttpClient(
 
 internal actual fun mapTransportError(error: Throwable): AppError = when (error) {
     is SocketTimeoutException -> AppError(AppErrorKind.Timeout, "REQUEST_TIMEOUT", error.message)
+    // A dropped TCP connection during the handshake is a transport interruption.
+    // Certificate or peer verification failures keep their TLS error classification.
+    is SSLHandshakeException -> when (error.cause) {
+        is EOFException, is SocketException -> AppError(AppErrorKind.NetworkUnavailable, "NETWORK_UNAVAILABLE", error.message)
+        else -> AppError(AppErrorKind.TlsFailure, "TLS_FAILURE", error.message)
+    }
     is SSLException -> AppError(AppErrorKind.TlsFailure, "TLS_FAILURE", error.message)
     is IOException -> AppError(AppErrorKind.NetworkUnavailable, "NETWORK_UNAVAILABLE", error.message)
     else -> AppError(AppErrorKind.NetworkUnavailable, "TRANSPORT_FAILURE", error.message)

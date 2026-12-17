@@ -2,6 +2,7 @@
 
 import { exceedsAccountLimit } from '../login-account';
 import { AccountAvatar } from '../../account-avatar/public';
+import { MobileLoginPanel } from '../../mobile-login/mobile-login-panel';
 
 import { Camera, KeyRound, LogOut, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -223,6 +224,8 @@ export function AccountPanel() {
           ) : null}
         </div>
       </section>
+
+      {user?.account && <MobileLoginPanel key={user.id} account={user.account} />}
 
       <form onSubmit={saveName} className="mt-4 border-t border-[#E8E3DD] pt-4">
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">

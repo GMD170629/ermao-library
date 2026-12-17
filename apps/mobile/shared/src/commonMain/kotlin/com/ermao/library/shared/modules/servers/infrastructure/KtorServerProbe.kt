@@ -24,25 +24,25 @@ class KtorServerProbe(
     override suspend fun probe(profile: ServerProfile): ServerProbeResult {
         val client = clientProvider(profile)
         return try {
-            when (val health = client.execute(healthRequest())) {
-                is ApiResult.Failure -> ServerProbeResult.Failure(health.error)
-                is ApiResult.Success -> {
-                    if (health.metadata.statusCode !in SUCCESS_STATUS_CODES ||
-                        health.value.service != EXPECTED_SERVICE ||
-                        health.value.status != HEALTHY_STATUS
-                    ) {
-                        ServerProbeResult.Failure(
-                            AppError(AppErrorKind.ServiceUnavailable, "SERVER_NOT_READY"),
-                        )
-                    } else {
-                        checkCompatibility(client)
-                    }
-                }
-            }
+            val error = healthError(client)
+            if (error != null) ServerProbeResult.Failure(error) else checkCompatibility(client)
         } finally {
             client.close()
         }
     }
+
+    internal suspend fun healthError(profile: ServerProfile): AppError? {
+        val client = clientProvider(profile)
+        return try { healthError(client) } finally { client.close() }
+    }
+
+    private suspend fun healthError(client: ApiClient): AppError? =
+        when (val health = client.execute(healthRequest())) {
+            is ApiResult.Failure -> health.error
+            is ApiResult.Success -> if (health.metadata.statusCode in SUCCESS_STATUS_CODES &&
+                health.value.service == EXPECTED_SERVICE && health.value.status == HEALTHY_STATUS
+            ) null else AppError(AppErrorKind.ServiceUnavailable, "SERVER_NOT_READY")
+        }
 
     private suspend fun checkCompatibility(client: ApiClient): ServerProbeResult =
         when (val compatibility = client.execute(compatibilityRequest())) {

@@ -39,6 +39,18 @@ interface MobileRuntime {
 
     suspend fun login(account: String, password: String): RuntimeOperationResult
 
+    suspend fun signIn(
+        request: MobileSignInRequest,
+        webSession: FnosWebSession?,
+        observer: PairingObserver,
+    ): RuntimeOperationResult
+
+    suspend fun bindFnos(subject: String, userId: String): RuntimeOperationResult
+
+    suspend fun forgetFnos(address: String): RuntimeOperationResult
+
+    suspend fun networkChanged(preferLocal: Boolean): RuntimeOperationResult
+
     suspend fun loginToServer(
         baseUrl: String,
         account: String,
@@ -69,6 +81,7 @@ sealed interface RuntimeOperationResult {
     data class Success(
         val outcomeCode: String = "SUCCESS",
         val navigationDirective: NavigationDirective = NavigationDirective.KeepCurrentStacks,
+        val parameters: Map<String, String> = emptyMap(),
     ) : RuntimeOperationResult
 
     data class Failure(val error: AppError) : RuntimeOperationResult
@@ -102,6 +115,7 @@ fun RuntimeOperationResult.toSnapshot(): OperationResultSnapshot = when (this) {
     is RuntimeOperationResult.Success -> OperationResultSnapshot(
         succeeded = true,
         outcomeCode = outcomeCode,
+        parameters = parameters,
         navigationDirective = navigationDirective,
     )
     is RuntimeOperationResult.Failure -> OperationResultSnapshot(
@@ -149,6 +163,15 @@ interface MobileRuntimeBridge {
     fun retry(completion: OperationCompletion): Observation
 
     fun login(account: String, password: String, completion: OperationCompletion): Observation
+
+    fun signIn(request: MobileSignInRequest, webSession: FnosWebSession?, pairing: PairingObserver,
+        completion: OperationCompletion): Observation
+
+    fun bindFnos(subject: String, userId: String, completion: OperationCompletion): Observation
+
+    fun forgetFnos(address: String, completion: OperationCompletion): Observation
+
+    fun networkChanged(preferLocal: Boolean, completion: OperationCompletion): Observation
 
     fun loginToServer(
         baseUrl: String,

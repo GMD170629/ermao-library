@@ -29,6 +29,7 @@ struct RuntimeServerProfile: Codable, Equatable, Identifiable, Sendable {
     let serverIdentity: String
     let isActive: Bool
     let tlsMode: RuntimeTLSMode
+    var fnosBaseURL: String? = nil
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -37,6 +38,7 @@ struct RuntimeServerProfile: Codable, Equatable, Identifiable, Sendable {
         case serverIdentity
         case isActive
         case tlsMode
+        case fnosBaseURL = "fnosBaseUrl"
     }
 }
 
@@ -150,6 +152,35 @@ struct RuntimeOperationFailure: Error, Equatable, Sendable {
     let parameters: [String: String]
 }
 
+struct MobileAccessRequest: Sendable {
+    let invitation: String
+    let deviceName: String
+    let fnosAddress: String
+    let addressOnly: Bool
+    let preferLocal: Bool
+}
+
+struct GatewayWebSession: Sendable {
+    let address: String
+    let header: String
+}
+
+struct FnosLinkOffer: Identifiable, Sendable {
+    let id: String
+    let username: String
+    let userID: String
+    let account: String
+}
+
+struct MobileAccessState {
+    var checking = false
+    var code: String?
+    var webAddress: String?
+    var gateway: String?
+    var notice: String?
+    var offer: FnosLinkOffer?
+}
+
 protocol RuntimeObservationToken: AnyObject {
     func cancel()
 }
@@ -181,6 +212,11 @@ protocol MobileRuntimeClient: AnyObject {
         password: String
     ) async throws -> RuntimeOperationOutcome
     func login(_ request: LoginRequest) async throws -> RuntimeOperationOutcome
+    func signIn(_ request: MobileAccessRequest, session: GatewayWebSession?,
+                onCode: @escaping @MainActor @Sendable (String) -> Void) async throws -> RuntimeOperationOutcome
+    func bindFnos(subject: String, userID: String) async throws -> RuntimeOperationOutcome
+    func forgetFnos(address: String) async throws -> RuntimeOperationOutcome
+    func networkChanged(preferLocal: Bool) async throws -> RuntimeOperationOutcome
     func setup(_ request: SetupRequest) async throws -> RuntimeOperationOutcome
     func retry() async throws -> RuntimeOperationOutcome
     func refreshCurrentSession() async throws -> RuntimeOperationOutcome

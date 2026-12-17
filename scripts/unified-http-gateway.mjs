@@ -152,10 +152,12 @@ export function createUnifiedGateway({
 
 // Both the application port and fnOS socket use the same streaming transport.
 export function createProxyServer(resolveTarget) {
-  const server = http.createServer((request, response) => {
+  const server = http.createServer(async (request, response) => {
     const recordFailure = diagnosticRecorder();
     try {
-      const target = resolveTarget(request);
+      const resolved = resolveTarget(request);
+      const target = resolved instanceof Promise ? await resolved : resolved;
+      if (response.destroyed) return;
       if (!target) {
         response.writeHead(404).end();
         return;

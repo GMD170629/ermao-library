@@ -132,6 +132,27 @@ class AndroidPlatformStorageTest {
     }
 
     @Test
+    fun pairedGatewaySurvivesReloadAndSignOutWhileLocalAddressIsActive() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val file = File(context.cacheDir, "profiles-${UUID.randomUUID()}.preferences_pb")
+        val dataStore = PreferenceDataStoreFactory.create(scope = scope, produceFile = { file })
+        val gateway = requireNotNull(ServerBaseUrl.fnos("reading-home"))
+        val paired = profile("home", isActive = true).copy(alternateUrls = listOf(gateway))
+        try {
+            val initial = AndroidServerProfileStore(context, dataStoreOverride = dataStore)
+            initial.upsert(paired)
+            initial.removeSession(paired.id)
+            val reopened = AndroidServerProfileStore(context, dataStoreOverride = dataStore)
+            assertEquals(paired, reopened.activeProfile())
+            reopened.upsert(paired.at(gateway))
+            assertEquals(listOf(gateway, paired.baseUrl), reopened.activeProfile()?.routes)
+        } finally {
+            scope.cancel()
+            file.delete()
+        }
+    }
+
+    @Test
     fun legacyProfilePayloadMigratesToV2WithoutChangingProfileId() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val file = File(context.cacheDir, "profiles-${UUID.randomUUID()}.preferences_pb")

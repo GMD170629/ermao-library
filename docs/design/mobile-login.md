@@ -1,10 +1,10 @@
 # 二毛图书移动登录与飞牛接入
 
-2026-12-15 · 技术设计草案 · 基于服务端 1.7.3 和移动协议 3
+2026-12-16 · 实现与验收说明 · 基于服务端 1.7.3 和移动协议 3
 
 ## 交付边界
 
-[飞牛安装包](../../deploy/fnos/README.md)已有独立端口和统一网关两条路径。现有正式客户端支持普通登录。扫码配对、飞牛账号绑定、免输二毛密码和自动切换线路是下文的设计，接口表中的新增项尚未发布。现行会话约束见[原生客户端与会话](../architecture-decisions.md#原生客户端与会话)。
+[飞牛安装包](../../deploy/fnos/README.md)已有独立端口和统一网关两条路径。当前开发版实现普通登录、扫码配对、飞牛账号关联与线路选择。需要配套更新服务端和客户端，飞牛身份登录还需要包含统一网关的安装包。正式发布状态以发布记录为准。现行会话约束见[原生客户端与会话](../architecture-decisions.md#原生客户端与会话)。
 
 | 登录页操作 | 用户提供什么 | 谁确认二毛账号 | 下次使用 |
 | --- | --- | --- | --- |
@@ -12,7 +12,18 @@
 | 飞牛一键登录 | 选择已保存的飞牛，或输入 FN ID、飞牛访问地址 | 首次用二毛账号或扫码确认关联，之后按已绑定的飞牛用户匹配 | 飞牛会话有效且已绑定时，点一次即可进入 |
 | 普通登录 | 服务地址、二毛账号和密码 | 二毛现有密码验证 | 沿用现有服务器选择、登录和会话恢复 |
 
-三个操作放在同一登录页。扫码也能只填入地址，再由用户选择登录方式。通过飞牛网关时，三种操作都需要有效的 NAS 登录态。直连普通 Docker、独立端口和已有反向代理继续保留，均不依赖飞牛账号。
+### 用户打开应用后
+
+手机优先恢复当前用户的有效会话，成功后直接进入书库。主动登出后显示登录页，等待用户操作。
+
+| 已有条件 | 最短操作 |
+| --- | --- |
+| 电脑网页已登录 | 网页点「连接手机」，手机点「扫码登录」对准二维码。电脑核对手机和校验码，点「允许登录」。 |
+| 已关联飞牛且飞牛会话有效 | 点一次「飞牛一键登录」。手机复用已保存的网关地址。 |
+| 只知道飞牛 ID | 点「飞牛一键登录」，输入 ID 后提交。首次按需完成飞牛验证和账号关联。 |
+| 使用普通服务器 | 输入地址、账号和密码。地址栏右侧可选历史服务器，密码框直接提交。 |
+
+两端共用同一页。顶部居中显示二毛图书标识和名称，右上角管理已保存的服务器。地址、账号、密码和登录按钮直接可用。底部保留扫码和飞牛入口。没有已知网关时，点飞牛入口直接聚焦单个 ID 输入框，切回账号登录时保留原表单。通过飞牛网关时，三种操作都需要有效的 NAS 登录态。直连普通 Docker、独立端口和已有反向代理继续保留，均不依赖飞牛账号。
 
 例如，家里已有电脑登录二毛时，手机扫码后优先走内网，电脑确认一次即可进入书库。第一次在外使用 FN Connect 时，手机再完成飞牛登录。已绑定同一账号的用户可用飞牛身份建立该线路的二毛会话，未绑定者可沿用普通账号或扫码。没有电脑时，直接使用飞牛入口或普通登录即可。
 
@@ -41,23 +52,25 @@ flowchart TD
 
 ### 责任分工
 
-| 位置 | 现有实现与拟扩展职责 |
+| 位置 | 实现职责 |
 | --- | --- |
-| Web | 在已登录的二毛页面发起、确认和取消手机登录。复用[现有二维码渲染](../../apps/web/features/transfers/transfer-center.tsx)，不复用传书授权。 |
+| Web | 在「设置 → 个人信息 → [连接手机](../../apps/web/features/mobile-login/mobile-login-panel.tsx)」发起、确认或取消手机登录。使用项目已有的 `qrcode.react` 渲染，授权与传书相互独立。 |
 | Android / iOS | 相机、相册识别、网络变化、飞牛登录网页和平台会话容器。平台只向共享层报告候选、授权结果和失败类别。 |
 | KMP 服务器模块 | [ServerBaseUrl](../../apps/mobile/shared/src/commonMain/kotlin/com/ermao/library/shared/modules/servers/domain/ServerBaseUrl.kt) 保留部署前缀，[KtorServerProbe](../../apps/mobile/shared/src/commonMain/kotlin/com/ermao/library/shared/modules/servers/infrastructure/KtorServerProbe.kt) 核验服务与协议。候选排序、失效结果丢弃和重试共用此入口。 |
 | KMP 认证模块 | [DefaultMobileRuntime](../../apps/mobile/shared/src/commonMain/kotlin/com/ermao/library/shared/modules/auth/application/DefaultMobileRuntime.kt) 继续独占会话状态。把现有登录提交中取得会话的一步扩展为三种授权方式，后续验证、提交和失败补偿保持一份实现。 |
-| 飞牛安装包 | [入口声明](../../deploy/fnos/app/ui/config)和[网关适配器](../../scripts/fnos-gateway.mjs)处理路径、传输和 Cookie 作用域。身份交换需在下一阶段新增可信通道。 |
-| Python 服务端 | [认证 HTTP 入口](../../apps/api-python/app/modules/auth/presentation/http.py)接收请求。配对、绑定和签发由认证用例执行，复用[既有会话与 Cookie](../../apps/api-python/app/core/auth.py)。移动模块负责 [serverIdentity 与兼容性](../../apps/api-python/app/modules/mobile/presentation/http.py)。 |
+| 飞牛安装包 | [入口声明](../../deploy/fnos/app/ui/config)和[网关适配器](../../scripts/fnos-gateway.mjs)处理路径、传输和 Cookie 作用域。Socket 适配器先验证系统代理，再为飞牛身份请求签名。 |
+| Python 服务端 | [认证 HTTP 入口](../../apps/api-python/app/modules/auth/presentation/mobile_login.py)接收请求。配对、绑定和签发由认证用例执行，复用[既有会话与 Cookie](../../apps/api-python/app/core/auth.py)。移动模块负责 [serverIdentity 与兼容性](../../apps/api-python/app/modules/mobile/presentation/http.py)。 |
 
 ## 寻址与切网
 
-1. 用户点击连接或扫码后生成临时候选。来源包括二维码、本人保存的地址、网页当前可用地址和应用实际安装端口。保留所有自定义端口与部署前缀。没有可靠的内网地址时保留已有地址，不把容器 IP 当作 NAS 地址。
+两端通过 [resolveLoginAddress](../../apps/mobile/shared/src/commonMain/kotlin/com/ermao/library/shared/modules/servers/application/ConnectionRoutes.kt) 解析普通账号登录的服务器地址。该表单始终需要账号和密码，单段名称按普通主机名处理。只有「飞牛一键登录」会将飞牛 ID、短链接或飞牛域名转换为网关地址。省略协议的局域网 IP、`localhost` 和 `.local` 地址默认使用 HTTP，443 端口和公网域名默认使用 HTTPS。显式协议、端口和服务子路径原样参与寻址。单段内网主机名可以带上协议输入，例如 `http://nas`。历史记录和扫码邀请仍使用完整地址。
+
+1. 用户点击连接或扫码后生成临时候选。网页将当前来源与部署前缀写入二维码，可在「添加备用地址或飞牛 ID」中补充入口。手机合并已确认的同一实例的历史地址，不扫描网段。保留所有自定义端口与部署前缀。没有可靠的内网地址时保留已有地址，不把容器 IP 当作 NAS 地址。
 2. 输入 FN ID 或 `https://fnos.net/<FN-ID>` 时，将其视为发现入口。当前已验证的候选形态为 `https://<FN-ID>.fnos.net/app/ermao-books`。自定义域名沿用实际 fnOS 访问地址。域名格式只用于构造候选，最终以接口响应为准。网关路径与独立端口分开记录。
 3. 优先尝试当前网络可达的内网候选和上次成功线路。网络类型只影响排序。Android 通过 [NetworkCallback](https://developer.android.com/develop/connectivity/network-ops/reading-network-state) 感知变化，目标 API 37 按[本地网络权限](https://developer.android.com/privacy-and-security/local-network-permission)处理授权与拒绝。内网不可达时继续已知的外网候选。
 4. 先用独立客户端请求 `GET /api/health`，核验服务名和状态，再请求 `GET /api/mobile/compatibility`。网关需要飞牛登录时先完成该步骤并重试。核对协议、`serverIdentity` 及 `GET /api/auth/setup/status`。公开标识用于识别错连，用户授权另由账号、绑定或配对证明。
 5. 同一个已确认的服务实例沿用一个 `profileId`。在现有服务器记录下增加经验证的候选地址，沿用现有 `baseUrl` 表示当前地址。更新线路不重复创建同一服务器，不用「编辑服务器」反复清空已有会话。相同域名或同名书库不构成相同实例的证据。
-6. 每条线路按 `profileId + origin + basePath` 区分凭据。先检查目标地址自己的会话，缺失时使用该地址适用的授权。切网后比较 `serverIdentity` 和 `/me` 的用户 ID，重新读取权限。验证完成才切换请求目标，失败时保留原记录。取消旧探测，丢弃过期回调。进行中的写入结果不明时先核实，避免换线后重复提交。
+6. 每条线路按 `profileId + origin + basePath` 区分凭据。先检查目标地址自己的会话，缺失时使用该地址适用的授权。切网后比较 `serverIdentity` 和 `/me` 的用户 ID，重新读取权限。验证完成才切换请求目标，失败时保留原记录。用户主动登录新安装的实例时重新验证身份。新邀请必须与实际实例一致，旧实例的其他地址不会带入。进行中的写入结果不明时先核实，避免换线后重复提交。
 
 ### 飞牛安装包的实际路径
 
@@ -67,11 +80,13 @@ flowchart TD
 飞牛域名 /app/ermao-books/api/... → fnOS 会话校验 → app.sock → web:3000/api/...
 ```
 
-`gateway` 和 `web` 使用同一版本镜像。前者只挂载安装目录，读取入口配置，在 `${TRIM_APPDEST}/app.sock` 监听。它剥离一次前缀，保留请求方法、查询、流和 Range，复用[现有 HTTP 与 WebSocket 转发](../../scripts/unified-http-gateway.mjs)。根路径返回服务健康结果，原 Web 和 PWA 使用端口入口。普通 Docker 部署不会自动注册飞牛网关。
+`gateway` 和 `web` 使用同一版本镜像。前者挂载安装目录和只读的实例身份目录，读取入口配置，在 `${TRIM_APPDEST}/app.sock` 监听。它剥离一次前缀，保留请求方法、查询、流和 Range，复用[现有 HTTP 与 WebSocket 转发](../../scripts/unified-http-gateway.mjs)。根路径返回服务健康结果，原 Web 和 PWA 使用端口入口。普通 Docker 部署不会自动注册飞牛网关。
 
-fnOS 负责校验 NAS 会话。现阶段转到 `web` 前移除 `X-Trim-*`，仅保留二毛的 `shuku_session` 和 `shuku_locale` Cookie。返回的二毛 Cookie 限定在网关前缀下，签发、刷新和删除采用相同路径。独立端口仍使用原 Cookie 路径。参见[飞牛统一网关](https://developer.fnnas.com/docs/core-concepts/gateway-registration/)与[应用入口](https://developer.fnnas.com/docs/core-concepts/app-entry/)。
+fnOS 负责校验 NAS 会话。转到 `web` 前移除外部的 `X-Trim-*` 和 `X-Ermao-Fnos`，仅保留二毛的 `shuku_session` 和 `shuku_locale` Cookie。返回的二毛 Cookie 限定在网关前缀下，签发、刷新和删除采用相同路径。独立端口仍使用原 Cookie 路径。参见[飞牛统一网关](https://developer.fnnas.com/docs/core-concepts/gateway-registration/)与[应用入口](https://developer.fnnas.com/docs/core-concepts/app-entry/)。
 
 ## 扫码登录
+
+点「扫码登录」直接打开相机，首次可能出现系统权限请求。相册和粘贴按钮放在取景页内，只有点粘贴时才读取用户选择的内容。遇到无效二维码可继续取景。默认执行登录，勾选「只填入地址」只做地址校验和回填，不发起配对。有效邀请的校验码直接显示在登录页，网页批准后手机自动进入书库。取消等待会撤销本机申请。
 
 二维码只描述连接邀请。示意载荷如下，所有地址均为示例。
 
@@ -88,41 +103,44 @@ fnOS 负责校验 NAS 会话。现阶段转到 `web` 前移除 `X-Trim-*`，仅�
 }
 ```
 
-二维码不包含二毛密码、飞牛凭据、会话 Cookie 或可直接登录的长期令牌。相册识别和同机打开复用同一解析器。第三方短链服务不参与连接。借鉴 [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628.html) 的跨设备确认和 [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636.html) 的 S256 校验机制，以下为二毛拟新增的接口。
+二维码不包含二毛密码、飞牛凭据、会话 Cookie 或可直接登录的长期令牌。相机扫码、相册识别和粘贴邀请复用同一解析器。第三方短链服务不参与连接。借鉴 [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628.html) 的跨设备确认和 [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636.html) 的 S256 校验机制，对应接口见下表。
 
 | 请求 | 谁发起 | 关键行为 |
 | --- | --- | --- |
-| `POST /api/auth/pair/start` | 已登录网页 | 关联发起人、当前会话和实例，返回邀请标识、有效期与轮询提示。 |
-| `POST /api/auth/pair/join` | 手机 | 在本机生成随机校验值，只提交 S256 摘要和设备展示名。服务端返回本次申请 ID 及双方可比对的校验码。 |
+| `POST /api/auth/pair/start` | 已登录网页 | 关联发起人、当前会话和实例，返回邀请标识、到期时间、轮询间隔及本包的 `fnosGateway` 前缀。 |
+| `POST /api/auth/pair/join` | 手机 | 在本机生成随机校验值，只提交 S256 摘要和设备展示名。服务端返回申请 ID、六位校验码、`remainingMs` 和 `pollIntervalMs`。 |
 | `GET /api/auth/pair/status` | 网页或手机 | 网页仅查看本人邀请，手机只取自己申请的状态，不返回其他设备和账号详情。 |
 | `POST /api/auth/pair/approve` | 原网页 | 展示二毛账号、手机名和校验码。用户确认指定申请或拒绝，其他扫码者不获得授权。 |
 | `POST /api/auth/pair/exchange` | 已获批准的手机 | 提交申请 ID 和原始校验值。复核账号状态、实例、申请与授权，原子消费授权并建立独立二毛会话。 |
 | `POST /api/auth/pair/cancel` | 原网页或本机 | 取消对应邀请或申请，停止两端等待。 |
 
-邀请记录与手机申请分开保存，服务端只保存验证所需的摘要、归属、状态和有效期。批准与消费使用条件更新，同一邀请的并发兑换只产生一个有效结果。拒绝、取消、过期和已消费是终态。网络中断时按申请 ID 查询状态，优先调用 `/me` 核实本机会话。若响应丢失且没有可用会话，撤销该次未交付的会话并重新申请，不能重复消费。配对相关响应使用 `no-store`。
+邀请有效期为 5 分钟，当前轮询间隔 2 秒。手机使用服务端剩余时长与本机单调时钟计时。状态查询通过 `X-Ermao-Invitation` 传递邀请，手机另带 `X-Ermao-Application`，避免标识出现在 URL。邀请记录与手机申请分开保存，服务端只保存验证所需的摘要、归属、状态和有效期。批准与消费使用条件更新，同一邀请的并发兑换只产生一个有效结果。拒绝只结束该手机申请，邀请仍可接受新申请。取消邀请、过期和已消费会终止本次邀请。网络中断时按申请 ID 查询状态，优先调用 `/me` 核实本机会话。若响应丢失且没有可用会话，撤销该次未交付的会话并重新申请，不能重复消费。配对相关响应使用 `no-store`。
 
 ## 飞牛一键登录
 
 ### 先通过飞牛网关
 
-用户选中飞牛地址后，先复用对应站点的飞牛会话。需要登录时打开该 NAS 的官方 HTTPS 登录页面，支持飞牛自行要求的验证步骤。原生网络层通过平台会话适配器访问同一站点的网关路径，Android 试验已使用 [WebView CookieManager](https://developer.android.com/reference/android/webkit/CookieManager)。飞牛网页登录态与二毛 Cookie 分开管理。跨域跳转、切回独立端口和其他服务器均不复制 NAS 凭据。
+用户选中飞牛地址后，先复用对应站点的飞牛会话。需要登录时打开该 NAS 的官方 HTTPS 登录页 `/login`。前台登录页检查系统为该网关选出的 Cookie。会话变化时，客户端通过临时内存会话检查网关下的 `/api/health`。确认返回二毛图书的正常健康响应后自动关闭网页，继续原来的登录流程。飞牛页面无需跳转到特定网址。登录页返回的 HTML 和失效会话不会触发自动关闭。更多菜单保留「完成登录」、刷新和切换电脑版。
 
-正式客户端应隔离不同配置的网页会话，避免共享 WebView 默认 Cookie 导致串号。只向目标网关请求附带对应站点的会话，不读取登录表单内容，不接管飞牛密码。收到网关登录失效信号时在当前登录页提示重新登录飞牛，保留仍有效的二毛记录。
+Android 在独立原生页面中通过 [CookieManager](https://developer.android.com/reference/android/webkit/CookieManager) 取得匹配网关的 Cookie。iOS 使用 [WKWebView 非持久化会话](https://developer.apple.com/documentation/webkit/wkwebsitedatastore/nonpersistent%28%29)，在提交时检查域、路径和过期时间。
+
+共享层将飞牛凭据和二毛会话分开存放。只向对应部署的网关请求附带 NAS 会话，不读取网页登录表单。收到飞牛登录失效信号时提示用户重新验证，保留仍有效的二毛记录。网络不可达与证书错误单独提示。
 
 ### 再把飞牛身份关联到二毛用户
 
 [网关文档](https://developer.fnnas.com/docs/core-concepts/gateway-registration/)说明 fnOS 会转发 `X-Trim-Userid`、`X-Trim-Username` 和 `X-Trim-Isadmin`。这些字段只在可证明来源的网关入口使用。应用的 [TRIM_API_TOKEN](https://developer.fnnas.com/api/calling/) 用于服务端调用平台 API，不能替代用户会话。
 
-| 拟新增请求 | 行为 |
+| 请求 | 行为 |
 | --- | --- |
 | `GET /api/auth/fnos/status` | 返回当前入口是否支持可信身份、是否已关联。仅在获取有效飞牛身份后提供当前用户的展示信息。 |
 | `POST /api/auth/fnos/bind` | 同时验证飞牛身份及已登录的二毛用户，展示双方账号，经本人确认后建立关联。首次可通过普通登录或扫码完成二毛验证。 |
 | `POST /api/auth/fnos/login` | 已有关联时，复核绑定关系及二毛账号状态，签发正常二毛会话。未绑定时展示绑定选择。 |
+| `GET /api/auth/fnos/bindings` | 已登录网页列出当前二毛用户的关联，供本人选择。 |
 | `POST /api/auth/fnos/unbind` | 当前二毛用户确认解除本人关联，下次不能继续用原绑定一键登录。解除绑定与普通退出分开。 |
 
-绑定键建议使用 `serverIdentity + NAS 安装实例标识 + fnOS UID`，关联到 `userId`。用户名可改，域名和 FN ID 可迁移，均不作为绑定主键。NAS 管理员身份不自动授予书库管理权。账号更名不影响关联，冲突绑定展示原有关系并由本人处理。恢复备份、迁移 NAS 或 UID 被重新分配时需要核实身份连续性，具体以实机能提供的稳定标识为准。
+绑定键为 `serverIdentity + NAS 安装实例标识 + fnOS UID`，关联到 `userId`。用户名可改，域名和 FN ID 可迁移，均不作为绑定主键。NAS 管理员身份不自动授予书库管理权。账号更名不影响关联。若 NAS 删除用户后重用旧 UID，应先在原二毛账号下解除旧关联。
 
-**可信通道是这一阶段的前置工作。** 普通端口可被直接访问，任何客户端也能构造同名 Header。当前可连接的 Socket 本身不充当身份凭证。先在 fnOS 实机验证系统代理的进程身份或可验证的系统证明，并确认同名 Header 由系统覆盖。后续适配器仅对有来源证明的请求签发面向当前书库的短期断言，绑定请求用途、目标实例、UID 和一次性挑战。后端通过专用校验入口验签并消费挑战，普通端口不接受裸 UID。若系统无法提供可靠来源证明，保留飞牛连接后的扫码或普通登录，不宣称已实现免密登录。
+[安装脚本](../../deploy/fnos/app/docker/prepare-identity.py) 在书库备份之外保存安装密钥与主机标记，迁移主机或丢失密钥后需要重新关联。网关通过 Linux `SO_PEERCRED` 核对 Unix Socket 对端，只有身份状态、登录和关联请求才使用系统传入的用户标识。短期 HMAC-SHA256 签名覆盖方法、路径、二毛会话摘要、时间、随机值和飞牛用户信息。[后端验签](../../apps/api-python/app/modules/auth/infrastructure/fnos_identity.py) 检查 30 秒有效期，授权写入与防重放记录一起提交。独立端口提供的裸身份头不能作为认证依据。系统身份不可用时仍可用二毛账号或扫码登录。
 
 ## 普通用户登录和共同收尾
 
@@ -143,9 +161,9 @@ fnOS 负责校验 NAS 会话。现阶段转到 `web` 前移除 `X-Trim-*`，仅�
 | 二毛 `/me` 返回业务 401、账号停用或确认实例改变 | 按现有会话决策处理对应记录，不能通过另一条线路绕过账号状态。 |
 | 网络中断、超时、临时服务失败、用户取消 | 按现行恢复规则保留已验证状态。终止等待并忽略迟到的结果，不提交半完成的登录。 |
 
-### 验证顺序
+### 2026-12-16 验证记录
 
-1. **网关接入。** 本次已用真机测试程序验证飞牛登录前后网页与原生请求从 `invalid token` 变为 404，短时冷启动保持一致。已在 Linux 上用本包内的 Socket 适配器对照实际二毛服务的四个只读请求。前者尚无已注册的书库路由，后者没有经过 fnOS 系统鉴权。
-2. **实机端到端。** 安装新 FPK 后在同一实例上对比直连与 FN Connect。用 Wi-Fi 和手机流量验证健康、兼容、登录、刷新、退出、封面、分段读书和切网。更换端口和书库授权后复测。记录 NAS 会话过期和二毛会话过期各自的行为。
-3. **普通登录回归和扫码。** 验证非飞牛实例、反向代理前缀、扫码仅配网、双机竞争、拒绝、取消、响应丢失、重复兑换、相同内网地址指向另一服务器及权限变更。
-4. **飞牛一键登录。** 验证系统身份来源、伪造 Header 无效、不同 NAS 同 UID、同一 NAS 切换用户、首次绑定、重启恢复、解绑、账号停用与书库管理员权限隔离。对 Android 和 iOS 分别保留真机结果。
+- **安卓真机。** 在现有网络使用独立测试 FPK、同版本镜像和空书库。较早构建通过相册识别网页二维码，网页核对设备和校验码后拒绝或允许。拒绝后重新扫码可成功。飞牛官方页面验证后，扫码完成首次关联。飞牛会话有效时，退出二毛后点一次飞牛入口可重新登录。冷启动后 `/me` 成功。重装实例后通过新邀请重新关联。
+- **重写后的登录页。** 点击扫码直接进入系统相机权限页。最后一次配对用真机测试程序将网页生成的二维码图片交给应用的图片解码器，验证只填地址、申请登录、网页确认、独立会话和冷启动。修复了安卓持久化时丢失备用地址的问题。重新扫码保存两条线路后，退出再点飞牛入口可直接打开正确站点，不需要再输入 ID。该次网关要求重新认证。
+- **组件和协议。** 服务端测试覆盖授权归属、拒绝、取消、重复兑换、解绑和伪造身份。共享层测试覆盖备用线路选择、服务器与用户一致性、身份变化和未交付会话补偿。Linux 测试通过实际 Unix Socket 验证身份来源、Cookie 路径、Range 与 WebSocket。
+- **待验证。** 手机镜头直接对屏识别、飞牛重新认证后自动返回、离开现有网络后的蜂窝转发和真实切网、非空书库文件在公网下的分段访问，以及 iOS 的 Xcode 构建和真机流程。iOS 已在 Swift 6 环境做语法检查，使用替代系统依赖执行登录状态测试。当前网络曾出现飞牛域名短时解析失败，重试时应区分网络不可达、网关未注册和飞牛登录过期。

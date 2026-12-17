@@ -181,6 +181,7 @@ tasks.named("preBuild") {
 }
 
 dependencies {
+    implementation(libs.zxing.embedded)
     implementation(libs.androidx.exifinterface)
     implementation(project(":shared"))
     implementation(project(":mobiCore"))

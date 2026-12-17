@@ -9,6 +9,10 @@ import com.ermao.library.shared.createAndroidContentRepository
 import com.ermao.library.shared.modules.library.ContentRepository
 import com.ermao.library.shared.createAndroidMobileRuntime
 import com.ermao.library.shared.modules.auth.MobileRuntime
+import com.ermao.library.shared.modules.auth.domain.AppSession
+import com.ermao.library.shared.modules.auth.domain.PrivateDataNamespace
+import com.ermao.library.shared.modules.servers.domain.ServerBaseUrl
+import com.ermao.library.shared.modules.servers.domain.TlsMode
 import com.ermao.library.shared.createAndroidPersonalSettingsRepository
 import com.ermao.library.shared.createAndroidAdministrativeSettingsRepository
 import com.ermao.library.shared.modules.administrativesettings.AdministrativeSettingsRepository
@@ -26,7 +30,17 @@ import com.ermao.library.features.audio.infrastructure.AuthenticatedAudioDataSou
 import com.ermao.library.features.audio.infrastructure.RegisteredAuthenticatedAudioDataSourceProvider
 class ErmaoLibraryApplication : Application() {
     private val downloadsViewModelStore = androidx.lifecycle.ViewModelStore()
-    private var downloadsNamespace: String? = null
+    private data class DownloadConnection(
+        val namespace: PrivateDataNamespace,
+        val profileId: String,
+        val baseUrl: ServerBaseUrl,
+        val tlsMode: TlsMode,
+    )
+
+    private fun AppSession.Authenticated.downloadConnection() =
+        DownloadConnection(identity.namespace, profile.id, profile.baseUrl, profile.tlsMode)
+
+    private var downloadsConnection: DownloadConnection? = null
     private var downloadsInstance: com.ermao.library.features.downloads.AccountDownloads? = null
     private var downloadsObservation: com.ermao.library.shared.modules.auth.Observation? = null
     private val lifecycleHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -34,12 +48,12 @@ class ErmaoLibraryApplication : Application() {
     fun accountDownloads(session: com.ermao.library.shared.modules.auth.domain.AppSession.Authenticated):
         com.ermao.library.features.downloads.AccountDownloads {
         val namespace = session.identity.namespace
-        val key = "${namespace.serverIdentity}|${namespace.userId}|${namespace.authorizationVersion}"
-        if (downloadsNamespace == key) downloadsInstance?.let { return it }
-        if (downloadsNamespace != key) {
+        val key = session.downloadConnection()
+        if (downloadsConnection == key) downloadsInstance?.let { return it }
+        if (downloadsConnection != key) {
             downloadsViewModelStore.clear()
             downloadsInstance = null
-            downloadsNamespace = key
+            downloadsConnection = key
         }
         val factory = com.ermao.library.features.downloads.AccountDownloads.factory(
             downloadCatalog, sharedDownloadCatalog, downloadFiles,
@@ -62,7 +76,7 @@ class ErmaoLibraryApplication : Application() {
         if (downloadsInstance !== downloads) return
         downloadsViewModelStore.clear()
         downloadsInstance = null
-        downloadsNamespace = null
+        downloadsConnection = null
     }
     lateinit var mobileRuntime: MobileRuntime
         private set
@@ -104,6 +118,10 @@ class ErmaoLibraryApplication : Application() {
     @UnstableApi
     override fun onCreate() {
         super.onCreate()
+        if (android.os.Build.VERSION.SDK_INT >= 28 && getProcessName().endsWith(":fnos")) {
+            android.webkit.WebView.setDataDirectorySuffix("fnos-login")
+            return
+        }
         AndroidMobileStorageContract.initialize(this)
         val mobileStore = AndroidServerProfileStore(this)
         loginCredentialStore = AndroidLoginCredentialStore(this)
@@ -131,11 +149,10 @@ class ErmaoLibraryApplication : Application() {
         downloadsObservation = mobileRuntime.observeSession {
             lifecycleHandler.post {
                 val current = mobileRuntime.currentSession as? com.ermao.library.shared.modules.auth.domain.AppSession.Authenticated
-                val key = current?.identity?.namespace?.let { "${it.serverIdentity}|${it.userId}|${it.authorizationVersion}" }
                 readerPlayback.sessionChanged(current?.identity?.namespace?.let {
                     com.ermao.library.shared.modules.reader.ReaderSyncNamespace(it.serverIdentity, it.userId, it.authorizationVersion)
                 })
-                if (key != downloadsNamespace) downloadsInstance?.let(::releaseAccountDownloads)
+                if (current?.downloadConnection() != downloadsConnection) downloadsInstance?.let(::releaseAccountDownloads)
             }
         }
     }

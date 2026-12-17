@@ -1,6 +1,11 @@
 import Foundation
 @preconcurrency import ErmaoShared
 
+/// Both native forms resolve shorthand through the same server address parser.
+func resolveLoginAddress(_ input: String) -> String? {
+    ErmaoShared.ConnectionRoutesKt.resolveLoginAddress(input: input)?.value
+}
+
 enum AppCompositionRoot {
     @MainActor
     static func makeRuntimeClient(
@@ -110,6 +115,33 @@ final class SharedMobileRuntimeClient: MobileRuntimeClient {
 
     func acceptInsecureTLS() async throws -> RuntimeOperationOutcome {
         try await run { bridge.acceptInsecureTls(completion: $0) }
+    }
+
+    func signIn(
+        _ request: MobileAccessRequest,
+        session: GatewayWebSession?,
+        onCode: @escaping @MainActor @Sendable (String) -> Void
+    ) async throws -> RuntimeOperationOutcome {
+        let input = MobileSignInRequest(
+            invitation: request.invitation, deviceName: request.deviceName, fnosAddress: request.fnosAddress,
+            addressOnly: request.addressOnly, preferLocal: request.preferLocal
+        )
+        let browser = session.map { FnosWebSession(baseUrl: $0.address, cookies: $0.header) }
+        return try await run { completion in
+            bridge.signIn(request: input, webSession: browser, pairing: SharedPairingObserver(onCode), completion: completion)
+        }
+    }
+
+    func bindFnos(subject: String, userID: String) async throws -> RuntimeOperationOutcome {
+        try await run { bridge.bindFnos(subject: subject, userId: userID, completion: $0) }
+    }
+
+    func forgetFnos(address: String) async throws -> RuntimeOperationOutcome {
+        try await run { bridge.forgetFnos(address: address, completion: $0) }
+    }
+
+    func networkChanged(preferLocal: Bool) async throws -> RuntimeOperationOutcome {
+        try await run { bridge.networkChanged(preferLocal: preferLocal, completion: $0) }
     }
 
     func loginToServer(
@@ -269,7 +301,8 @@ private enum SharedServerProfileMapper {
             baseURL: snapshot.baseUrl,
             serverIdentity: snapshot.serverIdentity,
             isActive: snapshot.isActive,
-            tlsMode: tlsMode(snapshot.tlsMode.name)
+            tlsMode: tlsMode(snapshot.tlsMode.name),
+            fnosBaseURL: snapshot.fnosBaseUrl
         )
     }
 
@@ -303,6 +336,18 @@ private final class SharedSnapshotObserver: SessionSnapshotObserver {
         Task { @MainActor [sink] in
             sink.receive(mapped)
         }
+    }
+}
+
+private final class SharedPairingObserver: PairingObserver {
+    let callback: @MainActor @Sendable (String) -> Void
+
+    init(_ callback: @escaping @MainActor @Sendable (String) -> Void) {
+        self.callback = callback
+    }
+
+    func onCode(code: String) {
+        Task { @MainActor [callback] in callback(code) }
     }
 }
 

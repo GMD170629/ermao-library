@@ -240,6 +240,8 @@ class DefaultMobileRuntimeLifecycleTest {
         private val logoutResult: ApiResult<Unit> = ApiResult.Success(Unit),
         private val setupCompleted: Boolean = true,
     ) : AuthGateway {
+        override val grants: MobileGrantGateway get() = error("No mobile grant expected")
+
         override suspend fun setupStatus(profile: ServerProfile): ApiResult<Boolean> =
             ApiResult.Success(setupCompleted)
 

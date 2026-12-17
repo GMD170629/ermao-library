@@ -7,6 +7,25 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// fnOS routes by the installed package ID. The release and an isolated
+// installation use the same client with different build-time metadata.
+val fnosAppId = providers.gradleProperty("fnosAppId").orElse("ermao-books")
+val fnosMetadata = layout.buildDirectory.dir("generated/fnos/commonMain")
+val generateFnosMetadata by tasks.registering {
+    inputs.property("fnosAppId", fnosAppId)
+    outputs.dir(fnosMetadata)
+    doLast {
+        val id = inputs.properties.getValue("fnosAppId") as String
+        require(id.matches(Regex("[a-z][a-z0-9-]*"))) { "Invalid fnosAppId" }
+        val file = outputs.files.singleFile.resolve("FnosMetadata.kt")
+        file.parentFile.mkdirs()
+        file.writeText(
+            "package com.ermao.library.shared.modules.servers.domain\n\n" +
+                "internal const val FNOS_APP_ID = \"$id\"\n",
+        )
+    }
+}
+
 kotlin {
     android {
         namespace = "com.ermao.library.shared"
@@ -29,6 +48,7 @@ kotlin {
     }
 
     sourceSets {
+        commonMain { kotlin.srcDir(generateFnosMetadata) }
         commonMain.dependencies {
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)

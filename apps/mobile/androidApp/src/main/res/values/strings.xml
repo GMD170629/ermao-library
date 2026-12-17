@@ -93,8 +93,6 @@
     <string name="cancel">Cancel</string>
 
 
-    <string name="login_entry_title">Log in to your library</string>
-    <string name="login_entry_description">Enter your server and account details to continue.</string>
     <string name="login_account_label">Account</string>
     <string name="setup_account_label">Account (1–16 characters)</string>
     <string name="login_password_label">Password</string>
@@ -108,7 +106,6 @@
     <string name="login_delete_confirm_title">Delete this server?</string>
     <string name="login_delete_confirm_message">Its saved login and local server information will be removed from this device. The fields will be cleared.</string>
     <string name="login_delete_confirm_action">Delete</string>
-    <string name="login_secure_storage_note">Successful login details are saved securely on this device.</string>
     <string name="login_invalid_credentials">The account or password is incorrect.</string>
     <string name="login_required_account">Enter your account.</string>
     <string name="login_required_password">Enter your password.</string>

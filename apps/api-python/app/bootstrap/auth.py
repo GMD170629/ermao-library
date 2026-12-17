@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.modules.auth.application.avatar_delivery import GetAccountAvatar
+from app.modules.auth.application.mobile_login import MobileLogin
 from app.modules.auth.application.user_management import (
     CreateUser,
     DeleteUser,
@@ -21,6 +22,8 @@ from app.modules.auth.infrastructure.avatar_delivery import (
     LocalAvatarImageStore,
     SqlAlchemyAccountAvatarRepository,
 )
+from app.modules.auth.infrastructure.fnos_identity import verify_fnos_identity
+from app.modules.auth.infrastructure.mobile_login import SqlLoginStore
 from app.modules.auth.infrastructure.transactions import (
     build_password_authentication_runtime,
     build_password_authenticator,
@@ -58,6 +61,10 @@ from app.modules.auth.infrastructure.user_management_queries import (
 )
 
 
+def build_mobile_login(db: Session, session_hash: str, now: int) -> MobileLogin:
+    return MobileLogin(SqlLoginStore(db), db, session_hash, now)
+
+
 def build_get_account_avatar(db: Session, settings: Settings) -> GetAccountAvatar:
     return GetAccountAvatar(
         SqlAlchemyAccountAvatarRepository(db),
@@ -88,6 +95,7 @@ __all__ = [
     "active_admin_count",
     "build_avatar_image_store",
     "build_get_account_avatar",
+    "build_mobile_login",
     "build_password_authentication_runtime",
     "build_password_authenticator",
     "build_user_administration_use_cases",
@@ -115,4 +123,5 @@ __all__ = [
     "remove_password_reset_request",
     "user_view",
     "validate_library_ids",
+    "verify_fnos_identity",
 ]

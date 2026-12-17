@@ -11,3 +11,5 @@ mkdir -p \
   "$TRIM_PKGVAR/storage/temp/conversions" \
   "$TRIM_PKGVAR/storage/logs" \
   "$TRIM_PKGVAR/storage/secrets"
+
+/usr/bin/python3 -I "$(dirname "$0")/prepare-identity.py"

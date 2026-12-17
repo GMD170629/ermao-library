@@ -8,17 +8,20 @@ import com.ermao.library.shared.core.network.ApiResult
 import com.ermao.library.shared.core.network.AppError
 import com.ermao.library.shared.core.network.AppErrorKind
 import com.ermao.library.shared.modules.auth.application.AuthGateway
+import com.ermao.library.shared.modules.auth.application.MobileGrantGateway
 import com.ermao.library.shared.modules.auth.application.VerifiedSession
 import com.ermao.library.shared.modules.servers.domain.ServerProfile
 import kotlinx.serialization.json.Json
 
 class KtorAuthGateway(
-    private val clients: ApiClientFactory,
+    clients: ApiClientFactory,
+    private val probeProvider: (ServerProfile) -> ApiClient = clients::createProbe,
     private val clientProvider: (ServerProfile) -> ApiClient = clients::create,
 ) : AuthGateway {
     private val json = Json { explicitNulls = false }
+    override val grants: MobileGrantGateway = KtorMobileGrantGateway(clientProvider, probeProvider)
 
-    override suspend fun setupStatus(profile: ServerProfile): ApiResult<Boolean> = withClient(profile) { client ->
+    override suspend fun setupStatus(profile: ServerProfile): ApiResult<Boolean> = withAuthClient(probeProvider, profile) { client ->
         when (
             val result = client.execute(
                 ApiRequest(
@@ -143,16 +146,24 @@ class KtorAuthGateway(
     }
 
     private suspend fun <T> withClient(profile: ServerProfile, block: suspend (ApiClient) -> T): T {
-        val client = clientProvider(profile)
-        return try {
-            block(client)
-        } finally {
-            client.close()
-        }
+        return withAuthClient(clientProvider, profile, block)
     }
 
     private companion object {
         const val SESSION_REFRESH_HEADER = "X-Shuku-Session-Refresh"
         const val SESSION_REFRESH_REQUIRED = "required"
+    }
+}
+
+internal suspend fun <T> withAuthClient(
+    provider: (ServerProfile) -> ApiClient,
+    profile: ServerProfile,
+    block: suspend (ApiClient) -> T,
+): T {
+    val client = provider(profile)
+    return try {
+        block(client)
+    } finally {
+        client.close()
     }
 }

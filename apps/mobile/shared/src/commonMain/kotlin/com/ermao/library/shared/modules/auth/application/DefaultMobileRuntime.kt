@@ -4,6 +4,13 @@ import com.ermao.library.shared.core.network.ApiResult
 import com.ermao.library.shared.core.network.AppError
 import com.ermao.library.shared.core.network.AppErrorKind
 import com.ermao.library.shared.core.network.CookieVault
+import com.ermao.library.shared.core.network.fnosCookieKey
+import com.ermao.library.shared.core.network.forgetFnosSession
+import com.ermao.library.shared.core.network.saveFnosSession
+import com.ermao.library.shared.core.network.scopeLegacySession
+import com.ermao.library.shared.modules.auth.MobileSignInRequest
+import com.ermao.library.shared.modules.auth.FnosWebSession
+import com.ermao.library.shared.modules.auth.PairingObserver
 import com.ermao.library.shared.modules.auth.MobileRuntime
 import com.ermao.library.shared.modules.auth.NavigationDirective
 import com.ermao.library.shared.modules.auth.Observation
@@ -20,6 +27,7 @@ import com.ermao.library.shared.modules.servers.application.DuplicateServerIdent
 import com.ermao.library.shared.modules.servers.application.ServerProbe
 import com.ermao.library.shared.modules.servers.application.ServerProbeResult
 import com.ermao.library.shared.modules.servers.application.ServerProfileRepository
+import com.ermao.library.shared.modules.servers.application.orderedRoutes
 import com.ermao.library.shared.modules.servers.domain.ServerBaseUrl
 import com.ermao.library.shared.modules.servers.domain.ServerBaseUrlParseResult
 import com.ermao.library.shared.modules.servers.domain.ServerConnectionDraft
@@ -28,6 +36,10 @@ import com.ermao.library.shared.modules.servers.domain.ServerProfileSnapshot
 import com.ermao.library.shared.modules.servers.domain.TlsMode
 import com.ermao.library.shared.modules.servers.domain.toSnapshot
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 /**
  * Platform facade for the bootstrap gate. Business work is delegated to the server probe,
@@ -45,6 +57,9 @@ class DefaultMobileRuntime(
     private val observers = mutableSetOf<SessionObserver>()
     private var lastConnectionDraft: ServerConnectionDraft? = null
     private var cachedProfiles = emptyList<ServerProfile>()
+    private val draftIds = mutableMapOf<ServerBaseUrl, String>()
+    private var scannedRoutes: PhoneInvitation? = null
+    private var pendingFnos: Pair<ServerBaseUrl, FnosAccount>? = null
 
     override var currentSession: AppSession = AppSession.NoServer
         private set
@@ -60,6 +75,7 @@ class DefaultMobileRuntime(
 
     override suspend fun start(): RuntimeOperationResult = storageGuard {
         reloadProfiles()
+        cachedProfiles.filterNot { it.isActive }.forEach { cookieVault.scopeLegacySession(it) }
         val profile = cachedProfiles.singleOrNull(ServerProfile::isActive)
         if (profile == null) {
             transition(AppSession.NoServer)
@@ -152,7 +168,7 @@ class DefaultMobileRuntime(
                 failure(probe.error)
             }
             is ServerProbeResult.Compatible -> {
-                val currentTarget = target.copy(serverIdentity = probe.serverIdentity)
+                val currentTarget = target.withVerifiedServer(probe.serverIdentity)
                 when (val resolution = preflightGate(currentTarget)) {
                     is GateResolution.Failed -> {
                         transition(previousSession)
@@ -172,6 +188,7 @@ class DefaultMobileRuntime(
         val profile = findProfile(profileId) ?: return unknownProfile(profileId)
         return storageGuard {
             cookieVault.clear(profileId)
+            cookieVault.clear(fnosCookieKey(profileId))
             verifiedSessionRepository.removeSession(profileId)
             profileRepository.remove(profileId)
             reloadProfiles()
@@ -298,6 +315,8 @@ class DefaultMobileRuntime(
     }
 
     override suspend fun logout(): RuntimeOperationResult {
+        pendingFnos = null
+        scannedRoutes = null
         val profile = currentProfile() ?: return noActiveServer()
         try {
             verifiedSessionRepository.removeSession(profile.id)
@@ -335,7 +354,14 @@ class DefaultMobileRuntime(
     }
 
     private suspend fun restoreSavedProfile(profile: ServerProfile): RuntimeOperationResult {
+        val appCookies = cookieVault.scopeLegacySession(profile)
         val record = verifiedSessionRepository.load(profile.id)
+        // Signing out clears both of these, but deliberately retains the separate fnOS login.
+        // Probing the gateway now could interrupt the chooser with an unrelated renewal prompt.
+        if (record == null && appCookies.isEmpty() && profile.baseUrl.isFnosGateway) {
+            transition(AppSession.SignedOut(profile))
+            return success("SIGNED_OUT", NavigationDirective.HidePrivateShell)
+        }
         if (
             record == null ||
             !record.belongsToProfile(profile.id) ||
@@ -351,10 +377,14 @@ class DefaultMobileRuntime(
         val restoredIdentity = record.toIdentity()
         transition(AppSession.Authenticated(profile, restoredIdentity, record.toAuthorization()))
         return when (val probe = serverProbe.probe(profile)) {
-            is ServerProbeResult.Failure -> success(
-                "SESSION_RESTORED_VALIDATION_DEFERRED",
-                NavigationDirective.RestoreSelectedTab,
-            )
+            is ServerProbeResult.Failure -> {
+                if (profile.alternateUrls.isNotEmpty() && probe.error.canRetryRoute()) {
+                    val switched = switchRoute(profile, restoredIdentity, profile.alternateUrls)
+                    if (switched != null) return switched
+                }
+                if (probe.error.needsFnosSession()) return failure(probe.error)
+                success("SESSION_RESTORED_VALIDATION_DEFERRED", NavigationDirective.RestoreSelectedTab)
+            }
             is ServerProbeResult.Compatible -> {
                 val currentProfile = persistCurrentServerIdentity(profile, probe.serverIdentity)
                 if (probe.serverIdentity != record.serverIdentity) {
@@ -408,6 +438,207 @@ class DefaultMobileRuntime(
         }
     }
 
+    override suspend fun signIn(
+        request: MobileSignInRequest,
+        webSession: FnosWebSession?,
+        observer: PairingObserver,
+    ): RuntimeOperationResult = storageGuard {
+        reloadProfiles()
+        val invitation = if (request.invitation.isBlank()) null else PhoneInvitation.parse(request.invitation)
+            ?: return@storageGuard failure(mobileError("PAIR_INVALID"))
+        val gateway = if (request.fnosAddress.isBlank()) null else ServerBaseUrl.fnos(request.fnosAddress)
+            ?: return@storageGuard failure(invalidServerAddress())
+        val saved = cachedProfiles.firstOrNull { it.serverIdentity == invitation?.server }
+        val addresses = when {
+            gateway != null -> listOf(gateway)
+            invitation != null -> (invitation.endpoints + saved?.routes.orEmpty()).orderedRoutes(request.preferLocal)
+            else -> return@storageGuard failure(mobileError("PAIR_INVALID"))
+        }
+        if (webSession != null && addresses.none { it.value == webSession.baseUrl && it.isFnosGateway }) {
+            return@storageGuard failure(mobileError("FNOS_USER_CHANGED"))
+        }
+        var failureReason: AppError? = null
+        for (base in addresses.sortedBy { if (it.value == webSession?.baseUrl) 0 else 1 }) {
+            currentCoroutineContext().ensureActive()
+            val known = saved ?: profileForAddress(base)
+            val provisional = known?.at(base) ?: provisionalProfile(base)
+            val submitted = webSession?.takeIf { it.baseUrl == base.value }
+            if (submitted != null && !cookieVault.saveFnosSession(provisional, submitted.cookies)) {
+                return@storageGuard failure(fnosWebRequired(base))
+            }
+            val server = when (val probe = serverProbe.probe(provisional)) {
+                is ServerProbeResult.Compatible -> probe.serverIdentity
+                is ServerProbeResult.Failure -> {
+                    if (failureReason == null || probe.error.needsFnosSession()) failureReason = probe.error
+                    continue
+                }
+            }
+            if (invitation != null && server != invitation.server) {
+                failureReason = mobileError("PAIR_WRONG_SERVER")
+                continue
+            }
+            val profile = loginCandidate(provisional, server, invitation)
+            val existing = cachedProfiles.firstOrNull { it.id == profile.id }
+            draftIds[base] = profile.id
+            when (val setup = authGateway.setupStatus(profile)) {
+                is ApiResult.Failure -> {
+                    if (!setup.error.canRetryRoute()) return@storageGuard failure(setup.error)
+                    failureReason = setup.error
+                    continue
+                }
+                is ApiResult.Success -> if (!setup.value) {
+                    transition(AppSession.SetupRequired(profile))
+                    return@storageGuard success("SETUP_REQUIRED")
+                }
+            }
+            if (request.addressOnly) {
+                scannedRoutes = invitation
+                return@storageGuard RuntimeOperationResult.Success("ADDRESS_READY", parameters = mapOf("baseUrl" to base.value))
+            }
+            if (invitation != null) {
+                val grant = PhoneGrant(
+                    authGateway.grants.pairing(profile), invitation, request.deviceName.trim().ifEmpty { "Mobile" }, observer,
+                )
+                var delivered = false
+                try {
+                    val result = authenticateAndCommitProfile(profile, existing, grant = grant::authorize)
+                    delivered = result is RuntimeOperationResult.Success
+                    return@storageGuard result
+                } finally {
+                    grant.finish(delivered)
+                }
+            }
+            val identity = when (val status = authGateway.grants.fnosStatus(profile)) {
+                is ApiResult.Failure -> return@storageGuard failure(status.error)
+                is ApiResult.Success -> status.value
+            }
+            if (!identity.supported || identity.subject == null) {
+                pendingFnos = null
+                return@storageGuard failure(mobileError("FNOS_IDENTITY_UNAVAILABLE", "baseUrl" to base.value))
+            }
+            if (!identity.bound) {
+                pendingFnos = base to identity
+                return@storageGuard failure(mobileError("FNOS_BINDING_REQUIRED",
+                    "baseUrl" to base.value, "username" to identity.username.orEmpty()))
+            }
+            pendingFnos = null
+            return@storageGuard authenticateAndCommitProfile(profile, existing, grant = {
+                authGateway.grants.fnosLogin(profile, identity.subject)
+            })
+        }
+        failure(failureReason ?: invalidServerAddress())
+    }
+
+    private fun profileForAddress(base: ServerBaseUrl): ServerProfile? =
+        cachedProfiles.firstOrNull { it.baseUrl == base } ?: cachedProfiles.firstOrNull { base in it.alternateUrls }
+
+    // An explicit sign-in can reconnect to a reinstalled instance. A scanned invitation
+    // must first match the probe. A previous instance's other routes never follow it.
+    private suspend fun loginCandidate(
+        provisional: ServerProfile,
+        server: String,
+        invitation: PhoneInvitation?,
+    ): ServerProfile {
+        val base = provisional.baseUrl
+        val same = cachedProfiles.firstOrNull { it.serverIdentity == server }
+        val target = same?.at(base) ?: cachedProfiles.firstOrNull { it.baseUrl == base }
+            ?: if (cachedProfiles.none { it.id == provisional.id }) provisional else provisionalProfile(base)
+        val candidate = target.copy(
+            displayName = same?.displayName ?: base.hostName,
+            baseUrl = base,
+            serverIdentity = server,
+            alternateUrls = (same?.routes.orEmpty() + invitation?.endpoints.orEmpty()).distinct().filterNot { it == base },
+            isActive = true,
+            tlsMode = provisional.tlsMode,
+        )
+        if (candidate.id != provisional.id && base.isFnosGateway) moveDraftSession(provisional, candidate)
+        return candidate
+    }
+
+    private fun provisionalProfile(base: ServerBaseUrl): ServerProfile = ServerProfile(
+        draftIds.getOrPut(base) { profileIdGenerator.generate() }, base.hostName, base, "pending", false, TlsMode.SystemTrust,
+    )
+
+    private fun fnosWebRequired(address: ServerBaseUrl) = AppError(
+        AppErrorKind.ServiceUnavailable, "FNOS_LOGIN_REQUIRED",
+        parameters = mapOf("baseUrl" to address.value, "origin" to address.origin),
+    )
+
+    private suspend fun moveDraftSession(source: ServerProfile, target: ServerProfile) {
+        val key = fnosCookieKey(source.id)
+        val cookies = cookieVault.load(key).filter { it.deployment == target.baseUrl.value }
+        if (cookies.isEmpty()) return
+        cookieVault.mutate(fnosCookieKey(target.id)) { current ->
+            current.filterNot { it.deployment == target.baseUrl.value } + cookies
+        }
+        cookieVault.forgetFnosSession(source.id, target.baseUrl)
+    }
+
+    override suspend fun bindFnos(subject: String, userId: String): RuntimeOperationResult = storageGuard {
+        val signed = currentSession as? AppSession.Authenticated ?: return@storageGuard noActiveServer()
+        if (!signed.profile.baseUrl.isFnosGateway || signed.identity.userId != userId) {
+            return@storageGuard failure(mobileError("FNOS_USER_CHANGED"))
+        }
+        when (val binding = authGateway.grants.bind(signed.profile, subject, userId)) {
+            is ApiResult.Success -> success("FNOS_BOUND")
+            is ApiResult.Failure -> failure(binding.error)
+        }
+    }
+
+    override suspend fun forgetFnos(address: String): RuntimeOperationResult = storageGuard {
+        val base = ServerBaseUrl.fnos(address) ?: return@storageGuard failure(invalidServerAddress())
+        val ids = cachedProfiles.filter { base in it.routes }.map { it.id } + listOfNotNull(draftIds.remove(base))
+        ids.distinct().forEach { cookieVault.forgetFnosSession(it, base) }
+        if (pendingFnos?.first == base) pendingFnos = null
+        success("FNOS_FORGOTTEN")
+    }
+
+    override suspend fun networkChanged(preferLocal: Boolean): RuntimeOperationResult = storageGuard {
+        val session = currentSession as? AppSession.Authenticated
+            ?: return@storageGuard success("ROUTE_UNCHANGED")
+        val profile = session.profile
+        if (profile.alternateUrls.isEmpty()) return@storageGuard success("ROUTE_UNCHANGED")
+        switchRoute(profile, session.identity, profile.routes.orderedRoutes(preferLocal)) ?: success("ROUTE_UNCHANGED")
+    }
+
+    private suspend fun switchRoute(
+        profile: ServerProfile,
+        identity: SessionIdentity,
+        routes: List<ServerBaseUrl>,
+    ): RuntimeOperationResult? {
+        var webRequired: AppError? = null
+        for (base in routes) {
+            currentCoroutineContext().ensureActive()
+            val candidate = profile.at(base)
+            when (val probe = serverProbe.probe(candidate)) {
+                is ServerProbeResult.Failure -> {
+                    if (probe.error.needsFnosSession()) webRequired = probe.error
+                    if (!probe.error.canRetryRoute() && base == profile.baseUrl) return failure(probe.error)
+                    continue
+                }
+                is ServerProbeResult.Compatible -> if (probe.serverIdentity != profile.serverIdentity) continue
+            }
+            if (currentSession !is AppSession.Authenticated) return null
+            if (base == profile.baseUrl) return success("ROUTE_UNCHANGED")
+            val setup = authGateway.setupStatus(candidate)
+            if (setup !is ApiResult.Success || !setup.value) continue
+            val checked = authGateway.verifyCurrentSession(candidate)
+            val result = authenticateAndCommitProfile(
+                candidate, profile, expectedUser = identity.userId, alreadyVerified = (checked as? ApiResult.Success)?.value,
+            ) {
+                if (checked is ApiResult.Failure && checked.error.kind == AppErrorKind.Unauthorized && base.isFnosGateway) {
+                    val status = authGateway.grants.fnosStatus(candidate)
+                    if (status is ApiResult.Success && status.value.bound && status.value.subject != null) {
+                        authGateway.grants.fnosLogin(candidate, status.value.subject)
+                    } else ApiResult.Failure(mobileError("FNOS_BINDING_REQUIRED", "baseUrl" to base.value))
+                } else if (checked is ApiResult.Failure) checked else ApiResult.Success(identity.userId)
+            }
+            if (result is RuntimeOperationResult.Success) return result
+            if (result is RuntimeOperationResult.Failure && result.error.code == "ACCOUNT_DISABLED") return result
+        }
+        return webRequired?.let(::failure)
+    }
+
     private suspend fun loginToServer(
         baseUrl: String,
         account: String,
@@ -428,29 +659,20 @@ class DefaultMobileRuntime(
         )
         lastConnectionDraft = draft
         val previousSession = currentSession
-        val previousActiveId = cachedProfiles.singleOrNull(ServerProfile::isActive)?.id
-        val matchingByAddress = cachedProfiles.firstOrNull { it.baseUrl == parsed.baseUrl }
-        val provisional = matchingByAddress?.copy(tlsMode = tlsMode) ?: ServerProfile(
-            id = profileIdGenerator.generate(),
-            displayName = parsed.baseUrl.hostName,
-            baseUrl = parsed.baseUrl,
-            serverIdentity = "pending",
-            isActive = false,
-            tlsMode = tlsMode,
-        )
+        val matchingByAddress = profileForAddress(parsed.baseUrl)
+        val provisional = (matchingByAddress?.at(parsed.baseUrl) ?: provisionalProfile(parsed.baseUrl)).copy(tlsMode = tlsMode)
         transition(AppSession.CheckingServer(draft))
         return when (val probe = serverProbe.probe(provisional)) {
             is ServerProbeResult.Failure -> handleProbeFailure(draft, probe.error)
             is ServerProbeResult.Compatible -> {
-                val existingProfile = matchingByAddress
-                    ?: cachedProfiles.firstOrNull { it.serverIdentity == probe.serverIdentity }
-                val candidate = (existingProfile ?: provisional).copy(
-                    displayName = parsed.baseUrl.hostName,
-                    baseUrl = parsed.baseUrl,
-                    serverIdentity = probe.serverIdentity,
-                    isActive = true,
-                    tlsMode = tlsMode,
-                )
+                val scanned = scannedRoutes?.takeIf { parsed.baseUrl in it.endpoints }
+                if (scanned != null && scanned.server != probe.serverIdentity) {
+                    transition(previousSession)
+                    return failure(mobileError("PAIR_WRONG_SERVER"))
+                }
+                val candidate = loginCandidate(provisional, probe.serverIdentity, scanned)
+                    .copy(displayName = parsed.baseUrl.hostName)
+                val existingProfile = cachedProfiles.firstOrNull { it.id == candidate.id }
                 when (val setup = authGateway.setupStatus(candidate)) {
                     is ApiResult.Failure -> handleProbeFailure(draft, setup.error)
                     is ApiResult.Success -> if (!setup.value) {
@@ -461,10 +683,13 @@ class DefaultMobileRuntime(
                             candidate = candidate,
                             existingProfile = existingProfile,
                             account = normalizedAccount,
-                            password = password,
-                            previousActiveId = previousActiveId,
                             previousSession = previousSession,
-                        )
+                        ) {
+                            when (val result = authGateway.login(candidate, normalizedAccount, password)) {
+                                is ApiResult.Success -> ApiResult.Success(null, result.metadata)
+                                is ApiResult.Failure -> result
+                            }
+                        }
                     }
                 }
             }
@@ -474,37 +699,74 @@ class DefaultMobileRuntime(
     private suspend fun authenticateAndCommitProfile(
         candidate: ServerProfile,
         existingProfile: ServerProfile?,
-        account: String,
-        password: String,
-        previousActiveId: String?,
-        previousSession: AppSession,
+        account: String? = null,
+        previousSession: AppSession = currentSession,
+        expectedUser: String? = null,
+        alreadyVerified: VerifiedSession? = null,
+        grant: suspend () -> ApiResult<String?>,
     ): RuntimeOperationResult {
-        transition(AppSession.Authenticating(candidate))
-        return when (val loginResult = authGateway.login(candidate, account, password)) {
-            is ApiResult.Failure -> {
-                cookieVault.clear(candidate.id)
-                transitionLoginFailure(candidate, account, loginResult.error)
-                failure(loginResult.error)
+        val previousActiveId = cachedProfiles.singleOrNull(ServerProfile::isActive)?.id
+        val record = verifiedSessionRepository.load(candidate.id)
+        val previousCookies = cookieVault.load(candidate.id)
+        var committed = false
+        if (account != null) transition(AppSession.Authenticating(candidate))
+        suspend fun rejected(error: AppError): RuntimeOperationResult {
+            if (account != null) transitionLoginFailure(candidate, account, error)
+            return failure(error)
+        }
+        return try {
+            if (alreadyVerified == null) {
+                val changed = existingProfile != null && existingProfile.serverIdentity != candidate.serverIdentity
+                cookieVault.mutate(candidate.id) { cookies ->
+                    if (changed) emptyList() else cookies.filterNot { it.deployment == candidate.baseUrl.value }
+                }
             }
-            is ApiResult.Success -> when (val verified = authGateway.verifyCurrentSession(candidate)) {
-                is ApiResult.Failure -> {
-                    cookieVault.clear(candidate.id)
-                    transitionLoginFailure(candidate, account, verified.error)
-                    failure(verified.error)
-                }
-                is ApiResult.Success -> storageGuard {
-                    try {
-                        profileRepository.upsert(candidate)
-                        reloadProfiles()
-                        authenticate(activeProfile(candidate.id), verified.value, lastKnownIdentity())
-                    } catch (cancelled: CancellationException) {
+            val grantedUser = when (val result = grant()) {
+                is ApiResult.Failure -> return rejected(result.error)
+                is ApiResult.Success -> result.value
+            }
+            val verified = alreadyVerified ?: when (val checked = authGateway.verifyCurrentSession(candidate)) {
+                is ApiResult.Failure -> return rejected(checked.error)
+                is ApiResult.Success -> checked.value
+            }
+            val user = verified.identity
+            if ((grantedUser != null && user.userId != grantedUser) ||
+                (expectedUser != null && expectedUser != user.userId) ||
+                user.namespace.serverIdentity != candidate.serverIdentity
+            ) return rejected(mobileError("LOGIN_USER_CHANGED"))
+            currentCoroutineContext().ensureActive()
+            val result = storageGuard {
+                try {
+                    profileRepository.upsert(candidate)
+                    reloadProfiles()
+                    val previousIdentity = (previousSession as? AppSession.Authenticated)?.identity
+                    val result = authenticate(activeProfile(candidate.id), verified, previousIdentity)
+                    committed = true
+                    result
+                } catch (error: Exception) {
+                    withContext(NonCancellable) {
                         compensateProfileCommit(candidate.id, existingProfile, previousActiveId, previousSession)
-                        throw cancelled
-                    } catch (error: Exception) {
-                        compensateProfileCommit(candidate.id, existingProfile, previousActiveId, previousSession)
-                        throw error
+                        if (record != null) verifiedSessionRepository.save(record)
                     }
+                    throw error
                 }
+            }
+            if (result is RuntimeOperationResult.Success) {
+                val offer = pendingFnos?.takeIf { it.first == candidate.baseUrl }?.second
+                pendingFnos = null
+                scannedRoutes = null
+                draftIds.remove(candidate.baseUrl)
+                if (offer?.subject != null) return result.copy(parameters = mapOf(
+                    "fnosSubject" to offer.subject, "fnosUsername" to offer.username.orEmpty(),
+                    "userId" to user.userId, "account" to user.account,
+                ))
+            }
+            result
+        } finally {
+            if (!committed) withContext(NonCancellable) {
+                if (previousCookies.isEmpty()) cookieVault.clear(candidate.id)
+                else cookieVault.mutate(candidate.id) { previousCookies }
+                if (currentSession is AppSession.Authenticating) transition(previousSession)
             }
         }
     }
@@ -619,11 +881,14 @@ class DefaultMobileRuntime(
         }
     }
 
+    private fun ServerProfile.withVerifiedServer(server: String) =
+        if (serverIdentity == server) this else copy(serverIdentity = server, alternateUrls = emptyList())
+
     private suspend fun persistCurrentServerIdentity(
         profile: ServerProfile,
         serverIdentity: String,
     ): ServerProfile {
-        val currentProfile = profile.copy(serverIdentity = serverIdentity)
+        val currentProfile = profile.withVerifiedServer(serverIdentity)
         profileRepository.upsert(currentProfile)
         reloadProfiles()
         return findProfile(profile.id) ?: currentProfile

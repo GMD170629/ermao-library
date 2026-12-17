@@ -40,6 +40,9 @@
 		B01100000000000000000011 /* IncompatibleServerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F01100000000000000000011 /* IncompatibleServerView.swift */; };
 		B01200000000000000000012 /* SetupRequiredView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F01200000000000000000012 /* SetupRequiredView.swift */; };
 		B01300000000000000000013 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F01300000000000000000013 /* LoginView.swift */; };
+		BEAA00000000000000000001 /* MobileAccessView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEAA00000000000000000001 /* MobileAccessView.swift */; };
+		BEAA00000000000000000002 /* InvitationScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEAA00000000000000000002 /* InvitationScanner.swift */; };
+		BEAA00000000000000000003 /* FnosWebLogin.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEAA00000000000000000003 /* FnosWebLogin.swift */; };
 		B01400000000000000000014 /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F01400000000000000000014 /* MainTabView.swift */; };
 		B01500000000000000000015 /* KeychainCookiePayloadStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F01500000000000000000015 /* KeychainCookiePayloadStore.swift */; };
 		B01600000000000000000016 /* UserDefaultsServerProfileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F01600000000000000000016 /* UserDefaultsServerProfileStore.swift */; };
@@ -251,6 +254,9 @@
 		F01100000000000000000011 /* IncompatibleServerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IncompatibleServerView.swift; sourceTree = "<group>"; };
 		F01200000000000000000012 /* SetupRequiredView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupRequiredView.swift; sourceTree = "<group>"; };
 		F01300000000000000000013 /* LoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
+		FEAA00000000000000000001 /* MobileAccessView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileAccessView.swift; sourceTree = "<group>"; };
+		FEAA00000000000000000002 /* InvitationScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvitationScanner.swift; sourceTree = "<group>"; };
+		FEAA00000000000000000003 /* FnosWebLogin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FnosWebLogin.swift; sourceTree = "<group>"; };
 		F01400000000000000000014 /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabView.swift; sourceTree = "<group>"; };
 		F01500000000000000000015 /* KeychainCookiePayloadStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainCookiePayloadStore.swift; sourceTree = "<group>"; };
 		F01600000000000000000016 /* UserDefaultsServerProfileStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserDefaultsServerProfileStore.swift; sourceTree = "<group>"; };
@@ -620,6 +626,9 @@
 			isa = PBXGroup;
 			children = (
 				F01300000000000000000013 /* LoginView.swift */,
+				FEAA00000000000000000001 /* MobileAccessView.swift */,
+				FEAA00000000000000000002 /* InvitationScanner.swift */,
+				FEAA00000000000000000003 /* FnosWebLogin.swift */,
 			);
 			path = Auth;
 			sourceTree = "<group>";
@@ -1043,6 +1052,9 @@
 				B01100000000000000000011 /* IncompatibleServerView.swift in Sources */,
 				B01200000000000000000012 /* SetupRequiredView.swift in Sources */,
 				B01300000000000000000013 /* LoginView.swift in Sources */,
+				BEAA00000000000000000001 /* MobileAccessView.swift in Sources */,
+				BEAA00000000000000000002 /* InvitationScanner.swift in Sources */,
+				BEAA00000000000000000003 /* FnosWebLogin.swift in Sources */,
 				B01400000000000000000014 /* MainTabView.swift in Sources */,
 				B01500000000000000000015 /* KeychainCookiePayloadStore.swift in Sources */,
 				B01600000000000000000016 /* UserDefaultsServerProfileStore.swift in Sources */,

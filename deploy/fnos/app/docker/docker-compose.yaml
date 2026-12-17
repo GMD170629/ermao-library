@@ -9,12 +9,15 @@ services:
       HOSTNAME: 0.0.0.0
       COOKIE_PATH: /
       SECURE_COOKIES: "false"
+      FNOS_IDENTITY_DIR: /run/ermao-identity
+      FNOS_APP_ID: ermao-books
     ports:
       - "${wizard_port:?请设置访问端口}:3000"
     labels:
       org.ermao.fnos.folders: "@FOLDERS_HASH@-${wizard_port}"
     volumes:
       - "${TRIM_PKGVAR}/storage:/app/storage"
+      - "${TRIM_PKGVAR}/fnos-identity:/run/ermao-identity:ro"
       # SELECTED_FOLDERS
     command: ["/usr/local/bin/python3.11", "/opt/shuku-launcher/container-entry.py"]
     stop_grace_period: 60s
@@ -29,6 +32,9 @@ services:
     restart: unless-stopped
     user: "${TRIM_UID}:${TRIM_GID}"
     depends_on: [web]
+    environment:
+      FNOS_IDENTITY_DIR: /run/ermao-identity
     volumes:
       - "${TRIM_APPDEST:?缺少应用安装目录}:/run/ermao-fnos"
+      - "${TRIM_PKGVAR}/fnos-identity:/run/ermao-identity:ro"
     command: ["node", "/run/ermao-fnos/docker/fnos-gateway.mjs"]

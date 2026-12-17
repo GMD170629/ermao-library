@@ -47,6 +47,7 @@ data class ApiRequest<T>(
     val requestBody: String? = null,
     val queryParameters: Map<String, List<String>> = emptyMap(),
     val idempotencyKey: String? = null,
+    val headers: Map<String, String> = emptyMap(),
 )
 
 internal data class ApiMultipartFile(
@@ -169,6 +170,7 @@ class ApiClient internal constructor(
             while (true) {
             val exchange = client.prepareRequest(requestUrl) {
                 this.method = method.toKtorMethod()
+                request.headers.forEach { (name, value) -> headers.append(name, value) }
                 request.idempotencyKey?.let { key ->
                     require(key.isNotBlank() && key.length <= 128 && key.all { it.isLetterOrDigit() || it == '-' })
                     headers.append("Idempotency-Key", key)
@@ -195,6 +197,21 @@ class ApiClient internal constructor(
                     }?.decodeToString(throwOnInvalidSequence = true)
                     JsonExchange(status, headers, body)
                 }
+            }
+            if (profile.baseUrl.isFnosGateway) {
+                val raw = exchange.body.orEmpty().trim()
+                val reason = when {
+                    raw.equals("invalid token", ignoreCase = true) -> "FNOS_LOGIN_REQUIRED"
+                    exchange.status == 404 && !raw.startsWith("{") -> "FNOS_GATEWAY_NOT_FOUND"
+                    exchange.status == 502 -> "FNOS_UPSTREAM_UNAVAILABLE"
+                    exchange.status in REDIRECT_STATUS_CODES || raw.startsWith("<") -> "FNOS_WEB_LOGIN"
+                    else -> null
+                }
+                if (reason != null) return ApiResult.Failure(
+                    AppError(AppErrorKind.ServiceUnavailable, reason, parameters = mapOf(
+                        "baseUrl" to profile.baseUrl.value, "origin" to profile.baseUrl.origin,
+                    )),
+                )
             }
             if (exchange.status in REDIRECT_STATUS_CODES) {
                 val location = exchange.headers.entries.firstOrNull { it.key.equals(HttpHeaders.Location, true) }?.value?.firstOrNull()
@@ -238,7 +255,13 @@ class ApiClient internal constructor(
                 AppError(AppErrorKind.StorageFailure, "STORAGE_FAILURE", error.message, cause = error),
             )
         } catch (error: Throwable) {
-            return ApiResult.Failure(mapTransportError(error).copy(cause = error))
+            val transport = mapTransportError(error)
+            val code = if (!profile.baseUrl.isFnosGateway) transport.code else when (transport.kind) {
+                AppErrorKind.NetworkUnavailable -> "FNOS_NETWORK_UNAVAILABLE"
+                AppErrorKind.TlsFailure -> "FNOS_TLS_FAILURE"
+                else -> transport.code
+            }
+            return ApiResult.Failure(transport.copy(code = code, cause = error))
         }
     }
 

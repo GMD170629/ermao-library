@@ -19,6 +19,18 @@ import kotlinx.serialization.json.jsonPrimitive
 
 class SerializedServerProfileRepositoryTest {
     @Test
+    fun remembersFnosAndDirectRoutesInBothDirections() = runBlocking {
+        val store = MemoryPayloadStore()
+        val gateway = requireNotNull(ServerBaseUrl.fnos("reading-home"))
+        val paired = profile("profile-a", "server-home", active = true).copy(alternateUrls = listOf(gateway))
+        SerializedServerProfileRepository(store).upsert(paired)
+        val reopened = SerializedServerProfileRepository(store)
+        assertEquals(paired, reopened.activeProfile())
+        reopened.upsert(paired.at(gateway))
+        assertEquals(listOf(gateway, paired.baseUrl), reopened.activeProfile()?.routes)
+    }
+
+    @Test
     fun migratesStageZeroArrayToVersionTwoWithoutChangingProfileIds() = runBlocking {
         val store = MemoryPayloadStore(
             """[{"id":"legacy-id","displayName":"Home","baseUrl":"https://home.example/base","serverIdentity":"server-a","isActive":true,"tlsMode":"SystemTrust"}]""",

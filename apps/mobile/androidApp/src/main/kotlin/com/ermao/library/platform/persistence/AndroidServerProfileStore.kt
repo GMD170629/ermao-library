@@ -9,10 +9,10 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.ermao.library.shared.modules.auth.application.VerifiedSessionRepository
 import com.ermao.library.shared.modules.auth.domain.VerifiedSessionRecord
 import com.ermao.library.shared.modules.servers.application.ServerProfileRepository
-import com.ermao.library.shared.modules.servers.domain.ServerBaseUrl
-import com.ermao.library.shared.modules.servers.domain.ServerBaseUrlParseResult
 import com.ermao.library.shared.modules.servers.domain.ServerProfile
 import com.ermao.library.shared.modules.servers.domain.TlsMode
+import com.ermao.library.shared.modules.servers.infrastructure.ServerProfileStorageException
+import com.ermao.library.shared.modules.servers.infrastructure.ServerProfileWire
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -34,16 +34,7 @@ data class AndroidStoredServerProfile(
 private data class StoredProfilesV2(
     val schemaVersion: Int = 2,
     val activeProfileId: String? = null,
-    val profiles: List<StoredProfileV2> = emptyList(),
-)
-
-@Serializable
-private data class StoredProfileV2(
-    val id: String,
-    val displayName: String,
-    val baseUrl: String,
-    val serverIdentity: String,
-    val tlsMode: StoredTlsMode,
+    val profiles: List<ServerProfileWire> = emptyList(),
 )
 
 @Serializable
@@ -80,10 +71,10 @@ class AndroidServerProfileStore(
     override suspend fun activeProfile(): ServerProfile? = profiles().singleOrNull(ServerProfile::isActive)
 
     override suspend fun upsert(profile: ServerProfile) {
-        validate(profile.toStoredV2())
+        val stored = ServerProfileWire.fromDomain(profile)
         dataStore.edit { preferences ->
             val state = decodeForWrite(preferences)
-            val profiles = state.profiles.filterNot { it.id == profile.id } + profile.toStoredV2()
+            val profiles = state.profiles.filterNot { it.id == profile.id } + stored
             val activeId = if (profile.isActive) profile.id else state.activeProfileId
             saveV2(preferences, StoredProfilesV2(activeProfileId = activeId, profiles = profiles))
         }
@@ -184,7 +175,7 @@ class AndroidServerProfileStore(
 
     private fun validate(state: StoredProfilesV2) {
         require(state.schemaVersion == PROFILE_SCHEMA_VERSION) { "Unsupported profile schema" }
-        require(state.profiles.map(StoredProfileV2::id).distinct().size == state.profiles.size) {
+        require(state.profiles.map(ServerProfileWire::id).distinct().size == state.profiles.size) {
             "Duplicate profile id"
         }
         state.profiles.forEach(::validate)
@@ -193,12 +184,10 @@ class AndroidServerProfileStore(
         }
     }
 
-    private fun validate(profile: StoredProfileV2) {
+    private fun validate(profile: ServerProfileWire) {
         require(profile.id.isNotBlank()) { "profile id must not be blank" }
         require(profile.displayName.isNotBlank()) { "profile display name must not be blank" }
-        require(ServerBaseUrl.parse(profile.baseUrl) is ServerBaseUrlParseResult.Valid) {
-            "profile base URL is invalid"
-        }
+        profile.toDomain(isActive = false) // Validate the primary address and every alternate through the shared parser.
         require(profile.serverIdentity.isNotBlank()) { "profile server identity must not be blank" }
     }
 
@@ -206,6 +195,8 @@ class AndroidServerProfileStore(
 
     private inline fun <T> storageDecode(block: () -> T): T = try {
         block()
+    } catch (failure: ServerProfileStorageException) {
+        throw ProfileStorageException(failure)
     } catch (failure: IllegalArgumentException) {
         throw ProfileStorageException(failure)
     } catch (failure: SerializationException) {
@@ -220,41 +211,18 @@ class AndroidServerProfileStore(
     }
 }
 
-private fun StoredProfilesV2.toDomainProfiles(): List<ServerProfile> = profiles.map { stored ->
-    val parsed = ServerBaseUrl.parse(stored.baseUrl)
-    check(parsed is ServerBaseUrlParseResult.Valid) { "Stored server base URL is invalid" }
-    ServerProfile(
-        id = stored.id,
-        displayName = stored.displayName,
-        baseUrl = parsed.baseUrl,
-        serverIdentity = stored.serverIdentity,
-        isActive = stored.id == activeProfileId,
-        tlsMode = stored.tlsMode.toDomain(),
-    )
-}
+private fun StoredProfilesV2.toDomainProfiles(): List<ServerProfile> =
+    profiles.map { it.toDomain(isActive = it.id == activeProfileId) }
 
-private fun ServerProfile.toStoredV2() = StoredProfileV2(
-    id = id,
-    displayName = displayName,
-    baseUrl = baseUrl.value,
-    serverIdentity = serverIdentity,
-    tlsMode = tlsMode.toStored(),
-)
-
-private fun AndroidStoredServerProfile.toStoredV2() = StoredProfileV2(
+private fun AndroidStoredServerProfile.toStoredV2() = ServerProfileWire(
     id = id,
     displayName = displayName,
     baseUrl = baseUrl,
     serverIdentity = serverIdentity,
-    tlsMode = tlsMode,
+    tlsMode = tlsMode.toDomain(),
 )
 
 private fun StoredTlsMode.toDomain() = when (this) {
     StoredTlsMode.SystemTrust -> TlsMode.SystemTrust
     StoredTlsMode.InsecureSkipAllValidation -> TlsMode.InsecureSkipAllValidation
-}
-
-private fun TlsMode.toStored() = when (this) {
-    TlsMode.SystemTrust -> StoredTlsMode.SystemTrust
-    TlsMode.InsecureSkipAllValidation -> StoredTlsMode.InsecureSkipAllValidation
 }

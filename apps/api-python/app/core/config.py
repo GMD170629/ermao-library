@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     storage_root: str = "/app/storage"
     secure_cookies: bool = False
     cookie_path: str = "/"
+    fnos_identity_dir: Path | None = None
+    fnos_app_id: str = Field(default="ermao-books", pattern=r"^[a-z][a-z0-9-]*$")
     download_queue_enabled: bool = True
     download_queue_interval_seconds: int = Field(default=5, ge=1)
     kindle_send_queue_enabled: bool = True

@@ -51,14 +51,13 @@ fun createIosMobileRuntimeBridge(
     val profiles = SerializedServerProfileRepository(profileStore)
     val verifiedSessions = SerializedVerifiedSessionRepository(verifiedSessionStore)
     val clients = ApiClientFactory(cookieVault)
-    val clientProvider = clients::create
     return DefaultMobileRuntimeBridge(
         DefaultMobileRuntime(
             profileRepository = profiles,
             cookieVault = cookieVault,
             verifiedSessionRepository = verifiedSessions,
-            serverProbe = KtorServerProbe(clientProvider = clientProvider),
-            authGateway = KtorAuthGateway(clients, clientProvider),
+            serverProbe = KtorServerProbe(clientProvider = clients::createProbe),
+            authGateway = KtorAuthGateway(clients),
         ),
     )
 }

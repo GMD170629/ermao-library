@@ -10,6 +10,7 @@ from app.models.auth import (
     UserLibraryAccess,
     UserPreference,
 )
+from app.models.mobile_login import FnosBinding, FnosProofUse, LoginApplication, LoginInvitation
 from app.models.import_pipeline import (
     DownloadTask,
     KindleSendTask,
@@ -134,6 +135,10 @@ __all__ = [
     "MetadataWritebackTarget",
     "OrganizeJob",
     "OrganizePolicy",
+    "FnosBinding",
+    "FnosProofUse",
+    "LoginApplication",
+    "LoginInvitation",
     "OrganizeRun",
     "PasswordResetToken",
     "QueueRuntimeState",
