@@ -9,8 +9,7 @@ import {
   type ReaderPositionReport
 } from '@shuku/reader-core';
 import { LoaderCircle, LockKeyhole, RotateCcw, X } from 'lucide-react';
-import { useSearchParams } from 'next/navigation';
-import { readerSpeech, takeListenRequest } from './reader-speech';
+import { readerSpeech } from './reader-speech';
 import type { ReadiumWebReaderAdapter } from './adapters/readium-adapter';
 import { useSyncExternalStore, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ReaderShell, type ReaderControls, type ReaderNavigationItem, type ReaderShellEvents, type ReaderResourceNavigation } from '../reader-shell';
@@ -175,7 +174,6 @@ export function ReaderEngineRuntime({
 }: ReaderEngineRuntimeProps) {
   const { t: i18nAttribute } = useAttributeI18n();
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
-  const search = useSearchParams();
   const [readium, setReadium] = useState<ReadiumWebReaderAdapter | null>(null);
   const speech = useSyncExternalStore(readerSpeech.subscribe,
     () => readerSpeech.forReader(bootstrap.resource.id, bootstrap.userId), () => null);
@@ -348,13 +346,6 @@ export function ReaderEngineRuntime({
       namespace: browserPublicationNamespace(bootstrap.userId, currentAuthorizationVersion(bootstrap.userId))
     });
   }, [speech, readium, bootstrap.userId, bootstrap.resource.id, onPositionChange, session.state.position]);
-
-  useEffect(() => {
-    if (!ready || !readium || !takeListenRequest(bootstrap.resource.id, search.get('listen'))) return;
-    if (!speechAvailable) setSpeechNotice(i18nAttribute('此书不支持朗读'));
-    else if (speech?.status !== 'playing' && speech?.status !== 'starting') toggleSpeech();
-    shellEventsRef.current?.toggleControls();
-  }, [ready, readium, bootstrap.resource.id, search, speechAvailable, speech, toggleSpeech, i18nAttribute]);
 
   useEffect(() => {
     if (readerSpeech.current()?.userId === bootstrap.userId) readerSpeech.configure(preferences.speech);

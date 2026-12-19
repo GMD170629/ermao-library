@@ -202,18 +202,3 @@ function selectedVoice(selected: NonNullable<SpeechPreferences['voice']>) {
 }
 
 export const readerSpeech = new ReaderSpeech();
-
-// A URL alone must never start playback on refresh, history navigation or a shared link.
-let pendingRequest: { resourceId: string; token: string } | undefined;
-
-export function listenHref(resourceId: string) {
-  const token = Math.random().toString(36).slice(2);
-  pendingRequest = { resourceId, token };
-  return '/reader/' + encodeURIComponent(resourceId) + '?listen=' + token;
-}
-
-export function takeListenRequest(resourceId: string, token: string | null) {
-  if (!pendingRequest || pendingRequest.resourceId !== resourceId || pendingRequest.token !== token) return false;
-  pendingRequest = undefined;
-  return true;
-}

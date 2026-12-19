@@ -1,13 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { listenHref, ReaderSpeech, takeListenRequest, type SpeechPassage, type SpeechSource } from './reader-speech';
-
-test('a listen handoff is bound to one resource and consumed only once', () => {
-  const token = new URL(listenHref('b'), 'https://example.test').searchParams.get('listen');
-  assert.equal(takeListenRequest('a', token), false);
-  assert.equal(takeListenRequest('b', token), true);
-  assert.equal(takeListenRequest('b', token), false);
-});
+import { ReaderSpeech, type SpeechPassage, type SpeechSource } from './reader-speech';
 
 test('candidate text, voice and cancellation failures leave active speech intact until namespace teardown', async () => {
   const engine = new ReaderSpeech();

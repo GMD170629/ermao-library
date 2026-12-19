@@ -1459,7 +1459,7 @@ test('Readium speech reports an image-only page without silently skipping ahead'
   await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
 });
 
-test('Readium speech hands off from book details exactly once', async ({ page }) => {
+test('Readium speech is only started inside the reader', async ({ page }) => {
   await installSpeechEngine(page);
   await installReaderRoutes(page);
   const { book, resource } = readerBootstrap(null).data;
@@ -1469,10 +1469,13 @@ test('Readium speech hands off from book details exactly once', async ({ page })
     }]
   } } } }));
   await page.goto('/books/book-epub');
-  await page.getByRole('button', { name: '听书', exact: true }).click();
-  await expect(page.locator('body')).toHaveAttribute('data-spoken', '第一章 Readium 验收');
-  await expect(page.getByRole('button', { name: '结束朗读' })).toBeVisible();
-  await page.reload();
+  const read = page.getByRole('button', { name: /开始阅读|继续阅读/ }).first();
+  await expect(read).toBeVisible();
+  await expect(page.getByRole('button', { name: '听书', exact: true })).toHaveCount(0);
+  await read.click();
   await visibleReadiumFrame(page);
   await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
+  await revealReaderControls(page);
+  await page.getByRole('button', { name: '开始朗读' }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-spoken', '第一章 Readium 验收');
 });

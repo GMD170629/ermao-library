@@ -1,6 +1,5 @@
 'use client';
 
-import { listenHref } from '../reader/public';
 import { authorDisplayLabel } from '@/types/book';
 
 import { chapterPresentationSortOrder } from './chapter-reading-state';
@@ -695,9 +694,6 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
           {error ? <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p> : null}
         </div>
         <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-end lg:col-start-2 xl:col-start-3 xl:flex-col xl:justify-end">
-          {bookResumeResource?.readable && bookResumeResource.readerType === 'reflowable' ? (
-            <Button icon={Headphones} onClick={() => router.push(listenHref(bookResumeResource.id))} className="!h-12 !min-h-12 !rounded-xl">{t('听书')}</Button>
-          ) : null}
           {bookCopy ? <Button disabled={!bookResumeResource} loading={bookResumeResource?.readerType === 'audio' && audioPlayback.pendingResourceId === bookResumeResource.id && !audioPlayback.loadError} loadingText="正在准备有声书…" icon={bookResumeResource?.readerType === 'audio' ? Headphones : bookResumeResource?.readerType === 'comic' ? Images : BookOpen} onClick={consumeBook} className="!h-12 !min-h-12 w-full !rounded-xl !px-8 !text-base">{t(bookProgress > 0 ? bookCopy.resume : bookCopy.start)}</Button> : null}
           <div className="flex w-full gap-2">
             {bookCopy ? <Select value={bookStatus} options={[{ value: 'READING', label: '在读', disabled: bookStatus !== 'READING' }, { value: 'UNREAD', label: '未读' }, { value: 'FINISHED', label: '已读' }]} onChange={(status) => void changeReadingStatus(status)} ariaLabel={t('图书阅读状态')} disabled={readingStatusBusy} className="min-w-0 flex-1" /> : null}
@@ -711,7 +707,6 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
 
     {requestedResource ? <ResourceDetailView
       resource={requestedResource}
-      showListen={requestedResource.id !== bookResumeResource?.id}
       detail={displayedResourceDetail}
       loading={resourceDetailLoading}
       error={resourceDetailError}
