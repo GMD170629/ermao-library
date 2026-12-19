@@ -16,6 +16,7 @@ const POSITION_CHARS = 1_024;
 export type ReadiumPublication = Readonly<{
   publication: Publication;
   positions: Locator[];
+  positionLengths: readonly number[];
   close: () => void;
 }>;
 
@@ -214,5 +215,8 @@ export function createLocalPublication(input: Readonly<{
     manifest,
     fetcher: new LocalPublicationFetcher(entries, close)
   });
-  return { publication, positions: positionsFor(input.readingOrder), close };
+  return {
+    publication, positions: positionsFor(input.readingOrder),
+    positionLengths: input.readingOrder.map((item) => item.positionLength), close
+  };
 }

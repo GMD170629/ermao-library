@@ -6,7 +6,6 @@ import {
   READER_SAFETY_RULES,
   READER_SAFETY_RULE_IDS,
   type ReaderPositionReport,
-  type ReaderLocation,
   type ReaderPreferences
 } from '@shuku/reader-core';
 import { AlertTriangle, LoaderCircle, RotateCcw } from 'lucide-react';
@@ -471,7 +470,7 @@ export function ReaderV5Page({ resourceId }: { resourceId: string }) {
     };
   }, [state.bootstrap]);
 
-  const saveLocation = useCallback((_location: ReaderLocation, _percent: number, position?: ReaderPositionReport) => {
+  const saveLocation = useCallback((position: ReaderPositionReport) => {
     const bootstrap = state.bootstrap;
     if (!bootstrap || !position) return;
     const previousPosition = currentPositionRef.current;
@@ -558,7 +557,7 @@ export function ReaderV5Page({ resourceId }: { resourceId: string }) {
           effectivePreferences={effectivePreferences}
           onPreferencesChange={savePreferences}
           onResetPreferences={resetPreferences}
-          onLocationChange={saveLocation}
+          onPositionChange={saveLocation}
           onBack={() => router.push(`/books/${bootstrap.book.id}?resourceId=${encodeURIComponent(bootstrap.resource.id)}`)}
           onRetry={() => setRetry((value) => value + 1)}
           onSelectResource={(nextResourceId, pageIndex) => router.push(readerHref(nextResourceId, pageIndex))}

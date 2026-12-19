@@ -41,6 +41,7 @@ struct ErmaoLibraryApp: App {
             cookieStore: cookieStore, completedDownloads: managedDownloads, downloads: downloadCenter,
             contentClient: readerContentClient, coverCache: coverCache
         )
+        readerComposition?.audio = audioRuntime
         self.readerComposition = readerComposition
         shelfClient = usesContentFixture
             ? ContentUITestFixture.makeShelfClient()

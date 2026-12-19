@@ -48,6 +48,7 @@ test('normalizes a partial V6 preference snapshot and invalid current values', (
   assert.deepEqual(preferences, {
     schemaVersion: 6,
     appearance: { theme: 'warm', themeMode: 'manual' },
+    speech: { speed: 1, voice: null },
     display: { progressStyle: 'auto', showClock: false },
     interaction: {
       tapZones: 'standard',

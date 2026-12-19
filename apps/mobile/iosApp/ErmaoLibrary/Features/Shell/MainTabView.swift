@@ -272,6 +272,15 @@ struct MainTabView: View {
 
     @ViewBuilder
     private var audioMiniPlayer: some View {
+        if let readerComposition {
+            ReaderPlaybackBar(composition: readerComposition, open: { readerLaunch = $0 }) {
+                audiobookBar
+            }
+        } else { audiobookBar }
+    }
+
+    @ViewBuilder
+    private var audiobookBar: some View {
         if audioPresentation.isMiniPlayerVisible,
            let audioPlaybackRuntime,
            audioPlaybackRuntime.snapshot.hasSession {
@@ -640,7 +649,8 @@ struct MainTabView: View {
         _ selection: WorkReaderSelection,
         context: ContentRequestContext,
         managedDownloadRecordID: String? = nil,
-        initialTargetPayload: String? = nil
+        initialTargetPayload: String? = nil,
+        startSpeech: Bool = false
     ) {
         guard readerComposition != nil else { return }
         readerLaunch = IosReaderLaunchRequest(
@@ -649,7 +659,8 @@ struct MainTabView: View {
             resourceID: selection.resourceID,
             displayTitle: selection.displayTitle,
             managedDownloadRecordID: managedDownloadRecordID,
-            initialTargetPayload: initialTargetPayload
+            initialTargetPayload: initialTargetPayload,
+            startSpeech: startSpeech
         )
     }
 
@@ -724,7 +735,8 @@ struct MainTabView: View {
             ),
             context: context,
             managedDownloadRecordID: recordID,
-            initialTargetPayload: handoff.initialTargetPayload
+            initialTargetPayload: handoff.initialTargetPayload,
+            startSpeech: handoff.startSpeech
         )
     }
 

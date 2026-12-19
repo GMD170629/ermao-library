@@ -21,3 +21,22 @@ export async function revealReaderControls(page: Page): Promise<void> {
   await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
   await expect(appearance).toBeVisible();
 }
+
+export async function installSpeechEngine(page: Page) {
+  await page.addInitScript(() => {
+    const queue: SpeechSynthesisUtterance[] = [];
+    Object.defineProperties(window.speechSynthesis, {
+      speak: { value(utterance: SpeechSynthesisUtterance) {
+        queue.push(utterance);
+        document.body.dataset.rate = String(utterance.rate);
+        document.body.dataset.spoken = utterance.text;
+        utterance.dispatchEvent(new SpeechSynthesisEvent('start', { utterance }));
+      } },
+      cancel: { value() { document.body.dataset.spoken = 'cancelled'; } }
+    });
+    window.addEventListener('finish-sentence', () => {
+      const utterance = queue.shift();
+      if (utterance) utterance.dispatchEvent(new SpeechSynthesisEvent('end', { utterance }));
+    });
+  });
+}

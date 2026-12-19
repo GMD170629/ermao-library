@@ -755,7 +755,8 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
     Object.assign(wrapper.style, {
       background: '#ffffff',
       height: `${viewport.height * (cropBox ? cropBox.bottom - cropBox.top : 1)}px`,
-      margin: '0 auto',
+      flex: 'none',
+      margin: 'auto',
       position: 'relative',
       overflow: 'hidden',
       width: `${viewport.width * (cropBox ? cropBox.right - cropBox.left : 1)}px`
@@ -1049,10 +1050,12 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
     Object.assign(this.container.style, {
       alignItems: '',
       background: readerThemeSurfaces[this.preferences.appearance.theme].background,
-      display: 'block',
+      display: this.preferences.pdf.flow === 'paged' ? 'flex' : 'block',
+      flexDirection: 'column',
       height: '100%',
       justifyContent: '',
       overflow: 'auto',
+      overscrollBehaviorY: 'none',
       touchAction: this.preferences.pdf.flow === 'continuous' || this.preferences.pdf.zoom > 1 ? 'pan-x pan-y' : 'pan-y',
       width: '100%'
     });

@@ -63,3 +63,13 @@ test('settings availability produces stable contextual results', () => {
     availability: 'notImplemented', reason: 'notImplemented'
   });
 });
+
+test('listening preferences preserve the voice identity across layout edits and reset with Reader V6', () => {
+  const voice = { id: 'local:mei', language: 'zh-CN' };
+  const saved = normalizeReaderPreferences({ speech: { voice, speed: 1.2 } });
+  assert.deepEqual(changeReaderSetting(saved, 'fontWeight', '700').speech, { voice, speed: 1.2 });
+  assert.deepEqual(changeReaderSetting(saved, 'speechSpeed', '1.1').speech, { voice, speed: 1.1 });
+  assert.deepEqual(changeReaderSetting(saved, 'reset', '').speech, { speed: 1, voice: null });
+  assert.throws(() => normalizeReaderPreferences({ speech: { speed: 0 } }));
+  assert.throws(() => normalizeReaderPreferences({ speech: { voice: { id: 'local:mei' } } }));
+});

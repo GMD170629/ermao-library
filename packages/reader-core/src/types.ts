@@ -101,6 +101,7 @@ export type ReaderNavigationEntry = {
 };
 
 export type ReaderPreferences = {
+  speech: { speed: number; voice: { id: string; language: string } | null };
   schemaVersion: typeof READER_PREFERENCES_VERSION;
   appearance: {
     theme: ReaderTheme;

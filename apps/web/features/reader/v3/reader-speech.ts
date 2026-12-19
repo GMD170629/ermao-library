@@ -1,0 +1,219 @@
+import type { ReaderPreferences, ReaderPositionReport } from '@shuku/reader-core';
+
+export type SpeechPreferences = ReaderPreferences['speech'];
+export type SpeechPassage = { text: string; language?: string; position: ReaderPositionReport };
+export type SpeechSource = {
+  resourceId: string;
+  userId: string;
+  namespace: string;
+  title: string;
+  passages: AsyncGenerator<SpeechPassage>;
+  release: () => void;
+  save: (position: ReaderPositionReport) => void;
+};
+export type SpeechStatus = 'starting' | 'playing' | 'paused' | 'failed';
+export type SpeechProblem = 'unsupported' | 'voice' | 'content' | 'engine';
+type Snapshot = Pick<SpeechSource, 'resourceId' | 'userId' | 'namespace' | 'title'> & {
+  status: SpeechStatus;
+  problem?: SpeechProblem;
+  position?: ReaderPositionReport;
+};
+
+// The active utterance is also its callback identity. Android browsers may implement
+// pause as cancel, so resume always replays the retained sentence.
+export class ReaderSpeech {
+  private listeners = new Set<() => void>();
+  private source?: SpeechSource;
+  private preparing?: SpeechSource;
+  private request: Snapshot | null = null;
+  private snapshot: Snapshot | null = null;
+  private utterance?: SpeechSynthesisUtterance;
+  private passage?: SpeechPassage;
+  private preferences?: SpeechPreferences;
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+  current = () => this.snapshot;
+  forReader(resourceId: string, userId: string) {
+    return [this.request, this.snapshot].find((item) => item?.resourceId === resourceId && item.userId === userId) ?? null;
+  }
+
+  activate(namespace: string | null) {
+    if ((this.snapshot && this.snapshot.namespace !== namespace) || (this.request && this.request.namespace !== namespace)) {
+      this.stop();
+    }
+  }
+  private publish(snapshot: Snapshot | null) {
+    this.snapshot = snapshot;
+    this.listeners.forEach((listener) => listener());
+  }
+
+  start(source: SpeechSource, preferences: SpeechPreferences) {
+    this.preparing?.release();
+    this.preparing = source;
+    const { userId, resourceId, title, namespace } = source;
+    this.request = { userId, resourceId, title, namespace, status: 'starting' };
+    this.publish(this.snapshot);
+    void this.prepare(source, preferences);
+  }
+
+  // Opening an empty page or selecting a missing voice must not evict a playing book.
+  private async prepare(source: SpeechSource, preferences: SpeechPreferences) {
+    const reject = (problem: SpeechProblem) => {
+      if (source !== this.preparing || !this.request) return;
+      this.preparing = undefined;
+      source.release();
+      this.request = { ...this.request, status: 'failed', problem };
+      this.publish(this.snapshot);
+    };
+    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return reject('unsupported');
+    try {
+      const first = await source.passages.next();
+      if (source !== this.preparing) return;
+      if (first.done) return reject('content');
+      if (preferences.voice && !selectedVoice(preferences.voice)) return reject('voice');
+      this.release();
+      this.source = source;
+      this.preferences = preferences;
+      this.passage = first.value;
+      this.preparing = undefined;
+      const request = this.request;
+      this.request = null;
+      this.publish(request);
+      this.speak();
+    } catch (error) {
+      if (this.preparing !== source) return;
+      console.error('Reader speech preparation failed', error);
+      reject('content');
+    }
+  }
+
+  cancelRequest(resourceId: string, userId: string) {
+    if (this.request?.resourceId !== resourceId || this.request.userId !== userId) return;
+    this.preparing?.release();
+    this.preparing = undefined;
+    this.request = null;
+    this.publish(this.snapshot);
+  }
+
+  private async advance(source: SpeechSource) {
+    try {
+      const next = await source.passages.next();
+      if (this.source !== source) return;
+      if (next.done) {
+        if (!this.snapshot?.position) this.fail('content');
+        else { this.release(); this.publish(null); }
+        return;
+      }
+      this.passage = next.value;
+      if (this.snapshot?.status !== 'paused') this.speak();
+    } catch (error) {
+      if (this.source !== source) return;
+      console.error('Reader speech content failed', error);
+      this.fail('content');
+    }
+  }
+
+  private speak() {
+    const source = this.source;
+    const passage = this.passage;
+    const preferences = this.preferences;
+    if (!source || !passage || !preferences) return;
+    try {
+      const utterance = new SpeechSynthesisUtterance(passage.text);
+      if (passage.language) utterance.lang = passage.language;
+      const selected = preferences.voice;
+      if (selected) {
+        const voice = selectedVoice(selected);
+        if (!voice) return this.fail('voice');
+        utterance.voice = voice;
+        utterance.lang = voice.lang;
+      }
+      utterance.rate = preferences.speed;
+      this.utterance = utterance;
+      utterance.onstart = () => {
+        if (this.utterance !== utterance || !this.snapshot) return;
+        source.save(passage.position);
+        this.publish({ ...this.snapshot, status: 'playing', position: passage.position });
+      };
+      utterance.onend = () => {
+        if (this.utterance !== utterance) return;
+        this.utterance = undefined;
+        this.passage = undefined;
+        void this.advance(source);
+      };
+      utterance.onerror = (event) => {
+        if (this.utterance === utterance) this.fail(event.error === 'voice-unavailable' ? 'voice' : 'engine');
+      };
+      window.speechSynthesis.speak(utterance);
+    } catch (error) {
+      console.error('Reader speech failed', error);
+      this.fail('engine');
+    }
+  }
+
+  configure(preferences: SpeechPreferences) {
+    this.preferences = preferences;
+  }
+
+  private cancel() {
+    if (!this.utterance) return;
+    this.utterance = undefined;
+    window.speechSynthesis.cancel();
+  }
+
+  pause = () => {
+    if (this.snapshot?.status !== 'playing') return;
+    this.cancel();
+    this.publish({ ...this.snapshot, status: 'paused' });
+  };
+  resume = () => {
+    if (this.snapshot?.status !== 'paused') return;
+    this.publish({ ...this.snapshot, status: 'starting' });
+    this.speak();
+  };
+  private fail(problem: SpeechProblem) {
+    const snapshot = this.snapshot;
+    this.release();
+    if (snapshot) this.publish({ ...snapshot, status: 'failed', problem });
+  }
+  private release() {
+    this.cancel();
+    const source = this.source;
+    this.source = undefined;
+    this.passage = undefined;
+    this.preferences = undefined;
+    source?.release();
+  }
+  stop = () => {
+    this.preparing?.release();
+    this.preparing = undefined;
+    this.request = null;
+    this.release();
+    this.publish(null);
+  };
+}
+
+function selectedVoice(selected: NonNullable<SpeechPreferences['voice']>) {
+  return window.speechSynthesis.getVoices().find((candidate) =>
+    candidate.voiceURI === selected.id && candidate.lang === selected.language);
+}
+
+export const readerSpeech = new ReaderSpeech();
+
+// A URL alone must never start playback on refresh, history navigation or a shared link.
+let pendingRequest: { resourceId: string; token: string } | undefined;
+
+export function listenHref(resourceId: string) {
+  const token = Math.random().toString(36).slice(2);
+  pendingRequest = { resourceId, token };
+  return '/reader/' + encodeURIComponent(resourceId) + '?listen=' + token;
+}
+
+export function takeListenRequest(resourceId: string, token: string | null) {
+  if (!pendingRequest || pendingRequest.resourceId !== resourceId || pendingRequest.token !== token) return false;
+  pendingRequest = undefined;
+  return true;
+}

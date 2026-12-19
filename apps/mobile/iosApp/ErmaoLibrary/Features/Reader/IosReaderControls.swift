@@ -83,6 +83,9 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                     Text(session.chapterTitle ?? session.displayTitle).font(.headline).lineLimit(1)
                     if session.chapterTitle != nil { Text(session.displayTitle).font(.caption).lineLimit(1) }
                 }.frame(maxWidth: .infinity)
+                if let reader = session as? IosReflowableReaderSession, let speech = reader.speech {
+                    ReaderSpeechButton(speech: speech, toggle: reader.toggleSpeech)
+                }
                 if supportsBookmarks {
                     Button { Task { await session.toggleCurrentBookmark() } } label: {
                         Image(systemName: session.currentBookmarkActive ? "bookmark.fill" : "bookmark").frame(width: 44, height: 44)

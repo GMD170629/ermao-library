@@ -8,6 +8,8 @@ import {
 } from './epub-theme';
 import { fallbackEpubFont, type EpubFontResolution } from './epub-font';
 
+// Readium zooms the entire document by the preference ratio below. Give books
+// with and without its default stylesheet the same unscaled body size.
 const BASE_EPUB_FONT_SIZE = 18;
 const READIUM_PRESENTATION_STYLE = 'data-shuku-readium-presentation';
 // Readium publishes TextAlignment as a runtime string enum, but importing the
@@ -70,6 +72,7 @@ export function createReadiumEpubPreferences(
   const layout = resolveReadiumViewportPresentation(effective, viewportWidth);
   const colors = readerThemeSurfaces[effective.appearance.theme];
   const publisherStyles = effective.epub.typography.preservePublisherStyles;
+  const vertical = effective.epub.writingMode === 'vertical';
 
   return {
     backgroundColor: colors.background,
@@ -88,6 +91,9 @@ export function createReadiumEpubPreferences(
       : effective.epub.letterSpacing,
     lineHeight: publisherStyles ? null : effective.epub.lineHeight,
     pageGutter: layout.pageGutter,
+    // Vertical lines run from top to bottom and the page scrolls horizontally.
+    scrollPaddingTop: vertical ? layout.pageGutter : null,
+    scrollPaddingBottom: vertical ? layout.pageGutter : null,
     scrollPaddingLeft: layout.pageGutter,
     scrollPaddingRight: layout.pageGutter,
     paragraphIndent: publisherStyles ? null : effective.epub.typography.paragraphIndent,
@@ -104,7 +110,7 @@ export function createReadiumEpubPreferences(
     minimalLineLength: null,
     columnCount: effective.epub.spreadMode === 'auto' ? null : layout.columnCount,
     constraint: layout.constraint,
-    scroll: effective.epub.writingMode === 'vertical' || effective.epub.flow === 'scrolled'
+    scroll: vertical || effective.epub.flow === 'scrolled'
   };
 }
 
@@ -138,7 +144,8 @@ export function createReadiumResidualStyle(
     : `text-align: ${effective.epub.typography.textAlign} !important;`;
   return `
     ${fontFace}
-    :root { color-scheme: ${colors.colorScheme} !important; }
+    :root { color-scheme: ${colors.colorScheme} !important; font-size: ${BASE_EPUB_FONT_SIZE}px !important; }
+    ${protectedBody} { font-size: 1rem !important; }
     ${colorOverride}
     ${fontOverride}
     ${lineHeightOverride}
@@ -148,7 +155,7 @@ export function createReadiumResidualStyle(
       margin-block-start: ${effective.epub.typography.paragraphSpacing}em !important;
       margin-block-end: ${effective.epub.typography.paragraphSpacing}em !important;
     }
-    .shuku-smart-deduplicate-indent { text-indent: 0 !important; }
+    ${protectedBody} .shuku-smart-no-indent { text-indent: 0 !important; }
     .shuku-smart-auto-indent { text-indent: ${effective.epub.typography.paragraphIndent}em !important; }`}
   `.trim();
 }

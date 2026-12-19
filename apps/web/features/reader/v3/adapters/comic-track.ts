@@ -328,7 +328,6 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
       margin: 'auto',
       maxWidth: `${view.pageWidth * view.zoom}px`,
       overflow: 'visible',
-      padding: '24px 16px',
       width: `${view.zoom * 100}%`
     });
     const pages = spread?.pages ?? [];

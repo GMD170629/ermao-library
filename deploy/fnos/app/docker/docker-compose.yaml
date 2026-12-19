@@ -12,7 +12,7 @@ services:
       FNOS_IDENTITY_DIR: /run/ermao-identity
       FNOS_APP_ID: ermao-books
     ports:
-      - "${wizard_port:?请设置访问端口}:3000"
+      - "0.0.0.0:${wizard_port:?请设置访问端口}:3000"
     labels:
       org.ermao.fnos.folders: "@FOLDERS_HASH@-${wizard_port}"
     volumes:

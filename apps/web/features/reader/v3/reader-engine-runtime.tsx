@@ -9,7 +9,10 @@ import {
   type ReaderPositionReport
 } from '@shuku/reader-core';
 import { LoaderCircle, LockKeyhole, RotateCcw, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { readerSpeech, takeListenRequest } from './reader-speech';
+import type { ReadiumWebReaderAdapter } from './adapters/readium-adapter';
+import { useSyncExternalStore, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ReaderShell, type ReaderControls, type ReaderNavigationItem, type ReaderShellEvents, type ReaderResourceNavigation } from '../reader-shell';
 import { fetchReaderBookmarks, saveReaderBookmarks, type ReaderBootstrap } from './api';
 import { hasReaderBookmark, mergeReaderBookmarks, readReaderBookmarks, readerBookmarkId, readerBookmarkStorageKey, removeReaderBookmark, toggleReaderBookmark, type ReaderBookmark } from './bookmarks';
@@ -36,7 +39,7 @@ type ReaderEngineRuntimeProps = {
   effectivePreferences: ReaderPreferences;
   onPreferencesChange: (preferences: ReaderPreferences) => void;
   onResetPreferences: () => void | Promise<void>;
-  onLocationChange: Parameters<typeof useReaderSession>[0]['onLocationChange'];
+  onPositionChange: (position: ReaderPositionReport) => void;
   onBack: () => void;
   onRetry: () => void;
   onSelectResource: (resourceId: string, pageIndex?: number) => void;
@@ -159,7 +162,7 @@ export function ReaderEngineRuntime({
   effectivePreferences,
   onPreferencesChange,
   onResetPreferences,
-  onLocationChange,
+  onPositionChange,
   onBack,
   onRetry,
   onSelectResource,
@@ -172,6 +175,11 @@ export function ReaderEngineRuntime({
 }: ReaderEngineRuntimeProps) {
   const { t: i18nAttribute } = useAttributeI18n();
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
+  const search = useSearchParams();
+  const [readium, setReadium] = useState<ReadiumWebReaderAdapter | null>(null);
+  const speech = useSyncExternalStore(readerSpeech.subscribe,
+    () => readerSpeech.forReader(bootstrap.resource.id, bootstrap.userId), () => null);
+  const [speechNotice, setSpeechNotice] = useState('');
   const [adapter, setAdapter] = useState<ReaderAdapter | null>(null);
   const [adapterLoadErrorCode, setAdapterLoadErrorCode] = useState('');
   const [passwordReason, setPasswordReason] = useState<'need-password' | 'incorrect-password' | null>(null);
@@ -197,6 +205,7 @@ export function ReaderEngineRuntime({
     const controller = new AbortController();
     const cancelPrivateLoad = () => { active = false; controller.abort(); };
     window.addEventListener('shuku:private-data-clearing', cancelPrivateLoad);
+    setReadium(null);
     setAdapter(null);
     setAdapterLoadErrorCode('');
     container.replaceChildren();
@@ -238,7 +247,7 @@ export function ReaderEngineRuntime({
         });
         if (!active) return;
         const adapterModule = await import('./adapters/readium-adapter');
-        created = adapterModule.createReadiumWebReaderAdapter({
+        const reader = adapterModule.createReadiumWebReaderAdapter({
           container,
           publicationBlob: original.blob,
           publicationTitle: bootstrap.book.title,
@@ -247,6 +256,8 @@ export function ReaderEngineRuntime({
           onInputIntent: handleAdapterInputIntent,
           onEndOfResource: openNextResource
         });
+        created = reader;
+        setReadium(reader);
       } else if (bootstrap.readerType === 'comic') {
         if (!bootstrap.comicRevision) throw new Error('READER_COMIC_MANIFEST_INVALID');
         const adapterModule = await import('./adapters/comic-adapter');
@@ -294,6 +305,7 @@ export function ReaderEngineRuntime({
     return () => {
       active = false;
       window.removeEventListener('shuku:private-data-clearing', cancelPrivateLoad);
+      readerSpeech.cancelRequest(bootstrap.resource.id, bootstrap.userId);
       controller.abort();
       if (created) void created.dispose();
       container.replaceChildren();
@@ -306,7 +318,11 @@ export function ReaderEngineRuntime({
     initialLocation: bootstrap.initialLocation,
     initialPosition: bootstrap.initialPosition,
     preferences: runtimePreferences,
-    onLocationChange,
+    onLocationChange: (_, __, position) => {
+      const playing = readerSpeech.current();
+      if (playing && playing.status !== 'failed' && playing.userId === bootstrap.userId && playing.resourceId === bootstrap.resource.id) return;
+      if (position) onPositionChange(position);
+    },
     onPreferencesRejected: (restored) => {
       onPreferencesChange(restored);
       onStorageWarning(i18nAttribute('阅读设置应用失败，已恢复之前的设置。'));
@@ -318,6 +334,52 @@ export function ReaderEngineRuntime({
       setPasswordReason(reason);
     }
   });
+  const ready = session.state.lifecycle === 'ready';
+  const speechAvailable = ready && readium?.supportsSpeech;
+  const toggleSpeech = useCallback(() => {
+    if (speech?.status === 'paused') readerSpeech.resume();
+    else if (speech && speech.status !== 'failed') {
+      if (speech === readerSpeech.current()) {
+        readerSpeech.stop();
+        if (speech.status === 'playing' && session.state.position) onPositionChange(session.state.position);
+      } else readerSpeech.cancelRequest(bootstrap.resource.id, bootstrap.userId);
+    } else readium?.startSpeech({
+      userId: bootstrap.userId, resourceId: bootstrap.resource.id, save: onPositionChange,
+      namespace: browserPublicationNamespace(bootstrap.userId, currentAuthorizationVersion(bootstrap.userId))
+    });
+  }, [speech, readium, bootstrap.userId, bootstrap.resource.id, onPositionChange, session.state.position]);
+
+  useEffect(() => {
+    if (!ready || !readium || !takeListenRequest(bootstrap.resource.id, search.get('listen'))) return;
+    if (!speechAvailable) setSpeechNotice(i18nAttribute('此书不支持朗读'));
+    else if (speech?.status !== 'playing' && speech?.status !== 'starting') toggleSpeech();
+    shellEventsRef.current?.toggleControls();
+  }, [ready, readium, bootstrap.resource.id, search, speechAvailable, speech, toggleSpeech, i18nAttribute]);
+
+  useEffect(() => {
+    if (readerSpeech.current()?.userId === bootstrap.userId) readerSpeech.configure(preferences.speech);
+  }, [bootstrap.userId, preferences.speech]);
+  const spokenPosition = speech?.status === 'failed' ? undefined : speech?.position;
+  useEffect(() => {
+    if (!ready || !readium) return;
+    void readium.showSpeech(spokenPosition).catch((error) => console.error('Reader speech navigation failed', error));
+  }, [ready, readium, spokenPosition]);
+  useEffect(() => {
+    if (!speech?.problem) return;
+    const messages = {
+      unsupported: i18nAttribute('当前浏览器不支持朗读'),
+      voice: i18nAttribute('所选音色不可用，请在听书设置中重新选择'),
+      content: i18nAttribute('无法从当前页面起听，请翻到有正文的页面再试'),
+      engine: i18nAttribute('朗读失败，请重试')
+    };
+    setSpeechNotice(messages[speech.problem]);
+  }, [speech?.problem, i18nAttribute]);
+  useEffect(() => {
+    if (!speechNotice) return;
+    const timer = window.setTimeout(() => setSpeechNotice(''), 3500);
+    return () => window.clearTimeout(timer);
+  }, [speechNotice]);
+
   const sessionControls = session.controls;
   const sessionExecute = session.execute;
   executeRef.current = sessionExecute;
@@ -515,6 +577,8 @@ export function ReaderEngineRuntime({
 
   return (
     <ReaderShell
+      speechNotice={speechNotice}
+      speech={speechAvailable ? { status: speech?.status, toggle: toggleSpeech } : undefined}
       readerType={bootstrap.readerType}
       progress={progress}
       progressExtra={progressExtra}
@@ -547,9 +611,7 @@ export function ReaderEngineRuntime({
       {(events) => {
         shellEventsRef.current = events;
         return (
-          <div className={`relative h-full min-h-0 w-full overflow-hidden ${bootstrap.readerType === 'reflowable'
-            ? 'box-border [--reader-gutter:clamp(32px,5vh,64px)] max-[640px]:[--reader-gutter:clamp(16px,2.5vh,32px)] pt-[var(--reader-gutter)] pb-[max(var(--reader-gutter),var(--reader-footer-height,0px))]'
-            : ''}`}>
+          <div className="relative h-full min-h-0 w-full overflow-hidden">
             <div
               ref={setContainer}
               className={`h-full min-h-0 w-full ${bootstrap.readerType === 'reflowable'

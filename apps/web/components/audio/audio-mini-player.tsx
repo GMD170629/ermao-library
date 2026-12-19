@@ -21,7 +21,8 @@ import {
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { readerSpeech } from '../../features/reader/public';
+import { useSyncExternalStore, useEffect, useRef, useState } from 'react';
 import { formatAudioTime } from '../../features/audio/audio-model';
 import { useAudioPlayback } from '../../features/audio/audio-playback-provider';
 import { AUDIO_PLAYBACK_RATE_OPTIONS } from '../../lib/audio-device-preferences';
@@ -54,7 +55,9 @@ export function AudioMiniPlayer() {
   const chaptersButtonRef = useRef<HTMLButtonElement>(null);
   const tracksButtonRef = useRef<HTMLButtonElement>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
-  const visible = Boolean(bootstrap || pendingSummary) && !hiddenPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(prefix));
+  const current = useSyncExternalStore(readerSpeech.subscribe, readerSpeech.current, () => null);
+  const speech = current?.status === 'failed' ? null : current;
+  const visible = Boolean(speech ? !pathname.startsWith('/reader/') : bootstrap || pendingSummary) && !hiddenPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(prefix));
 
   useEffect(() => {
     if (!visible) {
@@ -119,6 +122,23 @@ export function AudioMiniPlayer() {
       }));
 
   if (!visible) return null;
+
+  if (speech) return <section className="shuku-audio-mini-player fixed z-[60]" aria-label={i18nAttribute('听书')}>
+    <div className="flex items-center gap-2 rounded-[20px] border border-black/10 bg-[#FFFEFC] p-3 text-[#292724] shadow-xl">
+      <Link href={'/reader/' + encodeURIComponent(speech.resourceId)} className="flex min-w-0 flex-1 items-center gap-3">
+        <Headphones size={22} />
+        <span className="min-w-0"><strong className="block truncate">{speech.title}</strong>
+          <span className="block truncate text-xs">{speech.position?.presentation.chapter?.title ?? i18nAttribute('听书')}</span>
+        </span>
+      </Link>
+      {speech.status !== 'starting' ? <button className="grid size-11 place-items-center" type="button"
+        aria-label={speech.status === 'paused' ? i18nAttribute('继续朗读') : i18nAttribute('暂停朗读')}
+        onClick={speech.status === 'paused' ? readerSpeech.resume : readerSpeech.pause}>
+        {speech.status === 'paused' ? <Play size={20} /> : <Pause size={20} />}
+      </button> : null}
+      <button className="grid size-11 place-items-center" type="button" aria-label={i18nAttribute('结束朗读')} onClick={readerSpeech.stop}><X size={18} /></button>
+    </div>
+  </section>;
 
   if (pendingSummary) {
     const pendingCoverUrl = pendingSummary.coverUrl

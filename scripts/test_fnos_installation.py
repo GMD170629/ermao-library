@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -246,6 +247,22 @@ test ! -f "$root/fail-compose"
         self.environment.pop("TRIM_DATA_ACCESSIBLE_PATHS")
         self.assert_success(self.invoke("main", "status"))
         self.assertNotIn("/libraries", applied.read_text())
+        self.assert_storage_preserved()
+
+    def test_same_port_upgrade_replaces_dual_stack_binding_once(self) -> None:
+        legacy = hashlib.sha256(b"[]").hexdigest()
+        self.environment.update(
+            wizard_port="13021", TEST_CONTAINER_STATES="running",
+            TEST_FOLDER_LABEL=f"{legacy}-13021", TRIM_DATA_ACCESSIBLE_PATHS="",
+        )
+        self.assert_success(self.invoke("upgrade_callback"))
+        self.assert_success(self.invoke("main", "status"))
+        applied = (self.root / "applied.yaml").read_text()
+        self.assertEqual(applied, self.compose.read_text())
+        self.assertIn('"0.0.0.0:${wizard_port:?请设置访问端口}:3000"', applied)
+        self.environment["TEST_FOLDER_LABEL"] = self.folder_label(applied)
+        self.assert_success(self.invoke("main", "status"))
+        self.assertEqual(self.docker_calls.read_text().count("compose --env-file"), 1)
         self.assert_storage_preserved()
 
     def test_legacy_service_and_failed_recreation(self) -> None:

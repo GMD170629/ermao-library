@@ -7,12 +7,13 @@ import kotlin.test.assertTrue
 
 class ReaderPreferencesTest {
     @Test
-    fun speechIsOptionalScopedToAndroidAndMergedWithoutLosingOtherEdits() {
+    fun speechIsOptionalSharedAndMergedWithoutLosingOtherEdits() {
         val sections = ReaderSettingsCatalog.androidSections.map { it.id }
         val index = sections.indexOf("layout")
         assertEquals(listOf("layout", "speech", "optimization"), sections.subList(index, index + 3))
-        assertFalse(ReaderSettingsCatalog.sections.any { it.id == "speech" })
-        assertFalse(ReaderSettingsCatalog.settings.any { it.section == "speech" })
+        assertEquals(sections, ReaderSettingsCatalog.sections.map { it.id })
+        assertEquals(ReaderSettingsCatalog.androidSettings.filter { it.section == "speech" },
+            ReaderSettingsCatalog.settings.filter { it.section == "speech" })
         val settings = ReaderSettingsCatalog.androidSettings.filter { it.section == "speech" }
         assertEquals(listOf("speechSpeed", "speechVoice"), settings.map { it.id })
         assertTrue(settings.all { it.formats == listOf(ReaderMorphology.Reflowable) })

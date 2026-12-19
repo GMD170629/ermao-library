@@ -90,7 +90,6 @@
     },
     {
       "id": "speech",
-      "platform": "android",
       "panel": "settings",
       "label": {
         "zh-CN": "听书",
@@ -783,7 +782,6 @@
     },
     {
       "id": "speechSpeed",
-      "platform": "android",
       "label": {"zh-CN": "语速", "en-US": "Speed"},
       "section": "speech",
       "path": "speech.speed",
@@ -795,7 +793,6 @@
     },
     {
       "id": "speechVoice",
-      "platform": "android",
       "label": {"zh-CN": "音色", "en-US": "Voice"},
       "section": "speech",
       "path": "speech.voice",

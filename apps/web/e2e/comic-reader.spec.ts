@@ -15,8 +15,8 @@ test.beforeAll(async () => {
   }).png().toBuffer()));
 });
 
-test.beforeEach(async ({ context }) => {
-  await context.addCookies([{ name: 'shuku_session', value: 'comic-e2e-session', domain: '127.0.0.1', path: '/' }]);
+test.beforeEach(async ({ context, baseURL }) => {
+  await context.addCookies([{ name: 'shuku_session', value: 'comic-e2e-session', domain: new URL(baseURL ?? 'http://127.0.0.1:3100').hostname, path: '/' }]);
 });
 
 function bootstrap() {
@@ -255,6 +255,47 @@ test('comic keeps the selected physical page through spread, direction, fit and 
   await choose('阅读方式', '分页');
   await expectComicPixel(page, 1, [240, 128, 32, 255]);
   expect(errors).toEqual([]);
+});
+
+test('comic fills the mobile reading area and keeps status and controls above the home indicator', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { releaseSecondPage } = await installRoutes(page);
+  releaseSecondPage();
+  await page.goto('/reader/comic-resource');
+  await expectComicPixel(page, 0, [48, 96, 224, 255]);
+  await expect(page.locator('[data-reader-opening-cover]')).toHaveCount(0);
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty('--shuku-safe-area-top', '47px');
+    document.documentElement.style.setProperty('--shuku-safe-area-bottom', '34px');
+  });
+  const image = page.locator('[data-comic-view="true"] img').first();
+  await expect.poll(() => image.evaluate(el => el.getBoundingClientRect().width)).toBe(390);
+  const progress = page.locator('.shuku-reader-bottom-bleed:not(.shuku-reader-bottom-console) span').first();
+  expect(await progress.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(844 - 34);
+  await page.mouse.click(195, 422);
+  const consoleSurface = page.locator('[data-reader-console-surface]');
+  await expect.poll(() => consoleSurface.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(844 - 34);
+  await page.getByRole('button', { name: '阅读设置', exact: true }).click();
+  await page.getByRole('group', { name: '阅读方式' }).getByRole('button', { name: '竖向连续' }).click();
+  await page.getByRole('button', { name: '关闭面板', exact: true }).click();
+  await page.mouse.click(195, 422);
+  await expect(page.locator('[data-reader-controller="bottom-console"]')).toHaveCSS('opacity', '0');
+  const stream = page.locator('[data-comic-continuous]');
+  await expect(stream).toBeVisible();
+  await expect(stream.locator('[data-comic-continuous-loaded="true"]')).toHaveCount(2);
+  await stream.evaluate(el => { el.scrollTop = 150; });
+  for (const height of [844, 730, 844]) {
+    await page.setViewportSize({ width: 390, height });
+    await expect.poll(() => stream.boundingBox()).toEqual({ x: 0, y: 0, width: 390, height });
+    await expect(stream).toHaveJSProperty('scrollTop', 150);
+    const { data, info } = await sharp(await page.screenshot()).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const pixel = (row: number) => {
+      const start = (row * info.width + Math.floor(info.width / 2)) * info.channels;
+      return [...data.subarray(start, start + 3)];
+    };
+    expect(pixel(0)).toEqual([48, 96, 224]);
+    expect(pixel(info.height - 1)).toEqual([240, 128, 32]);
+  }
 });
 
 test('comic follows a drag before release and promotes the already visible neighbor in place', async ({ page, isMobile, browserName }) => {

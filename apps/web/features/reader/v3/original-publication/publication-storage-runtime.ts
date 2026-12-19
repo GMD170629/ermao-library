@@ -1,3 +1,4 @@
+import { readerSpeech } from '../reader-speech';
 import { emitReaderDebug } from '../../../../lib/reader/debug';
 import { PRIVATE_CACHE_PREFIX } from '../../../../lib/pwa/private-cache-namespace';
 import { IndexedDbPublicationStorage } from './indexeddb-publication-storage';
@@ -18,11 +19,13 @@ async function clearLegacyOriginalCaches(): Promise<void> {
 }
 
 export async function activateOriginalPublicationUser(namespace: string): Promise<void> {
+  readerSpeech.activate(namespace);
   await originalPublicationStorage.activate(namespace);
   await clearLegacyOriginalCaches();
 }
 
 export async function clearOriginalPublicationData(): Promise<void> {
+  readerSpeech.activate(null);
   await originalPublicationStorage.activate(null);
   await clearLegacyOriginalCaches();
 }

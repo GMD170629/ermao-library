@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 @preconcurrency import ErmaoShared
 
@@ -244,7 +245,9 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
         let catalog = ReaderSettingsCatalog.shared
         let sections = catalog.sections.filter { $0.panel == panel && $0.id != "reset" }
         let sectionIDs = Set(sections.map(\.id))
-        let definitions = catalog.settings
+        let definitions = catalog.settings.filter {
+            $0.section != "speech" || (session as? IosReflowableReaderSession)?.speech != nil
+        }
         let preferences = try? ReaderPreferencesJson.shared.decode(payload: editor.draft.canonicalJSON())
         let rows = preferences.map {
             IosReaderSettingRow.visible(
@@ -318,7 +321,17 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
         }?.value ?? stored
         let title = catalogText(key: setting.key, chinese: setting.chinese, english: setting.english)
         let identifier = setting.id == "preservePublisherStyles" ? "reader.setting.publisherStyles" : "reader.setting.\(setting.id)"
-        if setting.kind == "toggle" {
+        if setting.id == "speechVoice" {
+            ReaderSpeechVoicePicker(selected: editor.binding(\.speechVoice))
+                .accessibilityIdentifier(identifier)
+        } else if setting.id == "speechSpeed" {
+            let rate = editor.draft.speechSpeed
+            let maximum = Double(AVSpeechUtteranceMaximumSpeechRate / AVSpeechUtteranceDefaultSpeechRate)
+            Stepper(value: editor.binding(\.speechSpeed), in: 0.1 ... maximum, step: 0.1) {
+                Text(verbatim: "\(title)  \(rate.formatted(.number.precision(.fractionLength(1))))×")
+            }
+            .accessibilityIdentifier(identifier)
+        } else if setting.kind == "toggle" {
             Toggle(isOn: Binding(
                 get: { stored == "true" || stored == "system" },
                 set: { editor.changeSetting(setting, value: setting.id == "themeMode" ? ($0 ? "system" : "manual") : String($0)) }

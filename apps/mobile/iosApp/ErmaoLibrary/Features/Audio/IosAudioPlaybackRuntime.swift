@@ -20,6 +20,33 @@ final class AudioPlaybackRuntime: ObservableObject, AudioSystemMediaDelegate {
     let mediaAdapter: any AudioMediaStreamAdapter
     let progressAdapter: any AudioProgressAdapter
 
+    private weak var speech: IosReaderSpeech?
+
+    func presentSpeech(_ reader: IosReaderSpeech, title: String) {
+        if speech !== reader {
+            if snapshot.isPlaying { pause() }
+            do { try systemMedia.activate() }
+            catch {
+                Self.logger.error("Speech audio activation failed: \(error, privacy: .private)")
+                reader.stop()
+                reader.problem = "reader.speech.failed"
+                return
+            }
+            speech = reader
+        }
+        systemMedia.updateSpeech(title: title, playing: reader.state == .playing)
+    }
+
+    func dismissSpeech(_ reader: IosReaderSpeech) {
+        guard speech === reader else { return }
+        speech = nil
+        if snapshot.hasSession { systemMedia.updateNowPlaying(snapshot: snapshot, artwork: nil) }
+        else {
+            systemMedia.clearNowPlaying()
+            systemMedia.deactivate()
+        }
+    }
+
     private let engine: any AudioPlaybackEngine
     private let systemMedia: any AudioSystemMediaControlling
     private let backgroundPlaybackEnabled: Bool
@@ -454,6 +481,7 @@ final class AudioPlaybackRuntime: ObservableObject, AudioSystemMediaDelegate {
             )
         }
         apply(transition)
+        if case .playing = event, snapshot.isPlaying { speech?.stop() }
         switch event {
         case .ready, .seekCompleted:
             if let pending = pendingRemoteAcceptance,
@@ -480,58 +508,70 @@ final class AudioPlaybackRuntime: ObservableObject, AudioSystemMediaDelegate {
     }
 
     func audioSystemDidBeginInterruption() {
+        if let speech { speech.pause(); return }
         if userCommandsLocked { stopAndClear() } else { apply(stateMachine.pause()) }
     }
 
     /// The platform reports `shouldResume`; KMP policy intentionally keeps playback paused.
     func audioSystemDidEndInterruption(shouldResume: Bool) {
+        guard speech == nil else { return }
         apply(stateMachine.saveProgress(reason: .pause))
         _ = shouldResume
     }
 
     func audioSystemDidLoseRoute() {
+        if let speech { speech.pause(); return }
         if userCommandsLocked { stopAndClear() } else { apply(stateMachine.pause()) }
     }
     func audioSystemDidResetMediaServices() {
+        if let speech { speech.stop(); return }
         if userCommandsLocked { stopAndClear() } else { apply(stateMachine.reloadCurrentSource()) }
     }
 
     func audioSystemPlayRequested() -> MPRemoteCommandHandlerStatus {
+        if let speech { speech.resume(); return .success }
         guard !userCommandsLocked else { return .commandFailed }
         play(); return .success
     }
 
     func audioSystemPauseRequested() -> MPRemoteCommandHandlerStatus {
+        if let speech { speech.pause(); return .success }
         guard !userCommandsLocked else { return .commandFailed }
         pause(); return .success
     }
 
     func audioSystemStopRequested() -> MPRemoteCommandHandlerStatus {
+        if let speech { speech.stop(); return .success }
         stopAndClear(); return .success
     }
 
     func audioSystemSeekRequested(positionSeconds: Double) -> MPRemoteCommandHandlerStatus {
+        guard speech == nil else { return .commandFailed }
         guard !userCommandsLocked, positionSeconds.isFinite else { return .commandFailed }
         seekAbsolute(to: Int64(max(0, positionSeconds) * 1_000))
         return .success
     }
 
     func audioSystemSkipBackwardRequested() -> MPRemoteCommandHandlerStatus {
+        guard speech == nil else { return .commandFailed }
         guard !userCommandsLocked else { return .commandFailed }
         skipBackward(); return .success
     }
 
     func audioSystemSkipForwardRequested() -> MPRemoteCommandHandlerStatus {
+        guard speech == nil else { return .commandFailed }
         guard !userCommandsLocked else { return .commandFailed }
         skipForward(); return .success
     }
 
     func audioSystemPreviousRequested() -> MPRemoteCommandHandlerStatus {
+        guard speech == nil else { return .commandFailed }
         guard !userCommandsLocked else { return .commandFailed }
         previousChapter(); return .success
     }
 
     func audioSystemNextRequested() -> MPRemoteCommandHandlerStatus {
+        guard speech == nil else { return .commandFailed }
         guard !userCommandsLocked else { return .commandFailed }
         nextChapter(); return .success
     }
@@ -606,8 +646,10 @@ final class AudioPlaybackRuntime: ObservableObject, AudioSystemMediaDelegate {
                 }
                 await progressToAwait?.value
                 self.engine.teardown()
-                self.systemMedia.clearNowPlaying()
-                self.systemMedia.deactivate()
+                if self.speech == nil {
+                    self.systemMedia.clearNowPlaying()
+                    self.systemMedia.deactivate()
+                }
                 self.localMediaReferences.removeAll()
             }
             return
@@ -654,6 +696,7 @@ final class AudioPlaybackRuntime: ObservableObject, AudioSystemMediaDelegate {
         case .play:
             do {
                 try systemMedia.activate()
+                speech?.stop()
                 engine.play()
             } catch {
                 receive(.failed(
@@ -729,7 +772,7 @@ final class AudioPlaybackRuntime: ObservableObject, AudioSystemMediaDelegate {
                 ?? asset.apiPath
         }
         scheduleSleepWakeIfNeeded()
-        if snapshot.hasSession {
+        if speech == nil, snapshot.hasSession {
             systemMedia.updateNowPlaying(snapshot: snapshot, artwork: nil)
         }
     }

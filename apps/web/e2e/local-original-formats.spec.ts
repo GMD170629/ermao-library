@@ -1,3 +1,4 @@
+import { installSpeechEngine, revealReaderControls } from './reader-controls';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, test, type Page, type Route } from '@playwright/test';
@@ -192,6 +193,23 @@ async function visibleReaderFrame(page: Page) {
 }
 
 for (const fixture of fixtures) {
+  test(`Readium speech reads the local ${fixture.format.toUpperCase()} publication`, async ({ page }) => {
+    const bytes = await readFile(resolve(process.cwd(), '../..', fixture.path));
+    const requests: string[] = [];
+    await installSpeechEngine(page);
+    await installFixtureRoutes(page, fixture, bytes, requests);
+    await page.goto(`/reader/${fixture.format}-local-resource`);
+    const frame = await visibleReaderFrame(page);
+    await revealReaderControls(page);
+    const text = await frame.contentFrame().locator('body').innerText();
+    await page.getByRole('button', { name: '开始朗读' }).click();
+    await expect(page.locator('body')).toHaveAttribute('data-spoken', /\S/);
+    const spoken = await page.locator('body').getAttribute('data-spoken');
+    expect(text.replace(/\s/g, '')).toContain(spoken?.replace(/\s/g, ''));
+    await page.getByRole('button', { name: '结束朗读' }).click();
+    expect(requests.filter((path) => /\/publication\/(?:manifest|positions|chapter)/.test(path))).toEqual([]);
+  });
+
   test(`${fixture.format.toUpperCase()} opens its original locally with TOC, positions and jumps`, async ({ page }, testInfo) => {
     const bytes = await readFile(resolve(process.cwd(), '../..', fixture.path));
     const requests: string[] = [];

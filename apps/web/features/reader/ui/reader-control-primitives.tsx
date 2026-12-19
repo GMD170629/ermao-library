@@ -41,7 +41,7 @@ export function ReaderControlNavButton({ icon: Icon, label, ariaLabel, active = 
         data-reader-dock-surface="true"
         data-reader-dock-selection-surface={selected ? 'true' : undefined}
         className={cn(
-          'flex h-full min-w-0 w-full flex-col items-center justify-center gap-1 px-1 transition-colors',
+          'flex h-full min-w-0 w-full flex-col items-center justify-center gap-1 transition-colors',
           layout === 'dock' ? 'rounded-[0.95rem]' : 'rounded-2xl',
           selected
             ? 'shuku-reader-accent-selected'
@@ -49,7 +49,7 @@ export function ReaderControlNavButton({ icon: Icon, label, ariaLabel, active = 
         )}
       >
         <Icon size={layout === 'dock' ? 19 : 20} strokeWidth={1.8} fill={active ? 'currentColor' : 'none'} />
-        <span className="max-w-full truncate">{label}</span>
+        <span className="max-w-full text-balance leading-tight max-[380px]:text-[11px]">{label}</span>
       </span>
     </button>
   );
@@ -107,9 +107,15 @@ export function ReaderSegmentedControl<T extends string>({ ariaLabel, ariaDescri
       aria-label={ariaLabel}
       aria-describedby={ariaDescribedBy}
       aria-disabled={disabled}
-      className={cn('shuku-reader-control-border grid min-w-0 gap-1 rounded-xl border p-1', dark ? 'bg-white/[0.07]' : 'bg-stone-900/[0.055]', disabled && 'opacity-45', className)}
+      className={cn(
+        'shuku-reader-control-border min-w-0 gap-1 rounded-xl border p-1',
+        behavior === 'tabs' ? 'grid' : 'flex flex-wrap',
+        dark ? 'bg-white/[0.07]' : 'bg-stone-900/[0.055]',
+        disabled && 'opacity-60',
+        className
+      )}
       style={{
-        gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))`,
+        gridTemplateColumns: behavior === 'tabs' ? `repeat(${options.length}, minmax(0, 1fr))` : undefined,
         minHeight: 'var(--visual-component-reader-controls-compact-control-height)'
       }}
     >
@@ -127,14 +133,16 @@ export function ReaderSegmentedControl<T extends string>({ ariaLabel, ariaDescri
             disabled={disabled || option.disabled}
             onClick={() => onChange(option.value)}
             className={cn(
-              'flex min-h-9 min-w-0 items-center justify-center gap-1 rounded-lg px-1 text-xs font-medium transition active:scale-[0.97] disabled:pointer-events-none disabled:opacity-35',
+              'flex min-h-9 min-w-0 items-center justify-center gap-1 rounded-lg px-1 text-xs font-medium transition active:scale-[0.97] disabled:pointer-events-none',
+              behavior === 'choice' && 'flex-auto max-[380px]:px-0.5',
+              !disabled && option.disabled && 'opacity-35',
               selected
                 ? dark ? 'shuku-reader-accent-selected shadow-sm' : 'shuku-reader-accent-text bg-white shadow-sm'
                 : dark ? 'opacity-65 hover:bg-white/[0.07] hover:opacity-100' : 'opacity-60 hover:bg-white/55 hover:opacity-100'
             )}
           >
             {Icon ? <Icon size={15} strokeWidth={1.8} /> : null}
-            <span className="truncate">{option.label}</span>
+            <span className={behavior === 'tabs' ? 'truncate' : 'min-w-0 text-balance [overflow-wrap:anywhere]'}>{option.label}</span>
           </button>
         );
       })}

@@ -13,9 +13,11 @@ import {
 } from '@shuku/reader-core';
 import { preferencesToReaderSettings, readerSettingsToPreferences } from './v3/presentation';
 
-import { BookOpen, Bookmark, Check, ChevronDown, ChevronLeft, ChevronRight, Highlighter, ListTree, Minus, NotebookPen, Palette, Plus, Settings, SlidersHorizontal, Trash2, Type, X, type LucideIcon } from 'lucide-react';
+import type { SpeechStatus } from './v3/reader-speech';
+import { Headphones, Pause, BookOpen, Bookmark, Check, ChevronDown, ChevronLeft, ChevronRight, Highlighter, ListTree, Minus, NotebookPen, Palette, Plus, Settings, SlidersHorizontal, Trash2, Type, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type SyntheticEvent } from 'react';
 import { cn } from '../../components/ui/cn';
+import { Select } from '../../components/ui/select';
 import { ResourceSelect } from '../../components/ui/resource-select';
 import { useI18n } from '../../i18n/provider';
 import { isDarkReaderTheme, readerThemeSurfaces } from './reader-theme';
@@ -60,6 +62,7 @@ export type ReaderControls = {
 };
 
 export type ReaderSettings = {
+  speech: ReaderPreferences['speech'];
   theme: ReaderTheme;
   manualTheme: ReaderTheme;
   themeMode: ReaderPreferences['appearance']['themeMode'];
@@ -116,6 +119,8 @@ export type ReaderShellEvents = {
 };
 
 type ReaderShellProps = {
+  speechNotice?: string;
+  speech?: { status?: SpeechStatus; toggle: () => void };
   readerType: ReaderKind;
   progress: ReaderProgress;
   progressExtra?: Record<string, unknown>;
@@ -158,7 +163,6 @@ export type ReaderResourceNavigation = {
   onSelectItem: (item: ReaderNavigationItem) => void;
 };
 
-const readerBottomAreaHeight = 'calc(5.75rem + var(--shuku-safe-area-bottom))';
 const readerBottomControlsMaxWidth = 'max-w-5xl';
 const progressJumpDebounceMs = 160;
 type ReaderPanel = 'toc' | 'bookmarks' | 'notes' | 'appearance' | 'settings' | 'annotations';
@@ -247,7 +251,7 @@ function remainingTimeLabel(seconds: number, locale: string) {
     : `${hours} hr${remainder ? ` ${remainder} min` : ''} left`;
 }
 
-export function ReaderShell({ readerType, progress, progressExtra = {}, controls, settings, capabilities = null, readingDirection, onBack, onSettingsChange, onResetSettings, interactionBlocked = false, horizontalPaging = 'shell-discrete', navigationItems, resourceNavigation, bookmarkActive = false, currentBookmarkId = null, bookmarks = [], canBookmark = false, onToggleBookmark, onJumpBookmark, onRemoveBookmark, children }: ReaderShellProps) {
+export function ReaderShell({ speechNotice, speech, readerType, progress, progressExtra = {}, controls, settings, capabilities = null, readingDirection, onBack, onSettingsChange, onResetSettings, interactionBlocked = false, horizontalPaging = 'shell-discrete', navigationItems, resourceNavigation, bookmarkActive = false, currentBookmarkId = null, bookmarks = [], canBookmark = false, onToggleBookmark, onJumpBookmark, onRemoveBookmark, children }: ReaderShellProps) {
   const { t: i18nAttribute } = useAttributeI18n();
   const { locale } = useI18n();
   const controlsVisibleRef = useRef(false);
@@ -338,11 +342,10 @@ export function ReaderShell({ readerType, progress, progressExtra = {}, controls
   const zoomedPannable = readerType === 'pdf'
     ? settings.pdfZoom > 1
     : readerType === 'comic' && settings.comicZoom > 1;
-  const usesCompactPassiveProgress = readerType === 'reflowable' || readerType === 'comic';
-  const passiveProgressAreaHeight = usesCompactPassiveProgress ? 'calc(2.75rem + var(--shuku-safe-area-bottom))' : readerBottomAreaHeight;
-  const reserveTextFooter = readerType === 'reflowable'
-    && (settings.ebookFlow === 'scrolled' || settings.writingMode === 'vertical')
-    && (settings.progressStyle !== 'hidden' || settings.showClock);
+  const scrolled = readerType === 'reflowable'
+    ? settings.ebookFlow === 'scrolled' || settings.writingMode === 'vertical'
+    : readerType === 'comic' && settings.comicFlow === 'scrolled';
+  const showStatus = settings.progressStyle !== 'hidden' || settings.showClock;
   const supportsTextAnnotations = readerType !== 'comic';
   const accentColor = themeSurface.accent;
   const pageWidth = readerType === 'reflowable'
@@ -699,29 +702,21 @@ export function ReaderShell({ readerType, progress, progressExtra = {}, controls
 
   return (
     <div
-      className={cn('fixed inset-x-0 top-0 z-50 h-dvh min-h-0 overflow-clip transition-colors', themeSurface.textClass)}
+      className={cn('fixed inset-0 z-50 min-h-0 overflow-clip transition-colors', themeSurface.textClass)}
       data-reader-shell="v3"
       data-reader-theme={settings.theme}
       data-reader-kind={readerType}
+      data-reader-flow={scrolled ? 'scrolled' : 'paginated'}
+      data-reader-status={showStatus}
       data-reader-horizontal-paging={horizontalPaging}
       style={{
         backgroundColor: themeSurface.background
       }}
     >
       <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 z-[120]"
-        data-reader-top-safe-area="true"
-        style={{
-          backgroundColor: themeSurface.background,
-          height: 'var(--shuku-safe-area-top)'
-        }}
-      />
-      <div
         className="relative flex h-full min-h-0 flex-col overflow-clip"
         style={{
           backgroundColor: themeSurface.background,
-          paddingTop: 'var(--shuku-safe-area-top)',
           paddingLeft: 'var(--shuku-safe-area-left)',
           paddingRight: 'var(--shuku-safe-area-right)'
         }}
@@ -809,7 +804,6 @@ export function ReaderShell({ readerType, progress, progressExtra = {}, controls
         ref={readerViewportRef}
         className="min-h-0 flex-1 w-full overflow-hidden"
         data-reader-viewport="stable"
-        style={reserveTextFooter ? { '--reader-footer-height': passiveProgressAreaHeight } as CSSProperties : undefined}
         aria-hidden={panel ? true : undefined}
         {...inertWhen(Boolean(panel) && readerType !== 'reflowable')}
       >
@@ -830,7 +824,7 @@ export function ReaderShell({ readerType, progress, progressExtra = {}, controls
 
       <div
         className={cn(
-          'pointer-events-none absolute inset-x-0 top-0 z-20 px-3 py-2 transition duration-200 motion-reduce:transition-none md:px-5',
+          'shuku-reader-safe-controls pointer-events-none absolute inset-x-0 top-0 z-20 py-2 transition duration-200 motion-reduce:transition-none',
           dark ? 'text-[color:var(--visual-reader-text-primary)]' : 'text-stone-900'
         )}
         style={{
@@ -857,9 +851,14 @@ export function ReaderShell({ readerType, progress, progressExtra = {}, controls
           >
             <ChevronLeft size={22} />
           </button>
-          <span className="pointer-events-none absolute inset-x-12 truncate px-2 text-center text-sm font-medium md:hidden">
+          <span className={cn("pointer-events-none absolute truncate px-2 text-center text-sm font-medium md:hidden", speech ? "inset-x-24" : "inset-x-12")}>
             {currentNavigationLabel ?? progressPageLabel(progress)}
           </span>
+          {speech ? <button type="button" onClick={speech.toggle}
+            className="ml-auto flex size-11 shrink-0 items-center justify-center rounded-full transition active:scale-[0.97]"
+            aria-label={speech.status === 'starting' ? i18nAttribute('取消朗读') : speech.status === 'playing' ? i18nAttribute('结束朗读') : speech.status === 'paused' ? i18nAttribute('继续朗读') : i18nAttribute('开始朗读')}>
+            {speech.status === 'starting' ? <X size={20} /> : speech.status === 'playing' ? <Pause size={20} /> : <Headphones size={20} />}
+          </button> : null}
           <button
             type="button"
             disabled={!canBookmark || !onToggleBookmark}
@@ -874,31 +873,22 @@ export function ReaderShell({ readerType, progress, progressExtra = {}, controls
       </div>
 
       <div
-        className="shuku-reader-bottom-bleed pointer-events-none absolute inset-x-0 z-10 px-3 py-3 transition duration-200 motion-reduce:transition-none md:px-5 md:py-4"
+        className="shuku-reader-bottom-bleed shuku-reader-safe-controls pointer-events-none absolute inset-x-0 z-10 transition duration-200 motion-reduce:transition-none"
         style={{
-          height: passiveProgressAreaHeight,
-          paddingBottom: 'calc(0.75rem + var(--shuku-safe-area-bottom))',
-          paddingLeft: 'calc(0.75rem + var(--shuku-safe-area-left))',
-          paddingRight: 'calc(0.75rem + var(--shuku-safe-area-right))',
           transform: controlsVisible ? 'translateY(100%)' : 'translateY(0)',
           opacity: controlsVisible ? 0 : 1
         }}
         aria-hidden={controlsVisible}
       >
-        <div className={cn('mx-auto flex h-full flex-col gap-3', readerBottomControlsMaxWidth)}>
-          {selectedProgressLabel || settings.showClock ? (
-            <div className="flex items-center justify-between gap-3 text-[11px] opacity-60 md:text-xs">
-              <span className="truncate">{selectedProgressLabel}</span>
-              {settings.showClock ? <time className="shrink-0 tabular-nums">{clockLabel}</time> : null}
-            </div>
-          ) : null}
-          <div className="min-h-0 flex-1" aria-hidden="true" />
+        <div className={cn('mx-auto flex h-full items-center gap-3 text-[11px] leading-4 md:text-xs', readerBottomControlsMaxWidth)}>
+          {selectedProgressLabel ? <span className="truncate">{selectedProgressLabel}</span> : null}
+          {settings.showClock ? <time className="ml-auto shrink-0 tabular-nums">{clockLabel}</time> : null}
         </div>
       </div>
 
       <div
         className={cn(
-          'shuku-reader-bottom-bleed shuku-reader-bottom-console pointer-events-none absolute inset-x-0 px-3 pt-2 md:px-5',
+          'shuku-reader-safe-controls shuku-reader-bottom-console pointer-events-none absolute inset-x-0 bottom-0 pt-2',
           panel ? 'z-40' : 'z-20',
           dark ? 'text-[color:var(--visual-reader-text-primary)]' : 'text-stone-900'
         )}
@@ -932,10 +922,6 @@ export function ReaderShell({ readerType, progress, progressExtra = {}, controls
               key={panel}
               className="shuku-reader-control-workspace shuku-reader-panel-surface flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden overscroll-contain p-[var(--visual-component-reader-controls-content-inset)] md:p-5"
               data-reader-panel-surface="true"
-              style={{
-                paddingLeft: 'calc(var(--visual-component-reader-controls-content-inset) + var(--shuku-safe-area-left))',
-                paddingRight: 'calc(var(--visual-component-reader-controls-content-inset) + var(--shuku-safe-area-right))'
-              }}
               onClick={stopControlEvent}
             >
               <div className="flex items-center justify-between gap-3">
@@ -1097,7 +1083,7 @@ export function ReaderShell({ readerType, progress, progressExtra = {}, controls
               ) : null}
 
               {panel === 'appearance' || panel === 'settings' ? (
-                <ReaderPreferencesPanel panel={panel} settings={settings} readerType={readerType} dark={dark}
+                <ReaderPreferencesPanel speechAvailable={Boolean(speech)} panel={panel} settings={settings} readerType={readerType} dark={dark}
                   updateSettings={updateSettings} onResetSettings={onResetSettings} keepControlsOpen={keepControlsOpen}
                   pageWidthMaximum={pageWidthMaximum} mobilePageWidth={mobilePageWidth} wakeLockSupported={wakeLockSupported}
                   canZoom={capabilities?.canZoom !== false} supportedControls={capabilities?.supportedControls} />
@@ -1210,9 +1196,9 @@ export function ReaderShell({ readerType, progress, progressExtra = {}, controls
           </div>
             </div>
 
-      {bookmarkNotice ? (
+      {speechNotice || bookmarkNotice ? (
         <div role="status" className={cn('shuku-reader-control-border pointer-events-none absolute inset-x-0 z-30 mx-auto w-fit rounded-full border px-4 py-2 text-xs font-medium shadow-lg backdrop-blur-xl', dark ? 'bg-[var(--visual-reader-surface)]' : 'bg-white/90')} style={{ bottom: 'calc(6rem + var(--shuku-safe-area-bottom))' }}>
-          {bookmarkNotice}
+          {speechNotice || bookmarkNotice}
         </div>
       ) : null}
 
@@ -1263,9 +1249,9 @@ function CompactSettingOptions({ label, value, options, onChange, dark, disabled
   const { t: i18nAttribute } = useAttributeI18n();
   const descriptionId = useId();
   return (
-    <div className={cn('space-y-1', disabled && 'opacity-45')}>
-      <div className="flex items-center gap-3">
-        <span className="w-9 shrink-0 text-xs font-medium opacity-55">{i18nAttribute(label)}</span>
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <span className="min-w-12 text-xs font-medium opacity-55">{i18nAttribute(label)}</span>
         <ReaderSegmentedControl
           ariaLabel={i18nAttribute(label)}
           ariaDescribedBy={description ? descriptionId : undefined}
@@ -1278,11 +1264,11 @@ function CompactSettingOptions({ label, value, options, onChange, dark, disabled
           onChange={onChange}
           dark={dark}
           disabled={disabled}
-          className={cn('flex-1', options.length <= 3 && 'min-[900px]:max-w-[32rem]')}
+          className={cn('flex-auto', options.length <= 3 && 'min-[900px]:max-w-[32rem]')}
         />
       </div>
-      {!options.some((option) => option.value === value) ? <p className="pl-12 text-xs">{value}</p> : null}
-      {description ? <p id={descriptionId} className="pl-12 text-[11px] leading-4 opacity-55">{description}</p> : null}
+      {!options.some((option) => option.value === value) ? <p className="text-xs">{value}</p> : null}
+      {description ? <p id={descriptionId} className="text-[11px] leading-4 opacity-55">{description}</p> : null}
     </div>
   );
 }
@@ -1291,7 +1277,7 @@ function CompactStepper({ label, value, onMinus, onPlus, dark, disabled = false 
   const { t: i18nAttribute } = useAttributeI18n();
   return (
     <div className="flex items-center gap-3 min-[900px]:max-w-[32rem]">
-      <span className="w-9 shrink-0 text-xs font-medium opacity-55">{i18nAttribute(label)}</span>
+      <span className="min-w-12 shrink-0 text-xs font-medium opacity-55">{i18nAttribute(label)}</span>
       <div className={cn('shuku-reader-control-border flex min-w-0 flex-1 items-center rounded-xl border p-1', dark ? 'bg-white/[0.07]' : 'bg-stone-900/[0.055]')}>
         <button type="button" disabled={disabled} onClick={onMinus} className={cn('flex h-9 w-9 items-center justify-center rounded-lg transition active:scale-[0.97]', dark ? 'hover:bg-white/10' : 'hover:bg-white/60')} aria-label={i18nAttribute("{value0}减少", { value0: label })}>
           <Minus size={14} />
@@ -1320,7 +1306,7 @@ function CompactRangeSetting({ label, value, minimum, maximum, step, suffix, dis
   return (
     <div className={cn('min-[900px]:max-w-[32rem]', disabled && 'opacity-55')}>
       <div className="flex items-center gap-3">
-        <span className="w-9 shrink-0 text-xs font-medium opacity-55">{label}</span>
+        <span className="min-w-12 shrink-0 text-xs font-medium opacity-55">{label}</span>
         <label className={cn('shuku-reader-control-border flex min-w-0 flex-1 items-center gap-3 rounded-xl border px-3', dark ? 'bg-white/[0.07]' : 'bg-stone-900/[0.055]')}>
           <input
             aria-label={label}
@@ -1336,7 +1322,7 @@ function CompactRangeSetting({ label, value, minimum, maximum, step, suffix, dis
           <span className="w-14 shrink-0 text-right text-xs tabular-nums">{value}{suffix}</span>
         </label>
       </div>
-      {description ? <p className="ml-12 mt-1 text-[11px] leading-4 opacity-55">{description}</p> : null}
+      {description ? <p className="mt-1 text-[11px] leading-4 opacity-55">{description}</p> : null}
     </div>
   );
 }
@@ -1482,16 +1468,53 @@ function comicNavButtonClass(selected: boolean, dark: boolean) {
   );
 }
 
-function ReaderPreferencesPanel({ panel, settings, readerType, dark, updateSettings, onResetSettings, keepControlsOpen, pageWidthMaximum, mobilePageWidth, wakeLockSupported, canZoom, supportedControls: adapterSupportedControls }: {
-  panel: 'appearance' | 'settings'; settings: ReaderSettings; readerType: ReaderKind; dark: boolean;
+function ReaderVoiceSelect({ value, change, dark }: {
+  dark: boolean;
+  value: ReaderSettings['speech']['voice'];
+  change: (voice: ReaderSettings['speech']['voice']) => void;
+}) {
+  const { t } = useAttributeI18n();
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  useEffect(() => {
+    const engine = window.speechSynthesis;
+    if (!engine) return;
+    const refresh = () => setVoices(engine.getVoices());
+    refresh();
+    engine.addEventListener('voiceschanged', refresh);
+    return () => engine.removeEventListener('voiceschanged', refresh);
+  }, []);
+  const selected = voices.findIndex((voice) => voice.voiceURI === value?.id && voice.lang === value.language);
+  return <div className="flex min-h-11 items-center justify-between gap-4">
+    <span className="shrink-0">{t('音色')}</span>
+    <Select ariaLabel="音色" className="min-w-0" triggerClassName="min-h-11"
+      tone={dark ? 'dark' : 'light'} align="right"
+      value={String(value && selected < 0 ? -2 : selected)}
+      options={[
+        { value: '-1', label: t('默认音色'), translate: false },
+        ...(value && selected < 0 ? [{ value: '-2', disabled: true, label: value.id + ' · ' + t('不可用'), translate: false }] : []),
+        ...voices.map((voice, index) => ({
+          value: String(index),
+          label: voice.name + ' · ' + voice.lang + (voice.localService ? '' : ' · ' + t('需联网')),
+          translate: false
+        }))
+      ]}
+      onChange={(index) => {
+        const voice = voices[Number(index)];
+        change(voice ? { id: voice.voiceURI, language: voice.lang } : null);
+      }} />
+  </div>;
+}
+
+function ReaderPreferencesPanel({ speechAvailable, panel, settings, readerType, dark, updateSettings, onResetSettings, keepControlsOpen, pageWidthMaximum, mobilePageWidth, wakeLockSupported, canZoom, supportedControls: adapterSupportedControls }: {
+  speechAvailable: boolean; panel: 'appearance' | 'settings'; settings: ReaderSettings; readerType: ReaderKind; dark: boolean;
   updateSettings: (value: Partial<ReaderSettings>) => void;
   onResetSettings?: () => void | Promise<void>; keepControlsOpen: () => void;
   pageWidthMaximum: number; mobilePageWidth: boolean; wakeLockSupported: boolean; canZoom: boolean; supportedControls?: readonly string[];
 }) {
-  const { t } = useAttributeI18n();
+  const { t, locale } = useAttributeI18n();
   const [advanced, setAdvanced] = useState(false);
   const preferences = readerSettingsToPreferences(settings);
-  const sections = READER_SETTINGS_CATALOG.sections.filter((section) => section.panel === panel);
+  const sections = READER_SETTINGS_CATALOG.sections.filter((section) => section.panel === panel && (section.id !== 'speech' || speechAvailable));
   function update(id: ReaderSettingId, value: string) {
     if (id === 'theme') {
       const next = changeReaderSetting(preferences, id, value);
@@ -1524,6 +1547,14 @@ function ReaderPreferencesPanel({ panel, settings, readerType, dark, updateSetti
     const description = state.reason && actionableReasons.includes(state.reason)
       ? t(READER_SETTINGS_CATALOG.availabilityReasons[state.reason]['zh-CN'])
       : undefined;
+    if (id === 'speechVoice') return <ReaderVoiceSelect key={id} dark={dark} value={settings.speech.voice}
+      change={(voice) => updateSettings({ speech: { ...settings.speech, voice } })} />;
+    if (id === 'speechSpeed') {
+      const speed = settings.speech.speed;
+      const step = (delta: number) => update(id, String(Math.min(10, Math.max(0.1, Math.round((speed + delta) * 10) / 10))));
+      return <CompactStepper key={id} label={label} value={speed.toLocaleString(locale, { minimumFractionDigits: 1 }) + '×'}
+        onMinus={() => step(-0.1)} onPlus={() => step(0.1)} dark={dark} />;
+    }
     if (id === 'theme') return <ThemeSwatches key={id} value={settings.theme} onChange={(value) => update(id, value)} dark={dark} />;
     if (setting.kind === 'action') return onResetSettings ? <button key={id} type="button" onClick={() => { void onResetSettings(); keepControlsOpen(); }} className="min-h-11 w-full" aria-label={label}>{label}</button> : null;
     if (setting.kind === 'toggle') {

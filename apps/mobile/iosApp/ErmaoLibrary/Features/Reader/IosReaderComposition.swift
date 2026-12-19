@@ -12,6 +12,7 @@ struct IosReaderLaunchRequest: Identifiable, Equatable, Sendable {
     let displayTitle: String
     let managedDownloadRecordID: String?
     let initialTargetPayload: String?
+    var startSpeech: Bool
 
     init(
         context: ContentRequestContext,
@@ -19,7 +20,8 @@ struct IosReaderLaunchRequest: Identifiable, Equatable, Sendable {
         resourceID: String,
         displayTitle: String,
         managedDownloadRecordID: String? = nil,
-        initialTargetPayload: String? = nil
+        initialTargetPayload: String? = nil,
+        startSpeech: Bool = false
     ) {
         self.context = context
         self.bookID = bookID
@@ -27,6 +29,7 @@ struct IosReaderLaunchRequest: Identifiable, Equatable, Sendable {
         self.displayTitle = displayTitle
         self.managedDownloadRecordID = managedDownloadRecordID
         self.initialTargetPayload = initialTargetPayload
+        self.startSpeech = startSpeech
     }
 
     var id: String { "\(context.namespaceKey)|\(resourceID)" }
@@ -159,6 +162,42 @@ final class IosReaderComposition: ObservableObject {
         IosReaderBootstrapHost(request: request, composition: self)
     }
 
+    weak var audio: AudioPlaybackRuntime?
+    @Published private(set) var listening: IosReflowableReaderSession?
+    private(set) var listeningRequest: IosReaderLaunchRequest?
+    private var releaseTask: Task<Void, Never>?
+
+    private func playbackChanged(_ reader: IosReflowableReaderSession, request: IosReaderLaunchRequest) {
+        guard let speech = reader.speech else { return }
+        if speech.retained {
+            if listening !== reader { listening?.speech?.stop() }
+            var returnRequest = request
+            returnRequest.startSpeech = false
+            listeningRequest = returnRequest
+            listening = reader
+            audio?.presentSpeech(speech, title: reader.displayTitle)
+        } else if listening === reader && !speech.active {
+            audio?.dismissSpeech(speech)
+            listening = nil
+            listeningRequest = nil
+            if reader.detached {
+                let prior = releaseTask
+                releaseTask = Task {
+                    await prior?.value
+                    do { try await reader.close() }
+                    catch { Self.logger.error("Speech close failed: \(error, privacy: .private)") }
+                }
+            }
+        }
+    }
+
+    fileprivate func reattach(_ request: IosReaderLaunchRequest) -> IosReflowableReaderSession? {
+        guard let listening, listening.detached, listeningRequest?.id == request.id,
+              request.initialTargetPayload == nil, downloads?.isCurrent(request.context) != false else { return nil }
+        listening.reattach(startSpeech: request.startSpeech)
+        return listening
+    }
+
     private weak var activeHost: IosReaderBootstrapHost?
 
     fileprivate func didStart(_ host: IosReaderBootstrapHost) {
@@ -166,7 +205,10 @@ final class IosReaderComposition: ObservableObject {
     }
 
     func closeActiveReader() async {
+        listening?.speech?.stop()
         await activeHost?.shutdown()
+        await releaseTask?.value
+        releaseTask = nil
         activeHost = nil
     }
 
@@ -495,7 +537,7 @@ final class IosReaderComposition: ObservableObject {
                 deviceIdentity: deviceIdentity
             ))
         }
-        return .reflowable(IosReflowableReaderSession(
+        let reader = IosReflowableReaderSession(
             resourceID: source.resourceId,
             displayTitle: source.displayTitle,
             sourceFormat: exactSourceFormat,
@@ -512,11 +554,24 @@ final class IosReaderComposition: ObservableObject {
             ),
             remoteSnapshot: sessionRemoteSnapshot,
             initialTarget: ErmaoShared.PublicKt.decodeReaderLaunchTarget(payload: request.initialTargetPayload),
+            speechSession: TtsSession(readerSessionId: UUID().uuidString, namespace: namespace,
+                                      bookId: request.bookID, resourceId: source.resourceId),
+            startSpeech: request.startSpeech,
             namespaceKey: request.context.namespaceKey,
             bookID: request.bookID,
             publishProgressUpdate: { ReaderProgressPresentationCenter.shared.publish($0) },
             deviceIdentity: deviceIdentity
-        ))
+        )
+        reader.speechChanged = { [weak self, weak reader] in
+            guard let reader else { return }
+            self?.playbackChanged(reader, request: request)
+        }
+        reader.speechPreferencesChanged = { [weak self, weak reader] preferences in
+            guard let self, listening !== reader,
+                  listeningRequest?.context.namespaceKey == request.context.namespaceKey else { return }
+            listening?.speech?.configure(preferences)
+        }
+        return .reflowable(reader)
     }
 
     private static func sharedSource(_ existing: IosManagedPublication) -> ErmaoShared.ReaderSource {
@@ -673,6 +728,10 @@ final class IosReaderBootstrapHost: ObservableObject {
         guard !started, !closed else { return }
         started = true
         composition.didStart(self)
+        if let retained = composition.reattach(request) {
+            state = .ready(.reflowable(retained))
+            return
+        }
         do {
             if request.managedDownloadRecordID == nil {
                 try await prepareReaderLaunch()
@@ -823,7 +882,7 @@ final class IosReaderBootstrapHost: ObservableObject {
     private func managedRequest(_ record: ManagedDownloadRecord) -> IosReaderLaunchRequest {
         IosReaderLaunchRequest(context: request.context, bookID: request.bookID, resourceID: request.resourceID,
                               displayTitle: request.displayTitle, managedDownloadRecordID: record.id,
-                              initialTargetPayload: request.initialTargetPayload)
+                              initialTargetPayload: request.initialTargetPayload, startSpeech: request.startSpeech)
     }
 
     func retryDownload() {

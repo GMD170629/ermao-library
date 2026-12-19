@@ -319,6 +319,8 @@ extension IosReaderPreferences {
         "epub.letterSpacing": "letterSpacing",
         "epub.lineHeight": "lineHeight",
         "epub.optimization.deduplicateIndent": "deduplicateIndent",
+        "speech.speed": "speechSpeed",
+        "speech.voice": "speechVoice",
         "epub.optimization.enabled": "smartOptimization",
         "epub.optimization.indentUnindented": "indentUnindented",
         "epub.pageMargin": "pageMargin",

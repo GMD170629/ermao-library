@@ -106,7 +106,9 @@ ts += "export type ReaderSettingAvailabilityContext = Readonly<{ morphology: 're
 ts += "import { normalizeReaderPreferences } from './preferences';\nimport type { ReaderPreferences } from './types';\n"
 ts += "export function readerSettingValue(preferences: ReaderPreferences, id: ReaderSettingId): string {\n  switch (id) {\n"
 for row in rows:
-    if row['path']: ts += f"    case {quote(row['id'])}: return String(preferences.{row['path']});\n"
+    if row['kind'] == 'voice':
+        ts += f"    case {quote(row['id'])}: return preferences.{row['path']}?.id ?? '';\n"
+    elif row['path']: ts += f"    case {quote(row['id'])}: return String(preferences.{row['path']});\n"
 ts += "    case 'reset': return '';\n  }\n}\n"
 ts += "export function changeReaderSetting(preferences: ReaderPreferences, id: ReaderSettingId, value: string): ReaderPreferences {\n  switch (id) {\n"
 def ts_copy(parts, value, prefix='preferences'):
@@ -115,6 +117,9 @@ def ts_copy(parts, value, prefix='preferences'):
     return '{ ...'+prefix+', '+field+': '+replacement+' }'
 for row in rows:
     if not row['path']: continue
+    if row['kind'] == 'voice':
+        ts += f"    case {quote(row['id'])}: throw new TypeError('Voice requires an identifier and language');\n"
+        continue
     typ = field_type(row['path'])
     value = 'value === \'true\'' if typ == 'Boolean' else 'Number(value)' if typ in ('Int','Double') else 'value'
     ts += f"    case {quote(row['id'])}: return normalizeReaderPreferences({ts_copy(row['path'].split('.'), value)});\n"
@@ -279,7 +284,7 @@ for s in sections.values():
     args = [s['id'],s['panel'],'reader.catalog.section.'+s['id'],s['label']['zh-CN'],s['label']['en-US']]
     kt += '        ReaderSettingSection('+', '.join(map(quote,args))+', '+str(s['advanced']).lower()+'),\n'
 android_only_sections = ', '.join(quote(s['id']) for s in sections.values() if 'platform' in s)
-kt += '    )\n    val sections = androidSections.filterNot { it.id in setOf(' + android_only_sections + ') }\n'
+kt += '    )\n    val sections = androidSections' + ('.filterNot { it.id in setOf(' + android_only_sections + ') }' if android_only_sections else '') + '\n'
 kt += '    val availabilityReasons: Map<String, ReaderAvailabilityReasonDefinition> = mapOf(\n'
 for name, label in availability_reasons.items():
     kt += '        '+quote(name)+' to ReaderAvailabilityReasonDefinition('+', '.join(map(quote,[name,'reader.catalog.reason.'+name,label['zh-CN'],label['en-US']]))+'),\n'

@@ -231,6 +231,11 @@ test('PDF above the former page count limit opens and resets a zoomed document o
         pdf: { ...DEFAULT_READER_PREFERENCES.pdf, fit: 'width', zoom: 2, pageWidth: 700 }
       }
     });
+    // Auto margins center short pages, but must collapse on both axes when zoomed.
+    assert.equal(container.style.display, 'flex');
+    assert.equal(container.style.flexDirection, 'column');
+    assert.equal(container.children[0]?.style.margin, 'auto');
+    assert.equal(container.children[0]?.style.flex, 'none');
     assert.equal(container.children[0]?.style.width, '1400px');
     container.scrollTop = 420;
 

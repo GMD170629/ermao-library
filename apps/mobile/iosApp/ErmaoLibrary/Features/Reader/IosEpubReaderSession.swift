@@ -107,6 +107,12 @@ struct IosReaderPreferences: Codable, Equatable, Sendable {
     var paragraphSpacing = 0.0
     var textAlignment = IosReaderTextAlignment.publisher
     var preservePublisherStyles = false
+    struct SpeechVoice: Codable, Equatable, Hashable, Sendable {
+        let id: String
+        let language: String
+    }
+    var speechSpeed = 1.0
+    var speechVoice: SpeechVoice?
     var smartOptimization = true
     var deduplicateIndent = true
     var indentUnindented = true
@@ -472,6 +478,15 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     private let namespaceKey: String
     private let bookID: String
     private let publishProgressUpdate: @MainActor (ErmaoShared.ReaderProgressPresentationUpdate) -> Void
+    private let speechSession: TtsSession?
+    private var pendingSpeech = false
+    private var followsSpeech = true
+    private var speechNavigation: Task<Void, Never>?
+    private(set) var detached = false
+    private(set) var speech: IosReaderSpeech?
+    var speechChanged: (() -> Void)?
+    var speechPreferencesChanged: ((IosReaderPreferences) -> Void)?
+    @Published var speechUnavailable = false
     private var publication: Publication?
     private(set) var supportsTextDirectionPreferences = true
     private var openedPublication: IosOpenedReadiumPublication?
@@ -499,6 +514,8 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         bookmarkSyncTarget: ErmaoShared.ReaderBookmarkSyncTarget? = nil,
         remoteSnapshot: ErmaoShared.ReaderProgressSnapshotV5? = nil,
         initialTarget: (any ErmaoShared.ReaderNavigationTarget)? = nil,
+        speechSession: TtsSession? = nil,
+        startSpeech: Bool = false,
         namespaceKey: String = "local",
         bookID: String = "local",
         publishProgressUpdate: @escaping @MainActor (ErmaoShared.ReaderProgressPresentationUpdate) -> Void = { _ in },
@@ -523,6 +540,8 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         self.remoteSnapshot = remoteSnapshot
         self.initialTarget = initialTarget
         pendingLaunchTargetPayload = initialTarget.map { ErmaoShared.PublicKt.encodeReaderLaunchTarget(target: $0) }
+        self.speechSession = speechSession
+        self.pendingSpeech = startSpeech
         self.namespaceKey = namespaceKey
         self.bookID = bookID
         self.publishProgressUpdate = publishProgressUpdate
@@ -593,6 +612,18 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
             // Navigator construction can perform the first content read on a background queue.
             try openedPublication.checkForSafetyFailure()
             self.publication = publication
+            if let speechSession, supportsTextDirectionPreferences, PublicationSpeechSynthesizer.canSpeak(publication: publication) {
+                let speech = IosReaderSpeech(session: speechSession, publication: publication, fileURL: managed.fileURL, preferences: preferences)
+                speech.onPlayback = { [weak self] in self?.playbackChanged() }
+                speech.onPosition = { [weak self] locator in
+                    self?.recordPosition(locator)
+                    self?.follow(locator)
+                }
+                self.speech = speech
+            } else if pendingSpeech {
+                pendingSpeech = false
+                speechUnavailable = true
+            }
             installControlNavigator(navigator)
             submittedControlPreferences = native
             progressCoordination?.noticeHandler = { [weak self] snapshot in
@@ -636,11 +667,13 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
             let failure = IosReaderFailure.security(error)
             presentationError = failure.code
             phase = .failed(failure.code)
+            speech?.stop()
             return true
         } catch {
             let failure = IosReaderFailure(code: defaultCode, underlyingError: error as NSError)
             presentationError = failure.code
             phase = .failed(failure.code)
+            speech?.stop()
             return true
         }
     }
@@ -988,6 +1021,8 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
               preferencesStore?.save(updated) != false else { return false }
         submitPreferences(updated, to: navigator)
         preferences = updated
+        speech?.configure(updated)
+        speechPreferencesChanged?(updated)
         return true
     }
 
@@ -1100,8 +1135,62 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         }
     }
 
+    func toggleSpeech() {
+        pendingSpeech = false
+        guard let navigator, let speech else { return }
+        if !speech.active { followsSpeech = true }
+        speech.toggle(in: navigator)
+    }
+
+    private func playbackChanged() {
+        if speech?.active != true {
+            speechNavigation?.cancel()
+            speechNavigation = nil
+            navigator?.apply(decorations: [], in: "reader-speech")
+            if !detached, let locator = navigator?.currentLocation, speech?.state == .stopped {
+                recordPosition(locator)
+            }
+        }
+        speechChanged?()
+    }
+
+    private func follow(_ locator: Locator) {
+        guard followsSpeech, !detached, let navigator else { return }
+        navigator.apply(decorations: [
+            Decoration(id: "spoken", locator: locator, style: .highlight(tint: .systemYellow))
+        ], in: "reader-speech")
+        speechNavigation?.cancel()
+        speechNavigation = Task { [weak self, weak navigator] in
+            guard !Task.isCancelled, let navigator, self?.followsSpeech == true else { return }
+            _ = await navigator.go(to: locator)
+        }
+    }
+
+    func reattach(startSpeech: Bool) {
+        detached = false
+        if let saved = preferencesStore?.load(), let navigator {
+            submitPreferences(saved, to: navigator)
+            preferences = saved
+            speech?.configure(saved)
+        }
+        followsSpeech = true
+        if let spoken = speech?.spoken { follow(spoken) }
+        if startSpeech, speech?.state == .paused { speech?.resume() }
+        controlsVisible = true
+    }
+
     func close() async throws {
-        guard phase != .closed else { return }
+        guard phase != .closed, phase != .closing else { return }
+        pendingSpeech = false
+        speechNavigation?.cancel()
+        speechNavigation = nil
+        if speech?.retained == true {
+            detached = true
+            await progressCapture.flush(waitForSynchronization: false)
+            return
+        }
+        speech?.onPlayback = nil
+        speech?.stop()
         phase = .closing
         bookmarkSyncTask?.cancel()
         await progressCapture.flush(waitForSynchronization: false)
@@ -1268,7 +1357,15 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         let changed = latestLocationChange != locator
         latestLocationChange = locator
         reflectLocation(locator)
-        guard changed, trackingUserMovement, controlReady else { return }
+        if pendingSpeech, controlReady {
+            controlsVisible = true
+            toggleSpeech()
+        }
+        guard changed, trackingUserMovement, controlReady, speech?.active != true else { return }
+        recordPosition(locator)
+    }
+
+    private func recordPosition(_ locator: Locator) {
         progressCapture.record { [weak self] synchronize in
             guard let self else { return true }
             do {
@@ -1297,6 +1394,10 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     }
 
     private func beginUserNavigation() {
+        if speech?.active == true {
+            followsSpeech = false
+            speechNavigation?.cancel()
+        }
         trackingUserMovement = true
     }
 

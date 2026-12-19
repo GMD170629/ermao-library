@@ -4,11 +4,12 @@ display_name=二毛图书
 desc=面向家庭 NAS 的自托管阅读与书库管理应用。<br><br><b>核心功能</b><br>1. 支持 EPUB、PDF、漫画、文本与有声书。<br>2. 支持多书库管理、导入、检索、分类与元数据识别。<br>3. 支持个性化阅读设置、书签与跨设备进度同步。<br>4. 有声书支持多分轨、倍速与睡眠定时。<br><br><a href="https://embook.xyz/">官网</a> · <a href="https://www.bilibili.com/video/BV1r2KA6FEfL/">使用视频</a><br>QQ 交流群 154560969
 source=thirdparty
 platform=all
+os_min_version=1.1.3100
 maintainer=六面体
 maintainer_url=https://github.com/GMD170629/ermao-library
 distributor=六面体
 distributor_url=https://github.com/GMD170629/ermao-library
-changelog=新增飞牛统一网关移动接口，保留独立访问端口。可在应用设置中管理多个书库文件夹，读写权限以飞牛设置为准。
+changelog=统一网关需要飞牛系统 1.1.3100 或更高版本。安卓手机支持扫码登录，也可以从相册选择二维码。飞牛用户可在应用设置中添加多个书库文件夹，分别设置读写权限。优化了跨章节翻页体验，安卓端打开目录更快。
 desktop_uidir=ui
 desktop_applaunchname=ermao-books.main
 ctl_stop=true

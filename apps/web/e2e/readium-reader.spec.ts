@@ -1,10 +1,11 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { TextReader, Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js';
 import type { Locator } from '@readium/shared';
+import type { ReaderPreferences } from '@shuku/reader-core';
 import { mkdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
-import { revealReaderControls, visibleReaderFrame as visibleReadiumFrame } from './reader-controls';
+import { installSpeechEngine, revealReaderControls, visibleReaderFrame as visibleReadiumFrame } from './reader-controls';
 
 test.beforeEach(async ({ context, baseURL }) => {
   await context.addCookies([{ name: 'shuku_session', value: 'readium-e2e-session', domain: new URL(baseURL ?? 'http://127.0.0.1:3100').hostname, path: '/' }]);
@@ -122,6 +123,16 @@ async function fulfillApi(route: Route, snapshot: Record<string, unknown> | null
   }
   if (pathname === '/api/auth/me') return route.fulfill({ json: { ok: true, data: { user: { id: 'user-e2e', account: 'e2e@example.com', name: 'E2E', role: 'admin' }, authorization: { isAdmin: true, canManageSystem: true, allLibraryScopes: true, libraryIds: [], canViewManualImports: true, authzVersion: 1 } } } });
   return route.fulfill({ json: { ok: true, data: {} } });
+}
+
+async function setReaderLayout(
+  page: Page,
+  epub: Partial<ReaderPreferences['epub']>,
+  display?: Partial<ReaderPreferences['display']>
+) {
+  await page.addInitScript(settings => localStorage.setItem(
+    'shuku:reader:device-defaults:user-e2e', JSON.stringify(settings)
+  ), { schemaVersion: 6, epub, display });
 }
 
 async function installReaderRoutes(
@@ -322,6 +333,34 @@ test('Readium progress advances while paging inside the same chapter', async ({ 
   await expect.poll(async () => Number(await progress.inputValue())).toBeGreaterThan(before);
 });
 
+for (const mode of ['paginated', 'scrolled', 'vertical'] as const) {
+  test(`Readium returns the visible ${mode} chapter to its start with Home and the progress slider`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setReaderLayout(page, mode === 'vertical'
+      ? { writingMode: 'vertical', readingProgression: 'rtl' }
+      : { flow: mode });
+    await installReaderRoutes(page);
+    await page.goto('/reader/epub-resource');
+    const frame = (await visibleReadiumFrame(page)).contentFrame();
+    const offset = () => frame.locator('html').evaluate((_, mode) => mode === 'scrolled' ? window.scrollY : Math.abs(window.scrollX), mode);
+    const advance = async () => {
+      await page.keyboard.press(mode === 'vertical' ? 'ArrowLeft' : 'ArrowRight');
+      await expect.poll(offset).toBeGreaterThan(100);
+    };
+    await advance();
+    await frame.locator('body').press('Home');
+    await expect.poll(offset).toBe(0);
+    await expect(frame.locator('#chapter-title')).toBeInViewport();
+    await advance();
+    await revealReaderControls(page);
+    const slider = page.getByRole('slider', { name: '阅读进度' });
+    await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(0);
+    await slider.fill('0');
+    await expect.poll(offset).toBe(0);
+    await expect(frame.locator('#chapter-title')).toBeInViewport();
+  });
+}
+
 test('Readium highlights the current chapter and enables adjacent chapter navigation', async ({ page }) => {
   await installReaderRoutes(page);
   await page.goto('/reader/epub-resource');
@@ -372,6 +411,35 @@ test('Readium treats local EPUB reading order as the only正文 source', async (
   const startFrame = await visibleReadiumFrame(page);
   await expect(startFrame.contentFrame().locator('#front-cover')).toBeVisible();
 });
+
+for (const flow of ['paginated', 'scrolled'] as const) {
+  test(`Readium keeps full-width illustrations inside ${flow} paragraphs without removing text indentation`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setReaderLayout(page, { flow });
+    const image = (width: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="24"><rect width="100%" height="24" fill="#27736e"/></svg>`;
+    await installReaderRoutes(page, null, 0, [{
+      href: 'chapter1.xhtml', title: '插图',
+      body: `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>插图</title>
+        <style>p { text-indent: 2em; } #art svg { width: 100% !important; }</style></head><body>
+        <p id="opening">正文段落。</p><p id="art">${image('100%')}</p><p id="inline">文中${image('24')}插图。</p>
+      </body></html>`
+    }]);
+    await page.goto('/reader/epub-resource');
+    const frame = (await visibleReadiumFrame(page)).contentFrame();
+    const art = frame.locator('#art');
+    await expect(art.locator('svg')).toBeVisible();
+    const indent = (selector: string) => frame.locator(selector).evaluate(el => parseFloat(getComputedStyle(el).textIndent));
+    expect(await indent('#opening')).toBeGreaterThan(0);
+    expect(await indent('#inline')).toBe(await indent('#opening'));
+    const { left, right } = await art.evaluate(el => {
+      const paragraph = el.getBoundingClientRect();
+      const image = el.querySelector('svg')!.getBoundingClientRect();
+      return { left: image.left - paragraph.left, right: paragraph.right - image.right };
+    });
+    expect(left).toBeCloseTo(0, 0);
+    expect(right).toBeCloseTo(0, 0);
+  });
+}
 
 test('Readium applies block margins to every page viewport without special-casing covers', async ({ page }) => {
   await installReaderRoutes(page, null, 0, [
@@ -431,9 +499,7 @@ test('Readium applies block margins to every page viewport without special-casin
 
 test('Readium scroll page turns stay in the visible long chapter after crossing a boundary', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.addInitScript(() => localStorage.setItem('shuku:reader:device-defaults:user-e2e', JSON.stringify({
-    schemaVersion: 6, epub: { flow: 'scrolled' }
-  })));
+  await setReaderLayout(page, { flow: 'scrolled' });
   await installReaderRoutes(page, null, 0, [
     { href: 'chapter1.xhtml', title: '第一章', body: chapterTwo.replaceAll('第二章', '第一章') },
     { href: 'chapter2.xhtml', title: '第二章', body: `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>第二章</title></head><body><h1>第二章</h1>${'<p>长章正文，不得跳过尚未阅读的后续段落。</p>'.repeat(100)}</body></html>` },
@@ -529,6 +595,43 @@ test('Readium keeps the same body gutters when switching between paginated and s
   if (!bounds || !label) throw new Error('READIUM_FOOTER_BOUNDS_MISSING');
   expect(bounds.y + bounds.height).toBeLessThanOrEqual(label.y);
 });
+
+test('scrolled Readium removes the fixed page gutters and counts mobile insets only once', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setReaderLayout(page, { flow: 'scrolled' }, { progressStyle: 'hidden', showClock: false });
+  await installReaderRoutes(page);
+  await page.goto('/reader/epub-resource');
+  const frame = await visibleReadiumFrame(page);
+  await expect.poll(() => frame.boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 });
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty('--shuku-safe-area-top', '47px');
+    document.documentElement.style.setProperty('--shuku-safe-area-bottom', '34px');
+  });
+  for (const height of [844, 710, 844]) {
+    await page.setViewportSize({ width: 390, height });
+    await expect.poll(() => frame.boundingBox()).toEqual({ x: 0, y: 47, width: 390, height: height - 47 - 34 });
+  }
+});
+
+for (const [flow, fontSize] of [['paginated', 18], ['scrolled', 27]] as const) {
+  test(`Readium uses the selected body size in ${flow} books without a publisher stylesheet`, async ({ page }) => {
+    await setReaderLayout(page, { flow, fontSize });
+    await installReaderRoutes(page);
+    await page.goto('/reader/epub-resource');
+    const frame = (await visibleReadiumFrame(page)).contentFrame();
+    // Readium scales the whole document. Measure one rendered em including CSS zoom.
+    const em = (selector: string) => frame.locator(selector).evaluate(element => {
+      const measure = document.createElement('span');
+      measure.style.cssText = 'display:inline-block;width:1em;height:0';
+      element.append(measure);
+      const width = measure.getBoundingClientRect().width;
+      measure.remove();
+      return width;
+    });
+    await expect.poll(() => em('#opening')).toBeCloseTo(fontSize, 0);
+    expect(await em('#chapter-title')).toBeGreaterThan(fontSize);
+  });
+}
 
 test('Readium iframe routes center and jittered edge mouse taps without leaving a blue selection', async ({ page }) => {
   await installReaderRoutes(page, null, 0, [
@@ -680,7 +783,7 @@ test.describe('Readium native touch input', () => {
     await revealReaderControls(page);
     await page.getByRole('button', { name: '阅读设置', exact: true }).click();
     await page.getByRole('button', { name: '高级设置', exact: true }).click();
-    const rtl = page.getByRole('group', { name: '阅读方向' }).getByRole('button', { name: 'RTL' });
+    const rtl = page.getByRole('group', { name: '阅读方向' }).getByRole('button', { name: '右至左' });
     await rtl.click();
     await expect(rtl).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: '关闭面板', exact: true }).click();
@@ -960,6 +1063,24 @@ test('reader keeps scrolling and paging across logout and login on this device',
   await expect(page.getByRole('button', { name: '退出登录' })).toBeVisible();
 });
 
+test('narrow reader settings keep option labels and buttons inside the panel', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await installReaderRoutes(page);
+  await page.goto('/reader/epub-resource');
+  await visibleReadiumFrame(page);
+  await revealReaderControls(page);
+  await page.getByRole('button', { name: '阅读设置' }).click();
+  const progress = page.getByRole('group', { name: '进度显示' });
+  await expect(progress.getByRole('button', { name: '当前位置' })).toBeVisible();
+  await expect.poll(() => progress.evaluate(group => {
+    const bounds = group.getBoundingClientRect();
+    return [...group.querySelectorAll('button span')].filter(label => {
+      const rect = label.getBoundingClientRect();
+      return label.scrollWidth > label.clientWidth || rect.left < bounds.left || rect.right > bounds.right;
+    }).map(label => label.textContent);
+  })).toEqual([]);
+});
+
 test('Readium settings expose scrolling, auto spread and publisher styles with truthful context states', async ({ page }) => {
   await page.addInitScript(() => {
     const parse = DOMParser.prototype.parseFromString;
@@ -1004,9 +1125,9 @@ test('Readium settings expose scrolling, auto spread and publisher styles with t
 
   await page.getByRole('button', { name: '高级设置', exact: true }).click();
   const readingProgression = page.getByRole('group', { name: '阅读方向' });
-  await expect(readingProgression.getByRole('button', { name: 'LTR' })).toHaveAttribute('aria-pressed', 'true');
-  await readingProgression.getByRole('button', { name: 'RTL' }).click();
-  await expect(readingProgression.getByRole('button', { name: 'RTL' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(readingProgression.getByRole('button', { name: '左至右' })).toHaveAttribute('aria-pressed', 'true');
+  await readingProgression.getByRole('button', { name: '右至左' }).click();
+  await expect(readingProgression.getByRole('button', { name: '右至左' })).toHaveAttribute('aria-pressed', 'true');
   const writingMode = page.getByRole('group', { name: '排版方向' });
   await expect(writingMode.getByRole('button', { name: '横排' })).toHaveAttribute('aria-pressed', 'true');
   await writingMode.getByRole('button', { name: '竖排' }).click();
@@ -1020,8 +1141,8 @@ test('Readium settings expose scrolling, auto spread and publisher styles with t
   await expect.poll(() => verticalFrame.contentFrame().locator('html').evaluate(
     (root) => getComputedStyle(root).writingMode
   )).toContain('vertical');
-  await readingProgression.getByRole('button', { name: 'LTR' }).click();
-  await expect(readingProgression.getByRole('button', { name: 'LTR' })).toHaveAttribute('aria-pressed', 'true');
+  await readingProgression.getByRole('button', { name: '左至右' }).click();
+  await expect(readingProgression.getByRole('button', { name: '左至右' })).toHaveAttribute('aria-pressed', 'true');
   const verticalLtrFrame = await visibleReadiumFrame(page);
   await expect.poll(() => verticalLtrFrame.contentFrame().locator('html').evaluate(
     (root) => getComputedStyle(root).writingMode
@@ -1246,4 +1367,112 @@ test('HTTP original storage initialization recovers with the reader retry button
   await page.getByRole('button', { name: '重试', exact: true }).click();
   const frame = await visibleReadiumFrame(page);
   await expect(frame.contentFrame().getByText('第一章 Readium 验收')).toBeVisible();
+});
+
+test('Readium speech starts at the visible block, follows chapters and ignores late callbacks', async ({ page }) => {
+  await installReaderRoutes(page, null, 0, [
+    { href: 'chapter1.xhtml', title: '第一章', body: chapterOne.replace(/<p id="filler-[\s\S]*/, '</body></html>') },
+    { href: 'chapter2.xhtml', title: '第二章', body: chapterTwo }
+  ]);
+  await installSpeechEngine(page);
+  await page.goto('/reader/epub-resource?listen=untrusted');
+  await visibleReadiumFrame(page);
+  await revealReaderControls(page);
+  const body = page.locator('body');
+  const next = () => page.evaluate(() => window.dispatchEvent(new Event('finish-sentence')));
+  await expect(body).not.toHaveAttribute('data-spoken');
+  await page.getByRole('button', { name: '开始朗读' }).click();
+  await expect(body).toHaveAttribute('data-spoken', '第一章 Readium 验收');
+  await next();
+  await expect(body).toHaveAttribute('data-spoken', '天地玄黄，宇宙洪荒。');
+  await next();
+  await expect(body).toHaveAttribute('data-spoken', '第二章');
+  await expect((await visibleReadiumFrame(page)).contentFrame().getByText('第二章正文。')).toBeVisible();
+  await page.getByRole('button', { name: '结束朗读' }).click();
+  await next();
+  await expect(body).toHaveAttribute('data-spoken', 'cancelled');
+  await expect(page.getByRole('button', { name: '开始朗读' })).toBeVisible();
+});
+
+test('Readium speech retains the selected speed and continues in the mini player', async ({ page }) => {
+  await installReaderRoutes(page);
+  await installSpeechEngine(page);
+  await page.goto('/reader/epub-resource?chapterKey=chapter-1');
+  const frame = await visibleReadiumFrame(page);
+  await expect(frame.contentFrame().getByText('第二章正文。')).toBeVisible();
+  await revealReaderControls(page);
+  await page.getByRole('button', { name: '阅读设置', exact: true }).click();
+  await page.getByRole('button', { name: '语速增加' }).click();
+  await expect(page.getByText('1.1×', { exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: '音色' })).toBeVisible();
+  await page.getByRole('button', { name: '关闭面板', exact: true }).click();
+  await page.getByRole('button', { name: '开始朗读' }).click();
+  const body = page.locator('body');
+  await expect(body).toHaveAttribute('data-spoken', '第二章');
+  await expect(body).toHaveAttribute('data-rate', /^1\.1/);
+  await page.getByRole('button', { name: '返回详情页' }).click();
+  await page.getByRole('button', { name: '暂停朗读' }).click();
+  await expect(body).toHaveAttribute('data-spoken', 'cancelled');
+  await page.getByRole('button', { name: '继续朗读' }).click();
+  await expect(body).toHaveAttribute('data-spoken', '第二章');
+  const next = () => page.evaluate(() => window.dispatchEvent(new Event('finish-sentence')));
+  await next(); // end event queued by cancel, from the retired utterance
+  await expect(body).toHaveAttribute('data-spoken', '第二章');
+  await next();
+  await expect(body).toHaveAttribute('data-spoken', '第二章正文。');
+  await next();
+  await expect(page.getByRole('button', { name: '结束朗读' })).toHaveCount(0);
+});
+
+test('Readium speech starts on a later page and releases the engine on account change', async ({ page }) => {
+  const writes = await installReaderRoutes(page);
+  await installSpeechEngine(page);
+  await page.goto('/reader/epub-resource');
+  const frame = await visibleReadiumFrame(page);
+  const bounds = await frame.boundingBox();
+  if (!bounds) throw new Error('READIUM_FRAME_BOUNDS_MISSING');
+  const progress = page.locator('input[aria-label="阅读进度"]:visible');
+  const before = Number(await progress.inputValue());
+  await page.mouse.click(bounds.x + bounds.width - 20, bounds.y + bounds.height / 2);
+  await expect.poll(async () => Number(await progress.inputValue())).toBeGreaterThan(before);
+  await revealReaderControls(page);
+  await page.getByRole('button', { name: '开始朗读' }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-spoken', /定位夹具正文/);
+  await expect.poll(async () => writes.length ? (await emittedReadiumLocator(writes)).text?.highlight : null)
+    .toMatch(/定位夹具正文/);
+  const spoken = await emittedReadiumLocator(writes);
+  expect(spoken.locations.progression).toBeGreaterThan(0);
+  await page.evaluate(() => window.dispatchEvent(new Event('shuku:private-data-clearing')));
+  await expect(page.locator('body')).toHaveAttribute('data-spoken', 'cancelled');
+});
+
+test('Readium speech reports an image-only page without silently skipping ahead', async ({ page }) => {
+  await installReaderRoutes(page, null, 0, [
+    { href: 'cover.xhtml', title: 'Cover', body: '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Cover</title></head><body><div></div></body></html>' },
+    { href: 'chapter2.xhtml', title: '第二章', body: chapterTwo }
+  ]);
+  await installSpeechEngine(page);
+  await page.goto('/reader/epub-resource');
+  await revealReaderControls(page);
+  await page.getByRole('button', { name: '开始朗读' }).click();
+  await expect(page.getByText('无法从当前页面起听，请翻到有正文的页面再试')).toBeVisible();
+  await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
+});
+
+test('Readium speech hands off from book details exactly once', async ({ page }) => {
+  await installSpeechEngine(page);
+  await installReaderRoutes(page);
+  const { book, resource } = readerBootstrap(null).data;
+  await page.route('**/api/books/book-epub', (route) => route.fulfill({ json: { ok: true, data: { book: {
+    ...book, sourceNodeId: 'book-node', resources: [{
+      ...resource, sourceNodeId: 'source-epub', importStatus: 'READY', readable: true, hidden: false, sizeBytes: 1024, assets: []
+    }]
+  } } } }));
+  await page.goto('/books/book-epub');
+  await page.getByRole('button', { name: '听书', exact: true }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-spoken', '第一章 Readium 验收');
+  await expect(page.getByRole('button', { name: '结束朗读' })).toBeVisible();
+  await page.reload();
+  await visibleReadiumFrame(page);
+  await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
 });

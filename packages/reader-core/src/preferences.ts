@@ -2,6 +2,7 @@ import { READER_PREFERENCES_VERSION, type ReaderPreferences, type ReaderTheme } 
 
 export const DEFAULT_READER_PREFERENCES: Readonly<ReaderPreferences> = Object.freeze({
   schemaVersion: READER_PREFERENCES_VERSION,
+  speech: Object.freeze({ speed: 1, voice: null }),
   appearance: Object.freeze({ theme: 'warm', themeMode: 'manual' }),
   display: Object.freeze({ progressStyle: 'auto', showClock: false }),
   interaction: Object.freeze({
@@ -109,6 +110,7 @@ function normalizePdfFlow(value: unknown): 'paged' {
 function clonePreferences(value: Readonly<ReaderPreferences>): ReaderPreferences {
   return {
     schemaVersion: READER_PREFERENCES_VERSION,
+    speech: { ...value.speech },
     appearance: { ...value.appearance },
     display: { ...value.display },
     interaction: { ...value.interaction },
@@ -127,7 +129,7 @@ export function normalizeReaderPreferences(value: unknown, base: Readonly<Reader
   if (source.schemaVersion !== undefined && source.schemaVersion !== READER_PREFERENCES_VERSION) {
     throw new TypeError(`Reader preferences must use schema version ${READER_PREFERENCES_VERSION}`);
   }
-  assertOnlyKeys(source, ['schemaVersion', 'appearance', 'display', 'interaction', 'epub', 'comic', 'pdf'], 'root');
+  assertOnlyKeys(source, ['schemaVersion', 'appearance', 'display', 'interaction', 'epub', 'comic', 'pdf', 'speech'], 'root');
   const appearance = record(source.appearance);
   const interaction = record(source.interaction);
   const display = record(source.display);
@@ -145,9 +147,25 @@ export function normalizeReaderPreferences(value: unknown, base: Readonly<Reader
   assertOnlyKeys(comic, ['direction', 'spreadMode', 'pageTurnAnimation', 'imageFit', 'imageVariant', 'zoom', 'pageWidth', 'flow', 'coverSingle', 'pageGap'], 'comic');
   assertOnlyKeys(pdf, ['zoom', 'pageWidth', 'fit', 'flow', 'rotation', 'cropMargins'], 'pdf');
   const fallback = clonePreferences(base);
+  const speech = record(source.speech);
+  assertOnlyKeys(speech, ['speed', 'voice'], 'speech');
+  const speed = speech.speed === undefined ? fallback.speech.speed : speech.speed;
+  if (typeof speed !== 'number' || !Number.isFinite(speed) || speed <= 0) throw new TypeError('Invalid speech speed');
+  let voice = fallback.speech.voice;
+  if (speech.voice === null) voice = null;
+  else if (speech.voice !== undefined) {
+    const selected = record(speech.voice);
+    assertOnlyKeys(selected, ['id', 'language'], 'speech.voice');
+    const { id, language } = selected;
+    if (typeof id !== 'string' || !id.trim() || typeof language !== 'string' || !language.trim()) {
+      throw new TypeError('Invalid speech voice');
+    }
+    voice = { id, language };
+  }
 
   return {
     schemaVersion: READER_PREFERENCES_VERSION,
+    speech: { speed, voice },
     appearance: {
       theme: choice<ReaderTheme>(appearance.theme, ['day', 'warm', 'green', 'night', 'black'], fallback.appearance.theme),
       themeMode: choice(appearance.themeMode, ['manual', 'system'], fallback.appearance.themeMode)

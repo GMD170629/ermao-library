@@ -758,6 +758,12 @@ struct WorkDetailView: View {
                 .accessibilityIdentifier("work.reader.action")
             }
             HStack(spacing: 0) {
+                if let selected, selected.isReadable == true, selected.readerType.lowercased() == "reflowable" {
+                    quickAction("reader.catalog.section.speech", systemImage: "headphones") {
+                        requestReaderAccess(detail: detail, resource: selected, startSpeech: true)
+                    }
+                    .accessibilityIdentifier("work.speech.action")
+                }
                 quickAction(downloadTitle, systemImage: downloadImage) {
                     if store.isBookRoot {
                         openDownloadPanel(scope: .book)
@@ -2035,7 +2041,7 @@ struct WorkDetailView: View {
         requestReaderAccess(detail: detail, resource: resource, unit: unit, chapterKey: chapterKey)
     }
 
-    private func requestReaderAccess(detail: BookDetailContent, resource: BookResource, unit: BookResourceDetailUnit? = nil, chapterKey: String? = nil) {
+    private func requestReaderAccess(detail: BookDetailContent, resource: BookResource, unit: BookResourceDetailUnit? = nil, chapterKey: String? = nil, startSpeech: Bool = false) {
         guard resource.bookID == detail.book.id, resource.isReadable != false else { return }
         if resource.readerType.lowercased() == "audio" {
             guard let audioPlaybackRuntime else {
@@ -2076,7 +2082,8 @@ struct WorkDetailView: View {
                     pageNumber: unit?.pageNumber.map { KotlinInt(int: Int32($0)) },
                     navigationKey: unit?.navigationKey ?? chapterKey
                 )
-            ) : nil
+            ) : nil,
+            startSpeech: startSpeech
         ))
     }
 

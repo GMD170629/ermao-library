@@ -2553,5 +2553,18 @@
   "URL 加 ?debug=0 可关闭持久开关": "URL plus ?debug=0 to close the persistent switch",
   "useAudioPlayback 必须在 AudioPlaybackProvider 内使用": "Use AudioPlayback to use in AudioPlaybackProvider",
   "WiFi 传书": "WiFi transfer",
-  "WiFi 接收中": "WiFi active"
+  "WiFi 接收中": "WiFi active",
+  "不可用": "Unavailable",
+  "此书不支持朗读": "Read aloud is unavailable for this book",
+  "当前浏览器不支持朗读": "This browser does not support read aloud",
+  "继续朗读": "Resume reading aloud",
+  "结束朗读": "Stop reading aloud",
+  "开始朗读": "Read aloud",
+  "朗读失败，请重试": "Could not read aloud. Try again.",
+  "默认音色": "Default voice",
+  "取消朗读": "Cancel read aloud",
+  "所选音色不可用，请在听书设置中重新选择": "Selected voice unavailable. Choose another voice in Listening settings.",
+  "无法从当前页面起听，请翻到有正文的页面再试": "No readable text here. Try a page with text.",
+  "需联网": "Requires network",
+  "暂停朗读": "Pause reading aloud"
 }

@@ -97,6 +97,7 @@
 		B25000000000000000000250 /* IosEpubArchiveSafetyPreflight.swift in Sources */ = {isa = PBXBuildFile; fileRef = F25000000000000000000250 /* IosEpubArchiveSafetyPreflight.swift */; };
 		B25100000000000000000251 /* IosReaderSafetyFailureSink.swift in Sources */ = {isa = PBXBuildFile; fileRef = F25100000000000000000251 /* IosReaderSafetyFailureSink.swift */; };
 		B07900000000000000000079 /* IosEpubReaderSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F07900000000000000000079 /* IosEpubReaderSession.swift */; };
+		B0DE000000000000000000DE /* IosReaderSpeech.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0DE000000000000000000DE /* IosReaderSpeech.swift */; };
 		B08000000000000000000080 /* IosEpubReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F08000000000000000000080 /* IosEpubReaderView.swift */; };
 		B08400000000000000000084 /* IosReaderLocalDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = F08400000000000000000084 /* IosReaderLocalDatabase.swift */; };
 		B08600000000000000000086 /* IosReaderComposition.swift in Sources */ = {isa = PBXBuildFile; fileRef = F08600000000000000000086 /* IosReaderComposition.swift */; };
@@ -311,6 +312,7 @@
 		F25000000000000000000250 /* IosEpubArchiveSafetyPreflight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosEpubArchiveSafetyPreflight.swift; sourceTree = "<group>"; };
 		F25100000000000000000251 /* IosReaderSafetyFailureSink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderSafetyFailureSink.swift; sourceTree = "<group>"; };
 		F07900000000000000000079 /* IosEpubReaderSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosEpubReaderSession.swift; sourceTree = "<group>"; };
+		F0DE000000000000000000DE /* IosReaderSpeech.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderSpeech.swift; sourceTree = "<group>"; };
 		F08000000000000000000080 /* IosEpubReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosEpubReaderView.swift; sourceTree = "<group>"; };
 		F08400000000000000000084 /* IosReaderLocalDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderLocalDatabase.swift; sourceTree = "<group>"; };
 		F08600000000000000000086 /* IosReaderComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderComposition.swift; sourceTree = "<group>"; };
@@ -742,6 +744,7 @@
 				F25000000000000000000250 /* IosEpubArchiveSafetyPreflight.swift */,
 				F25100000000000000000251 /* IosReaderSafetyFailureSink.swift */,
 				F07900000000000000000079 /* IosEpubReaderSession.swift */,
+				F0DE000000000000000000DE /* IosReaderSpeech.swift */,
 				F08000000000000000000080 /* IosEpubReaderView.swift */,
 				C01200000000000000000004 /* IosReaderControlAdapters.swift */,
 				C01200000000000000000003 /* IosReaderControlSheets.swift */,
@@ -1112,6 +1115,7 @@
 				B25000000000000000000250 /* IosEpubArchiveSafetyPreflight.swift in Sources */,
 				B25100000000000000000251 /* IosReaderSafetyFailureSink.swift in Sources */,
 				B07900000000000000000079 /* IosEpubReaderSession.swift in Sources */,
+				B0DE000000000000000000DE /* IosReaderSpeech.swift in Sources */,
 				B08000000000000000000080 /* IosEpubReaderView.swift in Sources */,
 				C01100000000000000000004 /* IosReaderControlAdapters.swift in Sources */,
 				C01100000000000000000003 /* IosReaderControlSheets.swift in Sources */,

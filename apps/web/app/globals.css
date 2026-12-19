@@ -319,11 +319,65 @@ html[data-audio-mini-player='reader'] .shuku-pwa-bottom-overlay {
   }
 }
 
-/* iOS standalone positions bottom: 0 above the home-indicator canvas on some
-   versions. Bleed reader chrome through that inset while keeping controls in
-   the normal interactive viewport. */
+/* Keep the canvas full-height. Only the controls and the actual page geometry
+   consume insets. In particular, a scrolling comic must pass behind the status
+   bar without a stationary strip of paper above it. */
+html:has([data-reader-shell='v3']),
+body:has([data-reader-shell='v3']) {
+  overscroll-behavior-y: none;
+}
+
+.shuku-reader-safe-controls {
+  --reader-control-inset: 0.75rem;
+  padding-left: calc(var(--reader-control-inset) + var(--shuku-safe-area-left));
+  padding-right: calc(var(--reader-control-inset) + var(--shuku-safe-area-right));
+}
+
+@media (min-width: 768px) {
+  .shuku-reader-safe-controls {
+    --reader-control-inset: 1.25rem;
+  }
+}
+
+[data-reader-flow='paginated'] [data-reader-viewport] {
+  padding-block: var(--shuku-safe-area-top) var(--shuku-safe-area-bottom);
+}
+
+[data-reader-kind='reflowable'][data-reader-flow='paginated'] {
+  --reader-page-gutter: clamp(32px, 5vh, 64px);
+  --reader-status-height: min(1.25rem, var(--reader-page-gutter));
+}
+
+@media (max-width: 640px) {
+  [data-reader-kind='reflowable'][data-reader-flow='paginated'] {
+    --reader-page-gutter: clamp(16px, 2.5vh, 32px);
+  }
+}
+
+[data-reader-kind='reflowable'][data-reader-status='true'] {
+  --reader-footer-height: var(--reader-status-height, 1.75rem);
+}
+
+[data-reader-kind='reflowable'] [data-reader-viewport] {
+  padding-top: max(var(--reader-page-gutter, 0px), var(--shuku-safe-area-top));
+  padding-bottom: max(var(--reader-page-gutter, 0px), calc(var(--shuku-safe-area-bottom) + var(--reader-footer-height, 0px)));
+}
+
 .shuku-reader-bottom-bleed {
-  bottom: calc(-1 * var(--shuku-safe-area-bottom));
+  bottom: var(--shuku-safe-area-bottom);
+  height: var(--reader-footer-height, 2.5rem);
+}
+
+[data-reader-kind='reflowable'] .shuku-reader-bottom-bleed > div {
+  opacity: 0.65;
+}
+
+[data-reader-kind='comic'] .shuku-reader-bottom-bleed :is(span, time),
+[data-reader-kind='pdf'] .shuku-reader-bottom-bleed :is(span, time) {
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.375rem;
+  color: var(--visual-reader-text-primary);
+  background-color: color-mix(in srgb, var(--visual-reader-canvas) 88%, transparent);
 }
 
 .shuku-reader-bottom-console {

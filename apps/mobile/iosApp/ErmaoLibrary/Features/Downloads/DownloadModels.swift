@@ -204,6 +204,7 @@ struct ReaderHandoff: Hashable, Sendable {
     let readerType: ManagedDownloadReaderType
     let source: ReaderHandoffSource
     var initialTargetPayload: String? = nil
+    var startSpeech = false
 }
 
 enum ManagedReaderAccessPolicy {

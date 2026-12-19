@@ -123,6 +123,9 @@ with open(manifest_path, encoding="utf-8") as file:
         for line in file
         if line.strip() and not line.lstrip().startswith("#") and "=" in line
     )
+minimum = manifest.get("os_min_version", "")
+if not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", minimum) or tuple(map(int, minimum.split("."))) < (1, 1, 3100):
+    raise SystemExit("fnOS unified gateway requires os_min_version >= 1.1.3100")
 if manifest.get("disable_authorization_path") != "false":
     raise SystemExit("fnOS folder authorization must be enabled in App settings")
 if manifest.get("platform") != "all":
@@ -328,7 +331,7 @@ if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; 
     python3 -I "$PACKAGE_DIR/cmd/library-mounts.py" prepare
   for project in "$compose" "$validation_dir/docker/docker-compose.yaml"; do
     TRIM_PKGVAR="$validation_dir/var" TRIM_APPDEST="$validation_dir" \
-    TRIM_UID=1000 TRIM_GID=1000 wizard_port=3000 \
+    TRIM_UID=1000 TRIM_GID=1000 wizard_port=13021 \
       docker compose -f "$project" config --format json > "$validation_dir/project.json"
     python3 - "$validation_dir" "$project" "$compose" <<'PY'
 import json
@@ -340,6 +343,11 @@ services = json.loads((directory / "project.json").read_text())["services"]
 if set(services) != {"web", "gateway"}:
     raise SystemExit("fnOS Compose services do not match the expected topology")
 gateway = services["gateway"]
+ports = services["web"].get("ports", [])
+if len(ports) != 1 or (
+    ports[0].get("host_ip"), str(ports[0]["published"]), ports[0]["target"], ports[0]["protocol"]
+) != ("0.0.0.0", "13021", 3000, "tcp"):
+    raise SystemExit("fnOS Web must publish only the selected TCP port on IPv4")
 identity = ("bind", str(directory / "var/fnos-identity"), "/run/ermao-identity", True)
 if (
     gateway["image"] != services["web"]["image"]
@@ -381,6 +389,12 @@ if [ -z "$artifact" ]; then
   exit 1
 fi
 
+# fnpack aligns fields and adds a checksum. Compare the declared version by value.
+if ! tar -xOzf "$artifact" manifest | awk -F '[[:space:]]*=[[:space:]]*' '$1 == "os_min_version" {print $2}' |
+    cmp -s - <(sed -n 's/^os_min_version=//p' "$PACKAGE_DIR/manifest"); then
+  echo "Built fnOS package lost or changed os_min_version" >&2
+  exit 1
+fi
 if ! cmp -s "$PACKAGE_DIR/ICON.PNG" <(tar -xOzf "$artifact" ICON.PNG) || \
    ! cmp -s "$PACKAGE_DIR/ICON_256.PNG" <(tar -xOzf "$artifact" ICON_256.PNG); then
   echo "Built fnOS artifact does not contain the current package icons" >&2

@@ -41,7 +41,8 @@ def selected_folders() -> list[str]:
 
 
 def fingerprint(paths: list[str]) -> str:
-    return hashlib.sha256(json.dumps(paths).encode("ascii")).hexdigest()
+    # Invalidate the old dual-stack label even when folders and port are unchanged.
+    return hashlib.sha256(b"ipv4:" + json.dumps(paths).encode("ascii")).hexdigest()
 
 
 def compose_path(path: str) -> str:

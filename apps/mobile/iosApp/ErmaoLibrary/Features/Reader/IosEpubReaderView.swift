@@ -55,6 +55,9 @@ struct IosReflowableReaderView: View {
                 }
             }
         }
+        .alert("reader.error.title", isPresented: $session.speechUnavailable) {
+            Button("common.ok", role: .cancel) {}
+        } message: { Text("reader.speech.unavailable") }
         .alert(
             String(localized: "reader.error.title"),
             isPresented: Binding(

@@ -1,5 +1,7 @@
 'use client';
 
+import { useSyncExternalStore } from 'react';
+import { readerSpeech } from '../reader/public';
 import { authorDisplayLabel } from '@/types/book';
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -803,6 +805,7 @@ export function AudioPlaybackProvider({ children }: { children: ReactNode }) {
     };
 
     const handlePlay = () => {
+      readerSpeech.stop();
       claimPlayback();
       updateState({ lifecycle: 'playing', error: null, safetyError: null });
       if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
@@ -990,6 +993,7 @@ export function AudioPlaybackProvider({ children }: { children: ReactNode }) {
       resetPlayback();
     };
     const handlePrivateDataClearing = () => {
+      readerSpeech.stop();
       try {
         const keys: string[] = [];
         for (let index = 0; index < window.localStorage.length; index += 1) {
@@ -1032,10 +1036,24 @@ export function AudioPlaybackProvider({ children }: { children: ReactNode }) {
     };
   }, [pauseCurrentAudio, persistProgress, resetPlayback, updateState]);
 
+  const spoken = useSyncExternalStore(readerSpeech.subscribe, readerSpeech.current, () => null);
+  const speechStatus = spoken?.status === 'failed' ? undefined : spoken?.status;
+  useEffect(() => {
+    if (speechStatus === 'playing' && audioRef.current && !audioRef.current.paused) pause();
+  }, [speechStatus, pause]);
+  useEffect(() => {
+    window.addEventListener('pagehide', readerSpeech.stop);
+    return () => {
+      window.removeEventListener('pagehide', readerSpeech.stop);
+      readerSpeech.stop();
+    };
+  }, []);
   useEffect(() => {
     if (!('mediaSession' in navigator)) return undefined;
     const mediaSession = navigator.mediaSession;
-    const handlers: Array<[MediaSessionAction, MediaSessionActionHandler | null]> = [
+    const handlers: Array<[MediaSessionAction, MediaSessionActionHandler | null]> = speechStatus ? [
+      ['play', readerSpeech.resume], ['pause', readerSpeech.pause], ['stop', readerSpeech.stop]
+    ] : [
       ['play', () => { void play(); }],
       ['pause', pause],
       ['stop', pause],
@@ -1053,10 +1071,16 @@ export function AudioPlaybackProvider({ children }: { children: ReactNode }) {
     return () => handlers.forEach(([action]) => {
       try { mediaSession.setActionHandler(action, null); } catch { /* optional action */ }
     });
-  }, [nextChapter, pause, play, previousChapter, seekBy, seekToAbsolute]);
+  }, [speechStatus, nextChapter, pause, play, previousChapter, seekBy, seekToAbsolute]);
 
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
+    if (speechStatus) {
+      navigator.mediaSession.playbackState = speechStatus === 'playing' ? 'playing' : 'paused';
+      if (typeof MediaMetadata !== 'undefined') navigator.mediaSession.metadata = new MediaMetadata({ title: spoken?.title });
+      return;
+    }
+    navigator.mediaSession.playbackState = audioRef.current && !audioRef.current.paused ? 'playing' : 'none';
     const bootstrap = state.bootstrap;
     if (!bootstrap || !state.track) {
       navigator.mediaSession.metadata = null;
@@ -1075,7 +1099,7 @@ export function AudioPlaybackProvider({ children }: { children: ReactNode }) {
     } catch {
       // Metadata is enhancement-only; native audio remains fully usable.
     }
-  }, [state.bootstrap, state.chapter?.id, state.chapter?.title, state.track]);
+  }, [speechStatus, spoken?.title, state.bootstrap, state.chapter?.id, state.chapter?.title, state.track]);
 
   const value = useMemo<AudioPlaybackContextValue>(() => ({
     ...state,

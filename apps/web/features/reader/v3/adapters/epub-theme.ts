@@ -162,7 +162,7 @@ export function createEpubThemeSnapshot(
       ${paragraphSpacingRule}
       ${paragraphAlignment}
     }
-    .shuku-smart-deduplicate-indent { text-indent: 0 !important; }
+    .shuku-smart-no-indent { text-indent: 0 !important; }
     .shuku-smart-auto-indent { text-indent: var(--shuku-reader-paragraph-indent) !important; }
     ${protectedBody} a { color: var(--shuku-reader-link) !important; }
     img, svg, video { max-width: 100% !important; height: auto !important; }
@@ -170,7 +170,7 @@ export function createEpubThemeSnapshot(
 }
 
 const SMART_PARAGRAPH_ATTRIBUTE = 'data-shuku-smart-paragraph';
-const SMART_INDENT_CLASSES = ['shuku-smart-deduplicate-indent', 'shuku-smart-auto-indent'] as const;
+const SMART_INDENT_CLASSES = ['shuku-smart-no-indent', 'shuku-smart-auto-indent'] as const;
 const UNSAFE_PARAGRAPH_CONTEXT = 'blockquote, pre, code, li, table, figure, figcaption, [role="heading"], [role="listitem"]';
 const UNSAFE_PARAGRAPH_NAME = /(?:poem|poetry|verse|stanza|title|heading|subtitle|caption|code|preformatted)/i;
 const LEADING_VISUAL_INDENT = /^(?:\u3000|\u00a0{2,}| {2,})/;
@@ -203,6 +203,12 @@ export function applyEpubSmartTypography(document: Document, preferences: Reader
   if (preferences.epub.typography.preservePublisherStyles) return;
   const view = document.defaultView;
   document.querySelectorAll<HTMLParagraphElement>('p').forEach((paragraph) => {
+    // A full-width inline image plus a first-line indent overflows the column.
+    // Keep indentation on mixed text and illustration paragraphs.
+    if (paragraph.childElementCount && !paragraph.textContent?.trim() && paragraph.querySelector('img, svg, video')) {
+      paragraph.classList.add(SMART_INDENT_CLASSES[0]);
+      return;
+    }
     if (!paragraphIsSafe(paragraph)) return;
     paragraph.setAttribute(SMART_PARAGRAPH_ATTRIBUTE, 'true');
     if (!preferences.epub.optimization.enabled || !view) return;

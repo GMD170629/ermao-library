@@ -303,6 +303,10 @@ final class ReaderPersistenceTests: XCTestCase {
         XCTAssertEqual(initial.readingProgression, .ltr)
         XCTAssertEqual(initial.writingMode, .horizontal)
         var changed = initial
+        XCTAssertNil(initial.speechVoice)
+        XCTAssertEqual(initial.speechSpeed, 1.0)
+        changed.speechSpeed = 1.2
+        changed.speechVoice = .init(id: "local:mei", language: "zh-CN")
         changed.theme = .green
         changed.fontSize = 24
         changed.comicDirection = .rtl

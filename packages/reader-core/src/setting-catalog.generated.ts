@@ -156,6 +156,15 @@ export const READER_SETTINGS_CATALOG = {
       "advanced": false
     },
     {
+      "id": "speech",
+      "panel": "settings",
+      "label": {
+        "zh-CN": "听书",
+        "en-US": "Listening"
+      },
+      "advanced": false
+    },
+    {
       "id": "optimization",
       "panel": "settings",
       "label": {
@@ -844,6 +853,38 @@ export const READER_SETTINGS_CATALOG = {
         "reflowable",
         "comic",
         "pdf"
+      ],
+      "limits": null
+    },
+    {
+      "id": "speechSpeed",
+      "label": {
+        "zh-CN": "语速",
+        "en-US": "Speed"
+      },
+      "section": "speech",
+      "path": "speech.speed",
+      "control": null,
+      "kind": "stepper",
+      "options": null,
+      "formats": [
+        "reflowable"
+      ],
+      "limits": null
+    },
+    {
+      "id": "speechVoice",
+      "label": {
+        "zh-CN": "音色",
+        "en-US": "Voice"
+      },
+      "section": "speech",
+      "path": "speech.voice",
+      "control": null,
+      "kind": "voice",
+      "options": null,
+      "formats": [
+        "reflowable"
       ],
       "limits": null
     },
@@ -1605,6 +1646,8 @@ export function readerSettingValue(preferences: ReaderPreferences, id: ReaderSet
   switch (id) {
     case "theme": return String(preferences.appearance.theme);
     case "themeMode": return String(preferences.appearance.themeMode);
+    case "speechSpeed": return String(preferences.speech.speed);
+    case "speechVoice": return preferences.speech.voice?.id ?? '';
     case "fontSize": return String(preferences.epub.fontSize);
     case "quickFontSize": return String(preferences.epub.fontSize);
     case "lineHeight": return String(preferences.epub.lineHeight);
@@ -1654,6 +1697,8 @@ export function changeReaderSetting(preferences: ReaderPreferences, id: ReaderSe
   switch (id) {
     case "theme": return normalizeReaderPreferences({ ...preferences, appearance: { ...preferences.appearance, theme: value } });
     case "themeMode": return normalizeReaderPreferences({ ...preferences, appearance: { ...preferences.appearance, themeMode: value } });
+    case "speechSpeed": return normalizeReaderPreferences({ ...preferences, speech: { ...preferences.speech, speed: Number(value) } });
+    case "speechVoice": throw new TypeError('Voice requires an identifier and language');
     case "fontSize": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, fontSize: Number(value) } });
     case "quickFontSize": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, fontSize: Number(value) } });
     case "lineHeight": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, lineHeight: Number(value) } });

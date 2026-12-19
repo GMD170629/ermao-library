@@ -26,6 +26,11 @@ protocol AudioSystemMediaControlling: AnyObject {
     func deactivate()
     func updateNowPlaying(snapshot: AudioPlaybackSnapshot, artwork: MPMediaItemArtwork?)
     func clearNowPlaying()
+    func updateSpeech(title: String, playing: Bool)
+}
+
+extension AudioSystemMediaControlling {
+    func updateSpeech(title: String, playing: Bool) {}
 }
 
 /// Owns only system media integration. Business state remains in
@@ -88,6 +93,14 @@ final class IosAudioSystemMediaController: NSObject, AudioSystemMediaControlling
         }
         if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    func updateSpeech(title: String, playing: Bool) {
+        isPlaying = playing
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+            MPMediaItemPropertyTitle: title,
+            MPNowPlayingInfoPropertyPlaybackRate: playing ? 1.0 : 0.0
+        ]
     }
 
     func clearNowPlaying() {

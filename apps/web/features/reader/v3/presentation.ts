@@ -3,6 +3,7 @@ import type { ReaderProgress, ReaderSettings } from '../reader-shell';
 
 export function preferencesToReaderSettings(preferences: ReaderPreferences): ReaderSettings {
   return {
+    speech: preferences.speech,
     theme: preferences.appearance.theme,
     manualTheme: preferences.appearance.theme,
     themeMode: preferences.appearance.themeMode,
@@ -54,6 +55,7 @@ export function preferencesToReaderSettings(preferences: ReaderPreferences): Rea
 export function readerSettingsToPreferences(settings: ReaderSettings): ReaderPreferences {
   return {
     schemaVersion: READER_PREFERENCES_VERSION,
+    speech: settings.speech,
     appearance: { theme: settings.theme, themeMode: settings.themeMode },
     display: { progressStyle: settings.progressStyle, showClock: settings.showClock },
     interaction: {

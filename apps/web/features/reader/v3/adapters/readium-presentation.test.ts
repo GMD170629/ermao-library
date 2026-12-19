@@ -86,6 +86,8 @@ test('Readium maps every native typography preference and submits scrolling', ()
   assert.equal(mapped.pageGutter, 40);
   assert.equal(mapped.scrollPaddingLeft, 40);
   assert.equal(mapped.scrollPaddingRight, 40);
+  assert.equal(mapped.scrollPaddingTop, null);
+  assert.equal(mapped.scrollPaddingBottom, null);
   assert.equal(mapped.paragraphIndent, 3);
   assert.equal(mapped.paragraphSpacing, 0.75);
   assert.equal(mapped.textAlign, 'justify');
@@ -160,8 +162,11 @@ test('vertical writing forces scrolling and one column without overwriting saved
   const stored = preferencesWith({ writingMode: 'horizontal', flow: 'paginated', spreadMode: 'double' });
   const vertical = preferencesWith({ ...stored.epub, writingMode: 'vertical' });
 
-  assert.equal(createReadiumEpubPreferences(vertical, 1200).scroll, true);
-  assert.equal(createReadiumEpubPreferences(vertical, 1200).columnCount, 1);
+  const mapped = createReadiumEpubPreferences(vertical, 1200);
+  assert.equal(mapped.scroll, true);
+  assert.equal(mapped.columnCount, 1);
+  assert.equal(mapped.scrollPaddingTop, mapped.pageGutter);
+  assert.equal(mapped.scrollPaddingBottom, mapped.pageGutter);
   assert.equal(stored.epub.flow, 'paginated');
   assert.equal(stored.epub.spreadMode, 'double');
   assert.equal(createReadiumEpubPreferences(stored, 1200).scroll, false);

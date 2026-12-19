@@ -222,7 +222,7 @@ object ReaderSettingsCatalog {
         ReaderSettingSection("operations", "settings", "reader.catalog.section.operations", "操作方式", "Controls", true),
         ReaderSettingSection("reset", "settings", "reader.catalog.section.reset", "", "", false),
     )
-    val sections = androidSections.filterNot { it.id in setOf("speech") }
+    val sections = androidSections
     val availabilityReasons: Map<String, ReaderAvailabilityReasonDefinition> = mapOf(
         "engineNotReady" to ReaderAvailabilityReasonDefinition("engineNotReady", "reader.catalog.reason.engineNotReady", "阅读引擎尚未就绪", "The reader engine is not ready yet"),
         "notImplemented" to ReaderAvailabilityReasonDefinition("notImplemented", "reader.catalog.reason.notImplemented", "当前平台尚未实现", "Not implemented on this platform"),
@@ -286,5 +286,5 @@ object ReaderSettingsCatalog {
         ReaderSettingDefinition("volumeKeyPageTurn", "reader.catalog.volumeKeyPageTurn", "operations", "toggle", "音量键翻页", "Volume Key Page Turning", ReaderControl.VolumeKeys, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
         ReaderSettingDefinition("reset", "reader.catalog.reset", "reset", "action", "恢复阅读默认设置", "Restore Default Reading Settings", null, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
     )
-    val settings = androidSettings.filterNot { it.id in setOf("speechSpeed", "speechVoice", "eInk") }
+    val settings = androidSettings.filterNot { it.id in setOf("eInk") }
 }
