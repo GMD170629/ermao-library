@@ -1,7 +1,8 @@
 'use client';
 
 import { Check, RotateCcw, Save } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { SettingsLoader } from '@/components/ui/settings-loader';
 import { Button } from '../../../components/ui/button';
 import { cn } from '../../../components/ui/cn';
 import { useToast } from '../../../components/ui/feedback';
@@ -30,28 +31,28 @@ type ImportPreferences = {
   ignorePatterns: string;
 };
 
-const defaultPreferences: ImportPreferences = {
-  allowedExtensions: allExtensions,
-  ignorePatterns: ''
-};
-
-function normalizePreferences(settings: Record<string, unknown> | undefined): ImportPreferences {
-  const rawExtensions = settings?.[settingKeys.allowedExtensions];
-  const extensions = Array.isArray(rawExtensions)
-    ? allExtensions.filter((extension) => rawExtensions.includes(extension))
-    : allExtensions;
+function normalizePreferences(settings: Record<string, unknown>): ImportPreferences {
+  const rawExtensions = settings[settingKeys.allowedExtensions];
+  const patterns = settings[settingKeys.ignorePatterns];
   return {
-    allowedExtensions: extensions,
-    ignorePatterns: typeof settings?.[settingKeys.ignorePatterns] === 'string' ? settings[settingKeys.ignorePatterns] as string : ''
+    allowedExtensions: Array.isArray(rawExtensions)
+      ? allExtensions.filter((extension) => rawExtensions.includes(extension))
+      : allExtensions,
+    ignorePatterns: typeof patterns === 'string' ? patterns : ''
   };
 }
 
 export function ImportPreferencesPanel() {
+  return <SettingsLoader load={loadImportPreferenceSettings} message="读取导入偏好失败">
+    {(settings, signal) => <PreferenceEditor initial={normalizePreferences(settings)} signal={signal} />}
+  </SettingsLoader>;
+}
+
+function PreferenceEditor({ initial, signal }: { initial: ImportPreferences; signal: AbortSignal }) {
   const { t: i18nAttribute } = useAttributeI18n();
   const toast = useToast();
-  const [preferences, setPreferences] = useState(defaultPreferences);
-  const [saved, setSaved] = useState(defaultPreferences);
-  const [loading, setLoading] = useState(true);
+  const [preferences, setPreferences] = useState(initial);
+  const [saved, setSaved] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [hasUserEdits, setHasUserEdits] = useState(false);
   const changed = useMemo(
@@ -59,25 +60,6 @@ export function ImportPreferencesPanel() {
     [hasUserEdits, preferences, saved]
   );
   const allSelected = preferences.allowedExtensions.length === allExtensions.length;
-
-  useEffect(() => {
-    let active = true;
-    loadImportPreferenceSettings()
-      .then((settings) => {
-        if (!active) return;
-        const next = normalizePreferences(settings);
-        setPreferences(next);
-        setSaved(next);
-        setHasUserEdits(false);
-      })
-      .catch((reason) => {
-        if (active) toast.error('读取导入偏好失败', reason instanceof Error ? reason.message : '请稍后重试');
-      })
-      .finally(() => active && setLoading(false));
-    return () => {
-      active = false;
-    };
-  }, [toast]);
 
   function editPreferences(update: (current: ImportPreferences) => ImportPreferences) {
     setPreferences(update);
@@ -99,7 +81,8 @@ export function ImportPreferencesPanel() {
       await saveImportPreferenceSettings({
         [settingKeys.allowedExtensions]: preferences.allowedExtensions,
         [settingKeys.ignorePatterns]: preferences.ignorePatterns
-      });
+      }, signal);
+      if (signal.aborted) return;
       const next = normalizePreferences({
         [settingKeys.allowedExtensions]: preferences.allowedExtensions,
         [settingKeys.ignorePatterns]: preferences.ignorePatterns
@@ -110,14 +93,14 @@ export function ImportPreferencesPanel() {
       window.dispatchEvent(new Event('shuku:settings-changed'));
       toast.success('导入偏好已保存', '新的规则会用于后续上传、书库扫描和后台导入。');
     } catch (reason) {
-      toast.error('保存导入偏好失败', reason instanceof Error ? reason.message : '请稍后重试');
+      if (!signal.aborted) toast.error('保存导入偏好失败', reason instanceof Error ? reason.message : '请稍后重试');
     } finally {
-      setSaving(false);
+      if (!signal.aborted) setSaving(false);
     }
   }
 
   return (
-    <div className="space-y-8" aria-busy={loading || saving || undefined}>
+    <div className="space-y-8" aria-busy={saving || undefined}>
       <section aria-labelledby="extensions-title" className="border-b border-[#E5E0DA] pb-8">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -126,7 +109,7 @@ export function ImportPreferencesPanel() {
           </div>
           <button
             type="button"
-            disabled={loading}
+            disabled={saving}
             onClick={() => editPreferences((current) => ({ ...current, allowedExtensions: allSelected ? [] : allExtensions }))}
             className="min-h-10 rounded-xl px-3 text-sm font-medium text-[#D94724] hover:bg-[#FFF3EE] disabled:opacity-50"
           >
@@ -145,7 +128,7 @@ export function ImportPreferencesPanel() {
                       key={extension}
                       type="button"
                       aria-pressed={selected}
-                      disabled={loading}
+                      disabled={saving}
                       onClick={() => toggleExtension(extension)}
                       className={cn(
                         'inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-sm font-medium uppercase transition-colors disabled:opacity-50',
@@ -168,7 +151,7 @@ export function ImportPreferencesPanel() {
         <p className="mt-1 max-w-3xl text-sm leading-6 text-[#77716A]"><I18nText>每行一条规则，支持通配符。规则会与每个书库自己的忽略规则叠加。</I18nText></p>
         <textarea
           value={preferences.ignorePatterns}
-          disabled={loading}
+          disabled={saving}
           onChange={(event) => editPreferences((current) => ({ ...current, ignorePatterns: event.target.value }))}
           placeholder={i18nAttribute("例如：\n*.part\n*.tmp\n~$*\n扫描版*\n*/缓存/*")}
           rows={6}
@@ -180,14 +163,14 @@ export function ImportPreferencesPanel() {
         <Button
           variant="secondary"
           icon={RotateCcw}
-          disabled={!changed || loading || saving}
+          disabled={!changed || saving}
           onClick={() => {
             setPreferences(saved);
             setHasUserEdits(false);
           }}
         >
           <I18nText>撤销更改</I18nText></Button>
-        <Button icon={Save} loading={saving} loadingText={i18nAttribute("保存中")} disabled={!changed || loading} onClick={() => void savePreferences()}>
+        <Button icon={Save} loading={saving} loadingText={i18nAttribute("保存中")} disabled={!changed || saving} onClick={() => void savePreferences()}>
           <I18nText>保存偏好</I18nText></Button>
       </div>
     </div>

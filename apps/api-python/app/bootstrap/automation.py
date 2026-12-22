@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
+from app.bootstrap.library import file_move_planner
 from app.bootstrap.readable_resource_pipeline import build_readable_resource_pipeline
 from app.bootstrap.reader import reader_v5_library_queries
 from app.core.config import Settings, get_settings
@@ -66,7 +67,6 @@ from app.modules.library.application.bulk_operations import (
     ExecuteBulkShelfMembership,
 )
 from app.modules.library.application.file_deletions import FileDeletions
-from app.modules.library.application.file_move_plans import PrepareFileMovePlan
 from app.modules.library.application.metadata_patches import ApplyMetadataPatches
 from app.modules.library.application.queries import (
     GetSmartShelfBookIds,
@@ -95,7 +95,6 @@ from app.modules.library.infrastructure.metadata_file_targets import (
 from app.modules.library.infrastructure.metadata_patches import (
     SqlAlchemyMetadataPatches,
 )
-from app.modules.library.infrastructure.move_inventory import AnchoredMoveInspection
 from app.modules.library.infrastructure.move_topology import SqlAlchemyMoveTopology
 from app.modules.library.infrastructure.persistence.source_tree_repository import (
     SqlAlchemySourceNodeRepository,
@@ -257,13 +256,7 @@ def build_automation_writes(db: Session) -> AutomationWrites:
 
 def build_automation_file_moves(db: Session) -> AutomationFileMoves:
     return AutomationFileMoves(
-        PrepareFileMovePlan(
-            SqlAlchemyMoveTopology(db),
-            AnchoredMoveInspection(),
-            now_timestamp_ms,
-            lambda: uuid4().hex,
-            db.rollback,
-        ),
+        file_move_planner(db),
         SqlAlchemyFileMoveOperations(db),
         SqlAlchemyReceiptStore(db),
         RecheckMutationAccess(

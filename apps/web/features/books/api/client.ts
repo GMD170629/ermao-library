@@ -452,59 +452,6 @@ export async function applyRecognizedMetadata(
   };
 }
 
-export type MetadataProviderOption = Readonly<{
-  id: string;
-  name: string;
-  enabled: boolean;
-  priority: number;
-  mode: string;
-}>;
-
-export async function fetchMetadataProviders(
-  signal?: AbortSignal,
-): Promise<Readonly<{ providers: MetadataProviderOption[] }>> {
-  const data = record(await apiJson('/api/metadata/providers', { signal }));
-  const providers = (Array.isArray(data.providers) ? data.providers : []).flatMap((value) => {
-    const item = record(value);
-    const id = stringValue(item.id).trim();
-    const name = stringValue(item.name, id);
-    if (!id) return [];
-    return [{
-      id,
-      name,
-      enabled: item.enabled === true,
-      priority: finiteNumber(item.priority, Number.MAX_SAFE_INTEGER),
-      mode: stringValue(item.mode)
-    }];
-  });
-  providers.sort((left, right) => left.priority - right.priority || left.name.localeCompare(right.name));
-  return { providers };
-}
-
-export async function updateMetadataProviderOrder(
-  items: ReadonlyArray<Readonly<{ providerId: string; enabled: boolean }>>
-): Promise<Readonly<{ providers: MetadataProviderOption[] }>> {
-  const data = record(await apiJson('/api/metadata/provider-order', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ items })
-  }));
-  const providers = (Array.isArray(data.providers) ? data.providers : []).flatMap((value) => {
-    const item = record(value);
-    const id = stringValue(item.id).trim();
-    if (!id) return [];
-    return [{
-      id,
-      name: stringValue(item.name, id),
-      enabled: item.enabled === true,
-      priority: finiteNumber(item.priority, Number.MAX_SAFE_INTEGER),
-      mode: stringValue(item.mode)
-    }];
-  });
-  providers.sort((left, right) => left.priority - right.priority || left.name.localeCompare(right.name));
-  return { providers };
-}
-
 function mapResourceDetailUnit(value: unknown): ResourceDetailUnit | null {
   const item = record(value);
   const id = stringValue(item.id).trim();

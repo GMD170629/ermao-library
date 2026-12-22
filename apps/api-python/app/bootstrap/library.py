@@ -4,16 +4,28 @@ from __future__ import annotations
 
 import logging
 from typing import Any
+from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.bootstrap.media import build_cover_url_resolver, resource_page_index_query
 from app.bootstrap.reader import reader_v5_library_queries
+from app.core.authorization import AuthorizationContext
 from app.core.config import Settings
 from app.core.failure_diagnostics import RuntimeFailureDiagnostics
+from app.core.time import now_timestamp_ms
+from app.db.session import release_read_transaction
 from app.models import MetadataLookupTask
 from app.models.auth import User
+from app.models.common import db_timestamp
+from app.modules.library.application.admin_analytics import AdminAnalytics
+from app.modules.library.application.admin_catalog import AdminCatalog
+from app.modules.library.application.admin_folders import AdminFolders
+from app.modules.library.application.admin_health import AdminHealth
+from app.modules.library.application.admin_maintenance import AdminMaintenance
+from app.modules.library.application.admin_metadata import AdminFields, AdminPublishers
+from app.modules.library.application.admin_overview import AdminOverview
 from app.modules.library.application.asset_commands import DeleteResourceAsset
 from app.modules.library.application.book_commands import UpdateBook
 from app.modules.library.application.book_contents import BrowseBookContents
@@ -30,6 +42,7 @@ from app.modules.library.application.dashboard import DashboardQueries
 from app.modules.library.application.facet_sync import (
     prepare_book_facet,
 )
+from app.modules.library.application.file_move_plans import PrepareFileMovePlan
 from app.modules.library.application.filter_options import (
     GetLibraryFilterSchema,
     ListLibraryNavigationSources,
@@ -55,6 +68,7 @@ from app.modules.library.application.resource_details import (
     ListResourceDetails,
     ResourceNavigationEnsurer,
 )
+from app.modules.library.application.source_browser import BrowseSourceNodes
 from app.modules.library.application.source_node_commands import (
     UpdateSourceNodeMetadata,
     UpdateSourceNodePresentation,
@@ -73,6 +87,18 @@ from app.modules.library.infrastructure import (
     request_mutations as library_request_mutations,
 )
 from app.modules.library.infrastructure import storage as library_storage
+from app.modules.library.infrastructure.admin_analytics import SqlAlchemyAdminAnalytics
+from app.modules.library.infrastructure.admin_catalog import SqlAlchemyAdminCatalog
+from app.modules.library.infrastructure.admin_folders import SqlAlchemyAdminFolders
+from app.modules.library.infrastructure.admin_health import SqlAlchemyAdminHealth
+from app.modules.library.infrastructure.admin_maintenance import SqlAlchemyMaintenance
+from app.modules.library.infrastructure.admin_overview import (
+    SqlAlchemyAdminOverview,
+    disk_space,
+)
+from app.modules.library.infrastructure.admin_publishers import (
+    SqlAlchemyAdminPublishers,
+)
 from app.modules.library.infrastructure.asset_commands import (
     SqlAlchemyResourceAssetMutation,
 )
@@ -87,6 +113,7 @@ from app.modules.library.infrastructure.bulk_operations import (
 )
 from app.modules.library.infrastructure.catalog import SqlAlchemyCatalogQueries
 from app.modules.library.infrastructure.cover_publication import RemoteCoverPublication
+from app.modules.library.infrastructure.custom_fields import SqlAlchemyCustomFields
 from app.modules.library.infrastructure.facet_management import (
     SqlAlchemyLibraryFacetManagement,
 )
@@ -95,6 +122,10 @@ from app.modules.library.infrastructure.facet_sync import (
     execute_book_facet_write,
     load_book_facet_projections,
     prepare_book_facet_write,
+)
+from app.modules.library.infrastructure.file_health import inspect_file
+from app.modules.library.infrastructure.file_move_operations import (
+    SqlAlchemyFileMoveOperations,
 )
 from app.modules.library.infrastructure.filter_options import (
     SqlAlchemyLibraryFilterQueries,
@@ -109,8 +140,13 @@ from app.modules.library.infrastructure.legacy_views import (
     management_book_list_view,
     preferred_book_cover_path,
 )
+from app.modules.library.infrastructure.move_inventory import AnchoredMoveInspection
+from app.modules.library.infrastructure.move_topology import SqlAlchemyMoveTopology
 from app.modules.library.infrastructure.operation_management import (
     SqlAlchemyLibraryOperationManagement,
+)
+from app.modules.library.infrastructure.persistence.source_tree_repository import (
+    SqlAlchemySourceNodeRepository,
 )
 from app.modules.library.infrastructure.queries import SqlAlchemyLibraryQueries
 from app.modules.library.infrastructure.recognized_metadata import (
@@ -235,6 +271,67 @@ def library_filter_options(db: Session) -> SearchLibraryFilterOptions:
 
 def library_groupings(db: Session) -> ListLibraryGroupings:
     return ListLibraryGroupings(SqlAlchemyLibraryGroupingQueries(db))
+
+
+def admin_maintenance(db: Session, context: AuthorizationContext) -> AdminMaintenance:
+    return AdminMaintenance(SqlAlchemyMaintenance(db, context), db, db_timestamp)
+
+
+def admin_analytics(db: Session, context: AuthorizationContext) -> AdminAnalytics:
+    return AdminAnalytics(
+        SqlAlchemyAdminAnalytics(db, context, reader_v5_library_queries(db)), db_timestamp
+    )
+
+
+def admin_catalog(db: Session, context: AuthorizationContext) -> AdminCatalog:
+    return AdminCatalog(SqlAlchemyAdminCatalog(db, context))
+
+
+def file_move_planner(db: Session) -> PrepareFileMovePlan:
+    return PrepareFileMovePlan(
+        SqlAlchemyMoveTopology(db),
+        AnchoredMoveInspection(),
+        now_timestamp_ms,
+        lambda: uuid4().hex,
+        db.rollback,
+    )
+
+
+def admin_folders(db: Session, context: AuthorizationContext) -> AdminFolders:
+    return AdminFolders(
+        SqlAlchemyAdminFolders(db, context),
+        BrowseSourceNodes(SqlAlchemySourceNodeRepository(db)),
+        file_move_planner(db),
+        SqlAlchemyFileMoveOperations(db),
+        db,
+        now_timestamp_ms,
+        lambda: uuid4().hex,
+    )
+
+
+def admin_health(db: Session, context: AuthorizationContext) -> AdminHealth:
+    return AdminHealth(
+        SqlAlchemyAdminHealth(db, context),
+        inspect_file,
+        lambda: release_read_transaction(db),
+    )
+
+
+def admin_fields(db: Session, context: AuthorizationContext) -> AdminFields:
+    return AdminFields(SqlAlchemyCustomFields(db, context), db)
+
+
+def admin_publishers(db: Session, context: AuthorizationContext) -> AdminPublishers:
+    return AdminPublishers(SqlAlchemyAdminPublishers(db, context), db)
+
+
+def admin_overview(db: Session, context: AuthorizationContext) -> AdminOverview:
+    return AdminOverview(
+        SqlAlchemyAdminOverview(db, context),
+        disk_space,
+        db_timestamp,
+        lambda: release_read_transaction(db),
+    )
 
 
 def dashboard_queries(db: Session) -> DashboardQueries:
@@ -393,6 +490,14 @@ def list_books(db: Session, user: User, query: BookListQuery) -> BookListResult:
 
 __all__ = [
     "PreparedBookFacetWrite",
+    "admin_analytics",
+    "admin_catalog",
+    "admin_fields",
+    "admin_folders",
+    "admin_health",
+    "admin_maintenance",
+    "admin_overview",
+    "admin_publishers",
     "apply_recognized_metadata",
     "book_view",
     "bookshelf_book_list_view",
@@ -409,6 +514,7 @@ __all__ = [
     "delete_resource_asset",
     "effective_book_cover_paths",
     "execute_book_facet_write",
+    "file_move_planner",
     "get_book",
     "library_books",
     "library_catalog",

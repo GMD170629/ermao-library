@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import datetime
-from hashlib import sha1
 
 from sqlalchemy import String, and_, column, delete, select, values
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -19,6 +18,7 @@ from app.models import (
     LibraryBookMetadata,
     LibraryFacet,
 )
+from app.models.common import cuid
 from app.modules.library.application.facet_sync import (
     BookFacetProjection,
     PreparedBookFacet,
@@ -28,11 +28,6 @@ from app.modules.library.application.facet_sync import (
 @dataclass(frozen=True, slots=True)
 class PreparedBookFacetWrite:
     statements: tuple[Executable, ...]
-
-
-def _facet_id(kind: str, normalized_name: str) -> str:
-    digest = sha1(f"{kind}\0{normalized_name}".encode()).hexdigest()[:24]
-    return f"facet_{digest}"
 
 
 def load_book_facet_projections(
@@ -91,15 +86,15 @@ def prepare_book_facet_write(
     if not unique_books:
         return PreparedBookFacetWrite(())
 
-    facets: dict[tuple[str, str], tuple[str, str]] = {}
+    facets: dict[tuple[str, str], str] = {}
     for book in unique_books:
         for facet in book.facets:
             key = (facet.kind, facet.normalized_name)
-            facets.setdefault(key, (facet.name, _facet_id(*key)))
+            facets.setdefault(key, facet.name)
 
     facet_rows = tuple(
         {
-            "id": facet_id,
+            "id": cuid(),
             "kind": kind,
             "name": name,
             "normalized_name": normalized_name,
@@ -107,7 +102,7 @@ def prepare_book_facet_write(
             "created_at": now,
             "updated_at": now,
         }
-        for (kind, normalized_name), (name, facet_id) in facets.items()
+        for (kind, normalized_name), name in facets.items()
     )
     facet_statements = tuple(
         sqlite_insert(LibraryFacet)

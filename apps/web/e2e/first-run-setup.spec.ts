@@ -1,5 +1,20 @@
 import { expect, test } from '@playwright/test';
 
+test('setup uses the system default until a language is selected, including after reload', async ({ page }) => {
+  await page.route('**/api/auth/setup/status', (route) =>
+    route.fulfill({ json: { ok: true, data: { initialized: false } } }));
+  await page.route('**/api/app-config', (route) =>
+    route.fulfill({ json: { ok: true, data: { language: 'en-US' } } }));
+  await page.goto('/setup');
+  await expect(page.getByRole('heading', { name: 'Create your management account' })).toBeVisible();
+  await page.getByRole('button', { name: 'Interface Language' }).click();
+  await page.getByRole('option', { name: '中文' }).click();
+  await expect(page.getByRole('heading', { name: '创建你的管理账户' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '创建你的管理账户' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+});
+
 for (const mountedOnly of [false, true]) {
 test(`an uninitialized installation opens the account setup wizard (mountedOnly=${mountedOnly})`, async ({ page }) => {
   let accountCreated = false;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BackupApiError, backupDownloadUrl, backupErrorMessage, parseBackup, restoreBackup, uploadBackup } from './backups-client';
+import { BackupApiError, backupDownloadUrl, backupErrorMessage, parseBackup, previewBackup, restoreBackup, uploadBackup } from './backups-client';
 
 const backup = {
   id: '备份（1）', filename: '备份（1）.zip', name: '备份（1）.zip', createdAt: '2026-09-28T00:00:00Z', sizeBytes: 100,
@@ -42,4 +42,22 @@ test('restore preserves the bilingual error without diagnostic references', asyn
 test('malformed compatibility cannot enable restoration', () => {
   assert.throws(() => parseBackup({ ...backup, compatibility: { ...backup.compatibility, status: 'compatible' } }), BackupApiError);
   assert.throws(() => parseBackup({ ...backup, compatibility: null }), BackupApiError);
+});
+
+test('preflight validates the selected archive and cross-checks root totals', async (context) => {
+  const signal = new AbortController().signal;
+  const current = { users: 1, libraries: 1, books: 3, resources: 3, shelves: 1 };
+  const report = { id: backup.id, current, incoming: current,
+    roots: [{ rootPath: '/media/books', name: 'Books', books: 3, readable: false }] };
+  context.mock.method(globalThis, 'fetch', (url: string, init: RequestInit) => {
+    assert.equal(url, '/api/backups/' + encodeURIComponent(backup.id) + '/preview');
+    assert.equal(init.method, 'POST');
+    assert.equal(init.signal, signal);
+    return Response.json({ ok: true, data: report });
+  });
+  assert.deepEqual(await previewBackup(backup.id, signal), report);
+  report.roots[0].books++;
+  await assert.rejects(previewBackup(backup.id, signal), BackupApiError);
+  report.id = 'wrong';
+  await assert.rejects(previewBackup(backup.id, signal), BackupApiError);
 });

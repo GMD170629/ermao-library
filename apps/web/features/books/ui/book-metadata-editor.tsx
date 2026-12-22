@@ -3,7 +3,7 @@
 import { authorDisplayLabel } from '@/types/book';
 
 import { ImagePlus, Save, Trash2, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Cover } from '../../../components/book/cover';
 import { Button } from '../../../components/ui/button';
@@ -51,6 +51,7 @@ export function BookMetadataEditor({
   onClose: () => void;
   onSaved: (book: BookView) => void;
 }) {
+  const dialog = useRef<HTMLDivElement>(null);
   const feedback = useToast();
   const { t } = useI18n();
   const [form, setForm] = useState<BookForm>(() => formForBook(book));
@@ -66,9 +67,37 @@ export function BookMetadataEditor({
   useEffect(() => {
     if (!open) return;
     const previousOverflow = document.body.style.overflow;
+    const trigger = document.activeElement;
     document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = previousOverflow; };
+    const node = dialog.current;
+    node?.querySelector('button')?.focus({ preventScroll: true });
+    function cycleFocus(event: KeyboardEvent) {
+      if (event.key !== 'Tab' || !node || event.defaultPrevented) return;
+      const fields = node.querySelectorAll<HTMLElement>('button:enabled:not([tabindex="-1"]), input:enabled, textarea:enabled');
+      const first = fields[0];
+      const last = fields[fields.length - 1];
+      const active = document.activeElement;
+      if (!node.contains(active) || active === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
+    }
+    document.addEventListener('keydown', cycleFocus);
+    return () => {
+      document.removeEventListener('keydown', cycleFocus);
+      document.body.style.overflow = previousOverflow;
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
   }, [open]);
+
+  useEffect(() => {
+    if (!open || saving) return;
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) onClose();
+    }
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [open, saving, onClose]);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -114,7 +143,7 @@ export function BookMetadataEditor({
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-950/45 p-0 backdrop-blur-sm md:items-center md:p-6" role="dialog" aria-modal="true" aria-label={t('编辑图书元数据')} onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onClose(); }}>
+    <div ref={dialog} className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-950/45 p-0 backdrop-blur-sm md:items-center md:p-6" role="dialog" aria-modal="true" aria-label={t('编辑图书元数据')} onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onClose(); }}>
       <section className="flex max-h-[94dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl border border-stone-200 bg-[#FFFEFC] shadow-2xl md:max-h-[88vh] md:rounded-3xl">
         <header className="flex items-start justify-between gap-4 border-b border-stone-100 px-5 py-4 sm:px-6">
           <div><h2 className="text-lg font-semibold text-stone-950"><I18nText>编辑图书元数据</I18nText></h2><p className="mt-1 text-sm text-stone-500"><I18nText>这些信息会应用到整本图书。</I18nText></p></div>

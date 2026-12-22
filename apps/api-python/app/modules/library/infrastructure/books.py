@@ -435,6 +435,9 @@ def update_book_fields(
         metadata.generated_fields = json.dumps(sorted(set(json.loads(metadata.generated_fields or "[]")) - set(metadata_values)))
         for key, value in metadata_values.items():
             setattr(metadata, key, value)
+        # Sessions disable autoflush. Facet sync reads the stored columns in
+        # this same transaction and must see this edit, not the prior version.
+        db.flush([metadata])
     return get_book(db, book_id)
 
 

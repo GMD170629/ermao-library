@@ -40,11 +40,17 @@ from app.bootstrap.organize import (
 from app.bootstrap.organize import (
     update_organize_policy_command as persist_organize_policy,
 )
+from app.core.authorization import AuthorizationContext
 from app.core.database_errors import is_database_busy_error
 from app.core.exception_diagnostics import (
     capture_exception,
     exception_diagnostic_boundary,
     record_exception,
+)
+from app.modules.organize.application.admin_selection import (
+    ProviderRequired,
+    SelectionChanged,
+    SelectionRun,
 )
 from app.modules.organize.application.commands import (
     InvalidOrganizeRequestError,
@@ -199,61 +205,31 @@ def create_organize_run(
         limit=limit,
         force_selected=bool(selected) and normalized_trigger == "MANUAL",
     )
-    selections: dict[str, tuple[str, str] | None] = {
-        str(book["id"]): organize_eligibility.first_resource_selection_for_book(
-            db, str(book["id"])
+    resources = organize_eligibility.first_enabled_resources(
+        db, tuple(str(book["id"]) for book in books)
+    )
+    targets = tuple(
+        (
+            str(book["id"]),
+            resources[str(book["id"])],
+            tuple(str(reason) for reason in book.get("reasonCodes") or []),
         )
         for book in books
-    }
-    selected_books = tuple(
-        (book, selection)
-        for book in books
-        if (selection := selections[str(book["id"])] or None) is not None
+        if str(book["id"]) in resources
     )
-    books = [book for book, _selection in selected_books]
-    provider_plans = {
-        str(book["id"]): enabled_metadata_provider_ids(db)
-        for book, _selection in selected_books
-    }
-    # All policy, eligibility, media and provider projections are detached
-    # before dedupe/ID construction or the write unit of work begins.
+    providers = tuple(enabled_metadata_provider_ids(db)) if targets else ()
     db.close()
-    ids = [str(book["id"]) for book in books]
-    key = _run_dedupe_key(normalized_trigger, ids, dedupe_key)
-    existing = organize_runs.get_run_by_dedupe_key(db, key)
-    db.close()
-    if existing:
-        return organize_runs.run_view(existing)
+    key = _run_dedupe_key(normalized_trigger, [item[0] for item in targets], dedupe_key)
+    if dedupe_key:
+        existing = organize_runs.get_run_by_dedupe_key(db, key)
+        db.close()
+        if existing:
+            return organize_runs.run_view(existing)
 
-    now = _now()
-    run_id = _id("organize_run")
-    run_status = "RUNNING" if books else "COMPLETED"
-    scope = {"bookIds": selected, "rules": policy["rules"]}
-    job_plans = tuple(
-        PreparedOrganizeJobEnqueue(
-            job_id=_id("organize_job"),
-            task_id=_id("metadata_lookup"),
-            book_id=str(book["id"]),
-            resource_id=selection[0],
-            provider_order=tuple(provider_plans[str(book["id"])]),
-            reasons=tuple(str(reason) for reason in book.get("reasonCodes") or []),
-        )
-        for book, selection in selected_books
+    result = _queue_run(
+        db, normalized_trigger, key, selected, policy["rules"], targets, providers
     )
-    # The eligibility read and inserts are intentionally separated. A
-    # concurrent organizer may claim a book in between; the database
-    # unique index is the final arbiter, so the actual count is filled
-    # after the inserts below.
-    queued_count = persist_organize_run(
-        db,
-        run_id=run_id,
-        trigger=normalized_trigger,
-        scope=scope,
-        dedupe_key=key,
-        run_status=run_status,
-        timestamp=now,
-        job_plans=job_plans,
-    )
+    run_id, queued_count = result.run_id, result.queued
     persisted_run = get_organize_run(db, run_id)
     db.close()
     return persisted_run or {
@@ -261,6 +237,68 @@ def create_organize_run(
         "status": "RUNNING" if queued_count else "COMPLETED",
         "queuedCount": queued_count,
     }
+
+
+def queue_selected_organize_run(
+    db: Session, context: AuthorizationContext, ids: tuple[str, ...]
+) -> SelectionRun:
+    if not context.can_manage_system:
+        raise PermissionError("SYSTEM_MANAGER_REQUIRED")
+    resources = organize_eligibility.first_enabled_resources(db, ids, scope=context)
+    if not ids or len(resources) != len(ids):
+        raise SelectionChanged
+    providers = tuple(enabled_metadata_provider_ids(db))
+    if not providers:
+        raise ProviderRequired
+    rules = get_organize_policy(db)["rules"]
+    db.close()
+    # An empty or stale selection may never expand to a whole-library scan.
+    targets = tuple((key, resources[key], ("MANUAL_SELECTED",)) for key in ids)
+    return _queue_run(
+        db,
+        "MANUAL",
+        _run_dedupe_key("MANUAL", list(ids)),
+        list(ids),
+        rules,
+        targets,
+        providers,
+    )
+
+
+def _queue_run(
+    db: Session,
+    trigger: str,
+    key: str,
+    selected: list[str],
+    rules: dict[str, bool],
+    targets: tuple[tuple[str, str, tuple[str, ...]], ...],
+    providers: tuple[str, ...],
+) -> SelectionRun:
+    run_id = _id("organize_run")
+    plans = tuple(
+        PreparedOrganizeJobEnqueue(
+            job_id=_id("organize_job"),
+            task_id=_id("metadata_lookup"),
+            book_id=book_id,
+            resource_id=resource_id,
+            provider_order=providers,
+            reasons=reasons,
+        )
+        for book_id, resource_id, reasons in targets
+    )
+    # The unique active-job index arbitrates concurrent requests. Report
+    # the number actually accepted, never the initial selection count.
+    accepted = persist_organize_run(
+        db,
+        run_id=run_id,
+        trigger=trigger,
+        scope={"bookIds": selected, "rules": rules},
+        dedupe_key=key,
+        run_status="RUNNING" if plans else "COMPLETED",
+        timestamp=_now(),
+        job_plans=plans,
+    )
+    return SelectionRun(run_id, accepted)
 
 
 def cancel_organize_job(db: Session, job_id: str) -> dict[str, Any]:

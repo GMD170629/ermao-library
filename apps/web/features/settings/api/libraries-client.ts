@@ -1,3 +1,6 @@
+import { adminData, check, count, id, list, optional, record, text } from '../../../lib/management-api';
+import type { OrganizationMode } from '../model/organization-mode';
+
 export type DirectoryNode = {
   mountedOnly?: boolean;
   name: string;
@@ -63,36 +66,63 @@ export async function loadLibraryDirectory(
   return node;
 }
 
-export async function reorderLibraries(libraryIds: string[]): Promise<void> {
-  const response = await fetch('/api/libraries/order', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'same-origin',
-    body: JSON.stringify({ libraryIds })
-  });
-  const payload: unknown = await response.json().catch(() => null);
-  const libraries = isRecord(payload) && isRecord(payload.data)
-    ? payload.data.libraries : null;
-  if (!response.ok || !isRecord(payload) || payload.ok !== true || !Array.isArray(libraries)) {
-    const message = isRecord(payload) && isRecord(payload.error)
-      && typeof payload.error.message === 'string'
-      ? payload.error.message : '保存书库顺序失败';
-    throw new LibraryApiError(message);
-  }
+export type LibraryRules = {
+  name: string;
+  rootPath: string;
+  organizationMode: OrganizationMode;
+  filenameTemplate?: string | null;
+  ignorePatterns: string | null;
+  ignoreHidden: boolean;
+  minFileSizeBytes: number;
+  allowEmptyLibraryCleanup: boolean;
+};
+
+export type ConfiguredLibrary = LibraryRules & { id: string; enabled: boolean };
+
+function parseSource(value: unknown): ConfiguredLibrary {
+  record(value);
+  const { organizationMode, enabled, ignoreHidden, allowEmptyLibraryCleanup } = value;
+  check(organizationMode === 'FLAT' || organizationMode === 'VOLUMES');
+  check(typeof enabled === 'boolean' && typeof ignoreHidden === 'boolean' && typeof allowEmptyLibraryCleanup === 'boolean');
+  return {
+    id: id(value.id), name: text(value.name), rootPath: id(value.rootPath), organizationMode, enabled,
+    filenameTemplate: optional(value.filenameTemplate ?? null), ignorePatterns: optional(value.ignorePatterns ?? null),
+    ignoreHidden, minFileSizeBytes: count(value.minFileSizeBytes), allowEmptyLibraryCleanup
+  };
 }
 
-export async function deleteLibrary(libraryId: string): Promise<void> {
-  const response = await fetch(`/api/libraries/${encodeURIComponent(libraryId)}`, {
-    method: 'DELETE',
-    credentials: 'same-origin'
-  });
-  const payload: unknown = await response.json().catch(() => null);
-  const deleted = isRecord(payload) && isRecord(payload.data)
-    ? payload.data.deleted : null;
-  if (!response.ok || !isRecord(payload) || payload.ok !== true || deleted !== true) {
-    const message = isRecord(payload) && isRecord(payload.error)
-      && typeof payload.error.message === 'string'
-      ? payload.error.message : '删除书库失败';
-    throw new LibraryApiError(message);
+export async function loadConfiguredLibraries(signal: AbortSignal): Promise<ConfiguredLibrary[]> {
+  const data = await adminData('/api/libraries', signal);
+  record(data);
+  return list(data.libraries, parseSource);
+}
+
+export async function saveLibrary(
+  libraryId: string | null, changes: LibraryRules | { enabled: boolean }, signal: AbortSignal
+): Promise<ConfiguredLibrary> {
+  const path = libraryId ? '/api/libraries/' + encodeURIComponent(libraryId) : '/api/libraries';
+  const result = await adminData(path, signal, { method: libraryId ? 'PATCH' : 'POST', body: changes });
+  record(result);
+  const library = parseSource(result.library);
+  check(!libraryId || library.id === libraryId);
+  if ('enabled' in changes) check(library.enabled === changes.enabled);
+  return library;
+}
+
+export async function reorderLibraries(libraryIds: string[], signal?: AbortSignal): Promise<void> {
+  const data = await adminData('/api/libraries/order', signal, { method: 'PUT', body: { libraryIds } });
+  record(data);
+  const rows = list(data.libraries, parseSource);
+  check(rows.length === libraryIds.length && rows.every((row, index) => row.id === libraryIds[index]));
+}
+
+export async function deleteLibrary(libraryId: string, signal?: AbortSignal): Promise<void> {
+  try {
+    const data = await adminData('/api/libraries/' + encodeURIComponent(libraryId), signal, { method: 'DELETE' });
+    record(data);
+    check(data.deleted === true && data.id === libraryId);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new LibraryApiError(error instanceof Error ? error.message : '删除书库失败');
   }
 }

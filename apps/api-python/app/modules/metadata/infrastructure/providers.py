@@ -47,15 +47,17 @@ def prepare_provider_update_write(
     *,
     source_id: str,
     config_json: str,
+    changed: bool,
     now: datetime,
 ) -> PreparedMetadataProviderWrite:
-    return PreparedMetadataProviderWrite(
-        (
-            update(Source)
-            .where(Source.id == source_id)
-            .values(config=config_json, updated_at=now),
-        )
+    statement = (
+        update(Source)
+        .where(Source.id == source_id)
+        .values(config=config_json, updated_at=now)
     )
+    if changed:
+        statement = statement.values(last_test_at=None, last_test_status=None, last_error=None)
+    return PreparedMetadataProviderWrite((statement,))
 
 
 def execute_prepared_provider_write(

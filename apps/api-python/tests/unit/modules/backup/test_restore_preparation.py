@@ -36,6 +36,26 @@ def test_prepare_table_records_filters_unknown_fields_and_converts_timestamps() 
     )
 
 
+def test_reader_timestamps_accept_exported_iso_and_exact_epoch_milliseconds() -> None:
+    stamp = "2026-08-11T12:00:00.678+00:00"
+    records = prepare_table_records(
+        "ReaderResourceProgressV5",
+        [{"capturedAt": 123, "receivedAt": stamp, "updatedAt": 0}],
+    )
+    assert records == (
+        {"capturedAt": 123, "receivedAt": datetime.fromisoformat(stamp), "updatedAt": 0},
+    )
+
+
+@pytest.mark.parametrize("value", [True, "invalid-date", {}])
+def test_reader_timestamp_rejected_before_restore(value: object) -> None:
+    with pytest.raises(
+        ValueError,
+        match="BACKUP_FIELD_TYPE_INVALID:ReaderResourceReadingStatusV5.updatedAt",
+    ):
+        prepare_table_records("ReaderResourceReadingStatusV5", [{"updatedAt": value}])
+
+
 def test_prepare_table_records_rejects_invalid_resource_asset_scalar_type() -> None:
     with pytest.raises(
         ValueError,

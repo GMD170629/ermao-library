@@ -23,6 +23,7 @@ class MoveActor:
     grant_id: str
     library_ids: frozenset[str]
     allow_cross_library: bool
+    manager_version: int | None = None
 
 
 @dataclass(frozen=True)

@@ -19,6 +19,7 @@ import {
   Search,
   X
 } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -70,8 +71,10 @@ import {
   type AppSessionUser
 } from './app-session-context';
 import { MOBILE_NAVIGATION_DRAWER_ID, MobileNavigationProvider } from './mobile-navigation';
-import { I18nText } from '@/i18n/provider';
-import { useI18n as useAttributeI18n } from '@/i18n/provider';
+import { isAppLocale } from '@/i18n/config';
+import { I18nText, useI18n as useAttributeI18n, useSystemLocaleFallback } from '@/i18n/provider';
+
+const AdminNavigation = dynamic(() => import('../../features/management/public').then((module) => module.AdminNavigation));
 
 const primaryNavItems = [
   { href: '/', icon: Home, label: '首页' }
@@ -141,7 +144,7 @@ function isActive(pathname: string, currentSearch: URLSearchParams, href: string
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { t: i18nAttribute, setLocale, locale } = useAttributeI18n();
+  const { t: i18nAttribute, setLocale } = useAttributeI18n();
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -192,8 +195,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isSetupPage = pathname === '/setup';
   const isAuthPage = pathname === '/t' || pathname === '/login' || isSetupPage || pathname === '/forgot-password' || pathname === '/reset-password';
   const isOffline = pathname === '/offline';
+  const isAdminMode = pathname === '/admin';
   const isSettingsMode = pathname.startsWith('/settings');
   const isProtectedPage = !isPublicAppPath(pathname);
+  useSystemLocaleFallback(!isProtectedPage || (sessionStatus === 'authenticated' && !isAppLocale(user?.locale)));
   const currentSearchString = searchParams.toString();
   const currentSearch = useMemo(() => new URLSearchParams(currentSearchString), [currentSearchString]);
   const appSession = useMemo(() => ({ user, authorization }), [authorization, user]);
@@ -292,7 +297,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       setUser(cachedSession.user);
       setAuthorization(cachedSession.authorization);
       setSessionStatus('authenticated');
-      if (cachedSession.user.locale === 'zh-CN' || cachedSession.user.locale === 'en-US') {
+      if (isAppLocale(cachedSession.user.locale)) {
         setLocale(cachedSession.user.locale);
       }
     }
@@ -337,7 +342,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               emitReaderDebug('error', 'READER_ORIGINAL_STORAGE_ACTIVATION_FAILED');
             });
             if (!active) return;
-            if (nextUser.locale === 'zh-CN' || nextUser.locale === 'en-US') {
+            if (isAppLocale(nextUser.locale)) {
               window.localStorage.setItem(userDevicePreferenceKey('shuku.locale', nextUser.id), nextUser.locale);
               setLocale(nextUser.locale);
             }
@@ -463,13 +468,15 @@ export function AppShell({ children }: { children: ReactNode }) {
         })
         .catch(() => undefined);
     };
-    fetchShelfNavigation(controller.signal).catch(() => null).then((nextShelves) => {
-      if (!active) return;
-      setShelves(nextShelves ?? []);
-    });
-    refreshLibrarySources();
-    window.addEventListener('shuku:shelves-changed', refreshShelves);
-    window.addEventListener('shuku:libraries-changed', refreshLibrarySources);
+    if (!isAdminMode) {
+      fetchShelfNavigation(controller.signal).catch(() => null).then((nextShelves) => {
+        if (!active) return;
+        setShelves(nextShelves ?? []);
+      });
+      refreshLibrarySources();
+      window.addEventListener('shuku:shelves-changed', refreshShelves);
+      window.addEventListener('shuku:libraries-changed', refreshLibrarySources);
+    }
     const refreshAccount = (event: Event) => {
       const nextUser = (event as CustomEvent<AppSessionUser | undefined>).detail;
         if (active && nextUser?.account && nextUser.name) {
@@ -488,7 +495,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       window.removeEventListener('shuku:libraries-changed', refreshLibrarySources);
       window.removeEventListener('shuku:account-changed', refreshAccount);
     };
-  }, [authorization, isAuthPage, isOffline, isReader, sessionStatus]);
+  }, [authorization, isAdminMode, isAuthPage, isOffline, isReader, sessionStatus]);
 
   useEffect(() => {
     setPendingSettingsHref(null);
@@ -748,7 +755,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </span>
         </Link>
 
-        {isSettingsMode ? (
+        {isSettingsMode || isAdminMode ? (
           <nav aria-label={i18nAttribute("返回主导航")} className="mt-8 space-y-1">
             <Link
               href="/"
@@ -759,7 +766,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </nav>
         ) : null}
 
-        {!isSettingsMode ? <form ref={searchFormRef} onSubmit={submitLibrarySearch} className="relative mt-8">
+        {!isSettingsMode && !isAdminMode ? <form ref={searchFormRef} onSubmit={submitLibrarySearch} className="relative mt-8">
           <div className="flex h-11 items-center gap-2.5 rounded-xl bg-[var(--visual-color-app-surface)] px-3 text-[var(--visual-color-app-text-secondary)] transition focus-within:bg-[var(--visual-color-app-surface)] focus-within:shadow-sm">
             <Search size={17} className="shrink-0" strokeWidth={1.8} />
             <input
@@ -827,7 +834,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </form> : null}
 
         <div className="mt-6 min-h-0 flex-1 overflow-y-auto pr-1">
-          {isSettingsMode ? (
+          {isAdminMode ? <AdminNavigation /> : isSettingsMode ? (
             <section>
               <nav aria-label={i18nAttribute("设置分类")} className="space-y-5">
                 {settingsGroups.map((group) => {
@@ -1008,6 +1015,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             </button>
           </header>
 
+          {isAdminMode ? (
+            <div className="mt-5 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
+              <AdminNavigation onNavigate={handleMobileDrawerLink} />
+            </div>
+          ) : <>
           <form onSubmit={submitMobileDrawerSearch} className="mt-6 shrink-0">
             <label className="flex min-h-12 items-center gap-3 rounded-[14px] border border-black/[0.075] bg-[var(--visual-color-app-surface)] px-3.5 text-[var(--visual-color-app-text-secondary)] transition focus-within:border-[var(--visual-color-app-focus-ring)] focus-within:bg-[var(--visual-color-app-surface)] focus-within:ring-2 focus-within:ring-[var(--visual-color-app-focus-ring)]">
               <Search size={19} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
@@ -1098,6 +1110,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               </nav>
             </section>
           </div>
+          </>}
 
           <Link
             href="/settings"

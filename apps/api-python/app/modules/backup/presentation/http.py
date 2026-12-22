@@ -11,9 +11,11 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_system_manager
+from app.api.management_access import AdminProjection
 from app.api.typed_route import TypedContractRoute
 from app.bootstrap.backup import build_backup_use_cases
 from app.bootstrap.media import media_streaming
+from app.contracts.http import SuccessEnvelope
 from app.contracts.http_errors import ErrorResponses
 from app.core.config import Settings, get_settings
 from app.core.exception_diagnostics import capture_exception, record_exception
@@ -191,6 +193,53 @@ def create_backup(
         capture_exception(error)
         return _backup_error(error)
     return ok({"backup": _backup_payload(backup)}, status_code=201)
+
+
+class LibraryAdminInventory(AdminProjection):
+    users: int
+    libraries: int
+    books: int
+    resources: int
+    shelves: int
+
+
+class LibraryAdminMigrationRoot(AdminProjection):
+    name: str
+    root_path: str
+    books: int
+    readable: bool
+
+
+class LibraryAdminMigrationPreview(AdminProjection):
+    id: str
+    current: LibraryAdminInventory
+    incoming: LibraryAdminInventory
+    roots: list[LibraryAdminMigrationRoot]
+
+
+@router.post(
+    "/backups/{backup_id}/preview",
+    response_model=SuccessEnvelope[LibraryAdminMigrationPreview],
+)
+def preview_migration(
+    backup_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> Annotated[
+    SuccessEnvelope[LibraryAdminMigrationPreview] | Response,
+    ErrorResponses(SystemManagerRequiredError),
+]:
+    _, auth_error = _manager(db, request, settings)
+    if auth_error:
+        return auth_error
+    release_read_transaction(db)
+    try:
+        report = build_backup_use_cases(db, settings).preview.execute(backup_id)
+    except BackupOperationError as error:
+        capture_exception(error)
+        return _backup_error(error)
+    return SuccessEnvelope(data=LibraryAdminMigrationPreview.model_validate(report))
 
 
 @router.post("/backups/{backup_id}/restore", response_model=BackupRestoreResponse)

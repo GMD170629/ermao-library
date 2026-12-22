@@ -1,245 +1,212 @@
 'use client';
 
-import { ArrowDown, ArrowUp, Bot, CheckCircle2, Database, ExternalLink, Save, Settings2, TestTube2, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Badge } from '../../components/ui/badge';
-import { Button } from '../../components/ui/button';
-import { useToast } from '../../components/ui/feedback';
-import { I18nText } from '@/i18n/provider';
-import { useI18n as useAttributeI18n } from '@/i18n/provider';
+import { ArrowDown, ArrowUp, Bot, CheckCircle2, Database, RefreshCw, Settings2, TestTube2, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/components/ui/cn';
+import { useToast } from '@/components/ui/feedback';
+import { useI18n } from '@/i18n/provider';
+import { ManagementError } from '@/lib/management-api';
+import { fetchProviderSettings, missingProviderFields, saveProviderOrder, testProvider, type Provider } from './api/providers';
+import { ProviderConfigDialog } from './provider-config-dialog';
 
-type ConfigField = {
-  key: string;
-  label: string;
-  kind: string;
-  required: boolean;
-  secret: boolean;
-  placeholder?: string | null;
-  help?: string | null;
-};
+const fieldLabels = new Map([
+  ['title', '书名'], ['author', '作者'], ['description', '简介'], ['tags', '标签'], ['seriesName', '系列'], ['coverUrl', '封面']
+]);
+const box = 'overflow-hidden rounded-[20px] border border-[var(--visual-color-app-divider)] bg-white';
+const hint = 'text-xs leading-5 text-[#706A64]';
+const arrow = 'flex size-10 shrink-0 items-center justify-center rounded-xl text-[#706A64] hover:bg-[#FFF0EA] hover:text-[#D94322] disabled:opacity-30';
 
-type MetadataProvider = {
-  id: string;
-  sourceId: string | null;
-  name: string;
-  version: string;
-  description: string;
-  mode: string;
-  configFields: ConfigField[];
-  automaticRateLimit: { requests: number; periodSeconds: number } | null;
-  config: Record<string, unknown>;
-  configuredSecrets: Record<string, boolean>;
-  enabled: boolean;
-  priority: number;
-  lastTestAt: string | null;
-  lastTestStatus: string | null;
-  lastError: string | null;
-};
-
-type ProvidersResponse = {
-  ok: boolean;
-  data?: { providers?: MetadataProvider[]; provider?: MetadataProvider; result?: { ok: boolean; message: string } };
-  error?: { message: string };
-};
-
-function automaticRateLimitLabel(
-  rateLimit: NonNullable<MetadataProvider['automaticRateLimit']>,
-  translate: (message: string, values?: Record<string, string | number>) => string
-) {
-  if (rateLimit.periodSeconds === 1) return translate('每秒最多 {value0} 次', { value0: rateLimit.requests });
-  return translate('每 {value0} 秒最多 {value1} 次', { value0: rateLimit.periodSeconds, value1: rateLimit.requests });
+function ProviderIcon({ provider }: { provider: Provider }) {
+  const Icon = provider.id === 'ai' ? Bot : Database;
+  return <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#FFF0EA] text-[#C44325]">
+    <Icon size={18} aria-hidden="true" />
+  </span>;
 }
 
-function ProviderIcon({ id, small = false }: { id: string; small?: boolean }) {
-  const Icon = id === 'ai' ? Bot : Database;
-  return <span className={`flex shrink-0 items-center justify-center rounded-2xl bg-[#FFF0EA] text-[#D94A2B] ${small ? 'h-9 w-9' : 'h-11 w-11'}`}><Icon size={small ? 17 : 20} /></span>;
+function Connection({ item }: { item: Provider }) {
+  const { t, formatDateTime } = useI18n();
+  return <div className={cn(hint, 'min-w-0 break-words')}>
+    <span className="flex items-center gap-1.5">
+      {item.lastTestStatus === 'ok' ? <><CheckCircle2 size={15} className="shrink-0 text-emerald-600" />{t('连接正常')}</>
+        : item.lastTestStatus === 'failed' ? <><X size={15} className="shrink-0 text-red-600" />{t(item.lastError || '连接失败')}</>
+        : missingProviderFields(item).length ? t('未配置') : t('尚未测试')}
+    </span>
+    {item.lastTestAt && <time className="mt-0.5 block" dateTime={item.lastTestAt}>{formatDateTime(item.lastTestAt)}</time>}
+  </div>;
 }
 
-function Toggle({ checked, onChange, label, disabled = false }: { checked: boolean; onChange: (value: boolean) => void; label: string; disabled?: boolean }) {
-  return <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onChange(!checked)} className={`relative h-7 w-12 rounded-full transition ${checked ? 'bg-[#FF5530]' : 'bg-[#D9D5CF]'} disabled:cursor-not-allowed disabled:opacity-50`}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow-sm transition ${checked ? 'left-6' : 'left-1'}`} /></button>;
-}
-
-export function MetadataProvidersPanel() {
-  const { t: i18nAttribute } = useAttributeI18n();
+export function MetadataProvidersPanel({ className = 'max-w-3xl' }: { className?: string }) {
+  const { t, formatNumber } = useI18n();
   const toast = useToast();
-  const [providers, setProviders] = useState<MetadataProvider[]>([]);
+  const [providers, setProviders] = useState<Provider[]>();
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Record<string, unknown>>({});
-  const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState('');
-  const [error, setError] = useState('');
-
-  const editing = useMemo(() => providers.find((provider) => provider.id === editingId) ?? null, [editingId, providers]);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const response = await fetch('/api/metadata/providers', { cache: 'no-store' });
-      const payload = (await response.json()) as ProvidersResponse;
-      if (!payload.ok || !payload.data) throw new Error(payload.error?.message ?? '读取数据源失败');
-      setProviders([...(payload.data.providers ?? [])].sort((left, right) => left.priority - right.priority || left.name.localeCompare(right.name)));
-      setError('');
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '读取数据源失败');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { void load(); }, [load]);
+  const [failed, setFailed] = useState(false);
+  const pending = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (!editingId) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    function closeOnEscape(event: KeyboardEvent) { if (event.key === 'Escape') setEditingId(null); }
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [editingId]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    void fetchProviderSettings(signal).then((items) => {
+      if (!signal.aborted) setProviders(items);
+    }).catch(() => {
+      if (!signal.aborted) setFailed(true);
+    });
+    return () => { controller.abort(); pending.current?.abort(); };
+  }, [attempt]);
 
-  function openEditor(provider: MetadataProvider) {
-    setEditingId(provider.id);
-    setDraft({ ...provider.config });
+  function refresh() {
+    setFailed(false);
+    setProviders(undefined);
+    setAttempt((value) => value + 1);
   }
 
-  async function saveOrder(nextProviders: MetadataProvider[], message: string) {
-    setBusy('order');
+  function replaceProvider(updated: Provider) {
+    setProviders((items) => items?.map((item) => item.id === updated.id ? updated : item));
+  }
+
+  async function change(action: string, run: (signal: AbortSignal) => Promise<void>) {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(action);
     try {
-      const response = await fetch('/api/metadata/provider-order', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: nextProviders.map((provider) => ({ providerId: provider.id, enabled: provider.enabled })) })
-      });
-      const payload = (await response.json()) as ProvidersResponse;
-      if (!payload.ok || !payload.data?.providers) throw new Error(payload.error?.message ?? '保存识别顺序失败');
-      setProviders([...payload.data.providers].sort((left, right) => left.priority - right.priority || left.name.localeCompare(right.name)));
+      await run(controller.signal);
+    } catch (error) {
+      if (!controller.signal.aborted) toast.error(action === 'order' ? '保存识别顺序失败' : '连接测试失败',
+        error instanceof ManagementError ? t(error.message) : t('请稍后重试'));
+    } finally {
+      if (!controller.signal.aborted) {
+        pending.current = null;
+        setBusy('');
+      }
+    }
+  }
+
+  function updateOrder(items: Provider[], message: string) {
+    void change('order', async (signal) => {
+      const updated = await saveProviderOrder(items, signal);
+      if (signal.aborted) return;
+      setProviders(updated);
       toast.success(message);
-    } catch (reason) {
-      toast.error('保存失败', reason instanceof Error ? reason.message : '请稍后重试');
-    } finally {
-      setBusy('');
-    }
+    });
   }
 
-  function changeOrder(transform: (items: MetadataProvider[]) => MetadataProvider[], message: string) {
-    void saveOrder(transform(providers), message);
+  function move(index: number, step: -1 | 1) {
+    if (!providers) return;
+    const next = [...providers];
+    const target = index + step;
+    [next[index], next[target]] = [next[target], next[index]];
+    updateOrder(next, t('识别顺序已更新'));
   }
 
-  async function updateProvider(provider: MetadataProvider, body: Record<string, unknown>, successMessage?: string) {
-    setBusy(provider.id);
-    try {
-      const response = await fetch(`/api/metadata/providers/${provider.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-      const payload = (await response.json()) as ProvidersResponse;
-      if (!payload.ok || !payload.data?.provider) throw new Error(payload.error?.message ?? '更新数据源失败');
-      setProviders((current) => current.map((item) => item.id === provider.id ? payload.data!.provider! : item));
-      if (successMessage) toast.success(successMessage);
-      return payload.data.provider;
-    } catch (reason) {
-      toast.error('更新失败', reason instanceof Error ? reason.message : '请检查数据源配置');
-      return null;
-    } finally {
-      setBusy('');
-    }
+  function configureIfIncomplete(provider: Provider) {
+    if (!missingProviderFields(provider).length) return false;
+    setEditingId(provider.id);
+    return true;
   }
 
-  async function saveEditing() {
-    if (!editing) return;
-    const updated = await updateProvider(editing, { config: draft }, '数据源配置已保存');
-    if (updated) setEditingId(null);
+  function toggle(provider: Provider) {
+    if (!providers || (!provider.enabled && configureIfIncomplete(provider))) return;
+    updateOrder(providers.map((item) => item.id === provider.id ? { ...item, enabled: !item.enabled } : item),
+      t(provider.enabled ? '{name} 已停用' : '{name} 已启用', { name: t(provider.name) }));
   }
 
-  async function saveAndTestEditing() {
-    if (!editing) return;
-    const updated = await updateProvider(editing, { config: draft });
-    if (updated) await testProvider(updated);
+  function test(provider: Provider) {
+    if (configureIfIncomplete(provider)) return;
+    void change('test-' + provider.id, async (signal) => {
+      const checked = await testProvider(provider.id, signal);
+      if (signal.aborted) return;
+      replaceProvider(checked.provider);
+      const name = t(provider.name);
+      if (checked.result.ok) toast.success(t('{name} 连接正常', { name }), t(checked.result.message));
+      else toast.error(t('{name} 连接失败', { name }), t(checked.result.message));
+    });
   }
 
-  async function testProvider(provider: MetadataProvider) {
-    setBusy(`test-${provider.id}`);
-    try {
-      const response = await fetch(`/api/metadata/providers/${provider.id}/test`, { method: 'POST' });
-      const payload = (await response.json()) as ProvidersResponse;
-      if (!payload.ok || !payload.data?.result) throw new Error(payload.error?.message ?? '连接测试失败');
-      if (payload.data.provider) setProviders((current) => current.map((item) => item.id === provider.id ? payload.data!.provider! : item));
-      if (payload.data.result.ok) toast.success(`${provider.name}连接正常`, payload.data.result.message);
-      else toast.error(`${provider.name}连接失败`, payload.data.result.message);
-    } catch (reason) {
-      toast.error('连接测试失败', reason instanceof Error ? reason.message : '请检查网络和凭据');
-    } finally {
-      setBusy('');
-    }
-  }
+  if (failed) return <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-red-50 p-4 text-sm text-red-700">
+    {t('读取数据源失败')}<Button variant="secondary" onClick={refresh}>重试</Button>
+  </div>;
+  if (!providers) return <div role="status" className="shuku-loading-panel p-8 text-sm">{t('正在读取数据源...')}</div>;
 
-  return (
-    <div className="w-full max-w-3xl space-y-8">
-      {error ? <div className="rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div> : null}
-      {loading ? <div className="shuku-loading-panel p-8 text-sm"><I18nText>正在读取数据源...</I18nText></div> : null}
-
-      {!loading ? <section aria-labelledby="recognition-sources-title">
-        <div className="mb-4">
-          <h2 id="recognition-sources-title" className="text-xl font-semibold text-[#2C2926]"><I18nText>识别数据源</I18nText></h2>
-          <p className="mt-1 text-sm leading-6 text-[#77716A]"><I18nText>所有读物共用同一套数据源顺序。系统会按从上到下的顺序识别，只调用已启用的项目。</I18nText></p>
+  const editing = providers.find((item) => item.id === editingId);
+  const blocked = Boolean(busy);
+  return <div className={cn('space-y-6', className)}>
+    <section aria-labelledby="recognition-sources-title">
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <div>
+          <h2 id="recognition-sources-title" className="text-xl font-semibold">{t('识别数据源')}</h2>
+          <p className="mt-1 text-sm leading-6 text-[#706A64]">{t('所有读物共用同一套数据源顺序。系统会按从上到下的顺序识别，只调用已启用的项目。')}</p>
         </div>
-        <article className="overflow-visible rounded-[24px] border border-[#E2DDD7] bg-white shadow-sm shadow-stone-900/[0.03]">
-          <header className="flex items-center justify-between gap-3 border-b border-[#EEEAE5] px-5 py-5">
-            <div className="flex min-w-0 gap-3"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FFF0EA] text-[#D94A2B]"><Database size={20} /></span><div><h3 className="font-semibold text-[#2C2926]"><I18nText>全局识别顺序</I18nText></h3><p className="mt-1 text-xs leading-5 text-[#817A73]"><I18nText>元数据筛选和识别不区分读物类型</I18nText></p></div></div>
-            <Badge tone="slate">{providers.filter((provider) => provider.enabled).length}/{providers.length} <I18nText>启用</I18nText></Badge>
-          </header>
-          <ol className="divide-y divide-[#EEEAE5] px-3" aria-label={i18nAttribute('全局数据源顺序')}>
-            {providers.map((provider, index) => <li key={provider.id} className="flex min-h-[74px] items-center gap-2 py-3">
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#F5F1ED] text-[11px] tabular-nums text-[#7D766F]">{index + 1}</span>
-              <ProviderIcon id={provider.id} small />
-              <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-[#2C2926]">{provider.name}</p><p className="mt-0.5 truncate text-xs text-[#918A83]">{provider.enabled ? i18nAttribute(provider.id === 'ai' ? '查询前分析标题和作者' : '参与自动识别') : i18nAttribute('已停用')}</p></div>
-              <div className="flex items-center gap-0.5">
-                <button type="button" aria-label={i18nAttribute('上移{value0}', { value0: provider.name })} disabled={busy === 'order' || index === 0} onClick={() => changeOrder((current) => { const next = [...current]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; return next; }, `${provider.name}顺序已更新`)} className="flex h-8 w-8 items-center justify-center rounded-lg text-[#77716A] hover:bg-[#FFF0EA] hover:text-[#D94322] disabled:opacity-25"><ArrowUp size={15} /></button>
-                <button type="button" aria-label={i18nAttribute('下移{value0}', { value0: provider.name })} disabled={busy === 'order' || index === providers.length - 1} onClick={() => changeOrder((current) => { const next = [...current]; [next[index], next[index + 1]] = [next[index + 1], next[index]]; return next; }, `${provider.name}顺序已更新`)} className="flex h-8 w-8 items-center justify-center rounded-lg text-[#77716A] hover:bg-[#FFF0EA] hover:text-[#D94322] disabled:opacity-25"><ArrowDown size={15} /></button>
-                <Toggle checked={provider.enabled} disabled={busy === 'order'} label={`${provider.enabled ? '停用' : '启用'}${provider.name}`} onChange={(enabled) => changeOrder((current) => current.map((item) => item.id === provider.id ? { ...item, enabled } : item), `${provider.name}已${enabled ? '启用' : '停用'}`)} />
+        <Button icon={RefreshCw} variant="secondary" className="w-11 shrink-0 !px-0" aria-label={t('刷新')} title={t('刷新')} disabled={blocked} onClick={refresh} />
+      </div>
+      <article className={box}>
+        <header className="flex items-center justify-between gap-2 border-b border-[#EEEAE5] bg-[#FAF8F6] px-4 py-3 sm:px-5">
+          <h3 className="text-sm font-medium">{t('全局识别顺序')}</h3>
+          <Badge tone="slate">{t('已启用 {active}/{total}', {
+            active: formatNumber(providers.filter((item) => item.enabled).length), total: formatNumber(providers.length)
+          })}</Badge>
+        </header>
+        <ol className="divide-y divide-[#EEEAE5]" aria-label={t('全局数据源顺序')}>
+          {providers.map((item, index) => {
+            const name = t(item.name);
+            return <li key={item.id} className="flex min-h-[72px] items-center gap-2 px-3 py-3 sm:gap-4 sm:px-5">
+              <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[#F5F1ED] text-xs tabular-nums text-[#706A64]">{formatNumber(index + 1)}</span>
+              <div className="min-w-0 flex-1">
+                <p className="break-words text-sm font-medium">{name}</p>
+                <p className={hint}>{item.enabled ? t(item.id === 'ai' ? '查询前分析标题和作者' : '参与自动识别') : t('已停用')}</p>
               </div>
-            </li>)}
-            {providers.length === 0 ? <li className="py-7 text-center text-sm text-[#918A83]"><I18nText>尚未发现数据源</I18nText></li> : null}
-          </ol>
-        </article>
-      </section> : null}
-
-      {!loading ? <section aria-labelledby="provider-config-title" className="border-t border-[#E4DFD9] pt-7">
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <div><h2 id="provider-config-title" className="text-xl font-semibold text-[#2C2926]"><I18nText>数据源配置</I18nText></h2><p className="mt-1 text-sm leading-6 text-[#77716A]"><I18nText>集中管理连接参数和凭据。启用与执行顺序在上方统一设置。</I18nText></p></div>
-          <p className="text-xs text-[#918A83]"><I18nText>已发现 </I18nText>{providers.length} <I18nText>个数据源</I18nText></p>
+              <div className="flex items-center gap-0.5">
+                <button type="button" className={arrow} aria-label={t('上移{value0}', { value0: name })}
+                  disabled={blocked || index === 0} onClick={() => move(index, -1)}><ArrowUp size={16} /></button>
+                <button type="button" className={arrow} aria-label={t('下移{value0}', { value0: name })}
+                  disabled={blocked || index === providers.length - 1} onClick={() => move(index, 1)}><ArrowDown size={16} /></button>
+                <button type="button" role="switch" aria-checked={item.enabled} disabled={blocked}
+                  className={cn('relative ml-1 h-7 w-12 shrink-0 rounded-full transition disabled:opacity-60', item.enabled ? 'bg-[#FF5530]' : 'bg-[#D9D5CF]')}
+                  aria-label={t(item.enabled ? '停用{name}' : '启用{name}', { name })}
+                  onClick={() => toggle(item)}>
+                  <span className={cn('absolute top-1 size-5 rounded-full bg-white shadow-sm', item.enabled ? 'left-6' : 'left-1')} />
+                </button>
+              </div>
+            </li>;
+          })}
+          {!providers.length && <li className={cn(hint, 'py-7 text-center')}>{t('尚未发现数据源')}</li>}
+        </ol>
+      </article>
+    </section>
+    {providers.length > 0 && <section aria-labelledby="provider-config-title">
+      <h2 id="provider-config-title" className="mb-4 text-xl font-semibold">{t('数据源配置')}</h2>
+      <div className={box}>
+        <div className="hidden grid-cols-[minmax(0,1fr)_9rem_13rem] gap-4 border-b border-[#EEEAE5] bg-[#FAF8F6] px-5 py-3 text-xs font-medium text-[#706A64] md:grid" aria-hidden="true">
+          <span>{t('数据源与支持字段')}</span><span>{t('连接状态')}</span><span className="text-right">{t('操作')}</span>
         </div>
-        <div className="overflow-hidden rounded-[24px] border border-[#E2DDD7] bg-white shadow-sm shadow-stone-900/[0.03]">
-          <div className="hidden grid-cols-[minmax(240px,1.35fr)_minmax(150px,.65fr)_180px] gap-4 border-b border-[#EEEAE5] bg-[#FAF8F6] px-5 py-3 text-xs font-medium text-[#77716A] md:grid"><span><I18nText>数据源</I18nText></span><span><I18nText>连接状态</I18nText></span><span className="text-right"><I18nText>操作</I18nText></span></div>
-          <div className="divide-y divide-[#EEEAE5]">
-            {providers.map((provider) => <article key={provider.id} data-testid={`metadata-provider-${provider.id}`} className="grid gap-4 px-4 py-4 md:grid-cols-[minmax(240px,1.35fr)_minmax(150px,.65fr)_180px] md:items-center md:px-5">
-              <div className="flex min-w-0 items-center gap-3"><ProviderIcon id={provider.id} small /><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="truncate text-sm font-semibold text-[#2C2926]">{provider.name}</h3><Badge tone="slate">{provider.version}</Badge></div><p className="mt-0.5 truncate text-xs text-[#817A73]">{provider.description}</p></div></div>
-              <div className="flex items-center gap-2 text-xs text-[#7C766F]">{provider.id === 'ai' && (!provider.config.baseUrl || !provider.config.model) ? <I18nText>未配置</I18nText> : provider.lastTestStatus === 'ok' ? <><CheckCircle2 size={15} className="text-emerald-600" /><I18nText>连接正常</I18nText></> : provider.lastTestStatus === 'failed' ? <><X size={15} className="text-red-500" /><span className="truncate">{provider.lastError || i18nAttribute('连接失败')}</span></> : <><I18nText>尚未测试</I18nText></>}</div>
-              <div className="flex justify-end gap-2"><Button variant="ghost" icon={TestTube2} className="min-h-9 px-3 py-1.5 text-xs" loading={busy === `test-${provider.id}`} loadingText={i18nAttribute('测试中')} onClick={() => void testProvider(provider)}><I18nText>测试</I18nText></Button><Button variant="secondary" icon={Settings2} className="min-h-9 px-3 py-1.5 text-xs" onClick={() => openEditor(provider)}><I18nText>配置</I18nText></Button></div>
-            </article>)}
-          </div>
+        <div className="divide-y divide-[#EEEAE5]">
+          {providers.map((item) => <article key={item.id} data-testid={'metadata-provider-' + item.id}
+            className="grid gap-3 px-4 py-4 md:grid-cols-[minmax(0,1fr)_9rem_13rem] md:items-center md:gap-4 md:px-5">
+            <div className="flex min-w-0 items-start gap-3">
+              <ProviderIcon provider={item} />
+              <div className="min-w-0 break-words">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm font-semibold">{t(item.name)}</h3>
+                  <Badge tone="slate">{item.version === 'builtin' ? t('内置') : item.version}</Badge>
+                </div>
+                <p className={cn(hint, 'mt-1')}>{t(item.description)}</p>
+                {item.fields.length > 0 && <p className={cn(hint, 'mt-0.5')}>{item.fields.map((key) => t(fieldLabels.get(key) ?? key)).join(' · ')}</p>}
+              </div>
+            </div>
+            <Connection item={item} />
+            <div className="flex flex-wrap justify-end gap-1">
+              <Button variant="ghost" icon={TestTube2} className="!px-2.5" disabled={blocked} loading={busy === 'test-' + item.id}
+                loadingText="测试中" onClick={() => test(item)}>测试</Button>
+              <Button variant="secondary" icon={Settings2} className="!px-2.5" disabled={blocked} onClick={() => setEditingId(item.id)}>配置</Button>
+            </div>
+          </article>)}
         </div>
-      </section> : null}
-
-      {editing ? <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#241F1C]/35 p-4 backdrop-blur-[2px] sm:p-6" role="dialog" aria-modal="true" aria-label={i18nAttribute('配置 {value0}', { value0: editing.name })} onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingId(null); }}>
-        <section className="max-h-[calc(100dvh-2rem)] w-full max-w-[640px] overflow-y-auto rounded-[26px] border border-[#E2DDD7] bg-[#FCFBF9] p-5 shadow-2xl shadow-stone-950/15 sm:max-h-[calc(100dvh-3rem)] sm:p-7">
-          <div className="flex items-start justify-between gap-4 border-b border-[#E4DFD9] pb-5"><div className="flex gap-3"><ProviderIcon id={editing.id} /><div><h2 className="text-xl font-semibold text-[#292724]">{editing.name}</h2><p className="mt-1 text-sm text-[#77716A]"><I18nText>连接参数与访问凭据</I18nText></p></div></div><button type="button" aria-label={i18nAttribute('关闭数据源配置')} onClick={() => setEditingId(null)} className="flex h-10 w-10 items-center justify-center rounded-full border border-[#DED9D3] bg-white text-[#6D6760] hover:text-[#D94A2B]"><X size={18} /></button></div>
-          <div className="mt-6 space-y-5">
-            {editing.automaticRateLimit ? <label className="block text-sm font-medium text-[#5E5953]"><I18nText>自动识别限流</I18nText><input value={automaticRateLimitLabel(editing.automaticRateLimit, i18nAttribute)} type="text" readOnly aria-readonly="true" className="mt-2 h-11 w-full cursor-not-allowed rounded-xl border border-[#DCD7D1] bg-[#F3F0EC] px-4 text-sm text-[#6F6962] outline-none" /><span className="mt-1.5 block text-xs font-normal leading-5 text-[#88817A]"><I18nText>仅影响自动识别，手动识别不受限。</I18nText></span></label> : null}
-            {editing.configFields.length === 0 ? <p className="rounded-2xl bg-[#F6F3EF] px-4 py-5 text-sm text-[#77716A]"><I18nText>此数据源无需额外配置。</I18nText></p> : null}
-            {editing.configFields.map((field) => {
-              const configured = field.secret && editing.configuredSecrets[field.key];
-              if (field.kind === 'boolean') return <label key={field.key} className="block text-sm font-medium"><input type="checkbox" checked={draft[field.key] === true} onChange={(event) => setDraft({ ...draft, [field.key]: event.target.checked })} className="mr-2" />{i18nAttribute(field.label)}{field.help ? <span className="mt-1 block text-xs text-stone-500">{i18nAttribute(field.help)}</span> : null}</label>;
-              return <label key={field.key} className="block text-sm font-medium text-[#5E5953]">{field.label}{field.required ? <span className="ml-1 text-[#E24C2C]">*</span> : null}<input value={String(draft[field.key] ?? '')} onChange={(event) => setDraft({ ...draft, [field.key]: event.target.value })} type={field.kind === 'password' ? 'password' : 'text'} autoComplete={field.secret ? 'new-password' : 'off'} placeholder={configured ? i18nAttribute('已配置，留空表示不修改') : field.placeholder ?? undefined} className="mt-2 h-11 w-full rounded-xl border border-[#DCD7D1] bg-white px-4 text-sm text-[#2B2926] outline-none transition focus:border-[#EF8B73] focus:ring-4 focus:ring-[#FAD9D0]/70" />{field.help ? <span className="mt-1.5 block text-xs font-normal leading-5 text-[#88817A]">{field.help}</span> : null}</label>;
-            })}
-          </div>
-          <div className="mt-8 flex flex-wrap justify-end gap-3 border-t border-[#E4DFD9] pt-5"><Button variant="secondary" icon={ExternalLink} loading={busy === editing.id || busy === `test-${editing.id}`} loadingText={i18nAttribute('测试中')} onClick={() => void saveAndTestEditing()}><I18nText>保存并测试</I18nText></Button><Button icon={Save} loading={busy === editing.id} loadingText={i18nAttribute('保存中')} onClick={() => void saveEditing()}><I18nText>保存配置</I18nText></Button></div>
-        </section>
-      </div> : null}
-    </div>
-  );
+      </div>
+    </section>}
+    {editing && <ProviderConfigDialog provider={editing} onUpdated={replaceProvider} onClose={() => setEditingId(null)} />}
+  </div>;
 }

@@ -45,6 +45,7 @@ class LibraryFacetView(HttpContractModel):
     aliases: list[str] = Field(default_factory=list)
     book_count: int = Field(alias="bookCount", ge=0)
     updated_at: datetime = Field(alias="updatedAt")
+    edit_version: str | None = Field(default=None, alias="editVersion")
 
 
 class LibraryFacetPagePayload(HttpContractModel):
@@ -296,6 +297,12 @@ class ManagementBookListSummary(HttpContractModel):
     imported_at: datetime | None = Field(default=None, alias="importedAt")
 
 
+class LibraryAdminBook(ManagementBookListSummary):
+    library_name: str = Field(alias="libraryName")
+    series_index: float | None = Field(alias="seriesIndex")
+    formats: list[str]
+
+
 class DashboardSummaryPayload(HttpContractModel):
     total_books: int = Field(alias="totalBooks")
     storage_used_bytes: int = Field(alias="storageUsedBytes")
@@ -331,7 +338,9 @@ class UpdateBookRequest(HttpContractModel):
     description: str | None = None
     series_name: str | None = Field(default=None, alias="seriesName")
     series_index: float | None = Field(default=None, alias="seriesIndex")
-    visibility_state: str | None = Field(default=None, alias="visibilityState")
+    visibility_state: Literal["VISIBLE", "HIDDEN"] | None = Field(
+        default=None, alias="visibilityState"
+    )
     curation_state: str | None = Field(default=None, alias="curationState")
     publication_status: str | None = Field(default=None, alias="publicationStatus")
     tracking_status: str | None = Field(default=None, alias="trackingStatus")
@@ -375,6 +384,7 @@ class BooksPayload(HttpContractModel):
     books: list[
         BookView
         | BookshelfBookSummary
+        | LibraryAdminBook
         | ManagementBookListSummary
         | BookImportStatusSummary
     ]

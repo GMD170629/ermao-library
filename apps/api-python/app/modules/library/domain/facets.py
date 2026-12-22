@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 FacetKind = Literal["AUTHOR", "TAG", "SERIES"]
+MetadataOrder = Literal["books", "name", "updated"]
 
 FACET_KINDS = frozenset({"AUTHOR", "TAG", "SERIES"})
 

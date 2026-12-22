@@ -10,12 +10,16 @@ from sqlalchemy.orm import Session
 from app.core.authorization import (
     AuthorizationContext,
     book_visibility_predicate,
+    resource_visibility_predicate,
 )
+from app.core.time import to_timestamp_ms
 from app.models import (
     LibraryBook,
     LibraryBookFacet,
     LibraryBookMetadata,
     LibraryFacet,
+    LibraryReadableResource,
+    LibraryReadableResourceFacet,
 )
 from app.modules.library.infrastructure.books import entity_record
 
@@ -114,3 +118,51 @@ def list_series_groups(
         }
         for row in rows
     ], total
+
+
+def editable_facet_versions(
+    db: Session,
+    context: AuthorizationContext,
+    facet_ids: tuple[str, ...],
+    library_id: str | None,
+) -> dict[str, str]:
+    """A canonical name can change only when every link is in the selected scope."""
+    if not context.can_manage_system or not facet_ids:
+        return {}
+    visible = select(LibraryBook.id).where(
+        LibraryBook.visibility_state == "VISIBLE", book_visibility_predicate(context)
+    )
+    if library_id:
+        visible = visible.where(LibraryBook.library_id == library_id)
+    disallowed_resources = (
+        select(LibraryReadableResourceFacet.facet_id)
+        .join(
+            LibraryReadableResource,
+            LibraryReadableResource.id == LibraryReadableResourceFacet.resource_id,
+        )
+        .where(
+            LibraryReadableResourceFacet.facet_id.in_(facet_ids),
+            (~resource_visibility_predicate(context))
+            | LibraryReadableResource.book_id.not_in(visible),
+        )
+    )
+    count = func.count()
+    rows = db.execute(
+        select(
+            LibraryFacet.id,
+            LibraryFacet.updated_at,
+            count,
+            func.max(LibraryBookFacet.created_at),
+        )
+        .join(LibraryBookFacet, LibraryBookFacet.facet_id == LibraryFacet.id)
+        .where(
+            LibraryFacet.id.in_(facet_ids),
+            LibraryFacet.id.not_in(disallowed_resources),
+        )
+        .group_by(LibraryFacet.id)
+        .having(count == count.filter(LibraryBookFacet.book_id.in_(visible)))
+    )
+    return {
+        key: f"{to_timestamp_ms(updated)}-{size}-{to_timestamp_ms(linked)}"
+        for key, updated, size, linked in rows
+    }

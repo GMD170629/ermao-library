@@ -6,11 +6,12 @@ import json
 import logging
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_user
+from app.api.management_access import AdminAccess, LibraryId
 from app.api.typed_route import TypedContractRoute
 from app.bootstrap.library import book_view, get_book
 from app.bootstrap.organize import organize_job_queries, organize_runs
@@ -96,6 +97,8 @@ def _book_view(
 
 
 def _positive_int(value: Any, fallback: int, maximum: int) -> int:
+    if value is None:
+        return fallback
     try:
         parsed = int(value)
     except (TypeError, ValueError) as error:
@@ -294,12 +297,15 @@ def list_organize_runs_route(
 @router.get("/organize/jobs", response_model=OrganizeJobsResponse)
 def list_organize_jobs(
     request: Request,
+    access: AdminAccess,
     db: Session = Depends(get_db),
-    settings: Settings = Depends(get_settings),
+    run_id: str | None = Query(
+        default=None, alias="runId", min_length=1, max_length=191
+    ),
+    library_id: LibraryId = None,
 ) -> OrganizeJobsResponse | Response:
-    _user, auth_error = _auth(db, request, settings)
-    if auth_error:
-        return auth_error
+    if isinstance(access, Response):
+        return access
     requested_page = _positive_int(request.query_params.get("page"), 1, 1_000_000)
     page_size = _positive_int(request.query_params.get("pageSize"), 20, 100)
     search = str(request.query_params.get("search") or "").strip().lower()
@@ -318,6 +324,9 @@ def list_organize_jobs(
         status=status,
         search=search,
         provider_ids=provider_ids,
+        context=access,
+        run_id=run_id,
+        library_id=library_id,
     )
     jobs = [_organize_job_list_view(row) for row in page_result.rows]
     referenced_provider_ids = {
@@ -347,14 +356,14 @@ def list_organize_jobs(
 @router.get("/organize/pending", response_model=PendingOrganizeJobsResponse)
 def list_pending_organize(
     request: Request,
+    access: AdminAccess,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> PendingOrganizeJobsResponse | Response:
-    user, auth_error = _auth(db, request, settings)
-    if auth_error:
-        return auth_error
+    if isinstance(access, Response):
+        return access
     page_size = _positive_int(request.query_params.get("pageSize"), 50, 200)
-    rows = organize_job_queries.list_pending_job_rows(db, limit=page_size)
+    rows = organize_job_queries.list_pending_job_rows(db, access, limit=page_size)
     job_ids = [str(row.get("id") or "") for row in rows]
     lookups = organize_job_queries.latest_lookup_rows_by_job(db, job_ids)
     executions_by_job = organize_job_queries.execution_rows_by_job(db, job_ids)
@@ -365,7 +374,7 @@ def list_pending_organize(
             view := _organize_job_view(
                 db,
                 row,
-                getattr(user, "id", None),
+                access.user_id,
                 pending_only=True,
                 settings=settings,
                 lookup=lookups.get(str(row.get("id") or "")),
@@ -384,17 +393,16 @@ def list_pending_organize(
 @router.get("/organize/jobs/{job_id}", response_model=OrganizeJobResponse)
 def get_organize_job(
     job_id: str,
-    request: Request,
+    access: AdminAccess,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> Annotated[OrganizeJobResponse | Response, ErrorResponses(OrganizeNotFoundError)]:
-    user, auth_error = _auth(db, request, settings)
-    if auth_error:
-        return auth_error
-    job = organize_runs.get_job_row(db, job_id)
+    if isinstance(access, Response):
+        return access
+    job = organize_job_queries.visible_job(db, access, job_id)
     if not job:
         raise OrganizeNotFoundError(OrganizeErrorBody(message="整理任务不存在"))
-    view = _organize_job_view(db, job, getattr(user, "id", None), settings=settings)
+    view = _organize_job_view(db, job, access.user_id, settings=settings)
     if not view:
         raise OrganizeNotFoundError(OrganizeErrorBody(message="整理任务不存在"))
     return OrganizeJobResponse(data=OrganizeJobPayload.model_validate({"job": view}))
@@ -403,26 +411,23 @@ def get_organize_job(
 @router.post("/organize/jobs/{job_id}/recognize", response_model=OrganizeJobResponse)
 def recognize_organize_job_route(
     job_id: str,
-    request: Request,
+    access: AdminAccess,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> Annotated[
     OrganizeJobResponse | Response,
     ErrorResponses(OrganizeBadRequestError, OrganizeNotFoundError),
 ]:
-    user, auth_error = _auth(db, request, settings)
-    if auth_error:
-        return auth_error
+    if isinstance(access, Response):
+        return access
+    if not organize_job_queries.visible_job(db, access, job_id):
+        raise OrganizeNotFoundError(OrganizeErrorBody(message="整理任务不存在"))
     try:
         recognize_organize_job(db, job_id)
         job = organize_runs.get_job_row(db, job_id) or {}
         return OrganizeJobResponse(
             data=OrganizeJobPayload.model_validate(
-                {
-                    "job": _organize_job_view(
-                        db, job, getattr(user, "id", None), settings=settings
-                    )
-                }
+                {"job": _organize_job_view(db, job, access.user_id, settings=settings)}
             )
         )
     except InvalidOrganizeRequestError as exc:
@@ -441,16 +446,16 @@ def recognize_organize_job_route(
 @router.delete("/organize/jobs/{job_id}", response_model=DeletedOrganizeJobResponse)
 def delete_organize_job_route(
     job_id: str,
-    request: Request,
+    access: AdminAccess,
     db: Session = Depends(get_db),
-    settings: Settings = Depends(get_settings),
 ) -> Annotated[
     DeletedOrganizeJobResponse | Response,
     ErrorResponses(OrganizeBadRequestError, OrganizeNotFoundError),
 ]:
-    _user, auth_error = _auth(db, request, settings)
-    if auth_error:
-        return auth_error
+    if isinstance(access, Response):
+        return access
+    if not organize_job_queries.visible_job(db, access, job_id):
+        raise OrganizeNotFoundError(OrganizeErrorBody(message="整理任务不存在"))
     try:
         return DeletedOrganizeJobResponse(
             data=DeletedOrganizeJobPayload.model_validate(

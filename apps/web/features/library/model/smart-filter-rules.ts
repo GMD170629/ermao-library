@@ -5,31 +5,22 @@ const VALUELESS_OPERATORS = new Set(['is_empty', 'is_not_empty', 'is_true', 'is_
 export function parseSmartFilterRules(value: string | null): SmartFilterRules {
   if (!value) return { combinator: 'ALL', conditions: [] };
   try {
-    const parsed = JSON.parse(value) as {
-      combinator?: string;
-      conditions?: Array<{
-        field?: string;
-        operator?: string;
-        value?: string | string[];
-      }>;
-    };
-    const conditions = Array.isArray(parsed.conditions)
-      ? parsed.conditions
-          .filter((condition) => (
-            condition
-            && typeof condition.field === 'string'
-            && typeof condition.operator === 'string'
-          ))
-          .slice(0, 30)
-          .map((condition, index) => ({
-            id: `route-filter-${index}`,
-            field: condition.field as string,
-            operator: condition.operator as string,
-            value: condition.value
-          }))
-      : [];
+    const parsed: unknown = JSON.parse(value);
+    if (!parsed || typeof parsed !== 'object' || !('conditions' in parsed) || !Array.isArray(parsed.conditions)) {
+      return { combinator: 'ALL', conditions: [] };
+    }
+    const conditions: SmartFilterCondition[] = [];
+    const entries: unknown[] = parsed.conditions;
+    for (const condition of entries) {
+      if (!condition || typeof condition !== 'object' || !('field' in condition) || !('operator' in condition)
+        || typeof condition.field !== 'string' || typeof condition.operator !== 'string') continue;
+      const item = 'value' in condition ? condition.value : undefined;
+      if (item !== undefined && typeof item !== 'string' && !(Array.isArray(item) && item.every((part) => typeof part === 'string'))) continue;
+      conditions.push({ id: `route-filter-${conditions.length}`, field: condition.field, operator: condition.operator, value: item });
+      if (conditions.length === 30) break;
+    }
     return {
-      combinator: parsed.combinator === 'ANY' ? 'ANY' : 'ALL',
+      combinator: 'combinator' in parsed && parsed.combinator === 'ANY' ? 'ANY' : 'ALL',
       conditions
     };
   } catch {

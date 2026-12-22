@@ -4,21 +4,21 @@ Alembic revisions retain their own frozen DDL. These events give ORM-created
 schemas the same virtual index and transactional maintenance triggers.
 """
 
-from sqlalchemy import DDL, String, column, event, table
+from sqlalchemy import DDL, Integer, String, column, event, table
 
 from app.modules.library.infrastructure.readable_resource_schema import (
     LibraryBookMetadata,
 )
 
-_FIELDS = ("bookId", "title", "author", "seriesName", "description")
+SEARCH_FIELDS = ("bookId", "title", "author", "seriesName", "description")
 book_search_index = table(
-    "LibraryBookSearch", *(column(name, String) for name in _FIELDS)
+    "LibraryBookSearch", *(column(name, String) for name in SEARCH_FIELDS), column("rowid", Integer)
 )
 _source = LibraryBookMetadata.__table__
-_columns = ", ".join(f'"{name}"' for name in _FIELDS)
-_values = ", ".join(f'new."{name}"' for name in _FIELDS)
+_columns = ", ".join(f'"{name}"' for name in SEARCH_FIELDS)
+_values = ", ".join(f'new."{name}"' for name in SEARCH_FIELDS)
 _insert = f'INSERT INTO "LibraryBookSearch" (rowid, {_columns}) VALUES (new.rowid, {_values});'
-_changes = " OR ".join(f'old."{name}" IS NOT new."{name}"' for name in _FIELDS)
+_changes = " OR ".join(f'old."{name}" IS NOT new."{name}"' for name in SEARCH_FIELDS)
 _create = (
     (
         'CREATE VIRTUAL TABLE "LibraryBookSearch" USING fts5('

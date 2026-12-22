@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+from app.contracts.file_operation import FileIdentity
+
 
 @dataclass(frozen=True)
 class SourceRelocation:
@@ -12,3 +14,4 @@ class SourceRelocation:
     node_ids: tuple[str, ...]
     book_ids: tuple[str, ...]
     reimport: bool = False
+    file_identities: tuple[tuple[str, FileIdentity], ...] = ()

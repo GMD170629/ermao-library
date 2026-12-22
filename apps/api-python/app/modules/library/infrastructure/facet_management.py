@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
+from app.core.authorization import AuthorizationContext
 from app.models import (
     LibraryBookFacet,
     LibraryBookMetadata,
@@ -20,10 +22,12 @@ from app.models import (
 from app.modules.library.application.management_commands import (
     LibraryFacetManagementGateway,
 )
+from app.modules.library.application.metadata_ownership import manual_field_state
 from app.modules.library.domain.authors import UNKNOWN_AUTHOR_PLACEHOLDER
 from app.modules.library.domain.facets import FACET_KINDS, InvalidLibraryFacetRequest
 from app.modules.library.infrastructure import categories as facet_store
 from app.modules.library.infrastructure import operations as operation_store
+from app.modules.library.infrastructure.facet_queries import editable_facet_versions
 from app.modules.library.infrastructure.facets import (
     normalized_name,
     parse_json,
@@ -40,23 +44,9 @@ def _json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
-def _book_snapshots(db: Session, book_ids: list[str]) -> list[dict[str, Any]]:
-    if not book_ids:
-        return []
-    rows = db.scalars(
-        select(LibraryBookMetadata).where(LibraryBookMetadata.book_id.in_(book_ids))
-    ).all()
-    return [
-        {
-            "id": row.book_id,
-            "author": row.author,
-            "normalizedAuthor": row.normalized_author,
-            "seriesName": row.series_name,
-            "seriesIndex": row.series_index,
-            "updatedAt": row.updated_at,
-        }
-        for row in rows
-    ]
+def _facet_aliases(canonical: str, history: Iterable[object]) -> list[str]:
+    # Returning to a previous spelling makes it the name, no longer an alias.
+    return unique_names(value for value in history if value != canonical)
 
 
 def _linked_book_ids(links: list[dict[str, Any]]) -> list[str]:
@@ -84,26 +74,57 @@ def _replace_book_metadata(
     source_names: set[str],
     replacement: str | None,
     now: datetime,
-) -> None:
-    if kind not in {"AUTHOR", "SERIES"} or not book_ids:
-        return
+) -> list[dict[str, Any]]:
+    if not book_ids:
+        return []
+    model = LibraryBookMetadata
+    columns = [
+        model.book_id,
+        model.updated_at,
+        model.protected_fields,
+        model.generated_fields,
+    ]
+    if kind == "AUTHOR":
+        columns.extend((model.author, model.normalized_author))
+    elif kind == "SERIES":
+        columns.extend((model.series_name, model.series_index))
+    snapshots: list[dict[str, Any]] = []
     rows = db.scalars(
-        select(LibraryBookMetadata).where(LibraryBookMetadata.book_id.in_(book_ids))
-    ).all()
+        select(model).options(load_only(*columns)).where(model.book_id.in_(book_ids))
+    )
     for metadata in rows:
+        previous: dict[str, Any] = {
+            "id": metadata.book_id,
+            "updatedAt": metadata.updated_at,
+            "protectedFields": metadata.protected_fields,
+            "generatedFields": metadata.generated_fields,
+        }
+        changed = {"tags"}
         if kind == "AUTHOR":
-            author = _replace_author_names(
-                metadata.author,
-                source_names,
-                replacement,
+            previous.update(
+                author=metadata.author, normalizedAuthor=metadata.normalized_author
             )
+            author = _replace_author_names(metadata.author, source_names, replacement)
             metadata.author = author
             metadata.normalized_author = normalized_name(author)
-        elif normalized_name(metadata.series_name) in source_names:
+            changed = {"author"}
+        elif kind == "SERIES":
+            if normalized_name(metadata.series_name) not in source_names:
+                continue
+            previous.update(
+                seriesName=metadata.series_name, seriesIndex=metadata.series_index
+            )
             metadata.series_name = replacement
+            changed = {"series_name"}
             if replacement is None:
                 metadata.series_index = None
+                changed.add("series_index")
+        metadata.protected_fields, metadata.generated_fields = manual_field_state(
+            metadata.protected_fields, metadata.generated_fields, changed
+        )
         metadata.updated_at = now
+        snapshots.append(previous)
+    return snapshots
 
 
 def _copy_links_to_target(
@@ -164,6 +185,14 @@ class SqlAlchemyLibraryFacetManagement(LibraryFacetManagementGateway):
     def __init__(self, db: Session) -> None:
         self._db = db
 
+    def editable_versions(
+        self,
+        context: AuthorizationContext,
+        ids: tuple[str, ...],
+        library_id: str | None,
+    ) -> dict[str, str]:
+        return editable_facet_versions(self._db, context, ids, library_id)
+
     def merge_facets(
         self,
         kind: str,
@@ -173,7 +202,7 @@ class SqlAlchemyLibraryFacetManagement(LibraryFacetManagementGateway):
     ) -> dict[str, object]:
         normalized_kind = kind.strip().upper()
         if normalized_kind not in FACET_KINDS:
-            raise InvalidLibraryFacetRequest("Facet 类型无效")
+            raise InvalidLibraryFacetRequest("分类类型无效")
         target = facet_store.get_facet_of_kind(self._db, target_id, normalized_kind)
         sources = [
             facet_id for facet_id in dict.fromkeys(source_ids) if facet_id != target_id
@@ -182,23 +211,24 @@ class SqlAlchemyLibraryFacetManagement(LibraryFacetManagementGateway):
             self._db, sources, normalized_kind
         )
         if target is None or not sources or len(source_rows) != len(sources):
-            raise InvalidLibraryFacetRequest("请选择同一 Facet 类型中的有效合并项")
+            raise InvalidLibraryFacetRequest("请选择相同类型的有效条目进行合并")
 
         all_ids = [target_id, *sources]
         book_links = facet_store.list_book_facet_links(self._db, all_ids)
         resource_links = facet_store.list_resource_facet_links(self._db, all_ids)
-        book_ids = _linked_book_ids(book_links)
-        inverse = {
+        book_ids = _linked_book_ids(
+            [link for link in book_links if link["facetId"] != target_id]
+        )
+        inverse: dict[str, object] = {
             "facets": [target, *source_rows],
             "bookLinks": book_links,
             "resourceLinks": resource_links,
-            "books": _book_snapshots(self._db, book_ids),
             "kind": normalized_kind,
         }
         target_name = str(target["name"])
         source_names = {normalized_name(row.get("name")) for row in source_rows}
         now = _now()
-        _replace_book_metadata(
+        inverse["books"] = _replace_book_metadata(
             self._db,
             kind=normalized_kind,
             book_ids=book_ids,
@@ -213,7 +243,8 @@ class SqlAlchemyLibraryFacetManagement(LibraryFacetManagementGateway):
             resource_links=resource_links,
             now=now,
         )
-        aliases = unique_names(
+        aliases = _facet_aliases(
+            target_name,
             [
                 *parse_json(target.get("aliases"), []),
                 *(row.get("name") for row in source_rows),
@@ -222,7 +253,7 @@ class SqlAlchemyLibraryFacetManagement(LibraryFacetManagementGateway):
                     for row in source_rows
                     for alias in parse_json(row.get("aliases"), [])
                 ),
-            ]
+            ],
         )
         facet_store.update_facet_aliases(
             self._db,
@@ -258,29 +289,30 @@ class SqlAlchemyLibraryFacetManagement(LibraryFacetManagementGateway):
         facet = facet_store.get_facet(self._db, facet_id)
         next_name = re.sub(r"\s+", " ", name).strip()
         if facet is None or not next_name:
-            raise InvalidLibraryFacetRequest("Facet 不存在或名称无效")
+            raise InvalidLibraryFacetRequest("分类不存在或名称无效")
         kind = str(facet["kind"])
         if kind not in FACET_KINDS:
-            raise InvalidLibraryFacetRequest("Facet 类型无效")
+            raise InvalidLibraryFacetRequest("分类类型无效")
+        if kind == "AUTHOR" and split_authors(next_name) != [next_name]:
+            raise InvalidLibraryFacetRequest("请输入单个有效的作者名")
         normalized = normalized_name(next_name)
         if not normalized:
-            raise InvalidLibraryFacetRequest("Facet 名称无效")
+            raise InvalidLibraryFacetRequest("分类名称无效")
         if facet_store.find_normalized_name_conflict(
             self._db,
             kind=kind,
             normalized_name=normalized,
             exclude_facet_id=facet_id,
         ):
-            raise InvalidLibraryFacetRequest("同名 Facet 已存在，请使用合并")
+            raise InvalidLibraryFacetRequest("同名条目已存在，请选择合并")
 
         book_ids = facet_store.list_book_ids_for_facet(self._db, facet_id)
         source_name = str(facet["name"])
         now = _now()
-        inverse = {
+        inverse: dict[str, object] = {
             "facet": facet,
-            "books": _book_snapshots(self._db, book_ids),
         }
-        _replace_book_metadata(
+        inverse["books"] = _replace_book_metadata(
             self._db,
             kind=kind,
             book_ids=book_ids,
@@ -288,7 +320,9 @@ class SqlAlchemyLibraryFacetManagement(LibraryFacetManagementGateway):
             replacement=next_name,
             now=now,
         )
-        aliases = unique_names([*parse_json(facet.get("aliases"), []), source_name])
+        aliases = _facet_aliases(
+            next_name, [*parse_json(facet.get("aliases"), []), source_name]
+        )
         facet_store.update_facet_name(
             self._db,
             facet_id=facet_id,
@@ -317,21 +351,20 @@ class SqlAlchemyLibraryFacetManagement(LibraryFacetManagementGateway):
     def delete_facet(self, facet_id: str, user_id: str | None) -> dict[str, object]:
         facet = facet_store.get_facet(self._db, facet_id)
         if facet is None:
-            raise InvalidLibraryFacetRequest("Facet 不存在")
+            raise InvalidLibraryFacetRequest("分类不存在")
         kind = str(facet["kind"])
         if kind not in FACET_KINDS:
-            raise InvalidLibraryFacetRequest("Facet 类型无效")
+            raise InvalidLibraryFacetRequest("分类类型无效")
         book_links = facet_store.list_book_facet_links(self._db, [facet_id])
         resource_links = facet_store.list_resource_facet_links(self._db, [facet_id])
         book_ids = _linked_book_ids(book_links)
         now = _now()
-        inverse = {
+        inverse: dict[str, object] = {
             "facet": facet,
             "bookLinks": book_links,
             "resourceLinks": resource_links,
-            "books": _book_snapshots(self._db, book_ids),
         }
-        _replace_book_metadata(
+        inverse["books"] = _replace_book_metadata(
             self._db,
             kind=kind,
             book_ids=book_ids,

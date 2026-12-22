@@ -246,6 +246,8 @@ def restore_book_metadata(db: Session, row: dict[str, Any]) -> None:
         "metadataQuality": "metadata_quality",
         "publicationStatus": "publication_status",
         "trackingStatus": "tracking_status",
+        "protectedFields": "protected_fields",
+        "generatedFields": "generated_fields",
         "updatedAt": "updated_at",
     }
     values = {

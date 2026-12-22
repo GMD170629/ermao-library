@@ -16,6 +16,7 @@ import {
   LOCALE_COOKIE_MAX_AGE_SECONDS,
   LOCALE_COOKIE_NAME,
   LOCALE_STORAGE_KEY,
+  isAppLocale,
   normalizeLocale,
   type AppLocale
 } from './config';
@@ -136,12 +137,6 @@ export function I18nProvider({
   }, []);
 
   useEffect(() => {
-    localeRef.current = locale;
-    document.documentElement.lang = locale;
-    persistLocaleCookie(locale);
-  }, [locale]);
-
-  useEffect(() => {
     function syncLocale(event: StorageEvent) {
       if (event.key !== LOCALE_STORAGE_KEY || !event.newValue) return;
       const nextLocale = normalizeLocale(event.newValue, localeRef.current);
@@ -149,19 +144,6 @@ export function I18nProvider({
     }
     window.addEventListener('storage', syncLocale);
     return () => window.removeEventListener('storage', syncLocale);
-  }, [setLocale]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch(withBasePath('/api/app-config'), { cache: 'no-store', signal: controller.signal })
-      .then((response) => response.json() as Promise<AppConfigPayload>)
-      .then((configPayload) => {
-        const preferred = configPayload?.ok ? configPayload.data?.language : localeRef.current;
-        const configuredLocale = normalizeLocale(preferred, localeRef.current);
-        if (configuredLocale !== localeRef.current) setLocale(configuredLocale);
-      })
-      .catch(() => undefined);
-    return () => controller.abort();
   }, [setLocale]);
 
   useEffect(() => {
@@ -218,6 +200,32 @@ export function useI18n() {
   const value = useContext(I18nContext);
   if (!value) throw new Error('useI18n must be used within I18nProvider');
   return value;
+}
+
+function hasLocalePreference() {
+  const prefix = `${LOCALE_COOKIE_NAME}=`;
+  return document.cookie.split(';').some((part) => {
+    const cookie = part.trim();
+    return cookie.startsWith(prefix) && isAppLocale(cookie.slice(prefix.length));
+  });
+}
+
+// Resolve defaults inside the hydrated shell, after any account preference is known.
+export function useSystemLocaleFallback(enabled: boolean) {
+  const { locale, setLocale } = useI18n();
+  useEffect(() => {
+    if (!enabled || hasLocalePreference()) return;
+    const controller = new AbortController();
+    fetch(withBasePath('/api/app-config'), { cache: 'no-store', signal: controller.signal })
+      .then((response) => response.json() as Promise<AppConfigPayload>)
+      .then((payload) => {
+        if (controller.signal.aborted || !payload?.ok || hasLocalePreference()) return;
+        const configured = normalizeLocale(payload.data?.language, locale);
+        if (configured !== locale) setLocale(configured);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [enabled, locale, setLocale]);
 }
 
 export function I18nText({

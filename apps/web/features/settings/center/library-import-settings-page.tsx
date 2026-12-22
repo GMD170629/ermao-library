@@ -3,6 +3,7 @@
 import { FileClock, FolderCog, FolderSync, SlidersHorizontal } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { ImportTasksPage } from '../../import-tasks/import-tasks-page';
 import { cn } from '../../../components/ui/cn';
 import { SettingsCenterShell } from './settings-center-shell';
@@ -14,7 +15,8 @@ const LibraryScanSettingsPanel = dynamic(() => import('./library-scan-settings-p
 
 export function LibraryImportSettingsPage() {
   const { t: i18nAttribute } = useAttributeI18n();
-  const [activeTab, setActiveTab] = useState<'history' | 'folders' | 'scan' | 'preferences'>('history');
+  const requested = useSearchParams().get('tab');
+  const [activeTab, setActiveTab] = useState<'history' | 'folders' | 'scan' | 'preferences'>(requested === 'folders' ? 'folders' : 'history');
   const tabs = [
     { id: 'history' as const, label: '导入记录', icon: FileClock },
     { id: 'folders' as const, label: '书库', icon: FolderCog },

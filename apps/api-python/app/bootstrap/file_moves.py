@@ -7,17 +7,21 @@ from sqlalchemy.orm import Session
 
 from app.bootstrap.automation import build_automation_authorizer
 from app.bootstrap.readable_resource_pipeline import build_readable_resource_pipeline
+from app.contracts.source_relocation import SourceRelocation
 from app.core.failure_diagnostics import RuntimeFailureDiagnostics
 from app.core.time import now_timestamp_ms
 from app.modules.automation.application.execution import RecheckMoveAccess
+from app.modules.download.infrastructure.transfers import relocate_published_files
 from app.modules.imports.infrastructure.readable_resource.source_node_deletion import (
     LibrarySourceNodeDeletionAdapter,
 )
 from app.modules.imports.infrastructure.readable_resource.task_queue import (
     SqlAlchemyLibraryImportTaskQueue,
 )
+from app.modules.library.application.admin_folders import RecheckFileMove
 from app.modules.library.application.execute_file_moves import ExecuteFileMoveOperation
 from app.modules.library.application.file_move_worker import FileMoveWorker
+from app.modules.library.infrastructure.admin_folders import recheck_manager_move
 from app.modules.library.infrastructure.file_move_index import SqlAlchemyFileMoveIndex
 from app.modules.library.infrastructure.file_move_io import SystemMovePublication
 from app.modules.library.infrastructure.file_move_operations import (
@@ -32,6 +36,12 @@ from app.modules.system.infrastructure.automation_settings import (
 
 
 def build_file_move_worker(db: Session) -> FileMoveWorker:
+    imports = SqlAlchemyLibraryImportTaskQueue(db)
+
+    def reconcile(change: SourceRelocation) -> None:
+        relocate_published_files(db, change)
+        imports.reconcile_relocation(change)
+
     store = SqlAlchemyFileMoveOperations(db)
     files = SystemMovePublication()
     diagnostics = RuntimeFailureDiagnostics(
@@ -43,10 +53,13 @@ def build_file_move_worker(db: Session) -> FileMoveWorker:
             store,
             files,
             SqlAlchemyFileMoveIndex(db),
-            RecheckMoveAccess(
-                build_automation_authorizer(db), SqlAlchemyAutomationSettings(db)
+            RecheckFileMove(
+                RecheckMoveAccess(
+                    build_automation_authorizer(db), SqlAlchemyAutomationSettings(db)
+                ),
+                lambda actor: recheck_manager_move(db, actor),
             ),
-            SqlAlchemyLibraryImportTaskQueue(db).reconcile_relocation,
+            reconcile,
             lambda change: discard_relocated_writebacks(db, change),
             db,
             now_timestamp_ms,

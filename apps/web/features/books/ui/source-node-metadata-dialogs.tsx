@@ -8,7 +8,8 @@ import { Select } from '../../../components/ui/select';
 import { useToast } from '../../../components/ui/feedback';
 import { I18nText, useI18n } from '../../../i18n/provider';
 import type { BookView } from '../../../types/book';
-import { applyRecognizedMetadata, fetchMetadataProviders, searchSourceNodeMetadata, updateSourceNodeMetadata, updateSourceNodePresentation } from '../api/client';
+import { fetchMetadataProviders } from '../../organize/public';
+import { applyRecognizedMetadata, searchSourceNodeMetadata, updateSourceNodeMetadata, updateSourceNodePresentation } from '../api/client';
 import type { BookContentEntry, SourceNodeMetadataCandidate } from '../model/book-contents';
 
 type SharedProps = Readonly<{
@@ -122,8 +123,8 @@ export function SourceNodeMetadataRecognitionDialog({ bookId, bookSourceNodeId, 
         setProviders(enabledProviders);
         setProviderId(enabledProviders[0]?.id ?? '');
       })
-      .catch((reason: unknown) => {
-        if (!controller.signal.aborted) feedback.error(reason instanceof Error ? reason.message : t('元数据识别失败'));
+      .catch(() => {
+        if (!controller.signal.aborted) feedback.error(t('读取元数据插件失败'));
       });
     return () => { controller.abort(); selectionControllerRef.current?.abort(); };
   }, [entry, feedback, t]);

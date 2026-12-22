@@ -215,6 +215,11 @@ class ExecuteFileMoveOperation:
                         node_ids,
                         move.source.book_ids,
                         move.destination.identity_policy == "REIMPORT",
+                        file_identities=tuple(
+                            (entry.relative_path, entry.identity)
+                            for entry in move.inventory.entries
+                            if not entry.directory
+                        ),
                     )
                     self.discard_writebacks(change)
                     if change.reimport:

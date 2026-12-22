@@ -28,7 +28,7 @@ from app.modules.library.infrastructure.books import entity_record
 
 _FACET_ACTIONS = {"MERGE_FACETS", "RENAME_FACET", "DELETE_FACET"}
 _BULK_METADATA_ACTIONS = {"BULK_UPDATE_METADATA", "BULK_FIND_REPLACE"}
-_SUPPORTED_ACTIONS = {*_FACET_ACTIONS, *_BULK_METADATA_ACTIONS}
+UNDOABLE_ACTIONS = {*_FACET_ACTIONS, *_BULK_METADATA_ACTIONS}
 
 
 def _now() -> datetime:
@@ -207,7 +207,7 @@ class SqlAlchemyLibraryOperationManagement(LibraryOperationManagementGateway):
         if expires_at is None or expires_at < now:
             raise InvalidLibraryOperationError("撤销期限已过")
         action = operation.action
-        if action not in _SUPPORTED_ACTIONS:
+        if action not in UNDOABLE_ACTIONS:
             raise InvalidLibraryOperationError("该操作不支持撤销")
         try:
             inverse = json.loads(operation.inverse_json)
@@ -235,4 +235,4 @@ class SqlAlchemyLibraryOperationManagement(LibraryOperationManagementGateway):
         }
 
 
-__all__ = ["SqlAlchemyLibraryOperationManagement"]
+__all__ = ["UNDOABLE_ACTIONS", "SqlAlchemyLibraryOperationManagement"]

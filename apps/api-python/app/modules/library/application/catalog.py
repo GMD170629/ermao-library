@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Literal, Protocol, cast
 
 from app.core.authorization import AuthorizationContext
-from app.modules.library.domain.facets import InvalidLibraryFacetRequest
+from app.modules.library.domain.facets import InvalidLibraryFacetRequest, MetadataOrder
 
 CATALOG_FACET_KINDS = frozenset({"AUTHOR", "SERIES", "TAG"})
 CatalogFacetKind = Literal["AUTHOR", "SERIES", "TAG"]
@@ -90,6 +90,7 @@ class CatalogFacet:
     aliases: tuple[str, ...]
     book_count: int
     updated_at: datetime
+    edit_version: str | None = None
 
 
 @dataclass(frozen=True)
@@ -126,6 +127,9 @@ class CatalogQueryPort(Protocol):
         search: str,
         page: int,
         page_size: int,
+        library_id: str | None,
+        order: MetadataOrder,
+        management: bool,
     ) -> CatalogFacetPage: ...
 
 
@@ -188,6 +192,9 @@ class ListCatalogFacets:
         search: str = "",
         page: int = 1,
         page_size: int = 50,
+        library_id: str | None = None,
+        order: MetadataOrder = 'name',
+        management: bool = False,
     ) -> CatalogFacetPage:
         normalized_kind = kind.strip().upper()
         if normalized_kind not in CATALOG_FACET_KINDS:
@@ -195,6 +202,9 @@ class ListCatalogFacets:
         return self.query.list_facets(
             context=context,
             kind=cast(CatalogFacetKind, normalized_kind),
+            library_id=library_id,
+            order=order,
+            management=management and context.can_manage_system,
             search=search.strip(),
             page=max(1, page),
             page_size=min(100, max(1, page_size)),

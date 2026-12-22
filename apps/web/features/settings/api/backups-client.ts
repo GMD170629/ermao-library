@@ -1,3 +1,4 @@
+import type { LibraryAdminInventory, LibraryAdminMigrationPreview } from '../../../generated/management';
 import type { Backup, BackupCompatibilityResponse, BackupProblemResponse } from '../../../generated/backup';
 import { withBasePath } from '../../../lib/base-path';
 import { readBoundedResponse } from '../../../shared/api/bounded-response';
@@ -119,4 +120,33 @@ export function backupErrorMessage(error: unknown, locale: string): string {
     return message;
   }
   return error instanceof Error ? error.message : String(error);
+}
+
+function inventory(value: unknown): LibraryAdminInventory {
+  const row = record(value);
+  function count(field: string): number {
+    const item = row[field];
+    if (typeof item !== 'number' || !Number.isSafeInteger(item) || item < 0) return invalidResponse();
+    return item;
+  }
+  return {
+    users: count('users'), libraries: count('libraries'), books: count('books'),
+    resources: count('resources'), shelves: count('shelves')
+  };
+}
+
+export async function previewBackup(id: string, signal: AbortSignal): Promise<LibraryAdminMigrationPreview> {
+  const data = await request(`/api/backups/${encodeURIComponent(id)}/preview`, signal, 'POST');
+  if (data.id !== id || !Array.isArray(data.roots)) return invalidResponse();
+  const incoming = inventory(data.incoming);
+  const roots = data.roots.map((entry) => {
+    const row = record(entry);
+    if (typeof row.readable !== 'boolean' || typeof row.books !== 'number' ||
+      !Number.isSafeInteger(row.books) || row.books < 0) return invalidResponse();
+    return { name: text(row.name), rootPath: text(row.rootPath), books: row.books, readable: row.readable };
+  });
+  if (roots.length !== incoming.libraries || roots.reduce((sum, root) => sum + root.books, 0) !== incoming.books) {
+    return invalidResponse();
+  }
+  return { id, current: inventory(data.current), incoming, roots };
 }

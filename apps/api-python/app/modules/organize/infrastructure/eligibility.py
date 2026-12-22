@@ -4,17 +4,26 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, and_, false, func, or_, select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.selectable import ScalarSelect
 
+from app.core.authorization import AuthorizationContext, visible_library_ids_statement
 from app.core.library_lifecycle import active_library
 from app.core.time import timestamp_ms_to_datetime, to_timestamp_ms
 from app.models import (
+    Library,
     LibraryBook,
     LibraryBookMetadata,
     LibraryReadableResource,
 )
 from app.models.organize import OrganizeJob
+from app.modules.organize.application.admin_selection import (
+    Candidate,
+    CandidatePage,
+    SelectionMode,
+)
+from app.modules.organize.infrastructure.policy import get_organize_policy
 
 UNRESOLVED_JOB_STATUSES = (
     "LOOKUP_PENDING",
@@ -55,23 +64,137 @@ def book_entity_record(
     }
 
 
-def reason_codes_for_book(
-    book: dict[str, Any],
-    rules: dict[str, Any],
-    *,
-    force_selected: bool = False,
-) -> list[str]:
-    if force_selected:
-        return ["MANUAL_SELECTED"]
-    reasons: list[str] = []
-    if rules.get("unrecognized") and not bool(book.get("organized")):
-        reasons.append("UNRECOGNIZED")
-    missing = any(
-        not str(book.get(field) or "").strip() for field in ("author", "coverPath")
+def _available() -> ColumnElement[bool]:
+    unresolved = (
+        select(OrganizeJob.id)
+        .where(
+            OrganizeJob.book_id == LibraryBook.id,
+            OrganizeJob.status.in_(UNRESOLVED_JOB_STATUSES),
+        )
+        .exists()
     )
-    if rules.get("missingMetadata") and missing:
-        reasons.append("MISSING_METADATA")
-    return reasons
+    return and_(
+        LibraryBook.visibility_state == "VISIBLE",
+        LibraryBook.curation_state != "DISMISSED",
+        ~unresolved,
+    )
+
+
+def _reasons() -> tuple[ColumnElement[bool], ColumnElement[bool]]:
+    def blank(field: ColumnElement[str | None]) -> ColumnElement[bool]:
+        return func.trim(func.coalesce(field, ""), " \t\r\n\u3000") == ""
+
+    return (
+        LibraryBook.curation_state.in_(("PENDING", "UNASSESSED")),
+        or_(
+            blank(LibraryBookMetadata.author.expression),
+            blank(LibraryBookMetadata.cover_path.expression),
+        ),
+    )
+
+
+def _matches_rules(
+    rules: dict[str, bool],
+    unrecognized: ColumnElement[bool],
+    missing: ColumnElement[bool],
+) -> ColumnElement[bool]:
+    return or_(
+        unrecognized if rules.get("unrecognized") else false(),
+        missing if rules.get("missingMetadata") else false(),
+    )
+
+
+def _first_resource() -> ScalarSelect[str]:
+    return (
+        select(LibraryReadableResource.id)
+        .where(
+            LibraryReadableResource.book_id == LibraryBook.id,
+            LibraryReadableResource.enablement_state == "ENABLED",
+        )
+        .order_by(LibraryReadableResource.created_at, LibraryReadableResource.id)
+        .limit(1)
+        .correlate(LibraryBook)
+        .scalar_subquery()
+    )
+
+
+def _manual_scope(scope: AuthorizationContext) -> ColumnElement[bool]:
+    return and_(
+        _available(),
+        LibraryBook.library_id.in_(
+            visible_library_ids_statement(scope).where(Library.enabled.is_(True))
+        ),
+    )
+
+
+class SqlAlchemyCandidates:
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def page(
+        self,
+        scope: AuthorizationContext,
+        library_id: str | None,
+        search: str,
+        mode: SelectionMode,
+        offset: int,
+        size: int,
+    ) -> CandidatePage:
+        unrecognized, missing = _reasons()
+        query = (
+            select(
+                LibraryBook.id,
+                LibraryBookMetadata.title,
+                LibraryBookMetadata.author,
+                Library.name,
+                unrecognized,
+                missing,
+            )
+            .select_from(LibraryBook)
+            .join(Library, Library.id == LibraryBook.library_id)
+            .outerjoin(
+                LibraryBookMetadata, LibraryBookMetadata.book_id == LibraryBook.id
+            )
+            .where(_manual_scope(scope), _first_resource().is_not(None))
+        )
+        if library_id:
+            query = query.where(LibraryBook.library_id == library_id)
+        if search:
+            query = query.where(
+                or_(
+                    LibraryBookMetadata.title.icontains(search, autoescape=True),
+                    LibraryBookMetadata.author.icontains(search, autoescape=True),
+                )
+            )
+        if mode == "rules":
+            rules = get_organize_policy(self.db)["rules"]
+            query = query.where(_matches_rules(rules, unrecognized, missing))
+        total = self.db.scalar(query.with_only_columns(func.count())) or 0
+        if total <= offset:
+            return CandidatePage((), total)
+        rows = self.db.execute(
+            query.order_by(LibraryBook.created_at, LibraryBook.id)
+            .limit(size)
+            .offset(offset)
+        )
+        return CandidatePage(
+            tuple(
+                Candidate(key, title or "", author, name, unknown, incomplete)
+                for key, title, author, name, unknown, incomplete in rows
+            ),
+            total,
+        )
+
+
+def first_enabled_resources(
+    db: Session, ids: tuple[str, ...], *, scope: AuthorizationContext | None = None
+) -> dict[str, str]:
+    if not ids:
+        return {}
+    stmt = select(LibraryBook.id, _first_resource()).where(LibraryBook.id.in_(ids))
+    if scope is not None:
+        stmt = stmt.where(_manual_scope(scope))
+    return {key: resource for key, resource in db.execute(stmt) if resource}
 
 
 def select_eligible_books(
@@ -86,9 +209,8 @@ def select_eligible_books(
 ) -> list[dict[str, Any]]:
     bounded = min(max(int(limit), 1), 2000)
     filters = [
-        LibraryBook.visibility_state == "VISIBLE",
-        active_library(LibraryBook.library_id),
-        LibraryBook.curation_state != "DISMISSED",
+        _available(),
+        active_library(LibraryBook.library_id.expression),
     ]
     if trigger in {"NEW", "SCHEDULE"}:
         filters.extend(
@@ -105,15 +227,6 @@ def select_eligible_books(
             return []
         filters.append(LibraryBook.id.in_(normalized_ids))
 
-    unresolved_exists = (
-        select(OrganizeJob.id)
-        .where(
-            OrganizeJob.book_id == LibraryBook.id,
-            OrganizeJob.status.in_(UNRESOLVED_JOB_STATUSES),
-        )
-        .exists()
-    )
-    filters.append(~unresolved_exists)
     if trigger == "NEW":
         new_trigger_exists = (
             select(OrganizeJob.id)
@@ -131,8 +244,11 @@ def select_eligible_books(
             return []
         filters.append(LibraryBook.created_at >= since_dt)
 
+    unknown, missing = _reasons()
+    if not force_selected:
+        filters.append(_matches_rules(rules, unknown, missing))
     books = db.execute(
-        select(LibraryBook, LibraryBookMetadata)
+        select(LibraryBook, LibraryBookMetadata, unknown, missing)
         .outerjoin(LibraryBookMetadata, LibraryBookMetadata.book_id == LibraryBook.id)
         .where(*filters)
         .order_by(LibraryBook.created_at.asc(), LibraryBook.id.asc())
@@ -140,11 +256,14 @@ def select_eligible_books(
     ).all()
 
     result: list[dict[str, Any]] = []
-    for entity, metadata in books:
+    for entity, metadata, is_unknown, is_missing in books:
         book = book_entity_record(entity, metadata)
-        reasons = reason_codes_for_book(book, rules, force_selected=force_selected)
-        if reasons:
-            result.append({**book, "reasonCodes": reasons})
+        reasons = ["MANUAL_SELECTED"] if force_selected else []
+        if not force_selected and is_unknown and rules.get("unrecognized"):
+            reasons.append("UNRECOGNIZED")
+        if not force_selected and is_missing and rules.get("missingMetadata"):
+            reasons.append("MISSING_METADATA")
+        result.append({**book, "reasonCodes": reasons})
     return result
 
 
@@ -158,7 +277,7 @@ def first_resource_selection_for_book(
     if preferred_resource_id:
         filters.append(LibraryReadableResource.id == preferred_resource_id)
     row = db.execute(
-        select(LibraryReadableResource)
+        select(LibraryReadableResource.id, LibraryReadableResource.format)
         .where(*filters)
         .order_by(
             LibraryReadableResource.created_at.asc(),
@@ -168,5 +287,4 @@ def first_resource_selection_for_book(
     ).first()
     if row is None:
         return None
-    resource = row[0]
-    return (str(resource.id), str(resource.format))
+    return (str(row.id), str(row.format))

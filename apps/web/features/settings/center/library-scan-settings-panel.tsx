@@ -1,7 +1,8 @@
 'use client';
 
 import { Clock3, FolderSync, Save } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { SettingsLoader } from '@/components/ui/settings-loader';
 import { Button } from '../../../components/ui/button';
 import { useToast } from '../../../components/ui/feedback';
 import { I18nText, useI18n } from '@/i18n/provider';
@@ -11,53 +12,41 @@ import {
   type LibraryScanSettings
 } from '../api/library-scan-settings-client';
 
-const defaults: LibraryScanSettings = { watchEnabled: true, intervalMinutes: 1440 };
-
 export function LibraryScanSettingsPanel() {
+  return <SettingsLoader load={loadLibraryScanSettings} message="读取自动扫描设置失败">
+    {(settings, signal) => <ScanEditor initial={settings} signal={signal} />}
+  </SettingsLoader>;
+}
+
+function ScanEditor({ initial, signal }: { initial: LibraryScanSettings; signal: AbortSignal }) {
   const { t } = useI18n();
   const toast = useToast();
-  const [settings, setSettings] = useState<LibraryScanSettings>(defaults);
-  const [saved, setSaved] = useState<LibraryScanSettings>(defaults);
-  const [loading, setLoading] = useState(true);
+  const [settings, setSettings] = useState(initial);
+  const [saved, setSaved] = useState(initial);
   const [saving, setSaving] = useState(false);
   const changed = settings.watchEnabled !== saved.watchEnabled || settings.intervalMinutes !== saved.intervalMinutes;
-
-  useEffect(() => {
-    const controller = new AbortController();
-    loadLibraryScanSettings(controller.signal)
-      .then((value) => {
-        setSettings(value);
-        setSaved(value);
-      })
-      .catch((reason) => {
-        if (!controller.signal.aborted) toast.error('读取自动扫描设置失败', reason instanceof Error ? reason.message : '请稍后重试');
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [toast]);
 
   async function save() {
     setSaving(true);
     try {
-      const value = await saveLibraryScanSettings(settings);
+      const value = await saveLibraryScanSettings(settings, signal);
+      if (signal.aborted) return;
       setSettings(value);
       setSaved(value);
       toast.success('自动扫描设置已保存', value.intervalMinutes === 0 ? '定时扫描已关闭。' : '定时扫描已开启，每 24 小时执行一次。');
     } catch (reason) {
-      toast.error('保存自动扫描设置失败', reason instanceof Error ? reason.message : '请稍后重试');
+      if (!signal.aborted) toast.error('保存自动扫描设置失败', reason instanceof Error ? reason.message : '请稍后重试');
     } finally {
-      setSaving(false);
+      if (!signal.aborted) setSaving(false);
     }
   }
 
   return (
-    <div className="max-w-3xl space-y-8" aria-busy={loading || saving || undefined}>
+    <div className="max-w-3xl space-y-8" aria-busy={saving || undefined}>
       <section className="border-b border-[#E5E0DA] pb-8" aria-labelledby="watch-title">
         <div className="flex items-start justify-between gap-6">
           <div className="flex gap-3">
-            <FolderSync className="mt-0.5 text-[#D94724]" size={20} aria-hidden="true" />
+            <FolderSync className="mt-0.5 shrink-0 text-[#D94724]" size={20} aria-hidden="true" />
             <div>
               <h3 id="watch-title" className="text-lg font-semibold text-[#2A2825]"><I18nText>实时监听文件变化</I18nText></h3>
               <p className="mt-1 text-sm leading-6 text-[#77716A]"><I18nText>新增、修改、删除和移动会在变化稳定后扫描受影响目录，同步书库数据。</I18nText></p>
@@ -67,7 +56,7 @@ export function LibraryScanSettingsPanel() {
             type="button"
             role="switch"
             aria-checked={settings.watchEnabled}
-            disabled={loading}
+            disabled={saving}
             onClick={() => setSettings((current) => ({ ...current, watchEnabled: !current.watchEnabled }))}
             className={`relative mt-1 h-7 w-12 shrink-0 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--visual-color-app-focus-ring)] focus-visible:ring-offset-2 motion-reduce:transition-none disabled:opacity-50 ${settings.watchEnabled ? 'bg-[#E64A2E]' : 'bg-[#C8C2BB]'}`}
           >
@@ -91,7 +80,7 @@ export function LibraryScanSettingsPanel() {
             role="switch"
             aria-labelledby="interval-title"
             aria-checked={settings.intervalMinutes !== 0}
-            disabled={loading || saving}
+            disabled={saving}
             onClick={() => setSettings((current) => ({ ...current, intervalMinutes: current.intervalMinutes === 0 ? 1440 : 0 }))}
             className={`relative mt-1 h-7 w-12 shrink-0 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--visual-color-app-focus-ring)] focus-visible:ring-offset-2 motion-reduce:transition-none disabled:opacity-50 ${settings.intervalMinutes !== 0 ? 'bg-[#E64A2E]' : 'bg-[#C8C2BB]'}`}
           >
@@ -102,7 +91,7 @@ export function LibraryScanSettingsPanel() {
       </section>
 
       <div className="flex justify-end border-t border-[#E5E0DA] pt-6">
-        <Button icon={Save} loading={saving} loadingText={t('保存中')} disabled={loading || !changed} onClick={() => void save()}>
+        <Button icon={Save} loading={saving} loadingText={t('保存中')} disabled={saving || !changed} onClick={() => void save()}>
           <I18nText>保存自动扫描设置</I18nText>
         </Button>
       </div>

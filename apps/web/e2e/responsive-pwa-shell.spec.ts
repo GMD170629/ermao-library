@@ -994,7 +994,9 @@ test('wide shelf details use responsive bookshelf rows and load more on scroll',
         ? '/test-square-cover.svg'
         : index === 2
           ? '/test-extra-tall-cover.svg'
-        : '',
+          : index === 3
+            ? '/api/books/shelf-book-4/cover?size=medium&v=rev-4'
+            : '',
     gradient: 'from-orange-100 to-stone-200'
   }));
 
@@ -1014,6 +1016,13 @@ test('wide shelf details use responsive bookshelf rows and load more on scroll',
     await route.fulfill({
       contentType: 'image/svg+xml',
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="600"><rect width="120" height="600" fill="#5a4238"/></svg>'
+    });
+  });
+
+  await page.route('**/api/books/shelf-book-4/cover**', async (route) => {
+    await route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="180"><rect width="120" height="180" fill="#637844"/></svg>'
     });
   });
 
@@ -1057,7 +1066,9 @@ test('wide shelf details use responsive bookshelf rows and load more on scroll',
   const grid = page.getByTestId('shelf-book-bookshelves');
   await expect(grid).toBeVisible();
   await expect(grid.locator('[data-book-cover="true"]')).toHaveCount(25);
-  await expect.poll(() => coverRequestUrls.some((url) => url.includes('/shelf-book-4/cover?size=small'))).toBe(true);
+  await expect.poll(() => coverRequestUrls.some((url) => url.includes('/shelf-book-4/cover?size=small&v=rev-4'))).toBe(true);
+  await expect(grid.locator('[data-book-cover="true"]').nth(4)).toHaveAttribute('src', /\/images\/fallback-book-cover-v2\.webp$/);
+  expect(coverRequestUrls.some((url) => url.includes('/shelf-book-5/cover'))).toBe(false);
   const firstCover = grid.locator('[data-book-cover="true"]').first();
   const firstBook = grid.getByRole('button', { name: '查看《书架读物 1》' });
   const firstBookVisual = firstBook.locator('[data-bookshelf-book-visual]');
@@ -1324,15 +1335,13 @@ test('mobile data-heavy views use cards instead of compressed desktop tables', a
         data: {
           jobs: [{
             id: 'mobile-job',
-            status: 'REVIEWING',
-            issueCodes: ['MISSING_AUTHOR'],
-            summary: '等待补充作者信息',
-            updatedAt: '2026-07-17T08:30:00.000Z',
-            book: mobileBook,
-            suggestions: [],
+            statusCategory: 'FAILED', trigger: 'MANUAL',
+            issueCodes: ['MISSING_AUTHOR'], reasonCodes: ['MANUAL_SELECTED'], metadataSources: [],
+            createdAt: '2026-07-17T08:30:00.000Z', updatedAt: '2026-07-17T08:30:00.000Z',
+            book: { id: mobileBook.id, title: mobileBook.title, author: mobileBook.author }
           }],
-          books: [mobileBook],
-          total: 1
+          total: 1, page: 1, pageSize: 20, totalPages: 1, providerNames: {},
+          statusCounts: { SUCCESS: 0, FAILED: 1, WAITING: 0, RECOGNIZING: 0 }
         }
       }
     });

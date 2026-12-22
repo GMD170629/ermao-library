@@ -19,21 +19,28 @@ function errorMessage(payload: unknown, fallback: string): string {
   return payload.error.message;
 }
 
-export async function loadImportPreferenceSettings(): Promise<Record<string, unknown> | undefined> {
-  const response = await fetch('/api/system-settings');
+export async function loadImportPreferenceSettings(signal?: AbortSignal): Promise<Record<string, unknown>> {
+  const response = await fetch('/api/system-settings', { signal });
   const payload: unknown = await response.json();
   if (!response.ok || !isRecord(payload) || payload.ok !== true) {
     throw new Error(errorMessage(payload, '读取导入偏好失败'));
   }
   if (!isRecord(payload.data) || !isRecord(payload.data.settings)) {
-    return undefined;
+    throw new Error('读取导入偏好失败');
   }
-  return payload.data.settings;
+  const settings = payload.data.settings;
+  const extensions = settings[importPreferenceSettingKeys.allowedExtensions];
+  const patterns = settings[importPreferenceSettingKeys.ignorePatterns];
+  if ((extensions !== undefined && (!Array.isArray(extensions) || !extensions.every((value) => typeof value === 'string'))) ||
+      (patterns !== undefined && typeof patterns !== 'string')) {
+    throw new Error('读取导入偏好失败');
+  }
+  return settings;
 }
 
-export async function saveImportPreferenceSettings(settings: ImportPreferenceValues): Promise<void> {
+export async function saveImportPreferenceSettings(settings: ImportPreferenceValues, signal?: AbortSignal): Promise<void> {
   const response = await fetch('/api/system-settings', {
-    method: 'PUT',
+    method: 'PUT', signal,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ settings })
   });

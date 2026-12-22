@@ -22,3 +22,6 @@ export {
   type LibraryImportTask
 } from './api/client';
 export { waitForImportTask } from './application/wait-for-import-task';
+export { importTaskHref } from './model/import-task-link';
+export { ImportTasksPage as ImportTasksPanel } from './import-tasks-page';
+export { useLibraryScan } from './use-library-scan';

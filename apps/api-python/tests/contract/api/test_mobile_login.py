@@ -5,6 +5,7 @@ import hmac
 import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 from sqlalchemy import func, select, update
@@ -163,9 +164,11 @@ def test_pair_cancel_expire_logout_disable_and_race(client, db_session, owner):
     assert client.post(PAIR + "approve", json=decision(phone)).status_code == 200
     assert status(client, invite, rival).json()["data"] == {"state": "rejected"}
     factory = sessionmaker(bind=db_session.get_bind())
+    ready = Barrier(2)
 
     def exchange(_):
         with factory() as db:
+            ready.wait(timeout=10)
             try:
                 return (
                     build_mobile_login(db, "", time.time_ns() // 1_000_000)

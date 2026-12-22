@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 
@@ -48,6 +49,15 @@ class ProviderManifest:
     automatic_rate_limit: AutomaticRateLimit | None = None
 
 
+DOUBAN_DEFAULT_URL = "https://book.douban.com"
+
+
+def douban_base_url(config: Mapping[str, object]) -> str:
+    value = config.get("baseUrl")
+    address = value.strip().rstrip("/") if isinstance(value, str) else ""
+    return address or DOUBAN_DEFAULT_URL
+
+
 BUILTIN_MANIFESTS: tuple[ProviderManifest, ...] = (
     ProviderManifest(
         id="douban",
@@ -69,7 +79,7 @@ BUILTIN_MANIFESTS: tuple[ProviderManifest, ...] = (
                 key="baseUrl",
                 label="站点地址",
                 required=True,
-                default="https://book.douban.com",
+                default=DOUBAN_DEFAULT_URL,
             ),
             ProviderConfigField(
                 key="userAgent",

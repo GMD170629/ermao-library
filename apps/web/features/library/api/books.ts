@@ -96,7 +96,7 @@ function mapBookshelfBook(value: unknown): BookshelfBookSummary {
   };
 }
 
-function mapManagementBook(value: unknown): ManagementBookSummary {
+export function mapManagementBook(value: unknown): ManagementBookSummary {
   const item = record(value);
   const statusValue = item.statusValue;
   if (statusValue !== 'UNREAD' && statusValue !== 'READING' && statusValue !== 'FINISHED') {
@@ -134,7 +134,7 @@ export function libraryBooksUrl(
   queryBase: string,
   page: number,
   pageSize: string,
-  projection: LibraryProjection
+  projection: LibraryProjection | 'admin'
 ): string {
   const params = new URLSearchParams(queryBase);
   params.set('page', String(page));

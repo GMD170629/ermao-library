@@ -122,7 +122,7 @@ export function SmartFilterBuilder({ fields, rules, loading = false, onChange }:
       const values = Array.isArray(condition.value) ? condition.value : ['', ''];
       const type = field.type === 'date' ? 'date' : 'number';
       return (
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
           <input aria-label={i18nAttribute("{value0}起始值", { value0: translatedFieldLabel(field) })} type={type} value={values[0] ?? ''} onChange={(event) => updateCondition(condition.id, { value: [event.target.value, values[1] ?? ''] })} className={inputClassName()} />
           <span className="text-xs text-[#9B938D]"><I18nText>至</I18nText></span>
           <input aria-label={i18nAttribute("{value0}结束值", { value0: translatedFieldLabel(field) })} type={type} value={values[1] ?? ''} onChange={(event) => updateCondition(condition.id, { value: [values[0] ?? '', event.target.value] })} className={inputClassName()} />
@@ -230,7 +230,7 @@ export function SmartFilterBuilder({ fields, rules, loading = false, onChange }:
             );
           }
           return (
-            <div key={condition.id} className="grid gap-2 rounded-2xl border border-black/[0.055] bg-[#FCFBF9] p-3 md:grid-cols-[34px_minmax(170px,0.85fr)_minmax(132px,0.62fr)_minmax(190px,1.35fr)_42px] md:items-center">
+            <div key={condition.id} className="grid gap-2 rounded-2xl border border-black/[0.055] bg-[#FCFBF9] p-3 md:grid-cols-[34px_minmax(140px,0.85fr)_minmax(132px,0.62fr)_minmax(160px,1.35fr)_42px] md:items-center">
               <span className="hidden h-7 w-7 items-center justify-center rounded-lg bg-black/[0.04] text-xs font-semibold text-[#7B746E] md:flex">{index + 1}</span>
               <Select
                 value={condition.field}

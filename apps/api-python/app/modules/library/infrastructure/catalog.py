@@ -32,7 +32,10 @@ from app.modules.library.application.catalog import (
     CatalogQueryPort,
     CatalogResource,
 )
+from app.modules.library.domain.facets import MetadataOrder
 from app.modules.library.infrastructure.books import book_ids_statement
+from app.modules.library.infrastructure.facet_queries import editable_facet_versions
+from app.modules.library.infrastructure.facets import facet_search_clause
 
 
 class SqlAlchemyCatalogQueries(CatalogQueryPort):
@@ -128,47 +131,63 @@ class SqlAlchemyCatalogQueries(CatalogQueryPort):
         search: str,
         page: int,
         page_size: int,
+        library_id: str | None,
+        order: MetadataOrder,
+        management: bool,
     ) -> CatalogFacetPage:
-        predicates = [LibraryFacet.kind == kind]
-        if search:
-            predicates.append(LibraryFacet.name.ilike(f"%{search}%"))
-        visible_book_ids = select(LibraryBook.id).where(
-            book_visibility_predicate(context)
-        )
+        predicates = [
+            LibraryFacet.kind == kind,
+            LibraryBook.visibility_state == "VISIBLE",
+            book_visibility_predicate(context),
+        ]
+        if library_id:
+            predicates.append(LibraryBook.library_id == library_id)
+        match = facet_search_clause(search, aliases=management)
+        if match is not None:
+            predicates.append(match)
+        count = func.count(LibraryBook.id)
         base = (
-            select(LibraryFacet, func.count(LibraryBook.id))
-            .join(LibraryBookFacet, LibraryBookFacet.facet_id == LibraryFacet.id)
-            .join(
-                LibraryBook,
-                (LibraryBook.id == LibraryBookFacet.book_id)
-                & LibraryBook.id.in_(visible_book_ids),
+            select(
+                LibraryFacet.id, LibraryFacet.name, LibraryFacet.normalized_name,
+                LibraryFacet.aliases, LibraryFacet.updated_at, count,
             )
+            .join(LibraryBookFacet, LibraryBookFacet.facet_id == LibraryFacet.id)
+            .join(LibraryBook, LibraryBook.id == LibraryBookFacet.book_id)
             .where(*predicates)
             .group_by(LibraryFacet.id)
         )
         total = int(
-            self._db.scalar(select(func.count()).select_from(base.subquery())) or 0
+            self._db.scalar(
+                base.with_only_columns(func.count(func.distinct(LibraryFacet.id))).group_by(None)
+            ) or 0
         )
+        if order == "books":
+            base = base.order_by(count.desc())
+        elif order == "updated":
+            base = base.order_by(LibraryFacet.updated_at.desc())
         rows = self._db.execute(
             base.order_by(LibraryFacet.name.asc(), LibraryFacet.id.asc())
             .offset((page - 1) * page_size)
             .limit(page_size)
         ).all()
+        versions = (
+            editable_facet_versions(self._db, context, tuple(row.id for row in rows), library_id)
+            if management else {}
+        )
         facets = tuple(
             CatalogFacet(
-                id=facet.id,
-                kind=cast(CatalogFacetKind, facet.kind),
-                name=facet.name,
-                normalized_name=facet.normalized_name,
+                id=key,
+                kind=kind,
+                name=name,
+                normalized_name=normalized_name,
                 aliases=tuple(
-                    str(alias)
-                    for alias in json.loads(facet.aliases or "[]")
-                    if isinstance(alias, str)
+                    alias for alias in json.loads(aliases or "[]") if isinstance(alias, str)
                 ),
-                book_count=int(count or 0),
-                updated_at=facet.updated_at,
+                book_count=int(size),
+                updated_at=updated_at,
+                edit_version=versions.get(key),
             )
-            for facet, count in rows
+            for key, name, normalized_name, aliases, updated_at, size in rows
         )
         return CatalogFacetPage(
             facets=facets,

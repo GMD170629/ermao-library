@@ -220,6 +220,14 @@ def _reading_status(
     return not_(predicate) if condition.operator == "not_equals" else predicate
 
 
+def author_matches(condition: FilterCondition) -> ColumnElement[bool]:
+    return _text(
+        LibraryBookMetadata.author,
+        condition,
+        empty_values=(UNKNOWN_AUTHOR_PLACEHOLDER,),
+    )
+
+
 def _condition(
     condition: FilterCondition,
     *,
@@ -234,11 +242,7 @@ def _condition(
             context, user_id, condition, reader_queries=reader_queries
         )
     if field == "author":
-        return _text(
-            LibraryBookMetadata.author,
-            condition,
-            empty_values=(UNKNOWN_AUTHOR_PLACEHOLDER,),
-        )
+        return author_matches(condition)
     if field in BOOK_TEXT_FIELDS:
         return _text(BOOK_TEXT_FIELDS[field], condition)
     if field in BOOK_NUMBER_FIELDS:

@@ -210,8 +210,8 @@ export async function fetchImportTasks(
   return parseImportTasksPage(await apiJson(`${path}?${query.toString()}`, { signal }));
 }
 
-export async function fetchImportLibraries(signal?: AbortSignal): Promise<ImportLibrary[]> {
-  return parseImportLibraries(await apiJson('/api/libraries', { signal }));
+export async function fetchImportLibraries(signal?: AbortSignal, purpose?: 'upload'): Promise<ImportLibrary[]> {
+  return parseImportLibraries(await apiJson(purpose === 'upload' ? '/api/libraries?purpose=upload' : '/api/libraries', { signal }));
 }
 
 export async function fetchImportTask(taskId: string, signal?: AbortSignal): Promise<LibraryImportTask> {

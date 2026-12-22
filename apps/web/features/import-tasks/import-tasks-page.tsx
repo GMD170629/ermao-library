@@ -1,7 +1,10 @@
 'use client';
 
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Clock, FileArchive, RefreshCw } from 'lucide-react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { cn } from '../../components/ui/cn';
 import { Badge } from '../../components/ui/badge';
 import type { BadgeTone } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
@@ -13,11 +16,13 @@ import { Select } from '../../components/ui/select';
 import {
   reimportTask,
   fetchImportLibraries,
+  fetchImportTask,
   fetchImportTasks,
   type ImportLibrary,
   type ImportTaskState,
   type LibraryImportTask
-} from './public';
+} from './api/client';
+import { importTaskHref } from './model/import-task-link';
 
 type ImportTaskStateFilter = 'ALL' | ImportTaskState;
 type PageSize = 10 | 20 | 50;
@@ -91,11 +96,17 @@ function taskDate(value: string | null, locale: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString(locale);
 }
 
-export function ImportTasksPage({ embedded = false }: { embedded?: boolean }) {
+export function ImportTasksPage({ embedded = false, taskId, initialLibraryId = '', taskLink }: {
+  embedded?: boolean;
+  taskId?: string;
+  initialLibraryId?: string;
+  taskLink?: (id: string | null, libraryId: string) => string;
+}) {
   const { t, locale } = useI18n();
   const toast = useToast();
+  const router = useRouter();
   const [libraries, setLibraries] = useState<ImportLibrary[]>([]);
-  const [selectedLibraryId, setSelectedLibraryId] = useState('');
+  const [selectedLibraryId, setSelectedLibraryId] = useState(initialLibraryId);
   const [keywordInput, setKeywordInput] = useState('');
   const [keyword, setKeyword] = useState('');
   const [librariesLoading, setLibrariesLoading] = useState(true);
@@ -109,16 +120,28 @@ export function ImportTasksPage({ embedded = false }: { embedded?: boolean }) {
   const [loading, setLoading] = useState(true);
   const [continuingTaskId, setContinuingTaskId] = useState('');
   const [error, setError] = useState('');
+  const scoped = Boolean(taskLink);
+  const compact = scoped && !taskId;
+  const selectStyle = compact ? '!gap-1 !px-3 max-sm:!px-2 max-[375px]:!px-1.5 max-[375px]:!text-xs' : 'h-10';
+  const [revision, refresh] = useState(0);
   const requestIdRef = useRef(0);
+  const retryRequest = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
+    retryRequest.current = controller;
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (taskId) return;
+    const controller = new AbortController();
     setLibrariesLoading(true);
-    void fetchImportLibraries(controller.signal)
+    void fetchImportLibraries(controller.signal, scoped ? 'upload' : undefined)
       .then((next) => {
         const enabled = next.filter((library) => library.enabled);
         setLibraries(enabled);
-        setSelectedLibraryId((current) => enabled.some((library) => library.id === current) ? current : '');
+        if (!scoped) setSelectedLibraryId((current) => enabled.some((library) => library.id === current) ? current : '');
       })
       .catch((reason) => {
         if (controller.signal.aborted) return;
@@ -130,7 +153,7 @@ export function ImportTasksPage({ embedded = false }: { embedded?: boolean }) {
         if (!controller.signal.aborted) setLibrariesLoading(false);
       });
     return () => controller.abort();
-  }, [t, toast]);
+  }, [scoped, t, taskId, toast]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -144,6 +167,14 @@ export function ImportTasksPage({ embedded = false }: { embedded?: boolean }) {
     const requestId = ++requestIdRef.current;
     if (!silent) setLoading(true);
     try {
+      if (taskId) {
+        const task = await fetchImportTask(taskId, signal);
+        if (signal?.aborted || requestId !== requestIdRef.current) return;
+        setTasks([task]);
+        setSummary({ queued: Number(task.state === 'QUEUED'), running: Number(task.state === 'RUNNING'), completed: 0, failed: 0 });
+        setError('');
+        return;
+      }
       const result = await fetchImportTasks(selectedLibraryId || null, targetPage, pageSize, stateFilter === 'ALL' ? null : stateFilter, signal, keyword);
       if (signal?.aborted || requestId !== requestIdRef.current) return;
       const nextPage = Math.min(result.totalPages, Math.max(1, result.page));
@@ -156,24 +187,26 @@ export function ImportTasksPage({ embedded = false }: { embedded?: boolean }) {
     } catch (reason) {
       if (signal?.aborted || requestId !== requestIdRef.current) return;
       const message = reason instanceof Error ? reason.message : t('读取导入任务失败');
-      if (silent) return;
+      setTasks([]);
+      setTotal(0);
+      setSummary({ queued: 0, running: 0, completed: 0, failed: 0 });
       setError(message);
       toast.error(t('读取导入任务失败'), message);
     } finally {
       if (!silent && !signal?.aborted && requestId === requestIdRef.current) setLoading(false);
     }
-  }, [keyword, pageSize, selectedLibraryId, stateFilter, t, toast]);
+  }, [keyword, pageSize, selectedLibraryId, stateFilter, t, taskId, toast]);
 
   useEffect(() => {
     const controller = new AbortController();
     void loadTasks(page, controller.signal);
     return () => controller.abort();
-  }, [loadTasks, page]);
+  }, [loadTasks, page, revision]);
 
   const activeImportCount = summary.queued + summary.running;
 
   useEffect(() => {
-    if (activeImportCount === 0) return;
+    if (loading || activeImportCount === 0) return;
     let controller: AbortController | null = null;
     const refreshActiveTasks = () => {
       if (document.visibilityState !== 'visible') return;
@@ -193,26 +226,31 @@ export function ImportTasksPage({ embedded = false }: { embedded?: boolean }) {
       document.removeEventListener('visibilitychange', refreshWhenVisible);
       window.removeEventListener('focus', refreshActiveTasks);
     };
-  }, [activeImportCount, loadTasks, page]);
+  }, [activeImportCount, loading, loadTasks, page]);
 
   async function continueTask(task: LibraryImportTask) {
     if (task.state !== 'FAILED') return;
+    const signal = retryRequest.current?.signal;
+    if (!signal || signal.aborted) return;
     setContinuingTaskId(task.id);
     try {
-      const result = await reimportTask(task.id);
-      if (result.enqueued && result.taskId) {
+      const result = await reimportTask(task.id, signal);
+      if (signal.aborted) return;
+      if (result.enqueued && result.taskId && result.libraryId === task.libraryId) {
         toast.success(t('已创建新的导入任务'));
       } else {
         throw new Error(t('没有创建新的导入任务'));
       }
       setError('');
-      await loadTasks(page);
+      if (taskId) router.replace(taskLink?.(result.taskId, selectedLibraryId) ?? importTaskHref(result.taskId));
+      else refresh((value) => value + 1);
     } catch (reason) {
+      if (signal.aborted) return;
       const message = reason instanceof Error ? reason.message : t('重新导入失败');
       setError(message);
       toast.error(t('重新导入失败'), message);
     } finally {
-      setContinuingTaskId('');
+      if (!signal.aborted) setContinuingTaskId((id) => id === task.id ? '' : id);
     }
   }
 
@@ -230,61 +268,76 @@ export function ImportTasksPage({ embedded = false }: { embedded?: boolean }) {
         />
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-3 rounded-[20px] border border-[#DEDAD4] bg-[#FAF9F7] p-3">
+      <div className={cn('items-center rounded-[20px] border border-[#DEDAD4] bg-[#FAF9F7] p-3',
+        compact ? 'grid grid-cols-[minmax(0,1fr)_auto] gap-2.5 sm:grid-cols-[minmax(0,1fr)_8.5rem_9rem] xl:grid-cols-[minmax(0,1fr)_10rem_8.5rem_9rem_auto]'
+          : 'flex flex-wrap gap-3')}>
+        {taskId ? (
+          <Link className="px-3 text-sm font-medium text-[#BC3D21] hover:underline" href={taskLink?.(null, selectedLibraryId) ?? '/import-tasks'}>{t('全部导入任务')}</Link>
+        ) : <>
         <input
           type="search"
           value={keywordInput}
           onChange={(event) => setKeywordInput(event.target.value)}
-          placeholder={t('搜索书名、资源标题、来源名称或路径')}
+          placeholder={t(compact ? '关键字筛选' : '搜索书名、资源标题、来源名称或路径')}
+          title={t('搜索书名、资源标题、来源名称或路径')}
           aria-label={t('关键字筛选')}
-          className="h-10 w-full rounded-xl border border-[#DEDAD4] bg-white px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-[#E64A2E] sm:w-72"
+          className={cn('h-10 w-full rounded-xl border border-[#DEDAD4] bg-white px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-[#E64A2E]',
+            compact ? 'min-w-0 !h-11 sm:max-xl:col-span-2' : 'sm:w-72')}
         />
         <Select
           value={selectedLibraryId}
           options={[{ value: '', label: t('全部书库'), translate: false }, ...libraries.map((library) => ({ value: library.id, label: library.name, translate: false }))]}
-          onChange={(value) => { setSelectedLibraryId(value); setPage(1); }}
+          onChange={(value) => {
+            if (taskLink) router.replace(taskLink(null, value), { scroll: false });
+            else { setSelectedLibraryId(value); setPage(1); }
+          }}
           ariaLabel={t('书库')}
           disabled={librariesLoading}
-          className="min-w-[180px]"
+          placeholder={t('书库不可用')}
+          className={compact ? 'w-full !min-w-0 max-sm:col-span-full' : 'min-w-[180px]'}
           triggerClassName="h-10"
           menuClassName="min-w-[220px]"
         />
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-sm font-medium text-[#4F4A45]"><I18nText>按状态筛选</I18nText></span>
-          <Select
-            value={stateFilter}
-            options={[
-              { value: 'ALL', label: t('全部状态') },
-              { value: 'QUEUED', label: t('等待中') },
-              { value: 'RUNNING', label: t('导入中') },
-              { value: 'SUCCEEDED', label: t('已完成') },
-              { value: 'FAILED', label: t('失败') }
-            ]}
-            onChange={changeStateFilter}
-            ariaLabel={t('按状态筛选')}
-            className="min-w-[132px]"
-            triggerClassName="h-10"
-            menuClassName="min-w-[160px]"
-          />
+        <div className={compact ? 'grid min-w-0 grid-cols-[1fr_1.12fr] gap-2 max-sm:col-span-full sm:contents' : 'contents'}>
+          <div className={compact ? 'min-w-0' : 'flex flex-wrap items-center gap-3'}>
+            <span className={scoped ? 'sr-only' : 'text-sm font-medium text-[#4F4A45]'}><I18nText>按状态筛选</I18nText></span>
+            <Select
+              value={stateFilter}
+              options={[
+                { value: 'ALL', label: t('全部状态') },
+                { value: 'QUEUED', label: t('等待中') },
+                { value: 'RUNNING', label: t('导入中') },
+                { value: 'SUCCEEDED', label: t('已完成') },
+                { value: 'FAILED', label: t('失败') }
+              ]}
+              onChange={changeStateFilter}
+              ariaLabel={t('按状态筛选')}
+              className={compact ? 'w-full !min-w-0' : 'min-w-[132px]'}
+              triggerClassName={selectStyle}
+              menuClassName="min-w-[160px]"
+            />
+          </div>
+          <div className={compact ? 'min-w-0' : 'flex flex-wrap items-center gap-3'}>
+            <span className={scoped ? 'sr-only' : 'text-sm text-[#77716A]'}><I18nText>每页显示数量</I18nText></span>
+            <Select
+              value={String(pageSize)}
+              options={pageSizes.map((size) => ({ value: String(size), label: `${size} ${t('条/页')}` }))}
+              onChange={(value) => { setPageSize(Number(value) as PageSize); setPage(1); }}
+              ariaLabel={t('每页显示数量')}
+              className={compact ? 'w-full !min-w-0' : 'min-w-[112px]'}
+              triggerClassName={selectStyle}
+              menuClassName="min-w-[128px]"
+            />
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-sm text-[#77716A]"><I18nText>每页显示数量</I18nText></span>
-          <Select
-            value={String(pageSize)}
-            options={pageSizes.map((size) => ({ value: String(size), label: `${size} ${t('条/页')}` }))}
-            onChange={(value) => { setPageSize(Number(value) as PageSize); setPage(1); }}
-            ariaLabel={t('每页显示数量')}
-            className="min-w-[112px]"
-            triggerClassName="h-10"
-            menuClassName="min-w-[128px]"
-          />
-        </div>
-        <Button className="sm:ml-auto" variant="secondary" icon={RefreshCw} loading={loading} loadingText={t('刷新中')} onClick={() => void loadTasks(page)}>
-          <I18nText>刷新</I18nText>
+        </>}
+        <Button className={compact ? 'max-xl:col-start-[-2] max-xl:row-start-1 max-sm:!px-3' : 'sm:ml-auto'}
+          variant="secondary" icon={RefreshCw} loading={loading} loadingText={compact ? undefined : t('刷新中')} onClick={() => refresh((value) => value + 1)}>
+          <span className={compact ? 'max-sm:sr-only' : undefined}><I18nText>刷新</I18nText></span>
         </Button>
       </div>
 
-      {!embedded ? (
+      {!embedded && !taskId ? (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
           {[
             { label: '等待中', value: summary.queued },
@@ -310,51 +363,58 @@ export function ImportTasksPage({ embedded = false }: { embedded?: boolean }) {
       ) : null}
 
       {loading ? <div className="shuku-loading-panel p-8 text-sm" role="status" aria-live="polite"><I18nText>正在读取导入任务...</I18nText></div> : null}
-      {error ? <div className="rounded-3xl border border-red-100 bg-red-50 p-5 text-sm text-red-700">{error}</div> : null}
+      {error ? <div role="alert" className="rounded-3xl border border-red-100 bg-red-50 p-5 text-sm text-red-700">{error}</div> : null}
       {!loading && !error && tasks.length === 0 ? <div className="rounded-3xl border border-slate-200 bg-white p-8 text-sm text-slate-500"><I18nText>暂无导入任务。</I18nText></div> : null}
 
-      <div className="space-y-3">
-        {tasks.map((task) => (
-          <div key={task.id} className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+      <div className={compact && !loading && tasks.length ? 'divide-y divide-[#EFEAE5] rounded-[20px] border border-[#E5E0DA] bg-white' : 'space-y-3'}>
+        {!loading && tasks.map((task) => (
+          <div key={task.id} className={compact ? 'px-4 py-3.5 sm:px-5' : 'rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm'}>
+            <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
               <div className="flex min-w-0 flex-1 items-start gap-3">
-                <FileArchive size={18} className="mt-0.5 shrink-0 text-blue-600" />
+                <FileArchive size={18} className={cn("mt-0.5 shrink-0", scoped ? "text-[#BC3D21]" : "text-blue-600")} />
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span><I18nText>{kindLabel(task.kind)}</I18nText></span>
+                    <span className={compact ? 'text-sm font-semibold' : undefined}>{t(kindLabel(task.kind))}</span>
                     <Badge tone={statusTone(task.state)}>{t(statusLabel(task))}</Badge>
                     {task.role ? <Badge>{t(roleLabel(task.role))}</Badge> : null}
                   </div>
-                  <div data-i18n-skip className="mt-2 break-all text-sm font-medium text-slate-700">{taskTitle(task)}</div>
+                  {compact && taskLink ?
+                    <Link data-i18n-skip className="mt-1 block break-all text-sm font-medium leading-6 hover:text-[#BC3D21] hover:underline" prefetch={false}
+                      href={taskLink(task.id, selectedLibraryId)}>{taskTitle(task)}</Link> :
+                    <div data-i18n-skip className="mt-2 break-all text-sm font-medium text-slate-700">{taskTitle(task)}</div>}
                   {taskContext(task).length > 0 ? <div data-i18n-skip className="mt-1 break-all text-xs text-slate-500">{taskContext(task).join(' · ')}</div> : null}
-                  <details className="mt-2 text-xs text-slate-400">
+                  {!compact && <details className="mt-2 text-xs text-slate-400">
                     <summary className="cursor-pointer select-none text-slate-500"><I18nText>技术信息</I18nText></summary>
                     <div data-i18n-skip className="mt-2 break-all font-mono leading-5">
                       task: {task.id}<br />library: {task.libraryId}
                       {task.resourceId ? <><br />resource: {task.resourceId}</> : null}
                       {task.sourceNodeId ? <><br />source: {task.sourceNodeId}</> : null}
                     </div>
-                  </details>
+                  </details>}
                   {task.errorSummary ? <div className="mt-3 flex gap-2 rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700"><AlertTriangle size={16} className="mt-0.5 shrink-0" /><span data-i18n-skip className="min-w-0 whitespace-pre-wrap break-words">{task.errorSummary === 'IMPORT_FILE_TOO_LARGE' ? t(importFailureMessage(task.errorSummary)) : task.errorSummary}</span></div> : null}
                 </div>
               </div>
-              <div className="flex shrink-0 flex-col items-end gap-2 text-sm text-slate-500">
+              <div className={cn('flex shrink-0 gap-2 text-slate-500', compact ?
+                'flex-wrap items-center justify-between pl-[30px] text-xs md:flex-col md:items-end md:pl-0' :
+                'flex-col items-end text-sm')}>
                 <span>{taskDate(task.createdAt, locale)}</span>
+                {compact && taskLink && <Link className="inline-flex min-h-9 items-center gap-1 text-sm font-medium text-[#BC3D21] hover:underline"
+                  prefetch={false} href={taskLink(task.id, selectedLibraryId)}>{t('查看详情')}<ChevronRight size={14} /></Link>}
                 {task.state === 'FAILED' ? (
-                  <Button className="min-h-9 px-3 py-1.5" variant="secondary" loading={continuingTaskId === task.id} loadingText={t('创建中')} onClick={() => void continueTask(task)}>
+                  <Button className="min-h-9 px-3 py-1.5" variant="secondary" disabled={Boolean(continuingTaskId)} loading={continuingTaskId === task.id} loadingText={t('创建中')} onClick={() => void continueTask(task)}>
                     <I18nText>重新导入</I18nText>
                   </Button>
                 ) : null}
               </div>
             </div>
-            {task.state === 'SUCCEEDED' ? <div className="mt-4 flex items-center gap-2 text-sm text-emerald-600"><CheckCircle2 size={16} /><I18nText>{completionLabel(task.kind)}</I18nText></div> : null}
+            {!compact && task.state === 'SUCCEEDED' ? <div className="mt-4 flex items-center gap-2 text-sm text-emerald-600"><CheckCircle2 size={16} /><I18nText>{completionLabel(task.kind)}</I18nText></div> : null}
           </div>
         ))}
       </div>
 
       {!error && total > 0 ? (
         <footer className="flex flex-wrap items-center justify-between gap-3 pt-1 text-sm text-[#77716A]">
-          <span><I18nText>共 </I18nText>{total} <I18nText>条记录</I18nText></span>
+          <span>{t('共 {count} 条记录', { count: total })}</span>
           {totalPages > 1 ? (
             <nav className="flex items-center gap-2" aria-label={t('导入活动分页')}>
               <button type="button" disabled={page <= 1 || loading} onClick={() => setPage((current) => Math.max(1, current - 1))} className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#DEDAD4] bg-white transition hover:bg-[#F7F4F0] disabled:opacity-40" aria-label={t('上一页')}><ChevronLeft size={16} /></button>

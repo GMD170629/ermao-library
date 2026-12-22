@@ -1,7 +1,7 @@
 'use client';
 
 import { ChevronLeft, ChevronRight, Edit3, GitMerge, Loader2, Search, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import { cn } from '../../components/ui/cn';
 import { useToast } from '../../components/ui/feedback';
@@ -33,6 +33,8 @@ export function ClassificationManagementPanel() {
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const writing = useRef<AbortController | null>(null);
   const [renameItem, setRenameItem] = useState<LibraryFacet | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [mergeOpen, setMergeOpen] = useState(false);
@@ -41,53 +43,71 @@ export function ClassificationManagementPanel() {
   const [error, setError] = useState('');
   const toast = useToast();
 
-  const load = useCallback(async (nextKind = kind, nextSearch = search, nextPage = page, nextPageSize = pageSize) => {
-    setLoading(true);
-    setError('');
-    try {
-      const data = await fetchLibraryFacets({
-        kind: nextKind,
-        page: nextPage,
-        pageSize: Number(nextPageSize),
-        search: nextSearch
-      });
-      setItems(data.facets);
-      setPage(data.page);
-      setTotal(data.total);
-      setTotalPages(data.totalPages);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '读取分类失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [kind, page, pageSize, search]);
-
   useEffect(() => {
-    const timer = window.setTimeout(() => void load(kind, search, page, pageSize), 180);
-    return () => window.clearTimeout(timer);
-  }, [kind, load, page, pageSize, search]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = window.setTimeout(async () => {
+      setLoading(true);
+      setError('');
+      try {
+        const data = await fetchLibraryFacets({ kind, page, pageSize: Number(pageSize), search, signal });
+        if (signal.aborted) return;
+        setItems(data.facets);
+        setTotal(data.total);
+        setTotalPages(data.totalPages);
+      } catch (reason) {
+        if (signal.aborted) return;
+        setItems([]);
+        setTotal(0);
+        setError(reason instanceof Error ? reason.message : '读取分类失败');
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    }, 180);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [kind, page, pageSize, search, revision]);
+
+  useEffect(() => () => writing.current?.abort(), []);
 
   const selectedIds = useMemo(() => selectedItems.map((item) => item.id), [selectedItems]);
 
   function changeKind(nextKind: LibraryFacetKind) {
+    if (nextKind !== kind) setItems([]);
     setKind(nextKind);
     setSelectedItems([]);
     setSearch('');
     setPage(1);
   }
 
-  async function rename() {
-    if (!renameItem || !renameValue.trim()) return;
+  async function save(apply: (signal: AbortSignal) => Promise<void>, success: string, failure: string) {
+    if (writing.current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    writing.current = controller;
     setSaving(true);
     try {
-      await renameLibraryFacet(renameItem.id, renameValue.trim());
-      toast.success('分类已重命名');
+      await apply(signal);
+      if (signal.aborted) return;
+      toast.success(success);
       setRenameItem(null);
+      setDeleteItem(null);
+      setMergeOpen(false);
       setSelectedItems([]);
-      await load();
+      setItems([]);
+      setRevision((value) => value + 1);
     } catch (reason) {
-      toast.error('重命名失败', reason instanceof Error ? reason.message : '重命名失败');
-    } finally { setSaving(false); }
+      if (!signal.aborted) toast.error(failure, reason instanceof Error ? i18nAttribute(reason.message) : failure);
+    } finally {
+      if (!signal.aborted) {
+        writing.current = null;
+        setSaving(false);
+      }
+    }
+  }
+
+  function rename() {
+    if (!renameItem || !renameValue.trim()) return;
+    return save((signal) => renameLibraryFacet(renameItem, renameValue.trim(), { signal }), '分类已重命名', '重命名失败');
   }
 
   function openMerge() {
@@ -96,36 +116,16 @@ export function ClassificationManagementPanel() {
     setMergeOpen(true);
   }
 
-  async function merge() {
-    if (!targetId) return;
-    setSaving(true);
-    try {
-      await mergeLibraryFacets({
-        kind,
-        targetId,
-        sourceIds: selectedIds.filter((id) => id !== targetId)
-      });
-      toast.success('分类已合并');
-      setSelectedItems([]);
-      setMergeOpen(false);
-      await load();
-    } catch (reason) {
-      toast.error('合并失败', reason instanceof Error ? reason.message : '合并分类失败');
-    } finally { setSaving(false); }
+  function merge() {
+    const target = selectedItems.find((item) => item.id === targetId);
+    if (!target) return;
+    const sources = selectedItems.filter((item) => item.id !== targetId);
+    return save((signal) => mergeLibraryFacets(target, sources, { signal }), '分类已合并', '合并失败');
   }
 
-  async function removeCategory() {
+  function removeCategory() {
     if (!deleteItem) return;
-    setSaving(true);
-    try {
-      await deleteLibraryFacet(deleteItem.id);
-      toast.success('分类及对应元数据已删除');
-      setDeleteItem(null);
-      setSelectedItems((current) => current.filter((item) => item.id !== deleteItem.id));
-      await load();
-    } catch (reason) {
-      toast.error('删除失败', reason instanceof Error ? reason.message : '删除分类失败');
-    } finally { setSaving(false); }
+    return save((signal) => deleteLibraryFacet(deleteItem, { signal }), '分类及对应元数据已删除', '删除失败');
   }
 
   function deleteDescription(item: LibraryFacet) {
@@ -159,11 +159,15 @@ export function ClassificationManagementPanel() {
         {loading ? <div className="flex min-h-44 items-center justify-center text-sm text-[#817B75]"><Loader2 size={17} className="mr-2 animate-spin" /><I18nText>正在读取分类…</I18nText></div> : items.length === 0 ? <div className="flex min-h-44 items-center justify-center text-sm text-[#817B75]"><I18nText>没有匹配的分类</I18nText></div> : (
           <div className="divide-y divide-black/[0.055]">
             {items.map((item) => <div key={item.id} className="flex items-center gap-3 px-4 py-3.5">
-              <input type="checkbox" checked={selectedIds.includes(item.id)} onChange={(event) => setSelectedItems((current) => event.target.checked ? [...current.filter((selectedItem) => selectedItem.id !== item.id), item] : current.filter((selectedItem) => selectedItem.id !== item.id))} className="h-4 w-4 accent-[#EF4D2F]" />
-              <div className="min-w-0 flex-1"><div className="font-medium text-[#34312E]">{item.name}</div>{item.aliases.length ? <div className="mt-0.5 truncate text-xs text-[#948E88]"><I18nText>曾用名：</I18nText>{item.aliases.join('、')}</div> : null}</div>
+              <input type="checkbox" aria-label={i18nAttribute('选择「{name}」', { name: item.name })}
+                disabled={!item.editVersion || (!selectedIds.includes(item.id) && selectedItems.length >= 50)}
+                checked={selectedIds.includes(item.id)} onChange={(event) => setSelectedItems((current) => event.target.checked ? [...current.filter((selectedItem) => selectedItem.id !== item.id), item] : current.filter((selectedItem) => selectedItem.id !== item.id))} className="h-4 w-4 accent-[#EF4D2F]" />
+              <div className="min-w-0 flex-1"><div className="font-medium text-[#34312E]" data-i18n-skip>{item.name}</div>{item.aliases.length ? <div className="mt-0.5 truncate text-xs text-[#948E88]"><I18nText>曾用名：</I18nText><span data-i18n-skip>{item.aliases.join('、')}</span></div> : null}</div>
               <div className="text-sm tabular-nums text-[#817B75]">{item.bookCount} <I18nText>本</I18nText></div>
+              {item.editVersion ? <>
               <Button variant="ghost" icon={Edit3} className="px-3" onClick={() => { setRenameItem(item); setRenameValue(item.name); }}><I18nText>重命名</I18nText></Button>
               <Button variant="ghost" icon={Trash2} className="px-3 text-red-600 hover:bg-red-50 hover:text-red-700" onClick={() => setDeleteItem(item)}><I18nText>删除</I18nText></Button>
+              </> : <span className="text-sm text-[#706A64]" title={i18nAttribute('只读条目还关联了当前范围外的图书或资源，需在可管理全部关联的范围内修改。')}>{i18nAttribute('只读')}</span>}
             </div>)}
           </div>
         )}
@@ -194,21 +198,21 @@ export function ClassificationManagementPanel() {
         ) : null}
       </div>
 
-      {renameItem ? <Modal title={i18nAttribute("重命名“{value0}”", { value0: renameItem.name })} onClose={() => setRenameItem(null)}>
+      {renameItem ? <Modal title={i18nAttribute("重命名“{value0}”", { value0: renameItem.name })} onClose={() => !saving && setRenameItem(null)}>
         <input autoFocus value={renameValue} onChange={(event) => setRenameValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void rename(); }} className="h-11 w-full rounded-xl border border-black/[0.1] bg-white px-4 outline-none focus:border-[#E9A18D]" />
-        <div className="mt-5 flex justify-end gap-2"><Button variant="secondary" onClick={() => setRenameItem(null)}><I18nText>取消</I18nText></Button><Button loading={saving} onClick={() => void rename()}><I18nText>保存</I18nText></Button></div>
+        <div className="mt-5 flex justify-end gap-2"><Button variant="secondary" disabled={saving} onClick={() => setRenameItem(null)}><I18nText>取消</I18nText></Button><Button loading={saving} onClick={() => void rename()}><I18nText>保存</I18nText></Button></div>
       </Modal> : null}
 
-      {mergeOpen ? <Modal title={i18nAttribute("合并 {value0} 个分类", { value0: selectedItems.length })} onClose={() => setMergeOpen(false)}>
+      {mergeOpen ? <Modal title={i18nAttribute("合并 {value0} 个分类", { value0: selectedItems.length })} onClose={() => !saving && setMergeOpen(false)}>
         <p className="mb-4 text-sm leading-6 text-[#746E68]"><I18nText>选择保留的规范名称，其余名称会作为别名保留，关联图书不会丢失。</I18nText></p>
         <Select value={targetId} options={selectedItems.map((item) => ({ value: item.id, label: `${item.name}（${item.bookCount} 本）`, translate: false }))} onChange={setTargetId} ariaLabel={i18nAttribute("保留的分类名称")} className="w-full" />
-        <div className="mt-5 flex justify-end gap-2"><Button variant="secondary" onClick={() => setMergeOpen(false)}><I18nText>取消</I18nText></Button><Button loading={saving} icon={GitMerge} onClick={() => void merge()}><I18nText>确认合并</I18nText></Button></div>
+        <div className="mt-5 flex justify-end gap-2"><Button variant="secondary" disabled={saving} onClick={() => setMergeOpen(false)}><I18nText>取消</I18nText></Button><Button loading={saving} icon={GitMerge} onClick={() => void merge()}><I18nText>确认合并</I18nText></Button></div>
       </Modal> : null}
 
-      {deleteItem ? <Modal title={i18nAttribute("删除“{value0}”", { value0: deleteItem.name })} onClose={() => setDeleteItem(null)}>
+      {deleteItem ? <Modal title={i18nAttribute("删除“{value0}”", { value0: deleteItem.name })} onClose={() => !saving && setDeleteItem(null)}>
         <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm leading-6 text-red-800">{deleteDescription(deleteItem)}</p>
         <p className="mt-3 text-sm leading-6 text-[#746E68]"><I18nText>此操作会同步修改图书元数据，请确认后再继续。</I18nText></p>
-        <div className="mt-5 flex justify-end gap-2"><Button variant="secondary" onClick={() => setDeleteItem(null)}><I18nText>取消</I18nText></Button><Button variant="danger" loading={saving} icon={Trash2} onClick={() => void removeCategory()}><I18nText>确认删除</I18nText></Button></div>
+        <div className="mt-5 flex justify-end gap-2"><Button variant="secondary" disabled={saving} onClick={() => setDeleteItem(null)}><I18nText>取消</I18nText></Button><Button variant="danger" loading={saving} icon={Trash2} onClick={() => void removeCategory()}><I18nText>确认删除</I18nText></Button></div>
       </Modal> : null}
     </div>
   );

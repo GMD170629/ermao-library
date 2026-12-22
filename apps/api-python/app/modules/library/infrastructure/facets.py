@@ -6,10 +6,19 @@ import json
 import logging
 import re
 from collections.abc import Iterable
-from hashlib import sha1
 from typing import Any
 
-from sqlalchemy import case, delete, distinct, exists, func, or_, select, tuple_
+from sqlalchemy import (
+    ColumnElement,
+    case,
+    delete,
+    distinct,
+    exists,
+    func,
+    or_,
+    select,
+    tuple_,
+)
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session, aliased
 
@@ -22,7 +31,7 @@ from app.models import (
     LibraryBookMetadata,
     LibraryFacet,
 )
-from app.models.common import db_timestamp
+from app.models.common import cuid, db_timestamp
 from app.modules.library.domain.authors import UNKNOWN_AUTHOR_PLACEHOLDER
 from app.modules.library.domain.facets import (
     FACET_KINDS,
@@ -75,21 +84,14 @@ def book_tags(value: Any) -> list[str]:
     return unique_names(re.split(r"[,，;；\n]", str(value or "")))
 
 
-def _facet_id(kind: str, normalized: str) -> str:
-    digest = sha1(f"{kind}\0{normalized}".encode()).hexdigest()[:24]
-    return f"facet_{digest}"
-
-
 def ensure_facet(db: Session, kind: str, name: str) -> str:
     normalized = normalized_name(name)
     if kind not in FACET_KINDS or not normalized:
         raise InvalidLibraryFacetRequest("分类名称无效")
-    facet_id = _facet_id(kind, normalized)
     now = db_timestamp()
     db.execute(
         sqlite_insert(LibraryFacet)
         .values(
-            id=facet_id,
             kind=kind,
             name=name,
             normalized_name=normalized,
@@ -110,15 +112,23 @@ def ensure_facet(db: Session, kind: str, name: str) -> str:
     return str(existing)
 
 
-def _facet_search_clause(search: str) -> Any | None:
+def facet_search_clause(search: str, *, aliases: bool = True) -> ColumnElement[bool] | None:
     term = search.strip()
     if not term:
         return None
-    pattern = f"%{term.lower()}%"
-    return or_(
-        func.lower(LibraryFacet.name).like(pattern),
-        func.lower(LibraryFacet.aliases).like(pattern),
+    name = LibraryFacet.name.icontains(term, autoescape=True)
+    if not aliases:
+        return name
+    # Match individual strings, not JSON delimiters or escape sequences.
+    entries = func.json_each(LibraryFacet.aliases).table_valued("value")
+    alias = (
+        select(1)
+        .select_from(entries)
+        .where(entries.c.value.icontains(term, autoescape=True))
+        .correlate(LibraryFacet)
+        .exists()
     )
+    return or_(name, alias)
 
 
 def _facet_public_dict(facet: LibraryFacet, book_count: int) -> dict[str, Any]:
@@ -188,13 +198,13 @@ def sync_books_facets(db: Session, book_ids: Iterable[str]) -> None:
         )
         for book in book_rows
     )
-    facets: dict[tuple[str, str], tuple[str, str]] = {}
+    facets: dict[tuple[str, str], str] = {}
     for _book_id, values in prepared:
         for kind, name, normalized, _sort_order in values:
-            facets.setdefault((kind, normalized), (name, _facet_id(kind, normalized)))
+            facets.setdefault((kind, normalized), name)
     facet_rows = [
         {
-            "id": facet_id,
+            "id": cuid(),
             "kind": kind,
             "name": name,
             "normalized_name": normalized,
@@ -202,7 +212,7 @@ def sync_books_facets(db: Session, book_ids: Iterable[str]) -> None:
             "created_at": now,
             "updated_at": now,
         }
-        for (kind, normalized), (name, facet_id) in facets.items()
+        for (kind, normalized), name in facets.items()
     ]
     for facet_row_chunk in sqlite_parameter_chunks(facet_rows, parameters_per_row=7):
         db.execute(
@@ -267,7 +277,7 @@ def count_categories(db: Session, kind: str, search: str = "") -> int:
         .select_from(LibraryFacet)
         .where(LibraryFacet.kind == normalized_kind)
     )
-    search_clause = _facet_search_clause(search)
+    search_clause = facet_search_clause(search)
     if search_clause is not None:
         statement = statement.where(search_clause)
     return int(db.execute(statement).scalar() or 0)
@@ -306,7 +316,7 @@ def list_categories(
         .order_by(book_count.desc(), LibraryFacet.name.collate("NOCASE").asc())
     )
 
-    search_clause = _facet_search_clause(search)
+    search_clause = facet_search_clause(search)
     if search_clause is not None:
         statement = statement.where(search_clause)
     if limit is not None:
@@ -351,7 +361,7 @@ def list_categories_page(
         .scalar_subquery()
     )
     filters = [LibraryFacet.kind == normalized_kind]
-    search_clause = _facet_search_clause(search)
+    search_clause = facet_search_clause(search)
     if search_clause is not None:
         filters.append(search_clause)
     base_statement = (

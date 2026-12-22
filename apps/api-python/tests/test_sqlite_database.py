@@ -35,7 +35,9 @@ from app.db.sqlite import create_sqlite_engine
 from app.models import (
     Library,
     LibraryBook,
+    LibraryBookFieldValue,
     LibraryBookMetadata,
+    LibraryCustomField,
     LibraryReadableResource,
     LibraryReadableResourceMetadata,
     LibraryResourceAsset,
@@ -424,10 +426,11 @@ def test_alembic_script_directory_has_one_linear_head() -> None:
     config = alembic_config_for_engine(create_engine("sqlite+pysqlite:///:memory:"))
     script = ScriptDirectory.from_config(config)
     revisions = list(script.walk_revisions())
-    assert len(revisions) == 66
-    assert script.get_heads() == ["0066_mobile_login"]
-    assert head_revision() == "0066_mobile_login"
+    assert len(revisions) == 67
+    assert script.get_heads() == ["0067_library_custom_fields"]
+    assert head_revision() == "0067_library_custom_fields"
     assert [revision.revision for revision in revisions] == [
+        "0067_library_custom_fields",
         "0066_mobile_login",
         "0065_wifi_session",
         "0064_transfer_files",
@@ -523,6 +526,37 @@ def test_fresh_baseline_contains_source_node_writeback_schema(tmp_path) -> None:
             for column in inspect(engine).get_columns("LibraryResourceAssetMetadata")
         }
         assert asset_metadata_columns["title"]["nullable"] is True
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize("interrupted_after", [None, "LibraryCustomField", "LibraryBookFieldValue"])
+def test_custom_field_upgrade_can_resume(tmp_path, interrupted_after: str | None) -> None:
+    from alembic import command
+    from sqlalchemy import event
+
+    engine = create_sqlite_engine(tmp_path / "field-upgrade.sqlite3")
+    try:
+        config = runner_module.alembic_config_for_engine(engine)
+        with engine.connect() as connection:
+            config.attributes["connection"] = connection
+            command.upgrade(config, "0066_mobile_login")
+        assert not inspect(engine).has_table("LibraryCustomField")
+        if interrupted_after:
+            def interrupt(conn, cursor, statement, parameters, context, executemany):
+                if context.isddl and interrupted_after in statement:
+                    raise RuntimeError("interrupted field upgrade")
+
+            event.listen(engine, "after_cursor_execute", interrupt)
+            try:
+                with pytest.raises(RuntimeError, match="interrupted field upgrade"):
+                    runner_module.apply_schema(engine)
+            finally:
+                event.remove(engine, "after_cursor_execute", interrupt)
+        runner_module.apply_schema(engine)
+        runner_module.apply_schema(engine)
+        with engine.connect() as connection:
+            assert_current_schema_matches_metadata(connection)
     finally:
         engine.dispose()
 
@@ -994,6 +1028,13 @@ def test_backup_restore_round_trip_preserves_fresh_source_topology(
             )
             db.add(book)
             db.flush()
+            db.add(LibraryCustomField(
+                id="notes", name="Notes", normalized_name="notes", kind="TEXT"
+            ))
+            db.flush()
+            db.add(LibraryBookFieldValue(
+                field_id="notes", book_id=book_id, value="Signed copy"
+            ))
             db.add(
                 LibraryBookMetadata(
                     book_id=book_id,
@@ -1061,6 +1102,11 @@ def test_backup_restore_round_trip_preserves_fresh_source_topology(
             assert database_export["sourceNodeMetadata"]
             assert database_export["sourceNodeInterpretations"]
             assert database_export["resourceAssetMetadata"]
+            assert database_export["customFields"][0]["kind"] == "TEXT"
+            assert database_export["bookFieldValues"][0]["value"] == "Signed copy"
+            db.delete(db.get_one(LibraryCustomField, "notes"))
+            db.flush()
+            assert db.get(LibraryBookFieldValue, ("notes", book_id)) is None
 
             db.execute(
                 LibrarySourceNodeMetadata.__table__.update()
@@ -1073,6 +1119,8 @@ def test_backup_restore_round_trip_preserves_fresh_source_topology(
             restored_metadata = db.get(LibrarySourceNodeMetadata, book_node_id)
             assert restored_metadata is not None
             assert restored_metadata.title == "Directory title"
+            restored_value = db.get_one(LibraryBookFieldValue, ("notes", book_id))
+            assert restored_value.value == "Signed copy"
             assert db.get(LibrarySourceNode, resource_node_id) is not None
             assert db.get(LibraryResourceAssetMetadata, asset_id) is not None
     finally:

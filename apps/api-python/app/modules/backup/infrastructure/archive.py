@@ -73,6 +73,8 @@ BACKUP_TABLES: list[tuple[str, str]] = [
     ("assets", "LibraryResourceAsset"),
     ("resourceAssetMetadata", "LibraryResourceAssetMetadata"),
     ("navigationUnits", "ReadableResourceNavigationUnit"),
+    ("customFields", "LibraryCustomField"),
+    ("bookFieldValues", "LibraryBookFieldValue"),
     ("facets", "LibraryFacet"),
     ("bookFacets", "LibraryBookFacet"),
     ("resourceFacets", "LibraryReadableResourceFacet"),
@@ -245,6 +247,8 @@ def counts_for_export(
         "assets": len(database_export.get("assets", [])),
         "navigationUnits": len(database_export.get("navigationUnits", [])),
         "facets": len(database_export.get("facets", [])),
+        "customFields": len(database_export.get("customFields", [])),
+        "bookFieldValues": len(database_export.get("bookFieldValues", [])),
         "bookFacets": len(database_export.get("bookFacets", [])),
         "resourceFacets": len(database_export.get("resourceFacets", [])),
         "shelves": len(database_export.get("shelves", [])),
@@ -543,9 +547,10 @@ def _validate_restore_against_temporary_database(
             validation_engine.dispose()
 
 
-def restore_backup(
+def validated_restore(
     db: Session, settings: Settings, backup_id_value: str
-) -> dict[str, Any]:
+) -> tuple[dict[str, object], PreparedRestorePlan]:
+    """Validate and trial-restore without entering the live restore barrier."""
     path = backup_path(settings, backup_id_value)
     if not path.exists():
         raise BackupOperationError(
@@ -578,6 +583,13 @@ def restore_backup(
             ),
         )
         _validate_restore_against_temporary_database(plan)
+    return metadata, plan
+
+
+def restore_backup(
+    db: Session, settings: Settings, backup_id_value: str
+) -> dict[str, Any]:
+    metadata, plan = validated_restore(db, settings, backup_id_value)
     writer = SqlAlchemyBackupRestoreWriter(db)
     ApplyValidatedBackupRestore(writer, db).execute(
         prepare_maintenance_state_plan(

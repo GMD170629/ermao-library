@@ -87,7 +87,10 @@ def book_visibility_predicate(
     context: AuthorizationContext,
     book: type[LibraryBook] = LibraryBook,
 ) -> ColumnElement[bool]:
-    return book.library_id.in_(visible_library_ids_statement(context))
+    # Ignored books can still be unhidden. Only maintenance may restore trash.
+    return book.library_id.in_(visible_library_ids_statement(context)) & (
+        book.visibility_state != "TRASHED"
+    )
 
 
 def visible_library_ids_statement(context: AuthorizationContext) -> Select[tuple[str]]:
@@ -101,14 +104,21 @@ def resource_visibility_predicate(
     context: AuthorizationContext,
     resource: type[LibraryReadableResource] = LibraryReadableResource,
 ) -> ColumnElement[bool]:
-    state = (
-        resource.enablement_state == "ENABLED",
-        resource.import_state == "READY",
+    # Direct resource and asset URLs skip the book route. Probe their parent
+    # by ID so a reader's short history never has to enumerate the whole trash.
+    available_book = exists(
+        select(LibraryBook.id)
+        .where(
+            LibraryBook.id == resource.book_id,
+            LibraryBook.visibility_state != "TRASHED",
+        )
+        .correlate_except(LibraryBook)
     )
     return (
         resource.library_id.in_(visible_library_ids_statement(context))
-        & state[0]
-        & state[1]
+        & (resource.enablement_state == "ENABLED")
+        & (resource.import_state == "READY")
+        & available_book
     )
 
 

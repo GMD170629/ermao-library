@@ -71,7 +71,7 @@ from app.modules.reader.public import (
 )
 
 
-def _resource_exists(
+def has_readable_resource(
     *,
     book_id: object,
 ) -> ColumnElement[bool]:
@@ -138,7 +138,7 @@ def _predicates(
     if query.missing_cover:
         predicates.append(~effective_book_cover_exists(LibraryBook.id))
     if query.new_import:
-        predicates.append(_resource_exists(book_id=LibraryBook.id))
+        predicates.append(has_readable_resource(book_id=LibraryBook.id))
     if query.series_name:
         predicates.append(
             func.trim(LibraryBookMetadata.series_name) == query.series_name.strip()
@@ -251,10 +251,11 @@ def _resource_summaries(
     user: User,
     book_ids: tuple[str, ...],
     reader_queries: ReaderV5LibraryPresentationQueryPort,
-) -> dict[str, list[ResourceReadingState]]:
+    include_formats: bool,
+) -> tuple[dict[str, list[ResourceReadingState]], dict[str, set[str]]]:
     if not book_ids:
-        return {}
-    rows = db.execute(
+        return {}, {}
+    statement = (
         select(
             LibraryReadableResource.book_id,
             LibraryReadableResource.id.label("resource_id"),
@@ -274,7 +275,11 @@ def _resource_summaries(
             LibraryReadableResourceMetadata.resource_index.asc().nulls_last(),
             LibraryReadableResource.id.asc(),
         )
-    ).all()
+    )
+    formats: dict[str, set[str]] = {}
+    if include_formats:
+        statement = statement.add_columns(LibraryReadableResource.format)
+    rows = db.execute(statement).all()
     resource_ids = [str(row.resource_id) for row in rows]
     reading_states = reader_queries.list_reading_states(
         user_id=user.id,
@@ -284,13 +289,15 @@ def _resource_summaries(
         book_id: [] for book_id in book_ids
     }
     for row in rows:
+        if include_formats:
+            formats.setdefault(row.book_id, set()).add(row.format)
         result[str(row.book_id)].append(
             replace(
                 reading_states[str(row.resource_id)],
                 sort_order=int(row.resource_index or 0),
             )
         )
-    return result
+    return result, formats
 
 
 def _tag_names(
@@ -349,6 +356,7 @@ def _project_books(
     user: User,
     rows: list[tuple[LibraryBook, LibraryBookMetadata | None]],
     cover_paths: Mapping[str, str],
+    library_names: Mapping[str, str],
     projection: str,
     reader_queries: ReaderV5LibraryPresentationQueryPort,
 ) -> list[dict[str, Any]]:
@@ -376,15 +384,16 @@ def _project_books(
             )
             for book, metadata in rows
         ]
-    resources_by_book = _resource_summaries(
+    resources_by_book, formats = _resource_summaries(
         db,
         context=context,
         user=user,
         book_ids=book_ids,
         reader_queries=reader_queries,
+        include_formats=projection == "admin",
     )
     tags_by_book = (
-        _tag_names(db, book_ids=book_ids) if projection == "management" else {}
+        _tag_names(db, book_ids=book_ids) if projection in {"management", "admin"} else {}
     )
     projected: list[dict[str, Any]] = []
     for book, metadata in rows:
@@ -411,6 +420,12 @@ def _project_books(
             else (metadata.cover_status if metadata is not None else "PENDING"),
             "resourceImportSummary": import_summaries[book_id].as_record(),
         }
+        if projection == "admin":
+            common.update(
+                libraryName=library_names[book_id],
+                seriesIndex=metadata.series_index if metadata else None,
+                formats=sorted(formats.get(book_id, set())),
+            )
         if projection in {"bookshelf", "search"}:
             projected.append(
                 {
@@ -535,6 +550,8 @@ def list_books(
     reader_queries: ReaderV5LibraryPresentationQueryPort,
 ) -> BookListResult:
     context = authorization_context(db, user)
+    if query.projection == "admin" and not context.can_manage_system:
+        raise PermissionError("SYSTEM_MANAGER_REQUIRED")
     filters = query.filter_expression
     single_library_id = None
     if filters is not None and len(filters.conditions) == 1:
@@ -542,6 +559,8 @@ def list_books(
         if condition.field == "library" and condition.operator == "equals" and isinstance(condition.value, str):
             single_library_id = condition.value
     predicates = _predicates(context, user, query, reader_queries, single_library_id)
+    if query.library_id is not None:
+        predicates.append(LibraryBook.library_id == query.library_id)
     term = (query.search or query.keyword or "").strip().casefold()
     # Preserve the ignored view and wildcard-only behavior, including Books
     # without metadata. Other searches drive identity lookup from their index.
@@ -716,14 +735,19 @@ def list_books(
             LibraryBookMetadata.publication_status,
             LibraryBookMetadata.tracking_status,
         ]
-    elif query.projection == "management":
+    elif query.projection in {"management", "admin"}:
         metadata_columns += [LibraryBookMetadata.series_name]
+        if query.projection == "admin":
+            metadata_columns.append(LibraryBookMetadata.series_index)
+            row_query = row_query.join(Library, Library.id == LibraryBook.library_id).add_columns(
+                Library.name.label("library_name")
+            )
     row_query = row_query.options(load_only(*metadata_columns, raiseload=True))
     if query.projection != "full":
         book_columns: list[InstrumentedAttribute[Any]] = [LibraryBook.id]
         if query.projection == "import-status":
             book_columns.append(LibraryBook.library_id)
-        if query.projection == "management":
+        if query.projection in {"management", "admin"}:
             book_columns.append(LibraryBook.created_at)
         row_query = row_query.options(load_only(*book_columns, raiseload=True))
     # Indexed OFFSET still visits the skipped entries. When the page IDs
@@ -745,6 +769,8 @@ def list_books(
             user=user,
             rows=normalized_rows,
             cover_paths=cover_paths,
+            library_names={row[0].id: row.library_name for row in rows}
+            if query.projection == "admin" else {},
             projection=query.projection,
             reader_queries=reader_queries,
         ),

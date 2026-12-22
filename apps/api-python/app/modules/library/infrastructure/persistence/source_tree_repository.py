@@ -261,8 +261,17 @@ class SqlAlchemySourceNodeRepository(SourceNodeRepositoryPort):
             )
             or 0
         )
+        # Sort the whole folder before paging. Scans keep their path-key cursor.
+        ordered = query.order_by(None).order_by(
+            (
+                LibrarySourceNode.physical_kind
+                == SourceNodePhysicalKind.DIRECTORY.value
+            ).desc(),
+            collate(LibrarySourceNode.name, "ERMAO_NATURAL"),
+            LibrarySourceNode.id,
+        )
         rows = self._session.scalars(
-            query.offset((page - 1) * page_size).limit(page_size)
+            ordered.offset((page - 1) * page_size).limit(page_size)
         )
         return SourceNodePage(
             tuple(self._to_record(row) for row in rows), total, page, page_size
@@ -316,7 +325,7 @@ class SqlAlchemySourceNodeRepository(SourceNodeRepositoryPort):
             )
         }
         additions = []
-        changes = []
+        changes: list[dict[str, str | int | datetime | None]] = []
         result = []
         for entry in entries:
             violations = validate_source_node_direct_parent(
@@ -1630,7 +1639,9 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
                     LibraryResourceAsset.resource_id == resource_id,
                     LibraryResourceAsset.source_node_id.in_(list(nodes)),
                 )
-            ).all()
+            )
+            .tuples()
+            .all()
         )
         metadata = [
             {

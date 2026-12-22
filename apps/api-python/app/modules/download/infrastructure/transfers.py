@@ -7,7 +7,7 @@ import logging
 from collections.abc import Callable
 from pathlib import Path
 
-from sqlalchemy import case, select, update
+from sqlalchemy import case, or_, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session, load_only
 
@@ -16,6 +16,7 @@ from app.bootstrap.imports import (
     published_outcomes,
     save_uploaded_files,
 )
+from app.contracts.source_relocation import SourceRelocation
 from app.core.authorization import (
     authorization_context,
     can_access_library,
@@ -88,14 +89,61 @@ def destination(db: Session, actor: str, target: TransferTarget) -> tuple[Path, 
     return base, path
 
 
+def _publication_proof(
+    device: int, inode: int, size: int, mtime_ns: int
+) -> dict[str, object]:
+    return {"device": device, "inode": inode, "size": size, "mtime": mtime_ns}
+
+
 def proof(path: Path) -> dict[str, object]:
     info = path.stat()
-    return {
-        "device": info.st_dev,
-        "inode": info.st_ino,
-        "size": info.st_size,
-        "mtime": info.st_mtime_ns,
-    }
+    return _publication_proof(info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+
+
+def relocate_published_files(db: Session, change: SourceRelocation) -> None:
+    """Follow an in-library move in the same transaction as the source index.
+
+    The upload name and grant destination are historical. Only the path used
+    to resolve the published file and to rescan it follows its proven identity.
+    """
+    if (
+        change.reimport
+        or change.source_library_id != change.destination_library_id
+        or not change.file_identities
+    ):
+        return
+    source = change.source_relative_path
+    identities = dict(change.file_identities)
+    rows = db.execute(
+        select(File.id, File.published_path, File.publication_proof)
+        .join(Task, File.task_id == Task.id)
+        .where(
+            Task.library_id == change.source_library_id,
+            File.status == "PUBLISHED",
+            or_(
+                File.published_path == source,
+                File.published_path.startswith(source + "/", autoescape=True),
+            ),
+        )
+    )
+    updates = []
+    for transfer_file_id, path, evidence in rows:
+        if not path:
+            continue
+        identity = identities.get(path)
+        if identity is None or evidence != _publication_proof(
+            identity.device, identity.inode, identity.size, identity.mtime_ns
+        ):
+            continue
+        updates.append(
+            {
+                "id": transfer_file_id,
+                "published_path": change.destination_relative_path
+                + path[len(source) :],
+            }
+        )
+    if updates:
+        db.execute(update(File), updates)
 
 
 def checked_update(db: Session, task_id: str, expected: str, **values: object) -> None:

@@ -33,9 +33,9 @@ export async function loadLibraryScanSettings(signal?: AbortSignal): Promise<Lib
   return parseLibraryScanSettings(payload);
 }
 
-export async function saveLibraryScanSettings(settings: LibraryScanSettings): Promise<LibraryScanSettings> {
+export async function saveLibraryScanSettings(settings: LibraryScanSettings, signal?: AbortSignal): Promise<LibraryScanSettings> {
   const response = await fetch('/api/system-settings/library-scan', {
-    method: 'PUT',
+    method: 'PUT', signal,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(settings)
   });

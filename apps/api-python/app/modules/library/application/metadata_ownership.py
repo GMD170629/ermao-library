@@ -21,3 +21,12 @@ def protected_fields(value: str | None) -> frozenset[str]:
 
 def protect_fields(value: str | None, fields: Iterable[str]) -> str:
     return _FIELDS.dump_json(sorted(protected_fields(value).union(fields))).decode()
+
+
+def manual_field_state(
+    protected: str | None, generated: str | None, fields: Iterable[str]
+) -> tuple[str, str]:
+    """User edits, including clears, take precedence over generated metadata."""
+    changed = set(fields)
+    remaining = set(_FIELDS.validate_json(generated or "[]")) - changed
+    return protect_fields(protected, changed), _FIELDS.dump_json(sorted(remaining)).decode()

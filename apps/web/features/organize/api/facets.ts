@@ -1,85 +1,31 @@
-export type LibraryFacetKind = 'AUTHOR' | 'TAG' | 'SERIES';
+import type { LibraryFacetPagePayload, LibraryFacetView, MergeLibraryFacetsRequest, RenameLibraryFacetRequest } from '@/generated/management';
+import { adminData, check, count, id, list, record, text, timestamp } from '@/lib/management-api';
 
-export type LibraryFacet = {
-  id: string;
-  kind: LibraryFacetKind;
-  name: string;
-  normalizedName: string;
-  aliases: string[];
-  bookCount: number;
-  updatedAt: string;
-};
-
-export type LibraryFacetPage = {
-  facets: LibraryFacet[];
-  page: number;
-  pageSize: number;
-  total: number;
-  totalPages: number;
-};
-
-type JsonObject = Record<string, unknown>;
-
-function isObject(value: unknown): value is JsonObject {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function requiredString(value: unknown, field: string): string {
-  if (typeof value !== 'string') throw new Error(`Invalid library facet field: ${field}`);
-  return value;
-}
-
-function requiredNumber(value: unknown, field: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new Error(`Invalid library facet field: ${field}`);
-  }
-  return value;
-}
-
-function parseKind(value: unknown): LibraryFacetKind {
-  if (value !== 'AUTHOR' && value !== 'TAG' && value !== 'SERIES') {
-    throw new Error('Invalid library facet kind');
-  }
-  return value;
-}
+export type LibraryFacetKind = LibraryFacetView['kind'];
+export type LibraryFacet = LibraryFacetView & { aliases: string[] };
+export type LibraryFacetPage = Omit<LibraryFacetPagePayload, 'facets'> & { facets: LibraryFacet[] };
 
 function parseFacet(value: unknown): LibraryFacet {
-  if (!isObject(value) || !Array.isArray(value.aliases)) {
-    throw new Error('Invalid library facet');
-  }
+  record(value);
+  const { kind } = value;
+  if (kind !== 'AUTHOR' && kind !== 'TAG' && kind !== 'SERIES') throw new Error('Invalid library facet kind');
   return {
-    id: requiredString(value.id, 'id'),
-    kind: parseKind(value.kind),
-    name: requiredString(value.name, 'name'),
-    normalizedName: requiredString(value.normalizedName, 'normalizedName'),
-    aliases: value.aliases.map((alias) => requiredString(alias, 'alias')),
-    bookCount: requiredNumber(value.bookCount, 'bookCount'),
-    updatedAt: requiredString(value.updatedAt, 'updatedAt')
+    id: id(value.id), kind, name: id(value.name), normalizedName: text(value.normalizedName),
+    aliases: list(value.aliases, text), bookCount: count(value.bookCount), updatedAt: timestamp(value.updatedAt),
+    editVersion: value.editVersion == null ? null : id(value.editVersion)
   };
 }
 
 export function parseLibraryFacetPage(value: unknown): LibraryFacetPage {
-  if (!isObject(value) || !Array.isArray(value.facets)) {
-    throw new Error('Invalid library facet response');
-  }
-  return {
-    facets: value.facets.map(parseFacet),
-    page: requiredNumber(value.page, 'page'),
-    pageSize: requiredNumber(value.pageSize, 'pageSize'),
-    total: requiredNumber(value.total, 'total'),
-    totalPages: requiredNumber(value.totalPages, 'totalPages')
-  };
-}
-
-async function readData(response: Response, fallback: string): Promise<unknown> {
-  const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok || !isObject(payload) || payload.ok !== true || !('data' in payload)) {
-    const message = isObject(payload) && isObject(payload.error) && typeof payload.error.message === 'string'
-      ? payload.error.message
-      : fallback;
-    throw new Error(message);
-  }
-  return payload.data;
+  record(value);
+  const facets = list(value.facets, parseFacet);
+  const page = count(value.page);
+  const pageSize = count(value.pageSize);
+  const total = count(value.total);
+  const totalPages = count(value.totalPages);
+  check(page >= 1 && pageSize >= 1 && facets.length <= Math.min(total, pageSize));
+  check(totalPages === Math.max(1, Math.ceil(total / pageSize)));
+  return { facets, page, pageSize, total, totalPages };
 }
 
 export async function fetchLibraryFacets(options: {
@@ -87,50 +33,57 @@ export async function fetchLibraryFacets(options: {
   page: number;
   pageSize: number;
   search?: string;
+  libraryId?: string;
+  order?: 'books' | 'name' | 'updated';
   signal?: AbortSignal;
 }): Promise<LibraryFacetPage> {
   const params = new URLSearchParams({
-    kind: options.kind,
-    page: String(options.page),
-    pageSize: String(options.pageSize)
+    kind: options.kind, page: String(options.page), pageSize: String(options.pageSize), management: 'true'
   });
   if (options.search?.trim()) params.set('search', options.search.trim());
-  const response = await fetch(`/api/library/facets?${params}`, {
-    cache: 'no-store',
-    credentials: 'same-origin',
-    signal: options.signal
-  });
-  return parseLibraryFacetPage(await readData(response, '读取分类失败'));
+  if (options.libraryId) params.set('libraryId', options.libraryId);
+  if (options.order) params.set('order', options.order);
+  const result = parseLibraryFacetPage(await adminData(`/api/library/facets?${params}`, options.signal));
+  check(result.page === options.page && result.pageSize === options.pageSize);
+  check(result.facets.every((item) => item.kind === options.kind));
+  return result;
 }
 
-export async function renameLibraryFacet(facetId: string, name: string): Promise<void> {
-  const response = await fetch(`/api/library/facets/${encodeURIComponent(facetId)}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'same-origin',
-    body: JSON.stringify({ name })
-  });
-  await readData(response, '重命名失败');
+type FacetRef = Pick<LibraryFacet, 'id' | 'kind' | 'editVersion'>;
+type EditScope = { signal: AbortSignal; libraryId?: string };
+
+function endpoint(path: string, selection: FacetRef[], scope: EditScope) {
+  const params = new URLSearchParams();
+  if (scope.libraryId) params.set('libraryId', scope.libraryId);
+  check(new Set(selection.map((item) => item.id)).size === selection.length);
+  for (const item of selection) {
+    check(item.kind === selection[0].kind && item.id !== '.' && item.id !== '..');
+    params.append('version', id(item.editVersion));
+  }
+  return `/api/library/facets/${path}?${params}`;
 }
 
-export async function mergeLibraryFacets(input: {
-  kind: LibraryFacetKind;
-  targetId: string;
-  sourceIds: string[];
-}): Promise<void> {
-  const response = await fetch('/api/library/facets/merge', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'same-origin',
-    body: JSON.stringify(input)
-  });
-  await readData(response, '合并分类失败');
+export async function renameLibraryFacet(item: FacetRef, name: string, scope: EditScope): Promise<void> {
+  const body: RenameLibraryFacetRequest = { name };
+  const path = endpoint(encodeURIComponent(item.id), [item], scope);
+  const result = await adminData(path, scope.signal, { method: 'PATCH', body });
+  record(result);
+  check(result.facetId === item.id);
 }
 
-export async function deleteLibraryFacet(facetId: string): Promise<void> {
-  const response = await fetch(`/api/library/facets/${encodeURIComponent(facetId)}`, {
-    method: 'DELETE',
-    credentials: 'same-origin'
-  });
-  await readData(response, '删除分类失败');
+export async function mergeLibraryFacets(target: FacetRef, sources: FacetRef[], scope: EditScope): Promise<void> {
+  check(sources.length > 0);
+  const sourceIds = sources.map((item) => item.id);
+  const body: MergeLibraryFacetsRequest = { kind: target.kind, targetId: target.id, sourceIds };
+  const result = await adminData(endpoint('merge', [target, ...sources], scope), scope.signal, { method: 'POST', body });
+  record(result);
+  const merged = new Set(list(result.mergedIds, id));
+  check(result.targetId === target.id && merged.size === sourceIds.length && sourceIds.every((key) => merged.has(key)));
+}
+
+export async function deleteLibraryFacet(item: FacetRef, scope: EditScope): Promise<void> {
+  const path = endpoint(encodeURIComponent(item.id), [item], scope);
+  const result = await adminData(path, scope.signal, { method: 'DELETE' });
+  record(result);
+  check(result.facetId === item.id && result.deleted === true);
 }

@@ -783,7 +783,7 @@ test.describe('Readium native touch input', () => {
     await revealReaderControls(page);
     await page.getByRole('button', { name: '阅读设置', exact: true }).click();
     await page.getByRole('button', { name: '高级设置', exact: true }).click();
-    const rtl = page.getByRole('group', { name: '阅读方向' }).getByRole('button', { name: '右至左' });
+    const rtl = page.getByRole('group', { name: '阅读方向' }).getByRole('button', { name: '右至左', exact: true });
     await rtl.click();
     await expect(rtl).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: '关闭面板', exact: true }).click();
@@ -1125,9 +1125,9 @@ test('Readium settings expose scrolling, auto spread and publisher styles with t
 
   await page.getByRole('button', { name: '高级设置', exact: true }).click();
   const readingProgression = page.getByRole('group', { name: '阅读方向' });
-  await expect(readingProgression.getByRole('button', { name: '左至右' })).toHaveAttribute('aria-pressed', 'true');
-  await readingProgression.getByRole('button', { name: '右至左' }).click();
-  await expect(readingProgression.getByRole('button', { name: '右至左' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(readingProgression.getByRole('button', { name: '左至右', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await readingProgression.getByRole('button', { name: '右至左', exact: true }).click();
+  await expect(readingProgression.getByRole('button', { name: '右至左', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const writingMode = page.getByRole('group', { name: '排版方向' });
   await expect(writingMode.getByRole('button', { name: '横排' })).toHaveAttribute('aria-pressed', 'true');
   await writingMode.getByRole('button', { name: '竖排' }).click();
@@ -1141,8 +1141,8 @@ test('Readium settings expose scrolling, auto spread and publisher styles with t
   await expect.poll(() => verticalFrame.contentFrame().locator('html').evaluate(
     (root) => getComputedStyle(root).writingMode
   )).toContain('vertical');
-  await readingProgression.getByRole('button', { name: '左至右' }).click();
-  await expect(readingProgression.getByRole('button', { name: '左至右' })).toHaveAttribute('aria-pressed', 'true');
+  await readingProgression.getByRole('button', { name: '左至右', exact: true }).click();
+  await expect(readingProgression.getByRole('button', { name: '左至右', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const verticalLtrFrame = await visibleReadiumFrame(page);
   await expect.poll(() => verticalLtrFrame.contentFrame().locator('html').evaluate(
     (root) => getComputedStyle(root).writingMode

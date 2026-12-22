@@ -23,7 +23,7 @@ class StatementObservation:
 class StatementRecorder:
     """Count SQLAlchemy executions without inspecting rendered SQL text."""
 
-    engine: Engine
+    engine: Engine | Connection
     observations: list[StatementObservation] = field(default_factory=list)
     _attached: bool = field(default=False, init=False)
 

@@ -100,7 +100,7 @@ async function mockSettingsApi(page: Page, locale: 'zh-CN' | 'en-US' = 'zh-CN') 
       return;
     }
     if (pathname.endsWith('/api/libraries')) {
-      await route.fulfill({ json: { ok: true, data: { libraries: [{ id: 'library-1', name: '主书库', rootPath: '/library', enabled: true }] } } });
+      await route.fulfill({ json: { ok: true, data: { libraries: [{ id: 'library-1', name: '主书库', rootPath: '/library', enabled: true, organizationMode: 'FLAT', ignoreHidden: true, minFileSizeBytes: 10240, allowEmptyLibraryCleanup: false }] } } });
       return;
     }
     if (pathname.endsWith('/api/system-settings')) {
@@ -422,7 +422,7 @@ test('new library shows expanded scan rules with a 10 KB minimum by default', as
       form.getByRole('button', { name: '组织方式' }),
       folderPath.locator('..'),
       form.getByRole('spinbutton').locator('..'),
-      form.getByRole('checkbox').locator('..'),
+      form.getByRole('checkbox', { name: '忽略隐藏文件', exact: true }).locator('..'),
       form.getByRole('button', { name: '保存', exact: true })
     ];
     for (const control of controls) {
@@ -459,12 +459,12 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
     await mockSettingsApi(page, locale);
     const chinese = locale === 'zh-CN';
     const library = { id: 'library-1', name: 'Existing library', rootPath: '/library', enabled: true,
-      organizationMode: 'FLAT', ignorePatterns: '*.tmp', ignoreHidden: true, minFileSizeBytes: 20480 };
+      organizationMode: 'FLAT', ignorePatterns: '*.tmp', ignoreHidden: true, minFileSizeBytes: 20480, allowEmptyLibraryCleanup: false };
     await page.route('**/api/libraries', (route) => route.fulfill({ json: { ok: true, data: { libraries: [library] } } }));
     const submitted: unknown[] = [];
     await page.route('**/api/libraries/library-1', async (route) => {
       submitted.push(route.request().postDataJSON());
-      await route.fulfill({ json: { ok: true, data: {} } });
+      await route.fulfill({ json: { ok: true, data: { library: { ...library, ...route.request().postDataJSON() } } } });
     });
     await page.goto('/settings/library');
     await page.getByRole('tab', { name: chinese ? '书库' : 'Library', exact: true }).click();
@@ -509,8 +509,8 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
     await mockSettingsApi(page, locale);
     const chinese = locale === 'zh-CN';
     await page.route('**/api/libraries', (route) => route.fulfill({ json: { ok: true, data: { libraries: [
-      { id: 'library-1', name: 'Scan target', rootPath: '/library', enabled: true, organizationMode: 'FLAT', ignoreHidden: true, allowEmptyLibraryCleanup: false },
-      { id: 'disabled', name: 'Disabled library', rootPath: '/disabled', enabled: false, organizationMode: 'FLAT', ignoreHidden: true }
+      { id: 'library-1', name: 'Scan target', rootPath: '/library', enabled: true, organizationMode: 'FLAT', ignoreHidden: true, minFileSizeBytes: 10240, allowEmptyLibraryCleanup: false },
+      { id: 'disabled', name: 'Disabled library', rootPath: '/disabled', enabled: false, organizationMode: 'FLAT', ignoreHidden: true, minFileSizeBytes: 10240, allowEmptyLibraryCleanup: false }
     ] } } }));
     const requests: Route[] = [];
     await page.route('**/api/libraries/library-1/scan', (route) => { requests.push(route); });
@@ -541,8 +541,8 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
     await page.setViewportSize({ width: 1440, height: 1000 });
     const chinese = locale === 'zh-CN';
     let libraries = [
-      { id: 'library-1', name: 'First', rootPath: '/first', enabled: true, organizationMode: 'FLAT', ignoreHidden: true },
-      { id: 'library-2', name: 'Second', rootPath: '/second', enabled: true, organizationMode: 'FLAT', ignoreHidden: true }
+      { id: 'library-1', name: 'First', rootPath: '/first', enabled: true, organizationMode: 'FLAT', ignoreHidden: true, minFileSizeBytes: 10240, allowEmptyLibraryCleanup: false },
+      { id: 'library-2', name: 'Second', rootPath: '/second', enabled: true, organizationMode: 'FLAT', ignoreHidden: true, minFileSizeBytes: 10240, allowEmptyLibraryCleanup: false }
     ];
     const orderRequests: unknown[] = [];
     await page.route('**/api/library/navigation-sources', (route) => route.fulfill({ json: {
@@ -560,8 +560,8 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
     await page.goto('/settings/library');
     await page.getByRole('tab', { name: chinese ? '书库' : 'Library', exact: true }).click();
 
-    const moveDownFirst = page.getByRole('button', { name: chinese ? '下移First' : 'Move down First', exact: true });
-    const moveUpSecond = page.getByRole('button', { name: chinese ? '上移Second' : 'Move Up Second', exact: true });
+    const moveDownFirst = page.getByRole('button', { name: chinese ? '下移First' : 'Move First down', exact: true });
+    const moveUpSecond = page.getByRole('button', { name: chinese ? '上移Second' : 'Move Second up', exact: true });
     await expect(moveDownFirst).toBeVisible();
     await expect(moveUpSecond).toBeEnabled();
     const sidebarLibraries = page.locator('aside:visible a[data-library-id]');
@@ -588,7 +588,7 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
     await page.route('**/api/libraries/order', (route) => route.fulfill({
       status: 503, json: { ok: false, error: { message: 'Unavailable' } }
     }));
-    await page.getByRole('button', { name: chinese ? '上移First' : 'Move Up First', exact: true }).click();
+    await page.getByRole('button', { name: chinese ? '上移First' : 'Move First up', exact: true }).click();
     await expect(page.getByText(chinese ? '保存书库顺序失败' : 'Failed to save library order', { exact: true })).toBeVisible();
     await expect(moveUpSecond).toBeDisabled();
     await returnToReading.click();

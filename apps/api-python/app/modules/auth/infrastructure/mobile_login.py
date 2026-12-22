@@ -95,6 +95,7 @@ class SqlLoginStore:
             )
             .values(state="waiting")
             .returning(Invite.expires)
+            .execution_options(synchronize_session=False)
         )
         if expires is None:
             raise LoginError("PAIR_CLOSED")
@@ -264,7 +265,10 @@ class SqlLoginStore:
                 _live_owner(now),
             )
             .values(state="consumed")
+            # No invitations are loaded into this session. ORM synchronization
+            # can prepend the invitation ID to the scalar RETURNING result.
             .returning(Invite.session_id)
+            .execution_options(synchronize_session=False)
         )
         if not result:
             raise LoginError("PAIR_CLOSED")

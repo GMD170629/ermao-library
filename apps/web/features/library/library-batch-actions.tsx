@@ -20,7 +20,7 @@ import {
   X
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '../../components/ui/button';
 import { cn } from '../../components/ui/cn';
@@ -29,6 +29,7 @@ import { useToast } from '../../components/ui/feedback';
 import { Select, type SelectOption } from '../../components/ui/select';
 import { I18nText } from '@/i18n/provider';
 import { useI18n as useAttributeI18n } from '@/i18n/provider';
+import { fetchShelfNavigation, type ShelfNavigationItem } from '../shelves/public';
 import { LibraryTagInput } from './ui/library-tag-input';
 import {
   canUseLibraryBatchAction,
@@ -50,8 +51,7 @@ import { tagValuesOverlap } from './model/tag-values';
 export type { LibraryBatchAction } from './model/library-batch-action';
 
 type ContextPosition = { x: number; y: number };
-type ShelfOption = { id: string; name: string; kind?: 'STATIC' | 'SMART' };
-const actions: Array<{ value: LibraryBatchAction; label: string; shortLabel: string; description: string; icon: LucideIcon }> = [
+export const libraryBatchActions: ReadonlyArray<{ value: LibraryBatchAction; label: string; shortLabel: string; description: string; icon: LucideIcon }> = [
   { value: 'metadata', label: '批量更新元数据', shortLabel: '元数据', description: '作者、标签和系列', icon: Tags },
   { value: 'find_replace', label: '查找替换', shortLabel: '查找替换', description: '支持安全 Jinja 变量和递增序列', icon: Replace },
   { value: 'shelves', label: '加入或移除书架', shortLabel: '书架', description: '管理普通书架中的批量归属', icon: LibraryBig },
@@ -62,10 +62,6 @@ const actions: Array<{ value: LibraryBatchAction; label: string; shortLabel: str
 
 const inputClass = 'h-11 w-full rounded-xl border border-black/[0.1] bg-white px-3.5 text-sm text-[#312D2A] outline-none transition placeholder:text-[#AAA49E] focus:border-[#E8A18D] focus:ring-4 focus:ring-[#FFE9E2]';
 const textareaClass = 'min-h-24 w-full resize-y rounded-xl border border-black/[0.1] bg-white px-3.5 py-3 text-sm text-[#312D2A] outline-none transition placeholder:text-[#AAA49E] focus:border-[#E8A18D] focus:ring-4 focus:ring-[#FFE9E2]';
-
-function valueLabel(value: string | string[]) {
-  return Array.isArray(value) ? value.join('、') : value || '（空）';
-}
 
 function isBulkFindReplaceField(value: string): value is BulkFindReplaceInput['field'] {
   return value === 'title'
@@ -95,7 +91,7 @@ export function LibraryBatchContextMenu({
     ariaLabel={i18nAttribute('批量管理图书')}
     title={i18nAttribute('批量管理')}
     badge={i18nAttribute('已选 {value0} 本', { value0: selectedCount })}
-    items={actions.filter((item) => canUseLibraryBatchAction(item.value, canManageSystem)).map((item) => ({
+    items={libraryBatchActions.filter((item) => canUseLibraryBatchAction(item.value, canManageSystem)).map((item) => ({
       action: item.value,
       label: i18nAttribute(item.label),
       description: i18nAttribute(item.description),
@@ -156,7 +152,7 @@ export function LibraryBatchDialog({
   onClose: () => void;
   onApplied: (message: string) => void;
 }) {
-  const { t: i18nAttribute } = useAttributeI18n();
+  const { locale, t: i18nAttribute } = useAttributeI18n();
   const toast = useToast();
   const [saving, setSaving] = useState(false);
   const [authorEnabled, setAuthorEnabled] = useState(false);
@@ -174,7 +170,8 @@ export function LibraryBatchDialog({
   const [preview, setPreview] = useState<BulkFindReplacePreview | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [previewSignature, setPreviewSignature] = useState('');
-  const [shelves, setShelves] = useState<ShelfOption[]>([]);
+  const [shelves, setShelves] = useState<ShelfNavigationItem[]>([]);
+  const previewRequest = useRef<AbortController | null>(null);
   const [shelvesLoading, setShelvesLoading] = useState(false);
   const [shelfId, setShelfId] = useState('');
   const [membership, setMembership] = useState<'ADD' | 'REMOVE'>('ADD');
@@ -186,7 +183,7 @@ export function LibraryBatchDialog({
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [deleteConfirmation, setDeleteConfirmation] = useState('');
 
-  const activeAction = actions.find((item) => item.value === action);
+  const activeAction = libraryBatchActions.find((item) => item.value === action);
   const deleteConfirmationPhrase = i18nAttribute('永久删除');
   const findReplaceSignature = useMemo(() => JSON.stringify({ selectedIds, findField, findText, replacement, regex, caseSensitive, startNumber }), [caseSensitive, findField, findText, regex, replacement, selectedIds, startNumber]);
   const previewCurrent = preview !== null && previewSignature === findReplaceSignature;
@@ -204,7 +201,7 @@ export function LibraryBatchDialog({
   useEffect(() => {
     if (!action) return;
     function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !saving) onClose();
+      if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented && !saving) onClose();
     }
     document.addEventListener('keydown', closeOnEscape);
     const previousOverflow = document.body.style.overflow;
@@ -221,30 +218,40 @@ export function LibraryBatchDialog({
 
   useEffect(() => {
     if (action !== 'shelves' || shelves.length > 0) return;
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     setShelvesLoading(true);
-    fetch('/api/shelves')
-      .then((response) => response.json() as Promise<{ ok: boolean; data?: { shelves?: ShelfOption[] }; error?: { message?: string } }>)
-      .then((payload) => {
-        if (!active) return;
-        if (!payload.ok) throw new Error(payload.error?.message ?? '读取书架失败');
-        const staticShelves = (payload.data?.shelves ?? []).filter((shelf) => (shelf.kind ?? 'STATIC') === 'STATIC');
+    fetchShelfNavigation(signal)
+      .then((items) => {
+        if (signal.aborted) return;
+        const staticShelves = items.filter((shelf) => shelf.kind === 'STATIC');
         setShelves(staticShelves);
         setShelfId((current) => current || staticShelves[0]?.id || '');
       })
-      .catch((reason) => active && toast.error('读取书架失败', reason instanceof Error ? reason.message : '请稍后重试'))
-      .finally(() => active && setShelvesLoading(false));
-    return () => { active = false; };
+      .catch((reason) => {
+        if (!signal.aborted) toast.error('读取书架失败', reason instanceof Error ? reason.message : '请稍后重试');
+      })
+      .finally(() => { if (!signal.aborted) setShelvesLoading(false); });
+    return () => controller.abort();
   }, [action, shelves.length, toast]);
 
+  useEffect(() => {
+    setPreviewing(false);
+    return () => previewRequest.current?.abort();
+  }, [action, findReplaceSignature]);
+
   if (!action || typeof document === 'undefined') return null;
+
+  function valueLabel(value: string | string[]) {
+    return (Array.isArray(value) ? value.join(locale === 'zh-CN' ? '、' : ', ') : value) || i18nAttribute('（空）');
+  }
 
   async function applyMetadata() {
     const fields: Record<string, string> = {};
     if (authorEnabled) fields.author = author;
     if (seriesEnabled) fields.seriesName = seriesName;
     const result = await updateBulkBookMetadata({ ids: selectedIds, fields, addTags, removeTags });
-    return `已更新 ${result.updated} 本图书的元数据`;
+    return i18nAttribute('已更新 {count} 本图书的元数据', { count: result.updated });
   }
 
   function findReplaceBody() {
@@ -260,37 +267,42 @@ export function LibraryBatchDialog({
 
   async function loadPreview() {
     if (!findText) return;
+    previewRequest.current?.abort();
+    const controller = new AbortController();
+    previewRequest.current = controller;
     setPreviewing(true);
     try {
       const signature = findReplaceSignature;
-      const result = await previewBulkBookFindReplace({ ids: selectedIds, ...findReplaceBody() });
+      const result = await previewBulkBookFindReplace({ ids: selectedIds, ...findReplaceBody() }, controller.signal);
+      if (controller.signal.aborted) return;
       setPreview(result);
       setPreviewSignature(signature);
     } catch (reason) {
+      if (controller.signal.aborted) return;
       setPreview(null);
       toast.error('无法生成替换预览', reason instanceof Error ? reason.message : '请检查查找规则');
     } finally {
-      setPreviewing(false);
+      if (!controller.signal.aborted) setPreviewing(false);
     }
   }
 
   async function applyFindReplace() {
     const result = await applyBulkBookFindReplace({ ids: selectedIds, ...findReplaceBody() });
-    return `已替换 ${result.changedValues} 处元数据`;
+    return i18nAttribute('已替换 {count} 处元数据', { count: result.changedValues });
   }
 
   async function applyShelves() {
     const result = await updateBulkBookShelfMembership({ ids: selectedIds, membership, shelfId });
     return membership === 'ADD'
-      ? `已将 ${result.updated} 本图书加入书架`
-      : `已从书架移除 ${result.updated} 本图书`;
+      ? i18nAttribute('已将 {count} 本图书加入书架', { count: result.updated })
+      : i18nAttribute('已从书架移除 {count} 本图书', { count: result.updated });
   }
 
   async function applyReadingStatus() {
     const result = await updateBulkBookReadingStatus({ ids: selectedIds, status: readingStatus });
     return readingStatus === 'UNREAD'
-      ? `已清空 ${result.updated} 本图书的阅读记录`
-      : `已将 ${result.updated} 本图书设为已读`;
+      ? i18nAttribute('已清空 {count} 本图书的阅读记录', { count: result.updated })
+      : i18nAttribute('已将 {count} 本图书设为已读', { count: result.updated });
   }
 
   async function applyCovers() {
@@ -309,7 +321,7 @@ export function LibraryBatchDialog({
       ids: selectedIds,
       confirmation: 'DELETE_SOURCE_FILES'
     });
-    return `已删除 ${result.deleted} 本图书及其源文件`;
+    return i18nAttribute('已删除 {count} 本图书及其源文件', { count: result.deleted });
   }
 
   async function submit() {
@@ -317,7 +329,9 @@ export function LibraryBatchDialog({
     try {
       if (action === 'covers') {
         const result = await applyCovers();
-        const message = `已处理 ${result.updated} 本图书的封面${result.skipped.length ? `，跳过 ${result.skipped.length} 本` : ''}`;
+        const message = result.skipped.length
+          ? i18nAttribute('已处理 {count} 本图书的封面，跳过 {skipped} 本', { count: result.updated, skipped: result.skipped.length })
+          : i18nAttribute('已处理 {count} 本图书的封面', { count: result.updated });
         const details = result.skipped.length > 0
           ? result.skipped.map((item) => `${item.bookId}: ${item.reason}`).join('；')
           : undefined;
@@ -352,7 +366,7 @@ export function LibraryBatchDialog({
 
   const disabled = selectedIds.length === 0
     || (action === 'metadata' && !metadataReady)
-    || (action === 'find_replace' && (!previewCurrent || (preview?.changedBooks ?? 0) === 0))
+    || (action === 'find_replace' && (previewing || !previewCurrent || (preview?.changedBooks ?? 0) === 0))
     || (action === 'shelves' && !shelfId)
     || (action === 'covers' && coverAction === 'replace' && !coverFile)
     || (action === 'delete' && deleteConfirmation !== deleteConfirmationPhrase);
@@ -363,17 +377,17 @@ export function LibraryBatchDialog({
       role="presentation"
       onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onClose(); }}
     >
-      <section role="dialog" aria-modal="true" aria-label={activeAction?.label} className="flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl border border-black/[0.08] bg-[#FFFEFC] shadow-[0_30px_90px_rgba(47,37,31,0.25)] md:max-h-[88vh] md:rounded-3xl">
+      <section role="dialog" aria-modal="true" aria-label={i18nAttribute(activeAction?.label ?? '')} className="flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl border border-black/[0.08] bg-[#FFFEFC] shadow-[0_30px_90px_rgba(47,37,31,0.25)] md:max-h-[88vh] md:rounded-3xl">
         <header className="shrink-0 border-b border-black/[0.07] px-5 pb-4 pt-5 md:px-6">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <h2 className="text-xl font-semibold tracking-[-0.02em] text-[#282421]">{activeAction?.label}</h2>
-              <p className="mt-1 text-sm text-[#817A74]"><I18nText>当前操作会应用到已选择的 </I18nText>{selectedIds.length} <I18nText>本图书。</I18nText></p>
+              <h2 className="text-xl font-semibold tracking-[-0.02em] text-[#282421]">{i18nAttribute(activeAction?.label ?? '')}</h2>
+              <p className="mt-1 text-sm text-[#817A74]">{i18nAttribute('本次处理 {count} 本图书', { count: selectedIds.length })}</p>
             </div>
             <button type="button" disabled={saving} onClick={onClose} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#77716B] transition hover:bg-black/[0.05] disabled:opacity-40" aria-label={i18nAttribute("关闭批量操作")}><X size={18} /></button>
           </div>
           <nav className="mt-4 flex gap-1.5 overflow-x-auto pb-1" aria-label={i18nAttribute("批量操作类型")}>
-            {actions.filter((item) => canUseLibraryBatchAction(item.value, canManageSystem)).map((item) => {
+            {libraryBatchActions.filter((item) => canUseLibraryBatchAction(item.value, canManageSystem)).map((item) => {
               const Icon = item.icon;
               return (
                 <button key={item.value} type="button" disabled={saving} onClick={() => onActionChange(item.value)} aria-current={action === item.value ? 'page' : undefined} className={cn(
@@ -383,7 +397,7 @@ export function LibraryBatchDialog({
                     : 'bg-black/[0.035] text-[#716A64] hover:bg-[#FFF0EA] hover:text-[#D7462B]',
                   'disabled:cursor-not-allowed disabled:opacity-50'
                 )}>
-                  <Icon size={15} />{item.shortLabel}
+                  <Icon size={15} />{i18nAttribute(item.shortLabel)}
                 </button>
               );
             })}
@@ -415,7 +429,7 @@ export function LibraryBatchDialog({
                   <span data-i18n-skip="" className="font-semibold">{overlappingTags.join('、')}</span>
                 </p>
               ) : null}
-              <p className="rounded-xl bg-[#F6F3EF] px-4 py-3 text-xs leading-5 text-[#777069]"><I18nText>未勾选的字段会保持原值；勾选后留空可清除出版社或系列，作者留空会统一设为“未知作者”。</I18nText></p>
+              <p className="rounded-xl bg-[#F6F3EF] px-4 py-3 text-xs leading-5 text-[#777069]"><I18nText>未勾选的字段保持原值。勾选后留空会清除系列，或将作者设为“未知作者”。</I18nText></p>
             </div>
           ) : null}
 
@@ -438,7 +452,7 @@ export function LibraryBatchDialog({
                     ['{{ number }}', '递增数字'],
                     ['{{ letter_upper }}', '递增字母'],
                     ['{{ index }}', '选择序号']
-                  ].map(([token, label]) => <button key={token} type="button" onClick={() => setReplacement((current) => `${current}${token}`)} className="rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 font-mono text-[11px] text-[#625C56] transition hover:border-[#F0B4A3] hover:bg-[#FFF3EE] hover:text-[#D7462B]" title={label}>{token}</button>)}
+                  ].map(([token, label]) => <button key={token} type="button" onClick={() => setReplacement((current) => `${current}${token}`)} className="rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 font-mono text-[11px] text-[#625C56] transition hover:border-[#F0B4A3] hover:bg-[#FFF3EE] hover:text-[#D7462B]" title={i18nAttribute(label)}>{token}</button>)}
                 </div>
               </div>
               <div className="flex flex-col gap-3 rounded-2xl border border-black/[0.07] bg-[#F9F7F4] p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -455,10 +469,10 @@ export function LibraryBatchDialog({
                 </div>
                 {!previewCurrent ? <div className="mt-4 rounded-xl bg-[#F7F4F0] px-4 py-6 text-center text-xs text-[#918A83]"><I18nText>填写规则后生成预览，避免误改元数据。</I18nText></div> : preview && preview.changedBooks === 0 ? <div className="mt-4 rounded-xl bg-amber-50 px-4 py-4 text-sm text-amber-800"><I18nText>没有找到匹配内容，不会修改任何图书。</I18nText></div> : preview ? (
                   <div className="mt-4">
-                    <div className="mb-2 text-xs font-medium text-[#777069]"><I18nText>将修改 </I18nText>{preview.changedBooks} <I18nText>本图书，共 </I18nText>{preview.changedValues} <I18nText>处</I18nText></div>
+                    <div className="mb-2 text-xs font-medium text-[#777069]">{i18nAttribute('将修改 {books} 本图书，共 {changes} 处', { books: preview.changedBooks, changes: preview.changedValues })}</div>
                     <div className="max-h-64 space-y-2 overflow-auto pr-1">
                       {preview.items.map((item, index) => (
-                        <div key={`${item.bookId}-${index}`} className="rounded-xl border border-black/[0.06] bg-[#FAF8F5] px-3 py-2.5">
+                        <div data-i18n-skip key={`${item.bookId}-${index}`} className="rounded-xl border border-black/[0.06] bg-[#FAF8F5] px-3 py-2.5">
                           <div className="truncate text-xs font-semibold text-[#45403C]">{item.title}</div>
                           <div className="mt-1 grid gap-1 text-xs sm:grid-cols-[1fr_auto_1fr] sm:items-center">
                             <span className="break-words text-[#918A83] line-through">{valueLabel(item.before)}</span>
@@ -480,7 +494,7 @@ export function LibraryBatchDialog({
                 {([['ADD', '加入书架', '保留已有书架归属'], ['REMOVE', '移除书架', '只移除指定书架归属']] as const).map(([value, label, description]) => (
                   <button key={value} type="button" onClick={() => setMembership(value)} className={cn('rounded-2xl border p-4 text-left transition', membership === value ? 'border-[#EFAE9B] bg-[#FFF3EE] ring-2 ring-[#FFE2D8]' : 'border-black/[0.08] bg-white hover:bg-black/[0.02]')}>
                     <span className="flex items-center justify-between text-sm font-semibold text-[#37322F]">{i18nAttribute(label)}{membership === value ? <Check size={16} className="text-[#EF4D2F]" /> : null}</span>
-                    <span className="mt-1.5 block text-xs leading-5 text-[#837C75]">{description}</span>
+                    <span className="mt-1.5 block text-xs leading-5 text-[#837C75]">{i18nAttribute(description)}</span>
                   </button>
                 ))}
               </div>
@@ -515,7 +529,7 @@ export function LibraryBatchDialog({
                   <button key={value} type="button" onClick={() => setCoverAction(value)} className={cn('rounded-2xl border p-4 text-left transition', coverAction === value ? 'border-[#EFAE9B] bg-[#FFF3EE] ring-2 ring-[#FFE2D8]' : 'border-black/[0.08] bg-white hover:bg-black/[0.02]')}>
                     <span className="flex items-center justify-between"><Icon size={18} className={coverAction === value ? 'text-[#EF4D2F]' : 'text-[#756E68]'} />{coverAction === value ? <Check size={15} className="text-[#EF4D2F]" /> : null}</span>
                     <span className="mt-3 block text-sm font-semibold text-[#37322F]">{i18nAttribute(label)}</span>
-                    <span className="mt-1 block text-[11px] leading-5 text-[#837C75]">{description}</span>
+                    <span className="mt-1 block text-[11px] leading-5 text-[#837C75]">{i18nAttribute(description)}</span>
                   </button>
                 ))}
               </div>
@@ -556,7 +570,7 @@ export function LibraryBatchDialog({
                 </div>
               </div>
               <div className="rounded-2xl border border-black/[0.08] bg-white p-5">
-                <div className="text-sm font-semibold text-[#393531]"><I18nText>确认删除 </I18nText>{selectedIds.length} <I18nText>本图书</I18nText></div>
+                <div className="text-sm font-semibold text-[#393531]">{i18nAttribute('确认删除 {count} 本图书', { count: selectedIds.length })}</div>
                 <p className="mt-2 text-sm leading-6 text-[#777069]"><I18nText>此操作不可撤销。请输入下方显示的确认短语。</I18nText></p>
                 <div className="mt-3 rounded-lg bg-[#F6F3EF] px-3 py-2 font-mono text-sm text-[#5E5853]">{deleteConfirmationPhrase}</div>
                 <input
@@ -573,7 +587,7 @@ export function LibraryBatchDialog({
         </div>
 
         <footer className="flex shrink-0 flex-col gap-3 border-t border-black/[0.07] bg-[#FFFEFC] px-5 py-4 sm:flex-row sm:items-center sm:justify-between md:px-6">
-          <div className="text-xs leading-5 text-[#837C75]"><I18nText>仅处理当前已选择的 </I18nText>{selectedIds.length} <I18nText>本图书；未选择的项目不会变化。</I18nText></div>
+          <div className="text-xs leading-5 text-[#837C75]">{i18nAttribute('仅处理已选图书，其他图书保持不变。')}</div>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" disabled={saving} onClick={onClose}><I18nText>取消</I18nText></Button>
             <Button type="button" variant={action === 'delete' ? 'danger' : 'primary'} loading={saving} loadingText={i18nAttribute("正在处理")} disabled={disabled} onClick={() => void submit()}>

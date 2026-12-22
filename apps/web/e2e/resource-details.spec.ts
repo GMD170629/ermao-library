@@ -257,7 +257,7 @@ test('AI identity preview applies corrections and reloads book detail', async ({
 });
 
 
-test('AI identity preview respects a subsequent manual query', async ({ page }) => {
+test('AI identity preview respects a subsequent manual query', async ({ page, isMobile }) => {
   await page.route(/\/api\/books\/book-1(?:\?|$)/, (route) => route.fulfill({ json: { ok: true, data: { book: {
     id: 'book-1', sourceNodeId: 'book-node', title: '甲书 完整版', author: '旧作者', resources: [epubResource]
   } } } }));
@@ -285,7 +285,7 @@ test('AI identity preview respects a subsequent manual query', async ({ page }) 
   await expect(query).toHaveValue('甲书');
   await query.fill('乙书');
   await dialog.getByRole('button', { name: '搜索', exact: true }).click();
-  await expect(dialog.getByRole('checkbox', { name: '作者 旧作者 作者乙', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('checkbox', { name: isMobile ? '作者 当前值 旧作者 候选值 作者乙' : '作者 旧作者 作者乙', exact: true })).toBeVisible();
   await expect(query).toHaveValue('乙书');
   await expect(dialog.getByText('甲书 完整版 → 甲书', { exact: true })).toHaveCount(0);
   expect(searches).toEqual([
@@ -295,7 +295,7 @@ test('AI identity preview respects a subsequent manual query', async ({ page }) 
 });
 
 
-test('AI semantic match applies source metadata and allows changing the record', async ({ page }) => {
+test('AI semantic match applies source metadata and allows changing the record', async ({ page, isMobile }) => {
   let saved = false;
   let detailReads = 0;
   const primary = { id: 'bangumi:1', source: 'bangumi', title: '海辺のカフカ', author: '村上春樹', description: '网站真实简介', tags: [] };
@@ -343,11 +343,11 @@ test('AI semantic match applies source metadata and allows changing the record',
   const primaryButton = dialog.getByRole('button', { name: /海辺のカフカ.*村上春樹.*bangumi/ });
   await expect(primaryButton).toBeVisible();
   await dialog.getByRole('button', { name: /其他作品.*其他作者.*douban/ }).click();
-  await expect(dialog.getByRole('checkbox', { name: '作者 错误作者 其他作者', exact: true })).toBeChecked();
-  await expect(dialog.getByRole('checkbox', { name: '简介 未填写 其他条目详情简介', exact: true })).toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: isMobile ? '作者 当前值 错误作者 候选值 其他作者' : '作者 错误作者 其他作者', exact: true })).toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: isMobile ? '简介 当前值 未填写 候选值 其他条目详情简介' : '简介 未填写 其他条目详情简介', exact: true })).toBeChecked();
   expect(selectionRequests).toEqual(['douban:1']);
   await primaryButton.click();
-  await expect(dialog.getByRole('checkbox', { name: '作者 错误作者 村上春树', exact: true })).toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: isMobile ? '作者 当前值 错误作者 候选值 村上春树' : '作者 错误作者 村上春树', exact: true })).toBeChecked();
   const beforeSave = detailReads;
   await dialog.getByRole('button', { name: '应用所选字段' }).click();
   await expect(dialog).toHaveCount(0);

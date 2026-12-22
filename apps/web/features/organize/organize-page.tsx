@@ -3,7 +3,7 @@
 import { authorDisplayLabel } from '@/types/book';
 
 import { ChevronLeft, ChevronRight, RefreshCw, RotateCcw, Search, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Cover } from '../../components/book/cover';
 import { Badge } from '../../components/ui/badge';
@@ -12,73 +12,14 @@ import { useConfirm, useToast } from '../../components/ui/feedback';
 import { PageTitle } from '../../components/ui/page-title';
 import { Select } from '../../components/ui/select';
 import { useI18n } from '../../i18n/provider';
-import type { BookView } from '../../types/book';
+import type { OrganizeJobsPayload, OrganizeJobListItem } from '@/generated/management';
+import { AdminAccessDenied } from '@/lib/management-api';
+import { fetchMetadataProviders } from './api/providers';
+import { actOnOrganizeJob, fetchOrganizeJobs } from './api/jobs';
 import { I18nText } from '@/i18n/provider';
-import { useI18n as useAttributeI18n } from '@/i18n/provider';
 
-type ProviderExecution = {
-  id: string;
-  providerId: string;
-  status: string;
-  attempts: number;
-  errorSummary?: string | null;
-};
-
-export type OrganizeStatusCategory = 'SUCCESS' | 'FAILED' | 'RECOGNIZING' | 'WAITING';
-
-export type OrganizeJobView = {
-  id: string;
-  runId?: string | null;
-  trigger?: string;
-  status: string;
-  statusCategory?: OrganizeStatusCategory;
-  issueCodes: string[];
-  reasonCodes?: string[];
-  summary: string | null;
-  errorSummary?: string | null;
-  metadataLookupStatus?: string | null;
-  metadataLookupSource?: string | null;
-  metadataLookupProviders?: string[];
-  metadataSources?: string[];
-  providerExecutions?: ProviderExecution[];
-  startedAt?: string | null;
-  finishedAt?: string | null;
-  createdAt?: string | null;
-  updatedAt: string;
-  book: BookView;
-};
-
-type OrganizeBookSummary = {
-  id: string;
-  title: string;
-  author: string;
-};
-
-export type OrganizeJobSummaryView = {
-  id: string;
-  trigger: string;
-  statusCategory: OrganizeStatusCategory;
-  issueCodes: string[];
-  reasonCodes: string[];
-  metadataSources: string[];
-  createdAt: string;
-  updatedAt: string;
-  book: OrganizeBookSummary;
-};
-
-type JobsResponse = {
-  ok: boolean;
-  data?: {
-    jobs: OrganizeJobSummaryView[];
-    page: number;
-    pageSize: number;
-    total: number;
-    totalPages: number;
-    statusCounts?: Record<OrganizeStatusCategory, number>;
-    providerNames?: Record<string, string>;
-  };
-  error?: { message: string };
-};
+export type OrganizeJobSummaryView = OrganizeJobListItem;
+export type OrganizeStatusCategory = OrganizeJobListItem['statusCategory'];
 
 const fallbackSourceLabels: Record<string, string> = {
   douban: '豆瓣图书',
@@ -91,32 +32,8 @@ const fallbackSourceLabels: Record<string, string> = {
   rule: '整理规则'
 };
 
-export function normalizeOrganizeJob(job: OrganizeJobView): OrganizeJobView | null {
-  if (!job?.book) return null;
-  return {
-    ...job,
-    statusCategory: job.statusCategory ?? organizeStatusCategory(job.status, job.metadataLookupStatus),
-    issueCodes: Array.isArray(job.issueCodes) ? job.issueCodes : [],
-    reasonCodes: Array.isArray(job.reasonCodes) ? job.reasonCodes : [],
-    metadataLookupProviders: Array.isArray(job.metadataLookupProviders) ? job.metadataLookupProviders : [],
-    metadataSources: Array.isArray(job.metadataSources) ? job.metadataSources : [],
-    providerExecutions: Array.isArray(job.providerExecutions) ? job.providerExecutions : [],
-    book: {
-      ...job.book,
-      title: job.book.title ?? '未命名图书',
-      author: authorDisplayLabel(job.book.author),
-      tags: Array.isArray(job.book.tags) ? job.book.tags : []
-    }
-  };
-}
-
-export function organizeStatusCategory(status: string, lookupStatus?: string | null): OrganizeStatusCategory {
-  const normalized = String(status || '').toUpperCase();
-  const lookup = String(lookupStatus || '').toUpperCase();
-  if (['APPLIED', 'COMPLETED'].includes(normalized)) return 'SUCCESS';
-  if (['FAILED', 'REVIEWING', 'DISMISSED', 'CANCELLED'].includes(normalized)) return 'FAILED';
-  if (normalized === 'RUNNING' || lookup === 'RUNNING') return 'RECOGNIZING';
-  return 'WAITING';
+export function sourceName(source: string) {
+  return Object.hasOwn(fallbackSourceLabels, source) ? fallbackSourceLabels[source] : source;
 }
 
 export function organizeStatusLabel(category: OrganizeStatusCategory) {
@@ -134,7 +51,7 @@ function statusTone(category: OrganizeStatusCategory): 'green' | 'red' | 'blue' 
 }
 
 function reasonLabel(code: string) {
-  if (code === 'MANUAL_SELECTED') return '历史手动加入';
+  if (code === 'MANUAL_SELECTED') return '手动选择';
   if (code === 'MANUAL_RECOGNIZE') return '手动重新识别';
   if (code === 'UNRECOGNIZED') return '尚未识别';
   if (code === 'MISSING_METADATA') return '缺少元数据';
@@ -147,33 +64,18 @@ function reasonLabel(code: string) {
   return code.replace(/^SUGGEST_/, '建议补全 ');
 }
 
-function jobReasons(job: OrganizeJobView | OrganizeJobSummaryView) {
+function jobReasons(job: OrganizeJobSummaryView) {
   const rawCodes = job.reasonCodes?.length ? job.reasonCodes : job.issueCodes;
   const codes = rawCodes.filter((code) => !code.startsWith('SUGGEST_'));
   if (codes.length) return [...new Set(codes.map(reasonLabel))];
   if (job.trigger === 'NEW') return ['新增后自动执行'];
   if (job.trigger === 'SCHEDULE') return ['定时识别'];
-  if (job.trigger === 'MANUAL') return ['历史手动加入'];
+  if (job.trigger === 'MANUAL') return ['手动选择'];
   return ['历史整理任务'];
 }
 
 function jobSources(job: OrganizeJobSummaryView) {
   return job.metadataSources;
-}
-
-function normalizeOrganizeJobSummary(job: OrganizeJobSummaryView): OrganizeJobSummaryView | null {
-  if (!job?.book) return null;
-  return {
-    ...job,
-    issueCodes: Array.isArray(job.issueCodes) ? job.issueCodes : [],
-    reasonCodes: Array.isArray(job.reasonCodes) ? job.reasonCodes : [],
-    metadataSources: Array.isArray(job.metadataSources) ? job.metadataSources : [],
-    book: {
-      ...job.book,
-      title: job.book.title || '未命名图书',
-      author: authorDisplayLabel(job.book.author),
-    },
-  };
 }
 
 function StatusBadge({ category }: { category: OrganizeStatusCategory }) {
@@ -197,24 +99,38 @@ function formatDateTime(value: string | null | undefined, locale: string) {
   };
 }
 
-export function OrganizePage({ embedded = false, jobBasePath = '/organize/jobs' }: { embedded?: boolean; jobBasePath?: string }) {
-  const { t: i18nAttribute } = useAttributeI18n();
-  const { locale } = useI18n();
+export function OrganizePage({ embedded = false, jobBasePath = '/organize/jobs', jobHref, runId, libraryId }: {
+  embedded?: boolean;
+  jobBasePath?: string;
+  jobHref?: (id: string) => string;
+  runId?: string;
+  libraryId?: string;
+}) {
+  const { t: i18nAttribute, locale } = useI18n();
   const router = useRouter();
   const confirm = useConfirm();
   const toast = useToast();
-  const [jobs, setJobs] = useState<OrganizeJobSummaryView[]>([]);
-  const [providerNames, setProviderNames] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | OrganizeStatusCategory>('ALL');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState('20');
-  const [total, setTotal] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
-  const [counts, setCounts] = useState<Record<OrganizeStatusCategory, number>>({ SUCCESS: 0, FAILED: 0, RECOGNIZING: 0, WAITING: 0 });
+  const [revision, refresh] = useState(0);
+  const [response, setResponse] = useState<{ key: string; data?: OrganizeJobsPayload; error?: boolean }>();
+  const actionController = useRef<AbortController | null>(null);
+  const params = new URLSearchParams({ page: String(page), pageSize });
+  if (runId) params.set('runId', runId);
+  if (libraryId) params.set('libraryId', libraryId);
+  if (searchQuery) params.set('search', searchQuery);
+  if (statusFilter !== 'ALL') params.set('status', statusFilter);
+  const query = params.toString();
+  const key = JSON.stringify([query, revision]);
+  const current = response?.key === key ? response : undefined;
+  const loading = !current;
+  const error = current?.error;
+  const { jobs = [], statusCounts: counts, total = 0, totalPages = 1, providerNames = {} } = current?.data ?? {};
+  const loadJobs = () => refresh((value) => value + 1);
+  const jobLink = (id: string) => jobHref?.(id) ?? jobBasePath + '/' + encodeURIComponent(id);
   const [busy, setBusy] = useState('');
 
   useEffect(() => {
@@ -222,58 +138,74 @@ export function OrganizePage({ embedded = false, jobBasePath = '/organize/jobs' 
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  const loadJobs = useCallback(async (quiet = false) => {
-    if (!quiet) setLoading(true);
-    try {
-      const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
-      if (searchQuery) params.set('search', searchQuery);
-      if (statusFilter !== 'ALL') params.set('status', statusFilter);
-      const jobsResponse = await fetch(`/api/organize/jobs?${params.toString()}`, { cache: 'no-store' });
-      const jobsPayload = (await jobsResponse.json()) as JobsResponse;
-      if (!jobsPayload.ok) throw new Error(jobsPayload.error?.message ?? '读取整理记录失败');
-      setJobs((jobsPayload.data?.jobs ?? []).map(normalizeOrganizeJobSummary).filter((job): job is OrganizeJobSummaryView => job !== null));
-      const nextTotalPages = Math.max(1, Number(jobsPayload.data?.totalPages ?? 1));
-      const nextPage = Math.min(nextTotalPages, Math.max(1, Number(jobsPayload.data?.page ?? page)));
-      setTotal(Number(jobsPayload.data?.total ?? 0));
-      setTotalPages(nextTotalPages);
-      if (jobsPayload.data?.statusCounts) setCounts(jobsPayload.data.statusCounts);
-      if (nextPage !== page) setPage(nextPage);
-      setProviderNames(jobsPayload.data?.providerNames ?? {});
-      setError('');
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '读取整理记录失败');
-    } finally {
-      if (!quiet) setLoading(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: number | undefined;
+    async function load() {
+      try {
+        const data = await fetchOrganizeJobs(signal, new URLSearchParams(query));
+        if (signal.aborted) return;
+        setResponse({ key, data });
+        if (data.page !== page) setPage(data.page);
+        else if (data.jobs.some((job) => ['WAITING', 'RECOGNIZING'].includes(job.statusCategory))) {
+          timer = window.setTimeout(load, 4000);
+        }
+      } catch (reason) {
+        if (signal.aborted) return;
+        if (reason instanceof AdminAccessDenied) router.replace('/forbidden');
+        setResponse({ key, error: true });
+      }
     }
-  }, [page, pageSize, searchQuery, statusFilter]);
+    void load();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [key, page, query, router]);
 
-  useEffect(() => { void loadJobs(); }, [loadJobs]);
+  useEffect(() => {
+    const controller = new AbortController();
+    actionController.current = controller;
+    return () => controller.abort();
+  }, []);
 
   function sourceLabel(source: string) {
-    return providerNames[source] ?? fallbackSourceLabels[source] ?? source;
+    return (Object.hasOwn(providerNames, source) && providerNames[source]) || i18nAttribute(sourceName(source));
   }
 
   async function mutateJob(job: OrganizeJobSummaryView, action: 'delete' | 'recognize') {
+    const signal = actionController.current?.signal;
+    if (!signal || signal.aborted) return;
     if (action === 'delete' && !await confirm({
       title: '删除整理记录',
-      description: `仅删除《${job.book.title}》的整理记录，不会删除书库读物或文件。`,
+      description: i18nAttribute('仅删除《{title}》的整理记录，不会删除书库读物或文件。', {
+        title: job.book.title || i18nAttribute('未命名图书')
+      }),
       confirmLabel: '删除',
       tone: 'danger'
     })) return;
+    if (signal.aborted) return;
     setBusy(`${action}:${job.id}`);
     try {
-      const response = await fetch(
-        action === 'delete' ? `/api/organize/jobs/${job.id}` : `/api/organize/jobs/${job.id}/recognize`,
-        { method: action === 'delete' ? 'DELETE' : 'POST' }
-      );
-      const payload = (await response.json()) as { ok: boolean; error?: { message: string } };
-      if (!payload.ok) throw new Error(payload.error?.message ?? '操作失败');
+      if (action === 'recognize') {
+        const { providers } = await fetchMetadataProviders(signal);
+        if (signal.aborted) return;
+        if (!providers.some((item) => item.enabled)) {
+          toast.error('无法重新识别', '请先启用元数据来源，再提交整理任务。');
+          return;
+        }
+      }
+      await actOnOrganizeJob(signal, job.id, action);
+      if (signal.aborted) return;
       toast.success(action === 'delete' ? '整理记录已删除' : '已加入重新识别队列');
-      await loadJobs(true);
+      loadJobs();
     } catch (reason) {
-      toast.error('操作失败', reason instanceof Error ? reason.message : '请稍后重试');
+      if (signal.aborted) return;
+      if (reason instanceof AdminAccessDenied) router.replace('/forbidden');
+      toast.error('操作失败', '请刷新后核对任务状态。');
     } finally {
-      setBusy('');
+      if (!signal.aborted) setBusy('');
     }
   }
 
@@ -282,36 +214,37 @@ export function OrganizePage({ embedded = false, jobBasePath = '/organize/jobs' 
       {!embedded ? (
         <PageTitle
           title={i18nAttribute("整理队列")}
-          desc={i18nAttribute("查看全部整理记录；任务由定时策略或新增后自动执行产生。")}
+          desc={i18nAttribute("查看手动整理、定时识别和新增后自动执行的任务。")}
           action={<Button variant="secondary" icon={RefreshCw} onClick={() => void loadJobs()}><I18nText>刷新</I18nText></Button>}
         />
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm leading-6 text-[#77716A]"><I18nText>查看全部整理记录，跟踪每次识别的入队原因、状态与数据源。</I18nText></p>
+          <p className="min-w-0 flex-1 text-sm leading-6 text-[#77716A]"><I18nText>跟踪每次识别的入队原因、状态与数据源。</I18nText></p>
           <Button variant="ghost" icon={RefreshCw} aria-label={i18nAttribute("刷新整理记录")} onClick={() => void loadJobs()}><I18nText>刷新</I18nText></Button>
         </div>
       )}
 
-      {error ? <div className="rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div> : null}
+      {error ? <div className="rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert"><I18nText>读取整理记录失败</I18nText></div> : null}
 
       {!embedded ? (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {(['SUCCESS', 'FAILED', 'RECOGNIZING', 'WAITING'] as OrganizeStatusCategory[]).map((category) => (
             <div key={category} className="rounded-[22px] border border-slate-200 bg-white p-4 shadow-sm">
               <div className="text-xs text-slate-500">{organizeStatusLabel(category)}</div>
-              <div className="mt-1 text-2xl font-semibold text-slate-950">{counts[category]}</div>
+              <div className="mt-1 text-2xl font-semibold text-slate-950">{counts?.[category] ?? '—'}</div>
             </div>
           ))}
         </div>
       ) : null}
 
-      <div className="rounded-[28px] border border-slate-200 bg-white shadow-sm">
+      <div className="overflow-hidden rounded-[20px] border border-[#E5E0DA] bg-white">
         <div className="flex flex-col gap-3 border-b border-[#EAE5DF] bg-white p-4 sm:flex-row sm:items-center">
           <div className="relative min-w-0 flex-1">
             <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#9A938C]" />
             <input
               value={search}
               onChange={(event) => { setSearch(event.target.value); setPage(1); }}
+              aria-label={i18nAttribute("搜索书名、作者、入队原因或数据源")}
               placeholder={i18nAttribute("搜索书名、作者、入队原因或数据源")}
               className="h-11 w-full rounded-xl border border-[#E2DDD7] bg-[#FCFBF9] pl-10 pr-4 text-sm outline-none focus:border-[#EF8B73]"
             />
@@ -331,36 +264,36 @@ export function OrganizePage({ embedded = false, jobBasePath = '/organize/jobs' 
             triggerClassName="h-11 min-w-[132px]"
             align="right"
           />
-          <span className="px-1 text-xs text-[#8B847D]"><I18nText>共 </I18nText>{total} <I18nText>条</I18nText></span>
+          <span className="px-1 text-xs text-[#8B847D]">{i18nAttribute('共 {count} 条记录', { count: total })}</span>
         </div>
 
         {loading ? <div className="shuku-loading-panel p-8 text-sm" role="status" aria-live="polite"><I18nText>正在读取整理记录...</I18nText></div> : null}
-        {!loading && jobs.length === 0 ? <div className="p-10 text-center text-sm text-slate-500">{searchQuery || statusFilter !== 'ALL' ? i18nAttribute("没有符合当前筛选条件的记录。") : i18nAttribute("尚无整理记录。任务会在定时策略或新增后自动执行时产生。")}</div> : null}
+        {!loading && !error && jobs.length === 0 ? <div className="p-10 text-center text-sm text-slate-500">{searchQuery || statusFilter !== 'ALL' ? i18nAttribute("没有符合当前筛选条件的记录。") : i18nAttribute("尚无整理记录。可以在智能整理中选择图书，或启用自动识别。")}</div> : null}
 
         {!loading && jobs.length > 0 ? (
           <>
-            <div className="divide-y divide-slate-100 md:hidden">
+            <div className="divide-y divide-slate-100 xl:hidden">
               {jobs.map((job) => {
-                const category = job.statusCategory ?? 'WAITING';
+                const category = job.statusCategory;
                 const reasons = jobReasons(job);
                 const sources = jobSources(job);
                 const time = formatDateTime(job.createdAt ?? job.updatedAt, locale);
                 return (
                   <article key={job.id} data-testid="organize-job-mobile-card" className="p-4">
-                    <button type="button" onClick={() => router.push(`${jobBasePath}/${job.id}`)} className="flex w-full min-w-0 items-center gap-3 text-left">
+                    <button type="button" onClick={() => router.push(jobLink(job.id))} className="flex w-full min-w-0 items-center gap-3 text-left">
                       <Cover book={job.book} className="h-16 w-12 shrink-0 rounded-lg" small />
                       <span data-i18n-skip className="min-w-0 flex-1">
-                        <span className="line-clamp-2 font-semibold leading-5 text-slate-900">{job.book.title}</span>
+                        <span className="line-clamp-2 font-semibold leading-5 text-slate-900">{job.book.title || i18nAttribute('未命名图书')}</span>
                         <span className="mt-1 block truncate text-xs text-slate-500">{authorDisplayLabel(job.book.author)}</span>
                       </span>
                       <StatusBadge category={category} />
                     </button>
                     <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-slate-100 pt-4 text-sm">
-                      <div><dt className="text-xs text-slate-500"><I18nText>入队原因</I18nText></dt><dd className="mt-1 flex flex-wrap gap-1">{reasons.slice(0, 2).map((reason) => <Badge key={reason} tone="slate">{reason}</Badge>)}</dd></div>
-                      <div><dt className="text-xs text-slate-500"><I18nText>数据源</I18nText></dt><dd className="mt-1 flex flex-wrap gap-1">{sources.length ? sources.slice(0, 2).map((source) => <Badge key={source} tone="blue">{sourceLabel(source)}</Badge>) : <span className="text-slate-400">—</span>}</dd></div>
+                      <div><dt className="text-xs text-slate-500"><I18nText>入队原因</I18nText></dt><dd className="mt-1 flex flex-wrap gap-1">{reasons.slice(0, 2).map((reason) => <Badge key={reason} tone="slate" className="max-w-full break-words">{i18nAttribute(reason)}</Badge>)}</dd></div>
+                      <div><dt className="text-xs text-slate-500"><I18nText>数据源</I18nText></dt><dd className="mt-1 flex flex-wrap gap-1">{sources.length ? sources.slice(0, 2).map((source) => <Badge key={source} tone="blue" className="max-w-full break-all">{sourceLabel(source)}</Badge>) : <span className="text-slate-400">—</span>}</dd></div>
                       <div><dt className="text-xs text-slate-500"><I18nText>入队时间</I18nText></dt><dd className="mt-1 text-xs leading-5 text-slate-700">{time.date} {time.time}</dd></div>
                       <div className="col-span-2 flex flex-wrap justify-end gap-2">
-                        <Button variant="secondary" icon={RotateCcw} className="min-h-9 px-3 py-1.5 text-xs" loading={busy === `recognize:${job.id}`} loadingText={i18nAttribute("入队中")} disabled={Boolean(busy)} onClick={() => void mutateJob(job, 'recognize')}><I18nText>重新识别</I18nText></Button>
+                        <Button variant="secondary" icon={RotateCcw} className="min-h-9 px-3 py-1.5 text-xs" loading={busy === `recognize:${job.id}`} loadingText={i18nAttribute("入队中")} disabled={Boolean(busy) || category === 'RECOGNIZING' || category === 'WAITING'} onClick={() => void mutateJob(job, 'recognize')}><I18nText>重新识别</I18nText></Button>
                         <Button variant="danger" icon={Trash2} className="min-h-9 px-3 py-1.5 text-xs" loading={busy === `delete:${job.id}`} loadingText={i18nAttribute("删除中")} disabled={Boolean(busy)} onClick={() => void mutateJob(job, 'delete')}><I18nText>删除</I18nText></Button>
                       </div>
                     </dl>
@@ -369,7 +302,7 @@ export function OrganizePage({ embedded = false, jobBasePath = '/organize/jobs' 
               })}
             </div>
 
-            <div data-testid="organize-job-desktop-table" className="hidden md:block">
+            <div data-testid="organize-job-desktop-table" className="hidden xl:block">
               <table className="w-full table-fixed text-left text-sm">
                 <thead className="bg-[#FAF9F7] text-xs text-[#716B64]">
                   <tr>
@@ -383,25 +316,25 @@ export function OrganizePage({ embedded = false, jobBasePath = '/organize/jobs' 
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {jobs.map((job) => {
-                    const category = job.statusCategory ?? 'WAITING';
+                    const category = job.statusCategory;
                     const reasons = jobReasons(job);
                     const sources = jobSources(job);
                     const time = formatDateTime(job.createdAt ?? job.updatedAt, locale);
                     return (
                       <tr key={job.id} className="transition-colors hover:bg-[#FCFBF9]">
                         <td className="px-5 py-4 align-middle">
-                          <button type="button" onClick={() => router.push(`${jobBasePath}/${job.id}`)} className="flex w-full min-w-0 items-center gap-3 text-left">
+                          <button type="button" onClick={() => router.push(jobLink(job.id))} className="flex w-full min-w-0 items-center gap-3 text-left">
                             <Cover book={job.book} className="h-12 w-9 shrink-0 rounded-lg" small />
-                            <span data-i18n-skip className="min-w-0"><span className="block truncate font-semibold text-slate-900">{job.book.title}</span><span className="mt-1 block truncate text-xs text-slate-500">{authorDisplayLabel(job.book.author)}</span></span>
+                            <span data-i18n-skip className="min-w-0"><span className="block truncate font-semibold text-slate-900">{job.book.title || i18nAttribute('未命名图书')}</span><span className="mt-1 block truncate text-xs text-slate-500">{authorDisplayLabel(job.book.author)}</span></span>
                           </button>
                         </td>
-                        <td className="px-3 py-4 align-middle"><div className="flex min-w-0 flex-wrap gap-1">{reasons.slice(0, 2).map((reason) => <Badge key={reason} tone="slate">{reason}</Badge>)}{reasons.length > 2 ? <span className="text-xs text-slate-400">+{reasons.length - 2}</span> : null}</div></td>
+                        <td className="px-3 py-4 align-middle"><div className="flex min-w-0 flex-wrap gap-1">{reasons.slice(0, 2).map((reason) => <Badge key={reason} tone="slate" className="max-w-full break-words">{i18nAttribute(reason)}</Badge>)}{reasons.length > 2 ? <span className="text-xs text-slate-400">+{reasons.length - 2}</span> : null}</div></td>
                         <td className="px-3 py-4 align-middle"><StatusBadge category={category} /></td>
-                        <td className="px-3 py-4 align-middle"><div className="flex min-w-0 flex-wrap gap-1">{sources.length ? sources.slice(0, 2).map((source) => <Badge key={source} tone="blue">{sourceLabel(source)}</Badge>) : <span className="text-slate-400">—</span>}{sources.length > 2 ? <span className="text-xs text-slate-400">+{sources.length - 2}</span> : null}</div></td>
+                        <td className="px-3 py-4 align-middle"><div className="flex min-w-0 flex-wrap gap-1">{sources.length ? sources.slice(0, 2).map((source) => <Badge key={source} tone="blue" className="max-w-full break-all">{sourceLabel(source)}</Badge>) : <span className="text-slate-400">—</span>}{sources.length > 2 ? <span className="text-xs text-slate-400">+{sources.length - 2}</span> : null}</div></td>
                         <td className="px-3 py-4 align-middle text-xs leading-5 text-slate-500"><span className="block">{time.date}</span><span className="block tabular-nums">{time.time}</span></td>
                         <td className="px-5 py-4 align-middle">
                           <div className="flex flex-wrap justify-end gap-1.5">
-                            <Button variant="ghost" icon={RotateCcw} className="min-h-8 px-2.5 py-1.5 text-xs" loading={busy === `recognize:${job.id}`} loadingText={i18nAttribute("入队中")} disabled={Boolean(busy)} onClick={() => void mutateJob(job, 'recognize')}><I18nText>重新识别</I18nText></Button>
+                            <Button variant="ghost" icon={RotateCcw} className="min-h-8 px-2.5 py-1.5 text-xs" loading={busy === `recognize:${job.id}`} loadingText={i18nAttribute("入队中")} disabled={Boolean(busy) || category === 'RECOGNIZING' || category === 'WAITING'} onClick={() => void mutateJob(job, 'recognize')}><I18nText>重新识别</I18nText></Button>
                             <Button variant="ghost" icon={Trash2} className="min-h-8 px-2.5 py-1.5 text-xs text-red-600 hover:bg-red-50 hover:text-red-700" loading={busy === `delete:${job.id}`} loadingText={i18nAttribute("删除中")} disabled={Boolean(busy)} onClick={() => void mutateJob(job, 'delete')}><I18nText>删除</I18nText></Button>
                           </div>
                         </td>
@@ -416,8 +349,8 @@ export function OrganizePage({ embedded = false, jobBasePath = '/organize/jobs' 
 
         {!loading && total > 0 ? (
           <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EAE5DF] px-4 py-3 text-sm text-[#77716A] sm:px-5">
-            <div className="flex items-center gap-3">
-              <span><I18nText>共 </I18nText>{total} <I18nText>条记录</I18nText></span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span>{i18nAttribute('共 {count} 条记录', { count: total })}</span>
               <Select
                 value={pageSize}
                 onChange={(value) => { setPageSize(value); setPage(1); }}

@@ -146,7 +146,7 @@ def add_message(node):
 
 def message_arguments(call):
     name = call_name(call.func)
-    if name == "fail" or name == "MessageError":
+    if name in {"fail", "MessageError", "InvalidLibraryFacetRequest"}:
         return [argument(call, "message", 0)]
     if name == "UserAdministrationError":
         # The HTTP adapter exposes message; the first argument is an error code.
@@ -155,7 +155,14 @@ def message_arguments(call):
         return [argument(call, "message")]
     if name in {"prepare_system_event", "_prepared_event"}:
         return [argument(call, "message")]
-    if name == "_catalog_text":
+    if name in {"prepare_operation_write", "create_operation"}:
+        # Persisted library operation summaries are visible in the admin journal.
+        summary = argument(call, "summary")
+        return [summary.body, summary.orelse] if isinstance(summary, ast.IfExp) else [summary]
+    if name == "MetadataProviderRequestError":
+        error = argument(call, "message", 0)
+        return [error] if isinstance(error, ast.Constant) else []
+    if name in {"_catalog_text", "_provider_test_message"}:
         # The second argument is the canonical Chinese source; the third is
         # already the deliberate English rendering and is not a key.
         return [argument(call, None, 1)]

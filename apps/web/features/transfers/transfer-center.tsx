@@ -339,7 +339,26 @@ function OtherSessions({ activeId, hub }: { activeId?: string; hub: Transfers })
 const sessionKey = 'ermao-wifi-session';
 type Active = Grant & { path: string };
 
-export function TransferCenter({ addresses }: { addresses: string[] }) {
+function readSession(): Active | null {
+  try {
+    const value: unknown = JSON.parse(sessionStorage.getItem(sessionKey) || 'null');
+    if (value && typeof value === 'object' &&
+      'id' in value && typeof value.id === 'string' && value.id &&
+      'token' in value && typeof value.token === 'string' && value.token &&
+      'path' in value && typeof value.path === 'string' && value.path) {
+      return { id: value.id, token: value.token, path: value.path };
+    }
+  } catch {
+    // A missing or invalid saved grant should never block local uploads.
+  }
+  return null;
+}
+
+export function TransferCenter({ addresses, embedded = false, onUploadingChange }: {
+  addresses: string[];
+  embedded?: boolean;
+  onUploadingChange?: (uploading: boolean) => void;
+}) {
   const { t } = useI18n();
   const router = useRouter(),
     params = useSearchParams();
@@ -355,11 +374,12 @@ export function TransferCenter({ addresses }: { addresses: string[] }) {
     [creating, setCreating] = useState(false);
   const hub = useTransfers(false, null, active);
   const target = resolve(path, libraries);
+  const uploading = creating || hub.drafts.some((draft) => ['TRANSFERRING', 'PUBLISHING'].includes(draft.transferStatus));
+  useEffect(() => { onUploadingChange?.(uploading); }, [uploading, onUploadingChange]);
   useEffect(() => {
     setRestored(true);
-    const raw = sessionStorage.getItem(sessionKey);
-    if (raw) {
-      const data: Active = JSON.parse(raw);
+    const data = readSession();
+    if (data) {
       setActive(data);
       setPath(data.path);
       methodTo('WIFI');
@@ -423,7 +443,7 @@ export function TransferCenter({ addresses }: { addresses: string[] }) {
   const next = change ? resolve(change, libraries) : null;
   return (
     <div
-      className="transferHub"
+      className={embedded ? "transferHub adminTransfers" : "transferHub"}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
@@ -453,22 +473,22 @@ export function TransferCenter({ addresses }: { addresses: string[] }) {
           {target ? locationName(target) : t('请选择保存目录')}
         </div>
       )}
-      <button
+      {!embedded && <button
         className="back"
         onClick={() => router.push(home ? '/' : '/library' + (query ? '?' + query : ''))}
       >
         <ArrowLeft />
         {home ? t('返回首页') : t('返回图书库')}
-      </button>
-      <div className="heading">
-        <h1>{t('图书上传中心')}</h1>
+      </button>}
+      {(!embedded || (active && method !== 'WIFI')) && <div className="heading">
+        {!embedded && <h1>{t('图书上传中心')}</h1>}
         {active && method !== 'WIFI' && (
           <button className="online" onClick={() => methodTo('WIFI')}>
             <Wifi />
             {t('WiFi 接收中')}
           </button>
         )}
-      </div>
+      </div>}
       {hub.error && (
         <p className="notice" role="alert">
           {hub.error}
@@ -491,6 +511,7 @@ export function TransferCenter({ addresses }: { addresses: string[] }) {
               memory="upload"
               label={t('保存位置')}
               requiredMessage={t('请选择保存目录')}
+              showRequiredState={!embedded}
               restrictToEnabledLibraries
             />
           )}

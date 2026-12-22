@@ -849,12 +849,16 @@
     overflow-wrap: anywhere;
   }
   summary:before {
-    content: '›';
-    font-size: 20px;
-    line-height: 16px;
+    content: '';
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(-45deg);
   }
   details[open] > summary:before {
-    transform: rotate(90deg);
+    transform: rotate(45deg);
   }
   details > div {
     padding-left: 16px;
@@ -1104,4 +1108,58 @@
 }
 .transferHub .directoryPicker label:focus-within {
   outline: 0;
+}
+
+.transferHub.adminTransfers {
+  container: admin-transfers / inline-size;
+  --gap: 22px;
+  .methods button {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .filters {
+    flex-wrap: wrap;
+    gap: 0 16px;
+  }
+  .workspace {
+    grid-template-columns: minmax(304px, 33%) minmax(0, 1fr);
+  }
+  @container admin-transfers (max-width: 770px) {
+    .workspace {
+      display: block;
+    }
+    aside {
+      position: static;
+      padding: 0 0 24px;
+      border: 0;
+    }
+    .filters {
+      gap: 0 12px;
+    }
+    .filters button {
+      padding-block: 8px;
+      white-space: normal;
+    }
+  }
+  @container admin-transfers (max-width: 425px) {
+    .filters:lang(zh) {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 2px;
+    }
+    .filters:lang(zh) button {
+      flex-direction: column;
+      gap: 4px;
+      font-size: 13px;
+    }
+  }
+  @container admin-transfers (max-width: 315px) {
+    .pick .buttons > * {
+      padding-inline: 7px;
+    }
+    .methods button {
+      font-size: 12px;
+    }
+  }
 }

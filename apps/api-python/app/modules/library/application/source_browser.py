@@ -1,6 +1,6 @@
 """Read-only, paginated browsing of the canonical source tree."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
@@ -24,6 +24,7 @@ class SourceNodePage:
     total: int
     page: int
     page_size: int
+    parent: SourceNodeRecord | None = None
 
 
 class SourceBrowserPort(Protocol):
@@ -57,6 +58,7 @@ class BrowseSourceNodes:
             or not 1 <= page_size <= 50
         ):
             raise SourceAccessError("INVALID_PAGINATION")
+        parent = None
         if parent_id is not None:
             parent = self.port.location(parent_id, frozenset({library_id}))
             if (
@@ -64,4 +66,5 @@ class BrowseSourceNodes:
                 or parent.node.physical_kind is not SourceNodePhysicalKind.DIRECTORY
             ):
                 raise SourceAccessError("RESOURCE_NOT_FOUND")
-        return self.port.page_children(library_id, parent_id, page, page_size)
+        children = self.port.page_children(library_id, parent_id, page, page_size)
+        return replace(children, parent=parent.node) if parent else children

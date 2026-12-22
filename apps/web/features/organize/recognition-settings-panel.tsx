@@ -1,51 +1,18 @@
 'use client';
 
 import { ArrowDown, ArrowUp, Clock3, Save, Sparkles } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { SettingsLoader } from '@/components/ui/settings-loader';
 import { Button } from '../../components/ui/button';
 import { useToast } from '../../components/ui/feedback';
 import { Select } from '../../components/ui/select';
 import { useI18n } from '../../i18n/provider';
 import { I18nText } from '@/i18n/provider';
-import { useI18n as useAttributeI18n } from '@/i18n/provider';
 
-export type OrganizePolicy = {
-  id: string;
-  enabled: boolean;
-  scheduleMode: 'MANUAL' | 'INTERVAL';
-  intervalMinutes: number;
-  autoRunOnNew: boolean;
-  autoRunOnNewSince: string | null;
-  rules: { unrecognized: boolean; missingMetadata: boolean };
-  writeMetadataToFiles: boolean;
-  preferLocalMetadata: boolean;
-  localMetadataPriority: LocalMetadataSource[];
-  lastScheduledAt: string | null;
-  nextRunAt: string | null;
-  updatedAt: string | null;
-};
+import { fetchCandidateCount, fetchOpfQueue, fetchPolicy, savePolicy, type OrganizePolicy } from './api/recognition';
 
-type LocalMetadataSource = 'SIDECAR_OPF' | 'EMBEDDED' | 'PATH';
-
-type PolicyResponse = { ok: boolean; data?: { policy: OrganizePolicy }; error?: { message: string } };
-type CandidateResponse = { ok: boolean; data?: { candidates: { total: number } }; error?: { message: string } };
-type OpfQueueResponse = { ok: boolean; data?: { queue: { pendingTargets: number; capacity: number; utilization: number } } };
-
-const defaultPolicy: OrganizePolicy = {
-  id: 'default',
-  enabled: false,
-  scheduleMode: 'MANUAL',
-  intervalMinutes: 60,
-  autoRunOnNew: false,
-  autoRunOnNewSince: null,
-  rules: { unrecognized: true, missingMetadata: true },
-  writeMetadataToFiles: false,
-  preferLocalMetadata: true,
-  localMetadataPriority: ['SIDECAR_OPF', 'EMBEDDED', 'PATH'],
-  lastScheduledAt: null,
-  nextRunAt: null,
-  updatedAt: null
-};
+export type { OrganizePolicy } from './api/recognition';
+type LocalMetadataSource = OrganizePolicy['localMetadataPriority'][number];
 
 function Toggle({ checked, onChange, label, disabled = false }: { checked: boolean; onChange: (value: boolean) => void; label: string; disabled?: boolean }) {
   return (
@@ -72,72 +39,54 @@ function settingRow(title: string, description: string, control: React.ReactNode
   );
 }
 
-export function RecognitionSettingsPanel({ compact = false, onSaved }: { compact?: boolean; onSaved?: (policy: OrganizePolicy) => void }) {
-  const { t: i18nAttribute } = useAttributeI18n();
+type RecognitionProps = {
+  compact?: boolean;
+  onSaved?: (policy: OrganizePolicy) => void;
+  loadCandidateCount?: (signal: AbortSignal) => Promise<number>;
+};
+
+export function RecognitionSettingsPanel(props: RecognitionProps) {
+  return <SettingsLoader load={fetchPolicy} message="读取识别设置失败">
+    {(policy, signal) => <RecognitionEditor {...props} initial={policy} signal={signal} />}
+  </SettingsLoader>;
+}
+
+function RecognitionEditor({ initial, signal, compact = false, onSaved, loadCandidateCount = fetchCandidateCount }:
+  RecognitionProps & { initial: OrganizePolicy; signal: AbortSignal }) {
+  const { locale, t: i18nAttribute } = useI18n();
   const toast = useToast();
-  const { locale } = useI18n();
-  const [policy, setPolicy] = useState<OrganizePolicy>(defaultPolicy);
-  const [candidateCount, setCandidateCount] = useState(0);
-  const [opfQueue, setOpfQueue] = useState({ pendingTargets: 0, capacity: 50000, utilization: 0 });
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState('');
-  const [error, setError] = useState('');
+  const [policy, setPolicy] = useState(initial);
+  const [revision, refresh] = useState(0);
+  const [candidateCount, setCandidateCount] = useState<number | null>();
+  const [opfQueue, setOpfQueue] = useState<Awaited<ReturnType<typeof fetchOpfQueue>>>();
+  const [saving, setSaving] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [policyResponse, candidateResponse, queueResponse] = await Promise.all([
-        fetch('/api/organize/policy', { cache: 'no-store' }),
-        fetch('/api/organize/candidates', { cache: 'no-store' }),
-        fetch('/api/metadata/opf-sync/status', { cache: 'no-store' })
-      ]);
-      const policyPayload = (await policyResponse.json()) as PolicyResponse;
-      const candidatePayload = (await candidateResponse.json()) as CandidateResponse;
-      const queuePayload = (await queueResponse.json()) as OpfQueueResponse;
-      if (!policyPayload.ok || !policyPayload.data?.policy) throw new Error(policyPayload.error?.message ?? '读取识别设置失败');
-      setPolicy(policyPayload.data.policy);
-      if (candidatePayload.ok) setCandidateCount(candidatePayload.data?.candidates.total ?? 0);
-      if (queuePayload.ok && queuePayload.data?.queue) setOpfQueue(queuePayload.data.queue);
-      setError('');
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '读取识别设置失败');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const request = controller.signal;
+    void loadCandidateCount(request).then((total) => {
+      if (!request.aborted) setCandidateCount(total);
+    }).catch(() => { if (!request.aborted) setCandidateCount(null); });
+    void fetchOpfQueue(request).then((queue) => {
+      if (!request.aborted) setOpfQueue(queue);
+    }).catch(() => { if (!request.aborted) setOpfQueue(undefined); });
+    return () => controller.abort();
+  }, [loadCandidateCount, revision]);
 
   async function save() {
-    setBusy('save');
+    setSaving(true);
     try {
-      const response = await fetch('/api/organize/policy', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          enabled: policy.enabled,
-          scheduleMode: policy.scheduleMode,
-          intervalMinutes: policy.intervalMinutes,
-          autoRunOnNew: policy.autoRunOnNew,
-          rules: {
-            unrecognized: policy.rules.unrecognized,
-            missingMetadata: policy.rules.missingMetadata
-          },
-          writeMetadataToFiles: policy.writeMetadataToFiles,
-          preferLocalMetadata: policy.preferLocalMetadata,
-          localMetadataPriority: policy.localMetadataPriority
-        })
-      });
-      const payload = (await response.json()) as PolicyResponse;
-      if (!payload.ok || !payload.data?.policy) throw new Error(payload.error?.message ?? '保存识别设置失败');
-      setPolicy(payload.data.policy);
-      onSaved?.(payload.data.policy);
+      const saved = await savePolicy(policy, signal);
+      if (signal.aborted) return;
+      setPolicy(saved);
+      setCandidateCount(undefined);
+      refresh((value) => value + 1);
+      onSaved?.(saved);
       toast.success('识别设置已保存');
-      await load();
-    } catch (reason) {
-      toast.error('操作失败', reason instanceof Error ? reason.message : '请稍后重试');
+    } catch {
+      if (!signal.aborted) toast.error('保存识别设置失败', '请稍后重试');
     } finally {
-      setBusy('');
+      if (!signal.aborted) setSaving(false);
     }
   }
 
@@ -166,21 +115,20 @@ export function RecognitionSettingsPanel({ compact = false, onSaved }: { compact
     setPolicy({ ...policy, localMetadataPriority: next });
   }
   return (
-    <div className={cardClass}>
+    <fieldset disabled={saving} className={'min-w-0 ' + cardClass}>
       {!compact ? (
         <div className="flex items-start gap-3">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FFF0EA] text-[#DD4729]"><Sparkles size={19} /></span>
           <div><h3 className="text-lg font-semibold text-[#292724]"><I18nText>元数据识别策略</I18nText></h3><p className="mt-1 text-sm leading-6 text-[#77716A]"><I18nText>控制哪些读物进入整理队列，以及识别任务何时执行。</I18nText></p></div>
         </div>
       ) : null}
-      {error ? <div className="mt-4 rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div> : null}
       <div className={compact ? '' : 'mt-5'}>
-        {settingRow('定时执行识别', '开启后按固定间隔扫描书库；导入流程本身不会直接创建整理任务。', <Toggle checked={policy.enabled && policy.scheduleMode === 'INTERVAL'} disabled={loading} label={i18nAttribute("定时执行识别")} onChange={(checked) => setPolicy({ ...policy, enabled: checked, scheduleMode: checked ? 'INTERVAL' : 'MANUAL' })} />)}
-        {policy.enabled && policy.scheduleMode === 'INTERVAL' ? settingRow('执行间隔', '建议至少 30 分钟，避免对外部数据源产生过密请求。', <Select value={String(policy.intervalMinutes)} options={intervalOptions} ariaLabel="识别任务执行间隔" onChange={(value) => setPolicy({ ...policy, intervalMinutes: Number(value) })} className="min-w-36" triggerClassName="!border-[#DCD7D1] !text-[#393632]" />) : null}
-        {settingRow('新增后自动执行', '仅处理开启此设置之后新增的读物，历史书库不会被一次性加入。', <Toggle checked={policy.autoRunOnNew} disabled={loading} label={i18nAttribute("新增后自动执行")} onChange={(autoRunOnNew) => setPolicy({ ...policy, autoRunOnNew })} />)}
-        {settingRow(i18nAttribute('元数据变化自动保存到旁车 OPF'), i18nAttribute('开启后，仅观察之后发生的图书和资源元数据变化；异步生成 OPF 和独立封面，源图书资产始终保持不变。关闭后不再新增任务，已排队任务会继续完成。'), <Toggle checked={policy.writeMetadataToFiles} disabled={loading} label={i18nAttribute('元数据变化自动保存到旁车 OPF')} onChange={(writeMetadataToFiles) => setPolicy({ ...policy, writeMetadataToFiles })} />)}
-        {policy.writeMetadataToFiles ? settingRow(i18nAttribute('OPF 保存队列'), i18nAttribute('当前待处理 {value0} / {value1} 个目标；达到容量时，新变更仍会保存到书库，但该批 OPF 任务会被丢弃并记录系统警告。', { value0: opfQueue.pendingTargets, value1: opfQueue.capacity }), <span className="shrink-0 text-sm font-semibold text-[#625D57]">{Math.round(opfQueue.utilization * 100)}%</span>) : null}
-        {settingRow(i18nAttribute('本地元数据优先'), i18nAttribute('开启后其他字段仅补缺；AI 可纠正未保护的标题和作者。手动应用以勾选字段为准。'), <Toggle checked={policy.preferLocalMetadata} disabled={loading} label={i18nAttribute('本地元数据优先')} onChange={(preferLocalMetadata) => setPolicy({ ...policy, preferLocalMetadata })} />)}
+        {settingRow(i18nAttribute('定时执行识别'), i18nAttribute('按固定间隔检查书库，将符合识别范围的图书加入队列。'), <Toggle checked={policy.enabled && policy.scheduleMode === 'INTERVAL'} disabled={saving} label={i18nAttribute("定时执行识别")} onChange={(checked) => setPolicy({ ...policy, enabled: checked, scheduleMode: checked ? 'INTERVAL' : 'MANUAL' })} />)}
+        {policy.enabled && policy.scheduleMode === 'INTERVAL' ? settingRow(i18nAttribute('执行间隔'), i18nAttribute('建议至少 30 分钟，避免对外部数据源产生过密请求。'), <Select value={String(policy.intervalMinutes)} options={intervalOptions} disabled={saving} ariaLabel={i18nAttribute("识别任务执行间隔")} onChange={(value) => setPolicy({ ...policy, intervalMinutes: Number(value) })} className="min-w-36" triggerClassName="!border-[#DCD7D1] !text-[#393632]" />) : null}
+        {settingRow(i18nAttribute('新增后自动执行'), i18nAttribute('仅处理开启此设置之后新增的读物，历史书库不会被一次性加入。'), <Toggle checked={policy.autoRunOnNew} disabled={saving} label={i18nAttribute("新增后自动执行")} onChange={(autoRunOnNew) => setPolicy({ ...policy, autoRunOnNew })} />)}
+        {settingRow(i18nAttribute('元数据变化自动保存到旁车 OPF'), i18nAttribute('开启后，仅观察之后发生的图书和资源元数据变化；异步生成 OPF 和独立封面，源图书资产始终保持不变。关闭后不再新增任务，已排队任务会继续完成。'), <Toggle checked={policy.writeMetadataToFiles} disabled={saving} label={i18nAttribute('元数据变化自动保存到旁车 OPF')} onChange={(writeMetadataToFiles) => setPolicy({ ...policy, writeMetadataToFiles })} />)}
+        {policy.writeMetadataToFiles && opfQueue ? settingRow(i18nAttribute('OPF 保存队列'), i18nAttribute('当前待处理 {value0} / {value1} 个目标；达到容量时，新变更仍会保存到书库，但该批 OPF 任务会被丢弃并记录系统警告。', { value0: opfQueue.pendingTargets, value1: opfQueue.capacity }), <span className="shrink-0 text-sm font-semibold text-[#625D57]">{Math.round(opfQueue.utilization * 100)}%</span>) : null}
+        {settingRow(i18nAttribute('本地元数据优先'), i18nAttribute('开启后其他字段仅补缺；AI 可纠正未保护的标题和作者。手动应用以勾选字段为准。'), <Toggle checked={policy.preferLocalMetadata} disabled={saving} label={i18nAttribute('本地元数据优先')} onChange={(preferLocalMetadata) => setPolicy({ ...policy, preferLocalMetadata })} />)}
       </div>
 
       <div className="mt-5 rounded-2xl border border-[#E8E3DD] p-4">
@@ -188,11 +136,11 @@ export function RecognitionSettingsPanel({ compact = false, onSaved }: { compact
         <p className="mt-1 text-sm leading-6 text-[#7B756E]"><I18nText>按字段从上到下选择；高优先级来源缺少字段时，才由下一来源补充。</I18nText></p>
         <ol className="mt-3 space-y-2">
           {policy.localMetadataPriority.map((source, index) => (
-            <li key={source} className="flex items-center gap-3 rounded-xl bg-[#F8F6F3] px-3 py-2">
+            <li key={source} className="flex items-center gap-1 rounded-xl bg-[#F8F6F3] px-1 py-2 sm:gap-3 sm:px-3">
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white text-xs font-semibold text-[#7B756E]">{index + 1}</span>
               <span className="min-w-0 flex-1 text-sm font-medium text-[#3B3834]">{sourceLabels[source]}</span>
-              <Button variant="ghost" className="!min-h-9 !px-2" icon={ArrowUp} disabled={loading || index === 0} aria-label={i18nAttribute('上移{value0}', { value0: sourceLabels[source] })} onClick={() => moveSource(index, -1)} />
-              <Button variant="ghost" className="!min-h-9 !px-2" icon={ArrowDown} disabled={loading || index === policy.localMetadataPriority.length - 1} aria-label={i18nAttribute('下移{value0}', { value0: sourceLabels[source] })} onClick={() => moveSource(index, 1)} />
+              <Button variant="ghost" className="!min-h-9 !px-2" icon={ArrowUp} disabled={saving || index === 0} aria-label={i18nAttribute('上移{value0}', { value0: sourceLabels[source] })} onClick={() => moveSource(index, -1)} />
+              <Button variant="ghost" className="!min-h-9 !px-2" icon={ArrowDown} disabled={saving || index === policy.localMetadataPriority.length - 1} aria-label={i18nAttribute('下移{value0}', { value0: sourceLabels[source] })} onClick={() => moveSource(index, 1)} />
             </li>
           ))}
         </ol>
@@ -207,12 +155,14 @@ export function RecognitionSettingsPanel({ compact = false, onSaved }: { compact
       </div>
 
       <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-[#F1D8CF] bg-[#FFF8F5] px-4 py-3 text-sm text-[#8A4C3C] sm:flex-row sm:items-center sm:justify-between">
-        <span><I18nText>按当前规则，书库中有 </I18nText><strong>{candidateCount}</strong> <I18nText>本读物可加入整理队列。</I18nText></span>
+        <span>{candidateCount === null ? i18nAttribute('暂时无法获取推荐数量') :
+          candidateCount === undefined ? i18nAttribute('正在统计推荐图书') :
+            i18nAttribute('按已保存的规则，有 {count} 本图书可加入整理队列。', { count: candidateCount })}</span>
         {policy.nextRunAt ? <span className="text-xs"><I18nText>下次执行：</I18nText>{new Date(policy.nextRunAt).toLocaleString(locale)}</span> : null}
       </div>
       <div className="mt-6 flex flex-wrap justify-end gap-3">
-        <Button icon={Save} loading={busy === 'save'} loadingText={i18nAttribute("保存中")} onClick={() => void save()}><I18nText>保存设置</I18nText></Button>
+        <Button icon={Save} loading={saving} loadingText={i18nAttribute("保存中")} onClick={() => void save()}><I18nText>保存设置</I18nText></Button>
       </div>
-    </div>
+    </fieldset>
   );
 }

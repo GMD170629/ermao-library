@@ -21,6 +21,13 @@ test('parses supported route rules and rejects malformed input', () => {
       { id: 'route-filter-1', field: 'tag', operator: 'contains', value: '科幻' }
     ]
   });
+  assert.deepEqual(parseSmartFilterRules(JSON.stringify({
+    conditions: [
+      { field: 'title', operator: 'contains', value: { raw: 'invalid' } },
+      { field: 'progress', operator: 'between', value: ['25', {}] },
+      { field: 'author', operator: 'is_empty' }
+    ]
+  })).conditions, [{ id: 'route-filter-0', field: 'author', operator: 'is_empty', value: undefined }]);
   assert.deepEqual(parseSmartFilterRules('{invalid'), { combinator: 'ALL', conditions: [] });
 });
 

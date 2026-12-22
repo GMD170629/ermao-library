@@ -140,7 +140,7 @@ from app.modules.library.application.source_node_metadata_recognition import (
     MetadataProviderSearchError,
     SourceNodeMetadataCandidate,
 )
-from app.modules.library.domain.facets import InvalidLibraryFacetRequest
+from app.modules.library.domain.facets import InvalidLibraryFacetRequest, MetadataOrder
 from app.modules.library.presentation.filter_mappers import (
     filter_options_payload,
     filter_schema_payload,
@@ -182,6 +182,7 @@ from app.modules.library.presentation.schemas import (
     DashboardBooksResponse,
     FilterOptionsResponse,
     FilterSchemaResponse,
+    LibraryAdminBook,
     LibraryFacetDeletePayload,
     LibraryFacetDeleteResponse,
     LibraryFacetMergePayload,
@@ -884,6 +885,10 @@ def undo_operation(
     )
 
 
+FacetLibrary = Annotated[str | None, Query(alias="libraryId", min_length=1, max_length=191)]
+FacetVersions = Annotated[list[str] | None, Query(alias="version", max_length=100)]
+
+
 @router.get("/library/facets", response_model=LibraryFacetPageResponse)
 def list_library_facets(
     request: Request,
@@ -893,6 +898,9 @@ def list_library_facets(
     search: str = "",
     page: int = Query(default=1, ge=1),
     pageSize: int = Query(default=20, ge=1, le=100),
+    library_id: FacetLibrary = None,
+    order: MetadataOrder = "name",
+    management: bool = False,
 ) -> LibraryFacetPageResponse:
     user, auth_error = _auth(db, request, settings)
     if auth_error:
@@ -900,6 +908,9 @@ def list_library_facets(
     try:
         result = ListCatalogFacets(library_catalog(db)).execute(
             context=authorization_context(db, user),
+            library_id=library_id,
+            order=order,
+            management=management,
             kind=kind,
             search=search,
             page=page,
@@ -921,6 +932,7 @@ def list_library_facets(
                     aliases=list(facet.aliases),
                     bookCount=facet.book_count,
                     updatedAt=facet.updated_at,
+                    editVersion=facet.edit_version,
                 )
                 for facet in result.facets
             ],
@@ -1061,6 +1073,8 @@ def merge_facets(
     request: Request,
     db: DatabaseSession,
     settings: ApplicationSettings,
+    library_id: FacetLibrary = None,
+    versions: FacetVersions = None,
 ) -> LibraryFacetMergeResponse:
     user, auth_error = _auth(db, request, settings)
     if auth_error:
@@ -1072,7 +1086,9 @@ def merge_facets(
             payload.kind,
             payload.source_ids,
             payload.target_id,
-            user.id,
+            authorization_context(db, user),
+            library_id,
+            tuple(versions or ()),
         )
     except InvalidLibraryFacetRequest as error:
         capture_exception(error)
@@ -1091,6 +1107,8 @@ def rename_facet(
     request: Request,
     db: DatabaseSession,
     settings: ApplicationSettings,
+    library_id: FacetLibrary = None,
+    versions: FacetVersions = None,
 ) -> LibraryFacetRenameResponse:
     user, auth_error = _auth(db, request, settings)
     if auth_error:
@@ -1098,7 +1116,9 @@ def rename_facet(
     if manager_error := _require_manager(user):
         return _facet_rename_response(manager_error)
     try:
-        result = rename_library_facet(db).execute(facet_id, payload.name, user.id)
+        result = rename_library_facet(db).execute(
+            facet_id, payload.name, authorization_context(db, user), library_id, tuple(versions or ())
+        )
     except InvalidLibraryFacetRequest as error:
         capture_exception(error)
         return _facet_rename_response(
@@ -1115,6 +1135,8 @@ def delete_facet(
     request: Request,
     db: DatabaseSession,
     settings: ApplicationSettings,
+    library_id: FacetLibrary = None,
+    versions: FacetVersions = None,
 ) -> LibraryFacetDeleteResponse:
     user, auth_error = _auth(db, request, settings)
     if auth_error:
@@ -1122,7 +1144,9 @@ def delete_facet(
     if manager_error := _require_manager(user):
         return _facet_delete_response(manager_error)
     try:
-        result = delete_library_facet(db).execute(facet_id, user.id)
+        result = delete_library_facet(db).execute(
+            facet_id, authorization_context(db, user), library_id, tuple(versions or ())
+        )
     except InvalidLibraryFacetRequest as error:
         capture_exception(error)
         return _facet_delete_response(
@@ -1149,11 +1173,20 @@ def list_library_books(
     facetKind: str | None = None,
     facetId: str | None = None,
     filters: str | None = None,
-    view: Literal["full", "bookshelf", "management", "search", "import-status"] = "full",
+    view: Literal["full", "bookshelf", "management", "admin", "search", "import-status"] = "full",
+    library_id: str | None = Query(default=None, alias="libraryId", min_length=1, max_length=191),
 ) -> BooksResponse:
     user, auth_error = _auth(db, request, settings)
     if auth_error:
         return _books_response(auth_error)
+    if view == "admin":
+        denied = _require_manager(user)
+        if denied:
+            return _books_response(denied)
+        if visibility != "active" or not 1 <= pageSize <= 100:
+            return _books_response(
+                fail("管理列表参数无效", status_code=422, code="INVALID_ADMIN_BOOK_PAGE")
+            )
     filter_expression = None
     if filters:
         try:
@@ -1185,6 +1218,7 @@ def list_library_books(
             facet_id=facetId,
             filter_expression=filter_expression,
             projection=view,
+            library_id=library_id,
         ),
     )
     books: list[BookView | BookshelfBookSummary | ManagementBookListSummary | BookImportStatusSummary] = []
@@ -1199,15 +1233,19 @@ def list_library_books(
             )
     elif view == "import-status":
         books.extend(BookImportStatusSummary.model_validate(item) for item in result.books)
-    elif view == "management":
+    elif view in {"management", "admin"}:
+        resolver = build_cover_url_resolver(settings)
         for item in result.books:
-            books.append(
-                _management_book_contract(
-                    management_book_list_view(
-                        item, cover_url_resolver=build_cover_url_resolver(settings)
-                    )
-                )
-            )
+            summary = management_book_list_view(item, cover_url_resolver=resolver)
+            if view == "admin":
+                books.append(LibraryAdminBook.model_validate({
+                    **summary,
+                    "libraryName": item["libraryName"],
+                    "seriesIndex": item["seriesIndex"],
+                    "formats": item["formats"],
+                }))
+            else:
+                books.append(_management_book_contract(summary))
     else:
         for item in result.books:
             books.append(
@@ -1645,7 +1683,12 @@ def update_library_book(
         return _book_response(
             fail("图书不存在", status_code=404, code="BOOK_NOT_FOUND")
         )
-    values = payload.model_dump(by_alias=True, exclude_none=True, exclude_unset=True)
+    # The editor sends explicit nulls to clear series fields in a partial update.
+    values = {
+        key: value
+        for key, value in payload.model_dump(by_alias=True, exclude_unset=True).items()
+        if value is not None or key in {"seriesName", "seriesIndex"}
+    }
     book = update_book(db).execute(UpdateBookCommand(book_id=book_id, values=values))
     if book is None:
         return _book_response(

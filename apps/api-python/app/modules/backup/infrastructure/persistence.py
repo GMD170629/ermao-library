@@ -26,7 +26,7 @@ from sqlalchemy.orm import Mapper, Session
 from app.core.exception_diagnostics import capture_exception
 from app.core.setting_values import decode_setting_value, encode_setting_value
 from app.core.sql_batches import sqlite_parameter_chunks
-from app.core.time import TimestampMilliseconds
+from app.core.time import ExactTimestampMilliseconds, TimestampMilliseconds
 from app.db.base import Base
 from app.models import (
     BookDetailPreference,
@@ -35,7 +35,9 @@ from app.models import (
     Library,
     LibraryBook,
     LibraryBookFacet,
+    LibraryBookFieldValue,
     LibraryBookMetadata,
+    LibraryCustomField,
     LibraryFacet,
     LibraryImportTask,
     LibraryOperation,
@@ -104,6 +106,8 @@ TABLE_MODELS: dict[str, type[Base]] = {
     "LibrarySourceNodeInterpretation": LibrarySourceNodeInterpretation,
     "LibraryBookMetadata": LibraryBookMetadata,
     "LibraryReadableResourceMetadata": LibraryReadableResourceMetadata,
+    "LibraryCustomField": LibraryCustomField,
+    "LibraryBookFieldValue": LibraryBookFieldValue,
     "LibraryFacet": LibraryFacet,
     "LibraryBookFacet": LibraryBookFacet,
     "LibraryReadableResourceFacet": LibraryReadableResourceFacet,
@@ -212,7 +216,14 @@ def _converted_column_value(column: Any, value: object) -> object:
     if value is None:
         return None
     column_type = column.type
-    if isinstance(column_type, (DateTime, TimestampMilliseconds)):
+    if (
+        isinstance(column_type, ExactTimestampMilliseconds)
+        and isinstance(value, (int, float))
+        and not isinstance(value, bool)
+    ):
+        # A numeric Reader V5 timestamp is already milliseconds, even near zero.
+        return value
+    if isinstance(column_type, (DateTime, TimestampMilliseconds, ExactTimestampMilliseconds)):
         if isinstance(value, datetime):
             return value
         if not isinstance(value, str):

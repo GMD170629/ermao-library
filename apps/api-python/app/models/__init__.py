@@ -10,7 +10,6 @@ from app.models.auth import (
     UserLibraryAccess,
     UserPreference,
 )
-from app.models.mobile_login import FnosBinding, FnosProofUse, LoginApplication, LoginInvitation
 from app.models.import_pipeline import (
     DownloadTask,
     KindleSendTask,
@@ -31,6 +30,12 @@ from app.models.library import (
     ReadableResourceNavigationUnit,
     ReaderProgressMutation,
     ReaderResourceProgress,
+)
+from app.models.mobile_login import (
+    FnosBinding,
+    FnosProofUse,
+    LoginApplication,
+    LoginInvitation,
 )
 from app.models.organize import (
     MetadataLookupTask,
@@ -63,6 +68,10 @@ from app.modules.imports.infrastructure.readable_resource_import_schema import (
     LibraryImportTask,
 )
 from app.modules.library.infrastructure.book_search_schema import book_search_index
+from app.modules.library.infrastructure.custom_field_schema import (
+    LibraryBookFieldValue,
+    LibraryCustomField,
+)
 from app.modules.library.infrastructure.file_delete_schema import FileDeletePlanRow
 from app.modules.library.infrastructure.file_move_schema import (
     LibraryFileMoveOperation,
@@ -102,11 +111,15 @@ __all__ = [
     "DownloadTask",
     "ExternalMetadataCache",
     "FileDeletePlanRow",
+    "FnosBinding",
+    "FnosProofUse",
     "KindleSendTask",
     "Library",
     "LibraryBook",
     "LibraryBookFacet",
+    "LibraryBookFieldValue",
     "LibraryBookMetadata",
+    "LibraryCustomField",
     "LibraryFacet",
     "LibraryFileMoveOperation",
     "LibraryFileMovePlan",
@@ -123,6 +136,8 @@ __all__ = [
     "LibrarySourceNode",
     "LibrarySourceNodeInterpretation",
     "LibrarySourceNodeMetadata",
+    "LoginApplication",
+    "LoginInvitation",
     "MetadataLookupTask",
     "MetadataOpfQueueState",
     "MetadataProviderExecution",
@@ -135,10 +150,6 @@ __all__ = [
     "MetadataWritebackTarget",
     "OrganizeJob",
     "OrganizePolicy",
-    "FnosBinding",
-    "FnosProofUse",
-    "LoginApplication",
-    "LoginInvitation",
     "OrganizeRun",
     "PasswordResetToken",
     "QueueRuntimeState",

@@ -216,7 +216,7 @@ function Row({ item, hub, phone }: { item: Task; hub: Transfers; phone: boolean 
     </article>
   );
 }
-function Tree({ files, depth = 0 }: { files: Result[]; depth?: number }) {
+function Tree({ files, relocated, depth = 0 }: { files: Result[]; relocated: Set<Result>; depth?: number }) {
   const { t, size } = useLabels();
   const groups = new Map<string, Result[]>(),
     flat: Result[] = [];
@@ -240,7 +240,7 @@ function Tree({ files, depth = 0 }: { files: Result[]; depth?: number }) {
             <small>{items.length}</small>
           </summary>
           <div>
-            <Tree files={items} depth={depth + 1} />
+            <Tree files={items} relocated={relocated} depth={depth + 1} />
           </div>
         </details>
       ))}
@@ -248,12 +248,12 @@ function Tree({ files, depth = 0 }: { files: Result[]; depth?: number }) {
         <div className="treeFile" key={i}>
           <File />
           <span className="grow">
-            <span data-i18n-skip="">
-              {leaf(f.originalPath || f.relativePath)}
-              {f.originalPath &&
-                leaf(f.originalPath) !== leaf(f.relativePath) &&
-                ' → ' + leaf(f.relativePath)}
-            </span>
+            <span data-i18n-skip="">{leaf(f.originalPath || f.relativePath)}</span>
+            {relocated.has(f) && (
+              <small className="mt-1 block">
+                {t('当前文件路径')} <span data-i18n-skip="">{f.relativePath}</span>
+              </small>
+            )}
             {f.errorCode && (
               <small className="red">
                 {f.errorCode === 'UPLOAD_NOT_RECOGNIZED' ? t('未识别为图书') : f.errorCode}
@@ -282,6 +282,10 @@ function TaskDetail({ item, hub, phone }: { item: Detail; hub: Transfers; phone:
   const ids = [
     ...new Set(item.files.filter((f) => f.importStatus === 'SUCCEEDED').flatMap((f) => f.bookIds)),
   ];
+  const relocated = new Set(item.files.filter((file) =>
+    !phone && file.publicationStatus === 'PUBLISHED' && file.originalPath &&
+    [item.targetDirectory, file.originalPath].filter(Boolean).join('/') !== file.relativePath
+  ));
   const saved = item.files.some((f) => f.publicationStatus === 'PUBLISHED');
   const step =
     stage(item) === 'done'
@@ -311,7 +315,7 @@ function TaskDetail({ item, hub, phone }: { item: Detail; hub: Transfers; phone:
         <State item={item} />
       </div>
       <div className="destination">
-        <small>{t('保存位置')}</small>
+        <small>{t(relocated.size ? '接收时的保存位置' : '保存位置')}</small>
         <strong data-i18n-skip="">
           <FolderOpen />
           {locationName(item)}
@@ -370,7 +374,7 @@ function TaskDetail({ item, hub, phone }: { item: Detail; hub: Transfers; phone:
         )}
       </div>
       <div className="tree">
-        <Tree files={failedOnly && failed.length ? failed : item.files} />
+        <Tree files={failedOnly && failed.length ? failed : item.files} relocated={relocated} />
       </div>
       {hub.retryFailed && (
         <footer>

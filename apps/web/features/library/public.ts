@@ -24,6 +24,8 @@ export {
   serializableSmartFilterRules,
   smartFilterConditionComplete
 } from './model/smart-filter-rules';
+export { libraryBooksUrl, mapManagementBook } from './api/books';
+export { libraryBatchActions, LibraryBatchDialog, type LibraryBatchAction } from './library-batch-actions';
 export type {
   BookshelfBookSummary,
   LibraryBookSummary,
@@ -31,6 +33,7 @@ export type {
 } from './api/books';
 export { fetchLibraryNavigationSources } from './api/library-sources';
 export {
+  updateBulkBookMetadata,
   updateBulkBookShelfMembership,
   updateBulkBookCovers,
   type BulkBookCoverResult

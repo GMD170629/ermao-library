@@ -1,4 +1,5 @@
-export { fetchLibraryResource, mapBookView, mapReadableResourceView } from './api/client';
+export { assetDownloadUrl, fetchBook, fetchLibraryResource, mapBookView, mapReadableResourceView } from './api/client';
+export { BookMetadataEditor } from './ui/book-metadata-editor';
 export {
   BookActionController,
   type BookActionMenuRequest,

@@ -8,9 +8,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any, cast
 
-from sqlalchemy import case, exists, func, or_, select
+from sqlalchemy import ColumnElement, case, exists, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.authorization import AuthorizationContext, visible_library_ids_statement
 from app.core.exception_diagnostics import capture_exception, record_exception
 from app.core.library_lifecycle import active_book
 from app.models import LibraryBook, LibraryBookMetadata
@@ -29,6 +30,7 @@ from app.modules.organize.infrastructure.runs import job_entity_record
 STATUS_CATEGORIES = ("SUCCESS", "FAILED", "RECOGNIZING", "WAITING")
 
 REASON_ALIASES: dict[str, str] = {
+    "手动选择": "MANUAL_SELECTED",
     "历史手动加入": "MANUAL_SELECTED",
     "手动重新识别": "MANUAL_RECOGNIZE",
     "尚未识别": "UNRECOGNIZED",
@@ -93,20 +95,27 @@ def _json_string_list(value: object) -> list[str]:
         parsed = json.loads(str(value))
     except (TypeError, ValueError, json.JSONDecodeError) as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.organize.infrastructure.job_queries._json_string_list.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.organize.infrastructure.job_queries._json_string_list.failed",
+            error,
+        )
         return []
     if not isinstance(parsed, list):
         return []
     return [str(item) for item in parsed if str(item).strip()]
 
 
-def count_status_categories(db: Session) -> dict[str, int]:
+def count_status_categories(
+    db: Session, scope: tuple[ColumnElement[bool], ...] = ()
+) -> dict[str, int]:
     counts = {category: 0 for category in STATUS_CATEGORIES}
     category_expr = status_category_expression(db)
     rows = db.execute(
         select(category_expr.label("category"), func.count())
         .select_from(OrganizeJob)
         .join(LibraryBook, LibraryBook.id == OrganizeJob.book_id)
+        .where(*scope)
         .group_by(category_expr)
     ).all()
     for category, count in rows:
@@ -234,7 +243,7 @@ def _filter_predicates(
     search: str,
     provider_ids: Sequence[str],
 ) -> list[Any]:
-    predicates: list[Any] = [active_book(OrganizeJob.book_id)]
+    predicates: list[Any] = [active_book(OrganizeJob.book_id.expression)]
     normalized_status = status.strip().upper()
     if normalized_status != "ALL":
         predicates.append(status_category_expression(db) == normalized_status)
@@ -248,6 +257,7 @@ def count_filtered_jobs(
     status: str,
     search: str,
     provider_ids: Sequence[str],
+    scope: tuple[ColumnElement[bool], ...] = (),
 ) -> int:
     stmt = (
         select(func.count())
@@ -258,8 +268,7 @@ def count_filtered_jobs(
     predicates = _filter_predicates(
         db, status=status, search=search, provider_ids=provider_ids
     )
-    if predicates:
-        stmt = stmt.where(*predicates)
+    stmt = stmt.where(*scope, *predicates)
     return int(db.scalar(stmt) or 0)
 
 
@@ -271,6 +280,7 @@ def list_filtered_job_rows(
     status: str,
     search: str,
     provider_ids: Sequence[str],
+    scope: tuple[ColumnElement[bool], ...] = (),
 ) -> list[OrganizeJobListItem]:
     category_expr = status_category_expression(db)
     stmt = (
@@ -292,8 +302,7 @@ def list_filtered_job_rows(
     predicates = _filter_predicates(
         db, status=status, search=search, provider_ids=provider_ids
     )
-    if predicates:
-        stmt = stmt.where(*predicates)
+    stmt = stmt.where(*scope, *predicates)
     rows = db.execute(
         stmt.order_by(
             OrganizeJob.created_at.desc(),
@@ -326,6 +335,24 @@ def list_filtered_job_rows(
     ]
 
 
+def _job_scope(context: AuthorizationContext) -> tuple[ColumnElement[bool], ...]:
+    return (
+        LibraryBook.library_id.in_(visible_library_ids_statement(context)),
+        LibraryBook.visibility_state == "VISIBLE",
+    )
+
+
+def visible_job(
+    db: Session, context: AuthorizationContext, job_id: str
+) -> dict[str, Any] | None:
+    job = db.scalar(
+        select(OrganizeJob)
+        .join(LibraryBook, LibraryBook.id == OrganizeJob.book_id)
+        .where(OrganizeJob.id == job_id, *_job_scope(context))
+    )
+    return job_entity_record(job) if job is not None else None
+
+
 def paginate_organize_jobs(
     db: Session,
     *,
@@ -334,13 +361,24 @@ def paginate_organize_jobs(
     status: str,
     search: str,
     provider_ids: Sequence[str],
+    context: AuthorizationContext | None = None,
+    run_id: str | None = None,
+    library_id: str | None = None,
 ) -> OrganizeJobPageResult:
-    status_counts = count_status_categories(db)
+    scope: tuple[ColumnElement[bool], ...] = ()
+    if context is not None:
+        scope = _job_scope(context)
+    if run_id:
+        scope += (OrganizeJob.run_id == run_id,)
+    if library_id:
+        scope += (LibraryBook.library_id == library_id,)
+    status_counts = count_status_categories(db, scope)
     total = count_filtered_jobs(
         db,
         status=status,
         search=search,
         provider_ids=provider_ids,
+        scope=scope,
     )
     total_pages = max(1, (total + page_size - 1) // page_size)
     page = min(requested_page, total_pages)
@@ -351,6 +389,7 @@ def paginate_organize_jobs(
         status=status,
         search=search,
         provider_ids=provider_ids,
+        scope=scope,
     )
     job_ids = [row.id for row in rows]
     lookups = latest_lookup_rows_by_job(db, job_ids)
@@ -375,13 +414,15 @@ def paginate_organize_jobs(
     )
 
 
-def list_pending_job_rows(db: Session, *, limit: int) -> list[dict[str, Any]]:
+def list_pending_job_rows(
+    db: Session, context: AuthorizationContext, *, limit: int
+) -> list[dict[str, Any]]:
     rows = db.scalars(
         select(OrganizeJob)
         .join(LibraryBook, LibraryBook.id == OrganizeJob.book_id)
         .where(
             OrganizeJob.status == "REVIEWING",
-            LibraryBook.visibility_state == "VISIBLE",
+            *_job_scope(context),
             LibraryBook.curation_state != "DISMISSED",
         )
         .order_by(OrganizeJob.updated_at.desc(), OrganizeJob.id.desc())

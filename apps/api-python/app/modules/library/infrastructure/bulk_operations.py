@@ -346,9 +346,9 @@ class SqlAlchemyBulkBookOperations(BulkBookOperationPort):
                 {"seriesName": "series_name"}.get(field, field)
                 for field in command.fields
             } | ({"tags"} if command.add_tags or command.remove_tags else set())
-            for row in metadata.values():
+            for current in metadata.values():
                 if (
-                    affected & protected_fields(row.protected_fields)
+                    affected & protected_fields(current.protected_fields)
                 ) - command.protected_overrides:
                     raise InvalidBulkBookOperationError("PROTECTED_FIELD")
         now = _now()
@@ -747,7 +747,11 @@ class SqlAlchemyBulkBookOperations(BulkBookOperationPort):
             action="BULK_SHELF_MEMBERSHIP",
             target_type="shelf",
             target_id=shelf.id,
-            summary=f"批量{('加入' if command.membership == 'ADD' else '移除')}书架 {len(changed)} 本图书",
+            summary=(
+                f"批量加入书架 {len(changed)} 本图书"
+                if command.membership == "ADD"
+                else f"批量移除书架 {len(changed)} 本图书"
+            ),
             payload={
                 "bookIds": list(command.book_ids),
                 "shelfId": shelf.id,
@@ -808,7 +812,11 @@ class SqlAlchemyBulkBookOperations(BulkBookOperationPort):
             action="BULK_READING_STATUS",
             target_type="books",
             target_id=None,
-            summary=f"批量设置 {len(affected_books)} 本图书为{('未读' if command.status == 'UNREAD' else '已读')}",
+            summary=(
+                f"批量设置 {len(affected_books)} 本图书为未读"
+                if command.status == "UNREAD"
+                else f"批量设置 {len(affected_books)} 本图书为已读"
+            ),
             payload={"bookIds": list(command.book_ids), "status": command.status},
             inverse={
                 "status": [

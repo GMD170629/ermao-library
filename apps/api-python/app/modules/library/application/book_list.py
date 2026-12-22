@@ -9,7 +9,7 @@ from app.modules.library.application.filter_ast import FilterExpression
 
 MAX_LIBRARY_PAGE_SIZE = 500
 BookListProjection = Literal[
-    "full", "bookshelf", "management", "search", "import-status"
+    "full", "bookshelf", "management", "admin", "search", "import-status"
 ]
 
 
@@ -31,6 +31,7 @@ class BookListQuery:
     new_import: bool = False
     filter_expression: FilterExpression | None = None
     projection: BookListProjection = "full"
+    library_id: str | None = None
 
 
 @dataclass(frozen=True)

@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -311,13 +312,20 @@ def sender(request: Request, taskId: str | None = None, db: Session = Depends(ge
         )
         if row.ended_at and not items:
             raise LookupError("WIFI_SESSION_NOT_FOUND")
+        # A sender sees its upload names, never the recipient's later moves.
+        files = details.get(taskId) if taskId else None
         return SuccessEnvelope(
             data=SenderState(
                 libraryName=row.name,
                 targetDirectory=row.directory,
                 ended=bool(row.ended_at),
                 items=[Summary.model_validate(item) for item in items],
-                files=details.get(taskId) if taskId else None,
+                files=[
+                    replace(file, relativePath=file.originalPath or file.relativePath)
+                    for file in files
+                ]
+                if files is not None
+                else None,
             )
         )
     except (LookupError, ValueError) as exc:

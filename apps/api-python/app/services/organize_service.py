@@ -22,6 +22,7 @@ from app.core.exception_diagnostics import capture_exception, record_exception
 from app.core.time import now_timestamp_ms
 from app.modules.metadata.application.commands import MetadataWriteTransaction
 from app.modules.metadata.application.rate_limits import AutomaticMetadataRequestGate
+from app.modules.metadata.domain.providers import douban_base_url
 from app.modules.metadata.infrastructure import external_cache as metadata_cache
 from app.modules.metadata.infrastructure.short_writes import (
     metadata_short_write_session,
@@ -633,10 +634,6 @@ def douban_crawler_headers(config: dict[str, Any]) -> dict[str, str]:
         or "ShukuStarship/0.1 (+https://github.com/GMD170629/ermao-library)",
         "Referer": "https://book.douban.com",
     }
-
-
-def douban_base_url(config: dict[str, Any]) -> str:
-    return string_value(config.get("baseUrl")).rstrip("/") or "https://book.douban.com"
 
 
 def fetch_text(

@@ -1,5 +1,6 @@
 'use client';
 
+import { fetchMetadataProviders } from '../organize/public';
 import type { MetadataIdentity } from './model/book-contents';
 import { MetadataIdentitySummary } from './ui/metadata-identity-summary';
 
@@ -20,7 +21,6 @@ import { useI18n as useAttributeI18n } from '@/i18n/provider';
 import { completeMetadataApply } from './application/metadata-apply-completion';
 import {
   applyRecognizedMetadata,
-  fetchMetadataProviders,
   searchSourceNodeMetadata
 } from './api/client';
 import type { SourceNodeMetadataCandidate } from './model/book-contents';
@@ -144,12 +144,13 @@ export function MetadataLookupModal({ book, currentResourceId, fixedScope = null
     const controller = new AbortController();
     void fetchMetadataProviders(controller.signal)
       .then(({ providers: nextProviders }) => {
+        if (controller.signal.aborted) return;
         const nextEnabledProviderIds = nextProviders.filter((provider) => provider.enabled).map((provider) => provider.id);
         setProviders(nextProviders);
         setEnabledProviderIds(nextEnabledProviderIds);
         setSource(initialSource(nextProviders));
       })
-      .catch((reason) => { if (!controller.signal.aborted) setError(i18nAttribute(reason instanceof Error ? reason.message : '读取元数据插件失败')); });
+      .catch(() => { if (!controller.signal.aborted) setError(i18nAttribute('读取元数据插件失败')); });
     return () => {
       controller.abort();
       searchControllerRef.current?.abort();

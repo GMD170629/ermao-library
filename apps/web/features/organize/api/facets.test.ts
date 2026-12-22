@@ -51,9 +51,9 @@ test('uses only canonical facet endpoints for list, rename and merge', async () 
   const requests: Array<{ url: string; init?: RequestInit }> = [];
   globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
     requests.push({ url: String(input), init });
-    const data = String(input).includes('?')
-      ? { facets: [], page: 1, pageSize: 20, total: 0, totalPages: 1 }
-      : { operation: { id: 'op-1' } };
+    const data = init?.method === 'PATCH' ? { facetId: 'facet/author' }
+      : init?.method === 'POST' ? { targetId: 'tag-target', mergedIds: ['tag-source'] }
+      : { facets: [], page: 1, pageSize: 20, total: 0, totalPages: 1 };
     return new Response(JSON.stringify({ ok: true, data }), {
       status: 200,
       headers: { 'content-type': 'application/json' }
@@ -61,18 +61,18 @@ test('uses only canonical facet endpoints for list, rename and merge', async () 
   };
   try {
     await fetchLibraryFacets({ kind: 'TAG', page: 1, pageSize: 20, search: '科幻' });
-    await renameLibraryFacet('facet/author', '新作者');
-    await mergeLibraryFacets({
-      kind: 'TAG',
-      targetId: 'tag-target',
-      sourceIds: ['tag-source']
-    });
+    const { signal } = new AbortController();
+    await renameLibraryFacet({ id: 'facet/author', kind: 'AUTHOR', editVersion: '1' }, '新作者', { signal });
+    await mergeLibraryFacets(
+      { id: 'tag-target', kind: 'TAG', editVersion: '2' },
+      [{ id: 'tag-source', kind: 'TAG', editVersion: '3' }], { signal }
+    );
 
     assert.match(requests[0]?.url ?? '', /^\/api\/library\/facets\?/);
     assert.match(requests[0]?.url ?? '', /search=%E7%A7%91%E5%B9%BB/);
-    assert.equal(requests[1]?.url, '/api/library/facets/facet%2Fauthor');
+    assert.equal(requests[1]?.url, '/api/library/facets/facet%2Fauthor?version=1');
     assert.equal(requests[1]?.init?.method, 'PATCH');
-    assert.equal(requests[2]?.url, '/api/library/facets/merge');
+    assert.equal(requests[2]?.url, '/api/library/facets/merge?version=2&version=3');
     assert.equal(requests[2]?.init?.method, 'POST');
     assert.deepEqual(JSON.parse(String(requests[2]?.init?.body)), {
       kind: 'TAG',

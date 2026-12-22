@@ -18,6 +18,7 @@ from app.services.metadata_provider_registry import (
     metadata_provider_registry,
     persist_metadata_provider_update,
     prepare_metadata_provider_update,
+    update_metadata_provider,
     update_metadata_provider_order,
 )
 from app.services.metadata_provider_registry import (
@@ -96,6 +97,27 @@ def test_provider_network_test_runs_after_the_read_transaction_is_closed(
 
             assert result == {"ok": True, "message": "连接正常"}
             assert provider["lastTestStatus"] == "ok"
+            unchanged = update_metadata_provider(db, "douban", {"config": provider["config"]})
+            assert unchanged["lastTestAt"] == provider["lastTestAt"]
+            changed = update_metadata_provider(
+                db, "douban", {"config": {"baseUrl": "https://example.invalid"}}
+            )
+            assert changed["lastTestAt"] is None
+            assert changed["lastTestStatus"] is None
+            assert changed["lastError"] is None
+
+            def concurrent_edit(_config):
+                with Session(engine) as writer:
+                    update_metadata_provider(
+                        writer, "douban", {"config": {"baseUrl": "https://new.invalid"}}
+                    )
+                return {"ok": True, "message": "连接正常"}
+
+            monkeypatch.setattr(plugin, "test", concurrent_edit)
+            stale, latest = run_metadata_provider_test(db, "douban")
+            assert not stale["ok"]
+            assert latest["config"]["baseUrl"] == "https://new.invalid"
+            assert latest["lastTestStatus"] is None
     finally:
         engine.dispose()
 
@@ -196,3 +218,21 @@ def test_generate_switch_defaults_off_and_reuses_existing_configuration(db_sessi
         assert saved["config"]["baseUrl"] == "http://model.test" and saved["enabled"] is True
     with pytest.raises(MetadataProviderRequestError):
         prepare_metadata_provider_update(db_session, "ai", {"config": {"generateEnabled": "true"}})
+
+
+def test_douban_connection_test_uses_same_address_as_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from urllib.request import Request
+
+    requests: list[str] = []
+
+    def open_test(request: Request, *, timeout: float):
+        requests.append(request.full_url)
+        return nullcontext(SimpleNamespace(status=200))
+
+    monkeypatch.setattr("app.services.metadata_provider_registry.urlopen", open_test)
+    plugin = metadata_provider_registry().require("douban")
+    assert plugin.test({"baseUrl": " https://example.invalid/catalog/ "})["ok"]
+    assert plugin.test({})["ok"]
+    assert requests == ["https://example.invalid/catalog/", "https://book.douban.com/"]

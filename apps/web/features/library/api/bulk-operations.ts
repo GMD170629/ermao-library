@@ -108,9 +108,10 @@ export function parseBulkFindReplacePreview(value: unknown): BulkFindReplacePrev
   };
 }
 
-async function postJson(path: string, body: object, fallback: string): Promise<unknown> {
+async function postJson(path: string, body: object, fallback: string, signal?: AbortSignal): Promise<unknown> {
   const response = await fetch(path, {
     method: 'POST',
+    signal,
     headers: { 'Content-Type': 'application/json' },
     credentials: 'same-origin',
     body: JSON.stringify(body)
@@ -150,12 +151,12 @@ export async function deleteBulkBookSources(input: {
 }
 
 export async function previewBulkBookFindReplace(
-  input: BulkFindReplaceInput
+  input: BulkFindReplaceInput, signal?: AbortSignal
 ): Promise<BulkFindReplacePreview> {
   return parseBulkFindReplacePreview(await postJson(
     '/api/library/operations/books/find-replace-preview',
     input,
-    '生成预览失败'
+    '生成预览失败', signal
   ));
 }
 

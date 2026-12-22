@@ -7,9 +7,9 @@ import { SettingsCenterShell } from './settings-center-shell';
 import { SettingsTabs } from './settings-tabs';
 import { useI18n as useAttributeI18n } from '@/i18n/provider';
 
-const ClassificationManagementPanel = dynamic(() => import('../../organize/classification-management-panel').then((module) => module.ClassificationManagementPanel));
+const ClassificationManagementPanel = dynamic(() => import('../../organize/public').then((module) => module.ClassificationManagementPanel));
 const RecognitionSettingsPanel = dynamic(() => import('../../organize/recognition-settings-panel').then((module) => module.RecognitionSettingsPanel));
-const MetadataProvidersPanel = dynamic(() => import('../../organize/metadata-providers-panel').then((module) => module.MetadataProvidersPanel));
+const MetadataProvidersPanel = dynamic(() => import('../../organize/public').then((module) => module.MetadataProvidersPanel));
 
 export function OrganizeSettingsPage() {
   const { t: i18nAttribute } = useAttributeI18n();

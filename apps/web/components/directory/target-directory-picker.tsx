@@ -229,7 +229,7 @@ export function TargetDirectoryPicker({
           <ChevronDown size={16} className={cn('shrink-0 text-slate-400 transition', open && 'rotate-180')} />
         </button>
       </label>
-      <div className={cn('mt-2 text-xs leading-5', value ? (selectedAutoImport ? 'text-emerald-700' : 'text-amber-700') : showRequiredState ? 'text-red-600' : 'text-slate-500')}>
+      {(value || showRequiredState) && <div className={cn('mt-2 text-xs leading-5', value ? (selectedAutoImport ? 'text-emerald-700' : 'text-amber-700') : showRequiredState ? 'text-red-600' : 'text-slate-500')}>
         {value
           ? processingMode === 'queue'
             ? i18nExpression("上传文件会由后台自动处理并导入书库")
@@ -237,7 +237,7 @@ export function TargetDirectoryPicker({
               ? i18nExpression("保存到书库后会由扫描器自动识别")
               : i18nExpression("该目录不属于已启用的书库，文件将只保存不入库")
           : requiredMessage}
-      </div>
+      </div>}
       {open ? (
         <div className="absolute left-0 right-0 top-full z-50 mt-2 rounded-2xl border border-slate-200 bg-white p-3 text-sm text-slate-700 shadow-xl shadow-slate-200/60">
           <div className="mb-2 flex items-center justify-between gap-3">
@@ -330,10 +330,10 @@ function TargetDirectoryNodeRow({
         </button>
         <button type="button" disabled={!node.readable} onClick={() => onSelect(node.path)} className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-not-allowed disabled:opacity-50">
           <FolderOpen size={15} className="shrink-0" />
-          <span className="truncate" title={node.path}>{node.mountedOnly && node.path === '/' ? i18nExpression('已挂载目录') : displayName}</span>
+          <span className={allowedRootPaths.length ? 'min-w-0 whitespace-normal break-all' : 'truncate'} title={node.path} data-i18n-skip="">{node.mountedOnly && node.path === '/' ? i18nExpression('已挂载目录') : displayName}</span>
         </button>
-        {autoImport ? <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700"><I18nText>自动入库</I18nText></span> : null}
-        <DirectoryMountBadge path={node.path} mountRoot={node.mountRoot} />
+        {!allowedRootPaths.length && autoImport ? <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700"><I18nText>自动入库</I18nText></span> : null}
+        {!allowedRootPaths.length && <DirectoryMountBadge path={node.path} mountRoot={node.mountRoot} />}
         {!node.readable && !(node.mountedOnly && node.path === '/') ? <span className="shrink-0 text-xs text-slate-400"><I18nText>不可读取</I18nText></span> : null}
         {loadingPath === node.path ? <span className="shrink-0 text-xs text-slate-400"><I18nText>读取中</I18nText></span> : null}
       </div>

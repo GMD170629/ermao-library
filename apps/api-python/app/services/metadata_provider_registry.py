@@ -17,7 +17,11 @@ from app.core.exception_diagnostics import capture_exception, record_exception
 from app.core.i18n import configured_locale
 from app.modules.metadata.application.commands import MetadataWriteTransaction
 from app.modules.metadata.application.rate_limits import AutomaticMetadataRequestGate
-from app.modules.metadata.domain.providers import BUILTIN_MANIFESTS, ProviderManifest
+from app.modules.metadata.domain.providers import (
+    BUILTIN_MANIFESTS,
+    ProviderManifest,
+    douban_base_url,
+)
 from app.modules.metadata.infrastructure.ai_client import (
     identify_metadata,
     model_configured,
@@ -146,7 +150,7 @@ class BuiltinMetadataProvider:
         provider_id = self.manifest.id
         if provider_id == "douban":
             request = UrlRequest(
-                "https://book.douban.com/",
+                f"{douban_base_url(config)}/",
                 headers={
                     "Accept": "text/html,*/*",
                     "User-Agent": str(
@@ -433,6 +437,7 @@ def prepare_metadata_provider_update(
     write = prepare_provider_update_write(
         source_id=str(source["id"]),
         config_json=_json_text(next_config),
+        changed=next_config != current_config,
         now=now,
     )
     return PreparedMetadataProviderUpdate(
@@ -468,6 +473,10 @@ class MetadataProviderTestRejected(RuntimeError):
     """Observed provider/configuration rejection, with no invented lower cause."""
 
 
+def _provider_test_message(locale: str, chinese: str, english: str) -> str:
+    return english if locale == "en-US" else chinese
+
+
 def test_metadata_provider(
     db: Session, provider_id: str
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -480,8 +489,10 @@ def test_metadata_provider(
     source_id = str(source["id"])
     source_updated_at = source.get("updatedAt")
     locale = configured_locale(db)
-    failure_message = "Provider test failed" if locale == "en-US" else "连接测试失败"
-    configuration_message = "Provider configuration rejected" if locale == "en-US" else "插件配置校验失败"
+    failure_message = _provider_test_message(locale, "连接测试失败", "Provider test failed")
+    configuration_message = _provider_test_message(
+        locale, "插件配置校验失败", "Provider configuration rejected"
+    )
     if not isinstance(source_updated_at, datetime):
         # Treat malformed persisted configuration as a domain validation error.
         raise TypeError("METADATA_PROVIDER_UPDATED_AT_MISSING")
@@ -508,7 +519,7 @@ def test_metadata_provider(
     status = "ok" if result.get("ok") else "failed"
     error = None if result.get("ok") else str(result.get("message") or "连接测试失败")
     with MetadataWriteTransaction(db):
-        update_source_test_result(
+        recorded = update_source_test_result(
             db,
             source_id,
             expected_updated_at=source_updated_at,
@@ -517,6 +528,13 @@ def test_metadata_provider(
             now=now,
         )
     provider = get_metadata_provider(db, provider_id)
+    if not recorded:
+        message = _provider_test_message(
+            locale,
+            "测试期间数据源已更新，请重新测试",
+            "Source settings changed during the test. Run it again.",
+        )
+        return {"ok": False, "message": message}, provider or {}
     return result, provider or {}
 
 
