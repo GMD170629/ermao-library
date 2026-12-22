@@ -243,7 +243,7 @@ export function UsersPermissionsPage() {
 
   if (forbidden) {
     return (
-      <SettingsCenterShell title="用户管理" description="仅管理员可以查看和修改用户、角色与书库范围。">
+      <SettingsCenterShell title="用户与权限" description="仅管理员可以查看和修改用户、角色与书库范围。">
         <div className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-6 text-sm text-amber-900" role="alert">
           {t('你没有管理用户与权限的权限。')}
         </div>
@@ -253,7 +253,7 @@ export function UsersPermissionsPage() {
 
   return (
     <SettingsCenterShell
-      title="用户管理"
+      title="用户与权限"
       description="管理账户状态、系统管理能力和每位用户可访问的书库来源。"
       actions={(
         <Button onClick={startCreating}>

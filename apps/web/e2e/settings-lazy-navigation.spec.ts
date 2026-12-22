@@ -138,7 +138,7 @@ test('recognition settings save only writable policy fields and retain saved val
       updatedAt: '2026-09-10T00:00:00Z'
     } } } });
   });
-  await page.goto('/settings/organize?tab=recognition');
+  await page.goto('/settings/recognition?tab=recognition');
   await page.getByRole('switch', { name: '定时执行识别', exact: true }).click();
   await page.getByRole('button', { name: '识别任务执行间隔', exact: true }).click();
   await page.getByRole('option', { name: '每天', exact: true }).click();
@@ -192,6 +192,7 @@ for (const scenario of [
       await route.fulfill({ json: { ok: true, data: { connected: true, message: 'SMTP connection verified' } } });
     });
     await page.goto('/settings/email?tab=smtp');
+    await expect(page).toHaveURL(/\/settings\/services\?tab=smtp$/);
     await expect(page.getByLabel('SMTP 主机', { exact: true })).toHaveValue(writable.host);
     await page.getByLabel('SMTP 密码', { exact: true }).fill(scenario.password);
     if (scenario.clear) await page.getByRole('button', { name: '保存时清除 SMTP 密码', exact: true }).click();
@@ -292,11 +293,11 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
 }
 
 test('settings tab starts its selected animation before the route is confirmed', async ({ page }) => {
-  await page.goto('/settings/organize?tab=queue');
-  const providersTab = page.locator('a[href="/settings/organize?tab=providers"]');
+  await page.goto('/settings/recognition');
+  const providersTab = page.locator('a[href="/settings/recognition?tab=providers"]');
   await expect(providersTab).toHaveCount(1);
 
-  await page.route(/\/settings\/organize(?:\?.*)?$/, async (route) => {
+  await page.route(/\/settings\/recognition(?:\?.*)?$/, async (route) => {
     if (new URL(route.request().url()).searchParams.get('tab') === 'providers') {
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
@@ -312,10 +313,10 @@ test('settings tab starts its selected animation before the route is confirmed',
 
 test('settings navigation keeps session and shelves stable while tabs load on demand', async ({ page }) => {
   const counts = await mockSettingsApi(page);
-  await page.goto('/settings/organize?tab=queue');
+  await page.goto('/settings/queue');
   await expect.poll(() => requestCount(counts, '/api/organize/jobs')).toBeGreaterThan(0);
   await expect.poll(() => requestCount(counts, '/api/auth/me')).toBeGreaterThan(0);
-  await expect.poll(() => requestCount(counts, '/api/shelves/navigation')).toBeGreaterThan(0);
+  expect(requestCount(counts, '/api/shelves/navigation')).toBe(0);
   await page.waitForTimeout(750);
   const initialJobsRequests = requestCount(counts, '/api/organize/jobs');
   const initialAuthRequests = requestCount(counts, '/api/auth/me');
@@ -325,26 +326,38 @@ test('settings navigation keeps session and shelves stable while tabs load on de
   expect(requestCount(counts, '/api/organize/policy')).toBe(0);
   expect(requestCount(counts, '/api/organize/candidates')).toBe(0);
 
-  await page.locator('a[href="/settings/organize?tab=providers"]').click();
-  await expect.poll(() => requestCount(counts, '/api/metadata/providers')).toBeGreaterThan(0);
-  await page.locator('a[href="/settings/organize?tab=categories"]').click();
-  await expect.poll(() => requestCount(counts, '/api/library/facets')).toBeGreaterThan(0);
-  await page.locator('a[href="/settings/organize?tab=recognition"]').click();
+  await expect(page).toHaveURL(/\/settings\/queue$/);
+  async function navigate(name: string) {
+    const menu = page.getByRole('button', { name: '打开导航菜单' });
+    if (await menu.isVisible()) await menu.click();
+    await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name, exact: true }).click();
+  }
+
+  await navigate('识别设置');
   await expect.poll(() => requestCount(counts, '/api/organize/policy')).toBeGreaterThan(0);
   await expect.poll(() => requestCount(counts, '/api/organize/candidates')).toBeGreaterThan(0);
-  await page.locator('a[href="/settings/organize?tab=queue"]').click();
+  await expect(page.locator('a[href="/settings/recognition?tab=queue"],a[href="/settings/recognition?tab=categories"]')).toHaveCount(0);
+  await page.locator('a[href="/settings/recognition?tab=providers"]').click();
+  await expect.poll(() => requestCount(counts, '/api/metadata/providers')).toBeGreaterThan(0);
+  expect(requestCount(counts, '/api/organize/jobs')).toBe(initialJobsRequests);
+  expect(requestCount(counts, '/api/library/facets')).toBe(0);
+  await navigate('元数据管理');
+  await expect.poll(() => requestCount(counts, '/api/library/facets')).toBeGreaterThan(0);
+  await navigate('任务与记录');
+  await page.getByRole('link', { name: '整理队列', exact: true }).click();
   await expect.poll(() => requestCount(counts, '/api/organize/jobs')).toBeGreaterThan(initialJobsRequests);
 
-  await page
-    .getByRole('navigation', { name: '设置分类' })
-    .getByRole('link', { name: '邮件与 Kindle' })
-    .click();
+  await navigate('Kindle 推送');
   await expect.poll(() => requestCount(counts, '/api/kindle-settings')).toBeGreaterThan(0);
   expect(requestCount(counts, '/api/email-settings')).toBe(0);
   expect(requestCount(counts, '/api/kindle-send-tasks')).toBe(0);
 
-  await page.locator('a[href="/settings/email?tab=smtp"]').click();
+  await page.getByRole('link', { name: '配置 SMTP 发件服务' }).click();
+  await expect(page).toHaveURL(/\/settings\/services\?tab=smtp$/);
   await expect.poll(() => requestCount(counts, '/api/email-settings')).toBeGreaterThan(0);
+  expect(requestCount(counts, '/api/system-settings/opds')).toBe(0);
+  expect(requestCount(counts, '/api/automation/settings')).toBe(0);
+  await navigate('Kindle 推送');
   await page.locator('a[href="/settings/email?tab=queue"]').click();
   await expect.poll(() => requestCount(counts, '/api/kindle-send-tasks')).toBeGreaterThan(0);
 
@@ -368,6 +381,8 @@ test('settings navigation keeps session and shelves stable while tabs load on de
       page.locator('aside').first().getByText('Updated settings user', { exact: true })
     ).toBeVisible();
   }
+  expect(requestCount(counts, '/api/shelves/navigation')).toBe(initialShelfRequests);
+  await page.getByRole('link', { name: '返回阅读', exact: true }).click();
   await expect.poll(() => requestCount(counts, '/api/shelves/navigation')).toBe(initialShelfRequests + 1);
   expect(requestCount(counts, '/api/auth/me')).toBe(initialAuthRequests);
 });
@@ -375,26 +390,31 @@ test('settings navigation keeps session and shelves stable while tabs load on de
 test('library import sections fetch only when their tab mounts and refresh after remount', async ({ page }) => {
   const counts = await mockSettingsApi(page);
   await page.goto('/settings/library');
+  await expect.poll(() => requestCount(counts, '/api/libraries')).toBeGreaterThan(0);
+  expect(requestCount(counts, '/api/library-import-tasks')).toBe(0);
+  expect(requestCount(counts, '/api/libraries/tree')).toBe(0);
+  expect(requestCount(counts, '/api/system-settings')).toBe(0);
+  expect(requestCount(counts, '/api/system-settings/library-scan')).toBe(0);
+
+  const tabs = page.getByRole('navigation', { name: '页面分区' });
+  await expect(tabs.getByRole('link')).toHaveText(['书库来源', '自动扫描', '导入偏好', '字段定义']);
+  await tabs.getByRole('link', { name: '导入偏好' }).click();
+  await expect.poll(() => requestCount(counts, '/api/system-settings')).toBeGreaterThan(0);
+  expect(requestCount(counts, '/api/library-import-tasks')).toBe(0);
+  await page.goto('/settings/tasks');
+  await expect(page).toHaveURL(/\/settings\/tasks$/);
   await expect.poll(() => requestCount(counts, '/api/library-import-tasks')).toBeGreaterThan(0);
   const initialImportTaskRequests = requestCount(counts, '/api/library-import-tasks');
-  expect(requestCount(counts, '/api/libraries/tree')).toBe(0);
-  expect(requestCount(counts, '/api/libraries')).toBeGreaterThan(0);
-  expect(requestCount(counts, '/api/system-settings')).toBe(0);
-
-  await expect(page.getByRole('tab', { name: '文件管理' })).toHaveCount(0);
-  await expect(page.getByRole('tab')).toHaveCount(4);
-  await page.getByRole('tab', { name: '书库' }).click();
-  await expect.poll(() => requestCount(counts, '/api/libraries')).toBeGreaterThan(0);
-  await page.getByRole('tab', { name: '偏好设置' }).click();
-  await expect.poll(() => requestCount(counts, '/api/system-settings')).toBeGreaterThan(0);
-  await page.getByRole('tab', { name: '导入记录' }).click();
+  await tabs.getByRole('link', { name: '整理队列' }).click();
+  await expect.poll(() => requestCount(counts, '/api/organize/jobs')).toBeGreaterThan(0);
+  await tabs.getByRole('link', { name: '扫描与导入' }).click();
   await expect.poll(() => requestCount(counts, '/api/library-import-tasks')).toBeGreaterThan(initialImportTaskRequests);
   expect(requestCount(counts, '/api/libraries/tree')).toBe(0);
 });
 
 test('new library shows expanded scan rules with a 10 KB minimum by default', async ({ page }) => {
   await page.goto('/settings/library');
-  await page.getByRole('tab', { name: '书库' }).click();
+  await page.locator('main').getByRole('link', { name: '书库来源' }).click();
   await page.getByRole('button', { name: '新增书库' }).click();
 
   const folderPath = page.getByRole('combobox', { name: '书库路径' });
@@ -412,7 +432,7 @@ test('new library shows expanded scan rules with a 10 KB minimum by default', as
   for (const width of [1920, 1440, 834, 390]) {
     await page.setViewportSize({ width, height: 1100 });
     const formBounds = await form.boundingBox();
-    const tabBounds = await page.getByRole('tablist').boundingBox();
+    const tabBounds = await page.getByRole('navigation', { name: '页面分区' }).boundingBox();
     expect(formBounds).not.toBeNull();
     expect(tabBounds).not.toBeNull();
     expect(formBounds?.x).toBe(tabBounds?.x);
@@ -444,7 +464,7 @@ test('new library form labels and compact save fit in English on a narrow screen
   await mockSettingsApi(page, 'en-US');
   await page.setViewportSize({ width: 390, height: 1100 });
   await page.goto('/settings/library');
-  await page.getByRole('tab', { name: 'Library', exact: true }).click();
+  await page.locator('main').getByRole('link', { name: 'Library sources', exact: true }).click();
   await page.getByRole('button', { name: 'Add library', exact: true }).click();
   const form = page.locator('form');
   await expect(form.getByText('Minimum file size', { exact: true })).toBeVisible();
@@ -467,7 +487,7 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
       await route.fulfill({ json: { ok: true, data: { library: { ...library, ...route.request().postDataJSON() } } } });
     });
     await page.goto('/settings/library');
-    await page.getByRole('tab', { name: chinese ? '书库' : 'Library', exact: true }).click();
+    await page.locator('main').getByRole('link', { name: chinese ? '书库来源' : 'Library sources', exact: true }).click();
     await page.getByRole('button', { name: chinese ? '新增书库' : 'Add library', exact: true }).click();
     await page.getByRole('button', { name: chinese ? '设置' : 'Settings', exact: true }).click();
     const forms = page.locator('form').filter({ has: page.getByRole('combobox') });
@@ -514,11 +534,23 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
     ] } } }));
     const requests: Route[] = [];
     await page.route('**/api/libraries/library-1/scan', (route) => { requests.push(route); });
+    await page.route('**/api/management/library/index?**', (route) => {
+      expect(new URL(route.request().url()).searchParams.get('libraryId')).toBe('library-1');
+      return route.fulfill({ json: { ok: true, data: { libraries: [{
+        id: 'library-1', name: 'Scan target', enabled: true, books: 1, ready: 1, files: 1, pending: 0,
+        failed: 0, activeTasks: 0, scanState: null, lastScan: null, scanTaskId: null
+      }] } } });
+    });
     await page.goto('/settings/library');
-    await page.getByRole('tab', { name: chinese ? '书库' : 'Library', exact: true }).click();
-    const buttons = page.getByRole('button', { name: chinese ? '扫描' : 'Scan', exact: true });
-    await expect(buttons).toHaveCount(2);
-    await expect(buttons.nth(1)).toBeDisabled();
+    const sources = page.locator('main');
+    await expect(sources.getByText('Disabled library', { exact: true })).toBeVisible();
+    await expect(sources.getByRole('link', { name: /Disabled library/ })).toHaveCount(0);
+    await expect(sources.locator('span[aria-disabled=true]', { hasText: chinese ? '扫描与索引' : 'Scanning and indexing' })).toBeVisible();
+    await sources.getByRole('link', { name: / · Scan target$/ }).click();
+    await expect(page).toHaveURL(/\/settings\/index\?libraryId=library-1/);
+    const buttons = page.getByRole('button', { name: chinese ? '立即扫描' : 'Scan now', exact: true });
+    await expect(buttons).toHaveCount(1);
+    expect(requests).toHaveLength(0);
     await buttons.first().click();
     await expect.poll(() => requests.length).toBe(1);
     await expect(buttons.first()).toBeDisabled();
@@ -558,7 +590,7 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
     await page.route('**/api/libraries', (route) => route.fulfill({ json: { ok: true, data: { libraries } } }));
 
     await page.goto('/settings/library');
-    await page.getByRole('tab', { name: chinese ? '书库' : 'Library', exact: true }).click();
+    await page.locator('main').getByRole('link', { name: chinese ? '书库来源' : 'Library sources', exact: true }).click();
 
     const moveDownFirst = page.getByRole('button', { name: chinese ? '下移First' : 'Move First down', exact: true });
     const moveUpSecond = page.getByRole('button', { name: chinese ? '上移Second' : 'Move Second up', exact: true });
@@ -569,7 +601,7 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
     await returnToReading.click();
     await expect(sidebarLibraries).toHaveText(['First', 'Second']);
     await page.goBack();
-    await page.getByRole('tab', { name: chinese ? '书库' : 'Library', exact: true }).click();
+    await page.locator('main').getByRole('link', { name: chinese ? '书库来源' : 'Library sources', exact: true }).click();
 
     await moveDownFirst.click();
     await expect.poll(() => orderRequests.length).toBe(1);
@@ -583,7 +615,7 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
     await returnToReading.click();
     await expect(sidebarLibraries).toHaveText(['Second', 'First']);
     await page.goBack();
-    await page.getByRole('tab', { name: chinese ? '书库' : 'Library', exact: true }).click();
+    await page.locator('main').getByRole('link', { name: chinese ? '书库来源' : 'Library sources', exact: true }).click();
 
     await page.route('**/api/libraries/order', (route) => route.fulfill({
       status: 503, json: { ok: false, error: { message: 'Unavailable' } }
@@ -602,7 +634,7 @@ test('provider configuration matches recognition order width', async ({ page }) 
     mode: 'builtin', configFields: [], automaticRateLimit: null, config: {}, configuredSecrets: {},
     enabled: true, priority: 1, lastTestAt: null, lastTestStatus: null, lastError: null
   }] } } }));
-  await page.goto('/settings/organize?tab=providers');
+  await page.goto('/settings/recognition?tab=providers');
   const order = page.getByRole('region', { name: '识别数据源', exact: true }).locator('article');
   const configuration = page.getByRole('region', { name: '数据源配置', exact: true });
   await expect(order).toBeVisible();
@@ -624,7 +656,7 @@ test('automatic scan switches keep their thumbs inside the tracks in both states
     json: { ok: true, data: { watchEnabled: true, intervalMinutes: 1440 } }
   }));
   await page.goto('/settings/library');
-  await page.getByRole('tab', { name: '自动扫描' }).click();
+  await page.locator('main').getByRole('link', { name: '自动扫描' }).click();
   const toggles = ['实时监听', '定时扫描书库'].map((name) => page.getByRole('switch', { name, exact: true }));
   await expect(toggles[1]).toBeEnabled();
   for (const width of [1440, 390]) {
@@ -681,7 +713,7 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
       : { tab: 'Automatic scanning', toggle: 'Scheduled library scanning', save: 'Save automatic scan settings', watch: 'Real-time file watching', success: 'Scheduled scans are off.', cadence: 'When enabled, scans all enabled libraries every 24 hours to catch file changes missed during downtime or while monitoring was unavailable.' };
 
     await page.goto('/settings/library');
-    await page.getByRole('tab', { name: labels.tab, exact: true }).click();
+    await page.locator('main').getByRole('link', { name: labels.tab, exact: true }).click();
     const toggle = page.getByRole('switch', { name: labels.toggle, exact: true });
     const save = page.getByRole('button', { name: labels.save, exact: true });
     await expect(toggle).toBeChecked();
@@ -693,7 +725,7 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
     await expect(save).toBeDisabled();
 
     await page.reload();
-    await page.getByRole('tab', { name: labels.tab, exact: true }).click();
+    await page.locator('main').getByRole('link', { name: labels.tab, exact: true }).click();
     await expect(toggle).not.toBeChecked();
     await expect(page.getByRole('switch', { name: labels.watch, exact: true })).toBeChecked();
     await expect(save).toBeDisabled();
@@ -708,7 +740,7 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
 test('library import preferences save after editing ignore patterns', async ({ page }) => {
   const counts = await mockSettingsApi(page);
   await page.goto('/settings/library');
-  await page.getByRole('tab', { name: '偏好设置' }).click();
+  await page.locator('main').getByRole('link', { name: '导入偏好' }).click();
   await expect.poll(() => requestCount(counts, '/api/system-settings')).toBeGreaterThan(0);
 
   const ignorePatterns = page.locator('textarea');
@@ -735,11 +767,13 @@ test('English settings tabs retain route-backed accessibility state', async ({ c
   await context.clearCookies();
   await context.addCookies([{ name: 'shuku_session', value: 'english-settings-session', domain: '127.0.0.1', path: '/' }]);
   await mockSettingsApi(page, 'en-US');
-  await page.goto('/settings/organize?tab=queue');
+  await page.goto('/settings/recognition?tab=recognition');
+  await expect(page).toHaveURL(/\/settings\/recognition\?tab=recognition$/);
 
-  const queueTab = page.locator('a[href="/settings/organize?tab=queue"]');
-  const providersTab = page.locator('a[href="/settings/organize?tab=providers"]');
-  await expect(queueTab).toHaveAttribute('aria-current', 'page');
+  const recognitionTab = page.locator('main a[href="/settings/recognition"]');
+  const providersTab = page.locator('a[href="/settings/recognition?tab=providers"]');
+  await expect(recognitionTab).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByTestId('app-shell-content').getByRole('navigation').getByRole('link')).toHaveCount(2);
   await expect(providersTab).not.toHaveAttribute('aria-current', 'page');
   await providersTab.press('Enter');
   await expect(providersTab).toHaveAttribute('aria-current', 'page');
@@ -758,7 +792,7 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
         queued: 1, running: 0, completed: 0, failed: 0, page: Number(url.searchParams.get('page')), pageSize: 10, total: 21, totalPages: 3
       } } });
     });
-    await page.goto('/settings/library');
+    await page.goto('/settings/tasks');
     const chinese = locale === 'zh-CN';
     const allLibraries = chinese ? '全部书库' : 'All libraries';
     const refresh = page.getByRole('button', { name: chinese ? '刷新' : 'Refresh', exact: true });
@@ -820,7 +854,7 @@ test('import keyword debounce rejects an older slow response and supports empty 
     }
     await route.fulfill({ json: result(keyword) });
   });
-  await page.goto('/settings/library');
+  await page.goto('/settings/tasks');
   await expect(page.getByText('暂无导入任务。', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '书库', exact: true })).toContainText('全部书库');
   const search = page.getByRole('searchbox', { name: '关键字筛选' });
@@ -858,7 +892,7 @@ test('AI completion switch starts off and saves through the existing provider co
     provider = { ...provider, config: body.config };
     return route.fulfill({ json: { ok: true, data: { provider } } });
   });
-  await page.goto('/settings/organize?tab=providers');
+  await page.goto('/settings/recognition?tab=providers');
   await page.getByRole('region', { name: '数据源配置', exact: true }).getByRole('button', { name: '配置', exact: true }).click();
   const toggle = page.getByRole('checkbox', { name: 'AI 模拟补全', exact: true });
   await expect(toggle).not.toBeChecked();
@@ -879,7 +913,7 @@ test('filename template previews fields and persists only the template', async (
     await route.fulfill({ json: { ok: true, data } });
   });
   await page.goto('/settings/library');
-  await page.getByRole('tab', { name: '书库', exact: true }).click();
+  await page.locator('main').getByRole('link', { name: '书库来源', exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const field = page.getByRole('textbox', { name: '文件名元数据模板' });
   await field.fill('{oops}');
@@ -899,4 +933,93 @@ test('filename template previews fields and persists only the template', async (
   const body = (await submission).postDataJSON();
   expect(body.filenameTemplate).toBe(template);
   expect(JSON.stringify(body)).not.toContain(example);
+});
+
+test('import detail, reload, and Back retain the selected scope, filters and results page', async ({ page }) => {
+  const task = {
+    id: 'retry-3', libraryId: 'library-1', libraryName: '主书库', kind: 'IMPORT_BOOK',
+    sourceRelativePath: '新书/待处理.epub', state: 'FAILED', errorSummary: '目录暂不可用', createdAt: '2026-09-10T00:00:00Z'
+  };
+  const seen: URL[] = [];
+  await page.route('**/api/libraries/library-1/import-tasks?**', (route) => {
+    const url = new URL(route.request().url());
+    seen.push(url);
+    return route.fulfill({ json: { ok: true, data: {
+      tasks: [task], queued: 0, running: 0, failed: 21, completed: 0, page: Number(url.searchParams.get('page')),
+      pageSize: 20, total: 21, totalPages: 2
+    } } });
+  });
+  await page.route('**/api/library-import-tasks/retry-3', (route) => route.fulfill({ json: { ok: true, data: { task } } }));
+  await page.goto('/settings/tasks?taskId=retry-3&libraryId=library-1');
+  await expect(page).toHaveURL(/\/settings\/tasks\?taskId=retry-3&libraryId=library-1$/);
+  await page.getByText('技术信息', { exact: true }).click();
+  await expect(page.locator('details[open]')).toContainText('retry-3');
+  const back = page.getByRole('link', { name: '全部导入任务' });
+  await back.click();
+  const search = page.getByRole('searchbox', { name: '关键字筛选' });
+  await search.fill(' 新书 & % ');
+  await expect.poll(() => seen.at(-1)?.searchParams.get('keyword')).toBe('新书 & %');
+  await page.getByRole('button', { name: '按状态筛选' }).click();
+  await page.getByRole('option', { name: '失败', exact: true }).click();
+  await page.getByRole('button', { name: '每页显示数量' }).click();
+  await page.getByRole('option', { name: '20 条/页' }).click();
+  await page.getByRole('button', { name: '下一页' }).click();
+  const list = page.url();
+  const detail = page.getByRole('link', { name: '查看详情 · 新书/待处理.epub' });
+  for (const leave of [() => back.click(), () => page.goBack()]) {
+    await detail.click();
+    await expect(back).toBeVisible();
+    await expect(back).toHaveAttribute('href', new URL(list).pathname + new URL(list).search);
+    await leave();
+    await expect(page).toHaveURL(list);
+    await expect(search).toHaveValue('新书 & %');
+    await expect(detail).toBeVisible();
+    expect(Object.fromEntries(seen.at(-1)!.searchParams)).toEqual({ keyword: '新书 & %', pageSize: '20', state: 'FAILED', page: '2' });
+  }
+  await page.reload();
+  await expect(search).toHaveValue('新书 & %');
+  await expect(page.getByText('2 / 2')).toBeVisible();
+});
+
+test('Kindle saves a personal address without opening the mail service or queue', async ({ page }) => {
+  const counts = await mockSettingsApi(page);
+  let saved = '';
+  await page.route('**/api/kindle-settings', (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    const body = route.request().postDataJSON();
+    expect(body).toEqual({ email: 'me@kindle.com' });
+    saved = body.email;
+    return route.fulfill({ json: { ok: true, data: { kindle: { email: saved } } } });
+  });
+  await page.goto('/settings/email?tab=kindle');
+  await page.getByLabel('Kindle 邮箱', { exact: true }).fill('me@kindle.com');
+  await page.getByRole('button', { name: '保存 Kindle 邮箱' }).click();
+  await expect(page.getByText('Kindle 邮箱已保存')).toBeVisible();
+  expect(saved).toBe('me@kindle.com');
+  expect(requestCount(counts, '/api/email-settings')).toBe(0);
+  expect(requestCount(counts, '/api/kindle-send-tasks')).toBe(0);
+  await page.goto('/settings/email?tab=queue');
+  await expect.poll(() => requestCount(counts, '/api/kindle-send-tasks')).toBeGreaterThan(0);
+  expect(requestCount(counts, '/api/kindle-settings')).toBe(1);
+});
+
+test('the previous OPDS page opens the shared service panel without loading SMTP or MCP', async ({ page }) => {
+  const counts = await mockSettingsApi(page);
+  const edits: unknown[] = [];
+  await page.route('**/api/system-settings/opds', async (route) => {
+    if (route.request().method() === 'PUT') edits.push(route.request().postDataJSON());
+    await route.fulfill({ json: { ok: true, data: { enabled: edits.length === 1, configured: true, publicBaseUrl: 'https://reader.example' } } });
+  });
+  await page.goto('/settings/opds');
+  await expect(page).toHaveURL(/\/settings\/services$/);
+  await expect(page.getByRole('navigation', { name: '页面分区' }).getByRole('link')).toHaveText([
+    '阅读服务（OPDS）', '发件服务（SMTP）', 'MCP 服务'
+  ]);
+  const toggle = page.getByRole('switch');
+  await expect(toggle).toBeEnabled();
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  expect(edits).toEqual([{ enabled: true, publicBaseUrl: 'https://reader.example' }]);
+  expect(requestCount(counts, '/api/email-settings')).toBe(0);
+  expect(requestCount(counts, '/api/automation/settings')).toBe(0);
 });

@@ -2,6 +2,7 @@
 
 import { ArrowUpRight, ChevronLeft, ChevronRight, Inbox, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
+import { librarySettings } from '../../settings/navigation';
 import { useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
@@ -32,7 +33,8 @@ export function LibraryPicker({ value, onChange }: { value: string; onChange: (i
   );
 }
 
-export function Toolbar({ query, children }: {
+export function Toolbar({ query, children, refreshing }: {
+  refreshing?: boolean;
   query: { data: unknown; updated: Date | null; refresh: () => void };
   children?: ReactNode;
 }) {
@@ -44,7 +46,7 @@ export function Toolbar({ query, children }: {
         {query.updated && <span className="text-xs tabular-nums text-[#706A64]">
           {t('更新于 {time}', { time: query.updated.toLocaleTimeString(locale, { timeStyle: 'medium' }) })}
         </span>}
-        <Button variant="secondary" icon={RefreshCw} loading={query.data === undefined} onClick={query.refresh}>刷新</Button>
+        <Button variant="secondary" icon={RefreshCw} loading={refreshing || query.data === undefined} onClick={query.refresh}>刷新</Button>
       </div>
     </div>
   );
@@ -76,7 +78,7 @@ export function Empty({ label, children }: { label: string; children?: ReactNode
 export function NoLibraries() {
   const { t } = useI18n();
   return <Empty label="暂无可见书库">
-    <Link className={actionLink} href="/admin?page=sources">{t('管理书库来源')}<ArrowUpRight size={15} /></Link>
+    <Link className={actionLink} href={librarySettings.folders}>{t('管理书库来源')}<ArrowUpRight size={15} /></Link>
   </Empty>;
 }
 

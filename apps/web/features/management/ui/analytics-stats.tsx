@@ -62,7 +62,7 @@ function Breakdown({ data, libraryId }: { data: LibraryAdminCollectionStats; lib
   const slices = data.formats.map((item, i) => ({ value: item.count, color: palette[i % palette.length] }));
   return <>
     <div className={metricGrid}>
-      <Metric label="图书总数" value={formatNumber(books)} icon={<LibraryBig size={18} />} href={catalogHref('books', { libraryId })} />
+      <Metric label="图书总数" value={formatNumber(books)} icon={<LibraryBig size={18} />} href={catalogHref('table', { libraryId })} />
       <Metric label="可读资源" value={formatNumber(resources)} icon={<BookOpen size={18} />} href={catalogHref('resources', { libraryId, state: 'readable' })} />
       <Metric label="作者" value={formatNumber(data.authors.total)} icon={<UsersRound size={18} />} href={catalogHref('authors', { libraryId })} />
       <Metric label="系列" value={formatNumber(data.series.total)} icon={<Layers size={18} />} href={catalogHref('series', { libraryId })} />
@@ -95,7 +95,7 @@ function Breakdown({ data, libraryId }: { data: LibraryAdminCollectionStats; lib
             <ul className="mt-2 max-h-80 overflow-y-auto">
               {data.libraries.map((library, index) => (
                 <li key={library.id}>
-                  <Link className={chartLink + ' block py-3'} href={catalogHref('books', { libraryId: library.id })} prefetch={false}>
+                  <Link className={chartLink + ' block py-3'} href={catalogHref('table', { libraryId: library.id })} prefetch={false}>
                     <div className="mb-2 flex items-center gap-3 text-sm tabular-nums">
                       <span className="min-w-0 flex-1 break-all font-medium" data-i18n-skip>{library.name}</span>
                       <span>{formatNumber(library.books)}</span>

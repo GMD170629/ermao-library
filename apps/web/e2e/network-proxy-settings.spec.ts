@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { StoredProxy } from '../generated/network-proxy';
 
-test('data and system tabs and unsaved proxy test use the same draft', async ({ page }) => {
+test('network and proxy opens directly and connection tests use the same draft', async ({ page }) => {
   const initial = { connection: null, presets: [], domains: [], presetDomains: { updates: ['ghcr.io'], github: ['github.com'], bangumi: ['bgm.tv'] } };
   let tested: unknown;
   let saved: unknown;
@@ -26,11 +26,16 @@ test('data and system tabs and unsaved proxy test use the same draft', async ({ 
     if (path.endsWith('/network-proxy')) return ok(initial);
     return ok({ shelves: [], settings: {}, libraries: [], backups: [], language: 'zh-CN' });
   });
-  await page.goto('/settings/data');
+  await page.goto('/settings');
+  await expect(page.getByRole('heading', { name: '个人信息' })).toBeVisible();
+  const menu = page.getByRole('button', { name: '打开导航菜单' });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '网络与代理' }).click();
+  await expect(page).toHaveURL(/\/settings\/data$/);
   const content = page.getByTestId('app-shell-content');
-  await expect(content.getByRole('link', { name: '备份与恢复' })).toHaveAttribute('aria-current', 'page');
-  await content.getByRole('link', { name: '网络与代理' }).click();
-  await expect(page).toHaveURL(/tab=proxy$/);
+  await expect(content.getByRole('heading', { name: '网络与代理' })).toBeVisible();
+  await expect(content.getByRole('navigation', { name: '页面分区' })).toHaveCount(0);
+  await expect(content.getByText(/备份与恢复|空间管理/)).toHaveCount(0);
   await expect(content.getByText('使用服务器当前的网络设置测试版本更新、GitHub 和 Bangumi。')).toBeVisible();
   const testConnection = content.getByRole('button', { name: '测试连接' });
   await testConnection.click();
@@ -61,5 +66,5 @@ test('data and system tabs and unsaved proxy test use the same draft', async ({ 
   await expect(content.getByLabel('密码（可选）')).toHaveValue('');
   await expect(content.getByLabel('密码（可选）')).toHaveAttribute('placeholder', '已配置');
   await page.goBack();
-  await expect(content.getByRole('link', { name: '备份与恢复' })).toHaveAttribute('aria-current', 'page');
+  await expect(page).toHaveURL(/\/settings$/);
 });

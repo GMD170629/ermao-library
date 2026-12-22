@@ -76,12 +76,15 @@ for (const locale of ['zh-CN', 'en-US']) {
       undone = true;
       await route.fulfill(ok({ restored: true, operation: { id: 'undo-1', status: 'UNDONE' } }));
     });
-    await page.goto('/admin?page=sources');
+    await page.goto('/settings/library');
     await expect(main.getByText('/books/fiction', { exact: true })).toBeVisible();
     await expect(main.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
     await fits();
-    await link(en ? 'Scanning and indexing' : '扫描与索引').click();
-    await expect(link(en ? 'View tasks' : '查看任务记录')).toHaveAttribute('href', /page=tasks&libraryId=a/);
+    await expect(page).toHaveURL(/\/settings\/library$/);
+    await link(en ? 'Scanning and indexing · 文库 A' : '扫描与索引 · 文库 A').click();
+    await expect(page).toHaveURL(/\/settings\/index\?libraryId=a$/);
+    await expect(link(en ? 'Scanning and indexing' : '扫描与索引')).toHaveAttribute('aria-current', 'page');
+    await expect(link(en ? 'View tasks' : '查看任务记录')).toHaveAttribute('href', /\/settings\/tasks\?libraryId=a/);
     await button(en ? 'Scan now' : '立即扫描').click();
     await expect.poll(() => scans).toBe(1);
     await button(en ? 'Check index' : '核对索引').click();
@@ -89,19 +92,26 @@ for (const locale of ['zh-CN', 'en-US']) {
     expect(repaired).toBe(false);
     await dialog.getByRole('button', { name: en ? 'Confirm repair' : '确认修复' }).click();
     await expect(main.getByText(en ? 'Checked 5 entries, 0 issues' : '已核对 5 条，异常 0 条')).toBeVisible();
-    expect(settingsReads).toBe(0);
-    const toggle = main.getByText(en ? 'Automatic scans' : '自动扫描设置', { exact: true });
-    await toggle.click();
+    await expect(main).toContainText(en ? 'File watching on · Scheduled scans off' : '实时监听已开启 · 定时扫描已关闭');
+    await expect(main.getByRole('switch')).toHaveCount(0);
+    expect(settingsReads).toBe(1);
+    await link(en ? 'Adjust automatic scans' : '调整自动扫描').click();
+    await expect(page).toHaveURL(/\/settings\/library\?tab=scan&from=index&libraryId=a$/);
+    await expect(link(en ? 'Back to scanning and indexing' : '返回扫描与索引')).toHaveAttribute('href',
+      '/settings/index?libraryId=a');
     const watch = main.getByRole('switch').first();
     await expect(watch).toBeChecked();
     await watch.click();
-    await toggle.click();
-    await toggle.click();
+    await expect(link(en ? 'Automatic scanning' : '自动扫描')).toHaveAttribute('aria-current', 'page');
     await expect(watch).not.toBeChecked();
-    expect(settingsReads).toBe(1);
+    expect(settingsReads).toBe(2);
     await fits();
-    await link(en ? 'Activity history' : '操作历史').click();
-    await expect(link(en ? 'View move task' : '查看移动任务')).toHaveAttribute('href', /page=tasks&view=moves&operationId=move-1/);
+    await link(en ? 'Back to scanning and indexing' : '返回扫描与索引').click();
+    await expect(page).toHaveURL(/\/settings\/index\?libraryId=a$/);
+    await page.goto('/settings/history');
+    await expect(link(en ? 'Activity history' : '操作历史')).toHaveAttribute('aria-current', 'page');
+    await expect(link(en ? 'Scans and imports' : '扫描与导入')).toBeVisible();
+    await expect(link(en ? 'View move task' : '查看移动任务')).toHaveAttribute('href', /\/settings\/moves\?operationId=move-1/);
     await expect(main.getByText('旧/读本.epub → 新/读本.epub')).toBeVisible();
     await button(en ? 'Undo' : '撤销').click();
     await expect(dialog).toContainText('海明威');
@@ -125,9 +135,9 @@ for (const locale of ['zh-CN', 'en-US']) {
       expect(new URL(route.request().url()).searchParams.get('libraryId')).toBe('a');
       return route.fulfill(ok(attempts < 2 ? { items: books, total: 2 } : { items: [], total: 0 }));
     });
-    await page.goto('/admin?page=trash&libraryId=a');
+    await page.goto('/settings/trash?libraryId=a');
     await expect(main.getByText('星河 a')).toBeVisible();
-    await expect(main.getByRole('link', { name: en ? 'Scanning and indexing' : '扫描与索引' })).toHaveAttribute('href', /page=index&libraryId=a/);
+    await expect(main.getByRole('link', { name: en ? 'Book table' : '图书表格', exact: true })).toHaveAttribute('href', /\/settings\/table\?libraryId=a/);
     await main.getByRole('checkbox', { name: en ? /Select page/ : /全选本页/ }).check();
     await button(en ? 'Restore selected (2)' : '恢复已选 2 本').click();
     await expect(dialog).toContainText('星河 b');
@@ -156,7 +166,7 @@ for (const locale of ['zh-CN', 'en-US']) {
         message: '备份存储不足', params: { messageEn: 'Backup storage full' }
       } } });
     });
-    await page.goto('/admin?page=backups');
+    await page.goto('/settings/backups');
     await expect(main.getByText('snapshot.zip', { exact: true })).toBeVisible();
     await fits();
     await link(en ? 'Migration preflight' : '迁移预检').first().click();
@@ -192,7 +202,7 @@ test('a rejected toggle preserves the actual source state and shows a retryable 
     expect(route.request().postDataJSON()).toEqual({ enabled: false });
     await route.fulfill({ status: 409, json: { ok: false, error: { message: '书库状态已变化' } } });
   });
-  await page.goto('/admin?page=sources');
+  await page.goto('/settings/library');
   const toggle = main.getByRole('switch');
   await toggle.click();
   await expect(main.getByRole('alert')).toHaveText('书库状态已变化');
@@ -208,7 +218,7 @@ test('an ordinary reader cannot reach maintenance or request archives', async ({
   page.on('request', (req) => {
     if (/\/api\/(backups|management\/library|libraries)/.test(req.url())) reads.push(req.url());
   });
-  await page.goto('/admin?page=migration&mode=import&archive=snapshot');
+  await page.goto('/settings/migration?mode=import&archive=snapshot');
   await expect(page).toHaveURL(/\/forbidden/);
   expect(reads).toEqual([]);
 });

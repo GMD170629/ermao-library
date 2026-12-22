@@ -99,9 +99,8 @@ function formatDateTime(value: string | null | undefined, locale: string) {
   };
 }
 
-export function OrganizePage({ embedded = false, jobBasePath = '/organize/jobs', jobHref, runId, libraryId }: {
+export function OrganizePage({ embedded = false, jobHref, runId, libraryId }: {
   embedded?: boolean;
-  jobBasePath?: string;
   jobHref?: (id: string) => string;
   runId?: string;
   libraryId?: string;
@@ -130,7 +129,7 @@ export function OrganizePage({ embedded = false, jobBasePath = '/organize/jobs',
   const error = current?.error;
   const { jobs = [], statusCounts: counts, total = 0, totalPages = 1, providerNames = {} } = current?.data ?? {};
   const loadJobs = () => refresh((value) => value + 1);
-  const jobLink = (id: string) => jobHref?.(id) ?? jobBasePath + '/' + encodeURIComponent(id);
+  const jobLink = (id: string) => jobHref?.(id) ?? '/organize/jobs/' + encodeURIComponent(id);
   const [busy, setBusy] = useState('');
 
   useEffect(() => {

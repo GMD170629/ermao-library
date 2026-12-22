@@ -56,7 +56,7 @@ function HistoryRow({ entry, onUndo }: { entry: LibraryAdminOperation; onUndo: (
       </div>
     </div>
     {entry.moveId && <Link className={actionLink + ' min-h-11'}
-      href={catalogHref('tasks', { view: 'moves', operationId: entry.moveId })}>{t('查看移动任务')}</Link>}
+      href={catalogHref('moves', { operationId: entry.moveId })}>{t('查看移动任务')}</Link>}
     {entry.action === 'TRASH_BOOKS' && <Link className={actionLink + ' min-h-11'} href={catalogHref('trash')}>{t('查看回收站')}</Link>}
     {status === 'available' && <Button variant="secondary" icon={Undo2} onClick={onUndo}>撤销</Button>}
   </li>;

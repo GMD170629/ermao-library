@@ -5,45 +5,57 @@ import { clearStorage, getStorageUsage, type StorageCategory, type UsagePayload 
 
 export function useStorageManagement() {
   const [usage, setUsage] = useState<UsagePayload | null>(null);
-  const [busy, setBusy] = useState<StorageCategory | 'refresh' | null>('refresh');
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const controller = useRef<AbortController | null>(null);
 
-  const run = useCallback(async (category?: StorageCategory) => {
+  const refresh = useCallback(async () => {
     controller.current?.abort();
     const current = new AbortController();
     controller.current = current;
-    setBusy(category ?? 'refresh');
-    setError(null);
+    setLoading(true);
+    setError(false);
     try {
-      const result = await (category ? clearStorage(category, current.signal) : getStorageUsage(current.signal));
-      if (current.signal.aborted) return;
-      setUsage((previous) => category && previous ? { ...previous, categories: previous.categories.map((row) => result.categories.find((updated) => updated.id === row.id) ?? row) } : result);
+      const result = await getStorageUsage(current.signal);
+      if (!current.signal.aborted) setUsage(result);
     } catch {
-      if (!current.signal.aborted) {
-        setError(category ? '清理失败，请重试' : '读取空间用量失败');
-        if (category) {
-          try {
-            const result = await getStorageUsage(current.signal, category);
-            if (!current.signal.aborted) setUsage((previous) => previous ? { ...previous, categories: previous.categories.map((row) => result.categories.find((updated) => updated.id === row.id) ?? row) } : null);
-          } catch {
-            // Keep the failure visible if the follow-up usage request also fails.
-          }
-        }
-      }
+      if (!current.signal.aborted) setError(true);
     } finally {
-      if (!current.signal.aborted) setBusy(null);
+      if (!current.signal.aborted) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     let active = true;
-    queueMicrotask(() => { if (active) void run(); });
+    queueMicrotask(() => { if (active) void refresh(); });
     return () => {
       active = false;
       controller.current?.abort();
     };
-  }, [run]);
+  }, [refresh]);
 
-  return { usage, busy, error, refresh: () => void run(), clear: (category: StorageCategory) => void run(category) };
+  async function clear(category: StorageCategory, signal: AbortSignal) {
+    function update(result: UsagePayload) {
+      if (signal.aborted) return;
+      setUsage((previous) => previous && {
+        ...previous,
+        categories: previous.categories.map((row) => row.id === category ? result.categories[0] : row)
+      });
+    }
+    try {
+      update(await clearStorage(category, signal));
+    } catch (reason) {
+      // A failed cleanup may already have removed some files.
+      if (!signal.aborted) {
+        try {
+          update(await getStorageUsage(signal, category));
+        } catch {
+          if (!signal.aborted) setError(true);
+        }
+      }
+      throw reason;
+    }
+  }
+
+  return { usage, loading, error, refresh, clear };
 }

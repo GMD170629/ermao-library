@@ -2,41 +2,46 @@ import type { LibraryAdminBook } from '@/generated/management';
 import type { ManagementBookSummary } from '../../library/public';
 
 export type AdminBook = ManagementBookSummary & Pick<LibraryAdminBook, 'libraryName' | 'seriesIndex' | 'formats'>;
-export type SelectedBook = Pick<AdminBook, 'id' | 'title' | 'libraryName' | 'author'>;
+export type SelectedBook = Pick<AdminBook, 'id' | 'title' | 'libraryName' | 'author'> & { path?: string };
 export type Selection = ReadonlyMap<string, SelectedBook>;
 export const selectionLimit = 500;
 
 export function toggleSelection(selected: Selection, books: SelectedBook[]): Selection {
   const remove = books.every((book) => selected.has(book.id));
   const next = new Map(selected);
-  for (const { id, title, author, libraryName } of books) {
+  for (const { id, title, author, libraryName, path } of books) {
     if (remove) next.delete(id);
-    else next.set(id, { id, title, author, libraryName });
+    else next.set(id, { id, title, author, libraryName, ...(path ? { path } : {}) });
   }
   return next.size > selectionLimit ? selected : next;
 }
 
-export const maintenanceTabs = ['sources', 'index', 'history', 'trash', 'backups', 'migration'] as const;
+export const overviewTabs = ['overview', 'changes', 'issues', 'storage'] as const;
+
+export const maintenanceTabs = ['backups', 'migration'] as const;
 export type MaintenanceTab = typeof maintenanceTabs[number];
 
 export const analyticsTabs = ['stats', 'trends', 'reading', 'space'] as const;
 export type AnalyticsTab = typeof analyticsTabs[number];
 
-export const importTabs = ['import', 'folders', 'organize', 'rules', 'tasks'] as const;
+export const importTabs = ['import', 'index', 'folders', 'organize'] as const;
 export type ImportTab = typeof importTabs[number];
+
+export const taskTabs = ['tasks', 'queue', 'moves', 'history'] as const;
+export type TaskTab = typeof taskTabs[number];
 
 export const healthTabs = ['duplicates', 'damaged', 'missing', 'incomplete', 'gaps', 'quality'] as const;
 export type HealthTab = typeof healthTabs[number];
 
-export const metadataTabs = ['authors', 'series', 'tags', 'publishers', 'fields', 'metadata-sources'] as const;
+export const metadataTabs = ['authors', 'series', 'tags', 'publishers', 'fields'] as const;
 export type MetadataTab = typeof metadataTabs[number];
 
-export const catalogTabs = ['books', 'table', 'bulk', 'editions', 'resources'] as const;
+export const catalogTabs = ['table', 'bulk', 'editions', 'resources', 'trash'] as const;
 export type CatalogTab = typeof catalogTabs[number];
-export type BookTab = Exclude<CatalogTab, 'editions' | 'resources'>;
+export type BookTab = Extract<CatalogTab, 'table' | 'bulk'>;
 
 export function isBookTab(tab: string): tab is BookTab {
-  return tab === 'books' || tab === 'table' || tab === 'bulk';
+  return tab === 'table' || tab === 'bulk';
 }
 
 export const bookSorts = [
@@ -99,9 +104,12 @@ export function resourceFilters(params: Params) {
 export type BookFilters = ReturnType<typeof bookFilters>;
 export type ResourceFilters = ReturnType<typeof resourceFilters>;
 
+export type ManagementTab = typeof overviewTabs[number] | CatalogTab | MetadataTab | HealthTab | ImportTab | TaskTab | AnalyticsTab | MaintenanceTab;
+
 type Query = Record<string, string | number | readonly string[] | undefined>;
-export function catalogHref(tab: CatalogTab | MetadataTab | HealthTab | ImportTab | AnalyticsTab | MaintenanceTab, filters: Query = {}) {
-  const search = new URLSearchParams({ page: tab });
+export function catalogHref(tab: ManagementTab, filters: Query = {}): string {
+  const path = '/settings/' + tab;
+  const search = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
     if (value === undefined || value === '' || (key === 'p' && value === 1)) continue;
     if (Array.isArray(value)) {
@@ -110,7 +118,7 @@ export function catalogHref(tab: CatalogTab | MetadataTab | HealthTab | ImportTa
       search.set(key, String(value));
     }
   }
-  return `/admin?${search}`;
+  return search.size ? path + '?' + search.toString() : path;
 }
 
 export function bookParams(filters: BookFilters) {

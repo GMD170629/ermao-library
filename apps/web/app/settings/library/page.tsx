@@ -1,6 +1,3 @@
-import { Suspense } from 'react';
-import { LibraryImportSettingsPage } from '../../../features/settings/center/library-import-settings-page';
+import { LibrarySettingsPage } from '../../../features/settings/center/library-settings-page';
 
-export default function Page() {
-  return <Suspense fallback={null}><LibraryImportSettingsPage /></Suspense>;
-}
+export default LibrarySettingsPage;

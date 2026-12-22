@@ -12,12 +12,12 @@ for (const locale of ['zh-CN', 'en-US']) {
     const fit = async () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     };
-    await page.goto('/admin?page=stats');
+    await page.goto('/settings/stats');
     await expect(root.getByRole('heading', { name: en ? 'Books by library' : '书库分布' })).toBeVisible();
     await fit();
     await button(en ? 'Series' : '系列').click();
     const series = root.getByRole('link', { name: /西岸纪事/ });
-    await expect(series).toHaveAttribute('href', /page=table.*facetKind=SERIES.*facetId=s\+%26\+1.*sort=series_index/);
+    await expect(series).toHaveAttribute('href', /\/settings\/table.*facetKind=SERIES.*facetId=s\+%26\+1.*sort=series_index/);
     await button(en ? 'Tags' : '标签').click();
     await expect(root.getByText('山川', { exact: true })).toBeVisible();
     const exportFile = page.waitForEvent('download');
@@ -46,7 +46,7 @@ for (const locale of ['zh-CN', 'en-US']) {
     await button(en ? 'Last 12 months' : '近 12 个月').click();
     await expect(chart.locator('button[aria-label]')).toHaveCount(12);
     await fit();
-    await link(en ? 'Reading activity' : '阅读分析').click();
+    await link(en ? 'My reading activity' : '我的阅读分析').click();
     await expect(root.getByText('67%', { exact: true })).toBeVisible();
     await button(en ? 'Unread' : '未读').click();
     await expect(root.locator('a[href^="/books/book-"]')).toHaveCount(8);
@@ -57,13 +57,13 @@ for (const locale of ['zh-CN', 'en-US']) {
     await expect(list).toBeInViewport();
     expect(Object.fromEntries(reads.at(-1)!.searchParams)).toEqual({ libraryId: 'a', status: 'UNREAD', page: '2', pageSize: '8' });
     await fit();
-    await link(en ? 'Storage usage' : '空间分析').click();
+    await link(en ? 'File storage usage' : '文件占用分析').click();
     await expect(root.getByRole('heading', { name: en ? 'Storage by file size' : '文件大小分布' })).toBeVisible();
     await root.locator('a[href*="band=xl"]').click();
     await expect(root.getByText(en ? 'No files in this size range' : '此大小范围内没有文件')).toBeVisible();
     await root.locator('a[href*="band=lg"]').click();
     const file = root.getByRole('link', { name: /水鸟/ });
-    await expect(file).toHaveAttribute('href', /page=resources&sourceNodeId=source-book-0&libraryId=a&state=readable/);
+    await expect(file).toHaveAttribute('href', /\/settings\/resources\?sourceNodeId=source-book-0&libraryId=a&state=readable/);
     await expect(file).toContainText(en ? 'Used by 2 resources' : '2 个资源引用');
     expect(reads.at(-1)?.searchParams.get('band')).toBe('lg');
     await fit();
@@ -73,7 +73,7 @@ for (const locale of ['zh-CN', 'en-US']) {
 test('slow detail requests keep the chart and hide old results, changing library removes both', async ({ page }) => {
   await analyticsSession(page, 'zh-CN');
   const root = page.locator('main').first();
-  await page.goto('/admin?page=reading');
+  await page.goto('/settings/reading');
   await expect(root.getByText('67%')).toBeVisible();
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -111,7 +111,7 @@ test('errors, empty library and revoked permissions are distinct', async ({ page
     if (attempt === 2) return route.fulfill({ json: { ok: true, data: { libraries: [], items: [] } } });
     return route.fulfill({ status: 403 });
   });
-  await page.goto('/admin?page=reading');
+  await page.goto('/settings/reading');
   const main = page.locator('main').first();
   await expect(main.getByRole('alert')).toContainText('读取数据分析失败');
   await main.getByRole('button', { name: '重试', exact: true }).click();
@@ -122,7 +122,7 @@ test('errors, empty library and revoked permissions are distinct', async ({ page
 
 test('members cannot request management statistics through a deep link', async ({ page }) => {
   const reads = await analyticsSession(page, 'zh-CN', false);
-  await page.goto('/admin?page=stats');
+  await page.goto('/settings/stats');
   await expect(page).toHaveURL(/\/forbidden$/);
   expect(reads).toEqual([]);
 });

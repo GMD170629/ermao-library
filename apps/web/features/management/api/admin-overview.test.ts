@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { issueCount, overviewFilters, overviewHref, resourceTotal, summarizeLibraries, fileSize } from '../model/admin-overview';
+import { catalogHref } from '../model/admin-catalog';
+import { issueCount, overviewFilters, resourceTotal, summarizeLibraries, fileSize } from '../model/admin-overview';
 import {
   fetchChanges, fetchIssueCounts, fetchIssues, fetchLibraryStorage, fetchLibrarySummary
 } from './admin-overview';
@@ -28,9 +29,9 @@ test('overview aggregates volumes separately and preserves library filters, even
   assert.equal(resourceTotal(result[0]), 5);
   assert.deepEqual(summarizeLibraries(result), { books: 5, resources: 8, added: 1, formats: [['CBZ', 6], ['EPUB', 2]] });
   const filters = { libraryId: '书库+1&2', kind: 'scan', days: '0', p: 2 };
-  const href = new URL(overviewHref('changes', filters), 'https://example.test');
+  const href = new URL(catalogHref('changes', filters), 'https://example.test');
   assert.deepEqual(overviewFilters(href.searchParams), { libraryId: filters.libraryId, kind: 'scan', days: '0', page: 2, issue: undefined });
-  assert.equal(overviewHref('issues', { libraryId: '', issue: undefined, p: 1 }), '/admin?page=issues');
+  assert.equal(catalogHref('issues', { libraryId: '', issue: undefined, p: 1 }), '/settings/issues');
   assert.deepEqual(overviewFilters(new URLSearchParams('p=-1&kind=bad&issue=constructor&days=NaN')),
     { libraryId: '', kind: 'all', issue: undefined, days: '30', page: 1 });
 });

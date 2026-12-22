@@ -9,16 +9,7 @@ import { useToast } from '../../components/ui/feedback';
 import type { BookView } from '../../types/book';
 import { I18nText } from '@/i18n/provider';
 import { useI18n as useAttributeI18n } from '@/i18n/provider';
-
-type KindleSettingsPayload = {
-  ok: boolean;
-  data?: {
-    smtp: { configured: boolean; fromEmail: string };
-    kindle: { email: string };
-  };
-  error?: { message: string };
-};
-
+import { loadKindleSettings } from '../kindle/settings';
 import { kindleSendOptions } from './model/kindle-send';
 
 export function KindleSendModal({ book, open, preferredResourceId, onClose }: { book: BookView; open: boolean; preferredResourceId: string | null; onClose: () => void }) {
@@ -42,14 +33,11 @@ export function KindleSendModal({ book, open, preferredResourceId, onClose }: { 
     setSettingsLoading(true);
     setSettingsReady(false);
     setSettingsError('');
-    fetch('/api/kindle-settings', { cache: 'no-store', signal: controller.signal })
-      .then((response) => response.json())
-      .then((payload: KindleSettingsPayload) => {
+    loadKindleSettings(controller.signal)
+      .then(({ email, configured, fromEmail }) => {
         if (!active) return;
-        if (!payload.ok || !payload.data) throw new Error(payload.error?.message ?? '读取邮件设置失败');
-        const smtp = payload.data.smtp;
-        setRecipient(payload.data.kindle.email);
-        setSettingsReady(Boolean(smtp.configured && smtp.fromEmail && payload.data.kindle.email));
+        setRecipient(email);
+        setSettingsReady(Boolean(configured && fromEmail && email));
       })
       .catch((reason) => {
         if (!active) return;

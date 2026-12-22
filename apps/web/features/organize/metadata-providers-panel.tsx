@@ -37,7 +37,7 @@ function Connection({ item }: { item: Provider }) {
   </div>;
 }
 
-export function MetadataProvidersPanel({ className = 'max-w-3xl' }: { className?: string }) {
+export function MetadataProvidersPanel() {
   const { t, formatNumber } = useI18n();
   const toast = useToast();
   const [providers, setProviders] = useState<Provider[]>();
@@ -134,7 +134,7 @@ export function MetadataProvidersPanel({ className = 'max-w-3xl' }: { className?
 
   const editing = providers.find((item) => item.id === editingId);
   const blocked = Boolean(busy);
-  return <div className={cn('space-y-6', className)}>
+  return <div className="max-w-3xl space-y-6">
     <section aria-labelledby="recognition-sources-title">
       <div className="mb-4 flex items-center justify-between gap-3">
         <div>

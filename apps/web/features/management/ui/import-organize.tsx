@@ -2,6 +2,7 @@
 
 import { ArrowUpRight, ListChecks, RefreshCw, Sparkles } from 'lucide-react';
 import Link from 'next/link';
+import { recognitionSettings } from '../../settings/navigation';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -65,8 +66,8 @@ function Candidates({ filters }: { filters: Filters }) {
         {t(mode === 'rules' ? '根据已保存的识别规则推荐，已在队列中的图书不会重复列出。' : '可手动选择规则之外的图书。仅显示有启用资源且未在整理中的图书。')}
       </p>
       <div className="flex flex-wrap items-center gap-x-4">
-        <Link className={actionLink + ' min-h-10'} href={catalogHref('rules', { view: 'recognition' })}>{t('识别设置')}<ArrowUpRight size={15} /></Link>
-        <Link className={actionLink + ' min-h-10'} href={catalogHref('tasks', { view: 'organize', libraryId })}>
+        <Link className={actionLink + ' min-h-10'} href={recognitionSettings.recognition} target="_blank" rel="noopener">{t('识别设置')}<ArrowUpRight size={15} /></Link>
+        <Link className={actionLink + ' min-h-10'} href={catalogHref('queue', { libraryId })}>
           <ListChecks size={16} />{t('整理队列')}
         </Link>
       </div>
@@ -124,7 +125,7 @@ function Candidates({ filters }: { filters: Filters }) {
         setSelected(new Map());
         if (!queued) { query.refresh(); toast.info(t('所选图书已在整理中或不可用，请刷新后重选')); return; }
         toast.success(t('已加入整理队列 {count} 本', { count: formatNumber(queued) }));
-        router.push(catalogHref('tasks', { view: 'organize', runId, libraryId }));
+        router.push(catalogHref('queue', { runId, libraryId }));
       }} />}
   </>;
 }
@@ -156,8 +157,8 @@ function ConfirmSelection({ selected, onClose, onDone }: {
           <span className="break-all" data-i18n-skip>{enabled.map((item) => item.name).join(' · ')}</span>
         </div> : <p role="alert" className="text-[#9C391F]">{t('请先启用元数据来源，再提交整理任务。')}</p>}
       <div className="flex flex-wrap items-center justify-between gap-x-4">
-        <Link href={catalogHref('metadata-sources')} className={actionLink + ' min-h-10'} target="_blank" rel="noopener">
-          {t('查看元数据来源')}<ArrowUpRight size={15} />
+        <Link href={recognitionSettings.providers} className={actionLink + ' min-h-10'} target="_blank" rel="noopener">
+          {t('数据源配置')}<ArrowUpRight size={15} />
         </Link>
         {sources.data && <button className={actionLink + ' min-h-10'} type="button" onClick={sources.refresh}>
           <RefreshCw size={14} />{t('刷新')}

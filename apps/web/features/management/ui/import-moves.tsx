@@ -37,7 +37,7 @@ export function ImportMoves() {
   const query = useAdminQuery(useCallback((signal) =>
     fetchMoves(signal, libraryId, operationId, p), [libraryId, operationId, p]), pollWhileActive);
   const { data } = query;
-  const listHref = (id: string, page = 1) => catalogHref('tasks', { view: 'moves', libraryId: id, p: page });
+  const listHref = (id: string, page = 1) => catalogHref('moves', { libraryId: id, p: page });
 
   return <>
     <Toolbar query={query}>

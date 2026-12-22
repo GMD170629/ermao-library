@@ -73,7 +73,7 @@ export function TrashPanel() {
       onChange={(values) => router.push(catalogHref('trash', { search, libraryId, ...values }), { scroll: false })} />
     <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-1">
       <p className={subtle + ' max-w-2xl'}>{t('仅收录通过“移入回收站”隐藏的图书。删除书库或原文件后，无法通过这里恢复。')}</p>
-      <Link className={actionLink + ' min-h-10'} href={catalogHref('books', { libraryId })}>{t('前往图书管理')}<ArrowUpRight size={15} /></Link>
+      <Link className={actionLink + ' min-h-10'} href={catalogHref('table', { libraryId })}>{t('前往图书表格')}<ArrowUpRight size={15} /></Link>
     </div>
     {!data ? <QueryState failed={data === null} retry={query.refresh} message="读取回收站失败" /> :
       <PagedPanel pageSize={maintenancePageSize} page={p} href={href} total={data.total}

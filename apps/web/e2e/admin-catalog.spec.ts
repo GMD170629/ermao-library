@@ -65,11 +65,16 @@ for (const locale of ['zh-CN', 'en-US']) {
   test(`books keep selection across pages and views and preserve manual comparison order (${locale})`, async ({ page }) => {
     const en = locale === 'en-US';
     const { main, reads, writes } = await setup(page, locale);
-    await page.goto('/admin?page=books&libraryId=a&search=name');
+    await page.goto('/settings/table?libraryId=a&search=name');
+    await expect(page).toHaveURL(/\/settings\/table\?libraryId=a&search=name$/);
+    await expect(main.getByRole('navigation').first().getByRole('link')).toHaveCount(5);
+    await expect(main.getByRole('navigation').first().getByRole('link', { name: en ? 'All books' : '全部图书' })).toHaveCount(0);
     await main.getByRole('checkbox', { name: /雪山/ }).check();
     await main.getByRole('link', { name: en ? 'Next Page' : '下一页' }).click();
     await main.getByRole('checkbox', { name: /旧事/ }).check();
-    await main.getByRole('link', { name: en ? 'Table view' : '表格管理' }).click();
+    await main.getByRole('navigation').first().getByRole('link', { name: en ? 'Bulk edit' : '批量编辑' }).click();
+    await expect(main.getByText(en ? '2 books selected' : '已选 2 本')).toBeVisible();
+    await main.getByRole('link', { name: en ? 'Book table' : '图书表格', exact: true }).click();
     await expect(main.getByRole('table')).toBeVisible();
     await expect(main.getByRole('checkbox', { name: /旧事/ })).toBeChecked();
     expect(new URL(page.url()).searchParams.get('search')).toEqual('name');
@@ -97,7 +102,7 @@ for (const locale of ['zh-CN', 'en-US']) {
   test(`edition candidates open the scoped resource and lazily fetch authorized files (${locale})`, async ({ page }) => {
     const en = locale === 'en-US';
     const { main, reads } = await setup(page, locale);
-    await page.goto('/admin?page=editions&libraryId=a');
+    await page.goto('/settings/editions?libraryId=a');
     await main.getByRole('link', { name: /雪山/ }).click();
     await expect(main.getByRole('article')).toHaveCount(2);
     expect(reads.at(-1)?.searchParams.get('key')).toBe('雪山');
@@ -119,7 +124,7 @@ test('advanced search, sorting, saved table columns, edit cancellation and retry
   if (!isMobile) await page.setViewportSize({ width: 1024, height: 800 });
   const { main, reads, writes } = await setup(page);
   const button = (name: string) => main.getByRole('button', { name, exact: true });
-  await page.goto('/admin?page=table');
+  await page.goto('/settings/table');
   await button('高级筛选').click();
   await button('添加条件').click();
   const form = main.getByRole('region', { name: '智能组合筛选' });
@@ -155,7 +160,7 @@ test('bulk preview is invalidated on edits and cancellation never deletes files'
   await page.route('**/api/library/operations/books/find-replace-preview', (route) => route.fulfill(ok({
     changedBooks: 1, changedValues: 1, items: [{ bookId: first.id, title: first.title, before: '雪山', after: '冰山' }]
   })));
-  await page.goto('/admin?page=bulk');
+  await page.goto('/settings/bulk');
   await main.getByRole('checkbox', { name: /雪山/ }).check();
   await main.getByRole('button', { name: '查找替换' }).click();
   const dialog = page.getByRole('dialog');
@@ -190,7 +195,7 @@ test('changing the library cancels the old request and revocation hides the cata
       page: 1, pageSize: 20, total: 1, totalPages: 1, books: [library ? second : first]
     }));
   });
-  await page.goto('/admin?page=books');
+  await page.goto('/settings/table');
   await firstRequest;
   await main.getByRole('button', { name: '筛选书库' }).click();
   await page.getByRole('option', { name: '文库 A' }).click();
@@ -209,7 +214,7 @@ test('bulk shortcut appears only after the controls leave the viewport and retur
   await page.route('**/api/books?**', (route) => route.fulfill(ok({
     books, total: 20, totalPages: 1, page: 1, pageSize: 20
   })));
-  await page.goto('/admin?page=bulk');
+  await page.goto('/settings/bulk');
   await main.getByRole('checkbox', { name: '全选本页' }).check();
   const shortcut = main.locator('a[href="#batch-options"]');
   const controls = main.locator('#batch-options');
@@ -230,7 +235,7 @@ test('moving the current selection to trash never invokes file deletion', async 
     changes.push(route.request().postDataJSON());
     return route.fulfill(ok({ changed: 2 }));
   });
-  await page.goto('/admin?page=books');
+  await page.goto('/settings/table');
   await main.getByRole('checkbox', { name: /雪山/ }).check();
   await main.getByRole('link', { name: '下一页' }).click();
   await main.getByRole('checkbox', { name: /旧事/ }).check();
@@ -245,5 +250,95 @@ test('moving the current selection to trash never invokes file deletion', async 
   await dialog.getByRole('button', { name: '确认移入' }).click();
   await expect(trash).toHaveCount(0);
   expect(changes).toEqual([{ action: 'trash', bookIds: ['one', 'two'] }]);
+  expect(writes).toEqual([]);
+});
+
+for (const locale of ['zh-CN', 'en-US']) {
+  test(`matching editions support a reversible single deletion and isolate table selection (${locale})`, async ({ page }) => {
+    const en = locale === 'en-US';
+    const { main, writes } = await setup(page, locale);
+    const changes: unknown[] = [];
+    await page.route('**/api/management/library/trash', (route) => {
+      changes.push(route.request().postDataJSON());
+      return route.fulfill(ok({ changed: 1 }));
+    });
+    await page.goto('/settings/table');
+    await main.getByRole('checkbox', { name: /雪山/ }).check();
+    await main.getByRole('link', { name: en ? 'Works and editions' : '作品与版本' }).click();
+    await expect(main.getByRole('heading', { name: en ? 'Books with matching titles' : '同名候选' })).toBeVisible();
+    await main.getByRole('link', { name: /雪山/ }).click();
+    const cards = main.getByRole('article');
+    await expect(cards.first().getByRole('checkbox')).not.toBeChecked();
+    const remove = cards.first().getByRole('button', { name: /雪山.epub/ });
+    await remove.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('雪山.epub');
+    await expect(dialog).not.toContainText('旧事.epub');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    expect(changes).toEqual([]);
+    await remove.click();
+    await dialog.getByRole('button', { name: en ? 'Move to trash' : '确认移入', exact: true }).click();
+    await expect(main.getByRole('heading', { name: en ? 'Books with matching titles' : '同名候选' })).toBeVisible();
+    await main.getByRole('link', { name: en ? 'Book table' : '图书表格', exact: true }).click();
+    await expect(main.getByRole('checkbox', { name: /雪山/ })).not.toBeChecked();
+    expect(changes).toEqual([{ action: 'trash', bookIds: ['one'] }]);
+    expect(writes).toEqual([]);
+  });
+}
+
+test('matching editions keep a batch across pages and groups, show paths and retain a stale selection for review', async ({ page }) => {
+  const { main, writes } = await setup(page);
+  const changes: unknown[] = [];
+  await page.route('**/api/management/library/edition-groups?**', (route) => route.fulfill(ok({
+    items: ['雪山', '旧事'].map((title) => ({ key: title, title, author: '秋', authors: 1, books: 6, libraries: 1 })), hasMore: false
+  })));
+  await page.route('**/api/management/library/editions?**', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const title = params.get('key') ?? '';
+    const firstPage = params.get('page') === '1';
+    const items = (firstPage ? [1, 2, 3, 4] : [5, 6]).map((index) => ({
+      ...book(title + index, title), path: title + '/' + index + '.epub', ready: 0, resources: []
+    }));
+    return route.fulfill(ok({ items, hasMore: firstPage }));
+  });
+  await page.route('**/api/management/library/trash', (route) => {
+    changes.push(route.request().postDataJSON());
+    return changes.length === 1
+      ? route.fulfill({ status: 409, json: { ok: false, error: { code: 'TRASH_SELECTION_CHANGED' } } })
+      : route.fulfill(ok({ changed: 3 }));
+  });
+  await page.goto('/settings/editions?libraryId=a');
+  await main.getByRole('link', { name: /雪山/ }).click();
+  const batch = main.getByRole('button', { name: '批量删除' });
+  await main.getByRole('checkbox', { name: '全选本页' }).check();
+  await expect(main.getByText('已选 4 本')).toBeVisible();
+  await main.getByRole('button', { name: '清空选择' }).click();
+  await expect(batch).toHaveCount(0);
+  await main.getByRole('checkbox', { name: /雪山\/1.epub/ }).check();
+  await main.getByRole('link', { name: '下一页' }).click();
+  await main.getByRole('checkbox', { name: /雪山\/5.epub/ }).check();
+  await main.getByRole('link', { name: '返回同名候选' }).click();
+  await main.getByRole('link', { name: /旧事/ }).click();
+  await main.getByRole('checkbox', { name: /旧事\/2.epub/ }).check();
+  await expect(batch).toBeInViewport();
+  await batch.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('listitem')).toHaveCount(3);
+  for (const path of ['雪山/1.epub', '雪山/5.epub', '旧事/2.epub']) await expect(dialog).toContainText(path);
+  await dialog.getByRole('button', { name: '取消' }).click();
+  expect(changes).toEqual([]);
+  await batch.click();
+  await dialog.getByRole('button', { name: '确认移入' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('所选图书已变化');
+  await page.keyboard.press('Escape');
+  await expect(main.getByText('已选 3 本')).toBeVisible();
+  await main.getByRole('link', { name: '返回同名候选' }).click();
+  await batch.click();
+  await dialog.getByRole('button', { name: '确认移入' }).click();
+  await expect(batch).toHaveCount(0);
+  await expect(page).toHaveURL(/\/settings\/editions\?libraryId=a$/);
+  const body = { action: 'trash', bookIds: ['雪山1', '雪山5', '旧事2'] };
+  expect(changes).toEqual([body, body]);
   expect(writes).toEqual([]);
 });

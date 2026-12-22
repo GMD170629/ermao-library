@@ -51,7 +51,7 @@ for (const locale of ['zh-CN', 'en-US']) {
       }));
     });
     const { main, link, button, fits } = controls(page);
-    await page.goto('/admin?page=duplicates&libraryId=a');
+    await page.goto('/settings/duplicates?libraryId=a');
     await expect(main.getByRole('heading', { name: en ? 'Library health' : '书库体检' })).toBeVisible();
     await expect(link(en ? 'Compare' : '对比版本')).toHaveAttribute('href', /bookId=book1&bookId=book2&bookId=book3&bookId=book4/);
     const match = button(en ? 'Match by' : '匹配依据');
@@ -76,13 +76,13 @@ for (const locale of ['zh-CN', 'en-US']) {
     expect(params.get('libraryId')).toBe('a');
     expect(params.get('sort')).toBe('series_index');
     expect(JSON.parse(params.get('filters') ?? '{}').conditions[0].value).toBe('海岸 & 旅行');
-    await expect(link(en ? 'View volumes' : '查看分卷')).toHaveAttribute('href', /page=resources&bookId=c/);
+    await expect(link(en ? 'View volumes' : '查看分卷')).toHaveAttribute('href', /\/settings\/resources\?bookId=c/);
     await fits();
     await link(en ? 'Add series numbers' : '补充系列序号').click();
     await expect(button(en ? 'Edit missing details for “书卷一”' : '补充《书卷一》的信息')).toBeVisible();
     expect(reads.at(-1)?.searchParams.get('issue')).toBe('seriesIndex');
     await link(en ? 'Content quality' : '内容质量').click();
-    await expect(link(en ? 'View resources' : '查看资源')).toHaveAttribute('href', '/admin?page=resources&bookId=book1');
+    await expect(link(en ? 'View resources' : '查看资源')).toHaveAttribute('href', '/settings/resources?bookId=book1');
     expect(reads.every((url) => url.searchParams.get('libraryId') === 'a')).toBe(true);
     await fits();
   });
@@ -116,7 +116,7 @@ test('file checks are manual, share results, resume after failure and discard st
     }));
   });
   const { main, link, button, fits } = controls(page);
-  await page.goto('/admin?page=damaged&libraryId=a');
+  await page.goto('/settings/damaged?libraryId=a');
   await expect(button('开始检查')).toBeVisible();
   expect(requests).toEqual([]);
   await button('开始检查').click();
@@ -179,7 +179,7 @@ test('missing information opens one keyboard-accessible editor and refreshes the
   });
   await page.route('**/api/library/filter-options?**', (route) => route.fulfill(ok({ options: [], hasMore: false })));
   const { main, button } = controls(page);
-  await page.goto('/admin?page=incomplete&issue=author&libraryId=a');
+  await page.goto('/settings/incomplete?issue=author&libraryId=a');
   const edit = button('补充《书卷一》的信息');
   await edit.click();
   const dialog = page.getByRole('dialog', { name: '编辑图书元数据' });
@@ -205,7 +205,7 @@ test('denied file access clears previous findings and never shows a clean result
       ? route.fulfill({ status: 403, json: { ok: false, error: { code: 'FORBIDDEN' } } })
       : route.fulfill(ok({ total: 2, checked: 1, textSamples: 0, nextCursor: 'n1', items: [file] })));
   const { main, button } = controls(page);
-  await page.goto('/admin?page=damaged');
+  await page.goto('/settings/damaged');
   await button('开始检查').click();
   await expect(page).toHaveURL(/\/forbidden/);
   await expect(main.getByText('书卷一')).toHaveCount(0);

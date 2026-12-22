@@ -11,7 +11,6 @@ import { BookMetadataEditor, fetchBook } from '../../books/public';
 import { fetchReport } from '../api/admin-health';
 import { bookHref, catalogHref, filesHref } from '../model/admin-catalog';
 import { healthPageSize, issueLabels, reportFilters, type ReportTab } from '../model/admin-health';
-import { overviewHref } from '../model/admin-overview';
 import { actionLink, Empty, Pager, panel, QueryState, subtle } from './admin-controls';
 import { CatalogToolbar, metadata } from './catalog-controls';
 import { useAdminQuery } from './use-admin-query';
@@ -117,7 +116,7 @@ export function HealthReport({ tab }: { tab: ReportTab }) {
             </h2>
             <p className={subtle + ' mt-1'}>{hint}</p>
           </div>
-          {!editable && <Link className={actionLink + ' min-h-10'} href={overviewHref('issues', { issue: 'import', libraryId })}>
+          {!editable && <Link className={actionLink + ' min-h-10'} href={catalogHref('issues', { issue: 'import', libraryId })}>
             <FileWarning size={16} />{t('查看导入失败记录')}
           </Link>}
         </header>

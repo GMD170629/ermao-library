@@ -7,11 +7,11 @@ import { useCallback } from 'react';
 import { cn } from '@/components/ui/cn';
 import type { LibraryAdminIssue } from '@/generated/management';
 import { useI18n } from '@/i18n/provider';
-import { importTaskHref } from '../../import-tasks/public';
+import { taskHref } from '../model/admin-import';
 import { catalogHref } from '../model/admin-catalog';
 import { fetchIssueCounts, fetchIssues } from '../api/admin-overview';
 import { useAdminQuery } from './use-admin-query';
-import { issueCount, issueKinds, overviewFilters, overviewHref, type IssueKind } from '../model/admin-overview';
+import { issueCount, issueKinds, overviewFilters, type IssueKind } from '../model/admin-overview';
 import { actionLink, Empty, LibraryPicker, Pager, panel, QueryState, subtle, Toolbar } from './admin-controls';
 
 const categories = {
@@ -22,9 +22,9 @@ const categories = {
   cover: { label: '缺少封面', icon: ImageOff, hint: '尚未生成有效封面或正在使用默认封面。打开图书可更换封面。' }
 };
 
-function issueHref(row: LibraryAdminIssue, kind: IssueKind) {
-  if (kind === 'import') return importTaskHref(row.id);
-  if (kind === 'review') return `/organize/jobs/${encodeURIComponent(row.id)}`;
+function issueHref(row: LibraryAdminIssue, kind: IssueKind, libraryId: string) {
+  if (kind === 'import') return taskHref(row.id, libraryId);
+  if (kind === 'review') return catalogHref('queue', { libraryId, jobId: row.id });
   return `/books/${encodeURIComponent(row.id)}`;
 }
 
@@ -39,7 +39,7 @@ function IssueList({ libraryId, kind, page }: { libraryId: string; kind: IssueKi
     {data.items.length ? (
       <ul className="divide-y divide-[#EFEAE5]">
         {data.items.map((row) => <li key={row.id}>
-          <Link href={issueHref(row, kind)} prefetch={false} className="flex items-center gap-3 px-4 py-4 hover:bg-[#FBF8F5] sm:px-6">
+          <Link href={issueHref(row, kind, libraryId)} prefetch={false} className="flex items-center gap-3 px-4 py-4 hover:bg-[#FBF8F5] sm:px-6">
             <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-6 gap-y-1">
               <div className="min-w-0 break-all">
                 <div className="font-medium" data-i18n-skip>{row.title || (kind === 'import' ? t('扫描书库') : t('未命名图书'))}</div>
@@ -52,7 +52,7 @@ function IssueList({ libraryId, kind, page }: { libraryId: string; kind: IssueKi
         </li>)}
       </ul>
     ) : <Empty label="本页暂无待处理记录" />}
-    <Pager page={page} more={data.hasMore} href={(p) => overviewHref('issues', { libraryId, issue: kind, p })} />
+    <Pager page={page} more={data.hasMore} href={(p) => catalogHref('issues', { libraryId, issue: kind, p })} />
   </>;
 }
 
@@ -62,7 +62,7 @@ function filteredBooks(kind: 'author' | 'cover' | 'unreadable', libraryId: strin
     cover: { field: 'hasCover', operator: 'is_false' },
     unreadable: { field: 'format', operator: 'is_empty' }
   }[kind];
-  return catalogHref('books', { libraryId, filters: JSON.stringify({ combinator: 'ALL', conditions: [condition] }) });
+  return catalogHref('table', { libraryId, filters: JSON.stringify({ combinator: 'ALL', conditions: [condition] }) });
 }
 
 export function IssuesPanel() {
@@ -74,14 +74,14 @@ export function IssuesPanel() {
   const selected = issue ?? (counts && issueKinds.find((key) => issueCount(counts, key) > 0));
   return <>
     <Toolbar query={query}>
-      <LibraryPicker key={query.refreshKey} value={libraryId} onChange={(value) => router.push(overviewHref('issues', { libraryId: value, issue }), { scroll: false })} />
+      <LibraryPicker key={query.refreshKey} value={libraryId} onChange={(value) => router.push(catalogHref('issues', { libraryId: value, issue }), { scroll: false })} />
     </Toolbar>
     {!counts ? <QueryState failed={counts === null} retry={query.refresh} /> : <>
       <nav className="grid gap-2 sm:grid-cols-3 xl:grid-cols-5" aria-label={t('问题类型')}>
         {issueKinds.map((key) => {
           const { label, icon: Icon } = categories[key];
           return (
-            <Link key={key} href={overviewHref('issues', { libraryId, issue: key })} scroll={false}
+            <Link key={key} href={catalogHref('issues', { libraryId, issue: key })} scroll={false}
               aria-current={key === selected ? 'page' : undefined}
               className={cn('flex min-h-11 items-center justify-between gap-2 rounded-2xl border px-4 py-2 transition hover:border-[#ED8269] sm:block sm:p-4',
                 key === selected ? 'border-[#ED8269] bg-[var(--visual-color-app-accent-softer)] text-[#AA381E]' : 'border-[var(--visual-color-app-divider)] bg-white')}>

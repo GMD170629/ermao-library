@@ -8,16 +8,16 @@ import { useI18n } from '@/i18n/provider';
 import { libraryBatchActions, LibraryBatchDialog, type LibraryBatchAction } from '../../library/public';
 import { comparisonHref } from '../model/admin-catalog';
 import { actionLink, panel, subtle } from './admin-controls';
-import { iconButton, metadata } from './catalog-controls';
+import { iconButton, metadata, selectionBar } from './catalog-controls';
 import { TrashSelected } from './trash-confirmation';
-import type { BookSelection } from './catalog-panel';
+import type { BookSelection } from './use-book-selection';
 
 export function SelectedActions({ selection, bulkHref, onApplied }: { selection: BookSelection; bulkHref: string; onApplied: () => void }) {
   const { t, formatNumber } = useI18n();
   const { selected, clear } = selection;
   if (!selected.size) return null;
   return (
-    <aside aria-label={t('已选图书')} className="sticky bottom-3 z-20 mx-auto flex w-fit max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl bg-[#302D29] py-2 pl-4 pr-2 text-sm text-white shadow-xl sm:gap-4">
+    <aside aria-label={t('已选图书')} className={selectionBar}>
       <span aria-live="polite">{selected.size === 1 ? t('已选 1 本') : t('已选 {value0} 本', { value0: formatNumber(selected.size) })}</span>
       {selected.size >= 2 && selected.size <= 4 &&
         <Link prefetch={false} href={comparisonHref(selected)} className="inline-flex min-h-10 items-center gap-1.5 hover:underline">

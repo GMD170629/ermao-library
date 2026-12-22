@@ -40,7 +40,7 @@ export function ImportFolders() {
       <Select value={libraryId || query.data[0].id} onChange={(key) => router.push(folderHref(key))}
         ariaLabel={t('选择书库')} placeholder={t('书库不可用')} className="w-full !min-w-0 sm:w-60"
         options={query.data.map(({ id, name }) => ({ value: id, label: name, translate: false }))} />
-      <Link href={catalogHref('tasks', { view: 'moves', libraryId: library?.id })} className={actionLink + ' min-h-10'}>
+      <Link href={catalogHref('moves', { libraryId: library?.id })} className={actionLink + ' min-h-10'}>
         <History size={16} />{t('我的移动记录')}
       </Link>
     </div>

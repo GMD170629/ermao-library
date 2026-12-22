@@ -107,7 +107,7 @@ export function ReadingAnalysis({ libraryId, status, p }: AnalyticsFilters) {
   const { t } = useI18n();
   const router = useRouter();
   const query = useAdminQuery(useCallback((signal) => fetchReading(signal, libraryId, status, p), [libraryId, status, p]), undefined, libraryId);
-  return <AnalyticsFrame query={query} libraryId={libraryId} title="阅读分析"
+  return <AnalyticsFrame query={query} libraryId={libraryId} title="我的阅读分析"
     scopeHref={(id) => catalogHref('reading', { libraryId: id, status })}
     report={({ libraries }) => [
       [t('书库'), ...readingStates.map((state) => t(readingLabels[state])), t('可读图书')],

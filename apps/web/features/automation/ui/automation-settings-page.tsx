@@ -2,6 +2,7 @@
 
 import { Copy, Download, KeyRound, ShieldCheck } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAppSession } from '../../../components/layout/app-session-context';
 import { Button } from '../../../components/ui/button';
@@ -11,7 +12,8 @@ import { useI18n } from '../../../i18n/provider';
 import type { UpdateGrantRequest, CreateGrantRequest, GrantView, Scope } from '../../../generated/automation';
 import { SettingsCenterShell, SettingsTabs } from '../../settings/public';
 import { importFailureMessage } from '../../imports/public';
-import { revealGrant } from '../api/client';
+import { serviceSettings } from '../../settings/navigation';
+import { revealGrant, type AutomationSection } from '../api/client';
 import { useAutomation } from '../application/use-automation';
 import { canCancelOperation, operationStatusLabel, clientTemplate, connectionUrl, scopeLabels, scopes, selectedScopes, type LibraryChoice, type ServiceSettings, type McpClient } from '../model/configuration';
 
@@ -151,12 +153,13 @@ function GrantsPanel({ automation, canManage, admin, openService }: { automation
   const [editingId, setEditingId] = useState<string>();
   const [configurationId, setConfigurationId] = useState<string>();
   const { data, busy } = automation;
-  if (!data) return null;
+  const settings = data?.settings;
+  if (!data || !settings) return null;
   const formatTime = (value: number | null) => value === null ? t('尚未使用') : new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(value);
   return <div className="space-y-5">
-    <div className="flex items-center justify-between gap-3"><h3 className="font-semibold">{t('我的授权')}</h3><Button disabled={!data.settings.enabled && !admin} onClick={() => { if (!data.settings.enabled) openService(); else { setEditingId(undefined); setConfigurationId(undefined); setCreating(true); } }}>{t(data.settings.enabled ? '创建授权' : '请先开启 MCP 服务')}</Button></div>
-    {!data.settings.enabled && !admin ? <p className="text-sm text-[#77716A]">{t('请联系管理员开启 MCP 服务后创建授权。')}</p> : null}
-    {creating && data.settings.enabled ? <GrantForm libraries={data.libraries} available={data.settings.enabledScopes.filter((scope) => canManage || scope === 'system:read' || scope === 'shelves:write')} busy={busy} cancel={() => setCreating(false)} create={async (input) => { const success = await automation.create(input); if (success) setCreating(false); return success; }} /> : null}
+    <div className="flex items-center justify-between gap-3"><h3 className="font-semibold">{t('我的授权')}</h3><Button disabled={!settings.enabled && !admin} onClick={() => { if (!settings.enabled) openService(); else { setEditingId(undefined); setConfigurationId(undefined); setCreating(true); } }}>{t(settings.enabled ? '创建授权' : '请先开启 MCP 服务')}</Button></div>
+    {!settings.enabled && !admin ? <p className="text-sm text-[#77716A]">{t('请联系管理员开启 MCP 服务后创建授权。')}</p> : null}
+    {creating && settings.enabled ? <GrantForm libraries={data.libraries} available={settings.enabledScopes.filter((scope) => canManage || scope === 'system:read' || scope === 'shelves:write')} busy={busy} cancel={() => setCreating(false)} create={async (input) => { const success = await automation.create(input); if (success) setCreating(false); return success; }} /> : null}
     <section className={panel} aria-label={t('授权列表')}>
       {data.grants.length === 0 ? <p className="text-sm text-[#77716A]">{t('尚未创建自动化授权。')}</p> : <ul className="divide-y divide-[#E2DED8]">{data.grants.map((grant) => {
         const active = grant.revokedAtMs === null && (grant.expiresAtMs === null || grant.expiresAtMs > Date.now());
@@ -171,10 +174,10 @@ function GrantsPanel({ automation, canManage, admin, openService }: { automation
           </dl>
           {active && editingId === grant.id ? <div className="mt-4"><GrantForm key={grant.id} initial={grant}
             libraries={[...data.libraries, ...(grant.libraryIds ?? []).filter((id) => !data.libraries.some((library) => library.id === id)).map((id) => ({ id, name: id }))]}
-            available={Array.from(new Set([...data.settings.enabledScopes.filter((scope) => canManage || scope === 'system:read' || scope === 'shelves:write'), ...(grant.scopes ?? [])]))}
+            available={Array.from(new Set([...settings.enabledScopes.filter((scope) => canManage || scope === 'system:read' || scope === 'shelves:write'), ...(grant.scopes ?? [])]))}
             busy={busy} cancel={() => setEditingId(undefined)} create={async (input) => { const success = await automation.update(grant.id, input); if (success) setEditingId(undefined); return success; }} /></div> : null}
           {active && !grant.tokenAvailable ? <p className="mt-3 text-sm text-[#77716A]">{t('历史令牌无法取回，请重新创建授权')}</p> : null}
-          {active && grant.tokenAvailable && configurationId === grant.id ? <ConfigurationPanel key={grant.id} grant={grant} endpoint={connectionUrl(data.settings)} close={() => setConfigurationId(undefined)} /> : null}
+          {active && grant.tokenAvailable && configurationId === grant.id ? <ConfigurationPanel key={grant.id} grant={grant} endpoint={connectionUrl(settings)} close={() => setConfigurationId(undefined)} /> : null}
         </li>;
       })}</ul>}
     </section>
@@ -182,13 +185,26 @@ function GrantsPanel({ automation, canManage, admin, openService }: { automation
 }
 
 export function AutomationSettingsPage() {
+  const tab = useSearchParams().get('tab') === 'operations' ? 'operations' : 'grants';
+  return <SettingsCenterShell title="自动化授权" description="连接你自己的 AI 客户端，分别授权书库查询、元数据整理和文件操作。">
+    <SettingsTabs active={tab} tabs={[
+      { key: 'grants', label: '我的授权', href: '/settings/automation?tab=grants' },
+      { key: 'operations', label: '操作列表', href: '/settings/automation?tab=operations' }
+    ]} />
+    <div className="mt-6"><AutomationPanel key={tab} tab={tab} /></div>
+  </SettingsCenterShell>;
+}
+
+export function McpServicePanel() {
+  const session = useAppSession();
+  return session?.authorization?.isAdmin ? <AutomationPanel tab="service" /> : null;
+}
+
+function AutomationPanel({ tab }: { tab: AutomationSection }) {
   const session = useAppSession();
   const { t, locale } = useI18n();
   const router = useRouter();
-  const search = useSearchParams();
-  const requestedTab = search.get('tab');
-  const tab = requestedTab === 'service' || requestedTab === 'operations' ? requestedTab : 'grants';
-  const state = useAutomation(session?.user?.id);
+  const state = useAutomation(session?.user?.id, tab);
   const toast = useToast();
   async function feedback(result: Promise<boolean | undefined>, success: string, failure: string) {
     const completed = await result;
@@ -208,16 +224,24 @@ export function AutomationSettingsPage() {
   };
   const { data, busy } = automation;
   const formatTime = (value: number | null) => value === null ? t('尚未使用') : new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(value);
-  const tabs = [{ key: 'service', label: 'MCP 服务' }, { key: 'grants', label: '授权服务' }, { key: 'operations', label: '操作列表' }].map((item) => ({ ...item, href: `/settings/automation?tab=${item.key}` }));
-  return <SettingsCenterShell title="自动化授权" description="连接你自己的 AI 客户端，分别授权书库查询、元数据整理和文件操作。">
+  return (
     <div className="max-w-[960px] space-y-5">
-      <SettingsTabs tabs={tabs} active={tab} />
       {automation.error ? <div role="alert" className={`${panel} text-red-700`}><p>{t('自动化请求未完成，请检查权限和配置后重试。')}</p><Button variant="secondary" className="mt-3" loading={busy} onClick={() => void automation.retry()}>{t('重新读取')}</Button></div> : null}
       {!data && !automation.error ? <p role="status">{t('正在读取自动化配置…')}</p> : null}
       {data ? <>
-        <div role="status" className="flex flex-wrap items-center justify-between gap-3 text-sm"><span>{t(data.settings.enabled ? 'MCP 服务已开启' : 'MCP 服务已关闭')}</span><span className="text-[#77716A]">{t('仅支持手动 Bearer Token，不提供 OAuth 登录。')}</span></div>
-        {tab === 'service' ? session?.authorization?.isAdmin ? <ServiceForm key={JSON.stringify(data.settings)} settings={data.settings} busy={busy} save={automation.save} /> : <p>{t('请联系管理员管理 MCP 服务设置。')}</p> : null}
-        {tab === 'grants' ? <GrantsPanel key={session?.user?.id} automation={automation} admin={!!session?.authorization?.isAdmin} canManage={!!session?.authorization?.canManageSystem} openService={() => router.push('/settings/automation?tab=service')} /> : null}
+        {data.settings && (
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+            <span role="status">{t(data.settings.enabled ? 'MCP 服务已开启' : 'MCP 服务已关闭')}</span>
+            <span className="text-[#77716A]">{t('仅支持手动 Bearer Token，不提供 OAuth 登录。')}</span>
+            {tab === 'service' ? (
+              <Link href="/settings/automation" prefetch={false} className="font-medium text-[#B63820] hover:underline">{t('我的授权')}</Link>
+            ) : session?.authorization?.isAdmin && data.settings.enabled ? (
+              <Link href={serviceSettings.mcp} prefetch={false} className="font-medium text-[#B63820] hover:underline">{t('管理 MCP 服务')}</Link>
+            ) : null}
+          </div>
+        )}
+        {tab === 'service' && data.settings && <ServiceForm key={JSON.stringify(data.settings)} settings={data.settings} busy={busy} save={automation.save} />}
+        {tab === 'grants' ? <GrantsPanel key={session?.user?.id} automation={automation} admin={!!session?.authorization?.isAdmin} canManage={!!session?.authorization?.canManageSystem} openService={() => router.push(serviceSettings.mcp)} /> : null}
         {tab === 'operations' ? <>
         <section className={panel} aria-labelledby="automation-operations-title">
           <div className="flex items-center justify-between gap-3"><h3 id="automation-operations-title" className="font-semibold">{t('最近的文件任务')}</h3><Button variant="secondary" disabled={busy} onClick={() => void automation.refreshOperations()}>{t('刷新任务')}</Button></div>
@@ -237,5 +261,5 @@ export function AutomationSettingsPage() {
         </> : null}
       </> : null}
     </div>
-  </SettingsCenterShell>;
+  );
 }

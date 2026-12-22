@@ -88,8 +88,10 @@ for (const locale of ['zh-CN', 'en-US']) {
   test(`metadata tabs preserve user content and drill down with scoped facet filters (${locale})`, async ({ page }) => {
     const en = locale === 'en-US';
     const { main, reads } = await setup(page, locale);
-    await page.goto('/admin?page=authors&libraryId=a');
+    await page.goto('/settings/authors?libraryId=a');
     const tabs = main.getByRole('navigation').first();
+    await expect(tabs.getByRole('link')).toHaveCount(5);
+    await expect(tabs.getByRole('link', { name: en ? 'Metadata sources' : '元数据来源' })).toHaveCount(0);
     await expect(main.getByRole('link', { name: '设置', exact: true })).toBeVisible();
     await expect(main.getByRole('checkbox', { name: /共有/ })).toBeDisabled();
     await expect(main.getByText(en ? 'Read only' : '只读', { exact: true })).toBeVisible();
@@ -104,23 +106,27 @@ for (const locale of ['zh-CN', 'en-US']) {
     expect(scoped.has('search')).toBe(false);
     await main.getByRole('button', { name: en ? 'Remove category filter' : '移除分类筛选' }).click();
     await expect.poll(() => reads.filter((url) => url.pathname === '/api/books').at(-1)?.searchParams.has('facetId')).toBe(false);
-    await page.goto('/admin?page=series');
+    await page.goto('/settings/series');
     const series = main.getByRole('link', { name: '顾秋', exact: true });
     await expect(series).toHaveAttribute('href', /sort=series_index/);
     for (const [name, expected] of [
       [en ? 'Tags' : '标签', '顾秋'], [en ? 'Publisher' : '出版社', 'P & Q'],
-      [en ? 'Custom fields' : '自定义字段', '签名本'], [en ? 'Metadata sources' : '元数据来源', 'Bangumi']
+      [en ? 'Custom field values' : '自定义字段值', '签名本']
     ]) {
       await tabs.getByRole('link', { name, exact: true }).click();
       await expect(main.getByText(expected, { exact: true }).first()).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
+    await page.goto('/settings/recognition?tab=providers');
+    await expect(page).toHaveURL(/\/settings\/recognition\?tab=providers$/);
+    await expect(main.getByText('Bangumi', { exact: true }).first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 
   test(`a boolean false is a stored value, distinct from an empty field (${locale})`, async ({ page }) => {
     const en = locale === 'en-US';
     const { main, dialog, reads, writes } = await setup(page, locale);
-    await page.goto('/admin?page=fields');
+    await page.goto('/settings/fields');
     await main.getByRole('link', { name: /签名本/ }).click();
     await expect(main.getByText(en ? 'No' : '否', { exact: true })).toBeVisible();
     await expect(main.getByText(en ? 'No value' : '未填写', { exact: true })).toBeVisible();
@@ -145,7 +151,7 @@ for (const locale of ['zh-CN', 'en-US']) {
 
 test('merge and rename keep the displayed scope and prevent stale edits', async ({ page }) => {
   const { main, dialog, writes } = await setup(page);
-  await page.goto('/admin?page=authors&libraryId=a');
+  await page.goto('/settings/authors?libraryId=a');
   await main.getByRole('checkbox', { name: '全选本页' }).check();
   await main.getByRole('button', { name: '合并所选 (2)' }).click();
   await expectCenteredDialog(page);
@@ -172,7 +178,7 @@ test('merge and rename keep the displayed scope and prevent stale edits', async 
 
 test('publishers target an individual resource and keep the return search', async ({ page }) => {
   const { main, reads, writes, dialog } = await setup(page);
-  await page.goto('/admin?page=publishers&libraryId=a&search=P');
+  await page.goto('/settings/publishers?libraryId=a&search=P');
   await main.getByRole('link', { name: 'P & Q', exact: true }).click();
   await main.getByRole('button', { name: '清空「雪山 PDF」' }).click();
   expect(reads.at(-1)?.searchParams.get('name')).toBe('P & Q');
@@ -188,7 +194,11 @@ test('publishers target an individual resource and keep the return search', asyn
 
 test('new fields accept a typed definition and bulk selection resets on a library switch', async ({ page }) => {
   const { main, dialog, writes } = await setup(page);
-  await page.goto('/admin?page=fields');
+  await page.goto('/settings/fields');
+  await expect(main.getByRole('button', { name: /新建字段|重命名|删除/ })).toHaveCount(0);
+  await main.getByRole('link', { name: '管理字段定义' }).click();
+  await expect(page).toHaveURL(/\/settings\/library\?tab=fields$/);
+  await expect(main.getByRole('link', { name: '字段定义' })).toHaveAttribute('aria-current', 'page');
   const create = main.getByRole('button', { name: '新建字段' });
   const refresh = main.getByRole('button', { name: '刷新', exact: true });
   await expect(refresh).toBeEnabled();
@@ -200,6 +210,8 @@ test('new fields accept a typed definition and bulk selection resets on a librar
   await page.getByRole('option', { name: '是非', exact: true }).click();
   await dialog.getByRole('button', { name: '创建字段' }).click();
   await expect(main.getByRole('heading', { name: '签名本' })).toBeVisible();
+  await expect(main.getByRole('link', { name: '返回字段定义' })).toHaveAttribute('href', '/settings/library?tab=fields');
+  await expect(main.getByRole('link', { name: '自定义字段值' })).toHaveAttribute('aria-current', 'page');
   expect(writes[0].body).toEqual({ name: '签名本', kind: 'BOOLEAN' });
   await main.getByRole('checkbox', { name: '选择《旧事》' }).check();
   await main.getByLabel('筛选书库', { exact: true }).click();
@@ -217,7 +229,7 @@ test('new fields accept a typed definition and bulk selection resets on a librar
 
 test('source settings prompt for missing fields and never display an existing credential', async ({ page }) => {
   const { main, dialog, writes } = await setup(page);
-  await page.goto('/admin?page=metadata-sources');
+  await page.goto('/settings/recognition?tab=providers');
   await main.getByRole('switch', { name: '启用AI' }).click();
   await expect(dialog.getByRole('status')).toContainText('模型');
   await expect(dialog.getByRole('button', { name: '保存并测试' })).toBeDisabled();
@@ -254,7 +266,7 @@ test('a malformed response surfaces a retry action and restricted managers can o
   })));
   await page.route('**/api/management/library/custom-fields?**', (route) =>
     route.fulfill(ok({ items: [{ ...field, kind: 'RAW' }], total: 1 })), { times: 1 });
-  await page.goto('/admin?page=fields');
+  await page.goto('/settings/fields');
   await expect(main.getByText('读取元数据失败')).toBeVisible();
   await main.getByRole('button', { name: '重试' }).click();
   const link = main.getByRole('link', { name: /签名本/ });
@@ -262,17 +274,20 @@ test('a malformed response surfaces a retry action and restricted managers can o
   await expect(main.getByRole('button', { name: /新建字段|重命名|删除/ })).toHaveCount(0);
   await link.click();
   await expect(main.getByRole('button', { name: /编辑《旧事》/ })).toBeEnabled();
+  for (const url of ['/settings/library?tab=fields', '/settings/services?tab=mcp']) {
+    await page.goto(url);
+    await expect(page).toHaveURL(/\/forbidden$/);
+  }
 });
 
 
-test('the existing category settings enforce the same read-only and version checks', async ({ page }) => {
+test('metadata management retains category read-only and version checks after removing category settings', async ({ page }) => {
   const { dialog, writes } = await setup(page);
-  await page.goto('/settings/organize?tab=categories');
+  await page.goto('/settings/authors');
   await expect(page.getByRole('checkbox', { name: '选择「共有」' })).toBeDisabled();
-  const row = page.getByRole('checkbox', { name: '选择「顾秋」' }).locator('..');
-  await row.getByRole('button', { name: '重命名' }).click();
+  await page.getByRole('button', { name: '重命名「顾秋」' }).click();
   await dialog.getByRole('textbox').fill('顾秋月');
-  await dialog.getByRole('button', { name: '保存', exact: true }).click();
+  await dialog.getByRole('button', { name: '保存更改', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect(writes[0].url.searchParams.getAll('version')).toEqual(['rev-1']);
   expect(writes[0].body).toEqual({ name: '顾秋月' });

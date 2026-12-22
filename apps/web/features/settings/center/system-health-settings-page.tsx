@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/feedback';
 import { I18nText, useI18n } from '@/i18n/provider';
 import { healthRunElapsedMs } from './health-run-time';
-import { SettingsCenterShell } from './settings-center-shell';
+import { RuntimeSettingsShell } from './runtime-settings-shell';
 
 type CheckStatus = 'pending' | 'running' | 'ok' | 'warning' | 'error' | 'skipped';
 type HealthItem = {
@@ -255,13 +255,13 @@ export function SystemHealthSettingsPage() {
   const isRunning = Boolean(run && !terminal(run));
 
   return (
-    <SettingsCenterShell title={t('系统健康检查')} description={t('手动检查运行目录、后台队列和关键功能配置，并实时查看每一项结果。')}>
+    <RuntimeSettingsShell active="health">
       <section className="rounded-[22px] border border-[#DEDAD4] bg-white p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-lg font-semibold text-[#2A2825]">
               <Activity size={21} className="text-[#ED4D2D]" />
-              <I18nText>运行状态</I18nText>
+              <I18nText>系统健康检查</I18nText>
             </div>
             <p className="mt-1 text-sm leading-6 text-[#77716A]">
               {run
@@ -341,6 +341,6 @@ export function SystemHealthSettingsPage() {
           );
         })}
       </div>
-    </SettingsCenterShell>
+    </RuntimeSettingsShell>
   );
 }

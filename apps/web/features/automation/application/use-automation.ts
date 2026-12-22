@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { CreateGrantRequest, UpdateGrantRequest } from '../../../generated/automation';
-import { cancelOperation, createGrant, updateGrant, loadAutomation, loadOperations, revokeGrant, saveSettings } from '../api/client';
+import { cancelOperation, createGrant, updateGrant, loadAutomation, loadOperations, revokeGrant, saveSettings, type AutomationSection } from '../api/client';
 import type { ServiceSettings } from '../model/configuration';
 
 type Data = Awaited<ReturnType<typeof loadAutomation>>;
-export function useAutomation(userId: string | undefined) {
+export function useAutomation(userId: string | undefined, section: AutomationSection) {
   const [data, setData] = useState<Data>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -16,11 +16,11 @@ export function useAutomation(userId: string | undefined) {
     const controller = new AbortController();
     lifetime.current = controller;
     setData(undefined); setError(false); setBusy(false); inFlight.current = false;
-    if (userId) void loadAutomation(controller.signal).then((next) => {
+    if (userId) void loadAutomation(controller.signal, section).then((next) => {
       if (!controller.signal.aborted) setData(next);
     }).catch(() => { if (!controller.signal.aborted) setError(true); });
     return () => controller.abort();
-  }, [userId]);
+  }, [userId, section]);
 
   async function mutate(operation: (signal: AbortSignal) => Promise<void>) {
     const controller = lifetime.current;
@@ -32,7 +32,7 @@ export function useAutomation(userId: string | undefined) {
   }
   return { data, busy, error,
     retry: () => mutate(async (signal) => {
-      const next = await loadAutomation(signal);
+      const next = await loadAutomation(signal, section);
       if (!signal.aborted) setData(next);
     }),
     create: (input: CreateGrantRequest) => mutate(async (signal) => {
@@ -47,7 +47,7 @@ export function useAutomation(userId: string | undefined) {
     }),
     revoke: (id: string) => mutate(async (signal) => {
       await revokeGrant(id, signal);
-      const next = await loadAutomation(signal);
+      const next = await loadAutomation(signal, section);
       if (!signal.aborted) setData(next);
     }),
     refreshOperations: () => mutate(async (signal) => {

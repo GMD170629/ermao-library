@@ -1,6 +1,3 @@
-import { Suspense } from 'react';
-import { DataSystemSettingsPage } from '../../../features/settings/center/data-system-settings-page';
+import { NetworkProxySettingsPage } from '../../../features/settings/center/network-proxy-settings-page';
 
-export default function Page() {
-  return <Suspense fallback={null}><DataSystemSettingsPage /></Suspense>;
-}
+export default NetworkProxySettingsPage;

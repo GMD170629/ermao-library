@@ -52,7 +52,7 @@ erDiagram
 
 ## 上传中心和 WiFi 传书
 
-首页和书库的「＋」打开 `/transfers`，原书库筛选条件随返回链接保留。管理员可以在 `/admin?page=import` 使用同一个传输中心，在目录整理中预览移动并提交任务。本机和手机共用多文件、目录选择和批次反馈。浏览器提交按顺序配对的 `files`、`relativePaths`，旧客户端未传路径时仍按文件名保存。原 `POST /api/books/import` 在扫描 `taskId` 之外返回 `transferId`。发布失败时错误详情附带已登记的传输 ID 和未保存的文件，当前页面可以仅重传这些文件。扫描登记失败可单独重新扫描。
+首页和书库的「＋」打开 `/transfers`，原书库筛选条件随返回链接保留。管理员可以在 `/settings/import` 使用同一个传输中心，在目录整理中预览移动并提交任务。本机和手机共用多文件、目录选择和批次反馈。浏览器提交按顺序配对的 `files`、`relativePaths`，旧客户端未传路径时仍按文件名保存。原 `POST /api/books/import` 在扫描 `taskId` 之外返回 `transferId`。发布失败时错误详情附带已登记的传输 ID 和未保存的文件，当前页面可以仅重传这些文件。扫描登记失败可单独重新扫描。
 
 迁移 `0065_wifi_session` 追加 WifiSession 和 DownloadTask.wifiSessionId。授权表只保存链接摘要，图书备份不导出会话。任务保持逻辑关联，结束授权不会清除传输记录。
 

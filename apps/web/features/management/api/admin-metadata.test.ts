@@ -22,7 +22,8 @@ test('linked books carry a stable facet ID and scope, never a display name as a 
   assert.equal(filters.order, 'books');
   const link = new URL(relatedBooksHref(entry, filters), 'http://localhost');
   const parsed = bookFilters(link.searchParams);
-  assert.equal(link.searchParams.get('page'), 'table');
+  assert.equal(link.pathname, '/settings/table');
+  assert.equal(link.searchParams.has('page'), false);
   assert.equal(parsed.facetName, entry.name);
   assert.deepEqual(Object.fromEntries(new URLSearchParams(bookParams(parsed))), {
     sort: 'series_index', sortDirection: 'asc', libraryId: '书+1', facetKind: 'SERIES', facetId: entry.id
@@ -31,8 +32,9 @@ test('linked books carry a stable facet ID and scope, never a display name as a 
     assert.equal(bookParams(bookFilters(new URLSearchParams(value))).includes('facet'), false);
   }
   const resources = new URL(relatedBooksHref(publisher, filters), 'http://localhost');
+  assert.equal(resources.pathname, '/settings/publishers');
   assert.deepEqual(Object.fromEntries(resources.searchParams), {
-    page: 'publishers', order: 'books', libraryId: '书+1', search: 'old', from: '3', publisher: publisher.name
+    order: 'books', libraryId: '书+1', search: 'old', from: '3', publisher: publisher.name
   });
 });
 

@@ -31,7 +31,8 @@ async function mockApi(page: Page, { admin = true, locale = 'zh-CN', enabled = t
     if (path === '/api/auth/me') data = { user: { id: 'user', name: 'User', account: 'user@example.invalid', role: admin ? 'admin' : 'member', locale }, authorization: { isAdmin: admin, canManageSystem: admin, authzVersion: 1 } };
     if ((path === '/api/shelves' || path === '/api/shelves/navigation')) data = { shelves: [] };
     if (path === '/api/system-settings') data = { settings: {} };
-    if (path === '/api/libraries') data = { libraries: [{ id: 'library', name: 'Test library' }] };
+    if (path === '/api/libraries') return route.fulfill({ status: 403, json: { ok: false } });
+    if (path === '/api/library/navigation-sources') data = { sources: [{ id: 'library', name: 'Test library' }] };
     if (path === '/api/automation/settings') data = { enabled, enabledScopes: scopes, publicBaseUrl: 'http://books.example:8080/books' };
     if (path === '/api/automation/grants' && method === 'POST') {
       const input: CreateGrantRequest = route.request().postDataJSON(); created.push(input);
@@ -58,7 +59,7 @@ const row = (page: Page, name: string) => page.getByRole('region', { name: '授�
 test('grant list defaults, expandable creation and browser tab history', async ({ page }, testInfo) => {
   const state = await mockApi(page);
   await page.goto('/settings/automation');
-  await expect(page.getByRole('link', { name: '授权服务', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('link', { name: '我的授权', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('heading', { name: '创建自动化授权' })).toHaveCount(0);
   await page.getByRole('button', { name: '创建授权', exact: true }).click();
   await expect(page.getByRole('radio', { name: '全部书库（动态）', exact: true })).toBeChecked();
@@ -87,8 +88,8 @@ test('grant list defaults, expandable creation and browser tab history', async (
   await page.getByRole('button', { name: '创建授权', exact: true }).last().click();
   await expect(row(page, 'Fixed')).toBeVisible();
   expect(state.created[1]).toMatchObject({ libraryScope: 'selected', libraryIds: ['library'] });
-  await page.getByRole('link', { name: 'MCP 服务', exact: true }).click();
-  await expect(page).toHaveURL(/tab=service/);
+  await page.getByRole('link', { name: '管理 MCP 服务', exact: true }).click();
+  await expect(page).toHaveURL(/\/settings\/services\?tab=mcp/);
   await expect(page.getByRole('checkbox', { name: '启用 MCP 服务' })).toBeVisible();
   await expect(page.getByRole('checkbox', { name: /HTTP/ })).toHaveCount(0);
   await page.reload();
@@ -150,7 +151,7 @@ test('service disabled links admins to service and still permits saved configura
   await row(page, 'Client A').getByRole('button', { name: '复制配置', exact: true }).click();
   await expect(page.locator('pre')).toContainText('secret-Client A');
   await page.getByRole('button', { name: '请先开启 MCP 服务' }).click();
-  await expect(page).toHaveURL(/tab=service/);
+  await expect(page).toHaveURL(/\/settings\/services\?tab=mcp/);
   await expect(page.getByRole('checkbox', { name: '启用 MCP 服务' })).not.toBeChecked();
 });
 
@@ -210,7 +211,7 @@ test('automation actions report success and failure through shared feedback', as
   await page.goto('/settings/automation?tab=service');
   await page.getByRole('button', { name: '保存服务设置', exact: true }).click();
   await expect(feedback).toContainText('MCP 服务设置已保存');
-  await page.getByRole('link', { name: '授权服务', exact: true }).click();
+  await page.getByRole('link', { name: '我的授权', exact: true }).click();
   await page.getByRole('button', { name: '创建授权', exact: true }).click();
   await page.getByLabel('授权名称', { exact: true }).fill('Feedback client');
   await page.getByRole('button', { name: '创建授权', exact: true }).last().click();
@@ -227,7 +228,8 @@ test('automation actions report success and failure through shared feedback', as
     if (route.request().method() !== 'PUT') return route.fallback();
     await route.fulfill({ status: 400, json: { ok: false, error: { code: 'INVALID_PUBLIC_URL' } } });
   });
-  await page.getByRole('link', { name: 'MCP 服务', exact: true }).click();
+  await page.getByRole('link', { name: '我的授权', exact: true }).click();
+  await page.getByRole('link', { name: '管理 MCP 服务', exact: true }).click();
   await page.getByRole('button', { name: '保存服务设置', exact: true }).click();
   await expect(feedback).toContainText('保存服务设置失败');
   await expect(feedback).not.toContainText('MCP 服务设置已保存');
@@ -236,7 +238,7 @@ test('automation actions report success and failure through shared feedback', as
   await page.route('**/api/automation/grants/*/reveal', async (route) => {
     await route.fulfill({ status: 400, json: { ok: false, error: { code: 'TOKEN_KEY_UNAVAILABLE' } } });
   });
-  await page.getByRole('link', { name: '授权服务', exact: true }).click();
+  await page.getByRole('link', { name: '我的授权', exact: true }).click();
   await row(page, 'Client A').getByRole('button', { name: '复制配置', exact: true }).click();
   await expect(feedback).toContainText('配置读取失败');
   await expect(page.getByRole('region', { name: '授权配置' })).toContainText('令牌密钥不可用或解密失败');
@@ -308,4 +310,22 @@ test('edit grant keeps row identity and original configuration', async ({ page }
   await expect(row(page, 'Revoked').getByRole('button', { name: '修改', exact: true })).toBeDisabled();
   await expect(row(page, 'Expired').getByRole('button', { name: '修改', exact: true })).toBeDisabled();
   await page.screenshot({ path: testInfo.outputPath('grant-edit.png'), fullPage: true });
+});
+
+test('MCP service, grants and operations do not read each other’s private lists', async ({ page }) => {
+  await mockApi(page);
+  const reads: string[] = [];
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith('/api/automation/') || pathname === '/api/libraries' || pathname === '/api/library/navigation-sources') reads.push(pathname);
+  });
+  await page.goto('/settings/automation?tab=service');
+  await expect(page.getByRole('button', { name: '保存服务设置' })).toBeVisible();
+  expect(reads.splice(0)).toEqual(['/api/automation/settings']);
+  await page.getByRole('link', { name: '我的授权' }).click();
+  await expect(page.getByRole('button', { name: '创建授权' })).toBeVisible();
+  expect(reads.splice(0).sort()).toEqual(['/api/automation/grants', '/api/automation/settings', '/api/library/navigation-sources']);
+  await page.getByRole('link', { name: '操作列表' }).click();
+  await expect(page.getByRole('button', { name: '刷新任务' })).toBeVisible();
+  expect(reads).toEqual(['/api/automation/operations']);
 });

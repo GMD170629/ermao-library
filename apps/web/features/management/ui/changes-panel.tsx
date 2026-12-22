@@ -7,11 +7,12 @@ import { useCallback } from 'react';
 import { Select } from '@/components/ui/select';
 import type { LibraryAdminChange } from '@/generated/management';
 import { useI18n } from '@/i18n/provider';
-import { importTaskHref } from '../../import-tasks/public';
+import { taskHref } from '../model/admin-import';
 import { authorDisplayLabel } from '@/types/book';
 import { fetchChanges } from '../api/admin-overview';
 import { useAdminQuery } from './use-admin-query';
-import { overviewFilters, overviewHref } from '../model/admin-overview';
+import { catalogHref } from '../model/admin-catalog';
+import { overviewFilters } from '../model/admin-overview';
 import { Empty, LibraryPicker, Pager, panel, QueryState, subtle, Toolbar } from './admin-controls';
 
 const events = {
@@ -21,12 +22,12 @@ const events = {
   scan_failed: { label: '扫描失败', icon: TriangleAlert, color: 'bg-red-50 text-red-700' }
 };
 
-function ChangeRow({ row }: { row: LibraryAdminChange }) {
+function ChangeRow({ row, libraryId }: { row: LibraryAdminChange; libraryId: string }) {
   const { formatDateTime, t } = useI18n();
   const { label, icon: Icon, color } = events[row.kind];
   const author = authorDisplayLabel(row.author);
   const isBook = row.kind === 'added' || row.kind === 'metadata';
-  const href = isBook ? `/books/${encodeURIComponent(row.id)}` : importTaskHref(row.id);
+  const href = isBook ? `/books/${encodeURIComponent(row.id)}` : taskHref(row.id, libraryId);
   return <li>
     <Link href={href} prefetch={false} className="flex items-center gap-3 px-4 py-4 hover:bg-[#FBF8F5] sm:gap-4 sm:px-6">
       <span className={'shrink-0 rounded-xl p-2.5 ' + color}><Icon size={19} aria-hidden="true" /></span>
@@ -54,7 +55,7 @@ export function ChangesPanel() {
     (signal) => fetchChanges(signal, libraryId, kind, days, page), [libraryId, kind, days, page]
   ));
   const change = (patch: Record<string, string>) => {
-    router.push(overviewHref('changes', { libraryId, kind, days, ...patch }), { scroll: false });
+    router.push(catalogHref('changes', { libraryId, kind, days, ...patch }), { scroll: false });
   };
   const { data } = query;
 
@@ -77,10 +78,10 @@ export function ChangesPanel() {
       <section aria-label={t('最近变化')} className={panel + ' overflow-hidden'}>
         {data.items.length ? (
           <ul className="divide-y divide-[#EFEAE5]">
-            {data.items.map((row) => <ChangeRow key={`${row.kind}-${row.id}`} row={row} />)}
+            {data.items.map((row) => <ChangeRow key={`${row.kind}-${row.id}`} row={row} libraryId={libraryId} />)}
           </ul>
         ) : <Empty label="当前范围内没有变化记录" />}
-        <Pager page={page} more={data.hasMore} href={(p) => overviewHref('changes', { libraryId, kind, days, p })} />
+        <Pager page={page} more={data.hasMore} href={(p) => catalogHref('changes', { libraryId, kind, days, p })} />
       </section>
     )}
     <p className={subtle}>{t('显示现有图书的入库时间、最近一次信息更新和已结束的扫描。信息更新包含自动整理。')}</p>

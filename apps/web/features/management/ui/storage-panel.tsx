@@ -4,6 +4,8 @@ import { ArrowUpRight, Database, FileStack, HardDrive, HardDriveDownload } from 
 import Link from 'next/link';
 import type { LibraryAdminStorage } from '@/generated/management';
 import { useI18n } from '@/i18n/provider';
+import { useStorageManagement } from '../../settings/public';
+import { ApplicationStorage } from './application-storage';
 import { catalogHref } from '../model/admin-catalog';
 import { fetchLibraryStorage } from '../api/admin-overview';
 import { useAdminQuery } from './use-admin-query';
@@ -48,14 +50,15 @@ function LibrarySpace({ row, total }: { row: LibraryAdminStorage; total: number 
 
 export function StoragePanel() {
   const query = useAdminQuery(fetchLibraryStorage);
+  const storage = useStorageManagement();
   const { t, locale, formatNumber } = useI18n();
   const rows = query.data;
   const bytes = rows?.reduce((sum, row) => sum + row.sizeBytes, 0) ?? 0;
   return <>
-    <Toolbar query={query}>
-      <Link href="/settings/data?tab=storage" className={actionLink + ' min-h-11'}>
-        <Database size={17} />{t('查看应用目录占用')}<ArrowUpRight size={15} />
-      </Link>
+    <Toolbar query={{ ...query, refresh: () => { query.refresh(); void storage.refresh(); } }} refreshing={storage.loading}>
+      <a href="#application-storage" className={actionLink + ' min-h-11'}>
+        <Database size={17} />{t('系统目录与清理')}
+      </a>
     </Toolbar>
     {!rows ? <QueryState failed={rows === null} retry={query.refresh} /> : !rows.length ? <NoLibraries /> : <>
       <div className="grid gap-3 sm:grid-cols-3">
@@ -75,5 +78,6 @@ export function StoragePanel() {
       </section>
       <p className={subtle}>{t('按最近扫描记录汇总已导入的原文件，同一路径仅计一次。多个书库可能共用磁盘，可用空间不能相加。')}</p>
     </>}
+    <ApplicationStorage storage={storage} onCleared={query.refresh} />
   </>;
 }

@@ -2,10 +2,10 @@
 
 import { ArrowDown, ArrowUp, SlidersHorizontal, X } from 'lucide-react';
 import Link from 'next/link';
+import { librarySettings } from '../../settings/navigation';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { cn } from '@/components/ui/cn';
 import { Select } from '@/components/ui/select';
 import { useI18n } from '@/i18n/provider';
 import { BookActionController, type BookActionMenuRequest } from '../../books/public';
@@ -21,9 +21,9 @@ import {
 import { actionLink, Empty, Pager, panel } from './admin-controls';
 import { BookTable } from './book-table';
 import { BulkPanel, BulkShortcut, SelectedActions } from './catalog-bulk';
-import { BookGallery, BulkBookList } from './catalog-cards';
+import { BulkBookList } from './catalog-cards';
 import { CatalogState, CatalogToolbar, iconButton } from './catalog-controls';
-import type { BookSelection } from './catalog-panel';
+import type { BookSelection } from './use-book-selection';
 import { useAdminQuery } from './use-admin-query';
 
 function AdvancedFilters({ value, onApply, onClose }: {
@@ -135,16 +135,16 @@ export function CatalogBooks({ tab, selection }: { tab: BookTab; selection: Book
         <BookOrder filters={filters} sortBy={sortBy} change={change} />
       </div>
       {!data ? <CatalogState query={query} /> : (
-        <div className={cn(tab !== 'books' && panel, 'min-w-0')}>
+        <div className={panel}>
           {!books.length ? (
             <Empty label={p > 1 ? '本页暂无图书' : constrained ? '没有符合条件的图书' : '暂无可见图书'}>
               {p > 1 ? <Link className={actionLink} href={href(1)}>{t('返回第一页')}</Link> :
                 constrained ? <Link className={actionLink} href={catalogHref(tab)}>{t('查看全部图书')}</Link> :
-                <Link className={actionLink} href="/admin?page=sources">{t('管理书库来源')}</Link>}
+                <Link className={actionLink} href={librarySettings.folders}>{t('管理书库来源')}</Link>}
             </Empty>
           ) : tab === 'table' ? (
             <BookTable {...list} filters={filters} onSort={sortBy} onSaved={(book) => { selection.update(book); query.refresh(); }} />
-          ) : tab === 'books' ? <BookGallery {...list} /> : <BulkBookList {...list} />}
+          ) : <BulkBookList {...list} />}
           <Pager page={p} totalPages={data.totalPages} more={p < data.totalPages} href={href} />
         </div>
       )}

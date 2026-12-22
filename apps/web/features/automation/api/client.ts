@@ -1,5 +1,6 @@
 import type { UpdateGrantRequest, CreateGrantRequest, CreatedGrantPayload, GrantView, ManagedOperationFields, Scope } from '../../../generated/automation';
 import { readBoundedResponse } from '../../../shared/api/bounded-response';
+import { fetchLibraryNavigationSources } from '../../library/public';
 import { scopes, type LibraryChoice, type ServiceSettings } from '../model/configuration';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -85,15 +86,26 @@ async function request(path: string, signal: AbortSignal, method = 'GET', body?:
   if (!response.ok || envelope.ok !== true) throw new Error(isRecord(envelope.error) && typeof envelope.error.code === 'string' ? envelope.error.code : 'AUTOMATION_REQUEST_FAILED');
   return record(envelope.data);
 }
-export async function loadAutomation(signal: AbortSignal) {
-  const [settings, grants, libraries, operations] = await Promise.all([
-    request('/api/automation/settings', signal), request('/api/automation/grants', signal), request('/api/libraries?purpose=upload', signal), loadOperations(signal)
+export type AutomationSection = 'grants' | 'operations' | 'service';
+
+export async function loadAutomation(signal: AbortSignal, section: AutomationSection): Promise<{
+  settings: ServiceSettings | null;
+  grants: GrantView[];
+  libraries: LibraryChoice[];
+  operations: ManagedOperationFields[];
+}> {
+  if (section === 'operations') {
+    return { settings: null, grants: [], libraries: [], operations: await loadOperations(signal) };
+  }
+  const settings = request('/api/automation/settings', signal).then(parseSettings);
+  if (section === 'service') {
+    return { settings: await settings, grants: [], libraries: [], operations: [] };
+  }
+  const [configuration, grants, libraries] = await Promise.all([
+    settings, request('/api/automation/grants', signal), fetchLibraryNavigationSources(signal)
   ]);
-  if (!Array.isArray(grants.grants) || !Array.isArray(libraries.libraries)) throw new Error('INVALID_AUTOMATION_RESPONSE');
-  const choices: LibraryChoice[] = libraries.libraries.map((value: unknown) => {
-    const library = record(value); return { id: text(library.id), name: text(library.name) };
-  });
-  return { settings: parseSettings(settings), grants: grants.grants.map(parseGrant), libraries: choices, operations };
+  if (!Array.isArray(grants.grants)) throw new Error('INVALID_AUTOMATION_RESPONSE');
+  return { settings: configuration, grants: grants.grants.map(parseGrant), libraries, operations: [] };
 }
 export async function createGrant(input: CreateGrantRequest, signal: AbortSignal): Promise<CreatedGrantPayload> {
   const result = await request('/api/automation/grants', signal, 'POST', input);

@@ -71,7 +71,7 @@ export function MoveDialog({ libraryId, libraryName, path, node, onClose }: {
     onDone={(operationId) => {
       onClose();
       toast.success(t('已提交移动任务'));
-      router.push(catalogHref('tasks', { view: 'moves', operationId, libraryId }));
+      router.push(catalogHref('moves', { operationId, libraryId }));
     }}>
     <div className="flex flex-wrap items-center justify-between gap-x-3">
       <strong className="min-w-0 break-all" data-i18n-skip>{libraryName}</strong>

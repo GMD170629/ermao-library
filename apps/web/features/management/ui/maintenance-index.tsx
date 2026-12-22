@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowUpRight, BookOpen, CheckCircle2, ChevronDown, FileSearch, FolderSync, Loader2, SearchCheck, Wrench } from 'lucide-react';
+import { ArrowUpRight, BookOpen, CheckCircle2, FileSearch, FolderSync, Loader2, SearchCheck, Wrench } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -9,8 +9,9 @@ import { useToast } from '@/components/ui/feedback';
 import type { LibraryAdminIndex } from '@/generated/management';
 import { useI18n } from '@/i18n/provider';
 import { AdminAccessDenied } from '@/lib/management-api';
+import { librarySettings, scanSettingsHref } from '../../settings/navigation';
+import { loadLibraryScanSettings } from '../../settings/public';
 import { useLibraryScan } from '../../import-tasks/public';
-import { LibraryScanSettingsPanel } from '../../settings/public';
 import { checkIndex, fetchIndexes, repairIndex } from '../api/admin-maintenance';
 import { catalogHref } from '../model/admin-catalog';
 import { taskHref } from '../model/admin-import';
@@ -127,36 +128,39 @@ function pollIndexes(rows: LibraryAdminIndex[]) {
 export function IndexPanel({ libraryId }: { libraryId: string }) {
   const { t, formatNumber } = useI18n();
   const router = useRouter();
-  const [loadSettings, setLoadSettings] = useState(false);
   const query = useAdminQuery(useCallback((signal: AbortSignal) => fetchIndexes(libraryId, signal), [libraryId]), pollIndexes);
+  const scan = useAdminQuery(loadLibraryScanSettings);
   const { data } = query;
   const sum = (key: 'books' | 'files' | 'ready' | 'activeTasks') =>
     formatNumber(data?.reduce((n, item) => n + item[key], 0) ?? 0);
   return <>
-    <Toolbar query={query}>
+    <Toolbar query={{ ...query, refresh: () => { query.refresh(); scan.refresh(); } }}>
       <LibraryPicker value={libraryId} onChange={(value) => router.push(catalogHref('index', { libraryId: value }), { scroll: false })} />
     </Toolbar>
     {!data ? <QueryState failed={data === null} retry={query.refresh} message="读取索引状态失败" /> :
       !data.length ? <NoLibraries /> : <>
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-          <Metric label="图书" value={sum('books')} icon={<BookOpen size={17} />} href={catalogHref('books', { libraryId })} />
+          <Metric label="图书" value={sum('books')} icon={<BookOpen size={17} />} href={catalogHref('table', { libraryId })} />
           <Metric label="已索引文件" value={sum('files')} icon={<FileSearch size={17} />} href={catalogHref('folders', { libraryId })} />
           <Metric label="可读资源" value={sum('ready')} icon={<CheckCircle2 size={17} />} href={catalogHref('resources', { libraryId, state: 'readable' })} />
           <Metric label="排队或运行中" value={sum('activeTasks')} icon={<Loader2 size={17} />} href={taskHref(null, libraryId)} />
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold">{t('书库索引状态')}</h2>
-          <Link className={actionLink + ' min-h-9'} href={catalogHref('sources')}>{t('管理书库来源')}<ArrowUpRight size={15} /></Link>
+          <div>
+            <h2 className="text-lg font-semibold">{t('书库索引状态')}</h2>
+            <p className={subtle + ' mt-1'}>
+              {scan.data ? <>
+                {t(scan.data.watchEnabled ? '实时监听已开启' : '实时监听已关闭')}
+                {' · '}{t(scan.data.intervalMinutes ? '每 24 小时扫描一次' : '定时扫描已关闭')}
+              </> : t(scan.data === null ? '暂时无法读取自动扫描状态' : '正在读取设置')}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-5">
+            <Link className={actionLink + ' min-h-11'} href={scanSettingsHref(libraryId)} prefetch={false}>{t('调整自动扫描')}<ArrowUpRight size={15} /></Link>
+            <Link className={actionLink + ' min-h-11'} href={librarySettings.folders}>{t('管理书库来源')}<ArrowUpRight size={15} /></Link>
+          </div>
         </div>
         {data.map((library) => <IndexCard key={library.id} library={library} refresh={query.refresh} />)}
       </>}
-    <details className={panel + ' group p-4 sm:p-5'} onToggle={(event) => {
-      if (event.currentTarget.open) setLoadSettings(true);
-    }}>
-      <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between font-semibold [&::-webkit-details-marker]:hidden">
-        {t('自动扫描设置')}<ChevronDown size={18} className="group-open:rotate-180" />
-      </summary>
-      {loadSettings && <div className="pt-5"><LibraryScanSettingsPanel /></div>}
-    </details>
   </>;
 }

@@ -7,6 +7,7 @@ import { cn } from '@/components/ui/cn';
 import { useI18n } from '@/i18n/provider';
 import { LibraryPicker, QueryState } from './admin-controls';
 
+export const selectionBar = 'sticky bottom-3 z-20 mx-auto flex w-fit max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl bg-[#302D29] py-2 pl-4 pr-2 text-sm text-white shadow-xl sm:gap-4';
 export const iconButton = 'inline-flex size-10 shrink-0 items-center justify-center rounded-xl text-[#706A64] hover:bg-[#F2EEE9] hover:text-[#BC3D21] focus-visible:ring-2 focus-visible:ring-[var(--visual-color-app-focus-ring)] disabled:cursor-not-allowed disabled:opacity-50';
 export const metadata = 'text-xs leading-5 text-[#706A64]';
 

@@ -17,9 +17,9 @@ export async function restoreArchive(backup: BackupItem, confirmText: string, si
   await backupsApi.restoreBackup(backup.id, signal);
 }
 
-export function useBackupArchives(active = true) {
+export function useBackupArchives() {
   const { t: i18nAttribute, locale } = useI18n();
-  const [loading, setLoading] = useState(active);
+  const [loading, setLoading] = useState(true);
   const [backups, setBackups] = useState<BackupItem[]>([]);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -54,9 +54,9 @@ export function useBackupArchives(active = true) {
   }, [locale]);
 
   useEffect(() => {
-    if (active) void loadBackups();
+    void loadBackups();
     return () => backupListRequest.current?.abort();
-  }, [active, loadBackups]);
+  }, [loadBackups]);
 
   async function runBackupAction(key: string, operation: (signal: AbortSignal) => Promise<string>) {
     if (backupActionRequest.current) return;
@@ -70,7 +70,7 @@ export function useBackupArchives(active = true) {
       if (controller.signal.aborted) return;
       setMessage(result);
       toast.success(result);
-      if (!key.startsWith('restore:')) await loadBackups();
+      await loadBackups();
     } catch (error) {
       if (!controller.signal.aborted) {
         const reason = backupsApi.backupErrorMessage(error, locale);
@@ -103,27 +103,6 @@ export function useBackupArchives(active = true) {
     window.location.href = backupsApi.backupDownloadUrl(backup.id);
   }
 
-  async function restoreBackup(backup: BackupItem) {
-    if (backup.compatibility.status !== 'compatible' || backupActionRequest.current) return;
-    const first = await confirm({
-      title: '恢复备份',
-      description: '恢复将覆盖所有书库、用户账号、系统设置和阅读数据，原始读物文件会保留。是否继续？',
-      confirmLabel: '继续恢复',
-      tone: 'danger'
-    });
-    if (!first) return;
-    const confirmText = window.prompt(i18nAttribute('二次确认：请输入 RESTORE 恢复备份 {value0}', { value0: backup.filename }));
-    if (confirmText !== restoreConfirmation) {
-      setError('恢复已取消：确认文本不匹配');
-      toast.info('恢复已取消', '确认文本不匹配');
-      return;
-    }
-    await runBackupAction(`restore:${backup.id}`, async (signal) => {
-      await restoreArchive(backup, confirmText, signal);
-      return i18nAttribute('备份已恢复，原始读物文件未被删除');
-    });
-  }
-
   async function deleteBackup(backup: BackupItem) {
     const confirmed = await confirm({
       title: '删除备份',
@@ -140,6 +119,6 @@ export function useBackupArchives(active = true) {
 
   return {
     backups, loading, message, error, backupBusy, backupUploadInput, loadBackups,
-    createBackup, uploadBackup, downloadBackup, restoreBackup, deleteBackup
+    createBackup, uploadBackup, downloadBackup, deleteBackup
   };
 }

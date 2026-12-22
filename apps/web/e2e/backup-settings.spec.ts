@@ -35,18 +35,23 @@ for (const locale of ['zh-CN', 'en-US']) {
         await route.fulfill({ json: { ok: true, data: { shelves: [], settings: {}, libraries: [] } } });
       }
     });
-    await page.goto('/settings/data');
+    await page.goto('/settings/backups');
+    await expect(page).toHaveURL(/\/settings\/backups$/);
     await expect(page.getByText(en ? /Restoration in future versions is not guaranteed/ : /不保证未来版本能够恢复此备份/)).toBeVisible();
-    const oldRow = page.locator('div.flex.flex-col').filter({ has: page.getByText('old.zip', { exact: true }) }).last();
+    const oldRow = page.getByRole('listitem').filter({ has: page.getByText('old.zip', { exact: true }) }).last();
     await expect(oldRow.getByRole('button', { name: en ? 'Restore' : '恢复', exact: true })).toBeDisabled();
     await expect(page.getByText(en ? 'Backup database revision is old; this application requires current' : '备份数据库结构版本为 old，当前要求 current', { exact: true })).toBeVisible();
     await page.locator('input[type=file]').setInputFiles({ name: 'old.zip', mimeType: 'application/zip', buffer: Buffer.from('test upload') });
     await expect(page.getByText('old（1）.zip', { exact: true })).toBeVisible();
     expect(uploads).toBe(1);
-    const goodRow = page.locator('div.flex.flex-col').filter({ has: page.getByText('backup.zip', { exact: true }) }).last();
-    page.on('dialog', (dialog) => dialog.accept('RESTORE'));
+    const goodRow = page.getByRole('listitem').filter({ has: page.getByText('backup.zip', { exact: true }) }).last();
     await goodRow.getByRole('button', { name: en ? 'Restore' : '恢复', exact: true }).click();
-    await page.getByRole('button', { name: en ? 'Continue Restore' : '继续恢复', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    const confirm = dialog.getByRole('button', { name: en ? 'Confirm restore' : '确认恢复' });
+    await expect(confirm).toBeDisabled();
+    await dialog.getByRole('checkbox').uncheck();
+    await dialog.getByRole('textbox').fill('RESTORE');
+    await confirm.click();
     await expect(page.getByTestId('app-shell-content').getByRole('alert')).toContainText('User.id');
     await expect(page.getByTestId('app-shell-content').getByRole('alert')).not.toContainText('diag-backup-test');
     expect(restores).toBe(1);

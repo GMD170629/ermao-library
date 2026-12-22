@@ -1,5 +1,6 @@
-import { OpdsSettingsPage } from '../../../features/settings/center/opds-settings-page';
+import { redirect } from 'next/navigation';
+import { serviceSettings } from '../../../features/settings/navigation';
 
 export default function Page() {
-  return <OpdsSettingsPage />;
+  redirect(serviceSettings.opds);
 }

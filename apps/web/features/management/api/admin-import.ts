@@ -25,12 +25,6 @@ function pageItems<T extends { id: string }>(data: Record<string, unknown>, pars
   return { total, items };
 }
 
-export async function fetchRecommendedCount(signal: AbortSignal) {
-  const data = await request('organize', signal, { mode: 'rules', pageSize: '1' });
-  record(data);
-  return count(data.total);
-}
-
 export async function fetchCandidates(
   signal: AbortSignal, { libraryId, search, mode, p }: ReturnType<typeof candidateFilters>
 ): Promise<LibraryAdminCandidates> {

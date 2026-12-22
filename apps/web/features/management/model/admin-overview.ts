@@ -21,14 +21,6 @@ export function overviewFilters(params: Pick<URLSearchParams, 'get'>) {
   };
 }
 
-export function overviewHref(tab: 'issues' | 'changes', filters: Record<string, string | number | undefined>) {
-  const params = new URLSearchParams({ page: tab });
-  for (const [key, value] of Object.entries(filters)) {
-    if (value !== undefined && value !== '' && !(key === 'p' && value === 1)) params.set(key, String(value));
-  }
-  return `/admin?${params}`;
-}
-
 export function resourceTotal(library: LibraryAdminSummary) {
   return library.formats.reduce((sum, item) => sum + item.count, 0);
 }

@@ -28,8 +28,9 @@ test('analytics filters round-trip scoped URLs and discard invalid calendar days
   assert.deepEqual(analyticsFilters(new URLSearchParams('p=-1&period=60d&status=all&bucket=2026-02-29&band=bad')),
     { libraryId: '', p: 1, period: '30d', bucket: '', band: undefined, status: undefined });
   const series = new URL(facetBooksHref({ kind: 'SERIES', name: 'A+B', id: 's' }, libraryId), 'https://example.test');
+  assert.equal(series.pathname, '/settings/table');
   assert.deepEqual(Object.fromEntries(series.searchParams), {
-    page: 'table', libraryId, facetName: 'A+B', facetKind: 'SERIES', facetId: 's', sort: 'series_index'
+    libraryId, facetName: 'A+B', facetKind: 'SERIES', facetId: 's', sort: 'series_index'
   });
 });
 

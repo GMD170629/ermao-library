@@ -110,7 +110,7 @@ function MigrationCheck({ archive }: { archive: BackupItem }) {
       </div>
       <Comparison report={preview} />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className={subtle}>{t('迁移会覆盖本机数据，完成后请检查书库来源并扫描。')}</p>
+        <p className={subtle}>{t('迁入会覆盖本机的全部书库记录、账号、系统设置和阅读数据。完成后请检查书库来源并扫描。')}</p>
         <Button icon={ArrowRight} onClick={() => setRestore(true)}>继续迁移</Button>
       </div>
       {restore && <RestoreDialog backup={archive} migration unreadable={unreadable} onClose={() => setRestore(false)} />}
@@ -143,7 +143,7 @@ export function MigrationPanel({ mode }: { mode: 'import' | 'export' }) {
         <h2 className="text-lg font-semibold">{t(exporting ? '导出当前实例' : '选择迁移包')}</h2>
         <p className={subtle + ' mt-1'}>{exporting
           ? t('创建并下载包含全部书库、账号、系统设置和阅读数据的 ZIP 备份。请妥善保管，建议两端使用相同版本。')
-          : t('上传由二毛图书导出的 ZIP 备份，或选择本机已有的备份。上传只会保存文件。')}</p>
+          : t('上传由二毛图书导出的 ZIP 备份，或选择本机已有的备份。上传和预检不会覆盖数据。原始图书和封面文件需另行迁移。')}</p>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         <ArchiveTools archives={archives} mode={mode} onCreated={(item) => select(item.id)} onUploaded={(item) => select(item.id)} />

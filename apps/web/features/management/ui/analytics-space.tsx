@@ -29,7 +29,7 @@ function Usage({ libraries, bytes, libraryId, band }: {
   return <section className={chartCard}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className={chartHeading}>{t('书库占用')}</h2>
-      <Link className={actionLink} href="/admin?page=storage">{t('查看磁盘容量')}<ArrowUpRight size={15} aria-hidden="true" /></Link>
+      <Link className={actionLink} href={catalogHref('storage')}>{t('查看磁盘容量')}<ArrowUpRight size={15} aria-hidden="true" /></Link>
     </div>
     <ul className="mt-3 max-h-80 overflow-y-auto">
       {libraries.map((library, index) => {
@@ -61,7 +61,7 @@ export function SpaceAnalysis({ libraryId, band, p }: AnalyticsFilters) {
   const router = useRouter();
   const query = useAdminQuery(useCallback((signal) => fetchSpace(signal, libraryId, band, p), [libraryId, band, p]), undefined, libraryId);
   const href = (filter?: string, page = 1) => catalogHref('space', { libraryId, band: filter, p: page });
-  return <AnalyticsFrame query={query} libraryId={libraryId} title="空间分析"
+  return <AnalyticsFrame query={query} libraryId={libraryId} title="文件占用分析"
     scopeHref={(id) => catalogHref('space', { libraryId: id, band })}
     report={({ libraries, bands }) => [
       [t('统计维度'), t('名称'), t('原文件数量'), t('占用字节数')],

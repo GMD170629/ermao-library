@@ -39,20 +39,13 @@ function settingRow(title: string, description: string, control: React.ReactNode
   );
 }
 
-type RecognitionProps = {
-  compact?: boolean;
-  onSaved?: (policy: OrganizePolicy) => void;
-  loadCandidateCount?: (signal: AbortSignal) => Promise<number>;
-};
-
-export function RecognitionSettingsPanel(props: RecognitionProps) {
+export function RecognitionSettingsPanel() {
   return <SettingsLoader load={fetchPolicy} message="读取识别设置失败">
-    {(policy, signal) => <RecognitionEditor {...props} initial={policy} signal={signal} />}
+    {(policy, signal) => <RecognitionEditor initial={policy} signal={signal} />}
   </SettingsLoader>;
 }
 
-function RecognitionEditor({ initial, signal, compact = false, onSaved, loadCandidateCount = fetchCandidateCount }:
-  RecognitionProps & { initial: OrganizePolicy; signal: AbortSignal }) {
+function RecognitionEditor({ initial, signal }: { initial: OrganizePolicy; signal: AbortSignal }) {
   const { locale, t: i18nAttribute } = useI18n();
   const toast = useToast();
   const [policy, setPolicy] = useState(initial);
@@ -64,14 +57,14 @@ function RecognitionEditor({ initial, signal, compact = false, onSaved, loadCand
   useEffect(() => {
     const controller = new AbortController();
     const request = controller.signal;
-    void loadCandidateCount(request).then((total) => {
+    void fetchCandidateCount(request).then((total) => {
       if (!request.aborted) setCandidateCount(total);
     }).catch(() => { if (!request.aborted) setCandidateCount(null); });
     void fetchOpfQueue(request).then((queue) => {
       if (!request.aborted) setOpfQueue(queue);
     }).catch(() => { if (!request.aborted) setOpfQueue(undefined); });
     return () => controller.abort();
-  }, [loadCandidateCount, revision]);
+  }, [revision]);
 
   async function save() {
     setSaving(true);
@@ -81,7 +74,6 @@ function RecognitionEditor({ initial, signal, compact = false, onSaved, loadCand
       setPolicy(saved);
       setCandidateCount(undefined);
       refresh((value) => value + 1);
-      onSaved?.(saved);
       toast.success('识别设置已保存');
     } catch {
       if (!signal.aborted) toast.error('保存识别设置失败', '请稍后重试');
@@ -90,7 +82,7 @@ function RecognitionEditor({ initial, signal, compact = false, onSaved, loadCand
     }
   }
 
-  const cardClass = compact ? '' : 'max-w-4xl rounded-[26px] border border-[#E2DDD7] bg-white p-5 shadow-sm shadow-stone-900/[0.03] sm:p-6';
+  const cardClass = 'max-w-4xl rounded-[26px] border border-[#E2DDD7] bg-white p-5 shadow-sm shadow-stone-900/[0.03] sm:p-6';
   const intervalOptions = [15, 30, 60, 180, 360, 720, 1440].map((value) => ({
     value: String(value),
     label: value < 60
@@ -116,13 +108,11 @@ function RecognitionEditor({ initial, signal, compact = false, onSaved, loadCand
   }
   return (
     <fieldset disabled={saving} className={'min-w-0 ' + cardClass}>
-      {!compact ? (
-        <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FFF0EA] text-[#DD4729]"><Sparkles size={19} /></span>
-          <div><h3 className="text-lg font-semibold text-[#292724]"><I18nText>元数据识别策略</I18nText></h3><p className="mt-1 text-sm leading-6 text-[#77716A]"><I18nText>控制哪些读物进入整理队列，以及识别任务何时执行。</I18nText></p></div>
-        </div>
-      ) : null}
-      <div className={compact ? '' : 'mt-5'}>
+      <div className="flex items-start gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FFF0EA] text-[#DD4729]"><Sparkles size={19} /></span>
+        <div><h3 className="text-lg font-semibold text-[#292724]"><I18nText>元数据识别策略</I18nText></h3><p className="mt-1 text-sm leading-6 text-[#77716A]"><I18nText>控制哪些读物进入整理队列，以及识别任务何时执行。</I18nText></p></div>
+      </div>
+      <div className="mt-5">
         {settingRow(i18nAttribute('定时执行识别'), i18nAttribute('按固定间隔检查书库，将符合识别范围的图书加入队列。'), <Toggle checked={policy.enabled && policy.scheduleMode === 'INTERVAL'} disabled={saving} label={i18nAttribute("定时执行识别")} onChange={(checked) => setPolicy({ ...policy, enabled: checked, scheduleMode: checked ? 'INTERVAL' : 'MANUAL' })} />)}
         {policy.enabled && policy.scheduleMode === 'INTERVAL' ? settingRow(i18nAttribute('执行间隔'), i18nAttribute('建议至少 30 分钟，避免对外部数据源产生过密请求。'), <Select value={String(policy.intervalMinutes)} options={intervalOptions} disabled={saving} ariaLabel={i18nAttribute("识别任务执行间隔")} onChange={(value) => setPolicy({ ...policy, intervalMinutes: Number(value) })} className="min-w-36" triggerClassName="!border-[#DCD7D1] !text-[#393632]" />) : null}
         {settingRow(i18nAttribute('新增后自动执行'), i18nAttribute('仅处理开启此设置之后新增的读物，历史书库不会被一次性加入。'), <Toggle checked={policy.autoRunOnNew} disabled={saving} label={i18nAttribute("新增后自动执行")} onChange={(autoRunOnNew) => setPolicy({ ...policy, autoRunOnNew })} />)}

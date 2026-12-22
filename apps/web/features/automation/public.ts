@@ -1,1 +1,1 @@
-export { AutomationSettingsPage } from './ui/automation-settings-page';
+export { AutomationSettingsPage, McpServicePanel } from './ui/automation-settings-page';

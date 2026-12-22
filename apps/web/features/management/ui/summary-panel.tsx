@@ -2,14 +2,15 @@
 
 import { ArrowUpRight, BookOpen, ChevronRight, FolderCog, LibraryBig, PlusCircle, Rows3 } from 'lucide-react';
 import Link from 'next/link';
+import { librarySettings } from '../../settings/navigation';
 import type { LibraryAdminSummary } from '@/generated/management';
 import { useI18n } from '@/i18n/provider';
-import { importTaskHref } from '../../import-tasks/public';
+import { taskHref } from '../model/admin-import';
 import { catalogHref } from '../model/admin-catalog';
 import { organizationModeLabel } from '../../settings/public';
 import { fetchLibrarySummary } from '../api/admin-overview';
 import { useAdminQuery } from './use-admin-query';
-import { overviewHref, resourceTotal, scanLabels, summarizeLibraries } from '../model/admin-overview';
+import { resourceTotal, scanLabels, summarizeLibraries } from '../model/admin-overview';
 import { actionLink, Metric, NoLibraries, palette, panel, QueryState, Share, subtle, Toolbar } from './admin-controls';
 
 
@@ -45,7 +46,7 @@ function SummaryRow({ library }: { library: LibraryAdminSummary }) {
   return (
     <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-3 py-5 sm:gap-x-5">
       <div className="min-w-0 flex-1 basis-28 sm:basis-44">
-        <Link prefetch={false} href={catalogHref('books', { libraryId: library.id })} className="inline-flex max-w-full items-center gap-1 font-semibold hover:text-[#BC3D21]">
+        <Link prefetch={false} href={catalogHref('table', { libraryId: library.id })} className="inline-flex max-w-full items-center gap-1 font-semibold hover:text-[#BC3D21]">
           <span data-i18n-skip className="break-all">{library.name}</span><ChevronRight className="shrink-0" size={16} />
         </Link>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-xs leading-5 text-[#706A64]">
@@ -53,7 +54,7 @@ function SummaryRow({ library }: { library: LibraryAdminSummary }) {
           {!library.enabled && <span className="rounded-md bg-[#F3F1EE] px-1.5">{t('已停用')}</span>}
           <span aria-hidden="true" className="hidden sm:inline">·</span>
           {scan && library.lastScan && library.scanTaskId ? (
-            <Link prefetch={false} href={importTaskHref(library.scanTaskId)} className={scan === 'FAILED' ? 'text-[#BA1A1A] hover:underline' : 'hover:underline'}>
+            <Link prefetch={false} href={taskHref(library.scanTaskId, library.id)} className={scan === 'FAILED' ? 'text-[#BA1A1A] hover:underline' : 'hover:underline'}>
               {t(scanLabels[scan])} · {formatDateTime(library.lastScan, { dateStyle: 'short' })}
             </Link>
           ) : t('尚未扫描')}
@@ -79,7 +80,7 @@ export function SummaryPanel() {
   return (
     <>
       <Toolbar query={query}>
-        {libraries?.length !== 0 && <Link className={actionLink + ' min-h-11'} href="/admin?page=sources">
+        {libraries?.length !== 0 && <Link className={actionLink + ' min-h-11'} href={librarySettings.folders}>
           <FolderCog size={17} /> {t('管理书库来源')} <ArrowUpRight size={15} />
         </Link>}
       </Toolbar>
@@ -87,10 +88,10 @@ export function SummaryPanel() {
         !libraries.length ? <NoLibraries /> : <>
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             <Metric label="书库" icon={<LibraryBig size={18} />} value={formatNumber(libraries.length)} />
-            <Metric label="全部图书" icon={<BookOpen size={18} />} value={formatNumber(totals.books)} href={catalogHref('books')} />
+            <Metric label="全部图书" icon={<BookOpen size={18} />} value={formatNumber(totals.books)} href={catalogHref('table')} />
             <Metric label="可读资源" icon={<Rows3 size={18} />} value={formatNumber(totals.resources)} />
             <Metric label="近 7 天新增" icon={<PlusCircle size={18} />} value={formatNumber(totals.added)}
-              href={overviewHref('changes', { kind: 'added', days: '7' })} />
+              href={catalogHref('changes', { kind: 'added', days: '7' })} />
           </div>
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1.85fr)_minmax(270px,1fr)]">
             <section className={panel + ' px-5 pt-5 sm:px-6 sm:pt-6'}>

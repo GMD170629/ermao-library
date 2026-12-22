@@ -51,7 +51,7 @@ test('transfer requires an explicit enabled library and keeps the active upload 
     await pending;
     return route.fulfill(ok({ transferId: 't1', saved: 1, results: [{ file: 'bird.txt', sourcePath: 'bird.txt', sizeBytes: 4 }] }));
   });
-  await page.goto('/admin?page=import');
+  await page.goto('/settings/import');
   await expect(button('选择文件')).toBeDisabled();
   await button('链接下载').click();
   await expect(main.locator('textarea')).toBeVisible();
@@ -110,9 +110,9 @@ test('move requires an accepted preview, pins plan and permits cancelling only q
         status: cancelled ? 'CANCELLED' : 'QUEUED', cancelRequested: cancelled, errorCode: null }], hasMore: false
     }));
   });
-  await page.goto('/admin?page=folders');
+  await page.goto('/settings/folders');
   await link('来信').click();
-  await expect(link('上一级')).toHaveAttribute('href', '/admin?page=folders&libraryId=a');
+  await expect(link('上一级')).toHaveAttribute('href', '/settings/folders?libraryId=a');
   await button('移动或重命名「飞鸟.epub」').click();
   await expect(button('预览移动')).toBeDisabled();
   await main.getByLabel('目标目录', { exact: true }).fill('../冲突');
@@ -180,7 +180,7 @@ test('select across pages, require a provider and keep batch scope after reading
     metadataSources: ['bangumi'], book: { ...books[0], author: null, addedAt: null, description: null,
       coverStatus: 'MISSING', coverUrl: '', metadataQuality: 0, resources: [] }
   } })));
-  await page.goto('/admin?page=organize&libraryId=a');
+  await page.goto('/settings/organize?libraryId=a');
   await main.getByRole('checkbox', { name: '选择《旧书小札》' }).check();
   await link('下一页').click();
   await main.getByRole('checkbox', { name: '选择《湖畔一日》' }).check();
@@ -229,7 +229,7 @@ test('subfolder scan needs confirmation and follows the retry to its new task', 
   await page.route('**/api/libraries/a/import-tasks?**', (r) => r.fulfill(ok({
     tasks: [second], queued: 0, running: 0, completed: 1, failed: 0, page: 1, total: 1, pageSize: 10, totalPages: 1
   })));
-  await page.goto('/admin?page=folders&libraryId=a&parentId=d');
+  await page.goto('/settings/folders?libraryId=a&parentId=d');
   await button('扫描此目录').click();
   await expect(main.getByRole('dialog')).toContainText('请先确认挂载正常');
   expect(writes).toEqual([]);
@@ -242,7 +242,7 @@ test('subfolder scan needs confirmation and follows the retry to its new task', 
   await expect(button('重新导入')).toHaveCount(0);
   expect(writes).toEqual(['source-nodes/d/continue', 'library-import-tasks/task01/reimport']);
   await link('全部导入任务').click();
-  await expect(link('查看详情')).toHaveAttribute('href', /taskId=task02/);
+  await expect(link('查看详情 · 来信')).toHaveAttribute('href', /taskId=task02/);
   await expect(page).toHaveURL(/libraryId=a/);
   await fits();
 });
@@ -269,8 +269,10 @@ test('rules only save a loaded editor, report malformed preferences and respect 
       lastScheduledAt: null, nextRunAt: null, updatedAt: null
     } }));
   });
-  await page.route('**' + base + 'organize?**', (r) => r.fulfill(ok({ items: [], total: 17 })));
-  await page.goto('/admin?page=rules');
+  await page.route('**/api/organize/candidates', (r) => r.fulfill(ok({ candidates: { total: 17 } })));
+  await page.goto('/settings/library?tab=scan');
+  await expect(page).toHaveURL(/\/settings\/library\?tab=scan$/);
+  await expect(link('自动扫描')).toHaveAttribute('aria-current', 'page');
   const save = button('保存自动扫描设置');
   await expect(main.getByRole('alert')).toContainText('读取自动扫描设置失败');
   await expect(save).toHaveCount(0);
@@ -286,10 +288,11 @@ test('rules only save a loaded editor, report malformed preferences and respect 
   await link('导入偏好').click();
   await expect(main.getByRole('alert')).toContainText('读取导入偏好失败');
   await expect(main.locator('textarea')).toHaveCount(0);
-  await link('识别设置').click();
+  await page.goto('/settings/recognition');
+  await expect(page).toHaveURL(/\/settings\/recognition$/);
   await expect(button('保存设置')).toBeEnabled();
   await expect(main).toContainText('有 17 本图书可加入整理队列');
-  await expect(link('查看推荐图书')).toHaveAttribute('href', '/admin?page=organize');
+  await expect(link('查看推荐图书')).toHaveAttribute('href', '/settings/organize');
   await fits();
 });
 
@@ -304,7 +307,7 @@ test('English task filters show complete labels and request the chosen page size
       page: 1, pageSize: Number(url.searchParams.get('pageSize')), totalPages: 1
     }));
   });
-  await page.goto('/admin?page=tasks');
+  await page.goto('/settings/tasks');
   const size = button('Number per page');
   const status = button('Filter by Status');
   await expect(size).toHaveText('10 items/page');
@@ -336,7 +339,7 @@ test('received names stay visible with their current location after a folder mov
   };
   await page.route('**/api/transfers?pageSize=*', (r) => r.fulfill(ok({ items: [item] })));
   await page.route('**/api/transfers/upload', (r) => r.fulfill(ok({ ...item, files: [received], bookTitles: { b1: '来信' } })));
-  await page.goto('/admin?page=import');
+  await page.goto('/settings/import');
   await button('手记').click();
   const dialog = main.getByRole('dialog');
   await expect(dialog).toContainText('接收时的保存位置');

@@ -1,15 +1,20 @@
 'use client';
 
-import { ArrowLeft, ArrowUpRight, BookCopy, ChevronRight, Columns2 } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, BookCopy, ChevronRight, Columns2, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/components/ui/cn';
 import type { LibraryAdminEdition, LibraryAdminEditionResource } from '@/generated/management';
 import { useI18n } from '@/i18n/provider';
 import { fetchEditions, fetchGroups } from '../api/admin-catalog';
-import { bookHref, catalogHref, commonFilters, comparisonHref, filesHref, type Selection } from '../model/admin-catalog';
+import { bookHref, catalogHref, commonFilters, comparisonHref, filesHref, type SelectedBook } from '../model/admin-catalog';
 import { actionLink, Empty, Pager, panel, subtle } from './admin-controls';
-import { CatalogState, CatalogToolbar, metadata } from './catalog-controls';
+import { CatalogState, CatalogToolbar, metadata, selectionBar } from './catalog-controls';
+import { checkStyle } from './admin-dialog';
+import { TrashConfirmation } from './trash-confirmation';
+import { useBookSelection, type BookSelection } from './use-book-selection';
 import { useAdminQuery } from './use-admin-query';
 
 function CandidateGroups() {
@@ -25,7 +30,7 @@ function CandidateGroups() {
     <section className={panel}>
       <div className="border-b border-[#F0ECE7] px-4 py-4 sm:px-5">
         <h2 className="text-lg font-semibold">{t('同名候选')}</h2>
-        <p className={subtle + ' mt-1'}>{t('同名图书可能来自不同作者。请核对出版信息和文件路径，比较不会合并图书或阅读进度。')}</p>
+        <p className={subtle + ' mt-1'}>{t('同名图书可能来自不同作者。打开候选组核对版本，勾选要删除的图书后移入回收站。')}</p>
       </div>
       {!query.data ? <CatalogState query={query} /> : <>
         {query.data.items.length === 0 ? (
@@ -55,7 +60,7 @@ function CandidateGroups() {
                     <span className={metadata + ' block'}>{item.libraries === 1 ? t('1 个书库') : t('{count} 个书库', { count: formatNumber(item.libraries) })}</span>
                   </span>
                   <span className={actionLink + ' shrink-0 sm:ml-8'}>
-                    <span className="hidden sm:inline">{t('对比版本')}</span><ChevronRight size={16} />
+                    <span className="hidden sm:inline">{t('对比与删除')}</span><ChevronRight size={16} />
                   </span>
                 </Link>
               </li>
@@ -97,11 +102,30 @@ function ResourceDetails({ resource, bookTitle }: { resource: LibraryAdminEditio
   );
 }
 
-function EditionCard({ book }: { book: LibraryAdminEdition }) {
+type CandidateActions = {
+  selection: BookSelection;
+  confirm: (books: SelectedBook[]) => void;
+};
+
+function EditionCard({ book, actions }: { book: LibraryAdminEdition; actions?: CandidateActions }) {
   const { t, formatDate, formatNumber } = useI18n();
+  const checked = actions?.selection.selected.has(book.id) ?? false;
   const series = [book.seriesName, book.seriesIndex === null ? null : '#' + formatNumber(book.seriesIndex)].filter(Boolean).join(' · ');
   return (
-    <article className={panel + ' flex flex-col p-4 sm:p-5'}>
+    <article className={cn(panel, 'flex flex-col p-4 sm:p-5', checked && '!border-[#E86C4E] bg-[#FFFAF7]')}>
+      {actions && <div className="mb-3 flex items-center justify-between gap-3 border-b border-[#F0ECE7] pb-2">
+        <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
+          <input type="checkbox" className={checkStyle} checked={checked}
+            aria-label={t('选择版本：{library} · {path}', { library: book.libraryName, path: book.path })}
+            onChange={() => actions.selection.toggle([book])} />
+          {t('选择版本')}
+        </label>
+        <button type="button" className={actionLink + ' min-h-11 text-red-700'}
+          aria-label={t('删除版本：{library} · {path}', { library: book.libraryName, path: book.path })}
+          onClick={() => actions.confirm([book])}>
+          <Trash2 size={15} aria-hidden="true" />{t('删除')}
+        </button>
+      </div>}
       <Link prefetch={false} href={bookHref(book.id)} className="mb-3 flex items-start justify-between gap-3 font-semibold hover:text-[#BC3D21]">
         <span data-i18n-skip className="break-words">{book.title || t('未命名图书')}</span><ArrowUpRight className="mt-0.5 shrink-0" size={17} />
       </Link>
@@ -125,7 +149,9 @@ function EditionCard({ book }: { book: LibraryAdminEdition }) {
   );
 }
 
-function Comparison({ groupKey, ids }: { groupKey: string; ids: string[] }) {
+function Comparison({ groupKey, ids, actions }: {
+  groupKey: string; ids: string[]; actions?: CandidateActions;
+}) {
   const { t } = useI18n();
   const params = useSearchParams();
   const filters = commonFilters(params);
@@ -135,6 +161,9 @@ function Comparison({ groupKey, ids }: { groupKey: string; ids: string[] }) {
   for (const id of ids) request.append('bookId', id);
   const serialized = request.toString();
   const query = useAdminQuery(useCallback((signal) => fetchEditions(signal, serialized), [serialized]));
+
+  const books = query.data?.items ?? [];
+  const all = books.length > 0 && books.every((book) => actions?.selection.selected.has(book.id));
 
   return <>
     <Link href={catalogHref('editions', filters)} className={actionLink + ' min-h-9'}><ArrowLeft size={15} />{t('返回同名候选')}</Link>
@@ -146,10 +175,19 @@ function Comparison({ groupKey, ids }: { groupKey: string; ids: string[] }) {
       {!query.data.items.length ? <Empty label="所选图书已不可用" /> : (
         <>
           {ids.length > query.data.items.length && <p role="status" className={subtle}>{t('部分图书已不可用，仅显示可访问的图书。')}</p>}
-          <div className="grid min-w-0 gap-4 md:grid-cols-2" style={query.data.items.length > 2 ? {
-            gridTemplateColumns: `repeat(${query.data.items.length}, minmax(16rem, 1fr))`, overflowX: 'auto'
+          {actions && <div className="flex flex-wrap items-center justify-between gap-x-4">
+            <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+              <input type="checkbox" className={checkStyle} checked={all}
+                ref={(node) => { if (node) node.indeterminate = !all && books.some(({ id }) => actions.selection.selected.has(id)); }}
+                onChange={() => actions.selection.toggle(books)} />
+              {t('全选本页')}
+            </label>
+            <p className={metadata}>{t('可跨页、跨同名组选择。删除的图书可从回收站恢复。')}</p>
+          </div>}
+          <div className="grid min-w-0 gap-4 md:grid-cols-2" style={books.length > 2 ? {
+            gridTemplateColumns: `repeat(${books.length}, minmax(16rem, 1fr))`, overflowX: 'auto'
           } : undefined}>
-            {query.data.items.map((book) => <EditionCard key={book.id} book={book} />)}
+            {books.map((book) => <EditionCard key={book.id} book={book} actions={actions} />)}
           </div>
         </>
       )}
@@ -158,23 +196,54 @@ function Comparison({ groupKey, ids }: { groupKey: string; ids: string[] }) {
   </>;
 }
 
-export function EditionsPanel({ selected }: { selected: Selection }) {
+function ManualComparison({ selected }: Pick<BookSelection, 'selected'>) {
   const { t, formatNumber } = useI18n();
-  const params = useSearchParams();
-  const key = params.get('key') ?? '';
-  const ids = params.getAll('bookId');
-  if (key || ids.length) return <Comparison groupKey={key} ids={ids} />;
   const ready = selected.size >= 2 && selected.size <= 4;
-  return <>
-    <CandidateGroups />
+  return (
     <div className={panel + ' flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5'}>
       <div>
         <h2 className="inline-flex items-center gap-2 text-base font-semibold"><Columns2 size={17} />{t('手动对比')}</h2>
-        <p className={subtle + ' mt-1'}>{t('在全部图书或表格中选 2 至 4 本，也可以比较不同书名的版本。')}</p>
+        <p className={subtle + ' mt-1'}>{t('在图书表格中选择 2 至 4 本图书，也可以比较不同书名的版本。')}</p>
       </div>
-      <Link prefetch={false} className={actionLink + ' min-h-10'} href={ready ? comparisonHref(selected) : catalogHref('books')}>
+      <Link prefetch={false} className={actionLink + ' min-h-10'} href={ready ? comparisonHref(selected) : catalogHref('table')}>
         {ready ? t('对比已选的 {count} 本', { count: formatNumber(selected.size) }) : t('去选书')}<ChevronRight size={16} />
       </Link>
     </div>
+  );
+}
+
+export function EditionsPanel({ selection }: { selection: BookSelection }) {
+  const { t, formatNumber } = useI18n();
+  const router = useRouter();
+  const params = useSearchParams();
+  const key = params.get('key') ?? '';
+  const ids = params.getAll('bookId');
+  const candidates = useBookSelection();
+  const [targets, setTargets] = useState<SelectedBook[] | null>(null);
+  const [revision, setRevision] = useState(0);
+  const count = candidates.selected.size;
+  if (!key && ids.length) return <Comparison groupKey="" ids={ids} />;
+
+  function removed(books: SelectedBook[]) {
+    const removedIds = books.map(({ id }) => id);
+    candidates.remove(...removedIds);
+    selection.remove(...removedIds);
+    setTargets(null);
+    if (key) router.replace(catalogHref('editions', commonFilters(params)));
+    else setRevision((value) => value + 1);
+  }
+
+  return <>
+    {key ? <Comparison groupKey={key} ids={ids} actions={{ selection: candidates, confirm: setTargets }} /> : <>
+      <CandidateGroups key={revision} />
+      <ManualComparison selected={selection.selected} />
+    </>}
+    {count > 0 && <aside aria-label={t('已选图书')} className={selectionBar}>
+      <span aria-live="polite">{count === 1 ? t('已选 1 本') : t('已选 {value0} 本', { value0: formatNumber(count) })}</span>
+      <button type="button" className="min-h-11 px-1 hover:underline" onClick={candidates.clear}>{t('清空选择')}</button>
+      <Button icon={Trash2} variant="danger" className="!px-3"
+        onClick={() => setTargets(Array.from(candidates.selected.values()))}>批量删除</Button>
+    </aside>}
+    {targets && <TrashConfirmation books={targets} close={() => setTargets(null)} done={() => removed(targets)} />}
   </>;
 }

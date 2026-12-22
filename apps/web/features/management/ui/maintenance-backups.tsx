@@ -118,6 +118,7 @@ export function BackupsPanel() {
       <ShieldCheck size={18} className="mt-0.5 shrink-0 text-[#8D6442]" />
       <div className={subtle}>
         <p>{t('备份包含用户账号、系统设置、书库配置、元数据和阅读数据，请妥善保管。不含原始图书和封面图片文件。')}</p>
+        <p>{t('备份仅在备份格式及数据库结构版本匹配时可恢复，不保证未来版本能够恢复此备份。请同时保存原始读物文件。')}</p>
         <Link href={catalogHref('migration')} className={actionLink + ' mt-1'}>{t('跨实例迁移与预检')}<ArrowUpRight size={15} /></Link>
       </div>
     </div>

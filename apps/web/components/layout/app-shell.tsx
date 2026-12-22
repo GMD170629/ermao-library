@@ -19,11 +19,11 @@ import {
   Search,
   X
 } from 'lucide-react';
-import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -60,7 +60,8 @@ import {
   topLevelShelves,
   type ShelfNavigationItem
 } from '../../features/shelves/public';
-import { isSettingsItemActive, settingsGroups, settingsItemAllowed } from '../../features/settings/center/settings-secondary-nav';
+import { SettingsSecondaryNav } from '../../features/settings/center/settings-secondary-nav';
+import { ReleaseFeedProvider } from '../../features/updates/public';
 import { visualTokens } from '../../generated/visual-tokens';
 import {
   AppSessionProvider,
@@ -73,8 +74,6 @@ import {
 import { MOBILE_NAVIGATION_DRAWER_ID, MobileNavigationProvider } from './mobile-navigation';
 import { isAppLocale } from '@/i18n/config';
 import { I18nText, useI18n as useAttributeI18n, useSystemLocaleFallback } from '@/i18n/provider';
-
-const AdminNavigation = dynamic(() => import('../../features/management/public').then((module) => module.AdminNavigation));
 
 const primaryNavItems = [
   { href: '/', icon: Home, label: '首页' }
@@ -150,7 +149,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const searchParams = useSearchParams();
   const [user, setUser] = useState<AppSessionUser | null>(null);
   const [authorization, setAuthorization] = useState<AppSessionAuthorization | null>(null);
-  const [pendingSettingsHref, setPendingSettingsHref] = useState<string | null>(null);
   const [shelves, setShelves] = useState<ShelfNavigationItem[]>([]);
   const visibleShelves = useMemo(() => topLevelShelves(shelves), [shelves]);
   const [librarySources, setLibrarySources] = useState<LibraryNavigationSource[]>([]);
@@ -195,8 +193,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isSetupPage = pathname === '/setup';
   const isAuthPage = pathname === '/t' || pathname === '/login' || isSetupPage || pathname === '/forgot-password' || pathname === '/reset-password';
   const isOffline = pathname === '/offline';
-  const isAdminMode = pathname === '/admin';
-  const isSettingsMode = pathname.startsWith('/settings');
+  const isSettingsMode = pathname === '/settings' || pathname.startsWith('/settings/');
+  const SettingsProvider = isSettingsMode ? ReleaseFeedProvider : Fragment;
   const isProtectedPage = !isPublicAppPath(pathname);
   useSystemLocaleFallback(!isProtectedPage || (sessionStatus === 'authenticated' && !isAppLocale(user?.locale)));
   const currentSearchString = searchParams.toString();
@@ -258,11 +256,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     event.preventDefault();
     navigateFromMobileDrawer(href);
   }, [navigateFromMobileDrawer]);
-
-  const beginSettingsNavigation = useCallback((event: ReactMouseEvent<HTMLAnchorElement>, href: string) => {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    setPendingSettingsHref(href);
-  }, []);
 
   const redirectToLogin = useCallback(() => {
     if (!isProtectedPage || authRedirectingRef.current) return;
@@ -468,7 +461,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         })
         .catch(() => undefined);
     };
-    if (!isAdminMode) {
+    if (!isSettingsMode) {
       fetchShelfNavigation(controller.signal).catch(() => null).then((nextShelves) => {
         if (!active) return;
         setShelves(nextShelves ?? []);
@@ -495,11 +488,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       window.removeEventListener('shuku:libraries-changed', refreshLibrarySources);
       window.removeEventListener('shuku:account-changed', refreshAccount);
     };
-  }, [authorization, isAdminMode, isAuthPage, isOffline, isReader, sessionStatus]);
-
-  useEffect(() => {
-    setPendingSettingsHref(null);
-  }, [currentSearchString, pathname]);
+  }, [authorization, isSettingsMode, isAuthPage, isOffline, isReader, sessionStatus]);
 
   useEffect(() => {
     setSearchFocused(false);
@@ -743,6 +732,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <AppSessionProvider value={appSession}>
+    <SettingsProvider>
     <MobileNavigationProvider open={mobileDrawerOpen} openDrawer={openMobileDrawer}>
     <div className="shuku-app-shell min-h-screen bg-[var(--shuku-bg)] text-[var(--shuku-text)] [--shuku-sidebar-width:clamp(236px,16vw,264px)]">
       <aside className="fixed inset-y-0 left-0 z-20 hidden w-[var(--shuku-sidebar-width)] flex-col border-r border-black/[0.04] bg-[color:color-mix(in_srgb,var(--visual-color-app-navigation)_95%,transparent)] px-4 pb-5 pt-7 backdrop-blur-xl lg:flex">
@@ -755,7 +745,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </span>
         </Link>
 
-        {isSettingsMode || isAdminMode ? (
+        {isSettingsMode ? (
           <nav aria-label={i18nAttribute("返回主导航")} className="mt-8 space-y-1">
             <Link
               href="/"
@@ -766,7 +756,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </nav>
         ) : null}
 
-        {!isSettingsMode && !isAdminMode ? <form ref={searchFormRef} onSubmit={submitLibrarySearch} className="relative mt-8">
+        {!isSettingsMode ? <form ref={searchFormRef} onSubmit={submitLibrarySearch} className="relative mt-8">
           <div className="flex h-11 items-center gap-2.5 rounded-xl bg-[var(--visual-color-app-surface)] px-3 text-[var(--visual-color-app-text-secondary)] transition focus-within:bg-[var(--visual-color-app-surface)] focus-within:shadow-sm">
             <Search size={17} className="shrink-0" strokeWidth={1.8} />
             <input
@@ -834,43 +824,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </form> : null}
 
         <div className="mt-6 min-h-0 flex-1 overflow-y-auto pr-1">
-          {isAdminMode ? <AdminNavigation /> : isSettingsMode ? (
-            <section>
-              <nav aria-label={i18nAttribute("设置分类")} className="space-y-5">
-                {settingsGroups.map((group) => {
-                  const items = group.items.filter((item) => settingsItemAllowed(item.access, authorization));
-                  if (!items.length) return null;
-                  return (
-                    <section key={group.key} aria-label={group.label ? i18nAttribute(group.label) : undefined}>
-                      {group.label ? <div className="mb-2 px-3 text-xs font-semibold tracking-[0.08em] text-[var(--visual-color-app-text-tertiary)]">{i18nAttribute(group.label)}</div> : null}
-                      <div className="space-y-1">
-                        {items.map(({ href, icon: Icon, label }) => {
-                          const active = isSettingsItemActive(pathname, href);
-                          const selected = pendingSettingsHref ? pendingSettingsHref === href : active;
-                          return (
-                            <Link
-                              key={href}
-                              href={href}
-                              onClick={(event) => beginSettingsNavigation(event, href)}
-                              aria-current={active ? 'page' : undefined}
-                              data-pending-navigation={selected && !active ? 'true' : undefined}
-                              className={cn(
-                                'flex min-h-11 items-center gap-3 rounded-xl px-3 text-[15px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--visual-color-app-focus-ring)]',
-                                selected ? 'bg-[var(--visual-color-app-accent-soft)] text-[var(--visual-color-app-brand-accent)]' : 'text-[var(--visual-color-app-text-primary)] hover:bg-black/[0.04]'
-                              )}
-                            >
-                              <Icon size={20} strokeWidth={1.75} />
-                              <span className="truncate">{i18nAttribute(label)}</span>
-                            </Link>
-                          );
-                        })}
-                      </div>
-                    </section>
-                  );
-                })}
-              </nav>
-            </section>
-          ) : <><nav className="space-y-1">
+          {isSettingsMode ? <SettingsSecondaryNav /> : <><nav className="space-y-1">
             {primaryNavItems.map(({ href, icon: Icon, label }) => (
               <Link
                 key={href}
@@ -947,7 +901,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           title={user?.account || i18nAttribute("账户与设置")}
           className={cn(
             'mt-3 flex min-h-[72px] w-full shrink-0 items-center gap-3 border-t border-black/[0.07] px-1 pt-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--visual-color-app-focus-ring)]',
-            pathname.startsWith('/settings') ? 'text-[var(--visual-color-app-brand-accent)]' : 'text-[var(--visual-color-app-text-primary)]'
+            isSettingsMode ? 'text-[var(--visual-color-app-brand-accent)]' : 'text-[var(--visual-color-app-text-primary)]'
           )}
         >
           <AccountAvatar
@@ -1015,9 +969,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             </button>
           </header>
 
-          {isAdminMode ? (
+          {isSettingsMode ? (
             <div className="mt-5 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
-              <AdminNavigation onNavigate={handleMobileDrawerLink} />
+              <SettingsSecondaryNav onNavigate={handleMobileDrawerLink} />
             </div>
           ) : <>
           <form onSubmit={submitMobileDrawerSearch} className="mt-6 shrink-0">
@@ -1115,10 +1069,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Link
             href="/settings"
             onClick={(event) => handleMobileDrawerLink(event, '/settings')}
-            aria-current={pathname.startsWith('/settings') ? 'page' : undefined}
+            aria-current={isSettingsMode ? 'page' : undefined}
             className={cn(
               'mt-3 flex min-h-[72px] shrink-0 items-center gap-3 border-t border-black/[0.07] px-1 pt-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--visual-color-app-focus-ring)]',
-              pathname.startsWith('/settings') ? 'text-[var(--visual-color-app-brand-accent)]' : 'text-[var(--visual-color-app-text-primary)]'
+              isSettingsMode ? 'text-[var(--visual-color-app-brand-accent)]' : 'text-[var(--visual-color-app-text-primary)]'
             )}
           >
             <AccountAvatar
@@ -1138,6 +1092,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <PwaClient />
     </div>
     </MobileNavigationProvider>
+    </SettingsProvider>
     </AppSessionProvider>
   );
 }

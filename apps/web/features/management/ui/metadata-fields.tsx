@@ -21,6 +21,7 @@ import {
   MetadataActions, MetadataList, metadataRow, MetadataState, rowTitle
 } from './metadata-controls';
 import { useAdminQuery } from './use-admin-query';
+import { fieldDefinitionsHref } from '../../settings/navigation';
 
 const icons = { TEXT: Type, NUMBER: Hash, DATE: CalendarDays, BOOLEAN: ToggleRight };
 type DefinitionEdit = { mode: 'create' } | { mode: 'rename' | 'delete'; field: LibraryAdminField };
@@ -66,40 +67,49 @@ function DefinitionDialog({ edit, onDone, onClose }: {
   </AdminDialog>;
 }
 
-export function MetadataFields() {
+export function FieldDefinitions() {
+  return <MetadataFields definitions />;
+}
+
+export function MetadataFields({ definitions = false }: { definitions?: boolean }) {
   const { t, formatNumber } = useI18n();
-  const canDefine = useAppSession()?.authorization?.isAdmin;
+  const isAdmin = useAppSession()?.authorization?.isAdmin;
+  const canDefine = definitions && isAdmin;
   const toast = useToast();
   const router = useRouter();
   const { search, p } = commonFilters(useSearchParams());
   const query = useAdminQuery(useCallback((signal) => fetchFields(signal, search, p), [search, p]));
   const [edit, setEdit] = useState<DefinitionEdit | null>(null);
   const { data } = query;
-  const href = (page: number) => catalogHref('fields', { search, p: page });
-  const toBooks = (field: string) => catalogHref('fields', { field, from: p, q: search });
+  const href = (page: number, term = search) => definitions
+    ? fieldDefinitionsHref(term, page) : catalogHref('fields', { search: term, p: page });
+  const toBooks = (field: string) => catalogHref('fields', { field, from: p, q: search, origin: definitions ? 'definitions' : '' });
 
   function saved(created: string | null) {
     setEdit(null);
     toast.success(created ? '字段已创建' : edit?.mode === 'delete' ? '字段已删除' : '字段已重命名');
-    if (created) router.push(catalogHref('fields', { field: created }));
+    if (created) router.push(toBooks(created));
     else query.refresh();
   }
 
   return <>
     <div className="flex flex-wrap items-center gap-2.5 [&>form]:flex-[1_1_12rem]">
-      <SearchField key={search} value={search} label="搜索字段名称" onSubmit={(value) => router.push(catalogHref('fields', { search: value }))} />
+      <SearchField key={search} value={search} label="搜索字段名称" onSubmit={(value) => router.push(href(1, value))} />
       <div className="flex items-center gap-2.5 max-sm:flex-auto">
         {canDefine && <Button icon={Plus} onClick={() => setEdit({ mode: 'create' })}>新建字段</Button>}
+        {!definitions && isAdmin && <Link href={fieldDefinitionsHref(search, p)} className={actionLink + ' min-h-11'}>
+          {t('管理字段定义')}<ArrowUpRight size={15} />
+        </Link>}
         <Button variant="secondary" icon={RefreshCw} loading={data === undefined} className="ml-auto w-11 !px-0"
           onClick={query.refresh} title={t('刷新')} aria-label={t('刷新')} />
       </div>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className={subtle}>{t('字段值按图书保存，不会写入原文件。')}</p>
+      <p className={subtle}>{definitions ? t('所有书库共用字段定义。创建后可以改名，类型固定。') : t('字段值按图书保存，不会写入原文件。')}</p>
       {data && <span className={subtle}>{data.total === 1 ? t('共 1 项') : t('共 {count} 项', { count: formatNumber(data.total) })}</span>}
     </div>
     {!data ? <MetadataState query={query} /> : <MetadataList page={p} href={href} total={data.total}
-      empty={search ? '没有匹配的字段' : canDefine ? '还没有自定义字段，可以添加藏书编号、购入日期或签名本标记。' : '请联系管理员创建自定义字段。'}>
+      empty={search ? '没有匹配的字段' : isAdmin ? '还没有自定义字段，可以添加藏书编号、购入日期或签名本标记。' : '请联系管理员创建自定义字段。'}>
       <ul className="divide-y divide-[#EEEAE5]">
         {data.items.map((field) => {
           const Icon = icons[field.kind];
@@ -184,8 +194,14 @@ export function FieldBooks({ fieldId }: { fieldId: string }) {
   const filters = fieldBookFilters(params);
   const { search, libraryId, p, status } = filters;
   const from = Number(params.get('from'));
-  const origin = { q: (params.get('q') ?? '').slice(0, 256), from: Number.isInteger(from) && from > 0 && from <= 1_000_000 ? from : 1 };
-  const back = catalogHref('fields', { search: origin.q, p: origin.from });
+  const isAdmin = useAppSession()?.authorization?.isAdmin;
+  const definitions = isAdmin && params.get('origin') === 'definitions';
+  const origin = {
+    q: (params.get('q') ?? '').slice(0, 256),
+    from: Number.isInteger(from) && from > 0 && from <= 1_000_000 ? from : 1,
+    origin: definitions ? 'definitions' : ''
+  };
+  const back = definitions ? fieldDefinitionsHref(origin.q, origin.from) : catalogHref('fields', { search: origin.q, p: origin.from });
   const query = useAdminQuery(useCallback((signal) => fetchFieldBooks(signal, fieldId, { libraryId, p, search, status }),
     [fieldId, libraryId, p, search, status]));
   const { data } = query;
@@ -214,7 +230,7 @@ export function FieldBooks({ fieldId }: { fieldId: string }) {
   }
 
   return <>
-    <Link className={actionLink + ' min-h-9'} href={back}><ArrowLeft size={15} />{t('返回字段列表')}</Link>
+    <Link className={actionLink + ' min-h-9'} href={back}><ArrowLeft size={15} />{definitions ? t('返回字段定义') : t('返回字段列表')}</Link>
     {data && <div className="flex flex-wrap items-center gap-3">
       <h2 className="break-words text-xl font-semibold" data-i18n-skip>{data.field.name}</h2>
       <span className={subtle}>{t(fieldKinds[data.field.kind])}</span>

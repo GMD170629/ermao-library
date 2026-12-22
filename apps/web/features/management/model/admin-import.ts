@@ -19,8 +19,10 @@ export function folderHref(libraryId: string, parentId = '', p = 1) {
   return catalogHref('folders', { libraryId, parentId, p });
 }
 
-export function taskHref(taskId: string | null, libraryId = '') {
-  return catalogHref('tasks', { taskId: taskId || undefined, libraryId });
+export function taskHref(taskId: string | null, libraryId = '', query?: {
+  keyword?: string; state?: string; pageSize?: number; p?: number;
+}) {
+  return catalogHref('tasks', { taskId: taskId || undefined, libraryId, ...query });
 }
 
 function extension(name: string) {

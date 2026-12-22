@@ -1,5 +1,6 @@
 import { adminSession } from './fixtures/admin-session';
 import { expect, test, type Page } from '@playwright/test';
+import { backupGroup, managementGroups } from '../features/management/navigation';
 
 const base = '/api/management/library/';
 const at = '2026-09-21T03:00:00Z';
@@ -57,7 +58,8 @@ test('an English admin session keeps its language while the system default is Ch
     observer.observe(document, { attributes: true, subtree: true, attributeFilter: ['lang'] });
   });
   await page.route('**/api/app-config', (route) => route.fulfill({ json: { ok: true, data: { language: 'zh-CN' } } }));
-  await page.goto('/admin');
+  await page.goto('/settings/overview');
+  await expect(page).toHaveURL(/\/settings\/overview$/);
   await expect(page.getByRole('heading', { name: 'Library breakdown' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
   expect(languages).not.toContain('zh-CN');
@@ -71,9 +73,9 @@ for (const locale of ['zh-CN', 'en-US']) {
     const main = page.locator('main').first();
     const button = (name: string) => main.getByRole('button', { name, exact: true });
     const link = (name: string) => main.getByRole('link', { name, exact: true });
-    await page.goto('/admin');
+    await page.goto('/settings/overview');
     await expect(main.getByRole('heading', { name: en ? 'Library breakdown' : '各书库概况' })).toBeVisible();
-    await expect(main.locator('a[href="/import-tasks?taskId=scan-1"]')).toHaveCount(1);
+    await expect(main.locator('a[href="/settings/tasks?taskId=scan-1&libraryId=a"]')).toHaveCount(1);
     expect(reads.map((url) => url.pathname)).toEqual([base + 'summary']);
     await main.getByText(en ? 'Added in 7 days' : '近 7 天新增', { exact: true }).click();
     await expect(main.locator('li a[href^="/books/"]')).toHaveAttribute('href', '/books/new');
@@ -94,7 +96,7 @@ for (const locale of ['zh-CN', 'en-US']) {
       }
     }
     await link(en ? 'Open issues' : '待处理问题').click();
-    await expect(main.locator('li a')).toHaveAttribute('href', '/organize/jobs/job-1');
+    await expect(main.locator('li a')).toHaveAttribute('href', '/settings/queue?jobId=job-1');
     await main.getByRole('link', { name: en ? /Missing Cover/ : /缺少封面/ }).click();
     await expect(main.locator('li a')).toHaveAttribute('href', '/books/book-1');
     await expect(link(en ? 'View in library' : '在书库中查看')).toHaveAttribute('href', /hasCover/);
@@ -118,19 +120,19 @@ test('summary distinguishes errors, empty results and permissions revoked on ref
     if (attempt === 2) return route.fulfill({ json: { ok: true, data: [] } });
     return route.fulfill({ status: 403 });
   });
-  await page.goto('/admin');
+  await page.goto('/settings/overview');
   const main = page.locator('main').first();
   await expect(main.getByRole('alert')).toContainText('读取管理概览失败');
   await main.getByRole('button', { name: '重试', exact: true }).click();
   await expect(main.getByText('暂无可见书库')).toBeVisible();
-  await expect(main.getByRole('link', { name: '管理书库来源' })).toHaveAttribute('href', '/admin?page=sources');
+  await expect(main.getByRole('link', { name: '管理书库来源' })).toHaveAttribute('href', '/settings/library');
   await main.getByRole('button', { name: '刷新', exact: true }).click();
   await expect(page).toHaveURL(/\/forbidden$/);
 });
 
 test('readers cannot open a management deep link or request its data', async ({ page }) => {
   const reads = await session(page, 'zh-CN', false);
-  await page.goto('/admin?page=storage');
+  await page.goto('/settings/storage');
   await expect(page).toHaveURL(/\/forbidden$/);
   expect(reads).toHaveLength(0);
 });
@@ -159,16 +161,98 @@ test('a failed issue opens the exact attempt and follows its replacement after r
       createdAt: at, state: failed ? 'FAILED' : 'SUCCEEDED', errorSummary: failed ? 'Bad archive' : null
     } }));
   });
-  await page.goto('/admin?page=issues');
+  await page.goto('/settings/issues');
   const main = page.locator('main').first();
   await main.getByText(issue.title, { exact: true }).click();
-  await expect(page).toHaveURL(/\/import-tasks\?taskId=failed-task$/);
+  await expect(page).toHaveURL(/\/settings\/tasks\?taskId=failed-task$/);
   await expect(main.getByText('A/同名.epub')).toBeVisible();
   await expect(main.getByText('Bad archive')).toBeVisible();
   await main.getByRole('button', { name: '重新导入' }).click();
-  await expect(page).toHaveURL(/\/import-tasks\?taskId=retry-task$/);
+  await expect(page).toHaveURL(/\/settings\/tasks\?taskId=retry-task$/);
   await expect(main.getByText('图书导入完成')).toBeVisible();
   await expect(main.getByRole('button', { name: '重新导入' })).toHaveCount(0);
   expect(paths.filter((path) => path.endsWith('/reimport'))).toHaveLength(1);
   expect(paths).not.toContain('/api/library-import-tasks');
+});
+
+test('management shares the settings menu, keeps the active section visible and preserves task context', async ({ page, isMobile }) => {
+  await session(page, 'zh-CN');
+  if (!isMobile) await page.setViewportSize({ width: 1152, height: 720 });
+  await page.goto('/settings');
+  const main = page.getByTestId('app-shell-main');
+  const nav = page.getByRole('navigation', { name: '设置分类' });
+  async function openSettings() {
+    if (isMobile) await page.getByRole('button', { name: '打开导航菜单' }).click();
+    await expect(nav).toBeVisible();
+  }
+  await openSettings();
+  const labels = await nav.locator('section[aria-label]').evaluateAll((sections) => sections.map((s) => s.getAttribute('aria-label')));
+  expect(labels).toEqual(['用户设置', '图书管理', '系统设置', '系统维护']);
+  await expect(nav.getByRole('region', { name: '用户设置' }).getByRole('link')).toHaveText(['个人信息', 'Kindle 推送', '自动化授权']);
+  await expect(nav.getByRole('region', { name: '系统设置' }).getByRole('link')).toHaveText([
+    '书库设置', '识别设置', '用户与权限', '网络与代理', '外部服务'
+  ]);
+  await expect(nav.getByRole('region', { name: '系统维护' }).getByRole('link')).toHaveText(['运行状态', '备份与迁移']);
+  const management = nav.getByRole('region', { name: '图书管理' });
+  await expect(management.getByRole('link')).toHaveText([
+    '管理概览', '图书与文件', '元数据管理', '书库体检', '导入与整理', '任务与记录', '数据分析'
+  ]);
+  await expect(nav.getByRole('link', { name: /数据和系统|智能整理|空间管理|备份与恢复/ })).toHaveCount(0);
+  await management.getByRole('link', { name: '管理概览' }).click();
+  await expect(main.getByRole('heading', { name: '各书库概况' })).toBeVisible();
+  await main.getByRole('link', { name: '存储空间' }).click();
+  await expect(main.getByRole('heading', { name: '各书库存储占用' })).toBeVisible();
+  await openSettings();
+  await expect(management.getByRole('link', { name: '管理概览' })).toHaveAttribute('aria-current', 'page');
+  await page.goto('/settings/trash');
+  await expect(main.getByRole('link', { name: '回收站', exact: true })).toHaveAttribute('aria-current', 'page');
+  await openSettings();
+  const active = management.getByRole('link', { name: '图书与文件' });
+  await expect(active).toHaveAttribute('aria-current', 'page');
+  await expect(active).toBeInViewport();
+  await page.goto('/settings/queue?runId=run-1&libraryId=a&jobId=job-2');
+  await expect(page).toHaveURL(/\/settings\/queue\?runId=run-1&libraryId=a&jobId=job-2$/);
+  await expect(main.getByRole('link', { name: '返回整理队列' })).toHaveAttribute('href',
+    '/settings/queue?runId=run-1&libraryId=a');
+});
+
+test('readers see only account entries and cannot use retired storage or provider links', async ({ page, isMobile }) => {
+  await session(page, 'zh-CN', false);
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (/^\/api\/(management\/|system\/storage|metadata\/providers|backups|email-settings|automation\/settings|system-settings\/opds)/.test(path)) requests.push(path);
+  });
+  await page.goto('/settings');
+  if (isMobile) await page.getByRole('button', { name: '打开导航菜单' }).click();
+  const nav = page.getByRole('navigation', { name: '设置分类' });
+  await expect(nav.getByRole('link', { name: '个人信息' })).toBeVisible();
+  await expect(nav.getByRole('region', { name: /图书管理|系统设置|系统维护/ })).toHaveCount(0);
+  for (const path of ['/settings/storage', '/settings/recognition?tab=providers', '/settings/backups',
+    '/settings/opds', '/settings/email?tab=smtp', '/settings/automation?tab=service', '/settings/logs']) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/forbidden$/);
+  }
+  expect(requests).toEqual([]);
+});
+
+test('each management tab has a direct settings route', async ({ page }) => {
+  await session(page, 'zh-CN');
+  for (const group of [...managementGroups, backupGroup]) {
+    for (const { key, href } of group.tabs) {
+      expect(href).toBe(`/settings/${key}`);
+      const response = await page.request.get(href, { maxRedirects: 0 });
+      expect(response.status(), href).toBe(200);
+      await response.dispose();
+    }
+  }
+});
+
+test('retired management URLs and unknown settings sections do not redirect or load the overview', async ({ page }) => {
+  await session(page, 'zh-CN');
+  for (const path of ['/admin?page=storage', '/settings/management', '/settings/management?page=table', '/settings/unknown']) {
+    const response = await page.request.get(path, { maxRedirects: 0 });
+    expect(response.status(), path).toBe(404);
+    expect(response.headers().location, path).toBeUndefined();
+  }
 });
