@@ -72,14 +72,19 @@ set -eu
 root="$(dirname "$(dirname "$0")")"
 if [ "$1" = ps ]; then
   printf '%s\n' "$*" >> "$TEST_DOCKER_CALLS"
-  test "$*" = 'ps --all --filter label=com.docker.compose.project=ermao-books --filter label=com.docker.compose.service=web --format {{.State}} {{.Label "org.ermao.fnos.folders"}}'
+  test "$*" = 'ps --all --filter label=com.docker.compose.project=ermao-books --format {{.State}} {{.Label "com.docker.compose.service"}} {{.Networks}} {{.Label "org.ermao.fnos.folders"}}'
   while read -r state; do
-    printf '%s %s\n' "$state" "$TEST_FOLDER_LABEL"
+    printf '%s web %s %s\n' "$state" "${TEST_WEB_NETWORK:-trim-default}" "$TEST_FOLDER_LABEL"
   done <<< "$TEST_CONTAINER_STATES"
+  printf '%s gateway %s\n' "${TEST_GATEWAY_STATE:-running}" "${TEST_GATEWAY_NETWORK:-trim-default}"
   exit "$TEST_DOCKER_EXIT"
 fi
 printf '%s\n' "$*" >> "$root/docker.calls"
-test "$*" = "compose --env-file /dev/null --project-directory $root/app/docker -p ermao-books -f - up -d --no-deps web"
+prefix="compose --env-file /dev/null --project-directory $root/app/docker -p ermao-books -f - up -d --no-deps"
+case "$*" in
+  "$prefix web"|"$prefix gateway"|"$prefix web gateway") ;;
+  *) exit 1 ;;
+esac
 test "$TRIM_UID:$TRIM_GID" = 969:901
 test "$TRIM_APPDEST" = "$root/app"
 test -z "${wizard_library_read_only:-}${TRIM_DATA_SHARE_PATHS:-}${TRIM_API_TOKEN:-}"
@@ -263,6 +268,31 @@ test ! -f "$root/fail-compose"
         self.environment["TEST_FOLDER_LABEL"] = self.folder_label(applied)
         self.assert_success(self.invoke("main", "status"))
         self.assertEqual(self.docker_calls.read_text().count("compose --env-file"), 1)
+        self.assert_storage_preserved()
+
+    def test_network_upgrade_with_unchanged_folders_and_port(self) -> None:
+        initial = self.settings(self.library)
+        self.environment.update(
+            TEST_CONTAINER_STATES="running", TEST_FOLDER_LABEL=self.folder_label(initial)
+        )
+        for web, gateway, state, expected in (
+            ("old_default", "old_default", "running", "web gateway"),
+            ("trim-default", "old_default", "running", "gateway"),
+            ("old_default", "old_default", "exited", "web"),
+        ):
+            with self.subTest(web=web, gateway=state):
+                self.environment.update(
+                    TEST_WEB_NETWORK=web, TEST_GATEWAY_NETWORK=gateway, TEST_GATEWAY_STATE=state
+                )
+                self.assert_success(self.invoke("main", "status"))
+                self.assertTrue(self.docker_calls.read_text().endswith(f"--no-deps {expected}\n"))
+                self.assertEqual((self.root / "applied.yaml").read_text(), initial)
+        self.environment.update(
+            TEST_WEB_NETWORK="trim-default", TEST_GATEWAY_NETWORK="trim-default",
+            TEST_GATEWAY_STATE="running",
+        )
+        self.assert_success(self.invoke("main", "status"))
+        self.assertEqual(self.docker_calls.read_text().count("compose --env-file"), 3)
         self.assert_storage_preserved()
 
     def test_legacy_service_and_failed_recreation(self) -> None:

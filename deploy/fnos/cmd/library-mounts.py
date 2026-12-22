@@ -101,31 +101,39 @@ def check_running() -> int:
             "--all",
             "--filter",
             f"label=com.docker.compose.project={PROJECT}",
-            "--filter",
-            "label=com.docker.compose.service=web",
             "--format",
-            '{{.State}} {{.Label "org.ermao.fnos.folders"}}',
+            '{{.State}} {{.Label "com.docker.compose.service"}} '
+            '{{.Networks}} {{.Label "org.ermao.fnos.folders"}}',
         ],
         stdout=subprocess.PIPE,
         check=True,
         text=True,
     )
-    live = [
-        line.partition(" ")[2]
-        for line in result.stdout.splitlines()
-        if line.partition(" ")[0] == "running"
-    ]
-    if not live:
+    live: dict[str, tuple[bool, str]] = {}
+    for line in result.stdout.splitlines():
+        state, _, details = line.partition(" ")
+        service, _, details = details.partition(" ")
+        if state != "running" or service not in {"web", "gateway"}:
+            continue
+        if service in live:
+            raise ValueError("Unexpected fnOS container identity")
+        networks, _, label = details.partition(" ")
+        live[service] = "trim-default" in networks.split(","), label
+    if "web" not in live:
         return 3
     # Previous official packages have the same project/service and no folder label.
-    if len(live) != 1 or (
-        live[0] and not re.fullmatch(r"[0-9a-f]{64}-[0-9]+", live[0])
-    ):
+    web_connected, label = live["web"]
+    if label and not re.fullmatch(r"[0-9a-f]{64}-[0-9]+", label):
         raise ValueError("Unexpected fnOS container identity")
 
     port = os.environ["wizard_port"]
     paths = selected_folders()
-    if live[0] == f"{fingerprint(paths)}-{port}":
+    services = []
+    if not web_connected or label != f"{fingerprint(paths)}-{port}":
+        services.append("web")
+    if "gateway" in live and not live["gateway"][0]:
+        services.append("gateway")
+    if not services:
         return 0
 
     # Use the packaged template in cmd, never the mutable copy in the app directory.
@@ -158,7 +166,7 @@ def check_running() -> int:
             "up",
             "-d",
             "--no-deps",
-            "web",
+            *services,
         ],
         input=render_compose(paths),
         text=True,

@@ -115,7 +115,7 @@ async function removeStaleSocket(path) {
   }
 }
 
-export async function startFnGateway(appDir, upstream = { hostname: 'web', port: 3000 },
+export async function startFnGateway(appDir, upstream,
   identityDir = process.env.FNOS_IDENTITY_DIR) {
   const config = JSON.parse(await readFile(join(appDir, 'ui/config'), 'utf8'));
   const { gatewayPrefix, gatewaySocket } = Object.values(config['.url']).find(entry => entry.gatewaySocket);
@@ -130,6 +130,8 @@ export async function startFnGateway(appDir, upstream = { hostname: 'web', port:
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const server = await startFnGateway(fileURLToPath(new URL('../', import.meta.url)));
+  const hostname = process.env.FNOS_WEB_HOST;
+  if (!hostname) throw new Error('Missing fnOS Web service hostname');
+  const server = await startFnGateway(fileURLToPath(new URL('../', import.meta.url)), { hostname, port: 3000 });
   for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => server.close());
 }

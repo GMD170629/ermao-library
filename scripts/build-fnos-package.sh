@@ -333,16 +333,30 @@ if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; 
     TRIM_PKGVAR="$validation_dir/var" TRIM_APPDEST="$validation_dir" \
     TRIM_UID=1000 TRIM_GID=1000 wizard_port=13021 \
       docker compose -f "$project" config --format json > "$validation_dir/project.json"
-    python3 - "$validation_dir" "$project" "$compose" <<'PY'
+    python3 - "$validation_dir" "$project" "$compose" "$APP_ID" <<'PY'
 import json
 import sys
 from pathlib import Path
 
-directory, project, initial = map(Path, sys.argv[1:])
-services = json.loads((directory / "project.json").read_text())["services"]
+directory, project, initial = map(Path, sys.argv[1:4])
+config = json.loads((directory / "project.json").read_text())
+services = config["services"]
 if set(services) != {"web", "gateway"}:
     raise SystemExit("fnOS Compose services do not match the expected topology")
 gateway = services["gateway"]
+web_host = f"{sys.argv[4]}-web"
+networks = config.get("networks", {})
+network = networks.get("default", {})
+if (
+    set(networks) != {"default"}
+    or network.get("name") != "trim-default"
+    or network.get("external") is not True
+    or network.get("ipam")
+    or any(set(service.get("networks", {})) != {"default"} for service in services.values())
+    or web_host not in (services["web"]["networks"]["default"] or {}).get("aliases", [])
+    or gateway["environment"].get("FNOS_WEB_HOST") != web_host
+):
+    raise SystemExit("fnOS services must share trim-default and use the application Web alias")
 ports = services["web"].get("ports", [])
 if len(ports) != 1 or (
     ports[0].get("host_ip"), str(ports[0]["published"]), ports[0]["target"], ports[0]["protocol"]

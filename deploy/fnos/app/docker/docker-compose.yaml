@@ -1,5 +1,13 @@
+networks:
+  default:
+    external: true
+    name: trim-default
+
 services:
   web:
+    networks:
+      default:
+        aliases: [&web_host ermao-books-web]
     image: __IMAGE_REFERENCE__
     restart: unless-stopped
     user: "${TRIM_UID}:${TRIM_GID}"
@@ -33,6 +41,7 @@ services:
     user: "${TRIM_UID}:${TRIM_GID}"
     depends_on: [web]
     environment:
+      FNOS_WEB_HOST: *web_host
       FNOS_IDENTITY_DIR: /run/ermao-identity
     volumes:
       - "${TRIM_APPDEST:?缺少应用安装目录}:/run/ermao-fnos"

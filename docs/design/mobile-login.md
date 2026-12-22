@@ -32,7 +32,7 @@ flowchart TD
     PW["普通账号登录"] --> CHOOSE
     CHOOSE -->|直连| PROBE["健康、协议、服务器身份和初始化检查"]
     CHOOSE -->|飞牛域名| NAS["飞牛网页验证当前 NAS 用户"]
-    NAS --> GW["fnOS 统一网关 → app.sock → web:3000"]
+    NAS --> GW["fnOS 统一网关 → app.sock → ermao-books-web:3000"]
     GW --> PROBE
     PROBE -->|网页确认| PAIR["兑换一次性配对授权"]
     PROBE -->|已绑定飞牛用户| EXCHANGE["验证飞牛身份并查找绑定"]
@@ -73,7 +73,7 @@ flowchart TD
 ```text
 桌面主入口、普通客户端 ── NAS:安装端口 ────────────────────────┐
                                                            ▼
-飞牛域名 /app/ermao-books/api/... → fnOS 会话校验 → app.sock → web:3000/api/...
+飞牛域名 /app/ermao-books/api/... → fnOS 会话校验 → app.sock → ermao-books-web:3000/api/...
 ```
 
 `gateway` 和 `web` 使用同一版本镜像。前者挂载安装目录和只读的实例身份目录，读取入口配置，在 `${TRIM_APPDEST}/app.sock` 监听。它剥离一次前缀，保留请求方法、查询、流和 Range，复用[现有 HTTP 与 WebSocket 转发](../../scripts/unified-http-gateway.mjs)。根路径返回服务健康结果，原 Web 和 PWA 使用端口入口。普通 Docker 部署不会自动注册飞牛网关。

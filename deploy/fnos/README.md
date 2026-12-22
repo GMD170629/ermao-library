@@ -89,11 +89,12 @@ http://192.168.1.10:3000/
 ## 打包与运行
 
 - 构建脚本将版本化的 Compose 模板放入 `cmd/web.compose`，并生成不含任何用户路径的初始 `app/docker/docker-compose.yaml`。
-- 同一项目的 `gateway` 服务复用 `web` 的镜像和应用用户。它挂载 `${TRIM_APPDEST}` 和只读的身份目录，在该目录创建 `app.sock`，复用打包时随附的 HTTP 代理，将带前缀的请求转到项目内的 `web:3000`。它不发布新端口，不挂载书库或数据库。网关脚本随 FPK 更新。
+- 两个服务复用飞牛已有的 `trim-default` 网络，Compose 不再创建项目网桥或分配独立网段。网关按应用标识访问 Web 服务，正式包使用 `ermao-books-web:3000`，测试包使用对应的 `<应用标识>-web:3000`。如果系统网络不存在，Compose 会报告错误。
+- `gateway` 复用 `web` 的镜像和应用用户，在挂载的 `${TRIM_APPDEST}` 中创建 `app.sock`，通过随包提供的 HTTP 代理转发请求。它只读挂载身份目录，不发布新端口，也不挂载书库或数据库。
 - `config/resource` 声明 Docker 项目。`disable_authorization_path=false` 开启飞牛原生目录授权。容器使用 `TRIM_UID:TRIM_GID`，无需给应用用户加入 Docker 组。
 - `prepare-identity.py` 在 `${TRIM_PKGVAR}/fnos-identity` 管理安装密钥，两个服务只读挂载。密钥不随 FPK 或书库备份分发。网关核验 Unix Socket 对端，仅对飞牛身份接口生成短期签名。后端不将普通端口传来的飞牛用户名、UID 或管理员标识视为登录凭据。
 - 安装、升级和配置回调通过 `cmd/library-mounts.py prepare` 读取 `TRIM_DATA_ACCESSIBLE_PATHS` 并原子更新挂载配置，不调用 Docker。安装和升级沿用 `cmd/install-policy.sh`，在重置数据前检查端口、安装方式和挂载配置。
-- 飞牛管理项目的启动和停止。单独修改授权可能不触发配置回调，因此 `cmd/main status` 还会比对运行中容器的目录摘要和端口。仅当配置变化或旧版容器缺少目录标签时，才通过 Compose 更新本项目的 `web` 服务。调整目录顺序不会重建服务。已停止的服务保持停止，查询或应用失败会报告错误。
+- 飞牛管理项目的启动和停止。`cmd/main status` 检查运行中的服务是否已接入 `trim-default`，并比对 Web 容器的目录摘要和端口。升级时即使端口和目录不变，也会通过 Compose 更新尚未接入系统网络的运行中服务。仅修改目录授权或端口时只更新 `web`。调整目录顺序不会重建服务。已停止的服务保持停止，查询或应用失败会报告错误。
 - `pnpm fnos:validate` 检查向导、安装策略、多目录映射、授权撤销、网关声明和实际 Socket 转发。发布前在飞牛上确认原生选择器、权限变更、网关注册及服务重启后的实际访问结果。
 
 参考飞牛官方的[统一网关](https://developer.fnnas.com/docs/core-concepts/gateway-registration/)、[应用入口](https://developer.fnnas.com/docs/core-concepts/app-entry/)、[应用权限](https://developer.fnnas.com/docs/core-concepts/privilege/)、[环境变量](https://developer.fnnas.com/docs/core-concepts/environment-variables/)和 [Docker 应用示例](https://developer.fnnas.com/docs/examples/docker/)。
