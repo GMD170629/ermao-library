@@ -16,7 +16,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
-import kotlin.test.assertContentEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -271,7 +270,6 @@ class KtorAdministrativeSettingsRepositoryTest {
             Response(200, DIRECTORY),
             Response(200, ORGANIZE_POLICY),
             Response(200, OPDS),
-            Response(201, BACKUP_PAYLOAD),
             Response(200, HEALTH_RUN),
             Response(200, EVENTS),
             Response(200, LOG_SETTINGS),
@@ -281,7 +279,6 @@ class KtorAdministrativeSettingsRepositoryTest {
         assertIs<AdministrativeSettingsContent<*>>(harness.repository.loadDirectory(context(), "/books"))
         assertIs<AdministrativeSettingsContent<*>>(harness.repository.loadOrganizePolicy(context()))
         assertIs<AdministrativeSettingsContent<*>>(harness.repository.loadOpdsSettings(context()))
-        assertIs<AdministrativeSettingsContent<*>>(harness.repository.createBackup(context()))
         assertIs<AdministrativeSettingsContent<*>>(harness.repository.startHealthRun(context()))
         assertIs<AdministrativeSettingsContent<*>>(harness.repository.listManagementEvents(context(), ManagementEventFilter()))
         assertIs<AdministrativeSettingsContent<*>>(harness.repository.loadLogSettings(context()))
@@ -293,7 +290,6 @@ class KtorAdministrativeSettingsRepositoryTest {
                 "/base/api/libraries/tree",
                 "/base/api/organize/policy",
                 "/base/api/system-settings/opds",
-                "/base/api/backups",
                 "/base/api/system/health/runs",
                 "/base/api/management/events",
                 "/base/api/system/log-settings",
@@ -311,14 +307,12 @@ class KtorAdministrativeSettingsRepositoryTest {
             Response(200, PENDING_ORGANIZE),
             Response(200, ORGANIZE_RUNS),
             Response(200, PROVIDER_PAYLOAD),
-            Response(200, BACKUP_PAYLOAD),
         )
 
         assertIs<AdministrativeSettingsContent<*>>(harness.repository.loadImportTask(context(), "task-1"))
         assertIs<AdministrativeSettingsContent<*>>(harness.repository.loadPendingOrganizeJobs(context()))
         assertIs<AdministrativeSettingsContent<*>>(harness.repository.listOrganizeRuns(context()))
         assertIs<AdministrativeSettingsContent<*>>(harness.repository.loadMetadataProvider(context(), "provider-1"))
-        assertIs<AdministrativeSettingsContent<*>>(harness.repository.loadBackup(context(), "backup-1"))
 
         assertEquals(
             listOf(
@@ -326,7 +320,6 @@ class KtorAdministrativeSettingsRepositoryTest {
                 "/base/api/organize/pending",
                 "/base/api/organize/runs",
                 "/base/api/metadata/providers/provider-1",
-                "/base/api/backups/backup-1",
             ),
             harness.requests.map(CapturedRequest::path),
         )
@@ -349,10 +342,9 @@ class KtorAdministrativeSettingsRepositoryTest {
     }
 
     @Test
-    fun updateAndDeleteBodiesMatchTheWebContracts() = runBlocking {
+    fun libraryUpdateBodyMatchesTheWebContract() = runBlocking {
         val harness = Harness(
             Response(200, LIBRARY_PAYLOAD),
-            Response(200, BACKUP_DELETED),
         )
 
         assertIs<AdministrativeSettingsContent<*>>(
@@ -371,12 +363,10 @@ class KtorAdministrativeSettingsRepositoryTest {
                 ),
             ),
         )
-        assertIs<AdministrativeSettingsContent<*>>(harness.repository.deleteBackup(context(), "backup-1"))
 
         assertEquals(HttpMethod.Patch, harness.requests[0].method)
         assertEquals("/base/api/libraries/folder-1", harness.requests[0].path)
         assertTrue(harness.requests[0].body.contains("\"organizationMode\":\"VOLUMES\""))
-        assertEquals("", harness.requests[1].body)
     }
 
     @Test
@@ -558,54 +548,6 @@ class KtorAdministrativeSettingsRepositoryTest {
     }
 
     @Test
-    fun backupDownloadUsesAuthenticatedBinaryTransportWithABoundedPayload() = runBlocking {
-        val harness = Harness(
-            Response(
-                200,
-                "zip-content",
-                "application/zip",
-                "attachment; filename*=UTF-8''backup%20one.zip",
-            ),
-        )
-
-        val download = assertIs<AdministrativeSettingsContent<*>>(
-            harness.repository.downloadBackup(context(), "backup-1", 1024),
-        ).value
-        val archive = assertIs<BackupDownload>(download)
-
-        assertContentEquals("zip-content".encodeToByteArray(), archive.bytes)
-        assertEquals("backup one.zip", archive.fileName)
-        assertEquals("application/zip", archive.contentType)
-        assertEquals(HttpMethod.Get, harness.requests.single().method)
-        assertEquals("/base/api/backups/backup-1/download", harness.requests.single().path)
-    }
-
-    @Test
-    fun backupRestoreRequiresAndSendsTheWebCompatibleConfirmationBody() = runBlocking {
-        val harness = Harness(Response(200, BACKUP_RESTORED))
-
-        assertIs<AdministrativeSettingsContent<*>>(
-            harness.repository.restoreBackup(context(), "backup-1", BackupRestoreConfirmation.Restore),
-        )
-
-        assertEquals(HttpMethod.Post, harness.requests.single().method)
-        assertEquals("/base/api/backups/backup-1/restore", harness.requests.single().path)
-        assertEquals("""{"confirm":true,"confirmText":"RESTORE"}""", harness.requests.single().body)
-    }
-
-    @Test
-    fun backupDownloadRejectsAnOversizedStreamWithoutTrustingContentLength() = runBlocking {
-        val harness = Harness(Response(200, "zip-content", "application/zip"))
-
-        val failure = assertIs<AdministrativeSettingsFailure>(
-            harness.repository.downloadBackup(context(), "backup-1", 3),
-        )
-
-        assertEquals(AdministrativeSettingsErrorKind.Validation, failure.error.kind)
-        assertEquals("BINARY_TOO_LARGE", failure.error.code)
-    }
-
-    @Test
     fun importPreferencesUsePutAndPreserveTheSupportedHalfSecondValue() = runBlocking {
         val harness = Harness(Response(200, IMPORT_PREFERENCES), Response(200, IMPORT_PREFERENCES))
 
@@ -759,16 +701,10 @@ class KtorAdministrativeSettingsRepositoryTest {
                         request.body.readText(),
                     )
                     val response = pending.removeFirst()
-                    val headers = response.contentDisposition?.let {
-                        headersOf(
-                            HttpHeaders.ContentType to listOf(response.contentType),
-                            HttpHeaders.ContentDisposition to listOf(it),
-                        )
-                    } ?: headersOf(HttpHeaders.ContentType, response.contentType)
                     respond(
                         response.body,
                         HttpStatusCode.fromValue(response.statusCode),
-                        headers,
+                        headersOf(HttpHeaders.ContentType, response.contentType),
                     )
                 }),
                 Json { explicitNulls = false },
@@ -804,7 +740,6 @@ class KtorAdministrativeSettingsRepositoryTest {
         val statusCode: Int,
         val body: String,
         val contentType: String = "application/json",
-        val contentDisposition: String? = null,
     )
 
     private companion object {
@@ -830,9 +765,6 @@ class KtorAdministrativeSettingsRepositoryTest {
         const val ORGANIZE_RUNS = """{"ok":true,"data":{"runs":[{"id":"run-1","trigger":"MANUAL","scope":{"bookIds":[],"rules":{"unrecognized":true,"missingMetadata":true}},"status":"COMPLETED","queuedCount":1,"completedCount":1,"reviewCount":0,"failedCount":0,"startedAt":"2026-08-12T00:00:00Z","finishedAt":"2026-08-12T00:01:00Z","createdAt":"2026-08-12T00:00:00Z","updatedAt":"2026-08-12T00:01:00Z"}]}}"""
         const val PROVIDER_PAYLOAD = """{"ok":true,"data":{"provider":{"id":"provider-1","sourceId":null,"name":"Provider","version":"1","description":"Metadata provider","mode":"REMOTE","fields":["title"],"capabilities":["search"],"automaticRateLimit":null,"configFields":[],"config":{},"configuredSecrets":{},"enabled":true,"priority":1,"lastTestAt":null,"lastTestStatus":null,"lastError":null}}}"""
         const val OPDS = """{"ok":true,"data":{"enabled":false,"configured":false,"publicBaseUrl":null,"catalogUrl":null}}"""
-        const val BACKUP_PAYLOAD = """{"ok":true,"data":{"backup":{"id":"backup-1","kind":"full","name":"backup.zip","filename":"backup.zip","sizeBytes":42,"createdAt":"2026-08-12T00:00:00Z","counts":{"works":1}}}}"""
-        const val BACKUP_RESTORED = """{"ok":true,"data":{"id":"backup-1","restored":true,"restoredAt":"2026-08-12T00:00:00Z","counts":{"works":1},"restoredCounts":{"works":1},"actualCounts":{"works":1}}}"""
-        const val BACKUP_DELETED = """{"ok":true,"data":{"deleted":true,"id":"backup-1"}}"""
         const val IMPORT_PREFERENCES = """{"ok":true,"data":{"settings":{"import.allowedExtensions":[".epub"],"import.ignorePatterns":"*.tmp"}}}"""
         const val LIBRARY_SCAN_SETTINGS = """{"ok":true,"data":{"watchEnabled":true,"intervalMinutes":1440}}"""
         const val LIBRARY_SCAN_SETTINGS_UPDATED = """{"ok":true,"data":{"watchEnabled":false,"intervalMinutes":0}}"""

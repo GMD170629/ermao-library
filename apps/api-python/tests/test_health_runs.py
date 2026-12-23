@@ -105,11 +105,9 @@ def test_system_directories_without_libraries(persistent_health_client, test_set
     assert storage[1]["status"] == "error"
     assert storage[1]["messageCode"] == "health.systemDirectories.failed"
     assert storage[1]["details"]["failures"] == [
-        {"path": str(root / name), "messageCode": "health.directory.missing"}
-        for name in ("indexes", "backups")
+        {"path": str(root / "indexes"), "messageCode": "health.directory.missing"}
     ]
-    for name in ("indexes", "backups"):
-        (root / name).mkdir()
+    (root / "indexes").mkdir()
     second = run_check()
     assert first["runId"] != second["runId"]
     assert second["items"][1]["messageCode"] == "health.systemDirectories.ok"
@@ -127,7 +125,6 @@ def test_manual_health_run_exposes_initial_items_and_reaches_terminal_state(
         test_settings.database_path.parent,
         test_settings.resolved_storage_root / "covers",
         test_settings.resolved_storage_root / "indexes",
-        test_settings.resolved_storage_root / "backups",
         test_settings.resolved_storage_root / "logs",
         test_settings.resolved_storage_root / "secrets",
     ):

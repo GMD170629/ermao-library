@@ -346,7 +346,6 @@ def test_me_never_writes_and_requests_explicit_refresh(client, db_session):
         "/api/admin/users",
         "/api/system-settings",
         "/api/management/events",
-        "/api/backups",
     ],
 )
 def test_authenticated_get_surfaces_never_execute_dml(

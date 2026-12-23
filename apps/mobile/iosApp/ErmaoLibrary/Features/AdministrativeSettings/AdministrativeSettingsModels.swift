@@ -69,7 +69,6 @@ enum AdministrativeSettingsRoute: Hashable, Sendable {
     case metadataProviders
     case metadataProvider(providerID: String)
     case opds
-    case backups
     case workDetailOrder
     case logs
     case about
@@ -95,7 +94,6 @@ enum AdministrativeSettingsRoute: Hashable, Sendable {
              .categoryGovernance,
              .metadataProviders,
              .metadataProvider,
-             .backups,
              .workDetailOrder:
             false
         default:
@@ -599,17 +597,6 @@ struct OPDSConfiguration: Equatable, Sendable {
     var publicBaseURL: String
     let catalogURL: String?
     let running: Bool
-}
-
-struct BackupRecord: Identifiable, Equatable, Sendable {
-    let id: String
-    let filename: String
-    let kind: String
-    let sizeBytes: Int64
-    let createdAt: Date
-    let bookCount: Int
-    let progressCount: Int
-    let libraryCount: Int
 }
 
 enum AdministrativeWorkDetailSection: String, CaseIterable, Hashable, Sendable {

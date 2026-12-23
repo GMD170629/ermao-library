@@ -7,7 +7,7 @@ from typing import cast
 from sqlalchemy import ColumnElement, case, func, select
 from sqlalchemy.orm import Session
 
-from app.core.authorization import AuthorizationContext, resource_visibility_predicate
+from app.core.authorization import AuthorizationContext
 from app.models import Library, LibraryBookFacet, LibraryFacet
 from app.models import LibraryBook as Book
 from app.models import LibraryBookMetadata as Metadata
@@ -31,7 +31,10 @@ from app.modules.library.application.admin_analytics import (
     SpaceStats,
 )
 from app.modules.library.application.admin_overview import FormatCount
-from app.modules.library.infrastructure.admin_scope import AdminLibraryScope
+from app.modules.library.infrastructure.admin_scope import (
+    AdminLibraryScope,
+    shared_report,
+)
 from app.modules.library.infrastructure.book_list import has_readable_resource
 from app.modules.library.infrastructure.filter_query import reading_status_predicate
 from app.modules.reader.public import ReaderV5LibraryPresentationQueryPort
@@ -47,6 +50,7 @@ class SqlAlchemyAdminAnalytics(AdminLibraryScope):
         super().__init__(db, context)
         self.reader_queries = reader_queries
 
+    @shared_report
     def stats(self, library_id: str | None) -> CollectionStats:
         visible = self._books(library_id)
         libraries = tuple(
@@ -65,7 +69,7 @@ class SqlAlchemyAdminAnalytics(AdminLibraryScope):
             for fmt, count in self.db.execute(
                 select(Resource.format, func.count())
                 .join(Book, Book.id == Resource.book_id)
-                .where(visible, resource_visibility_predicate(self.context))
+                .where(self._readable_resources(library_id))
                 .group_by(Resource.format)
                 .order_by(func.count().desc(), Resource.format)
             )
@@ -159,6 +163,7 @@ class SqlAlchemyAdminAnalytics(AdminLibraryScope):
         )
         return tuple(Addition(*row) for row in rows)
 
+    @shared_report
     def reading(
         self,
         library_id: str | None,
@@ -280,6 +285,7 @@ class SqlAlchemyAdminAnalytics(AdminLibraryScope):
             ),
         )
 
+    @shared_report
     def space(
         self, library_id: str | None, band: SizeBand | None, offset: int, limit: int
     ) -> SpaceStats:
@@ -289,30 +295,42 @@ class SqlAlchemyAdminAnalytics(AdminLibraryScope):
             *((size >= minimum, key) for key, minimum in reversed(SIZE_BANDS[1:])),
             else_=SIZE_BANDS[0][0],
         )
+        visible = (
+            select(Resource.id)
+            .join(Book, Book.id == Resource.book_id)
+            .where(
+                Resource.id == Asset.resource_id, self._readable_resources(library_id)
+            )
+            .exists()
+        )
+        # Start with unique physical nodes and probe the indexed asset links.
+        # Grouping a wide join first sorts every reference to a shared file.
+        references = (
+            select(func.count())
+            .select_from(Asset)
+            .where(
+                Asset.source_node_id == Node.id,
+                Asset.import_state == "READY",
+                visible,
+            )
+            .scalar_subquery()
+        )
         files = (
             select(
                 Node.id,
                 Node.library_id,
                 size.label("bytes"),
                 size_band.label("band"),
-                # The schema enforces one asset per resource/source pair.
-                func.count().label("resources"),
+                references.label("resources"),
             )
-            .select_from(Asset)
-            .join(Resource, Resource.id == Asset.resource_id)
-            .join(Book, Book.id == Resource.book_id)
-            .join(Node, Node.id == Asset.source_node_id)
             .where(
-                self._books(library_id),
-                resource_visibility_predicate(self.context),
-                Asset.import_state == "READY",
+                Node.library_id.in_(self._libraries(library_id)),
                 Node.physical_kind == "REGULAR_FILE",
             )
-            .group_by(Node.id)
             .cte()
             .prefix_with("MATERIALIZED")
         )
-        # Reuse the grouped files for both the totals and the page. Only resolve
+        # Reuse the file counts for both the totals and the page. Only resolve
         # relative paths for the requested rows, even on very large libraries.
         summary = (
             select(
@@ -322,10 +340,11 @@ class SqlAlchemyAdminAnalytics(AdminLibraryScope):
                 func.sum(files.c.bytes).label("size_bytes"),
                 func.max(files.c.bytes).label("largest"),
             )
+            .where(files.c.resources > 0)
             .group_by(files.c.library_id, files.c.band)
             .subquery()
         )
-        page = select(files)
+        page = select(files).where(files.c.resources > 0)
         if band:
             page = page.where(files.c.band == band)
         selected = (

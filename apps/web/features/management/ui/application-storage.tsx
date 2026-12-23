@@ -15,7 +15,6 @@ const categories: Record<StorageCategory, { label: string; color: string }> = {
   images: { label: '图片', color: 'var(--visual-color-app-warning)' },
   cache: { label: '缓存', color: 'var(--visual-color-app-success)' },
   logs: { label: '日志', color: 'var(--visual-color-app-text-secondary)' },
-  backups: { label: '备份', color: 'var(--visual-color-app-text-tertiary)' },
   updates: { label: '更新文件', color: 'var(--visual-color-app-accent-soft)' },
   uploads: { label: '上传暂存', color: 'var(--visual-color-app-danger-container)' },
   other: { label: '其他', color: 'var(--visual-color-app-divider-strong)' }
@@ -25,7 +24,7 @@ export function ApplicationStorage({ storage, onCleared }: {
   storage: ReturnType<typeof useStorageManagement>;
   onCleared: () => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t, locale, formatDateTime } = useI18n();
   const toast = useToast();
   const [target, setTarget] = useState<StorageCategory | null>(null);
   const { usage, loading, error, clear } = storage;
@@ -40,7 +39,10 @@ export function ApplicationStorage({ storage, onCleared }: {
     <p className={subtle + ' mt-1'}>{t('这里统计全站系统目录。清理会影响所有书库和用户。')}</p>
     {error && <p role="alert" className="mt-3 text-sm text-[var(--visual-color-app-danger)]">{t('读取空间用量失败')}</p>}
     {usage ? <div aria-busy={loading}>
-      <p className={subtle + ' mt-1 break-all'} data-i18n-skip>{usage.root}</p>
+      <div className={subtle + ' mt-1 flex flex-wrap justify-between gap-x-4 gap-y-1'}>
+        <span className="break-all" data-i18n-skip>{usage.root}</span>
+        <span>{t('上次完整统计')} <time dateTime={usage.sampledAt}>{formatDateTime(usage.sampledAt)}</time></span>
+      </div>
       <div className="my-5 flex h-3 overflow-hidden rounded-full bg-[#F3F1EE]" role="img" aria-label={t('系统目录空间组成')}>
         {usage.categories.map(({ id, sizeBytes }) => <span key={id}
           style={{ width: `${total ? sizeBytes / total * 100 : 0}%`, backgroundColor: categories[id].color }}
@@ -71,7 +73,6 @@ export function ApplicationStorage({ storage, onCleared }: {
         onCleared();
       }}>
       <p>{t('将删除「{category}」中的可清理文件，此操作无法撤销。', { category: t(categories[target].label) })}</p>
-      {target === 'backups' && <p className="text-red-700">{t('清理后将无法使用这些备份恢复数据。请先下载需要保留的备份。')}</p>}
     </AdminDialog>}
   </section>;
 }

@@ -6,17 +6,6 @@ const source = {
   id: 'a', name: '文库 A', rootPath: '/books/fiction', enabled: true, organizationMode: 'FLAT',
   ignorePatterns: null, ignoreHidden: true, minFileSizeBytes: 10240, allowEmptyLibraryCleanup: false
 };
-const archive = {
-  id: 'snapshot', name: 'snapshot.zip', filename: 'snapshot.zip', createdAt: at, sizeBytes: 5120, kind: 'manual',
-  counts: { books: 5, libraries: 1 },
-  compatibility: { status: 'compatible', problem: null, formatVersion: '5', databaseRevision: 'current',
-    requiredFormatVersion: '5', requiredDatabaseRevision: 'current' }
-};
-const inventory = { libraries: 1, books: 5, resources: 6, shelves: 0, users: 1 };
-const report = {
-  id: archive.id, current: { ...inventory, books: 14 }, incoming: inventory,
-  roots: [{ name: source.name, rootPath: source.rootPath, books: 5, readable: false }]
-};
 const ok = (data: unknown) => ({ json: { ok: true, data } });
 
 async function session(page: Page, locale: string) {
@@ -152,44 +141,6 @@ for (const locale of ['zh-CN', 'en-US']) {
     await fits();
   });
 
-  test('migration checks are scoped to one archive and an unsuccessful safety copy blocks restore ' + locale, async ({ page }) => {
-    const { main, button, link, dialog, fits } = await session(page, locale);
-    const writes: string[] = [];
-    await page.route('**/api/backups**', async (route) => {
-      const url = new URL(route.request().url());
-      if (route.request().method() === 'GET') return route.fulfill(ok({ backups: [
-        archive, { ...archive, id: 'other', filename: 'other.zip', name: 'other.zip' }
-      ] }));
-      writes.push(url.pathname);
-      if (url.pathname.endsWith('/snapshot/preview')) return route.fulfill(ok(report));
-      return route.fulfill({ status: 500, json: { ok: false, error: {
-        message: '备份存储不足', params: { messageEn: 'Backup storage full' }
-      } } });
-    });
-    await page.goto('/settings/backups');
-    await expect(main.getByText('snapshot.zip', { exact: true })).toBeVisible();
-    await fits();
-    await link(en ? 'Migration preflight' : '迁移预检').first().click();
-    await button(en ? 'Run preflight' : '开始预检').click();
-    await expect(main.getByText(en ? 'Unreadable folder' : '目录不可读', { exact: true })).toBeVisible();
-    await expect(main.getByRole('status')).toContainText(en ? 'Trial restore succeeded' : '试恢复成功');
-    await expect(main.getByText('/books/fiction')).toBeVisible();
-    await fits();
-    await button(en ? 'Continue migration' : '继续迁移').click();
-    const apply = dialog.getByRole('button', { name: en ? 'Replace and migrate' : '覆盖并迁移' });
-    await expect(apply).toBeDisabled();
-    await expect(dialog.getByRole('checkbox')).toBeChecked();
-    await dialog.getByRole('textbox').fill('RESTORE');
-    await apply.click();
-    await expect(dialog.getByRole('alert')).toContainText(en ? 'Backup storage full' : '备份存储不足');
-    expect(writes).toEqual(['/api/backups/snapshot/preview', '/api/backups']);
-    await page.keyboard.press('Escape');
-    await main.getByRole('button', { name: en ? 'Existing backups' : '已有备份', exact: true }).click();
-    await page.getByRole('option', { name: 'other.zip' }).click();
-    await expect(button(en ? 'Run preflight' : '开始预检')).toBeVisible();
-    await expect(button(en ? 'Continue migration' : '继续迁移')).toHaveCount(0);
-    await fits();
-  });
 }
 
 test('a rejected toggle preserves the actual source state and shows a retryable error', async ({ page }) => {
@@ -212,13 +163,13 @@ test('a rejected toggle preserves the actual source state and shows a retryable 
   expect(writes).toBe(1);
 });
 
-test('an ordinary reader cannot reach maintenance or request archives', async ({ page }) => {
+test('an ordinary reader cannot reach maintenance or request library data', async ({ page }) => {
   await adminSession(page, 'zh-CN', false);
   const reads: string[] = [];
   page.on('request', (req) => {
     if (/\/api\/(backups|management\/library|libraries)/.test(req.url())) reads.push(req.url());
   });
-  await page.goto('/settings/migration?mode=import&archive=snapshot');
+  await page.goto('/settings/index');
   await expect(page).toHaveURL(/\/forbidden/);
   expect(reads).toEqual([]);
 });

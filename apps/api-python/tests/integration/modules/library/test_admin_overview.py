@@ -225,6 +225,21 @@ def test_overview_summary_and_file_identity(client, db_session, tmp_path: Path):
     assert str(tmp_path) not in str(storage)
 
 
+def test_overview_formats_require_visible_parent_and_ready_resource(client, db_session):
+    _login(client, db_session, admin=True)
+    visible = _book(db_session, 1)
+    hidden = _book(db_session, 2, hidden=True)
+    _book(db_session, 3)
+    _resource(db_session, visible, 1, "n1")
+    _resource(db_session, hidden, 2, "n2")
+    _resource(db_session, visible, 3, "n3", enabled=False)
+    db_session.commit()
+    assert _data(client, "summary")[0]["formats"] == [{"format": "EPUB", "count": 1}]
+    visible.visibility_state = "TRASHED"
+    db_session.commit()
+    assert _data(client, "summary")[0]["formats"] == []
+
+
 def test_changes_pagination_dates_and_metadata_updates(client, db_session):
     _login(client, db_session, admin=True)
     book = _book(db_session, 1, days=60)

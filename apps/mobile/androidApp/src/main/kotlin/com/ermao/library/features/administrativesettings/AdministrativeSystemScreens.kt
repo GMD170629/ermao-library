@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
@@ -37,7 +36,6 @@ import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -171,92 +169,6 @@ fun OpdsScreen(
             )
         }
     }
-}
-
-@Composable
-fun BackupsScreen(
-    state: AdministrativePageState<BackupsSnapshot>,
-    locale: AdministrativeLocale,
-    onCommand: (AdministrativeCommand) -> Unit,
-    onRetry: () -> Unit,
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var restoreBackup by remember { mutableStateOf<BackupRecord?>(null) }
-    var deleteBackup by remember { mutableStateOf<BackupRecord?>(null) }
-    AdministrativePage(
-        AdministrativeCopy.DataAndBackups, locale, onBack, modifier,
-        toolbarActions = { OutlinedButton(enabled = !state.mutationInFlight, onClick = { onCommand(AdministrativeCommand.CreateBackup) }) {
-            Icon(Icons.Outlined.Backup, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-            Text(AdministrativeCopy.CreateBackup.text(locale)) } },
-    ) {
-        PageStateContent(state, locale, onRetry) { snapshot ->
-            snapshot.backups.forEach { backup ->
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text(backup.fileName, style = MaterialTheme.typography.titleMedium)
-                    Text("${if (backup.automatic) AdministrativeCopy.AutomaticallyOrganize.text(locale) else AdministrativeCopy.Manual.text(locale)} · ${backup.sizeLabel} · ${backup.createdAtLabel}")
-                    Text("${backup.workCount} ${AdministrativeCopy.Works.text(locale)} · ${backup.progressCount} ${AdministrativeCopy.Progress.text(locale)} · ${backup.sourceCount} ${AdministrativeCopy.LibrarySources.text(locale)}")
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        OutlinedButton({ onCommand(AdministrativeCommand.DownloadBackup(backup.id)) }) {
-                            Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                            Text(AdministrativeCopy.DownloadFile.text(locale)) }
-                        OutlinedButton({ restoreBackup = backup }) {
-                            Icon(Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                            Text(AdministrativeCopy.Restore.text(locale)) }
-                        OutlinedButton({ deleteBackup = backup }) {
-                            Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                            Text(AdministrativeCopy.Delete.text(locale), color = MaterialTheme.colorScheme.error) }
-                    }
-                }
-                AdministrativeDivider()
-            }
-        }
-    }
-    restoreBackup?.let { backup -> RestoreBackupDialog(backup, locale, onDismiss = { restoreBackup = null }) { confirmation ->
-        restoreBackup = null
-        onCommand(AdministrativeCommand.RestoreBackup(backup.id, confirmation))
-    } }
-    deleteBackup?.let { backup -> AdministrativeConfirmDialog(
-        AdministrativeCopy.DeleteBackupTitle, AdministrativeCopy.DeleteBackupBody, AdministrativeCopy.DeleteBackup, locale,
-        onConfirm = { deleteBackup = null; onCommand(AdministrativeCommand.DeleteBackup(backup.id)) }, onDismiss = { deleteBackup = null },
-    ) }
-}
-
-@Composable
-private fun RestoreBackupDialog(
-    backup: BackupRecord,
-    locale: AdministrativeLocale,
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit,
-) {
-    var confirmation by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(AdministrativeCopy.RestoreBackup.text(locale)) },
-        text = {
-            Column {
-                Text(backup.fileName)
-                Text(AdministrativeCopy.RestoreWarning.text(locale), color = MaterialTheme.colorScheme.error)
-                SettingsTextField(
-                    value = confirmation,
-                    onValueChange = { confirmation = it },
-                    label = AdministrativeCopy.TypeRestore.text(locale),
-                )
-            }
-        },
-        confirmButton = { OutlinedButton(enabled = confirmation == "RESTORE", onClick = { onConfirm(confirmation) }) {
-            Icon(Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-            Text(AdministrativeCopy.Restore.text(locale)) } },
-        dismissButton = { OutlinedButton(onClick = onDismiss) {
-            Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-            Text(AdministrativeCopy.Cancel.text(locale)) } },
-    )
 }
 
 @Composable

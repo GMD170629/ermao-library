@@ -245,7 +245,7 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
           messageCode: !done ? 'health.running' : failed ? 'health.systemDirectories.failed' : 'health.systemDirectories.ok',
           details: done && failed ? { failures: [
             { path: '/indexes', messageCode: 'health.directory.missing' },
-            { path: '/backups', messageCode: 'health.directory.notWritable' }
+            { path: '/logs', messageCode: 'health.directory.notWritable' }
           ] } : {} },
         ...['小说', ''].map((name, index) => ({
           id: 'library:' + index, labelCode: 'health.item.importFolder', group: 'storage',
@@ -284,7 +284,7 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
     await page.locator('article summary').click();
     await expect(page.locator('article li')).toHaveCount(2);
     await expect(page.locator('article li').first()).toContainText('/indexes');
-    await expect(page.locator('article li').last()).toContainText('/backups');
+    await expect(page.locator('article li').last()).toContainText('/logs');
     await expect(page.locator('article').filter({ hasText: 'health.' })).toHaveCount(0);
     await button.click();
     await expect(page.getByText(zh ? '系统目录访问正常' : 'System directories are accessible')).toBeVisible();

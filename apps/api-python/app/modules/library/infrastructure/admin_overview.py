@@ -20,10 +20,6 @@ from sqlalchemy import (
     union_all,
 )
 
-from app.core.authorization import (
-    book_visibility_predicate,
-    resource_visibility_predicate,
-)
 from app.core.exception_diagnostics import capture_exception
 from app.models import (
     Library,
@@ -64,7 +60,10 @@ from app.modules.library.infrastructure.admin_predicates import (
     book_problems,
     latest_scan_id,
 )
-from app.modules.library.infrastructure.admin_scope import AdminLibraryScope
+from app.modules.library.infrastructure.admin_scope import (
+    AdminLibraryScope,
+    shared_report,
+)
 from app.modules.library.infrastructure.source_file_access import open_library_directory
 
 
@@ -100,10 +99,7 @@ class SqlAlchemyAdminOverview(AdminLibraryScope):
                 func.count().label("books"),
                 func.count().filter(Book.created_at >= since).label("added"),
             )
-            .where(
-                Book.visibility_state == "VISIBLE",
-                book_visibility_predicate(self.context),
-            )
+            .where(self._books(None))
             .group_by(Book.library_id)
             .subquery()
         )
@@ -129,17 +125,8 @@ class SqlAlchemyAdminOverview(AdminLibraryScope):
         if not rows:
             return ()
         formats: dict[str, list[FormatCount]] = defaultdict(list)
-        for library_id, fmt, count in self.db.execute(
-            select(Resource.library_id, Resource.format, func.count())
-            .join(Book, Book.id == Resource.book_id)
-            .where(
-                resource_visibility_predicate(self.context),
-                Book.visibility_state == "VISIBLE",
-            )
-            .group_by(Resource.library_id, Resource.format)
-            .order_by(Resource.library_id, Resource.format)
-        ):
-            formats[library_id].append(FormatCount(fmt, count))
+        for library_id, item in self._format_counts():
+            formats[library_id].append(item)
         return tuple(
             LibrarySummary(
                 row.id,
@@ -154,6 +141,20 @@ class SqlAlchemyAdminOverview(AdminLibraryScope):
                 row.state,
             )
             for row in rows
+        )
+
+    @shared_report
+    def _format_counts(self) -> tuple[tuple[str, FormatCount], ...]:
+        # Only this projection is independent of the request's seven-day cutoff.
+        return tuple(
+            (library_id, FormatCount(fmt, count))
+            for library_id, fmt, count in self.db.execute(
+                select(Resource.library_id, Resource.format, func.count())
+                .join(Book, Book.id == Resource.book_id)
+                .where(self._readable_resources(None))
+                .group_by(Resource.library_id, Resource.format)
+                .order_by(Resource.library_id, Resource.format)
+            )
         )
 
     def changes(
@@ -287,6 +288,7 @@ class SqlAlchemyAdminOverview(AdminLibraryScope):
             failed, Task.id.in_(select(ranked.c.id).where(ranked.c.position == 1))
         )
 
+    @shared_report
     def issue_counts(self, library_id: str | None) -> IssueCounts:
         problems = book_problems()
         review = (
@@ -361,6 +363,7 @@ class SqlAlchemyAdminOverview(AdminLibraryScope):
             for row in self.db.execute(query.limit(limit).offset(offset))
         )
 
+    @shared_report
     def files(self) -> tuple[LibraryFiles, ...]:
         # A source file can back multiple resources. Count its observed size once.
         sizes = (

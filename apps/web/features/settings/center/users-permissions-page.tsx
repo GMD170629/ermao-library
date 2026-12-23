@@ -399,7 +399,7 @@ export function UsersPermissionsPage() {
                   <input type="checkbox" checked={form.canManageSystem} onChange={(event) => setForm({ ...form, canManageSystem: event.target.checked })} className="mt-0.5 h-4 w-4 accent-[#E9583A]" />
                   <span>
                     <span className="block text-sm font-semibold text-[#35312D]">{t('允许管理系统')}</span>
-                    <span className="mt-1 block text-xs leading-5 text-[#7C756E]">{t('可管理目录、导入整理、日志和备份恢复；这些能力可能接触全量数据。')}</span>
+                    <span className="mt-1 block text-xs leading-5 text-[#7C756E]">{t('可管理目录、导入整理和日志。这些权限可能涉及全量数据。')}</span>
                   </span>
                 </label>
               </fieldset>

@@ -18,9 +18,6 @@ export function toggleSelection(selected: Selection, books: SelectedBook[]): Sel
 
 export const overviewTabs = ['overview', 'changes', 'issues', 'storage'] as const;
 
-export const maintenanceTabs = ['backups', 'migration'] as const;
-export type MaintenanceTab = typeof maintenanceTabs[number];
-
 export const analyticsTabs = ['stats', 'trends', 'reading', 'space'] as const;
 export type AnalyticsTab = typeof analyticsTabs[number];
 
@@ -104,7 +101,7 @@ export function resourceFilters(params: Params) {
 export type BookFilters = ReturnType<typeof bookFilters>;
 export type ResourceFilters = ReturnType<typeof resourceFilters>;
 
-export type ManagementTab = typeof overviewTabs[number] | CatalogTab | MetadataTab | HealthTab | ImportTab | TaskTab | AnalyticsTab | MaintenanceTab;
+export type ManagementTab = typeof overviewTabs[number] | CatalogTab | MetadataTab | HealthTab | ImportTab | TaskTab | AnalyticsTab;
 
 type Query = Record<string, string | number | readonly string[] | undefined>;
 export function catalogHref(tab: ManagementTab, filters: Query = {}): string {

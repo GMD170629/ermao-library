@@ -306,14 +306,6 @@ export type LibraryAdminIndexes = {
   libraries: Array<LibraryAdminIndex>;
 };
 
-export type LibraryAdminInventory = {
-  users: number;
-  libraries: number;
-  books: number;
-  resources: number;
-  shelves: number;
-};
-
 export type LibraryAdminIssue = {
   id: string;
   libraryName: string;
@@ -332,20 +324,6 @@ export type LibraryAdminLibraryUsage = {
   name: string;
   files: number;
   sizeBytes: number;
-};
-
-export type LibraryAdminMigrationPreview = {
-  id: string;
-  current: LibraryAdminInventory;
-  incoming: LibraryAdminInventory;
-  roots: Array<LibraryAdminMigrationRoot>;
-};
-
-export type LibraryAdminMigrationRoot = {
-  name: string;
-  rootPath: string;
-  books: number;
-  readable: boolean;
 };
 
 export type LibraryAdminMove = {

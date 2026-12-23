@@ -9,7 +9,6 @@ API_ROOT = APP_ROOT.parent
 CAPABILITIES = (
     "auth",
     "automation",
-    "backup",
     "download",
     "imports",
     "kindle",
@@ -289,7 +288,6 @@ def test_media_page_index_contains_no_textual_sql() -> None:
 
 def test_migrated_capability_repositories_do_not_reflect_or_commit() -> None:
     paths = (
-        APP_ROOT / "modules" / "backup" / "infrastructure" / "persistence.py",
         APP_ROOT / "modules" / "media" / "infrastructure" / "page_index.py",
         APP_ROOT / "modules" / "shelf" / "infrastructure" / "shelves.py",
         APP_ROOT / "modules" / "system" / "infrastructure" / "events.py",

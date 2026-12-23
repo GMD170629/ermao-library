@@ -48,8 +48,8 @@ test('proxy allows protected routes with a session', () => {
   assert.equal(response.headers.get('x-middleware-next'), '1');
 });
 
-test('large import, WiFi and backup uploads bypass proxy request-body buffering', () => {
+test('large import and WiFi uploads bypass proxy request-body buffering', () => {
   assert.deepEqual(config.matcher, [
-    '/((?!api/(?:books/import|wifi/upload|backups/upload)(?:/|$)|.*\\.).*)'
+    '/((?!api/(?:books/import|wifi/upload)(?:/|$)|.*\\.).*)'
   ]);
 });

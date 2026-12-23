@@ -8,7 +8,6 @@ import com.ermao.library.shared.modules.servers.domain.ServerBaseUrlParseResult
 import com.ermao.library.shared.modules.servers.domain.ServerProfile
 import com.ermao.library.shared.modules.servers.domain.TlsMode
 import io.ktor.http.encodeURLPathPart
-import io.ktor.http.decodeURLPart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
@@ -442,45 +441,6 @@ internal class KtorAdministrativeSettingsRepository(
         )
     }
 
-    override suspend fun listBackups(context: AdministrativeSettingsContext) =
-        call(context, ApiMethod.Get, "/api/backups", transform = JsonElement::toBackups)
-
-    override suspend fun loadBackup(context: AdministrativeSettingsContext, backupId: String) =
-        idCall(context, ApiMethod.Get, "/api/backups", backupId, transform = JsonElement::toBackupPayload)
-
-    override suspend fun createBackup(context: AdministrativeSettingsContext) =
-        call(context, ApiMethod.Post, "/api/backups", transform = JsonElement::toBackupPayload)
-
-    override suspend fun downloadBackup(
-        context: AdministrativeSettingsContext,
-        backupId: String,
-        maximumBytes: Int,
-    ): AdministrativeSettingsResult<BackupDownload> {
-        if (backupId.isBlank()) return invalid("INVALID_ID", "backupId")
-        if (maximumBytes <= 0) return invalid("INVALID_MAXIMUM_BYTES", "maximumBytes")
-        return binaryCall(context, backupId, maximumBytes)
-    }
-
-    override suspend fun restoreBackup(
-        context: AdministrativeSettingsContext,
-        backupId: String,
-        confirmation: BackupRestoreConfirmation,
-    ) = idCall(
-        context,
-        ApiMethod.Post,
-        "/api/backups",
-        backupId,
-        "/restore",
-        body = buildJsonObject {
-            put("confirm", true)
-            put("confirmText", confirmation.wireValue)
-        },
-        transform = JsonElement::toBackupRestore,
-    )
-
-    override suspend fun deleteBackup(context: AdministrativeSettingsContext, backupId: String) =
-        idCall(context, ApiMethod.Delete, "/api/backups", backupId, transform = { it.toDeletedFlag(backupId) })
-
     override suspend fun loadWorkDetailTabOrder(context: AdministrativeSettingsContext): AdministrativeSettingsResult<WorkDetailTabOrder> =
         mapSettingsResult(loadSystemSettings(context), ::tabOrderFrom)
 
@@ -575,32 +535,6 @@ internal class KtorAdministrativeSettingsRepository(
         context: AdministrativeSettingsContext,
     ): AdministrativeSettingsResult<Map<String, SettingValue>> =
         call(context, ApiMethod.Get, "/api/system-settings", transform = JsonElement::toSystemSettings)
-
-    private suspend fun binaryCall(
-        context: AdministrativeSettingsContext,
-        backupId: String,
-        maximumBytes: Int,
-    ): AdministrativeSettingsResult<BackupDownload> {
-        val startGeneration = freshnessMutex.withLock { responseGeneration }
-        val result = request(context) { client ->
-            client.loadAuthenticatedBinary(
-                apiPath = "/api/backups/${backupId.encodeURLPathPart()}/download",
-                maximumBytes = maximumBytes,
-                allowedMimeTypes = setOf("application/zip", "application/octet-stream"),
-            )
-        }
-        if (freshnessMutex.withLock { responseGeneration } != startGeneration) return stale()
-        return when (result) {
-            is ApiResult.Failure -> AdministrativeSettingsResult.Failure(result.error.toAdministrativeSettingsError())
-            is ApiResult.Success -> {
-                val fileName = contentDispositionFileName(result.value.contentDisposition)
-                    ?: "shuku-backup-${backupId.safeFileName()}.zip"
-                AdministrativeSettingsResult.Content(
-                    BackupDownload(result.value.bytes, fileName, result.value.mimeType),
-                )
-            }
-        }
-    }
 
     private suspend fun <T> idCall(
         context: AdministrativeSettingsContext,
@@ -792,37 +726,6 @@ internal class KtorAdministrativeSettingsRepository(
 
     private fun queryOf(vararg pairs: Pair<String, String?>): Map<String, List<String>> =
         pairs.mapNotNull { (name, value) -> value?.let { name to listOf(it) } }.toMap()
-
-    private fun String.safeFileName(): String = filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(64).ifBlank { "backup" }
-
-    private fun contentDispositionFileName(value: String?): String? {
-        if (value == null) return null
-        val encodedMarker = "filename*=UTF-8''"
-        val encodedStart = value.indexOf(encodedMarker, ignoreCase = true)
-        val encoded = if (encodedStart >= 0) {
-            value.substring(encodedStart + encodedMarker.length).substringBefore(';').trim()
-        } else {
-            null
-        }
-        val encodedName = encoded?.let { candidate ->
-            try {
-                candidate.decodeURLPart()
-            } catch (_: IllegalArgumentException) {
-                null
-            }
-        }
-        val quotedMarker = "filename=\""
-        val quotedStart = value.indexOf(quotedMarker, ignoreCase = true)
-        val quotedName = if (quotedStart >= 0) {
-            value.substring(quotedStart + quotedMarker.length).substringBefore('"')
-        } else {
-            null
-        }
-        return (encodedName ?: quotedName)?.takeIf(::isSafeDownloadFileName)
-    }
-
-    private fun isSafeDownloadFileName(value: String): Boolean =
-        value.isNotBlank() && '/' !in value && '\\' !in value && value.all { it.code >= 0x20 }
 
     private fun invalid(code: String, field: String): AdministrativeSettingsResult.Failure =
         AdministrativeSettingsResult.Failure(

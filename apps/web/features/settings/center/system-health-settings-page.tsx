@@ -46,7 +46,6 @@ const LABELS: Record<string, string> = {
   'health.item.libraryDirectory': '书库目录',
   'health.item.coversDirectory': '封面目录',
   'health.item.indexesDirectory': '索引目录',
-  'health.item.backupsDirectory': '备份目录',
   'health.item.logsDirectory': '日志目录',
   'health.item.secretsDirectory': '密钥目录',
   'health.item.importQueue': '导入队列',

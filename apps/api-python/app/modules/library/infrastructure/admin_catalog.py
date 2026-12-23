@@ -239,7 +239,7 @@ class SqlAlchemyAdminCatalog(AdminLibraryScope):
                 )
             )
         )
-        if query.search or query.order == "path":
+        if query.order == "path":
             page = page.join(Node, Node.id == Resource.source_node_id)
         if query.format:
             page = page.where(Resource.format == query.format)
@@ -259,27 +259,35 @@ class SqlAlchemyAdminCatalog(AdminLibraryScope):
         term = query.search.strip()
         file_node = aliased(Node)
         if term:
-            matching_files = (
-                select(Asset.resource_id)
-                .join(file_node, file_node.id == Asset.source_node_id)
+            # Match each searchable column on its own table. The scoped
+            # resource query still decides which matching IDs may be returned.
+            paths = (
+                select(file_node.id)
                 .where(
-                    Asset.library_id.in_(self._libraries(query.library_id)),
+                    file_node.library_id.in_(self._libraries(query.library_id)),
                     file_node.relative_path.icontains(term, autoescape=True),
                 )
+                .cte()
+                .prefix_with("MATERIALIZED")
             )
-            page = (
-                page.outerjoin(Metadata, Metadata.book_id == Book.id)
-                .outerjoin(
-                    ResourceMetadata, ResourceMetadata.resource_id == Resource.id
+            files = select(Asset.resource_id).join(
+                paths, paths.c.id == Asset.source_node_id
+            )
+            books = select(Metadata.book_id).where(
+                Metadata.title.icontains(term, autoescape=True)
+            )
+            details = select(ResourceMetadata.resource_id).where(
+                or_(
+                    ResourceMetadata.title.icontains(term, autoescape=True),
+                    ResourceMetadata.isbn.icontains(term, autoescape=True),
                 )
-                .where(
-                    or_(
-                        Node.relative_path.icontains(term, autoescape=True),
-                        Metadata.title.icontains(term, autoescape=True),
-                        ResourceMetadata.title.icontains(term, autoescape=True),
-                        ResourceMetadata.isbn.icontains(term, autoescape=True),
-                        Resource.id.in_(matching_files),
-                    )
+            )
+            page = page.where(
+                or_(
+                    Resource.source_node_id.in_(select(paths.c.id)),
+                    Resource.id.in_(files),
+                    Resource.book_id.in_(books),
+                    Resource.id.in_(details),
                 )
             )
         if query.order == "largest":

@@ -9,14 +9,14 @@ export function useStorageManagement() {
   const [error, setError] = useState(false);
   const controller = useRef<AbortController | null>(null);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (force = true) => {
     controller.current?.abort();
     const current = new AbortController();
     controller.current = current;
     setLoading(true);
     setError(false);
     try {
-      const result = await getStorageUsage(current.signal);
+      const result = await getStorageUsage(current.signal, undefined, force);
       if (!current.signal.aborted) setUsage(result);
     } catch {
       if (!current.signal.aborted) setError(true);
@@ -27,7 +27,7 @@ export function useStorageManagement() {
 
   useEffect(() => {
     let active = true;
-    queueMicrotask(() => { if (active) void refresh(); });
+    queueMicrotask(() => { if (active) void refresh(false); });
     return () => {
       active = false;
       controller.current?.abort();

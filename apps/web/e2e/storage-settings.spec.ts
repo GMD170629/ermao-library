@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 for (const locale of ['zh-CN', 'en-US']) {
   test(`merged storage, confirmed cleanup and partial failure refresh (${locale})`, async ({ page }) => {
     const en = locale === 'en-US';
-    const categories = ['program', 'database', 'images', 'cache', 'logs', 'backups', 'updates', 'uploads', 'other'].map((id) => ({ id, sizeBytes: 1024, clearable: ['cache', 'logs', 'backups', 'updates', 'uploads'].includes(id) }));
+    const categories = ['program', 'database', 'images', 'cache', 'logs', 'updates', 'uploads', 'other'].map((id) => ({ id, sizeBytes: 1024, clearable: ['cache', 'logs', 'updates', 'uploads'].includes(id) }));
     let reads = 0;
     let libraryReads = 0;
     let clears = 0;
@@ -22,7 +22,7 @@ for (const locale of ['zh-CN', 'en-US']) {
       if (url.pathname === '/api/system/storage/cache') {
         clears++;
         categories[3].sizeBytes = 0;
-        return route.fulfill({ json: { ok: true, data: { root: '/app/storage', categories: [categories[3]] } } });
+        return route.fulfill({ json: { ok: true, data: { root: '/app/storage', sampledAt: '2026-12-23T05:00:00Z', categories: [categories[3]] } } });
       }
       if (url.pathname === '/api/system/storage/logs') {
         categories[4].sizeBytes = 512;
@@ -30,8 +30,12 @@ for (const locale of ['zh-CN', 'en-US']) {
       }
       if (url.pathname === '/api/system/storage') {
         const category = url.searchParams.get('category');
-        if (category) partialReads++; else reads++;
-        return route.fulfill({ json: { ok: true, data: { root: '/app/storage', categories: category ? categories.filter((row) => row.id === category) : categories } } });
+        if (category) partialReads++;
+        else {
+          expect(url.searchParams.get('refresh')).toBe(reads ? 'true' : null);
+          reads++;
+        }
+        return route.fulfill({ json: { ok: true, data: { root: '/app/storage', sampledAt: '2026-12-23T05:00:00Z', categories: category ? categories.filter((row) => row.id === category) : categories } } });
       }
       return route.fulfill({ json: { ok: true, data: { shelves: [], settings: {}, libraries: [] } } });
     });
@@ -41,8 +45,10 @@ for (const locale of ['zh-CN', 'en-US']) {
     await expect(content.getByRole('link', { name: en ? 'Storage' : '存储空间', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(content.getByText('文库 A')).toBeVisible();
     const system = content.getByRole('region', { name: en ? 'System storage and cleanup' : '系统目录与清理' });
-    await expect(system.locator('li')).toHaveCount(9);
-    await expect(content.getByRole('button', { name: en ? /^Clear / : /^清理 / })).toHaveCount(5);
+    await expect(system.locator('li')).toHaveCount(8);
+    await expect(content.getByRole('button', { name: en ? /^Clear / : /^清理 / })).toHaveCount(4);
+    await expect(system.getByText(en ? /Last full scan/ : /上次完整统计/)).toBeVisible();
+    await expect(system.locator('time')).toHaveAttribute('datetime', '2026-12-23T05:00:00Z');
     await page.screenshot({ path: test.info().outputPath('storage.png'), fullPage: true });
     const cache = system.locator('li').filter({ hasText: en ? 'Cache' : '缓存' });
     const dialog = page.getByRole('dialog');

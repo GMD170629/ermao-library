@@ -1,14 +1,31 @@
 """Management metadata writes must agree with scoped reads and previews."""
 
 import json
+import sqlite3
 
 import pytest
+from sqlalchemy import func, insert, select
 
-from app.models import Library, LibraryBookFieldValue, LibraryBookMetadata
+from app.models import (
+    Library,
+    LibraryBookFacet,
+    LibraryBookFieldValue,
+    LibraryBookMetadata,
+    LibraryFacet,
+    LibraryOperation,
+    LibraryReadableResourceFacet,
+)
 from app.models import LibraryReadableResourceMetadata as Details
 from app.models.auth import UserLibraryAccess
+from app.modules.library.application.management_commands import UndoLibraryOperation
 from app.modules.library.domain.custom_fields import InvalidFieldValue, canonical_value
+from app.modules.library.infrastructure.facet_management import (
+    SqlAlchemyLibraryFacetManagement,
+)
 from app.modules.library.infrastructure.facets import sync_book_facets
+from app.modules.library.infrastructure.operation_management import (
+    SqlAlchemyLibraryOperationManagement,
+)
 from tests.integration.modules.library.test_admin_overview import (
     BASE,
     _book,
@@ -16,6 +33,10 @@ from tests.integration.modules.library.test_admin_overview import (
     _login,
     _resource,
 )
+from tests.integration.modules.library.test_dashboard_query_scaling import (
+    _seed_manual_library,
+)
+from tests.support.sqlalchemy import StatementRecorder
 
 FIELDS = f"{BASE}/custom-fields"
 
@@ -204,6 +225,8 @@ def test_publishers_scope_counts_and_single_resource_change(client, db_session):
     assert _data(client, "publishers?search=%25")["total"] == 0
     page = _data(client, "publishers?order=name&search=press")
     assert page["total"] == 2
+    empty = _data(client, "publishers?order=books&search=press&page=3&pageSize=1")
+    assert empty["total"] == 2 and empty["items"] == []
     new, old = page["items"]
     assert (old["books"], old["resources"]) == (1, 2)
     assert new["name"] == "New Press"
@@ -401,3 +424,135 @@ def test_shared_facet_read_only_when_links_outside_scope(client, db_session):
         == 200
     )
     assert len(_authors(client)) == 1
+
+
+def _linked_author(db, count):
+    _seed_manual_library(db, book_count=count)
+    db.add_all(
+        [
+            LibraryFacet(
+                id="source",
+                name="Scale author",
+                normalized_name="scaleauthor",
+                kind="AUTHOR",
+            ),
+            LibraryFacet(
+                id="target", name="Another", normalized_name="another", kind="AUTHOR"
+            ),
+        ]
+    )
+    db.flush()
+    db.execute(
+        insert(LibraryBookFacet),
+        [
+            {"facet_id": "source", "book_id": f"scale-book-{i:06d}", "sort_order": i}
+            for i in range(count)
+        ],
+    )
+    db.execute(
+        insert(LibraryReadableResourceFacet),
+        [
+            {"facet_id": "source", "resource_id": f"scale-resource-{i:06d}"}
+            for i in range(count)
+        ],
+    )
+    db.commit()
+
+
+def test_large_author_merge_and_undo_use_bounded_statements(db_session):
+    db = db_session
+    count = 1001
+    _linked_author(db, count)
+    connection = db.connection().connection.driver_connection
+    previous_limit = connection.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 800)
+    try:
+        with StatementRecorder(db.get_bind()) as queries:
+            operation = SqlAlchemyLibraryFacetManagement(db).merge_facets(
+                "AUTHOR", ["source"], "target", None
+            )["operation"]
+            db.commit()
+            assert queries.statement_count < 35
+            assert (
+                db.scalar(
+                    select(func.count()).where(LibraryBookMetadata.author == "Another")
+                )
+                == count
+            )
+            assert (
+                db.scalar(
+                    select(func.count()).where(
+                        LibraryReadableResourceFacet.facet_id == "target"
+                    )
+                )
+                == count
+            )
+            queries.reset_after_warmup()
+            UndoLibraryOperation(SqlAlchemyLibraryOperationManagement(db), db).execute(
+                operation["id"], "admin", can_manage_system=True
+            )
+            assert queries.statement_count < 35
+            assert (
+                db.scalar(
+                    select(func.count()).where(
+                        LibraryBookMetadata.author == "Scale author"
+                    )
+                )
+                == count
+            )
+            assert (
+                db.scalar(
+                    select(func.count()).where(LibraryBookFacet.facet_id == "source")
+                )
+                == count
+            )
+            assert (
+                db.scalar(
+                    select(func.count()).where(
+                        LibraryReadableResourceFacet.facet_id == "source"
+                    )
+                )
+                == count
+            )
+            assert (
+                db.scalar(
+                    select(func.count()).where(LibraryBookFacet.facet_id == "target")
+                )
+                == 0
+            )
+            assert (
+                db.scalar(
+                    select(func.count()).where(
+                        LibraryReadableResourceFacet.facet_id == "target"
+                    )
+                )
+                == 0
+            )
+            assert (
+                db.get_one(LibraryBookFacet, ("source", "scale-book-001000")).sort_order
+                == 1000
+            )
+    finally:
+        connection.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, previous_limit)
+
+
+def test_missing_target_on_later_undo_batch_rolls_back_whole_operation(db_session):
+    db = db_session
+    _linked_author(db, 502)
+    operation = SqlAlchemyLibraryFacetManagement(db).rename_facet(
+        "source", "Renamed", None
+    )["operation"]
+    db.commit()
+    record = db.get_one(LibraryOperation, operation["id"])
+    last_id = json.loads(record.inverse_json)["books"][-1]["id"]
+    db.delete(db.get_one(LibraryBookMetadata, last_id))
+    db.commit()
+    with pytest.raises(ValueError, match="snapshot target does not exist"):
+        UndoLibraryOperation(SqlAlchemyLibraryOperationManagement(db), db).execute(
+            operation["id"], "admin", can_manage_system=True
+        )
+    assert (
+        db.scalar(select(func.count()).where(LibraryBookMetadata.author == "Renamed"))
+        == 501
+    )
+    assert db.get_one(LibraryFacet, "source").name == "Renamed"
+    assert record.status == "COMPLETED"

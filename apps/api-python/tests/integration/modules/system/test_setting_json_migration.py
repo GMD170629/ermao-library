@@ -12,7 +12,6 @@ from app.core.setting_values import decode_setting_value, encode_setting_value
 from app.db.runner import alembic_config_for_engine
 from app.db.sqlite import create_sqlite_engine
 from app.models.settings import SystemSetting
-from app.modules.backup.infrastructure.persistence import prepare_table_records
 from app.modules.mobile.infrastructure.server_identity import (
     SqlAlchemyServerIdentityReader,
 )
@@ -101,24 +100,6 @@ def test_runtime_rejects_literal_text_and_nonfinite_json():
             parse_setting_value(raw)
     with pytest.raises(ValueError):
         encode_setting_value(float("nan"))
-
-
-def test_old_backup_settings_are_converted_before_writing(db_session):
-    records = prepare_table_records("SystemSetting", [
-        {"key": "language", "value": "en-US"},
-        {"key": "mobile.serverIdentity", "value": "server_backup_identity"},
-        {"key": "empty", "value": ""},
-        {"key": "object", "value": '{"enabled":false}'},
-        {"key": "encoded", "value": '"123"'},
-    ], legacy_setting_values=True)
-    for record in records:
-        db_session.add(SystemSetting(**record))
-    db_session.flush()
-    assert get_setting(db_session, "language") == "en-US"
-    assert get_setting(db_session, "empty") == ""
-    assert get_setting(db_session, "object") == {"enabled": False}
-    assert get_setting(db_session, "encoded") == "123"
-    assert SqlAlchemyServerIdentityReader(db_session).read_server_identity() == "server_backup_identity"
 
 
 def test_setting_consumers_decode_once_without_literal_fallback(db_session, caplog):

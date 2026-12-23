@@ -13,10 +13,11 @@ from sqlalchemy import (
     literal,
     or_,
     select,
+    true,
     union_all,
 )
+from sqlalchemy.sql.selectable import CTE
 
-from app.core.authorization import resource_visibility_predicate
 from app.models import Library, LibraryBookFacet, LibraryFacet
 from app.models import LibraryBook as Book
 from app.models import LibraryBookMetadata as Metadata
@@ -45,7 +46,10 @@ from app.modules.library.infrastructure.admin_predicates import (
     failed_asset,
     title_key,
 )
-from app.modules.library.infrastructure.admin_scope import AdminLibraryScope
+from app.modules.library.infrastructure.admin_scope import (
+    AdminLibraryScope,
+    shared_report,
+)
 
 
 def _book_search(term: str) -> ColumnElement[bool]:
@@ -77,13 +81,9 @@ def _missing_fields() -> dict[BookProblem, ColumnElement[bool]]:
 
 
 def _quality_issues() -> dict[BookProblem, ColumnElement[bool]]:
-    # Book is already scoped. Disabled resources must not supply content or
-    # contribute errors. An unknown page count or duration is not zero.
-    enabled = select(Resource.id).where(
-        Resource.book_id == Book.id, Resource.enablement_state == "ENABLED"
-    )
-    ready = enabled.where(Resource.import_state == "READY")
-    measured = ready.join(Details, Details.resource_id == Resource.id)
+    # The outer join includes enabled resources only. A pending resource does
+    # not have usable content yet, and unknown measurements do not mean zero.
+    ready = Resource.import_state == "READY"
     content = exists(
         select(Asset.id).where(
             Asset.resource_id == Resource.id,
@@ -92,93 +92,124 @@ def _quality_issues() -> dict[BookProblem, ColumnElement[bool]]:
         )
     )
     return {
-        "unreadable": book_problems()["unreadable"],
-        "failed": exists(
-            enabled.where(or_(Resource.import_state == "FAILED", failed_asset()))
-        ),
-        "empty": exists(ready.where(~content)),
-        "pages": exists(measured.where(Details.page_count <= 0)),
-        "audio": exists(
-            measured.where(or_(Details.track_count <= 0, Details.duration_ms <= 0))
-        ),
+        "unreadable": func.count().filter(ready) == 0,
+        "failed": func.count().filter(
+            or_(Resource.import_state == "FAILED", failed_asset())
+        )
+        > 0,
+        "empty": func.count().filter(ready, ~content) > 0,
+        "pages": func.count().filter(ready, Details.page_count <= 0) > 0,
+        "audio": func.count().filter(
+            ready, or_(Details.track_count <= 0, Details.duration_ms <= 0)
+        )
+        > 0,
     }
 
 
 class SqlAlchemyAdminHealth(AdminLibraryScope):
+    @shared_report
     def incomplete(self, query: HealthQuery, field: MissingField) -> HealthReport:
-        return self._report(query, field, _missing_fields())
+        flags = _missing_fields()
+        statement = (
+            select(Book.id, *(flag.label(key) for key, flag in flags.items()))
+            .select_from(Book)
+            .outerjoin(Metadata, Metadata.book_id == Book.id)
+            .where(self._books(query.library_id))
+        )
+        if query.search:
+            statement = statement.where(_book_search(query.search))
+        return self._report(query, field, tuple(flags), statement.cte())
 
+    @shared_report
     def quality(self, query: HealthQuery, issue: QualityIssue) -> HealthReport:
-        return self._report(query, issue, _quality_issues())
+        flags = _quality_issues()
+        statement = (
+            select(Book.id, *(flag.label(key) for key, flag in flags.items()))
+            .select_from(Book)
+            .outerjoin(
+                Resource,
+                and_(
+                    Resource.book_id == Book.id, Resource.enablement_state == "ENABLED"
+                ),
+            )
+            .outerjoin(Details, Details.resource_id == Resource.id)
+            .where(self._books(query.library_id))
+            .group_by(Book.id)
+        )
+        if query.search:
+            statement = statement.outerjoin(
+                Metadata, Metadata.book_id == Book.id
+            ).where(_book_search(query.search))
+        return self._report(query, issue, tuple(flags), statement.cte())
 
     def _report(
         self,
         query: HealthQuery,
         issue: MissingField | QualityIssue,
-        flags: dict[BookProblem, ColumnElement[bool]],
+        keys: tuple[BookProblem, ...],
+        facts: CTE,
     ) -> HealthReport:
-        # One record per visible Book even when several files failed.
-        scope = self._books(query.library_id)
-        if query.search:
-            scope = and_(scope, _book_search(query.search))
-        facts = (
-            select(Book.id, *(flag.label(key) for key, flag in flags.items()))
-            .select_from(Book)
-            .outerjoin(Metadata, Metadata.book_id == Book.id)
-            .where(scope)
+        # Keep only IDs and flags in the shared projection. Compute them once
+        # for both totals and the selected page, including an empty last page.
+        facts = facts.prefix_with("MATERIALIZED")
+        any_issue = or_(*(facts.c[key] for key in keys))
+        counts = (
+            select(
+                func.count().filter(any_issue).label("affected"),
+                *(
+                    func.count().filter(facts.c[key]).label(f"total_{key}")
+                    for key in keys
+                ),
+            )
+            .select_from(facts)
             .subquery()
         )
-        any_issue = or_(*(facts.c[key] for key in flags))
-        counts = self.db.execute(
+        page = (
+            select(facts)
+            .where(any_issue if issue == "all" else facts.c[issue])
+            .order_by(facts.c.id)
+            .offset(query.offset)
+            .limit(query.size)
+            .subquery()
+        )
+        rows = self.db.execute(
             select(
-                func.count().filter(any_issue),
-                *(func.count().filter(facts.c[key]) for key in flags),
-            ).select_from(facts)
-        ).one()
-        affected = int(counts[0])
-        totals = {key: int(counts[i]) for i, key in enumerate(flags, 1)}
-        total = affected if issue == "all" else totals[issue]
-        items: tuple[HealthBook, ...] = ()
-        if total > query.offset:
-            page = (
-                select(facts)
-                .where(any_issue if issue == "all" else facts.c[issue])
-                .order_by(facts.c.id)
-                .offset(query.offset)
-                .limit(query.size)
-                .subquery()
+                page.c.id,
+                Metadata.title,
+                Metadata.author,
+                Library.name,
+                *(page.c[key].label(f"issue_{key}") for key in keys),
+                counts,
             )
-            rows = self.db.execute(
-                select(
-                    Book.id,
-                    Metadata.title,
-                    Metadata.author,
-                    Library.name,
-                    *(page.c[key] for key in flags),
-                )
-                .select_from(page)
-                .join(Book, Book.id == page.c.id)
-                .join(Library, Library.id == Book.library_id)
-                .outerjoin(Metadata, Metadata.book_id == Book.id)
-                .order_by(Book.id)
+            .select_from(counts)
+            .outerjoin(page, true())
+            .outerjoin(Book, Book.id == page.c.id)
+            .outerjoin(Library, Library.id == Book.library_id)
+            .outerjoin(Metadata, Metadata.book_id == page.c.id)
+            .order_by(page.c.id)
+        ).all()
+        summary = rows[0]._mapping
+        affected = int(summary["affected"])
+        totals = {key: int(summary[f"total_{key}"]) for key in keys}
+        items = tuple(
+            HealthBook(
+                row.id,
+                row.title or "",
+                row.author,
+                row.name,
+                tuple(key for key in keys if row._mapping[f"issue_{key}"]),
             )
-            items = tuple(
-                HealthBook(
-                    row.id,
-                    row.title or "",
-                    row.author,
-                    row.name,
-                    tuple(key for i, key in enumerate(flags, 4) if row[i]),
-                )
-                for row in rows
-            )
+            for row in rows
+            if row.id is not None
+        )
         return HealthReport(
             items,
             tuple(HealthCount(key, value) for key, value in totals.items()),
             affected,
-            total,
+            affected if issue == "all" else totals[issue],
         )
 
+    @shared_report
     def duplicates(
         self, query: HealthQuery, match: DuplicateMatch, group: str | None
     ) -> tuple[tuple[DuplicateGroup, ...], bool]:
@@ -188,31 +219,29 @@ class SqlAlchemyAdminHealth(AdminLibraryScope):
             isbn = func.upper(
                 func.replace(func.replace(Details.isbn, "-", ""), " ", "")
             )
-            isbn_term = query.search.replace("-", "").replace(" ", "").upper()
-            if isbn_term:
-                hit = or_(
-                    hit,
-                    isbn.contains(isbn_term, autoescape=True),
-                )
-            # Multiple formats or resources of the same book contribute once.
-            members = (
+            known = (
                 select(
-                    Book.id, isbn.label("isbn"), case((hit, 1), else_=0).label("hit")
+                    self._metadata_book_id(query.library_id).label("id"),
+                    isbn.label("isbn"),
                 )
-                .select_from(Details)
-                .join(Resource, Resource.id == Details.resource_id)
-                .join(Book, Book.id == Resource.book_id)
-                .outerjoin(Metadata, Metadata.book_id == Book.id)
                 .where(
-                    self._books(query.library_id),
-                    resource_visibility_predicate(self.context),
                     Details.isbn.is_not(None),
                     isbn.regexp_match(r"^(?:[0-9]{9}[0-9X]|97[89][0-9]{10})$"),
                     isbn != "0000000000",
                 )
-                .distinct()
-                .subquery()
+                .cte()
+                .prefix_with("MATERIALIZED")
             )
+            isbn_term = query.search.replace("-", "").replace(" ", "").upper()
+            if isbn_term:
+                hit = or_(hit, known.c.isbn.contains(isbn_term, autoescape=True))
+            # Multiple formats or resources of the same book contribute once.
+            records = select(
+                known.c.id, known.c.isbn, case((hit, 1), else_=0).label("hit")
+            ).where(known.c.id.is_not(None))
+            if query.search:
+                records = records.outerjoin(Metadata, Metadata.book_id == known.c.id)
+            members = records.distinct().subquery()
             partition = [members.c.isbn]
             key = members.c.isbn
         else:
@@ -310,6 +339,7 @@ class SqlAlchemyAdminHealth(AdminLibraryScope):
             if len(preview) > 1
         ), more
 
+    @shared_report
     def gaps(self, query: HealthQuery, source: GapSource) -> tuple[VolumeGap, ...]:
         # Never infer leading/trailing volumes, fractional specials or an
         # unknown sequence. Keep the gap as two endpoints even for huge jumps.
@@ -332,26 +362,31 @@ class SqlAlchemyAdminHealth(AdminLibraryScope):
             )
         )
         volume = cast(Details.resource_index, Integer)
-        volumes = (
+        numbered = (
             select(
-                literal("volumes").label("source"),
-                Book.id.label("book_id"),
-                Metadata.title.label("name"),
-                Library.name.label("library_name"),
+                self._metadata_book_id(query.library_id).label("book_id"),
                 volume.label("number"),
             )
-            .select_from(Book)
-            .join(Library, Library.id == Book.library_id)
-            .join(Resource, Resource.book_id == Book.id)
-            .join(Details, Details.resource_id == Resource.id)
-            .outerjoin(Metadata, Metadata.book_id == Book.id)
             .where(
-                self._books(query.library_id),
-                Library.organization_mode == "VOLUMES",
-                resource_visibility_predicate(self.context),
                 Details.resource_index.between(1, 2_147_483_647),
                 Details.resource_index == volume,
             )
+            .cte()
+            .prefix_with("MATERIALIZED")
+        )
+        volumes = (
+            select(
+                literal("volumes").label("source"),
+                numbered.c.book_id,
+                Metadata.title.label("name"),
+                Library.name.label("library_name"),
+                numbered.c.number,
+            )
+            .select_from(numbered)
+            .join(Book, Book.id == numbered.c.book_id)
+            .join(Library, Library.id == Book.library_id)
+            .outerjoin(Metadata, Metadata.book_id == Book.id)
+            .where(Library.organization_mode == "VOLUMES")
         )
         if query.search:
             series = series.where(
@@ -400,10 +435,13 @@ class SqlAlchemyAdminHealth(AdminLibraryScope):
     ) -> tuple[tuple[IndexedFile, ...], int | None]:
         # Walk the sourceNodeId index. An asset may be referenced from multiple
         # resources. Select just one visible owner per physical source node.
+        # Resolve one resource by id before testing book visibility. A join
+        # inside one EXISTS can scan the visible library for every asset.
+        visible_book = exists(
+            select(Book.id).where(Book.id == Resource.book_id, self._books(library_id))
+        )
         visible = exists(
-            select(Resource.id)
-            .join(Book, Book.id == Resource.book_id)
-            .where(Resource.id == Asset.resource_id, self._books(library_id))
+            select(Resource.id).where(Resource.id == Asset.resource_id, visible_book)
         )
         nodes = select(
             Asset.source_node_id, func.min(Asset.resource_id).label("owner")

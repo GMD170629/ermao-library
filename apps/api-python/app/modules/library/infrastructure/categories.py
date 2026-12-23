@@ -66,14 +66,9 @@ def find_normalized_name_conflict(
 def list_book_facet_links(db: Session, facet_ids: list[str]) -> list[dict[str, Any]]:
     if not facet_ids:
         return []
-    rows = (
-        db.execute(
-            select(LibraryBookFacet).where(LibraryBookFacet.facet_id.in_(facet_ids))
-        )
-        .scalars()
-        .all()
-    )
-    return [entity_record(row) for row in rows]
+    table = LibraryBookFacet.__table__
+    rows = db.execute(select(table).where(table.c.facetId.in_(facet_ids)))
+    return [dict(row) for row in rows.mappings()]
 
 
 def list_resource_facet_links(
@@ -81,16 +76,9 @@ def list_resource_facet_links(
 ) -> list[dict[str, Any]]:
     if not facet_ids:
         return []
-    rows = (
-        db.execute(
-            select(LibraryReadableResourceFacet).where(
-                LibraryReadableResourceFacet.facet_id.in_(facet_ids)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    return [entity_record(row) for row in rows]
+    table = LibraryReadableResourceFacet.__table__
+    rows = db.execute(select(table).where(table.c.facetId.in_(facet_ids)))
+    return [dict(row) for row in rows.mappings()]
 
 
 def get_book(db: Session, book_id: str) -> dict[str, Any] | None:

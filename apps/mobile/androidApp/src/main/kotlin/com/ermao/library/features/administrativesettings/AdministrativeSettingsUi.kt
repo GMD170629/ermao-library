@@ -199,9 +199,6 @@ fun AdministrativeSettingsDestination(
         AdministrativeSettingsRoute.Opds -> OpdsScreen(
             state.typed(), locale, systemActions::copyText, viewModel::execute, { viewModel.load(route, true) }, onBack, modifier,
         )
-        AdministrativeSettingsRoute.Backups -> BackupsScreen(
-            state.typed(), locale, viewModel::execute, { viewModel.load(route, true) }, onBack, modifier,
-        )
         AdministrativeSettingsRoute.DetailOrder -> DetailOrderScreen(
             state.typed(), locale, viewModel::execute, { viewModel.load(route, true) }, onBack, modifier,
         )

@@ -53,7 +53,6 @@ class AdministrativeManagementScreenTest {
                             listOf(
                                 ManagementEntry(AdministrativeSettingsRoute.LibrarySources),
                                 ManagementEntry(AdministrativeSettingsRoute.OrganizeQueue),
-                                ManagementEntry(AdministrativeSettingsRoute.Backups),
                             ),
                         ),
                         failure = null,

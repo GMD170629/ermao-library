@@ -459,7 +459,6 @@ def _system_directories_result(settings: Settings) -> tuple[str, str, dict[str, 
         settings.database_path.parent,
         root / "covers",
         root / "indexes",
-        root / "backups",
         root / "logs",
         root / "secrets",
     )

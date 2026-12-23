@@ -55,5 +55,5 @@ export const config = {
   // FastAPI authenticates these upload endpoints itself. Keeping it outside the
   // Next Proxy preserves streaming instead of cloning and truncating large
   // multipart bodies at Next's request-body buffer limit.
-  matcher: ['/((?!api/(?:books/import|wifi/upload|backups/upload)(?:/|$)|.*\\.).*)']
+  matcher: ['/((?!api/(?:books/import|wifi/upload)(?:/|$)|.*\\.).*)']
 };

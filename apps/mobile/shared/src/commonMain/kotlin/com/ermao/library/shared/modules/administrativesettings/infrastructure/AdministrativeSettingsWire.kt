@@ -87,15 +87,6 @@ private fun JsonObject.stringIntMap(name: String): Map<String, Int> =
         (value as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.intOrNull
             ?: contract("INVALID_${name}_$key")
     }
-private fun JsonObject.optionalStringIntMap(name: String): Map<String, Int> =
-    optionalObject(name)?.mapValues { (key, value) ->
-        (value as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.intOrNull
-            ?: contract("INVALID_${name}_$key")
-    }.orEmpty()
-private fun JsonObject.requiredNullableStringIntMap(name: String): Map<String, Int> {
-    if (!containsKey(name)) contract("MISSING_$name")
-    return optionalStringIntMap(name)
-}
 
 private fun JsonObject.requiredNullableObject(name: String): JsonObject? {
     if (!containsKey(name)) contract("MISSING_$name")
@@ -732,41 +723,6 @@ internal fun JsonElement.toProviderTestResult(): ProviderTestResult {
     return ProviderTestResult(
         ok = result.requiredBoolean("ok"),
         provider = root.requiredObject("provider").toMetadataProvider(),
-    )
-}
-
-internal fun JsonElement.toBackup(): BackupArchive {
-    val backup = objectValue("INVALID_BACKUP").expectKeys(
-        "id", "kind", "name", "filename", "sizeBytes", "createdAt", "counts",
-    )
-    return BackupArchive(
-        id = backup.requiredString("id"),
-        kind = backup.optionalString("kind"),
-        name = backup.requiredString("name"),
-        fileName = backup.optionalString("filename"),
-        sizeBytes = backup.requiredLong("sizeBytes"),
-        createdAt = backup.requiredString("createdAt"),
-        counts = backup.optionalStringIntMap("counts"),
-    )
-}
-
-internal fun JsonElement.toBackupPayload(): BackupArchive =
-    objectValue("INVALID_BACKUP_PAYLOAD").expectKeys("backup").requiredObject("backup").toBackup()
-
-internal fun JsonElement.toBackups(): List<BackupArchive> =
-    objectValue("INVALID_BACKUPS").expectKeys("backups").requiredArray("backups").map(JsonElement::toBackup)
-
-internal fun JsonElement.toBackupRestore(): BackupRestoreResult {
-    val root = objectValue("INVALID_BACKUP_RESTORE").expectKeys(
-        "id", "restored", "restoredAt", "counts", "restoredCounts", "actualCounts",
-    )
-    root.requiredNullableStringIntMap("counts")
-    return BackupRestoreResult(
-        id = root.requiredString("id"),
-        restored = root.requiredBoolean("restored"),
-        restoredAt = root.requiredString("restoredAt"),
-        restoredCounts = root.stringIntMap("restoredCounts"),
-        actualCounts = root.stringIntMap("actualCounts"),
     )
 }
 

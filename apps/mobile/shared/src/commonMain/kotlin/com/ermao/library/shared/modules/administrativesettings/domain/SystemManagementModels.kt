@@ -10,43 +10,6 @@ data class OpdsSettings(
         publicBaseUrl?.takeIf(String::isNotBlank) ?: serverBaseUrl
 }
 
-data class BackupArchive(
-    val id: String,
-    val kind: String?,
-    val name: String,
-    val fileName: String?,
-    val sizeBytes: Long,
-    val createdAt: String,
-    val counts: Map<String, Int>,
-)
-
-data class BackupDownload(
-    val bytes: ByteArray,
-    val fileName: String,
-    val contentType: String,
-) {
-    override fun equals(other: Any?): Boolean =
-        this === other ||
-            other is BackupDownload &&
-            bytes.contentEquals(other.bytes) &&
-            fileName == other.fileName &&
-            contentType == other.contentType
-
-    override fun hashCode(): Int = 31 * bytes.contentHashCode() + fileName.hashCode()
-}
-
-data class BackupRestoreResult(
-    val id: String,
-    val restored: Boolean,
-    val restoredAt: String,
-    val restoredCounts: Map<String, Int>,
-    val actualCounts: Map<String, Int>,
-)
-
-enum class BackupRestoreConfirmation(val wireValue: String) {
-    Restore("RESTORE"),
-}
-
 enum class WorkDetailTab(val wireValue: String) {
     Ebook("EBOOK"),
     Comic("COMIC"),

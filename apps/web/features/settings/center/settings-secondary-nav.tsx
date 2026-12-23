@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode }
 import { cn } from '../../../components/ui/cn';
 import { useAppSession } from '../../../components/layout/app-session-context';
 import { useI18n as useAttributeI18n } from '@/i18n/provider';
-import { backupGroup, managementGroups, managementSelection } from '../../management/navigation';
+import { managementGroups, managementSelection } from '../../management/navigation';
 import { librarySettings, recognitionSettings, serviceSettings } from '../navigation';
 import { updateStatus, useReleaseFeed } from '../../updates/public';
 
@@ -49,8 +49,7 @@ export const settingsGroups: readonly SettingsGroup[] = [
     key: 'maintenance',
     label: '系统维护',
     items: [
-      { href: '/settings/health', label: '运行状态', icon: Activity, access: 'system' },
-      { href: backupGroup.tabs[0].href, label: backupGroup.label, icon: backupGroup.icon, access: 'system' }
+      { href: '/settings/health', label: '运行状态', icon: Activity, access: 'system' }
     ]
   },
   {

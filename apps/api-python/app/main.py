@@ -70,7 +70,6 @@ SYSTEM_MANAGER_PREFIXES = (
     "/api/metadata/providers",
     "/api/download-tasks",
     "/api/organize",
-    "/api/backups",
     "/api/tracking",
     "/api/email-settings",
     "/api/system/health/",

@@ -406,7 +406,6 @@ fun MainShell(
             add(AdministrativeCapability.ManageOrganization)
             add(AdministrativeCapability.ManageMetadata)
             add(AdministrativeCapability.ManageOpds)
-            add(AdministrativeCapability.ManageBackups)
             add(AdministrativeCapability.ManageSystem)
             add(AdministrativeCapability.ViewLogs)
             add(AdministrativeCapability.ManageLogs)

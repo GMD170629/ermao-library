@@ -55,31 +55,14 @@ def _row_ids(rows: list[dict[str, Any]], key: str) -> tuple[str, ...]:
     )
 
 
-def _restore_books(db: Session, rows: list[dict[str, Any]]) -> None:
-    for row in rows:
-        operation_store.restore_book_metadata(db, row)
-
-
-def _restore_resource_metadata(db: Session, rows: list[dict[str, Any]]) -> None:
-    for row in rows:
-        operation_store.restore_resource_metadata(db, row)
-
-
-def _restore_facets(db: Session, rows: list[dict[str, Any]]) -> None:
-    for row in rows:
-        operation_store.insert_snapshot(db, "LibraryFacet", row)
-
-
 def _restore_links(
     db: Session,
     *,
     book_links: list[dict[str, Any]],
     resource_links: list[dict[str, Any]],
 ) -> None:
-    for row in book_links:
-        operation_store.insert_snapshot(db, "LibraryBookFacet", row)
-    for row in resource_links:
-        operation_store.insert_snapshot(db, "LibraryReadableResourceFacet", row)
+    operation_store.insert_snapshots(db, "LibraryBookFacet", book_links)
+    operation_store.insert_snapshots(db, "LibraryReadableResourceFacet", resource_links)
 
 
 def _restore_facet_operation(
@@ -89,9 +72,11 @@ def _restore_facet_operation(
     inverse: dict[str, Any],
 ) -> None:
     books = _mapping_rows(inverse, "books")
-    _restore_books(db, books)
+    operation_store.restore_book_metadata(db, books)
     if action == "RENAME_FACET":
-        operation_store.insert_snapshot(db, "LibraryFacet", _mapping(inverse, "facet"))
+        operation_store.insert_snapshots(
+            db, "LibraryFacet", [_mapping(inverse, "facet")]
+        )
         return
 
     facets = (
@@ -101,23 +86,23 @@ def _restore_facet_operation(
     )
     book_links = _mapping_rows(inverse, "bookLinks")
     resource_links = _mapping_rows(inverse, "resourceLinks")
-    _restore_facets(db, facets)
+    operation_store.insert_snapshots(db, "LibraryFacet", facets)
     if action == "MERGE_FACETS":
         facet_ids = _row_ids(facets, "id")
         book_ids = _row_ids(book_links, "bookId")
         resource_ids = _row_ids(resource_links, "resourceId")
-        if facet_ids and book_ids:
+        for ids in operation_store.operation_batches(book_ids):
             db.execute(
                 delete(LibraryBookFacet).where(
                     LibraryBookFacet.facet_id.in_(facet_ids),
-                    LibraryBookFacet.book_id.in_(book_ids),
+                    LibraryBookFacet.book_id.in_(ids),
                 )
             )
-        if facet_ids and resource_ids:
+        for ids in operation_store.operation_batches(resource_ids):
             db.execute(
                 delete(LibraryReadableResourceFacet).where(
                     LibraryReadableResourceFacet.facet_id.in_(facet_ids),
-                    LibraryReadableResourceFacet.resource_id.in_(resource_ids),
+                    LibraryReadableResourceFacet.resource_id.in_(ids),
                 )
             )
     _restore_links(
@@ -169,9 +154,9 @@ def _restore_bulk_metadata(db: Session, inverse: dict[str, Any]) -> None:
         else set()
     )
     snapshot_facet_ids = set(_row_ids(facets, "id"))
-    _restore_books(db, books)
-    _restore_resource_metadata(db, _mapping_rows(inverse, "resources"))
-    _restore_facets(db, facets)
+    operation_store.restore_book_metadata(db, books)
+    operation_store.restore_resource_metadata(db, _mapping_rows(inverse, "resources"))
+    operation_store.insert_snapshots(db, "LibraryFacet", facets)
     if book_ids:
         db.execute(
             delete(LibraryBookFacet).where(LibraryBookFacet.book_id.in_(book_ids))

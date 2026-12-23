@@ -65,7 +65,7 @@ if ($LASTEXITCODE -ne 0) {
 
 New-Item -ItemType Directory -Path $RuntimeDirectory -Force | Out-Null
 New-Item -ItemType Directory -Path $env:STORAGE_ROOT -Force | Out-Null
-foreach ($directory in @("database", "covers", "indexes", "backups", "logs", "secrets")) {
+foreach ($directory in @("database", "covers", "indexes", "logs", "secrets")) {
     New-Item -ItemType Directory -Path (Join-Path $env:STORAGE_ROOT $directory) -Force | Out-Null
 }
 

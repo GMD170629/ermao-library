@@ -27,22 +27,21 @@ def directory_entries(directory: Path) -> Iterator[Iterator[os.DirEntry[str]]]:
         yield entries
 
 
-def category_for(parts: tuple[str, ...]) -> StorageCategory:
-    if parts[0] in {"runtime", "dependencies"}:
+def category_for(name: str) -> StorageCategory:
+    if name in {"runtime", "dependencies"}:
         return "program"
-    if parts[0] == "database":
+    if name == "database":
         return "database"
-    if parts[0] in {"covers", "profiles", "books"}:
+    if name in {"covers", "profiles", "books"}:
         return "images"
-    if parts[0] == "cache":
+    if name == "cache":
         return "cache"
     directories: dict[str, StorageCategory] = {
         "logs": "logs",
-        "backups": "backups",
         "update-tmp": "updates",
         "automation-uploads": "uploads",
     }
-    return directories.get(parts[0], "other")
+    return directories.get(name, "other")
 
 
 class FileSystemStorage:
@@ -53,7 +52,6 @@ class FileSystemStorage:
         targets = {
             "cache": "cache",
             "logs": "logs",
-            "backups": "backups",
             "updates": "update-tmp/prepared",
             "uploads": "automation-uploads",
         }
@@ -72,13 +70,12 @@ class FileSystemStorage:
         sizes: dict[StorageCategory, int] = {
             key: 0 for key in CATEGORIES if category is None or key == category
         }
-        pending = [(self.root, ())]
+        pending: list[tuple[Path, StorageCategory | None]] = [(self.root, None)]
         while pending:
-            directory, prefix = pending.pop()
+            directory, parent_category = pending.pop()
             with directory_entries(directory) as entries:
                 for entry in entries:
-                    parts = (*prefix, entry.name)
-                    key = category_for(parts)
+                    key = parent_category or category_for(entry.name)
                     if category is not None and key != category:
                         continue
                     try:
@@ -91,7 +88,7 @@ class FileSystemStorage:
                     ) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0):
                         continue
                     if stat.S_ISDIR(observed.st_mode):
-                        pending.append((Path(entry.path), parts))
+                        pending.append((Path(entry.path), key))
                     elif stat.S_ISREG(observed.st_mode):
                         sizes[key] += observed.st_size
         return StorageUsage(str(self.root), sizes)

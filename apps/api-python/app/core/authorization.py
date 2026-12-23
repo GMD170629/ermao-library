@@ -100,6 +100,13 @@ def visible_library_ids_statement(context: AuthorizationContext) -> Select[tuple
     )
 
 
+def resource_readiness_predicate(
+    resource: type[LibraryReadableResource] = LibraryReadableResource,
+) -> ColumnElement[bool]:
+    """Readiness only. The caller must authorize the resource or its parent book."""
+    return (resource.enablement_state == "ENABLED") & (resource.import_state == "READY")
+
+
 def resource_visibility_predicate(
     context: AuthorizationContext,
     resource: type[LibraryReadableResource] = LibraryReadableResource,
@@ -116,8 +123,7 @@ def resource_visibility_predicate(
     )
     return (
         resource.library_id.in_(visible_library_ids_statement(context))
-        & (resource.enablement_state == "ENABLED")
-        & (resource.import_state == "READY")
+        & resource_readiness_predicate(resource)
         & available_book
     )
 

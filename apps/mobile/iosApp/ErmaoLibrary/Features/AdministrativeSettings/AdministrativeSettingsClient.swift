@@ -71,11 +71,6 @@ protocol AdministrativeSettingsClient: Sendable {
 
     func loadOPDSConfiguration() async throws -> OPDSConfiguration
     func saveOPDSConfiguration(_ configuration: OPDSConfiguration) async throws -> OPDSConfiguration
-    func loadBackups() async throws -> [BackupRecord]
-    func createBackup() async throws -> BackupRecord
-    func prepareBackupExport(id: String) async throws -> AdministrativeExportFile
-    func restoreBackup(id: String, confirmation: String) async throws
-    func deleteBackup(id: String) async throws
     func loadWorkDetailOrder() async throws -> [AdministrativeWorkDetailSection]
     func saveWorkDetailOrder(_ order: [AdministrativeWorkDetailSection]) async throws -> [AdministrativeWorkDetailSection]
 

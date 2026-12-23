@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, false, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, false, func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.selectable import ScalarSelect
 
@@ -104,16 +104,22 @@ def _matches_rules(
     )
 
 
-def _first_resource() -> ScalarSelect[str]:
+def _enabled_resources() -> Select[tuple[str]]:
     return (
         select(LibraryReadableResource.id)
         .where(
             LibraryReadableResource.book_id == LibraryBook.id,
             LibraryReadableResource.enablement_state == "ENABLED",
         )
+        .correlate(LibraryBook)
+    )
+
+
+def _first_resource() -> ScalarSelect[str]:
+    return (
+        _enabled_resources()
         .order_by(LibraryReadableResource.created_at, LibraryReadableResource.id)
         .limit(1)
-        .correlate(LibraryBook)
         .scalar_subquery()
     )
 
@@ -141,22 +147,13 @@ class SqlAlchemyCandidates:
         size: int,
     ) -> CandidatePage:
         unrecognized, missing = _reasons()
-        query = (
-            select(
-                LibraryBook.id,
-                LibraryBookMetadata.title,
-                LibraryBookMetadata.author,
-                Library.name,
-                unrecognized,
-                missing,
-            )
-            .select_from(LibraryBook)
-            .join(Library, Library.id == LibraryBook.library_id)
-            .outerjoin(
+        query = select(LibraryBook.id).where(
+            _manual_scope(scope), _enabled_resources().exists()
+        )
+        if search or mode == "rules":
+            query = query.outerjoin(
                 LibraryBookMetadata, LibraryBookMetadata.book_id == LibraryBook.id
             )
-            .where(_manual_scope(scope), _first_resource().is_not(None))
-        )
         if library_id:
             query = query.where(LibraryBook.library_id == library_id)
         if search:
@@ -172,10 +169,33 @@ class SqlAlchemyCandidates:
         total = self.db.scalar(query.with_only_columns(func.count())) or 0
         if total <= offset:
             return CandidatePage((), total)
+        # Page the IDs first. Reverse the shorter tail when navigating near
+        # the end and restore the public order after the bounded join.
+        remaining = total - offset
+        reverse = remaining < offset
+        order = (LibraryBook.created_at, LibraryBook.id)
+        page = (
+            query.order_by(*(key.desc() if reverse else key for key in order))
+            .limit(min(size, remaining))
+            .offset(max(remaining - size, 0) if reverse else offset)
+            .subquery()
+        )
         rows = self.db.execute(
-            query.order_by(LibraryBook.created_at, LibraryBook.id)
-            .limit(size)
-            .offset(offset)
+            select(
+                LibraryBook.id,
+                LibraryBookMetadata.title,
+                LibraryBookMetadata.author,
+                Library.name,
+                unrecognized,
+                missing,
+            )
+            .select_from(page)
+            .join(LibraryBook, LibraryBook.id == page.c.id)
+            .join(Library, Library.id == LibraryBook.library_id)
+            .outerjoin(
+                LibraryBookMetadata, LibraryBookMetadata.book_id == LibraryBook.id
+            )
+            .order_by(*order)
         )
         return CandidatePage(
             tuple(

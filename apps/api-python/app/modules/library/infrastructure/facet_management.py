@@ -11,7 +11,7 @@ from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from sqlalchemy.orm import Session, load_only
+from sqlalchemy.orm import Session
 
 from app.core.authorization import AuthorizationContext
 from app.models import (
@@ -66,7 +66,7 @@ def _replace_author_names(
     return "、".join(unique_names(values)) or UNKNOWN_AUTHOR_PLACEHOLDER
 
 
-def _replace_book_metadata(
+def _prepare_book_metadata(
     db: Session,
     *,
     kind: str,
@@ -74,9 +74,7 @@ def _replace_book_metadata(
     source_names: set[str],
     replacement: str | None,
     now: datetime,
-) -> list[dict[str, Any]]:
-    if not book_ids:
-        return []
+) -> tuple[list[dict[str, Any]], list[tuple[str, dict[str, Any]]]]:
     model = LibraryBookMetadata
     columns = [
         model.book_id,
@@ -89,42 +87,60 @@ def _replace_book_metadata(
     elif kind == "SERIES":
         columns.extend((model.series_name, model.series_index))
     snapshots: list[dict[str, Any]] = []
-    rows = db.scalars(
-        select(model).options(load_only(*columns)).where(model.book_id.in_(book_ids))
-    )
-    for metadata in rows:
-        previous: dict[str, Any] = {
-            "id": metadata.book_id,
-            "updatedAt": metadata.updated_at,
-            "protectedFields": metadata.protected_fields,
-            "generatedFields": metadata.generated_fields,
-        }
-        changed = {"tags"}
-        if kind == "AUTHOR":
-            previous.update(
-                author=metadata.author, normalizedAuthor=metadata.normalized_author
+    changes: list[tuple[str, dict[str, Any]]] = []
+    # Common authors and tags often have identical ownership metadata. Reuse
+    # the prepared fields within a batch, but snapshot each book independently.
+    for ids in operation_store.operation_batches(book_ids):
+        rows = db.execute(select(*columns).where(model.book_id.in_(ids)))
+        prepared: dict[tuple[str | None, str, str], dict[str, Any]] = {}
+        for metadata in rows:
+            previous: dict[str, Any] = {
+                "id": metadata.book_id,
+                "updatedAt": metadata.updated_at,
+                "protectedFields": metadata.protected_fields,
+                "generatedFields": metadata.generated_fields,
+            }
+            if kind == "AUTHOR":
+                previous.update(
+                    author=metadata.author, normalizedAuthor=metadata.normalized_author
+                )
+            elif kind == "SERIES":
+                if normalized_name(metadata.series_name) not in source_names:
+                    continue
+                previous.update(
+                    seriesName=metadata.series_name, seriesIndex=metadata.series_index
+                )
+            key = (
+                previous.get("author"),
+                metadata.protected_fields,
+                metadata.generated_fields,
             )
-            author = _replace_author_names(metadata.author, source_names, replacement)
-            metadata.author = author
-            metadata.normalized_author = normalized_name(author)
-            changed = {"author"}
-        elif kind == "SERIES":
-            if normalized_name(metadata.series_name) not in source_names:
-                continue
-            previous.update(
-                seriesName=metadata.series_name, seriesIndex=metadata.series_index
-            )
-            metadata.series_name = replacement
-            changed = {"series_name"}
-            if replacement is None:
-                metadata.series_index = None
-                changed.add("series_index")
-        metadata.protected_fields, metadata.generated_fields = manual_field_state(
-            metadata.protected_fields, metadata.generated_fields, changed
-        )
-        metadata.updated_at = now
-        snapshots.append(previous)
-    return snapshots
+            if key not in prepared:
+                values: dict[str, Any] = {"updated_at": now}
+                changed = {"tags"}
+                if kind == "AUTHOR":
+                    author = _replace_author_names(
+                        metadata.author, source_names, replacement
+                    )
+                    values.update(
+                        author=author, normalized_author=normalized_name(author)
+                    )
+                    changed = {"author"}
+                elif kind == "SERIES":
+                    values["series_name"] = replacement
+                    changed = {"series_name"}
+                    if replacement is None:
+                        values["series_index"] = None
+                        changed.add("series_index")
+                values["protected_fields"], values["generated_fields"] = (
+                    manual_field_state(
+                        metadata.protected_fields, metadata.generated_fields, changed
+                    )
+                )
+                prepared[key] = values
+            snapshots.append(previous)
+            changes.append((metadata.book_id, prepared[key]))
+    return snapshots, changes
 
 
 def _copy_links_to_target(
@@ -135,7 +151,7 @@ def _copy_links_to_target(
     resource_links: list[dict[str, Any]],
     now: datetime,
 ) -> None:
-    book_rows = [
+    book_rows = (
         {
             "facet_id": target_id,
             "book_id": str(link["bookId"]),
@@ -144,16 +160,15 @@ def _copy_links_to_target(
         }
         for link in book_links
         if str(link["facetId"]) != target_id
-    ]
-    if book_rows:
+    )
+    for batch in operation_store.operation_batches(book_rows):
         db.execute(
-            sqlite_insert(LibraryBookFacet)
-            .values(book_rows)
-            .on_conflict_do_nothing(
+            sqlite_insert(LibraryBookFacet).on_conflict_do_nothing(
                 index_elements=[LibraryBookFacet.facet_id, LibraryBookFacet.book_id]
-            )
+            ),
+            batch,
         )
-    resource_rows = [
+    resource_rows = (
         {
             "facet_id": target_id,
             "resource_id": str(link["resourceId"]),
@@ -161,17 +176,16 @@ def _copy_links_to_target(
         }
         for link in resource_links
         if str(link["facetId"]) != target_id
-    ]
-    if resource_rows:
+    )
+    for batch in operation_store.operation_batches(resource_rows):
         db.execute(
-            sqlite_insert(LibraryReadableResourceFacet)
-            .values(resource_rows)
-            .on_conflict_do_nothing(
+            sqlite_insert(LibraryReadableResourceFacet).on_conflict_do_nothing(
                 index_elements=[
                     LibraryReadableResourceFacet.facet_id,
                     LibraryReadableResourceFacet.resource_id,
                 ]
-            )
+            ),
+            batch,
         )
 
 
@@ -228,19 +242,12 @@ class SqlAlchemyLibraryFacetManagement(LibraryFacetManagementGateway):
         target_name = str(target["name"])
         source_names = {normalized_name(row.get("name")) for row in source_rows}
         now = _now()
-        inverse["books"] = _replace_book_metadata(
+        inverse["books"], changes = _prepare_book_metadata(
             self._db,
             kind=normalized_kind,
             book_ids=book_ids,
             source_names=source_names,
             replacement=target_name,
-            now=now,
-        )
-        _copy_links_to_target(
-            self._db,
-            target_id=target_id,
-            book_links=book_links,
-            resource_links=resource_links,
             now=now,
         )
         aliases = _facet_aliases(
@@ -255,15 +262,7 @@ class SqlAlchemyLibraryFacetManagement(LibraryFacetManagementGateway):
                 ),
             ],
         )
-        facet_store.update_facet_aliases(
-            self._db,
-            facet_id=target_id,
-            aliases_json=_json(aliases),
-            now=now,
-        )
-        facet_store.delete_facets(self._db, sources)
-        operation = operation_store.create_operation(
-            self._db,
+        operation = operation_store.prepare_operation_write(
             user_id=user_id,
             action="MERGE_FACETS",
             target_type="facet",
@@ -277,10 +276,26 @@ class SqlAlchemyLibraryFacetManagement(LibraryFacetManagementGateway):
             inverse=inverse,
             now=now,
         )
+        operation_store.write_book_metadata(self._db, changes)
+        _copy_links_to_target(
+            self._db,
+            target_id=target_id,
+            book_links=book_links,
+            resource_links=resource_links,
+            now=now,
+        )
+        facet_store.update_facet_aliases(
+            self._db,
+            facet_id=target_id,
+            aliases_json=_json(aliases),
+            now=now,
+        )
+        facet_store.delete_facets(self._db, sources)
+        operation_store.write_prepared_operation(self._db, operation)
         return {
             "targetId": target_id,
             "mergedIds": sources,
-            "operation": _operation_view(operation),
+            "operation": _operation_view(operation.record),
         }
 
     def rename_facet(
@@ -312,7 +327,7 @@ class SqlAlchemyLibraryFacetManagement(LibraryFacetManagementGateway):
         inverse: dict[str, object] = {
             "facet": facet,
         }
-        inverse["books"] = _replace_book_metadata(
+        inverse["books"], changes = _prepare_book_metadata(
             self._db,
             kind=kind,
             book_ids=book_ids,
@@ -323,16 +338,7 @@ class SqlAlchemyLibraryFacetManagement(LibraryFacetManagementGateway):
         aliases = _facet_aliases(
             next_name, [*parse_json(facet.get("aliases"), []), source_name]
         )
-        facet_store.update_facet_name(
-            self._db,
-            facet_id=facet_id,
-            name=next_name,
-            normalized_name=normalized,
-            aliases_json=_json(aliases),
-            now=now,
-        )
-        operation = operation_store.create_operation(
-            self._db,
+        operation = operation_store.prepare_operation_write(
             user_id=user_id,
             action="RENAME_FACET",
             target_type="facet",
@@ -342,10 +348,20 @@ class SqlAlchemyLibraryFacetManagement(LibraryFacetManagementGateway):
             inverse=inverse,
             now=now,
         )
+        operation_store.write_book_metadata(self._db, changes)
+        facet_store.update_facet_name(
+            self._db,
+            facet_id=facet_id,
+            name=next_name,
+            normalized_name=normalized,
+            aliases_json=_json(aliases),
+            now=now,
+        )
+        operation_store.write_prepared_operation(self._db, operation)
         return {
             "facetId": facet_id,
             "name": next_name,
-            "operation": _operation_view(operation),
+            "operation": _operation_view(operation.record),
         }
 
     def delete_facet(self, facet_id: str, user_id: str | None) -> dict[str, object]:
@@ -364,7 +380,7 @@ class SqlAlchemyLibraryFacetManagement(LibraryFacetManagementGateway):
             "bookLinks": book_links,
             "resourceLinks": resource_links,
         }
-        inverse["books"] = _replace_book_metadata(
+        inverse["books"], changes = _prepare_book_metadata(
             self._db,
             kind=kind,
             book_ids=book_ids,
@@ -372,9 +388,7 @@ class SqlAlchemyLibraryFacetManagement(LibraryFacetManagementGateway):
             replacement=None,
             now=now,
         )
-        facet_store.delete_facets(self._db, [facet_id])
-        operation = operation_store.create_operation(
-            self._db,
+        operation = operation_store.prepare_operation_write(
             user_id=user_id,
             action="DELETE_FACET",
             target_type="facet",
@@ -384,10 +398,13 @@ class SqlAlchemyLibraryFacetManagement(LibraryFacetManagementGateway):
             inverse=inverse,
             now=now,
         )
+        operation_store.write_book_metadata(self._db, changes)
+        facet_store.delete_facets(self._db, [facet_id])
+        operation_store.write_prepared_operation(self._db, operation)
         return {
             "facetId": facet_id,
             "deleted": True,
-            "operation": _operation_view(operation),
+            "operation": _operation_view(operation.record),
         }
 
 

@@ -49,7 +49,6 @@ class AdministrativeSettingsViewModelTest {
             AdministrativeSettingsRoute.CategoryGovernance(),
             AdministrativeSettingsRoute.MetadataProviders,
             AdministrativeSettingsRoute.MetadataProviderEdit("provider"),
-            AdministrativeSettingsRoute.Backups,
             AdministrativeSettingsRoute.DetailOrder,
         )
 

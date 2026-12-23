@@ -72,9 +72,6 @@ sealed interface AdministrativeSettingsRoute : NavKey {
     data object Opds : AdministrativeSettingsRoute
 
     @Serializable
-    data object Backups : AdministrativeSettingsRoute
-
-    @Serializable
     data object DetailOrder : AdministrativeSettingsRoute
 
     @Serializable
@@ -100,7 +97,6 @@ internal fun AdministrativeSettingsRoute.isRetiredMobileRoute(): Boolean = when 
     is AdministrativeSettingsRoute.CategoryGovernance,
     AdministrativeSettingsRoute.MetadataProviders,
     is AdministrativeSettingsRoute.MetadataProviderEdit,
-    AdministrativeSettingsRoute.Backups,
     AdministrativeSettingsRoute.DetailOrder,
     -> true
     else -> false
@@ -136,7 +132,6 @@ enum class AdministrativeCapability {
     ManageOrganization,
     ManageMetadata,
     ManageOpds,
-    ManageBackups,
     ManageSystem,
     ViewLogs,
     ManageLogs,
@@ -527,21 +522,6 @@ data class OpdsSnapshot(
     val catalogUrl: String,
 ) : AdministrativePageSnapshot
 
-data class BackupsSnapshot(
-    val backups: List<BackupRecord>,
-) : AdministrativePageSnapshot
-
-data class BackupRecord(
-    val id: String,
-    val fileName: String,
-    val automatic: Boolean,
-    val sizeLabel: String,
-    val createdAtLabel: String,
-    val workCount: Int,
-    val progressCount: Int,
-    val sourceCount: Int,
-)
-
 data class DetailOrderSnapshot(
     val items: List<DetailSection>,
 ) : AdministrativePageSnapshot
@@ -625,10 +605,6 @@ enum class AdministrativeOperation {
     SaveMetadataProvider,
     TestMetadataProvider,
     SaveOpds,
-    CreateBackup,
-    DownloadBackup,
-    RestoreBackup,
-    DeleteBackup,
     SaveDetailOrder,
     SaveLogRetention,
     ExportLogs,

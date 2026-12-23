@@ -1,5 +1,6 @@
 """Typed HTTP interface for application-directory storage management."""
 
+from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request
@@ -38,12 +39,14 @@ class CategoryUsage(HttpContractModel):
 
 class UsagePayload(HttpContractModel):
     root: str
+    sampledAt: datetime
     categories: list[CategoryUsage]
 
 
 def payload(usage: StorageUsage) -> UsagePayload:
     return UsagePayload(
         root=usage.root,
+        sampledAt=usage.sampled_at,
         categories=[
             CategoryUsage(id=key, sizeBytes=size, clearable=key in CLEANABLE)
             for key, size in usage.sizes.items()
@@ -55,6 +58,7 @@ def payload(usage: StorageUsage) -> UsagePayload:
 def storage_usage(
     request: Request,
     category: StorageCategory | None = None,
+    refresh: bool = False,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> Annotated[
@@ -68,7 +72,9 @@ def storage_usage(
     release_read_transaction(db)
     use_cases = storage_management(settings)
     return SuccessEnvelope(
-        data=payload(use_cases.usage(authorized=authorized, category=category))
+        data=payload(
+            use_cases.usage(authorized=authorized, category=category, refresh=refresh)
+        )
     )
 
 
@@ -76,7 +82,7 @@ def storage_usage(
     "/system/storage/{category}", response_model=SuccessEnvelope[UsagePayload]
 )
 def clear_storage(
-    category: Literal["cache", "logs", "backups", "updates", "uploads"],
+    category: Literal["cache", "logs", "updates", "uploads"],
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -94,6 +100,6 @@ def clear_storage(
         return SuccessEnvelope(
             data=payload(use_cases.clear(category, authorized=authorized))
         )
-    except (OSError, ValueError) as error:
-        capture_exception(error)
+    except (OSError, ValueError) as cleanup_error:
+        capture_exception(cleanup_error)
         return fail("清理失败，请重试", status_code=400, code="STORAGE_CLEANUP_FAILED")

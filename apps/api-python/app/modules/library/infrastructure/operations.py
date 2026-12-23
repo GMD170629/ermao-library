@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from itertools import groupby, islice
 from time import time_ns
-from typing import Any
+from typing import Any, TypeVar
 
-from sqlalchemy import delete, insert, or_, select, update
+from sqlalchemy import Table, delete, insert, or_, select, update
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from sqlalchemy.orm import Mapper, Session
+from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.models import (
     LibraryBookFacet,
@@ -95,20 +98,6 @@ def prepare_operation_write(
 
 def write_prepared_operation(db: Session, prepared: PreparedOperationWrite) -> None:
     db.execute(insert(LibraryOperation), [prepared.row])
-
-
-def _column_name_to_attr(model: type) -> dict[str, str]:
-    mapper: Mapper[Any] = sa_inspect(model, raiseerr=True)
-    return {prop.columns[0].name: prop.key for prop in mapper.column_attrs}
-
-
-def row_to_attr_values(model: type, row: dict[str, Any]) -> dict[str, Any]:
-    name_to_key = _column_name_to_attr(model)
-    return {
-        attribute: value
-        for name, value in row.items()
-        if (attribute := name_to_key.get(name)) is not None
-    }
 
 
 def create_operation(
@@ -197,37 +186,48 @@ def mark_operation_undone(db: Session, *, operation_id: str, now: datetime) -> b
     return getattr(result, "rowcount", 0) == 1
 
 
-def insert_snapshot(db: Session, table: str, row: dict[str, Any]) -> None:
-    if not row:
+_T = TypeVar("_T")
+
+
+def operation_batches(rows: Iterable[_T]) -> Iterator[list[_T]]:
+    """Bound IN parameters and write buffers within the caller's transaction."""
+    iterator = iter(rows)
+    while batch := list(islice(iterator, 500)):
+        yield batch
+
+
+def insert_snapshots(db: Session, table: str, rows: list[dict[str, Any]]) -> None:
+    if not rows:
         return
     model = _SNAPSHOT_MODELS.get(table)
     if model is None:
         raise ValueError(f"Unsupported snapshot table: {table}")
-    values = row_to_attr_values(model, row)
-    if not values:
-        return
-    mapper: Mapper[Any] = sa_inspect(model, raiseerr=True)
-    primary_key = list(mapper.primary_key)
-    primary_key_attrs = {
-        mapper.get_property_by_column(column).key for column in primary_key
-    }
-    statement = sqlite_insert(model).values(**values)
-    update_set = {
-        getattr(model, key): value
-        for key, value in values.items()
-        if key not in primary_key_attrs
-    }
-    if update_set:
-        statement = statement.on_conflict_do_update(
-            index_elements=primary_key,
-            set_=update_set,
-        )
-    else:
-        statement = statement.on_conflict_do_nothing(index_elements=primary_key)
-    db.execute(statement)
+    # Snapshot keys are database column names. Only update fields actually present
+    # in each snapshot, including when undoing records from an earlier version.
+    target: Table = sa_inspect(model, raiseerr=True).local_table
+    columns = set(target.c.keys())
+    for keys, entries in groupby(rows, key=lambda row: frozenset(row) & columns):
+        if not keys:
+            continue
+        statement = sqlite_insert(target)
+        updates = {
+            key: statement.excluded[key]
+            for key in keys
+            if not target.c[key].primary_key
+        }
+        if updates:
+            statement = statement.on_conflict_do_update(
+                index_elements=target.primary_key.columns, set_=updates
+            )
+        else:
+            statement = statement.on_conflict_do_nothing(
+                index_elements=target.primary_key.columns
+            )
+        for batch in operation_batches(entries):
+            db.execute(statement, [{key: row[key] for key in keys} for row in batch])
 
 
-def restore_book_metadata(db: Session, row: dict[str, Any]) -> None:
+def _book_restore_values(row: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     """Restore category-owned fields without touching directory topology identity."""
 
     book_id = str(row.get("id") or row.get("bookId") or "")
@@ -255,16 +255,12 @@ def restore_book_metadata(db: Session, row: dict[str, Any]) -> None:
         for column, attribute in field_map.items()
         if column in row
     }
-    result = db.execute(
-        update(LibraryBookMetadata)
-        .where(LibraryBookMetadata.book_id == book_id)
-        .values(**values)
-    )
-    if getattr(result, "rowcount", 0) != 1:
-        raise ValueError("Book metadata snapshot target does not exist")
+    if not values:
+        raise ValueError("Book metadata snapshot has no fields")
+    return book_id, values
 
 
-def restore_resource_metadata(db: Session, row: dict[str, Any]) -> None:
+def _resource_restore_values(row: dict[str, Any]) -> dict[str, Any]:
     """Restore Resource metadata without touching source-tree identity."""
 
     resource_id = str(row.get("id") or row.get("resourceId") or "")
@@ -296,18 +292,48 @@ def restore_resource_metadata(db: Session, row: dict[str, Any]) -> None:
         for column, attribute in field_map.items()
         if column in row
     }
-    result = db.execute(
-        update(LibraryReadableResourceMetadata)
-        .where(LibraryReadableResourceMetadata.resource_id == resource_id)
-        .values(**values)
-    )
-    if getattr(result, "rowcount", 0) != 1:
-        raise ValueError("Resource metadata snapshot target does not exist")
+    if not values:
+        raise ValueError("Resource metadata snapshot has no fields")
+    return {"resource_id": resource_id, **values}
 
 
-def restore_facet_row(db: Session, facet_id: str, row: dict[str, Any]) -> None:
-    del facet_id
-    insert_snapshot(db, "LibraryFacet", row)
+def write_book_metadata(
+    db: Session, changes: Iterable[tuple[str, dict[str, Any]]]
+) -> None:
+    """Use one indexed UPDATE per uniform batch, preserving per-book overrides."""
+    model = LibraryBookMetadata
+    for batch in operation_batches(changes):
+        fields = batch[0][1]
+        if all(values == fields for _, values in batch):
+            result = db.execute(
+                update(model)
+                .where(model.book_id.in_([key for key, _ in batch]))
+                .values(**fields)
+            )
+            if getattr(result, "rowcount", 0) != len(batch):
+                raise ValueError("Book metadata snapshot target does not exist")
+        else:
+            try:
+                db.execute(
+                    update(model),
+                    [{"book_id": key, **values} for key, values in batch],
+                )
+            except StaleDataError as error:
+                raise ValueError(
+                    "Book metadata snapshot target does not exist"
+                ) from error
+
+
+def restore_book_metadata(db: Session, rows: list[dict[str, Any]]) -> None:
+    write_book_metadata(db, map(_book_restore_values, rows))
+
+
+def restore_resource_metadata(db: Session, rows: list[dict[str, Any]]) -> None:
+    try:
+        for batch in operation_batches(map(_resource_restore_values, rows)):
+            db.execute(update(LibraryReadableResourceMetadata), batch)
+    except StaleDataError as error:
+        raise ValueError("Resource metadata snapshot target does not exist") from error
 
 
 def delete_book_facets_for_book(db: Session, book_id: str) -> None:

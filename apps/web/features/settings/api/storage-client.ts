@@ -1,7 +1,7 @@
 import type { UsagePayload, CategoryUsage } from '@/generated/storage';
 import { withBasePath } from '@/lib/base-path';
 
-const categoryIds = ['program', 'database', 'images', 'cache', 'logs', 'backups', 'updates', 'uploads', 'other'] as const;
+const categoryIds = ['program', 'database', 'images', 'cache', 'logs', 'updates', 'uploads', 'other'] as const;
 export type StorageCategory = CategoryUsage['id'];
 export type { UsagePayload, CategoryUsage };
 
@@ -11,8 +11,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function parseStorageUsage(value: unknown): UsagePayload {
   if (!isRecord(value) || value.ok !== true || !isRecord(value.data)) throw new Error('读取空间用量失败');
-  const { root, categories } = value.data;
-  if (typeof root !== 'string' || !Array.isArray(categories)) throw new Error('读取空间用量失败');
+  const { root, sampledAt, categories } = value.data;
+  if (typeof root !== 'string' || typeof sampledAt !== 'string' || !Number.isFinite(Date.parse(sampledAt)) || !Array.isArray(categories)) throw new Error('读取空间用量失败');
   const parsed: CategoryUsage[] = categories.map((row: unknown) => {
     if (!isRecord(row) || typeof row.sizeBytes !== 'number' || !Number.isSafeInteger(row.sizeBytes) || row.sizeBytes < 0 || typeof row.clearable !== 'boolean') throw new Error('读取空间用量失败');
     const id = categoryIds.find((key) => key === row.id);
@@ -20,7 +20,7 @@ export function parseStorageUsage(value: unknown): UsagePayload {
     return { id, sizeBytes: row.sizeBytes, clearable: row.clearable };
   });
   if (new Set(parsed.map((row) => row.id)).size !== parsed.length) throw new Error('读取空间用量失败');
-  return { root, categories: parsed };
+  return { root, sampledAt, categories: parsed };
 }
 
 async function requestStorage(path: string, method: 'GET' | 'DELETE', signal: AbortSignal, category?: StorageCategory): Promise<UsagePayload> {
@@ -34,8 +34,8 @@ async function requestStorage(path: string, method: 'GET' | 'DELETE', signal: Ab
   return usage;
 }
 
-export function getStorageUsage(signal: AbortSignal, category?: StorageCategory) {
-  const query = category ? `?category=${category}` : '';
+export function getStorageUsage(signal: AbortSignal, category?: StorageCategory, refresh = false) {
+  const query = category ? `?category=${category}` : refresh ? '?refresh=true' : '';
   return requestStorage(`/api/system/storage${query}`, 'GET', signal, category);
 }
 

@@ -169,3 +169,22 @@ def test_job_actions_and_counts_follow_current_library_scope(client, db_session)
     assert client.post(detail + "/recognize").status_code == 404
     assert client.delete(detail).status_code == 404
     assert db_session.get(OrganizeJob, job["id"]) is not None
+
+
+
+def test_candidates_last_pages_keep_order_and_partial_tail(client, db_session):
+    _login(client, db_session, admin=True)
+    for number in range(1, 12):
+        _with_resource(db_session, number, title=f"Title {number}", days=number)
+    db_session.commit()
+    for mode in ("all", "rules"):
+        params = {"mode": mode, "pageSize": 3}
+        pages = [
+            client.get(URL, params={**params, "page": i}).json()["data"]
+            for i in range(1, 6)
+        ]
+        assert all(p["total"] == 11 for p in pages)
+        assert [len(p["items"]) for p in pages] == [3, 3, 3, 2, 0]
+        assert [item["id"] for p in pages for item in p["items"]] == [
+            f"b{i}" for i in range(11, 0, -1)
+        ]

@@ -13,7 +13,7 @@
 | Reader | `packages/reader-core` 保存共享阅读契约及原生核心；`packages/reader-contracts` 保存机器契约、生成器和一致性样例。 |
 | 视觉 | `packages/design-contracts` 保存跨端视觉 token 的机器源。 |
 
-后端已有 auth、backup、download、imports、kindle、library、media、metadata、mobile、opds、organize、publications、reader、shelf、system 能力。每个能力的实际目录不完全一致，修改前应从 `public.py`、路由装配和调用方追踪归属，不能假定所有存量代码都已完成目标分层。
+后端已有 auth、download、imports、kindle、library、media、metadata、mobile、opds、organize、publications、reader、shelf、system 能力。每个能力的实际目录不完全一致，修改前应从 `public.py`、路由装配和调用方追踪归属，不能假定所有存量代码都已完成目标分层。
 
 ## 当前关键所有权
 

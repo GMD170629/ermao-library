@@ -347,14 +347,13 @@ def test_legacy_and_bad_resource(
     assert (books / ("invalid." + suffix)).exists()
 
 
-def test_transfer_upgrade_and_backup(tmp_path, test_settings):
+def test_transfer_upgrade_preserves_legacy_task_and_file_proof(tmp_path, test_settings):
     from alembic import command
     from sqlalchemy import MetaData, Table
 
     from app.db.runner import alembic_config_for_engine, apply_schema
     from app.db.sqlite import create_sqlite_engine
     from app.models import DownloadTask, TransferFile
-    from app.modules.backup.infrastructure.archive import create_backup, restore_backup
 
     test_settings.database_path.parent.mkdir(parents=True, exist_ok=True)
     engine = create_sqlite_engine(test_settings.database_path)
@@ -395,10 +394,7 @@ def test_transfer_upgrade_and_backup(tmp_path, test_settings):
                 )
             )
             db.commit()
-            backup = create_backup(db, test_settings)
-            db.delete(old)
-            db.commit()
-            restore_backup(db, test_settings, backup.id)
+        with Session(engine) as db:
             assert db.get(TransferFile, "file").publication_proof == {"size": 1}
         with engine.connect() as conn:
             config.attributes["connection"] = conn

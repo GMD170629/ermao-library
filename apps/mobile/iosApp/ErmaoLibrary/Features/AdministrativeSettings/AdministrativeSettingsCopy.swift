@@ -5,7 +5,7 @@ enum AdministrativeCopyKey: String, CaseIterable, Sendable {
     case userName, initialPassword, initialPasswordHint, interfaceLanguage, managementPermissions, libraryPermissions, adminPermissionsHint, managementPermissionsHint, emptyPermissionsHint, manualImportsHint, createdAt, resetSessionsHint, deleteAccountConfirmation, permanentDeleteHint, discardUserChanges, discardChanges, back
     case managementTitle, librarySection, organizeSection, serviceSection, systemSection
     case librarySources, importTasks, importPreferences, organizeQueue
-    case metadataProviders, usersPermissions, emailKindle, kindleQueue, opds, backups
+    case metadataProviders, usersPermissions, emailKindle, kindleQueue, opds
     case workDetailOrder, systemLogs, enhancedAbout
     case loading, retry, save, saved, cancel, delete, remove, add, edit, done, close
     case all, active, failed, error, completed, enabled, disabled, available, unavailable, manual, undone
@@ -54,9 +54,6 @@ enum AdministrativeCopyKey: String, CaseIterable, Sendable {
     case languageCode, rateLimit, connectionTest, saveAndTest, connected, responseTime
     case opdsTitle, opdsEnabled, serviceStatus, running, stopped, publicBaseURL, catalogURL
     case opdsInstructions, copy, copied, viewCatalogURL, copyCatalogURL
-    case backupsTitle, createBackup, backupDirectory, downloadFile, restoreBackup, deleteBackup
-    case restoreWarning, restoreConfirmation, enterRestore, restore, deleteBackupTitle
-    case deleteBackupMessage, backupBookCount, backupProgressCount, backupLibraryCount
     case workOrderTitle, workOrderHint, restoreDefault, saveOrder
     case overview, ebook, comic, audiobook, chaptersContent
     case warning
@@ -126,7 +123,7 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .managementPermissions: "Management permissions",
         .libraryPermissions: "Library access",
         .adminPermissionsHint: "Administrators implicitly have access to every library, system settings, and user management. Extra library grants are not stored.",
-        .managementPermissionsHint: "Allows folder configuration, imports, organization, logs, backups, and restores. These capabilities may expose all data.",
+        .managementPermissionsHint: "Can manage folders, imports, organization and logs. These permissions may provide access to all data.",
         .emptyPermissionsHint: "With no scope selected, this user cannot see any library content.",
         .manualImportsHint: "Content that does not belong to a library",
         .createdAt: "Created",
@@ -142,7 +139,7 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .importTasks: "Import Tasks", .importPreferences: "Import Preferences", .organizeQueue: "Smart Organization",
         .metadataProviders: "Metadata Providers",
         .usersPermissions: "Users & Permissions", .emailKindle: "Email & Kindle",
-        .kindleQueue: "Kindle Send Queue", .opds: "OPDS", .backups: "Data & Backups",
+        .kindleQueue: "Kindle Send Queue", .opds: "OPDS",
         .workDetailOrder: "Work Detail Order", .systemLogs: "System Logs",
         .enhancedAbout: "About Ermao Library", .loading: "Loading…", .retry: "Retry", .save: "Save",
         .saved: "Saved", .cancel: "Cancel", .delete: "Delete", .remove: "Remove", .add: "Add",
@@ -235,12 +232,6 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .publicBaseURL: "Public Base URL", .catalogURL: "Catalog URL",
         .opdsInstructions: "Add the catalog URL to an OPDS 1.2 compatible reader. The client will discover and sync library content.",
         .copy: "Copy", .copied: "Copied", .viewCatalogURL: "View catalog URL", .copyCatalogURL: "Copy catalog URL",
-        .backupsTitle: "Data & Backups", .createBackup: "Create Backup", .backupDirectory: "Server Backup Directory",
-        .downloadFile: "Download to Files", .restoreBackup: "Restore This Backup", .deleteBackup: "Delete Backup",
-        .restoreWarning: "Restoring overwrites metadata, tags, progress, and library-root settings. Original book files are not affected.",
-        .restoreConfirmation: "Enter RESTORE to continue", .enterRestore: "Enter RESTORE", .restore: "Restore Backup",
-        .deleteBackupTitle: "Delete this backup?", .deleteBackupMessage: "The backup archive will be permanently removed.",
-        .backupBookCount: "Books", .backupProgressCount: "Progress Records", .backupLibraryCount: "Libraries",
         .workOrderTitle: "Work Detail Order", .workOrderHint: "Media sections without content are hidden automatically.",
         .restoreDefault: "Restore Default", .saveOrder: "Save Order", .overview: "Overview", .ebook: "Ebook",
         .comic: "Comic", .audiobook: "Audiobook", .chaptersContent: "Chapters & Content",
@@ -278,7 +269,7 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .managementPermissions: "管理权限",
         .libraryPermissions: "书库权限",
         .adminPermissionsHint: "管理员隐式拥有全部书库、系统设置和用户管理权限，不保存额外的书库授权。",
-        .managementPermissionsHint: "可管理目录、导入整理、日志和备份恢复；这些能力可能接触全量数据。",
+        .managementPermissionsHint: "可管理目录、导入整理和日志。这些权限可能涉及全量数据。",
         .emptyPermissionsHint: "未选择任何范围时，该用户默认看不到书库内容。",
         .manualImportsHint: "不属于书库的内容",
         .createdAt: "创建于",
@@ -293,7 +284,7 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .systemSection: "系统", .librarySources: "书库来源", .importTasks: "导入任务", .importPreferences: "导入偏好",
         .organizeQueue: "智能整理", .metadataProviders: "元数据提供者",
         .usersPermissions: "用户与权限", .emailKindle: "邮件与 Kindle", .kindleQueue: "Kindle 发送队列",
-        .opds: "OPDS", .backups: "数据与备份", .workDetailOrder: "作品详情顺序",
+        .opds: "OPDS", .workDetailOrder: "作品详情顺序",
         .systemLogs: "系统日志", .enhancedAbout: "关于二毛图书", .loading: "正在加载…", .retry: "重试",
         .save: "保存", .saved: "已保存", .cancel: "取消", .delete: "删除", .remove: "移除", .add: "新增",
         .edit: "编辑", .done: "完成", .close: "关闭", .all: "全部", .active: "进行中", .failed: "失败", .error: "错误",
@@ -368,12 +359,7 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .serviceStatus: "服务状态", .running: "运行中", .stopped: "已停止", .publicBaseURL: "服务基础地址",
         .catalogURL: "目录地址", .opdsInstructions: "使用支持 OPDS 1.2 的第三方客户端或阅读器，添加上方目录地址后即可同步书库内容。",
         .copy: "复制", .copied: "已复制", .viewCatalogURL: "查看目录地址", .copyCatalogURL: "复制目录地址",
-        .backupsTitle: "数据与备份", .createBackup: "创建备份", .backupDirectory: "服务器备份目录", .downloadFile: "下载到文件",
-        .restoreBackup: "恢复此备份", .deleteBackup: "删除备份",
-        .restoreWarning: "恢复此备份将覆盖当前的所有元数据、标签、进度以及书库根目录设置，但不会影响原始书籍文件。",
-        .restoreConfirmation: "输入 RESTORE 继续", .enterRestore: "在此输入 RESTORE", .restore: "恢复备份",
-        .deleteBackupTitle: "删除此备份？", .deleteBackupMessage: "备份压缩包将被永久移除。", .backupBookCount: "本图书",
-        .backupProgressCount: "条进度", .backupLibraryCount: "个书库", .workOrderTitle: "作品详情顺序",
+        .workOrderTitle: "作品详情顺序",
         .workOrderHint: "不包含内容的媒体将自动隐藏。", .restoreDefault: "恢复默认", .saveOrder: "保存顺序",
         .overview: "简介", .ebook: "电子书", .comic: "漫画", .audiobook: "有声书", .chaptersContent: "章节与内容",
         .warning: "警告", .logsTitle: "系统日志", .searchLogs: "搜索错误信息", .allLevels: "全部级别",

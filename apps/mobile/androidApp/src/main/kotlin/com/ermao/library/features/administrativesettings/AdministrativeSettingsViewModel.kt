@@ -252,7 +252,6 @@ private fun AdministrativePageSnapshot.supports(route: AdministrativeSettingsRou
     AdministrativeSettingsRoute.MetadataProviders -> this is MetadataProvidersSnapshot
     is AdministrativeSettingsRoute.MetadataProviderEdit -> this is MetadataProviderEditorSnapshot
     AdministrativeSettingsRoute.Opds -> this is OpdsSnapshot
-    AdministrativeSettingsRoute.Backups -> this is BackupsSnapshot
     AdministrativeSettingsRoute.DetailOrder -> this is DetailOrderSnapshot
     AdministrativeSettingsRoute.Logs -> this is LogsSnapshot
 }

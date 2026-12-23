@@ -20,7 +20,7 @@ from app.models import (
 )
 from app.modules.library.application.book_list import BookListQuery
 from app.modules.library.application.filter_ast import FilterCondition, FilterExpression
-from app.modules.library.infrastructure import book_list
+from app.modules.library.infrastructure import concurrent_reads
 from app.modules.library.infrastructure.book_list import list_books
 from app.modules.library.infrastructure.book_search import (
     book_matches_search,
@@ -58,7 +58,7 @@ def test_overlapping_pages_share_only_inflight_keys_and_release_on_error(db_sess
             waiting.set()
             return super().result(timeout)
 
-    monkeypatch.setattr(book_list, "Future", WaitingFuture)
+    monkeypatch.setattr(concurrent_reads, "Future", WaitingFuture)
 
     def hold_first(_c, _cursor, sql, _params, _context, _many):
         if "matching_page AS" not in sql:

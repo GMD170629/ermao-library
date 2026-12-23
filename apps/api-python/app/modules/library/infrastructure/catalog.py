@@ -34,6 +34,7 @@ from app.modules.library.application.catalog import (
 )
 from app.modules.library.domain.facets import MetadataOrder
 from app.modules.library.infrastructure.books import book_ids_statement
+from app.modules.library.infrastructure.concurrent_reads import shared_library_read
 from app.modules.library.infrastructure.facet_queries import editable_facet_versions
 from app.modules.library.infrastructure.facets import facet_search_clause
 
@@ -135,31 +136,40 @@ class SqlAlchemyCatalogQueries(CatalogQueryPort):
         order: MetadataOrder,
         management: bool,
     ) -> CatalogFacetPage:
-        predicates = [
-            LibraryFacet.kind == kind,
+        key = (type(self).list_facets, kind, search, page, page_size, library_id, order, management)
+        return shared_library_read(
+            self._db, context, key,
+            lambda: self._facet_page(context, kind, search, page, page_size, library_id, order, management),
+        )
+
+    def _facet_page(
+        self, context: AuthorizationContext, kind: CatalogFacetKind, search: str,
+        page: int, page_size: int, library_id: str | None, order: MetadataOrder,
+        management: bool,
+    ) -> CatalogFacetPage:
+        # Probe the parent once per link. A three-way join lets SQLite iterate
+        # every visible book for every facet before checking the link table.
+        visible = select(LibraryBook.id).where(
+            LibraryBook.id == LibraryBookFacet.book_id,
             LibraryBook.visibility_state == "VISIBLE",
             book_visibility_predicate(context),
-        ]
+        )
         if library_id:
-            predicates.append(LibraryBook.library_id == library_id)
+            visible = visible.where(LibraryBook.library_id == library_id)
+        predicates = [LibraryFacet.kind == kind, visible.exists()]
         match = facet_search_clause(search, aliases=management)
         if match is not None:
             predicates.append(match)
-        count = func.count(LibraryBook.id)
+        count = func.count()
         base = (
             select(
                 LibraryFacet.id, LibraryFacet.name, LibraryFacet.normalized_name,
                 LibraryFacet.aliases, LibraryFacet.updated_at, count,
+                func.count().over().label("total_count"),
             )
             .join(LibraryBookFacet, LibraryBookFacet.facet_id == LibraryFacet.id)
-            .join(LibraryBook, LibraryBook.id == LibraryBookFacet.book_id)
             .where(*predicates)
             .group_by(LibraryFacet.id)
-        )
-        total = int(
-            self._db.scalar(
-                base.with_only_columns(func.count(func.distinct(LibraryFacet.id))).group_by(None)
-            ) or 0
         )
         if order == "books":
             base = base.order_by(count.desc())
@@ -170,6 +180,12 @@ class SqlAlchemyCatalogQueries(CatalogQueryPort):
             .offset((page - 1) * page_size)
             .limit(page_size)
         ).all()
+        total = int(rows[0].total_count) if rows else 0
+        if not rows and page > 1:
+            total = int(self._db.scalar(
+                base.with_only_columns(func.count(func.distinct(LibraryFacet.id)))
+                .group_by(None).order_by(None)
+            ) or 0)
         versions = (
             editable_facet_versions(self._db, context, tuple(row.id for row in rows), library_id)
             if management else {}
@@ -187,7 +203,7 @@ class SqlAlchemyCatalogQueries(CatalogQueryPort):
                 updated_at=updated_at,
                 edit_version=versions.get(key),
             )
-            for key, name, normalized_name, aliases, updated_at, size in rows
+            for key, name, normalized_name, aliases, updated_at, size, _ in rows
         )
         return CatalogFacetPage(
             facets=facets,

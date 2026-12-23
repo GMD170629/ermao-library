@@ -73,12 +73,6 @@ SYSTEM_MANAGEMENT_REQUESTS = (
     ("GET", "/api/management/events/export", None),
     ("GET", "/api/management/events/missing-event", None),
     ("DELETE", "/api/management/events", None),
-    ("GET", "/api/backups", None),
-    ("GET", "/api/backups/missing", None),
-    ("POST", "/api/backups", None),
-    ("POST", "/api/backups/missing/restore", None),
-    ("DELETE", "/api/backups/missing", None),
-    ("GET", "/api/backups/missing/download", None),
 )
 
 
@@ -266,28 +260,6 @@ def test_delegated_system_manager_keeps_system_management_success_contracts(
     assert cleared.json()["ok"] is True
     assert client.get("/api/management/events").json()["data"]["total"] == 0
 
-    listed = client.get("/api/backups")
-    assert listed.status_code == 200
-    assert listed.json()["ok"] is True
-
-    missing_detail = client.get("/api/backups/missing")
-    assert missing_detail.status_code == 404
-    missing_restore = client.post("/api/backups/missing/restore")
-    assert missing_restore.status_code == 404
-
-    created = client.post("/api/backups")
-    assert created.status_code == 201
-    backup_id = created.json()["data"]["backup"]["id"]
-
-    detail = client.get(f"/api/backups/{backup_id}")
-    assert detail.status_code == 200
-    downloaded = client.get(f"/api/backups/{backup_id}/download")
-    assert downloaded.status_code == 200
-    assert downloaded.headers["content-type"] == "application/zip"
-
-    deleted = client.delete(f"/api/backups/{backup_id}")
-    assert deleted.status_code == 200
-    assert deleted.json()["data"] == {"deleted": True, "id": backup_id}
 
 
 def _schema_references(value: object) -> set[str]:
@@ -318,11 +290,6 @@ def test_system_management_openapi_documents_requests_and_forbidden_contracts(
         update_operation["requestBody"]
     )
 
-    restore_operation = document["paths"]["/api/backups/{backup_id}/restore"]["post"]
-    assert "#/components/schemas/BackupRestoreRequest" in _schema_references(
-        restore_operation["requestBody"]
-    )
-
     protected_operations = (
         ("/api/system-settings", "get"),
         ("/api/system-settings", "put"),
@@ -330,12 +297,6 @@ def test_system_management_openapi_documents_requests_and_forbidden_contracts(
         ("/api/management/events", "get"),
         ("/api/management/events/{event_id}", "get"),
         ("/api/management/events", "delete"),
-        ("/api/backups", "get"),
-        ("/api/backups", "post"),
-        ("/api/backups/{backup_id}", "get"),
-        ("/api/backups/{backup_id}", "delete"),
-        ("/api/backups/{backup_id}/restore", "post"),
-        ("/api/backups/{backup_id}/download", "get"),
     )
     for path, method in protected_operations:
         operation = document["paths"][path][method]
@@ -345,6 +306,29 @@ def test_system_management_openapi_documents_requests_and_forbidden_contracts(
             for reference in _schema_references(operation["responses"]["403"])
         ), (method, path)
 
-    create_backup_responses = document["paths"]["/api/backups"]["post"]["responses"]
-    assert "201" in create_backup_responses
-    assert "200" not in create_backup_responses
+    assert not any(path.startswith("/api/backups") for path in document["paths"])
+    assert not any(
+        name.startswith(("Backup", "LibraryAdminMigration"))
+        for name in document["components"]["schemas"]
+    )
+
+
+def test_retired_archive_endpoints_do_not_read_or_change_existing_files(
+    client: TestClient, test_settings, db_session: Session
+) -> None:
+    admin = _create_user(db_session, account="retired-archives@example.com", role="admin")
+    _login(client, admin.account)
+    directory = test_settings.resolved_storage_root / "backups"
+    directory.mkdir(parents=True, exist_ok=True)
+    retained = directory / "previous.zip"
+    retained.write_bytes(b"keep")
+    for method, suffix in (
+        ("GET", ""), ("POST", ""), ("POST", "/upload"), ("GET", "/previous"),
+        ("GET", "/previous/download"), ("POST", "/previous/preview"),
+        ("POST", "/previous/restore"), ("DELETE", "/previous"),
+    ):
+        response = client.request(method, "/api/backups" + suffix)
+        assert response.status_code == 404, (method, suffix)
+    assert client.delete("/api/system/storage/backups").status_code in (400, 422)
+    assert list(directory.iterdir()) == [retained]
+    assert retained.read_bytes() == b"keep"

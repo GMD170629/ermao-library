@@ -27,7 +27,25 @@ def test_storage_http_authorization_and_category_cleanup(
     (root / "cache/item").write_bytes(b"cache")
     result = client.get("/api/system/storage")
     assert result.status_code == 200
-    assert len(result.json()["data"]["categories"]) == 9
+    summary = result.json()["data"]
+    assert {row["id"] for row in summary["categories"]} == {
+        "program",
+        "database",
+        "images",
+        "cache",
+        "logs",
+        "updates",
+        "uploads",
+        "other",
+    }
+    assert summary["sampledAt"]
+    (root / "cache/item").write_bytes(b"more cache")
+    assert client.get("/api/system/storage").json()["data"] == summary
+    updated = client.get("/api/system/storage?refresh=true").json()["data"]
+    assert (
+        next(row["sizeBytes"] for row in updated["categories"] if row["id"] == "cache")
+        == 10
+    )
     assert not db_session.in_transaction()
     result = client.delete("/api/system/storage/cache")
     assert result.status_code == 200
@@ -35,6 +53,12 @@ def test_storage_http_authorization_and_category_cleanup(
         {"id": "cache", "sizeBytes": 0, "clearable": True}
     ]
     assert not (root / "cache").exists()
+    after = client.get("/api/system/storage").json()["data"]
+    assert after["sampledAt"] == updated["sampledAt"]
+    assert (
+        next(row["sizeBytes"] for row in after["categories"] if row["id"] == "cache")
+        == 0
+    )
     assert client.delete("/api/system/storage/database").status_code == 422
     assert client.get("/api/system/storage?category=cache").json()["data"][
         "categories"

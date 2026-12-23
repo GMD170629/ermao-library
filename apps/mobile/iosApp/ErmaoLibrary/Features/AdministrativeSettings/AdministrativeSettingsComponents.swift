@@ -60,7 +60,6 @@ struct AdministrativeSettingsDestination: View {
                  .categoryGovernance,
                  .metadataProviders,
                  .metadataProvider,
-                 .backups,
                  .workDetailOrder:
                 Color.clear
                     .navigationTitle("tab.me")

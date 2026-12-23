@@ -1,6 +1,6 @@
-import { Activity, ChartColumn, DatabaseBackup, FolderInput, LayoutDashboard, LibraryBig, ListChecks, Tags } from 'lucide-react';
+import { Activity, ChartColumn, FolderInput, LayoutDashboard, LibraryBig, ListChecks, Tags } from 'lucide-react';
 import {
-  analyticsTabs, catalogHref, catalogTabs, healthTabs, importTabs, maintenanceTabs, metadataTabs, overviewTabs, taskTabs,
+  analyticsTabs, catalogHref, catalogTabs, healthTabs, importTabs, metadataTabs, overviewTabs, taskTabs,
   type ManagementTab
 } from './model/admin-catalog';
 
@@ -38,9 +38,7 @@ const labels: Record<ManagementTab, string> = {
   space: '文件占用分析',
   index: '扫描与索引',
   history: '操作历史',
-  trash: '回收站',
-  backups: '备份恢复',
-  migration: '数据迁移'
+  trash: '回收站'
 };
 
 function tabs(keys: readonly ManagementTab[]) {
@@ -57,9 +55,7 @@ export const managementGroups = [
   { label: '数据分析', icon: ChartColumn, tabs: tabs(analyticsTabs) }
 ];
 
-export const backupGroup = { label: '备份与迁移', icon: DatabaseBackup, tabs: tabs(maintenanceTabs) };
-
-const sections = new Map([...managementGroups, backupGroup].flatMap((group) =>
+const sections = new Map(managementGroups.flatMap((group) =>
   group.tabs.map((current) => [current.href, { group, current }] as const)
 ));
 

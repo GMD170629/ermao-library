@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from concurrent.futures import Future
 from dataclasses import replace
 from datetime import datetime
-from threading import Lock
 from typing import Any, cast
 
 from sqlalchemy import (
@@ -18,7 +16,6 @@ from sqlalchemy import (
     select,
     true,
 )
-from sqlalchemy.engine import Engine
 from sqlalchemy.orm import InstrumentedAttribute, Session, load_only
 from sqlalchemy.sql.selectable import CTE
 
@@ -26,10 +23,10 @@ from app.core.authorization import (
     AuthorizationContext,
     authorization_context,
     book_visibility_predicate,
+    resource_readiness_predicate,
     resource_visibility_predicate,
     visible_library_ids_statement,
 )
-from app.core.exception_diagnostics import capture_exception
 from app.models import (
     Library,
     LibraryBook,
@@ -59,6 +56,7 @@ from app.modules.library.infrastructure.books import (
     resource_import_summaries,
     selected_book_ids_statement,
 )
+from app.modules.library.infrastructure.concurrent_reads import shared_library_read
 from app.modules.library.infrastructure.filter_query import (
     compile_filter_expression,
     reading_status_predicate,
@@ -87,8 +85,7 @@ def has_readable_resource(
     return exists(
         select(LibraryReadableResource.id).where(
             LibraryReadableResource.book_id == book_id,
-            LibraryReadableResource.enablement_state == "ENABLED",
-            LibraryReadableResource.import_state == "READY",
+            resource_readiness_predicate(),
         )
     )
 
@@ -451,8 +448,6 @@ def _project_books(
 
 
 _PageKeys = tuple[int, tuple[str, ...]]
-_pending_pages: dict[tuple[Engine, AuthorizationContext, BookListQuery], Future[_PageKeys]] = {}
-_pending_lock = Lock()
 
 
 def _matching_page(
@@ -462,31 +457,10 @@ def _matching_page(
         rows = db.execute(statement.execution_options(sqlite_bulk_read=True)).all()
         return int(rows[0].total), tuple(str(row.id) for row in rows if row.id is not None)
 
-    # Only overlap identical paged reads. Explicit transaction connections
-    # and pending ORM changes must read their own state. Never share a
-    # session, ORM row, reader progress or hydrated response across requests.
-    bind = db.get_bind()
-    if not isinstance(bind, Engine) or query.requested_page_size is None or db.new or db.dirty or db.deleted:
+    # Only the page keys are immutable. Hydrate reader data in each session.
+    if query.requested_page_size is None:
         return read()
-    key = bind, context, query
-    with _pending_lock:
-        pending = _pending_pages.get(key)
-        if pending is None:
-            owner: Future[_PageKeys] = Future()
-            _pending_pages[key] = owner
-    if pending is not None:
-        return pending.result()
-    try:
-        result = read()
-        owner.set_result(result)
-        return result
-    except BaseException as error:
-        capture_exception(error, persist=False)
-        owner.set_exception(error)
-        raise
-    finally:
-        with _pending_lock:
-            del _pending_pages[key]
+    return shared_library_read(db, context, query, read)
 
 
 def _title_totals(

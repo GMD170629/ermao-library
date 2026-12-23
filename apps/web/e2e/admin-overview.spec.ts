@@ -1,6 +1,6 @@
 import { adminSession } from './fixtures/admin-session';
 import { expect, test, type Page } from '@playwright/test';
-import { backupGroup, managementGroups } from '../features/management/navigation';
+import { managementGroups } from '../features/management/navigation';
 
 const base = '/api/management/library/';
 const at = '2026-09-21T03:00:00Z';
@@ -192,7 +192,7 @@ test('management shares the settings menu, keeps the active section visible and 
   await expect(nav.getByRole('region', { name: '系统设置' }).getByRole('link')).toHaveText([
     '书库设置', '识别设置', '用户与权限', '网络与代理', '外部服务'
   ]);
-  await expect(nav.getByRole('region', { name: '系统维护' }).getByRole('link')).toHaveText(['运行状态', '备份与迁移']);
+  await expect(nav.getByRole('region', { name: '系统维护' }).getByRole('link')).toHaveText(['运行状态']);
   const management = nav.getByRole('region', { name: '图书管理' });
   await expect(management.getByRole('link')).toHaveText([
     '管理概览', '图书与文件', '元数据管理', '书库体检', '导入与整理', '任务与记录', '数据分析'
@@ -228,7 +228,7 @@ test('readers see only account entries and cannot use retired storage or provide
   const nav = page.getByRole('navigation', { name: '设置分类' });
   await expect(nav.getByRole('link', { name: '个人信息' })).toBeVisible();
   await expect(nav.getByRole('region', { name: /图书管理|系统设置|系统维护/ })).toHaveCount(0);
-  for (const path of ['/settings/storage', '/settings/recognition?tab=providers', '/settings/backups',
+  for (const path of ['/settings/storage', '/settings/recognition?tab=providers', '/settings/health',
     '/settings/opds', '/settings/email?tab=smtp', '/settings/automation?tab=service', '/settings/logs']) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/forbidden$/);
@@ -238,7 +238,7 @@ test('readers see only account entries and cannot use retired storage or provide
 
 test('each management tab has a direct settings route', async ({ page }) => {
   await session(page, 'zh-CN');
-  for (const group of [...managementGroups, backupGroup]) {
+  for (const group of managementGroups) {
     for (const { key, href } of group.tabs) {
       expect(href).toBe(`/settings/${key}`);
       const response = await page.request.get(href, { maxRedirects: 0 });
@@ -250,7 +250,7 @@ test('each management tab has a direct settings route', async ({ page }) => {
 
 test('retired management URLs and unknown settings sections do not redirect or load the overview', async ({ page }) => {
   await session(page, 'zh-CN');
-  for (const path of ['/admin?page=storage', '/settings/management', '/settings/management?page=table', '/settings/unknown']) {
+  for (const path of ['/admin?page=storage', '/settings/management', '/settings/management?page=table', '/settings/unknown', '/settings/backups', '/settings/migration']) {
     const response = await page.request.get(path, { maxRedirects: 0 });
     expect(response.status(), path).toBe(404);
     expect(response.headers().location, path).toBeUndefined();

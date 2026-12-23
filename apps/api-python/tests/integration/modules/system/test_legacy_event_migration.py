@@ -53,13 +53,3 @@ def test_fresh_schema_does_not_contain_legacy_event_table(tmp_path):
         assert not sa.inspect(engine).has_table("SystemEvent")
     finally:
         engine.dispose()
-
-
-def test_backup_import_ignores_removed_payloads_and_legacy_logs():
-    from app.modules.backup.infrastructure.persistence import prepare_table_records
-
-    assert prepare_table_records(
-        "MetadataLookupTask",
-        [{"id": "task", "status": "PENDING", "candidateRawJson": '{"old":"data"}'}],
-    ) == ({"id": "task", "status": "PENDING"},)
-    assert prepare_table_records("SystemEvent", [{"id": "old-log"}]) == ()

@@ -174,12 +174,6 @@ def test_loopback_http_failure_can_be_queried_by_message_and_event_id_without_co
             "/api/organize/policy",
             {},
         ),
-        (
-            "app.modules.backup.application.operations.RestoreBackup.execute",
-            "POST",
-            "/api/backups/test-backup/restore",
-            {},
-        ),
     ],
 )
 def test_unknown_value_error_is_internal_failure_not_request_validation(

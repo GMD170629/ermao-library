@@ -1,9 +1,13 @@
 """Library health checks over real SQL projections and isolated originals."""
 
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime
+from threading import Event
 
 import pytest
+from sqlalchemy import event, update
+from sqlalchemy.orm import Session
 
 from app.bootstrap.library import admin_health
 from app.core.authorization import AuthorizationContext, authorization_context
@@ -15,12 +19,17 @@ from app.models import LibraryResourceAsset as Asset
 from app.models import LibrarySourceNode as Node
 from app.models.auth import UserLibraryAccess
 from app.modules.library.application.admin_health import FILE_BATCH_SIZE, HealthQuery
+from app.modules.library.infrastructure import concurrent_reads
 from tests.integration.modules.library.test_admin_catalog import _with_resource
 from tests.integration.modules.library.test_admin_overview import (
     BASE,
     _book,
     _data,
     _login,
+)
+from tests.integration.modules.library.test_dashboard_query_scaling import (
+    _seed_manual_library,
+    _sqlite_vm_steps,
 )
 from tests.support.sqlalchemy import StatementRecorder
 
@@ -335,6 +344,27 @@ def test_gaps_are_interior_ranges_within_current_scope_only(client, db_session):
     assert _get(client, "gaps?search=%25")["items"] == []
 
 
+def test_file_checks_probe_one_visible_owner_and_seek_after_a_cursor(db_session):
+    _seed_manual_library(db_session, book_count=2_000)
+    reader = admin_health(db_session, MANAGER).reader
+    for scope in (None, "test-library"):
+        (first, total), count_steps = _sqlite_vm_steps(
+            db_session,
+            lambda scope=scope: reader.files(scope, None, FILE_BATCH_SIZE + 1),
+        )
+        assert total == 2_000 and len(first) == FILE_BATCH_SIZE + 1
+        # A scan of all visible books for each asset takes millions of VM steps.
+        assert count_steps < 300_000
+        (last, total), seek_steps = _sqlite_vm_steps(
+            db_session,
+            lambda scope=scope: reader.files(
+                scope, "scale-resource-node-001990", FILE_BATCH_SIZE + 1
+            ),
+        )
+        assert total is None and len(last) == 9
+        assert seek_steps < 10_000
+
+
 def test_file_cursor_deduplicates_nodes_and_releases_sql_before_io(
     db_session, tmp_path
 ):
@@ -427,7 +457,7 @@ def test_report_query_count_does_not_grow_per_result(db_session):
         query = HealthQuery(None, "", 1, 25)
         assert len(service.incomplete(query, "all").items) == 25
         assert len(service.quality(query, "failed").items) == 25
-        assert sql.statement_count == 6 and sql.dml_count == 0
+        assert sql.statement_count == 4 and sql.dml_count == 0
 
 
 def test_offline_mount_is_probed_once_per_batch_and_does_not_hide_other_libraries(
@@ -462,3 +492,64 @@ def test_offline_mount_is_probed_once_per_batch_and_does_not_hide_other_librarie
     assert [row.issue for row in result.items] == ["root", "root", "blank", "root"]
     service.files(None, None)
     assert seen == ["n1", "n3", "n1", "n3"]
+
+
+def test_overlapping_health_reads_isolate_actor_scope_filters_and_writes(
+    db_session, monkeypatch
+):
+    _with_resource(db_session, 1, title="First")
+    db_session.commit()
+    engine = db_session.get_bind()
+    started, waiting, release = Event(), Event(), Event()
+    query = HealthQuery(None, "", 1, 10)
+
+    class WaitingFuture(Future):
+        def result(self, timeout=None):
+            waiting.set()
+            return super().result(timeout=5)
+
+    monkeypatch.setattr(concurrent_reads, "Future", WaitingFuture)
+
+    def hold_first(*args):
+        if not started.is_set():
+            started.set()
+            assert release.wait(10)
+
+    def request(actor=MANAGER, filters=query):
+        with Session(engine) as db:
+            return admin_health(db, actor).quality(filters, "all")
+
+    event.listen(engine, "before_cursor_execute", hold_first)
+    try:
+        with (
+            StatementRecorder(engine) as reads,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            first = pool.submit(request)
+            try:
+                assert started.wait(5)
+                same = pool.submit(request)
+                assert waiting.wait(5)
+                restricted = replace(MANAGER, is_admin=False, library_ids=())
+                assert request(restricted).total == 0
+                reads.reset_after_warmup()
+                request(replace(MANAGER, user_id="other"))
+                request(replace(MANAGER, authz_version=MANAGER.authz_version + 1))
+                request(filters=replace(query, library_id="test-library"))
+                request(filters=replace(query, page=2))
+                assert reads.statement_count == 4
+                with Session(engine) as writer:
+                    writer.execute(update(Resource).values(import_state="FAILED"))
+                    assert (
+                        admin_health(writer, MANAGER).quality(query, "all").total == 1
+                    )
+                    writer.rollback()
+            finally:
+                release.set()
+            assert same.result(timeout=5) is first.result(timeout=5)
+            assert first.result().total == 0
+        with StatementRecorder(engine) as reads:
+            assert request().total == 0
+            assert reads.statement_count == 1
+    finally:
+        event.remove(engine, "before_cursor_execute", hold_first)

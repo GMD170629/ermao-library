@@ -4,7 +4,6 @@ from datetime import datetime
 
 from sqlalchemy import ColumnElement, and_, func, select, update
 
-from app.core.authorization import resource_visibility_predicate
 from app.models import Library
 from app.models import LibraryBook as Book
 from app.models import LibraryBookMetadata as Metadata
@@ -19,19 +18,21 @@ from app.modules.library.application.admin_metadata import (
 )
 from app.modules.library.application.metadata_ownership import manual_field_state
 from app.modules.library.domain.facets import MetadataOrder
-from app.modules.library.infrastructure.admin_scope import AdminLibraryScope
+from app.modules.library.infrastructure.admin_scope import (
+    AdminLibraryScope,
+    shared_report,
+)
 
 
 class SqlAlchemyAdminPublishers(AdminLibraryScope):
-    def _scope(self, library_id: str | None) -> ColumnElement[bool]:
-        return and_(
-            self._books(library_id),
-            Resource.library_id == Book.library_id,
-            resource_visibility_predicate(self.context),
-            Details.publisher.is_not(None),
-            func.trim(Details.publisher) != "",
-        )
+    @staticmethod
+    def _named() -> ColumnElement[bool]:
+        return and_(Details.publisher.is_not(None), func.trim(Details.publisher) != "")
 
+    def _scope(self, library_id: str | None) -> ColumnElement[bool]:
+        return and_(self._readable_resources(library_id), self._named())
+
+    @shared_report
     def publishers(
         self,
         library_id: str | None,
@@ -40,28 +41,48 @@ class SqlAlchemyAdminPublishers(AdminLibraryScope):
         offset: int,
         limit: int,
     ) -> tuple[tuple[Publisher, ...], int]:
-        name = func.trim(Details.publisher)
-        books = func.count(func.distinct(Book.id))
-        updated = func.max(Details.updated_at)
-        query = (
-            select(name, books, func.count(), updated)
-            .select_from(Details)
-            .join(Resource, Resource.id == Details.resource_id)
-            .join(Book, Book.id == Resource.book_id)
-            .where(self._scope(library_id))
-            .group_by(name)
-        )
+        # Many imports have no publisher at all. Resolve the authorized book
+        # only for matching, nonblank names, once per resource.
+        matches = select(
+            func.trim(Details.publisher).label("name"),
+            Details.updated_at,
+            self._metadata_book_id(library_id).label("book_id"),
+        ).where(self._named())
         if search:
-            query = query.where(Details.publisher.icontains(search, autoescape=True))
-        total = self.db.scalar(
-            query.with_only_columns(func.count(func.distinct(name))).group_by(None)
+            matches = matches.where(
+                Details.publisher.icontains(search, autoescape=True)
+            )
+        scoped = matches.cte().prefix_with("MATERIALIZED")
+        name = scoped.c.name
+        books = func.count(func.distinct(scoped.c.book_id))
+        updated = func.max(scoped.c.updated_at)
+        query = (
+            select(
+                name,
+                books,
+                func.count(),
+                updated,
+                func.count().over().label("total_count"),
+            )
+            .where(scoped.c.book_id.is_not(None))
+            .group_by(name)
         )
         if order == "books":
             query = query.order_by(books.desc())
         elif order == "updated":
             query = query.order_by(updated.desc())
-        rows = self.db.execute(query.order_by(name).limit(limit).offset(offset))
-        return tuple(Publisher(*row) for row in rows.tuples()), int(total or 0)
+        rows = self.db.execute(query.order_by(name).limit(limit).offset(offset)).all()
+        total = int(rows[0].total_count) if rows else 0
+        if not rows and offset:
+            total = int(
+                self.db.scalar(
+                    query.with_only_columns(func.count(func.distinct(name)))
+                    .group_by(None)
+                    .order_by(None)
+                )
+                or 0
+            )
+        return tuple(Publisher(*row[:-1]) for row in rows), total
 
     def resources(
         self, library_id: str | None, name: str, offset: int, limit: int

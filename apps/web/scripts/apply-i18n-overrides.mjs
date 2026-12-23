@@ -275,7 +275,6 @@ const exactOverrides = {
   '删除书库': 'Delete library',
   '删除下载任务：': 'Deleted download task: ',
   '删除下载任务：{value0}': 'Deleted download task: {value0}',
-  '尚未创建备份。': 'No backups have been created yet.',
   '识别任务执行间隔': 'Recognition task interval',
   '识别结果保存到旁车 OPF': 'Save recognition results to sidecar OPF files',
   '开启后，在图书旁生成同名 OPF 和独立封面；源图书文件始终保持不变。': 'When enabled, a same-named OPF and separate cover are created beside each book. Source book files always remain unchanged.',

@@ -24,7 +24,7 @@ test('network and proxy opens directly and connection tests use the same draft',
       return ok({ ...initial, ...payload, connection: { ...payload.connection, passwordConfigured: true } });
     }
     if (path.endsWith('/network-proxy')) return ok(initial);
-    return ok({ shelves: [], settings: {}, libraries: [], backups: [], language: 'zh-CN' });
+    return ok({ shelves: [], settings: {}, libraries: [], language: 'zh-CN' });
   });
   await page.goto('/settings');
   await expect(page.getByRole('heading', { name: '个人信息' })).toBeVisible();

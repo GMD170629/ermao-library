@@ -2,10 +2,6 @@ package com.ermao.library.shared.modules.administrativesettings.application
 
 import com.ermao.library.shared.modules.administrativesettings.domain.AdministrativeSettingsContext
 import com.ermao.library.shared.modules.administrativesettings.domain.AdministrativeSettingsResult
-import com.ermao.library.shared.modules.administrativesettings.domain.BackupArchive
-import com.ermao.library.shared.modules.administrativesettings.domain.BackupDownload
-import com.ermao.library.shared.modules.administrativesettings.domain.BackupRestoreResult
-import com.ermao.library.shared.modules.administrativesettings.domain.BackupRestoreConfirmation
 import com.ermao.library.shared.modules.administrativesettings.domain.CategoryFilter
 import com.ermao.library.shared.modules.administrativesettings.domain.CategoryKind
 import com.ermao.library.shared.modules.administrativesettings.domain.CategoryPage
@@ -136,12 +132,6 @@ interface AdministrativeSettingsRepository {
 
     suspend fun loadOpdsSettings(context: AdministrativeSettingsContext): AdministrativeSettingsResult<OpdsSettings>
     suspend fun updateOpdsSettings(context: AdministrativeSettingsContext, enabled: Boolean, publicBaseUrl: String?): AdministrativeSettingsResult<OpdsSettings>
-    suspend fun listBackups(context: AdministrativeSettingsContext): AdministrativeSettingsResult<List<BackupArchive>>
-    suspend fun loadBackup(context: AdministrativeSettingsContext, backupId: String): AdministrativeSettingsResult<BackupArchive>
-    suspend fun createBackup(context: AdministrativeSettingsContext): AdministrativeSettingsResult<BackupArchive>
-    suspend fun downloadBackup(context: AdministrativeSettingsContext, backupId: String, maximumBytes: Int): AdministrativeSettingsResult<BackupDownload>
-    suspend fun restoreBackup(context: AdministrativeSettingsContext, backupId: String, confirmation: BackupRestoreConfirmation): AdministrativeSettingsResult<BackupRestoreResult>
-    suspend fun deleteBackup(context: AdministrativeSettingsContext, backupId: String): AdministrativeSettingsResult<Boolean>
     suspend fun loadWorkDetailTabOrder(context: AdministrativeSettingsContext): AdministrativeSettingsResult<WorkDetailTabOrder>
     suspend fun updateWorkDetailTabOrder(context: AdministrativeSettingsContext, order: WorkDetailTabOrder): AdministrativeSettingsResult<WorkDetailTabOrder>
 

@@ -177,6 +177,11 @@ def test_facet_page_is_authorized_paginated_and_uses_canonical_name(
     payload = response.json()["data"]
     assert payload["total"] == 2
     assert payload["totalPages"] == 1
+    empty = client.get(
+        "/api/library/facets",
+        params={"kind": "AUTHOR", "page": 3, "pageSize": 1, "order": "books"},
+    ).json()["data"]
+    assert empty["total"] == 2 and empty["facets"] == []
     assert {(item["name"], item["bookCount"]) for item in payload["facets"]} == {
         ("旧作者", 1),
         ("共同作者", 2),

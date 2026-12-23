@@ -6,7 +6,16 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Literal, cast
 
-from sqlalchemy import and_, case, exists, func, literal, select
+from sqlalchemy import (
+    ColumnElement,
+    and_,
+    case,
+    exists,
+    func,
+    literal,
+    select,
+    union_all,
+)
 from sqlalchemy.orm import InstrumentedAttribute, Session, aliased
 from sqlalchemy.sql.selectable import CTE
 
@@ -204,58 +213,49 @@ def reader_v5_reading_status_expression(
         )
     ).correlate_except(unfinished_resource)
 
-    # A progress row is considered started only when no explicit status has
-    # reset or finished that same resource.  FINISHED without a progress row
-    # still counts as activity so a multi-resource book is not UNREAD.
-    started_resource = aliased(LibraryReadableResource)
-    started_progress = aliased(ReaderResourceProgressV5)
-    started_status = aliased(ReaderResourceReadingStatusV5)
-    started_unread = exists(
-        select(started_status.id).where(
-            started_status.user_id == user_id,
-            started_status.resource_id == started_resource.id,
-            started_status.status == "UNREAD",
-        )
-    ).correlate(started_resource)
-    started_finished = exists(
-        select(started_status.id).where(
-            started_status.user_id == user_id,
-            started_status.resource_id == started_resource.id,
-            started_status.status == "FINISHED",
-        )
-    ).correlate(started_resource)
-    started_progress_exists = exists(
-        select(started_progress.id).where(
-            started_progress.user_id == user_id,
-            started_progress.resource_id == started_resource.id,
-            started_progress.display_percent > 0,
-        )
-    ).correlate(started_resource)
-    started = exists(
-        select(started_resource.id).where(
-            started_resource.book_id == book_id_expression,
-            resource_visibility_predicate(context, started_resource),
-            started_progress_exists & ~started_unread & ~started_finished,
-        )
-    ).correlate_except(started_resource)
-    explicit_finished_any = exists(
-        select(explicit_status.id)
-        .join(
-            unfinished_resource,
-            explicit_status.resource_id == unfinished_resource.id,
-        )
-        .where(
-            explicit_status.user_id == user_id,
-            explicit_status.status == "FINISHED",
-            unfinished_resource.book_id == book_id_expression,
-            resource_visibility_predicate(context, unfinished_resource),
-        )
-    ).correlate_except(explicit_status, unfinished_resource)
-    active = started | explicit_finished_any
-
     normalized = status.upper()
     if normalized == "FINISHED":
         return has_resource & ~unfinished
+
+    # Build the actor's activity set once instead of probing status and
+    # progress for every unread resource in the library. An explicit reset
+    # masks old progress. A manual finish counts even without a position.
+    started = aliased(ReaderResourceProgressV5)
+    override = aliased(ReaderResourceReadingStatusV5)
+    reset = exists(
+        select(override.id).where(
+            override.user_id == user_id,
+            override.resource_id == started.resource_id,
+            override.status == "UNREAD",
+        )
+    ).correlate(started)
+    activity = union_all(
+        select(started.resource_id).where(
+            started.user_id == user_id, started.display_percent > 0, ~reset
+        ),
+        select(override.resource_id).where(
+            override.user_id == user_id, override.status == "FINISHED"
+        ),
+    )
+    # As with the latest-read projection, resolve resource identities before
+    # applying visibility so SQLite cannot put all READY resources first.
+    candidates = (
+        select(
+            LibraryReadableResource.id,
+            LibraryReadableResource.book_id,
+            LibraryReadableResource.library_id,
+            LibraryReadableResource.enablement_state,
+            LibraryReadableResource.import_state,
+        )
+        .where(LibraryReadableResource.id.in_(activity))
+        .cte()
+        .prefix_with("MATERIALIZED")
+    )
+    active_resource = aliased(LibraryReadableResource, candidates)
+    active_books = select(active_resource.book_id).where(
+        resource_visibility_predicate(context, active_resource)
+    )
+    active = cast(ColumnElement[str], book_id_expression).in_(active_books)
     if normalized == "READING":
         return active & unfinished
     return ~active

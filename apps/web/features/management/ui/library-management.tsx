@@ -5,13 +5,12 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { useAppSession } from '../../../components/layout/app-session-context';
 import { managementGroups, managementSelection } from '../navigation';
 import { SettingsCenterShell, SettingsTabs } from '../../settings/public';
-import { analyticsTabs, bookFilters, catalogHref, catalogTabs, healthTabs, importTabs, isBookTab, maintenanceTabs, metadataTabs, taskTabs } from '../model/admin-catalog';
+import { analyticsTabs, bookFilters, catalogHref, catalogTabs, healthTabs, importTabs, isBookTab, metadataTabs, taskTabs } from '../model/admin-catalog';
 import { ChangesPanel } from './changes-panel';
 import { IssuesPanel } from './issues-panel';
 import { StoragePanel } from './storage-panel';
 import { SummaryPanel } from './summary-panel';
 
-const MaintenancePanel = dynamic(() => import('./maintenance-panel').then((module) => module.MaintenancePanel));
 const AnalyticsPanel = dynamic(() => import('./analytics-panel').then((module) => module.AnalyticsPanel));
 const TaskPanel = dynamic(() => import('./task-panel').then((module) => module.TaskPanel));
 const ImportPanel = dynamic(() => import('./import-panel').then((module) => module.ImportPanel));
@@ -30,7 +29,6 @@ export function LibraryManagementPage({ addresses = [] }: { addresses?: string[]
   const metadataTab = metadataTabs.find((key) => key === current.key);
   const importTab = importTabs.find((key) => key === current.key);
   const taskTab = taskTabs.find((key) => key === current.key);
-  const maintenanceTab = maintenanceTabs.find((key) => key === current.key);
   const analyticsTab = analyticsTabs.find((key) => key === current.key);
   const healthTab = healthTabs.find((key) => key === current.key);
   const libraryId = params.get('libraryId') ?? '';
@@ -72,9 +70,6 @@ export function LibraryManagementPage({ addresses = [] }: { addresses?: string[]
       ) : analyticsTab ? (
         <AnalyticsPanel key={JSON.stringify([session.user?.id, session.authorization.authzVersion, analyticsTab])}
           tab={analyticsTab} />
-      ) : maintenanceTab ? (
-        <MaintenancePanel key={JSON.stringify([session.user?.id, session.authorization.authzVersion, maintenanceTab])}
-          tab={maintenanceTab} />
       ) : null}
     </SettingsCenterShell>
   );

@@ -10,7 +10,6 @@ import com.ermao.library.shared.modules.administrativesettings.AdministrativeSet
 import com.ermao.library.shared.modules.administrativesettings.AdministrativeSettingsFailure as SharedFailure
 import com.ermao.library.shared.modules.administrativesettings.AdministrativeSettingsRepository as SharedRepository
 import com.ermao.library.shared.modules.administrativesettings.AdministrativeSettingsResult as SharedResult
-import com.ermao.library.shared.modules.administrativesettings.BackupRestoreConfirmation as SharedRestoreConfirmation
 import com.ermao.library.shared.modules.administrativesettings.CategoryFilter as SharedCategoryFilter
 import com.ermao.library.shared.modules.administrativesettings.CategoryKind as SharedCategoryKind
 import com.ermao.library.shared.modules.administrativesettings.ImportPreferences as SharedImportPreferences
@@ -51,7 +50,6 @@ import com.ermao.library.shared.modules.settingscenter.visibleSettingsCatalog
 class SharedAdministrativeSettingsAdapter(
     private val sharedRepository: SharedRepository,
     private val sharedContext: SharedContext,
-    private val maximumBackupBytes: Int = 512 * 1024 * 1024,
 ) : AdministrativeSettingsRepository {
 
     override suspend fun load(
@@ -138,15 +136,6 @@ class SharedAdministrativeSettingsAdapter(
         AdministrativeSettingsRoute.Opds -> sharedRepository.loadOpdsSettings(sharedContext).map {
             OpdsSnapshot(it.enabled, it.configured, initialOpdsPublicBaseUrl(it, sharedContext), it.catalogUrl.orEmpty())
         }
-        AdministrativeSettingsRoute.Backups -> sharedRepository.listBackups(sharedContext).map { archives ->
-            BackupsSnapshot(archives.map { archive ->
-                BackupRecord(
-                    archive.id, archive.fileName ?: archive.name, archive.kind.equals("automatic", true), bytesLabel(archive.sizeBytes),
-                    archive.createdAt, archive.counts["works"] ?: 0, archive.counts["progress"] ?: 0,
-                    archive.counts["libraries"] ?: archive.counts["sources"] ?: 0,
-                )
-            })
-        }
         AdministrativeSettingsRoute.DetailOrder -> sharedRepository.loadWorkDetailTabOrder(sharedContext).map { order ->
             DetailOrderSnapshot(order.tabs.map { DetailSection(it.wireValue, it.wireValue) })
         }
@@ -197,15 +186,6 @@ class SharedAdministrativeSettingsAdapter(
                 updatedSnapshot = OpdsSnapshot(it.enabled, it.configured, initialOpdsPublicBaseUrl(it, sharedContext), it.catalogUrl.orEmpty()),
             )
         }
-        AdministrativeCommand.CreateBackup -> sharedRepository.createBackup(sharedContext).receipt(command)
-        is AdministrativeCommand.DownloadBackup -> sharedRepository.downloadBackup(sharedContext, command.backupId, maximumBackupBytes).map { file ->
-            AdministrativeCommandReceipt(setOf(command.ownerRoute), AdministrativeExportFile(file.fileName, file.contentType, file.bytes))
-        }
-        is AdministrativeCommand.RestoreBackup -> {
-            if (command.confirmation != SharedRestoreConfirmation.Restore.wireValue) validationFailure("INVALID_RESTORE_CONFIRMATION")
-            else sharedRepository.restoreBackup(sharedContext, command.backupId, SharedRestoreConfirmation.Restore).receipt(command)
-        }
-        is AdministrativeCommand.DeleteBackup -> sharedRepository.deleteBackup(sharedContext, command.backupId).receipt(command)
         is AdministrativeCommand.SaveDetailOrder -> {
             val tabs = command.sectionIds.mapNotNull { id -> SharedDetailTab.entries.firstOrNull { it.wireValue == id } }
             if (tabs.size != command.sectionIds.size || tabs.toSet().size != SharedDetailTab.entries.size) validationFailure("INVALID_DETAIL_ORDER")
@@ -648,12 +628,6 @@ private fun maskEmail(email: String): String {
     val at = email.indexOf('@')
     if (at <= 1) return email
     return email.take(1) + "***" + email.drop(at)
-}
-
-private fun bytesLabel(bytes: Long): String = when {
-    bytes >= 1_073_741_824L -> "%.1f GB".format(bytes / 1_073_741_824.0)
-    bytes >= 1_048_576L -> "%.1f MB".format(bytes / 1_048_576.0)
-    else -> "$bytes B"
 }
 
 private fun csv(value: String): String = "\"${value.replace("\"", "\"\"")}\""

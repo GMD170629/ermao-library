@@ -181,26 +181,6 @@ sealed interface AdministrativeCommand {
         override val ownerRoute = AdministrativeSettingsRoute.Opds
     }
 
-    data object CreateBackup : AdministrativeCommand {
-        override val operation = AdministrativeOperation.CreateBackup
-        override val ownerRoute = AdministrativeSettingsRoute.Backups
-    }
-
-    data class DownloadBackup(val backupId: String) : AdministrativeCommand {
-        override val operation = AdministrativeOperation.DownloadBackup
-        override val ownerRoute = AdministrativeSettingsRoute.Backups
-    }
-
-    data class RestoreBackup(val backupId: String, val confirmation: String) : AdministrativeCommand {
-        override val operation = AdministrativeOperation.RestoreBackup
-        override val ownerRoute = AdministrativeSettingsRoute.Backups
-    }
-
-    data class DeleteBackup(val backupId: String) : AdministrativeCommand {
-        override val operation = AdministrativeOperation.DeleteBackup
-        override val ownerRoute = AdministrativeSettingsRoute.Backups
-    }
-
     data class SaveDetailOrder(val sectionIds: List<String>) : AdministrativeCommand {
         override val operation = AdministrativeOperation.SaveDetailOrder
         override val ownerRoute = AdministrativeSettingsRoute.DetailOrder
@@ -313,7 +293,6 @@ internal fun AdministrativeSettingsRoute.requiredCapability(): AdministrativeCap
     is AdministrativeSettingsRoute.MetadataProviderEdit,
     -> AdministrativeCapability.ManageMetadata
     AdministrativeSettingsRoute.Opds -> AdministrativeCapability.ManageOpds
-    AdministrativeSettingsRoute.Backups -> AdministrativeCapability.ManageBackups
     AdministrativeSettingsRoute.DetailOrder,
     -> AdministrativeCapability.ManageSystem
     AdministrativeSettingsRoute.Logs -> AdministrativeCapability.ViewLogs
@@ -358,11 +337,6 @@ internal fun AdministrativeCommand.requiredCapability(): AdministrativeCapabilit
     is AdministrativeCommand.TestMetadataProvider,
     -> AdministrativeCapability.ManageMetadata
     is AdministrativeCommand.SaveOpds -> AdministrativeCapability.ManageOpds
-    AdministrativeCommand.CreateBackup,
-    is AdministrativeCommand.DownloadBackup,
-    is AdministrativeCommand.RestoreBackup,
-    is AdministrativeCommand.DeleteBackup,
-    -> AdministrativeCapability.ManageBackups
     is AdministrativeCommand.SaveDetailOrder,
     -> AdministrativeCapability.ManageSystem
     is AdministrativeCommand.SaveLogRetention,
