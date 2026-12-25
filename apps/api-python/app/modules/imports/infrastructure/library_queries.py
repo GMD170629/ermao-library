@@ -9,6 +9,7 @@ queries.
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from pathlib import Path
 from typing import cast
 
@@ -51,7 +52,7 @@ def _library_view(row: Library) -> dict[str, object]:
     }
 
 
-def _library_display_order() -> tuple[ColumnElement[object], ...]:
+def _library_display_order() -> tuple[ColumnElement[int], ColumnElement[datetime], ColumnElement[str]]:
     return (
         Library.sort_order.asc(),
         Library.created_at.desc(),
@@ -272,7 +273,7 @@ def list_import_tasks_page(
     # Evaluate authorization/lifecycle once per library, rather than running a
     # correlated live-library lookup for every historical task in aggregates.
     scope = LibraryImportTask.library_id.in_(visible_library_ids_statement(context))
-    scope_filters = [scope]
+    scope_filters: list[ColumnElement[bool]] = [scope]
     if library_id is not None:
         scope_filters.append(LibraryImportTask.library_id == library_id)
     filters = list(scope_filters)

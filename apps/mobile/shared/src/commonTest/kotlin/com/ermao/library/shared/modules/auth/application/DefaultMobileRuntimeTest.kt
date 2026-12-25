@@ -402,6 +402,68 @@ class DefaultMobileRuntimeTest {
     }
 
     @Test
+    fun loginDoesNotInferVersionsFromHttpErrorsOrMalformedResponses() = runBlocking {
+        val html = "<html>NAS</html>"
+        val spoof = """{"ok":false,"error":{"code":"CLIENT_UPDATE_REQUIRED","message":"invalid"}}"""
+        val health = Response(200, HEALTHY)
+        for (responses in listOf(
+            listOf(Response(404, html)),
+            listOf(Response(200, html)),
+            listOf(Response(200, HEALTHY.replace("ermao-books", "nas"))),
+            listOf(Response(503, html)),
+            listOf(Response(403, html)),
+            listOf(Response(429, html)),
+            listOf(health, Response(404, html)),
+            listOf(health, Response(200, html)),
+            listOf(health, Response(200, spoof)),
+            listOf(health, Response(200, COMPATIBLE.replace("server-fixture", ""))),
+            listOf(health, Response(200, COMPATIBLE), Response(200, html)),
+        )) {
+            val harness = RuntimeHarness(*responses.toTypedArray())
+            val runtime = harness.runtime()
+            val result = runtime.loginToServer("https://books.example", "reader", "secret")
+            assertEquals("CONNECTION_FAILED", assertIs<RuntimeOperationResult.Failure>(result).error.parameters["loginReason"])
+            assertEquals("CONNECTION_FAILED", assertIs<AppSession.ServerConnectionFailed>(runtime.currentSession).reasonCode)
+            assertEquals(responses.size, harness.requestPaths.size)
+        }
+    }
+
+    @Test
+    fun scannedLoginOnlyReportsVersionsFromSuccessfulCompatibilityChecks() = runBlocking {
+        val request = access(endpoints = "\"https://books.example\"")
+        val spoof = """{"ok":false,"error":{"code":"UNSUPPORTED_PROTOCOL_VERSION","message":"invalid"}}"""
+        for ((body, expected) in listOf(
+            "<html>NAS</html>" to "CONNECTION_FAILED",
+            spoof to "CONNECTION_FAILED",
+            INCOMPATIBLE_PROTOCOL to "UNSUPPORTED_PROTOCOL_VERSION",
+        )) {
+            val runtime = RuntimeHarness(Response(200, HEALTHY), Response(200, body)).runtime()
+            val result = assertIs<RuntimeOperationResult.Failure>(runtime.signIn(request, null) {})
+            assertEquals(expected, result.error.parameters["loginReason"])
+        }
+    }
+
+    @Test
+    fun missingFeatureIsNotAVersionMismatch() = runBlocking {
+        val response = COMPATIBLE.replace("readerV5\":true", "readerV5\":false")
+        val runtime = RuntimeHarness(Response(200, HEALTHY), Response(200, response)).runtime()
+        runtime.loginToServer("https://books.example", "reader", "secret")
+        assertEquals("FEATURE_UNAVAILABLE", assertIs<AppSession.ServerConnectionFailed>(runtime.currentSession).reasonCode)
+    }
+
+    @Test
+    fun loginDistinguishesMinimumClientVersionFromPostLoginSessionFailure() = runBlocking {
+        val newer = COMPATIBLE.replace("minimumSupportedClientVersion\":3", "minimumSupportedClientVersion\":4")
+        val version = RuntimeHarness(Response(200, HEALTHY), Response(200, newer)).runtime()
+        version.loginToServer("https://books.example", "reader", "secret")
+        assertEquals("CLIENT_UPDATE_REQUIRED", assertIs<AppSession.IncompatibleServer>(version.currentSession).reasonCode)
+
+        val session = RuntimeHarness(*ready(), Response(200, SESSION), Response(401, UNAUTHORIZED)).runtime()
+        session.loginToServer("https://books.example", "reader", "secret")
+        assertEquals("SESSION_CHECK_FAILED", assertIs<AppSession.LoginFailed>(session.currentSession).reasonCode)
+    }
+
+    @Test
     fun incompatibleProtocolStopsBeforeSetupAndLogin() = runBlocking {
         val harness = RuntimeHarness(
             Response(200, HEALTHY),
@@ -551,6 +613,53 @@ class DefaultMobileRuntimeTest {
             manual.loginToServer(address, "reader", "fixture"),
         ).error.code)
         assertTrue(fillOnly.requestPaths.none { it.endsWith("/login") || it.endsWith("/join") })
+    }
+
+    @Test
+    fun onlyExplicitGatewayChallengeRequestsFnosAuthentication() = runBlocking {
+        val request = access(fnos = "case-a", pair = false)
+        for ((response, expected) in listOf(
+            Response(200, "<html>NAS</html>") to "FNOS_CONNECTION_FAILED",
+            Response(302, "", mapOf("Location" to "/portal")) to "FNOS_CONNECTION_FAILED",
+            Response(200, "invalid token") to "FNOS_LOGIN_REQUIRED",
+            Response(502, "Bad gateway") to "FNOS_UPSTREAM_UNAVAILABLE",
+        )) {
+            val harness = RuntimeHarness(response)
+            val result = harness.runtime().signIn(request, null) {}
+            assertEquals(1, harness.requestPaths.size)
+            assertEquals(expected, assertIs<RuntimeOperationResult.Failure>(result).error.parameters["loginReason"])
+        }
+        val mismatch = RuntimeHarness().runtime().signIn(request, FnosWebSession("https://other.example", "nas=ok")) {}
+        assertEquals("FNOS_LOGIN_FAILED", assertIs<RuntimeOperationResult.Failure>(mismatch).error.parameters["loginReason"])
+        val offline = RuntimeHarness(*ready(), Response(503, UNAVAILABLE)).runtime().signIn(request, null) {}
+        assertEquals("CONNECTION_FAILED", assertIs<RuntimeOperationResult.Failure>(offline).error.parameters["loginReason"])
+    }
+
+    @Test
+    fun scanUsesTheLastAttemptAndDoesNotCarryAnEarlierVersionOrWebChallenge() = runBlocking {
+        val first = RuntimeHarness(Response(200, HEALTHY), Response(200, INCOMPATIBLE_PROTOCOL), Response(502, ""))
+        val result = first.runtime().signIn(access(), null) {}
+        assertEquals("FNOS_UPSTREAM_UNAVAILABLE", assertIs<RuntimeOperationResult.Failure>(result).error.parameters["loginReason"])
+        val second = RuntimeHarness(Response(200, "invalid token"), Response(404, "missing"))
+        val request = access(endpoints = "\"$gatewayUrl\",\"https://another.example\"")
+        val retry = second.runtime().signIn(request, null) {}
+        assertEquals("CONNECTION_FAILED", assertIs<RuntimeOperationResult.Failure>(retry).error.parameters["loginReason"])
+    }
+
+    @Test
+    fun scanDistinguishesExpiredApprovalUnknownStateAndFailedSession() = runBlocking {
+        val invalid = Response(409, """{"ok":false,"error":{"code":"PAIR_INVALID","message":"invalid"}}""")
+        for ((responses, reason) in listOf(
+            listOf(invalid) to "PAIR_EXPIRED",
+            listOf(enteredPhone("unknown")) to "PAIR_FAILED",
+            listOf(enteredPhone("rejected")) to "PAIR_REJECTED",
+            listOf(enteredPhone("approved"), sessionIssued(), Response(401, UNAUTHORIZED)) to "PAIR_SESSION_FAILED",
+        )) {
+            val harness = RuntimeHarness(*ready(), joinedPhone(), *responses.toTypedArray(), accepted())
+            val result = assertIs<RuntimeOperationResult.Failure>(harness.runtime().signIn(access(), null) {})
+            assertEquals(reason, result.error.parameters["loginReason"])
+            assertEquals(null, harness.profiles.activeProfile())
+        }
     }
 
     @Test
@@ -760,7 +869,7 @@ class DefaultMobileRuntimeTest {
                     }
                     respond(response.body, HttpStatusCode.fromValue(response.status), headersOf(*headers.toTypedArray()))
                 }
-                ApiClient(profile, HttpClient(engine), json)
+                ApiClient(profile, HttpClient(engine) { followRedirects = false }, json)
             }
     }
 

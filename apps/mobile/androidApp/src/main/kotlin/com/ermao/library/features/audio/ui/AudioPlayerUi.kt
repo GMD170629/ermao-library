@@ -361,7 +361,7 @@ fun AudioNowPlayingScreen(
                     Spacer(Modifier.height(theme.spacing.three))
                     Text(
                         text = title,
-                        style = theme.typography.title,
+                        style = theme.typography.bookTitle,
                         color = theme.colors.textPrimary,
                         modifier = Modifier.fillMaxWidth(),
                         textAlign = TextAlign.Center,
@@ -1249,7 +1249,7 @@ private fun AudioArtwork(
     Box(
         modifier = modifier
             .aspectRatio(1f)
-            .shadow(4.dp, shape)
+            .shadow(theme.components.covers.elevation, shape)
             .clip(shape)
             .background(theme.colors.surfaceRaised),
         contentAlignment = Alignment.Center,

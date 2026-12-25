@@ -49,6 +49,14 @@ final class AdministrativeSettingsStore: ObservableObject {
         }
     }
 
+    func updateKindleSummary(_ settings: KindleSettings) {
+        guard case let .loaded(current) = summary else { return }
+        summary = .loaded(AdministrativeManagementSummary(
+            kindleConfigured: settings.hasRecipient,
+            failedKindleCount: current.failedKindleCount
+        ))
+    }
+
     func perform(
         id: String,
         success: AdministrativeCopyKey = .saved,

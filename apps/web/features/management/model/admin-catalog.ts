@@ -16,13 +16,8 @@ export function toggleSelection(selected: Selection, books: SelectedBook[]): Sel
   return next.size > selectionLimit ? selected : next;
 }
 
-export const overviewTabs = ['overview', 'changes', 'issues', 'storage'] as const;
-
-export const analyticsTabs = ['stats', 'trends', 'reading', 'space'] as const;
+export const analyticsTabs = ['overview', 'stats', 'trends', 'reading', 'storage'] as const;
 export type AnalyticsTab = typeof analyticsTabs[number];
-
-export const importTabs = ['import', 'index', 'folders', 'organize'] as const;
-export type ImportTab = typeof importTabs[number];
 
 export const taskTabs = ['tasks', 'queue', 'moves', 'history'] as const;
 export type TaskTab = typeof taskTabs[number];
@@ -92,7 +87,7 @@ export function bookFilters(params: Params) {
 
 export function resourceFilters(params: Params) {
   return {
-    ...commonFilters(params), bookId: params.get('bookId') ?? '', sourceNodeId: params.get('sourceNodeId') ?? '', format: params.get('format') ?? '',
+    ...commonFilters(params), bookId: params.get('bookId') ?? '', format: params.get('format') ?? '',
     state: resourceStates.find((option) => option.value === params.get('state'))?.value ?? 'all',
     order: resourceOrders.find((option) => option.value === params.get('order'))?.value ?? 'recent'
   };
@@ -101,7 +96,7 @@ export function resourceFilters(params: Params) {
 export type BookFilters = ReturnType<typeof bookFilters>;
 export type ResourceFilters = ReturnType<typeof resourceFilters>;
 
-export type ManagementTab = typeof overviewTabs[number] | CatalogTab | MetadataTab | HealthTab | ImportTab | TaskTab | AnalyticsTab;
+export type ManagementTab = CatalogTab | MetadataTab | HealthTab | TaskTab | AnalyticsTab;
 
 type Query = Record<string, string | number | readonly string[] | undefined>;
 export function catalogHref(tab: ManagementTab, filters: Query = {}): string {

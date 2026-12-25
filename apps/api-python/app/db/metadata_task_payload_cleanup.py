@@ -66,9 +66,10 @@ def backup_database(engine: Engine, path: Path) -> None:
     destination = create_sqlite_engine(incomplete)
     try:
         with engine.connect() as source, destination.connect() as target:
-            source.connection.driver_connection.backup(
-                target.connection.driver_connection, pages=256
-            )
+            origin = source.connection.driver_connection
+            replica = target.connection.driver_connection
+            assert origin is not None and replica is not None
+            origin.backup(replica, pages=256)
     finally:
         destination.dispose()
     incomplete.rename(path)

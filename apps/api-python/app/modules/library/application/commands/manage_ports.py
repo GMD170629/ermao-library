@@ -124,9 +124,6 @@ class ManagePipelineLogPort(Protocol):
         self,
         event: str,
         *,
-        library_id: str | None = None,
-        resource_id: str | None = None,
-        task_id: str | None = None,
         stage: str | None = None,
         outcome: str | None = None,
     ) -> None: ...

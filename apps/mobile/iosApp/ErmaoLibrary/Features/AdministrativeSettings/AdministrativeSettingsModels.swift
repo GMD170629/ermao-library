@@ -69,6 +69,7 @@ enum AdministrativeSettingsRoute: Hashable, Sendable {
     case metadataProviders
     case metadataProvider(providerID: String)
     case opds
+    case smtp
     case workDetailOrder
     case logs
     case about
@@ -164,7 +165,7 @@ enum AdministrativeLoadState<Value: Equatable & Sendable>: Equatable, Sendable {
 }
 
 struct AdministrativeManagementSummary: Equatable, Sendable {
-    let smtpEnabled: Bool
+    let kindleConfigured: Bool
     let failedKindleCount: Int
 }
 
@@ -178,6 +179,8 @@ struct KindleSettings: Equatable, Sendable {
     var recipient: String
     var smtpConfigured: Bool
     var senderEmail: String
+
+    var hasRecipient: Bool { !recipient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
 enum SMTPEncryption: String, CaseIterable, Hashable, Sendable {
@@ -196,12 +199,6 @@ struct SMTPSettings: Equatable, Sendable {
     var maximumAttachmentMegabytes: Double?
     var hasPassword: Bool
     var replacementPassword: String
-}
-
-struct EmailKindleSnapshot: Equatable, Sendable {
-    var kindle: KindleSettings
-    var smtp: SMTPSettings?
-    let canManageSMTP: Bool
 }
 
 enum KindleTaskStatus: String, CaseIterable, Hashable, Sendable {

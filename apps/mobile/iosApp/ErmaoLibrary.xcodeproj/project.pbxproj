@@ -1278,7 +1278,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.8.0;
+				MARKETING_VERSION = 1.8.1;
 				OTHER_LDFLAGS = ("$(inherited)", "-liconv");
 				PRODUCT_BUNDLE_IDENTIFIER = com.ermao.library;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1312,7 +1312,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.8.0;
+				MARKETING_VERSION = 1.8.1;
 				OTHER_LDFLAGS = ("$(inherited)", "-liconv");
 				PRODUCT_BUNDLE_IDENTIFIER = com.ermao.library;
 				PRODUCT_NAME = "$(TARGET_NAME)";

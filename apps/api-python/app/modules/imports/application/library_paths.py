@@ -138,7 +138,7 @@ def library_directory_tree_node(
 
     children: list[dict[str, Any]] = []
     readable = os.access(real_target, os.R_OK)
-    error: str | None = None
+    message: str | None = None
     if readable:
         try:
             for child in sorted(
@@ -174,19 +174,19 @@ def library_directory_tree_node(
             )
             diagnostics.persist(diagnostic)
             readable = False
-            error = "目录不可读取"
+            message = "目录不可读取"
     else:
-        failure = LibraryPathError(
+        access_error = LibraryPathError(
             "os.access(R_OK) returned False for the requested directory",
             status_code=200,
             code="LIBRARY_DIRECTORY_UNREADABLE",
         )
         diagnostic = diagnostics.prepare(
-            failure,
+            access_error,
             event="library.directory.unreadable",
         )
         diagnostics.persist(diagnostic)
-        error = "目录不可读取"
+        message = "目录不可读取"
 
     return (
         {
@@ -195,7 +195,7 @@ def library_directory_tree_node(
             "readable": readable,
             "mountRoot": mount_root_for_path(real_target),
             "mountedOnly": browse_roots is not None,
-            "error": error,
+            "error": message,
             "children": children[:200],
         },
         None,

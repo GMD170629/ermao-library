@@ -133,8 +133,8 @@ export function ResourcesPanel() {
   const router = useRouter();
   const params = useSearchParams();
   const filters = useMemo(() => resourceFilters(params), [params]);
-  const { bookId, sourceNodeId, libraryId, p, search, format, state, order } = filters;
-  const formats = useAdminQuery(useCallback((signal) => fetchFormats(signal, libraryId, bookId, sourceNodeId), [libraryId, bookId, sourceNodeId]));
+  const { bookId, libraryId, p, search, format, state, order } = filters;
+  const formats = useAdminQuery(useCallback((signal) => fetchFormats(signal, libraryId, bookId), [libraryId, bookId]));
   const query = useAdminQuery(useCallback((signal) => fetchResources(signal, filters), [filters]));
   const title = query.data?.items[0]?.bookTitle;
   const constrained = libraryId || search || format || state !== 'all';
@@ -153,13 +153,7 @@ export function ResourcesPanel() {
         <Link className={actionLink + ' ml-auto min-h-8'} href={catalogHref('resources')}>{t('全部资源')}<X size={14} /></Link>
       </div>
     )}
-    {sourceNodeId && (
-      <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[#F6F2EC] px-3.5 py-2 text-sm">
-        <span>{t('仅查看引用此原文件的资源')}</span>
-        <Link className={actionLink + ' ml-auto min-h-8'} href={catalogHref('resources', { libraryId })}>{t('全部资源')}<X size={14} /></Link>
-      </div>
-    )}
-    <CatalogToolbar label="搜索文件名、路径、书名或 ISBN" search={search} libraryId={libraryId} singleBook={Boolean(bookId || sourceNodeId)}
+    <CatalogToolbar label="搜索文件名、路径、书名或 ISBN" search={search} libraryId={libraryId} singleBook={Boolean(bookId)}
       onChange={change} refresh={() => { formats.refresh(); query.refresh(); }} loading={query.data === undefined} />
     <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
       {formats.data === null ? <Button variant="secondary" onClick={formats.refresh}>重新读取格式</Button> : (
@@ -171,7 +165,7 @@ export function ResourcesPanel() {
         options={[...resourceStates]} onChange={(value) => change({ state: value })} size="sm" />
       <Select<ResourceFilters['order']> className="!min-w-0 sm:w-48" triggerClassName="max-sm:!gap-1 max-sm:!px-2" ariaLabel={t('资源排序')} value={order}
         options={[...resourceOrders]} onChange={(value) => change({ order: value })} size="sm" menuWidth={224} />
-      {constrained && <Link className={actionLink + ' min-h-10 justify-end sm:ml-auto'} href={catalogHref('resources', { bookId, sourceNodeId })}>{t('清除筛选')}</Link>}
+      {constrained && <Link className={actionLink + ' min-h-10 justify-end sm:ml-auto'} href={catalogHref('resources', { bookId })}>{t('清除筛选')}</Link>}
     </div>
     {state === 'readable' && <p className={subtle}>{t('可读资源包含所有已启用且已就绪的资源，部分关联文件可能存在异常。')}</p>}
     {!query.data ? <CatalogState query={query} /> : (

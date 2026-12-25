@@ -68,7 +68,6 @@ from app.modules.library.application.resource_details import (
     ListResourceDetails,
     ResourceNavigationEnsurer,
 )
-from app.modules.library.application.source_browser import BrowseSourceNodes
 from app.modules.library.application.source_node_commands import (
     UpdateSourceNodeMetadata,
     UpdateSourceNodePresentation,
@@ -144,9 +143,6 @@ from app.modules.library.infrastructure.move_inventory import AnchoredMoveInspec
 from app.modules.library.infrastructure.move_topology import SqlAlchemyMoveTopology
 from app.modules.library.infrastructure.operation_management import (
     SqlAlchemyLibraryOperationManagement,
-)
-from app.modules.library.infrastructure.persistence.source_tree_repository import (
-    SqlAlchemySourceNodeRepository,
 )
 from app.modules.library.infrastructure.queries import SqlAlchemyLibraryQueries
 from app.modules.library.infrastructure.recognized_metadata import (
@@ -279,7 +275,8 @@ def admin_maintenance(db: Session, context: AuthorizationContext) -> AdminMainte
 
 def admin_analytics(db: Session, context: AuthorizationContext) -> AdminAnalytics:
     return AdminAnalytics(
-        SqlAlchemyAdminAnalytics(db, context, reader_v5_library_queries(db)), db_timestamp
+        SqlAlchemyAdminAnalytics(db, context, reader_v5_library_queries(db)),
+        db_timestamp,
     )
 
 
@@ -300,12 +297,9 @@ def file_move_planner(db: Session) -> PrepareFileMovePlan:
 def admin_folders(db: Session, context: AuthorizationContext) -> AdminFolders:
     return AdminFolders(
         SqlAlchemyAdminFolders(db, context),
-        BrowseSourceNodes(SqlAlchemySourceNodeRepository(db)),
-        file_move_planner(db),
         SqlAlchemyFileMoveOperations(db),
         db,
         now_timestamp_ms,
-        lambda: uuid4().hex,
     )
 
 

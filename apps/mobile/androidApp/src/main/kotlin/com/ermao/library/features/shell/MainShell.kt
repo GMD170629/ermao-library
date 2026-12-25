@@ -91,7 +91,7 @@ import com.ermao.library.features.administrativesettings.AdministrativeSettingsS
 import com.ermao.library.features.administrativesettings.AdministrativeSettingsSystemActions
 import com.ermao.library.features.administrativesettings.AdministrativeSettingsViewModel
 import com.ermao.library.features.administrativesettings.EmailKindleTab
-import com.ermao.library.features.administrativesettings.EmailKindleSnapshot
+import com.ermao.library.features.administrativesettings.KindleSettings
 import com.ermao.library.features.administrativesettings.KindleQueueSnapshot
 import com.ermao.library.features.administrativesettings.QueueStatus
 import com.ermao.library.features.administrativesettings.SharedAdministrativeSettingsAdapter
@@ -450,7 +450,7 @@ fun MainShell(
             administrativeViewModel.load(AdministrativeSettingsRoute.KindleQueue)
         }
     }
-    val emailAndKindleSnapshot = administrativeStates[meEmailAndKindleRoute]?.snapshot as? EmailKindleSnapshot
+    val kindleSettings = administrativeStates[meEmailAndKindleRoute]?.snapshot as? KindleSettings
     val kindleQueueSnapshot = administrativeStates[AdministrativeSettingsRoute.KindleQueue]?.snapshot as? KindleQueueSnapshot
     val administrativeSystemActions = rememberAdministrativeSettingsSystemActions()
     val currentBackStack = when (selectedTab) {
@@ -663,7 +663,7 @@ fun MainShell(
                         onOpenDownloads = { meBackStack.add(DownloadsCenterRoute) },
                         downloadStatus = downloadRecordsByResource.size.takeIf { it > 0 }?.toString(),
                         appVersion = BuildConfig.VERSION_NAME,
-                        emailAndKindleConfigured = emailAndKindleSnapshot?.kindle?.smtpConfigured == true,
+                        kindleConfigured = !kindleSettings?.recipient.isNullOrBlank(),
                         failedKindleTaskCount = kindleQueueSnapshot?.tasks?.count { it.status == QueueStatus.Failed } ?: 0,
                         isAdmin = session.authorization.isAdmin,
                         canManageSystem = session.authorization.canManageSystem,
@@ -673,6 +673,7 @@ fun MainShell(
                         onOpenKindleQueue = { meBackStack.add(AdministrativeSettingsRoute.KindleQueue) },
                         onOpenUsers = { meBackStack.add(AdministrativeSettingsRoute.Users) },
                         onOpenOpds = { meBackStack.add(AdministrativeSettingsRoute.Opds) },
+                        onOpenSmtp = { meBackStack.add(AdministrativeSettingsRoute.EmailKindle(EmailKindleTab.Smtp)) },
                         onOpenLogs = { meBackStack.add(AdministrativeSettingsRoute.Logs) },
                         onRetry = meViewModel::retryLoad,
                         modifier = Modifier.testTag("tab-me"),

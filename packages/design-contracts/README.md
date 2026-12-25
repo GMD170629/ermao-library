@@ -8,8 +8,13 @@ Platform adapters may map these values to CSS pixels, Compose dp/sp, SwiftUI poi
 Readium, or native controls. Safe areas, breakpoints, animation timing, system menu/sheet geometry,
 and Reader setting behavior do not belong in this contract.
 
-Version 1.2.0 aligns App actions with the approved Web mobile orange: `actionAccent`
-and `brandAccent` are both `#FF4F2A`, with `onAction` on filled primary actions.
+Version 1.3.0 adds `androidApp.colors` and `androidApp.metrics` to the Kotlin output.
+The Android app and the revised component gallery share the same Compose theme.
+It uses the Android action color for both `actionAccent` and `brandAccent` and
+applies the Android page inset and cover elevation. Web and iOS continue to use
+`colors.app`. Reader themes and typography stay independent of the Android app theme.
+
+Filled primary actions use `onAction` for their content.
 Page canvases use `canvas`, navigation surfaces use `navigation`, text inputs use
 `surface`, popup surfaces use `surfaceRaised`, and selections use `accentSoft`
 with `brandAccent` content. App action/selection colors are not contrast-threshold

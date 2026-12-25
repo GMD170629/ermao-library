@@ -127,9 +127,6 @@ def _catalog(
 
 Catalog = Annotated[AdminCatalog | Response, Depends(_catalog)]
 BookId = Annotated[str | None, Query(alias="bookId", min_length=1, max_length=191)]
-SourceNodeId = Annotated[
-    str | None, Query(alias="sourceNodeId", min_length=1, max_length=191)
-]
 Search = Annotated[str, Query(max_length=256)]
 Id = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=191)
@@ -185,13 +182,10 @@ def resource_formats(
     catalog: Catalog,
     library_id: LibraryId = None,
     book_id: BookId = None,
-    source_node_id: SourceNodeId = None,
 ) -> Annotated[SuccessEnvelope[list[str]] | Response, AccessErrors]:
     if isinstance(catalog, Response):
         return catalog
-    return SuccessEnvelope(
-        data=list(catalog.formats(library_id, book_id, source_node_id))
-    )
+    return SuccessEnvelope(data=list(catalog.formats(library_id, book_id)))
 
 
 @router.get("/resources", response_model=SuccessEnvelope[LibraryAdminResources])
@@ -199,7 +193,6 @@ def resources(
     catalog: Catalog,
     library_id: LibraryId = None,
     book_id: BookId = None,
-    source_node_id: SourceNodeId = None,
     search: Search = "",
     file_format: str | None = Query(
         default=None, alias="format", min_length=1, max_length=32
@@ -211,9 +204,7 @@ def resources(
 ) -> Annotated[SuccessEnvelope[LibraryAdminResources] | Response, AccessErrors]:
     if isinstance(catalog, Response):
         return catalog
-    query = ResourceQuery(
-        library_id, book_id, search, file_format, state, order, source_node_id
-    )
+    query = ResourceQuery(library_id, book_id, search, file_format, state, order)
     rows, more = catalog.resources(query, page, page_size)
     return SuccessEnvelope(
         data=LibraryAdminResources(

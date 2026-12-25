@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from app.core.exception_diagnostics import capture_exception
+from app.infrastructure.posix_files import posix
 from app.modules.library.application.source_browser import SourceAccessError
 from app.modules.library.domain.source_nodes import (
     SourceNodeRelativePath,
@@ -28,11 +29,11 @@ def open_library_directory(
     descriptors: list[int] = []
     try:
         try:
-            directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            directory = os.open(root, os.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW)
             descriptors.append(directory)
             for name in relative_path.split("/") if relative_path else ():
                 directory = os.open(
-                    name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory
+                    name, os.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW, dir_fd=directory
                 )
                 descriptors.append(directory)
         except FileNotFoundError as _caught_error:
@@ -61,7 +62,7 @@ def open_library_file(
     with open_library_directory(root, parent, probe=probe) as directory:
         try:
             descriptor = os.open(
-                name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory
+                name, os.O_RDONLY | posix.O_NOFOLLOW | posix.O_NONBLOCK, dir_fd=directory
             )
         except FileNotFoundError as _caught_error:
             capture_exception(

@@ -4,7 +4,8 @@ protocol AdministrativeSettingsClient: Sendable {
     func invalidatePendingResponses() async throws
     func loadManagementSummary() async throws -> AdministrativeManagementSummary
 
-    func loadEmailAndKindle() async throws -> EmailKindleSnapshot
+    func loadKindleSettings() async throws -> KindleSettings
+    func loadSMTPSettings() async throws -> SMTPSettings
     func saveKindle(_ settings: KindleSettings) async throws -> KindleSettings
     func saveSMTP(_ settings: SMTPSettings) async throws -> SMTPSettings
     func sendSMTPTest(_ settings: SMTPSettings) async throws

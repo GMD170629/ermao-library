@@ -40,17 +40,11 @@ from app.bootstrap.organize import (
 from app.bootstrap.organize import (
     update_organize_policy_command as persist_organize_policy,
 )
-from app.core.authorization import AuthorizationContext
 from app.core.database_errors import is_database_busy_error
 from app.core.exception_diagnostics import (
     capture_exception,
     exception_diagnostic_boundary,
     record_exception,
-)
-from app.modules.organize.application.admin_selection import (
-    ProviderRequired,
-    SelectionChanged,
-    SelectionRun,
 )
 from app.modules.organize.application.commands import (
     InvalidOrganizeRequestError,
@@ -226,10 +220,9 @@ def create_organize_run(
         if existing:
             return organize_runs.run_view(existing)
 
-    result = _queue_run(
+    run_id, queued_count = _queue_run(
         db, normalized_trigger, key, selected, policy["rules"], targets, providers
     )
-    run_id, queued_count = result.run_id, result.queued
     persisted_run = get_organize_run(db, run_id)
     db.close()
     return persisted_run or {
@@ -237,32 +230,6 @@ def create_organize_run(
         "status": "RUNNING" if queued_count else "COMPLETED",
         "queuedCount": queued_count,
     }
-
-
-def queue_selected_organize_run(
-    db: Session, context: AuthorizationContext, ids: tuple[str, ...]
-) -> SelectionRun:
-    if not context.can_manage_system:
-        raise PermissionError("SYSTEM_MANAGER_REQUIRED")
-    resources = organize_eligibility.first_enabled_resources(db, ids, scope=context)
-    if not ids or len(resources) != len(ids):
-        raise SelectionChanged
-    providers = tuple(enabled_metadata_provider_ids(db))
-    if not providers:
-        raise ProviderRequired
-    rules = get_organize_policy(db)["rules"]
-    db.close()
-    # An empty or stale selection may never expand to a whole-library scan.
-    targets = tuple((key, resources[key], ("MANUAL_SELECTED",)) for key in ids)
-    return _queue_run(
-        db,
-        "MANUAL",
-        _run_dedupe_key("MANUAL", list(ids)),
-        list(ids),
-        rules,
-        targets,
-        providers,
-    )
 
 
 def _queue_run(
@@ -273,7 +240,7 @@ def _queue_run(
     rules: dict[str, bool],
     targets: tuple[tuple[str, str, tuple[str, ...]], ...],
     providers: tuple[str, ...],
-) -> SelectionRun:
+) -> tuple[str, int]:
     run_id = _id("organize_run")
     plans = tuple(
         PreparedOrganizeJobEnqueue(
@@ -298,7 +265,7 @@ def _queue_run(
         timestamp=_now(),
         job_plans=plans,
     )
-    return SelectionRun(run_id, accepted)
+    return run_id, accepted
 
 
 def cancel_organize_job(db: Session, job_id: str) -> dict[str, Any]:

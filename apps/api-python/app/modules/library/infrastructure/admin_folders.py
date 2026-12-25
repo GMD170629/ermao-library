@@ -1,17 +1,14 @@
 """Library scope, live manager authorization and move list projections."""
 
-import os
-import sys
-
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, load_only
 
 from app.core.authorization import ACTIVE_STATUS, authorization_context
 from app.core.library_lifecycle import lock_active_library
-from app.models import Library, LibrarySourceNode
+from app.models import Library
 from app.models.auth import User
 from app.modules.library.application.admin_folders import MANAGER_MOVES, FolderMove
-from app.modules.library.application.file_move_plans import FileMovePlan, MoveActor
+from app.modules.library.application.file_move_plans import MoveActor
 from app.modules.library.domain.file_moves import FileMoveError
 from app.modules.library.infrastructure.admin_predicates import manager_move_scope
 from app.modules.library.infrastructure.admin_scope import AdminLibraryScope
@@ -63,39 +60,11 @@ def recheck_manager_move(db: Session, actor: MoveActor) -> MoveActor:
 
 
 class SqlAlchemyAdminFolders(AdminLibraryScope):
-    can_move = (
-        sys.platform in {"linux", "darwin"}
-        and os.open in os.supports_dir_fd
-        and hasattr(os, "O_NOFOLLOW")
-    )
-
     def enabled(self, library_id: str) -> bool:
         return (
             self.db.scalar(self._libraries(library_id).where(Library.enabled.is_(True)))
             is not None
         )
-
-    def validate_targets(self, plan: FileMovePlan) -> None:
-        root_move = plan.moves[-1]
-        parent = root_move.destination_inspection.parent_relative_path
-        targets = {move.destination.relative_path for move in plan.moves}
-        targets.update(root_move.destination_inspection.missing_directories)
-        indexed = dict(
-            self.db.execute(
-                select(
-                    LibrarySourceNode.relative_path, LibrarySourceNode.physical_kind
-                ).where(
-                    LibrarySourceNode.library_id == root_move.destination.library_id,
-                    LibrarySourceNode.relative_path.in_(targets | {parent}),
-                )
-            )
-            .tuples()
-            .all()
-        )
-        if targets.intersection(indexed):
-            raise FileMoveError("DESTINATION_INDEX_CHANGED")
-        if parent and indexed.get(parent) != "DIRECTORY":
-            raise FileMoveError("DESTINATION_PARENT_NOT_INDEXED")
 
     def reserve(self, library_id: str) -> None:
         if not lock_active_library(self.db, library_id):

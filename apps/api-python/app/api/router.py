@@ -34,9 +34,6 @@ from app.modules.media.presentation.http import router as media_router
 from app.modules.metadata.presentation.http import router as metadata_router
 from app.modules.mobile.presentation.http import router as mobile_router
 from app.modules.opds.presentation.settings_http import router as opds_settings_router
-from app.modules.organize.presentation.admin_selection import (
-    router as admin_selection_router,
-)
 from app.modules.organize.presentation.http import router as organize_router
 from app.modules.reader.presentation.router import router as reader_router
 from app.modules.shelf.presentation.http import router as shelf_router
@@ -67,7 +64,6 @@ api_router.include_router(transfers_router)
 api_router.include_router(sources_router)
 api_router.include_router(feedback_router)
 api_router.include_router(shelf_router)
-api_router.include_router(admin_selection_router)
 api_router.include_router(organize_router)
 api_router.include_router(kindle_router, tags=["kindle"])
 

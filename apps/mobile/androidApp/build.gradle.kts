@@ -16,7 +16,7 @@ android {
         minSdk = libs.versions.android.min.sdk.get().toInt()
         targetSdk = libs.versions.android.target.sdk.get().toInt()
         versionCode = 25
-        versionName = "1.8.0"
+        versionName = "1.8.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -25,6 +25,12 @@ android {
     }
 
     buildTypes {
+        create("showcase") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".showcase"
+            versionNameSuffix = "-showcase"
+            matchingFallbacks += "debug"
+        }
         create("beta") {
             initWith(getByName("release"))
             applicationIdSuffix = ".beta"
@@ -61,6 +67,12 @@ android {
     }
 
     sourceSets.named("beta") {
+        kotlin.directories.add("src/release/kotlin")
+    }
+
+    sourceSets.named("showcase") {
+        // Use the offline fixture adapter, never the development login defaults.
+        kotlin.directories.add("src/debug/kotlin/com/ermao/library/visual")
         kotlin.directories.add("src/release/kotlin")
     }
 

@@ -96,10 +96,12 @@ class UpdatePreparation:
                 reason = self.reason(candidate, packages)
                 if reason:
                     raise UpdateError(reason)
+                environment = self.environment
+                assert environment is not None
                 package = next(
                     p
                     for p in packages
-                    if p.environment.platform == self.environment.platform
+                    if p.environment.platform == environment.platform
                     and p.format == self.protocol
                 )
                 return self.worker.submit(package)

@@ -131,21 +131,8 @@ fun ErmaoLibraryRoot(
             modifier = modifier,
         )
         is AppSession.SignedOut, is AppSession.Authenticating,
-        is AppSession.SessionExpired, is AppSession.AccountDisabled -> LoginEntry(state, actions, null, modifier)
-        is AppSession.LoginFailed -> LoginEntry(
-            state.copy(loginForm = state.loginForm.copy(invalidCredentials = session.failureCode == INVALID_CREDENTIALS)),
-            actions,
-            LoginEntryAlert.ServerUnavailable.takeIf {
-                state.operationErrorKind in setOf(
-                    com.ermao.library.shared.core.network.AppErrorKind.NetworkUnavailable,
-                    com.ermao.library.shared.core.network.AppErrorKind.Timeout,
-                    com.ermao.library.shared.core.network.AppErrorKind.ServiceUnavailable,
-                    com.ermao.library.shared.core.network.AppErrorKind.NotFoundOrUnavailable,
-                    com.ermao.library.shared.core.network.AppErrorKind.ServerFailure,
-                )
-            },
-            modifier,
-        )
+        is AppSession.SessionExpired, is AppSession.AccountDisabled, is AppSession.LoginFailed ->
+            LoginEntry(state, actions, null, modifier)
         is AppSession.Authenticated -> key(state.shellEpoch) {
             if (
                 personalSettingsRepository != null &&
@@ -232,6 +219,12 @@ private fun LoginEntry(
     modifier: Modifier,
     canClose: Boolean = false,
 ) {
+    val reason = when (val session = state.session) {
+        is AppSession.ServerConnectionFailed -> session.reasonCode
+        is AppSession.IncompatibleServer -> session.reasonCode
+        is AppSession.LoginFailed -> session.reasonCode
+        else -> null
+    }
     LoginScreen(
         profiles = state.serverProfiles,
         currentProfileId = state.loginProfileId,
@@ -240,12 +233,15 @@ private fun LoginEntry(
         isAuthenticating = state.operationInProgress,
         alert = alert.takeUnless {
             state.mobileAccess.checking || state.mobileAccess.message != null || state.mobileAccess.webAddress != null ||
-                state.operationErrorCode?.startsWith("FNOS_") == true
+                state.operationErrorCode == "FNOS_LOGIN_REQUIRED"
         },
         mobileAccess = actions.mobileAccess,
         accessState = state.mobileAccess,
-        unexpectedFailure = state.operationErrorCode == "RUNTIME_FAILURE",
-        accountDisabled = state.session is AppSession.AccountDisabled,
+        failureReason = state.operationErrorCode?.let { reason ?: "LOGIN_FAILED" }.takeUnless {
+            state.loginForm.invalidCredentials || state.operationInProgress ||
+                it in setOf("FNOS_LOGIN_REQUIRED", "INVALID_CREDENTIALS")
+        },
+        accountDisabled = state.session is AppSession.AccountDisabled && state.operationErrorCode == "ACCOUNT_DISABLED",
         onServerAddressChanged = actions.onLoginServerAddressChanged,
         onAccountChanged = actions.onLoginAccountChanged,
         onPasswordChanged = actions.onLoginPasswordChanged,

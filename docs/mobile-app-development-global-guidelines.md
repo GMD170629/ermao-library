@@ -22,7 +22,9 @@
 
 ## 当前视觉与平台规则
 
-App Shell 使用 light-only 主题；`actionAccent` 是全页唯一实心 CTA 与交互文字的品牌角色，按 v1.2.0 产品配色验收。Reader 另有 Day、Warm、Green、Night、Black 主题及 Reader System 模式。正文可读性、危险语义、Cover 2:3、进度分离和布局度量从生成合同读取；不要在文档或代码复制 token 数值。
+App Shell 使用 light-only 主题。全页唯一的实心主操作和交互文字使用 `actionAccent`。Android 主应用与「二毛样板」新版共用 `WarmPageTheme` 的配色、排版和组件度量，Android 专用色值和尺寸由视觉契约的 `androidApp` 提供。iOS 和 Web 沿用 `colors.app`。
+
+Reader 另有 Day、Warm、Green、Night、Black 主题及 Reader System 模式。正文可读性、危险语义、封面宽高比、进度分离和布局度量从生成契约读取，避免在文档或代码中复制数值。
 
 Android 当前入口包括 `WarmPageTheme`、`WarmPageTokens`、`WarmPageScaffolds`、`WarmPageActions`、`WarmPageNavigation` 和 feature 内容组件；iOS 入口包括 `AppTheme`、`BrandedControls`、`ContentComponents` 和 feature views。Android `WarmPageNavigationSuite` 与 iOS 紧凑 `RootTabControls` 仍需保持系统 inset、返回、键盘和无障碍语义。
 
@@ -79,6 +81,8 @@ iOS 平台构建使用 `iphoneos`/`iosArm64` 工具链，设备测试和运行�
 
 ## 管理设置
 
+- Android 和 iOS 的「我的」页从 KMP `visibleSettingsGroups` 读取分组、顺序和可见项。手机端按 Web 设置的分组整理已有能力，下载中心和只读的当前服务器信息放在「本机」，「关于」单独收尾。
+- Kindle 收件邮箱和发送队列属于用户设置。阅读服务（OPDS）与发件服务（SMTP）在系统设置中直接打开，系统日志归入系统维护。收件邮箱与 SMTP 分别加载和保存，个人「已配置」状态取自收件邮箱。
 - 用户列表、详情、新增、编辑继续复用 KMP `toManagedUser`；仅增加头像展示元数据的显式字段接纳及字符串校验，不放宽全局响应检查，也不改变 `avatarUrl` 语义。
 - `OpdsSettings.initialPublicBaseUrl` 统一管理默认地址规则，通过 `initialOpdsPublicBaseUrl` 公共接口供两端调用；已有公开地址优先，否则使用当前服务器地址并保留部署路径。后端是目录地址唯一生成者，不在 Swift 或 Android 另写规则。
 - 两端开关切换后立即提交，删除关闭确认弹窗、顶部保存按钮、未保存提示与运行状态展示。公开 URL 在键盘完成或失焦时提交，未修改的值不请求。

@@ -23,10 +23,13 @@ export function SettingsLoader<T>({ load, message, children }: {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    void load(signal).then((value) => {
-      if (!signal.aborted) setResult({ attempt, load, ready: { value, signal } });
-    }).catch(() => {
-      if (!signal.aborted) setResult({ attempt, load, ready: null });
+    queueMicrotask(() => {
+      if (signal.aborted) return;
+      void load(signal).then((value) => {
+        if (!signal.aborted) setResult({ attempt, load, ready: { value, signal } });
+      }).catch(() => {
+        if (!signal.aborted) setResult({ attempt, load, ready: null });
+      });
     });
     return () => controller.abort();
   }, [load, attempt]);

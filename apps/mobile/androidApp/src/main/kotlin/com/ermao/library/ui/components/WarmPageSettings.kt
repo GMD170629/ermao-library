@@ -126,7 +126,7 @@ fun WarmSettingsScaffold(
 /** A section label and its flat group of rows. */
 @Composable
 fun WarmSettingsSection(
-    title: String,
+    title: String?,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -134,24 +134,27 @@ fun WarmSettingsSection(
     Column(
         modifier = modifier.fillMaxWidth(),
     ) {
-        Text(
-            text = title,
-            style = theme.typography.headline,
-            color = theme.colors.textPrimary,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = theme.components.settings.horizontalInset,
-                    end = theme.components.settings.horizontalInset,
-                    top = theme.components.settings.sectionSpacing,
-                    bottom = theme.components.settings.sectionHeaderBottomSpacing,
-                )
-                .semantics { heading() },
-        )
+        if (title != null) {
+            Text(
+                text = title,
+                style = theme.typography.label,
+                color = theme.colors.textSecondary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = theme.components.settings.horizontalInset,
+                        end = theme.components.settings.horizontalInset,
+                        top = theme.components.settings.sectionSpacing,
+                        bottom = theme.components.settings.sectionHeaderBottomSpacing,
+                    )
+                    .semantics { heading() },
+            )
+        } else {
+            Spacer(Modifier.heightIn(min = theme.components.settings.sectionSpacing))
+        }
         content()
     }
 }
-
 @Composable
 private fun SettingsLeadingIcon(icon: ImageVector, enabled: Boolean) {
     val theme = WarmPageThemeValues

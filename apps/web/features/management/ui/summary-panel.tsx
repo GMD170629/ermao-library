@@ -84,14 +84,13 @@ export function SummaryPanel() {
           <FolderCog size={17} /> {t('管理书库来源')} <ArrowUpRight size={15} />
         </Link>}
       </Toolbar>
-      {!libraries || !totals ? <QueryState failed={libraries === null} retry={query.refresh} /> :
+      {!libraries || !totals ? <QueryState message="读取数据分析失败" failed={libraries === null} retry={query.refresh} /> :
         !libraries.length ? <NoLibraries /> : <>
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             <Metric label="书库" icon={<LibraryBig size={18} />} value={formatNumber(libraries.length)} />
             <Metric label="全部图书" icon={<BookOpen size={18} />} value={formatNumber(totals.books)} href={catalogHref('table')} />
             <Metric label="可读资源" icon={<Rows3 size={18} />} value={formatNumber(totals.resources)} />
-            <Metric label="近 7 天新增" icon={<PlusCircle size={18} />} value={formatNumber(totals.added)}
-              href={catalogHref('changes', { kind: 'added', days: '7' })} />
+            <Metric label="近 7 天新增" icon={<PlusCircle size={18} />} value={formatNumber(totals.added)} />
           </div>
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1.85fr)_minmax(270px,1fr)]">
             <section className={panel + ' px-5 pt-5 sm:px-6 sm:pt-6'}>

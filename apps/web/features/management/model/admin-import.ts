@@ -1,48 +1,10 @@
-import { catalogHref, commonFilters } from './admin-catalog';
+import { catalogHref } from './admin-catalog';
 
-type Params = Pick<URLSearchParams, 'get'>;
 export const pageSize = 20;
-export const organizeLimit = 100;
-export const organizeModes = [
-  { value: 'rules', label: '按规则推荐' },
-  { value: 'all', label: '全部可整理' }
-] as const;
-
-export function candidateFilters(params: Params) {
-  return {
-    ...commonFilters(params),
-    mode: organizeModes.find(({ value }) => params.get('mode') === value)?.value ?? 'rules'
-  };
-}
-
-export function folderHref(libraryId: string, parentId = '', p = 1) {
-  return catalogHref('folders', { libraryId, parentId, p });
-}
-
 export function taskHref(taskId: string | null, libraryId = '', query?: {
   keyword?: string; state?: string; pageSize?: number; p?: number;
 }) {
   return catalogHref('tasks', { taskId: taskId || undefined, libraryId, ...query });
-}
-
-function extension(name: string) {
-  const dot = name.lastIndexOf('.');
-  return dot > 0 ? name.slice(dot).toLowerCase() : '';
-}
-
-export function moveInputError(source: string, directory: string, name: string, folder: boolean) {
-  if (name.includes('/')) return '名称中不能包含 /，请在目标目录中填写路径。';
-  const parts = directory ? directory.split('/') : [];
-  if ([...parts, name].some((part) => !part.trim() || /[\\:*?"<>|]|[ .]$/.test(part))) {
-    return moveProblem('INVALID_RELATIVE_PATH');
-  }
-  if (folder && (directory === source || directory.startsWith(source + '/'))) {
-    return moveProblem('SOURCE_DESTINATION_OVERLAP');
-  }
-  if (!folder && extension(name) !== extension(source.slice(source.lastIndexOf('/') + 1))) {
-    return moveProblem('EXTENSION_CHANGE');
-  }
-  return '';
 }
 
 export const moveLabels = {
@@ -95,7 +57,7 @@ export function moveProblem(code: string) {
     case 'SOURCE_CHANGED':
     case 'DESTINATION_CHANGED':
     case 'SOURCE_INDEX_CHANGED':
-      return '预览已过期或文件已变化，请刷新目录后重新预览。';
+      return '移动未完成，请检查原文件和目标目录。';
     case 'RESOURCE_NOT_FOUND':
     case 'AUTHORIZATION_REVOKED':
       return '书库、文件或任务已不可用，请检查访问权限。';

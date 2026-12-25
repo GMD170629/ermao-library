@@ -5,12 +5,12 @@ enum AdministrativeCopyKey: String, CaseIterable, Sendable {
     case userName, initialPassword, initialPasswordHint, interfaceLanguage, managementPermissions, libraryPermissions, adminPermissionsHint, managementPermissionsHint, emptyPermissionsHint, manualImportsHint, createdAt, resetSessionsHint, deleteAccountConfirmation, permanentDeleteHint, discardUserChanges, discardChanges, back
     case managementTitle, librarySection, organizeSection, serviceSection, systemSection
     case librarySources, importTasks, importPreferences, organizeQueue
-    case metadataProviders, usersPermissions, emailKindle, kindleQueue, opds
+    case metadataProviders, usersPermissions, sendToKindle, kindleQueue, opds, outgoingMail
     case workDetailOrder, systemLogs, enhancedAbout
     case loading, retry, save, saved, cancel, delete, remove, add, edit, done, close
     case all, active, failed, error, completed, enabled, disabled, available, unavailable, manual, undone
     case search, empty, unknown, test, testing, refresh, rescan, clearCompleted
-    case kindleTab, smtpTab, kindleRecipient, kindleSendEnabled, kindleFormat, subjectTemplate
+    case kindleRecipient, kindleSendEnabled, kindleFormat, subjectTemplate
     case smtpEnabled, smtpHost, smtpPort, smtpEncryption, noEncryption, senderEmail, senderName, maximumAttachment, username, password
     case passwordConfigured, sendTestEmail, smtpTestSucceeded, saveKindle, saveSMTP
     case kindleQueueTitle, sending, sent, queued, taskCancel, taskRetry, taskDelete
@@ -52,7 +52,7 @@ enum AdministrativeCopyKey: String, CaseIterable, Sendable {
     case confidenceThreshold, autoApply, testProviders, saveConfiguration
     case providerConfigurationTitle, apiBaseURL, apiKey, userAgent, accessToken, model, configurationItem, keepSecretHint, countryRegion
     case languageCode, rateLimit, connectionTest, saveAndTest, connected, responseTime
-    case opdsTitle, opdsEnabled, serviceStatus, running, stopped, publicBaseURL, catalogURL
+    case opdsEnabled, serviceStatus, running, stopped, publicBaseURL, catalogURL
     case opdsInstructions, copy, copied, viewCatalogURL, copyCatalogURL
     case workOrderTitle, workOrderHint, restoreDefault, saveOrder
     case overview, ebook, comic, audiobook, chaptersContent
@@ -138,8 +138,8 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .serviceSection: "Services", .systemSection: "System", .librarySources: "Library Sources",
         .importTasks: "Import Tasks", .importPreferences: "Import Preferences", .organizeQueue: "Smart Organization",
         .metadataProviders: "Metadata Providers",
-        .usersPermissions: "Users & Permissions", .emailKindle: "Email & Kindle",
-        .kindleQueue: "Kindle Send Queue", .opds: "OPDS",
+        .usersPermissions: "Users & Permissions", .sendToKindle: "Send to Kindle",
+        .kindleQueue: "Kindle Send Queue", .opds: "Reader access (OPDS)", .outgoingMail: "Outgoing mail (SMTP)",
         .workDetailOrder: "Work Detail Order", .systemLogs: "System Logs",
         .enhancedAbout: "About Ermao Library", .loading: "Loading…", .retry: "Retry", .save: "Save",
         .saved: "Saved", .cancel: "Cancel", .delete: "Delete", .remove: "Remove", .add: "Add",
@@ -148,8 +148,8 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .manual: "Manual", .undone: "Undone",
         .available: "Available", .unavailable: "Unavailable", .search: "Search", .empty: "No items",
         .unknown: "Unknown", .test: "Test", .testing: "Testing…", .refresh: "Refresh",
-        .rescan: "Rescan", .clearCompleted: "Clear Completed", .kindleTab: "Kindle", .smtpTab: "SMTP",
-        .kindleRecipient: "Kindle Recipient", .kindleSendEnabled: "Send to Kindle Enabled",
+        .rescan: "Rescan", .clearCompleted: "Clear Completed",
+        .kindleRecipient: "Kindle email address", .kindleSendEnabled: "Send to Kindle Enabled",
         .kindleFormat: "File Format", .subjectTemplate: "Subject Template", .smtpEnabled: "Enable SMTP",
         .smtpHost: "SMTP Host", .smtpPort: "Port", .smtpEncryption: "Encryption", .noEncryption: "None", .senderEmail: "Sender Email",
         .senderName: "Sender Name", .maximumAttachment: "Maximum Attachment (MB)",
@@ -227,7 +227,7 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .accessToken: "Access Token", .model: "Model", .configurationItem: "Configuration Item", .keepSecretHint: "Configured; leave blank to keep unchanged",
         .countryRegion: "Country/Region", .languageCode: "Language", .rateLimit: "Automatic Recognition Rate",
         .connectionTest: "Connection Test", .saveAndTest: "Save and Test", .connected: "Connected",
-        .responseTime: "Response Time", .opdsTitle: "OPDS", .opdsEnabled: "Enable OPDS Service",
+        .responseTime: "Response Time", .opdsEnabled: "Enable OPDS Service",
         .serviceStatus: "Service Status", .running: "Running", .stopped: "Stopped",
         .publicBaseURL: "Public Base URL", .catalogURL: "Catalog URL",
         .opdsInstructions: "Add the catalog URL to an OPDS 1.2 compatible reader. The client will discover and sync library content.",
@@ -283,16 +283,16 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .managementTitle: "管理", .librarySection: "书库", .organizeSection: "整理", .serviceSection: "服务",
         .systemSection: "系统", .librarySources: "书库来源", .importTasks: "导入任务", .importPreferences: "导入偏好",
         .organizeQueue: "智能整理", .metadataProviders: "元数据提供者",
-        .usersPermissions: "用户与权限", .emailKindle: "邮件与 Kindle", .kindleQueue: "Kindle 发送队列",
-        .opds: "OPDS", .workDetailOrder: "作品详情顺序",
+        .usersPermissions: "用户与权限", .sendToKindle: "Kindle 推送", .kindleQueue: "Kindle 发送队列",
+        .opds: "阅读服务（OPDS）", .outgoingMail: "发件服务（SMTP）", .workDetailOrder: "作品详情顺序",
         .systemLogs: "系统日志", .enhancedAbout: "关于二毛图书", .loading: "正在加载…", .retry: "重试",
         .save: "保存", .saved: "已保存", .cancel: "取消", .delete: "删除", .remove: "移除", .add: "新增",
         .edit: "编辑", .done: "完成", .close: "关闭", .all: "全部", .active: "进行中", .failed: "失败", .error: "错误",
         .completed: "已完成", .enabled: "已启用", .disabled: "已停用", .available: "可用", .unavailable: "不可用",
         .manual: "手动", .undone: "已撤销",
         .search: "搜索", .empty: "暂无内容", .unknown: "未知", .test: "测试", .testing: "测试中…",
-        .refresh: "刷新", .rescan: "重新扫描", .clearCompleted: "清理已完成", .kindleTab: "Kindle", .smtpTab: "SMTP",
-        .kindleRecipient: "Kindle 接收地址", .kindleSendEnabled: "启用发送到 Kindle", .kindleFormat: "文件格式",
+        .refresh: "刷新", .rescan: "重新扫描", .clearCompleted: "清理已完成",
+        .kindleRecipient: "Kindle 收件邮箱", .kindleSendEnabled: "启用发送到 Kindle", .kindleFormat: "文件格式",
         .subjectTemplate: "主题模板", .smtpEnabled: "启用 SMTP", .smtpHost: "SMTP 主机", .smtpPort: "端口",
         .smtpEncryption: "加密方式", .noEncryption: "无", .senderEmail: "发件邮箱", .username: "用户名", .password: "密码",
         .senderName: "发件人名称", .maximumAttachment: "最大附件（MB）",
@@ -355,7 +355,7 @@ struct AdministrativeCopyCatalog: Equatable, Sendable {
         .apiBaseURL: "API 地址", .apiKey: "API 密钥", .userAgent: "用户代理",
         .accessToken: "访问令牌", .model: "模型", .configurationItem: "配置项", .keepSecretHint: "已配置，留空不修改", .countryRegion: "国家/地区",
         .languageCode: "语言", .rateLimit: "自动识别限流", .connectionTest: "连接测试", .saveAndTest: "保存并测试",
-        .connected: "连接正常", .responseTime: "响应时间", .opdsTitle: "OPDS", .opdsEnabled: "启用 OPDS 服务",
+        .connected: "连接正常", .responseTime: "响应时间", .opdsEnabled: "启用 OPDS 服务",
         .serviceStatus: "服务状态", .running: "运行中", .stopped: "已停止", .publicBaseURL: "服务基础地址",
         .catalogURL: "目录地址", .opdsInstructions: "使用支持 OPDS 1.2 的第三方客户端或阅读器，添加上方目录地址后即可同步书库内容。",
         .copy: "复制", .copied: "已复制", .viewCatalogURL: "查看目录地址", .copyCatalogURL: "复制目录地址",

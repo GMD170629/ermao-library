@@ -116,7 +116,7 @@ export function HealthReport({ tab }: { tab: ReportTab }) {
             </h2>
             <p className={subtle + ' mt-1'}>{hint}</p>
           </div>
-          {!editable && <Link className={actionLink + ' min-h-10'} href={catalogHref('issues', { issue: 'import', libraryId })}>
+          {!editable && <Link className={actionLink + ' min-h-10'} href={catalogHref('tasks', { state: 'FAILED', libraryId })}>
             <FileWarning size={16} />{t('查看导入失败记录')}
           </Link>}
         </header>

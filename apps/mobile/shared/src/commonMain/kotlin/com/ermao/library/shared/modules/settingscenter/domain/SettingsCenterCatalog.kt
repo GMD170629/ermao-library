@@ -2,11 +2,10 @@ package com.ermao.library.shared.modules.settingscenter.domain
 
 /** Stable groups used to render the settings center on every mobile platform. */
 enum class SettingsGroupId(val wireValue: String) {
-    ACCOUNT("account"),
-    READING_AND_STORAGE("readingAndStorage"),
-    CONNECTED_SERVICES("connectedServices"),
-    SYSTEM_MANAGEMENT("systemManagement"),
-    PREFERENCES("preferences"),
+    USER_SETTINGS("user"),
+    SYSTEM_SETTINGS("system"),
+    SYSTEM_MAINTENANCE("maintenance"),
+    DEVICE("device"),
     PRODUCT("product"),
 }
 
@@ -19,8 +18,10 @@ enum class SettingsItemId(val wireValue: String) {
     KINDLE_QUEUE("kindleQueue"),
     USERS("users"),
     OPDS("opds"),
+    SMTP("smtp"),
     LOGS("logs"),
     LANGUAGE("language"),
+    CURRENT_SERVER("currentServer"),
     ABOUT("about"),
 }
 
@@ -51,28 +52,26 @@ data class SettingsCatalogGroup(
 object SettingsCenterCatalog {
     val groups: List<SettingsCatalogGroup> = listOf(
         SettingsCatalogGroup(
-            id = SettingsGroupId.ACCOUNT,
-            itemIds = listOf(SettingsItemId.PROFILE, SettingsItemId.SECURITY),
-        ),
-        SettingsCatalogGroup(
-            id = SettingsGroupId.READING_AND_STORAGE,
-            itemIds = listOf(SettingsItemId.DOWNLOADS),
-        ),
-        SettingsCatalogGroup(
-            id = SettingsGroupId.CONNECTED_SERVICES,
-            itemIds = listOf(SettingsItemId.EMAIL_KINDLE, SettingsItemId.KINDLE_QUEUE),
-        ),
-        SettingsCatalogGroup(
-            id = SettingsGroupId.SYSTEM_MANAGEMENT,
+            id = SettingsGroupId.USER_SETTINGS,
             itemIds = listOf(
-                SettingsItemId.USERS,
-                SettingsItemId.OPDS,
-                SettingsItemId.LOGS,
+                SettingsItemId.PROFILE,
+                SettingsItemId.SECURITY,
+                SettingsItemId.LANGUAGE,
+                SettingsItemId.EMAIL_KINDLE,
+                SettingsItemId.KINDLE_QUEUE,
             ),
         ),
         SettingsCatalogGroup(
-            id = SettingsGroupId.PREFERENCES,
-            itemIds = listOf(SettingsItemId.LANGUAGE),
+            id = SettingsGroupId.SYSTEM_SETTINGS,
+            itemIds = listOf(SettingsItemId.USERS, SettingsItemId.OPDS, SettingsItemId.SMTP),
+        ),
+        SettingsCatalogGroup(
+            id = SettingsGroupId.SYSTEM_MAINTENANCE,
+            itemIds = listOf(SettingsItemId.LOGS),
+        ),
+        SettingsCatalogGroup(
+            id = SettingsGroupId.DEVICE,
+            itemIds = listOf(SettingsItemId.DOWNLOADS, SettingsItemId.CURRENT_SERVER),
         ),
         SettingsCatalogGroup(
             id = SettingsGroupId.PRODUCT,
@@ -93,6 +92,7 @@ object SettingsCenterCatalog {
     private fun accessRequirementFor(itemId: SettingsItemId): SettingsAccessRequirement = when (itemId) {
         SettingsItemId.USERS -> SettingsAccessRequirement.ADMIN
         SettingsItemId.OPDS,
+        SettingsItemId.SMTP,
         SettingsItemId.LOGS,
         -> SettingsAccessRequirement.SYSTEM_MANAGER
         else -> SettingsAccessRequirement.AUTHENTICATED
@@ -116,3 +116,9 @@ fun visibleSettingsItems(
     isAdmin: Boolean,
     canManageSystem: Boolean,
 ): List<SettingsItemId> = visibleSettingsCatalog(isAdmin, canManageSystem).map(SettingsCatalogEntry::itemId)
+
+/** Both native lists omit headings that have no visible rows. */
+fun visibleSettingsGroups(isAdmin: Boolean, canManageSystem: Boolean): List<SettingsCatalogGroup> =
+    visibleSettingsCatalog(isAdmin, canManageSystem)
+        .groupBy(SettingsCatalogEntry::groupId, SettingsCatalogEntry::itemId)
+        .map { (id, items) -> SettingsCatalogGroup(id, items) }

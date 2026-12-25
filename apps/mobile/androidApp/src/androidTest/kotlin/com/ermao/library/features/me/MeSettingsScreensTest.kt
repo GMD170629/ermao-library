@@ -86,12 +86,15 @@ class MeSettingsScreensTest {
                     onLogout = {},
                     downloadStatus = "3",
                     appVersion = "1.2.3",
-                    emailAndKindleConfigured = true,
+                    kindleConfigured = true,
                     failedKindleTaskCount = 2,
                     isAdmin = true,
                     canManageSystem = true,
+                    onOpenEmailAndKindle = { opened.value = "kindle" },
+                    onOpenKindleQueue = { opened.value = "queue" },
                     onOpenUsers = { opened.value = "users" },
                     onOpenOpds = { opened.value = "opds" },
+                    onOpenSmtp = { opened.value = "smtp" },
                     onOpenLogs = { opened.value = "logs" },
                 )
             }
@@ -106,20 +109,39 @@ class MeSettingsScreensTest {
         compose.onNodeWithTag("settings-row-profile").assertIsDisplayed().assertHasClickAction().performClick()
         compose.runOnIdle { assertEquals("profile", opened.value) }
 
-        listOf(
+        val rows = listOf(
             "settings-row-security",
-            "settings-row-downloads",
+            "settings-row-language",
             "settings-row-email-kindle",
             "settings-row-kindle-queue",
             "settings-row-users",
             "settings-row-opds",
+            "settings-row-smtp",
             "settings-row-logs",
+            "settings-row-downloads",
             "settings-row-value-server",
-            "settings-row-language",
             "settings-row-about",
-        ).forEach { tag ->
+        )
+        rows.zipWithNext().forEach { (first, second) ->
+            val firstTop = compose.onNodeWithTag(first).getUnclippedBoundsInRoot().top
+            val secondTop = compose.onNodeWithTag(second).getUnclippedBoundsInRoot().top
+            assertTrue("$first must precede $second", firstTop < secondTop)
+        }
+        mapOf(
+            "settings-row-email-kindle" to "kindle",
+            "settings-row-kindle-queue" to "queue",
+            "settings-row-users" to "users",
+            "settings-row-opds" to "opds",
+            "settings-row-smtp" to "smtp",
+            "settings-row-logs" to "logs",
+        ).forEach { (tag, destination) ->
+            compose.onNodeWithTag(tag).performScrollTo().assertHasClickAction().performClick()
+            compose.runOnIdle { assertEquals(destination, opened.value) }
+        }
+        rows.forEach { tag ->
             compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
         }
+        saveFixtureDisplay("settings-ui", "account-bottom")
         val scrolledTitleHeight = compose.onNodeWithTag("warm-page-title")
             .getUnclippedBoundsInRoot().height
         assertTrue(

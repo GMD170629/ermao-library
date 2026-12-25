@@ -54,7 +54,6 @@ class ResourceQuery:
     format: str | None
     state: ResourceFilter
     order: ResourceOrder
-    source_node_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,7 +104,6 @@ class CatalogReader(Protocol):
         self,
         library_id: str | None,
         book_id: str | None,
-        source_node_id: str | None = None,
     ) -> tuple[str, ...]: ...
     def resources(
         self, query: ResourceQuery, offset: int, limit: int
@@ -147,9 +145,8 @@ class AdminCatalog:
         self,
         library_id: str | None,
         book_id: str | None,
-        source_node_id: str | None = None,
     ) -> tuple[str, ...]:
-        return self.reader.formats(library_id, book_id, source_node_id)
+        return self.reader.formats(library_id, book_id)
 
     def resources(
         self, query: ResourceQuery, page: int, size: int

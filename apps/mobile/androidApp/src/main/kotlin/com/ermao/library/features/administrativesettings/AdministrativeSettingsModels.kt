@@ -197,17 +197,11 @@ data class ManagementEntry(
     val attention: Boolean = false,
 )
 
-data class EmailKindleSnapshot(
-    val kindle: KindleSettings,
-    val smtp: SmtpSettings?,
-    val canManageSmtp: Boolean,
-) : AdministrativePageSnapshot
-
 data class KindleSettings(
     val recipient: String,
     val smtpConfigured: Boolean,
     val senderEmail: String,
-)
+) : AdministrativePageSnapshot
 
 data class SmtpSettings(
     val host: String,
@@ -219,7 +213,7 @@ data class SmtpSettings(
     val senderName: String,
     val maximumAttachmentMegabytes: Double?,
     val lastTest: ConnectionTest? = null,
-)
+) : AdministrativePageSnapshot
 
 enum class SmtpEncryption { None, StartTls, Tls }
 

@@ -1,9 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
 import { analyticsSession } from './fixtures/library-analytics';
 
 for (const locale of ['zh-CN', 'en-US']) {
-  test('collection rankings, scoped charts, export and details in ' + locale, async ({ page }) => {
+  test('collection rankings, scoped charts, and details in ' + locale, async ({ page }) => {
     const en = locale === 'en-US';
     const reads = await analyticsSession(page, locale);
     const root = page.locator('main').first();
@@ -20,13 +19,7 @@ for (const locale of ['zh-CN', 'en-US']) {
     await expect(series).toHaveAttribute('href', /\/settings\/table.*facetKind=SERIES.*facetId=s\+%26\+1.*sort=series_index/);
     await button(en ? 'Tags' : '标签').click();
     await expect(root.getByText('山川', { exact: true })).toBeVisible();
-    const exportFile = page.waitForEvent('download');
-    await button(en ? 'Export CSV' : '导出统计').click();
-    const csv = await exportFile;
-    expect(csv.suggestedFilename()).toBe(en ? 'Collection statistics.csv' : '藏书统计.csv');
-    const content = await readFile(await csv.path(), 'utf8');
-    expect(content).toContain("'=1+2");
-    expect(content).toContain('西岸纪事');
+    await expect(button(en ? 'Export CSV' : '导出统计')).toHaveCount(0);
     await button(en ? 'Filter by library' : '筛选书库').click();
     await page.getByRole('option', { name: '文库 A' }).click();
     await expect(root.getByRole('link', { name: /EPUB/ })).toHaveAttribute('href', /libraryId=a&format=EPUB&state=readable/);
@@ -57,16 +50,10 @@ for (const locale of ['zh-CN', 'en-US']) {
     await expect(list).toBeInViewport();
     expect(Object.fromEntries(reads.at(-1)!.searchParams)).toEqual({ libraryId: 'a', status: 'UNREAD', page: '2', pageSize: '8' });
     await fit();
-    await link(en ? 'File storage usage' : '文件占用分析').click();
-    await expect(root.getByRole('heading', { name: en ? 'Storage by file size' : '文件大小分布' })).toBeVisible();
-    await root.locator('a[href*="band=xl"]').click();
-    await expect(root.getByText(en ? 'No files in this size range' : '此大小范围内没有文件')).toBeVisible();
-    await root.locator('a[href*="band=lg"]').click();
-    const file = root.getByRole('link', { name: /水鸟/ });
-    await expect(file).toHaveAttribute('href', /\/settings\/resources\?sourceNodeId=source-book-0&libraryId=a&state=readable/);
-    await expect(file).toContainText(en ? 'Used by 2 resources' : '2 个资源引用');
-    expect(reads.at(-1)?.searchParams.get('band')).toBe('lg');
-    await fit();
+    await expect(link(en ? 'File storage usage' : '文件占用分析')).toHaveCount(0);
+    await expect(link(en ? 'Library summary' : '书库概况')).toBeVisible();
+    await expect(link(en ? 'Storage' : '存储空间')).toBeVisible();
+    expect(reads.some((url) => url.pathname.endsWith('/space'))).toBe(false);
   });
 }
 

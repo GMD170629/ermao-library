@@ -56,7 +56,7 @@ class KtorServerProbe(
                     is ServerCompatibilityDecision.Compatible ->
                         ServerProbeResult.Compatible(decision.compatibility.serverIdentity)
                     is ServerCompatibilityDecision.Incompatible -> ServerProbeResult.Failure(
-                        AppError(AppErrorKind.ProtocolViolation, decision.reasonCode),
+                        AppError(AppErrorKind.ProtocolViolation, decision.reasonCode), decision,
                     )
                 }
             }

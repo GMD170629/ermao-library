@@ -57,7 +57,7 @@ final class VisualTokenGenerator {
 
     static void validate(Map<String, Object> root) {
         requireExactKeys(root, "root", Set.of(
-            "$schema", "schemaVersion", "contractVersion", "appearance", "colors", "reader",
+            "$schema", "schemaVersion", "contractVersion", "appearance", "colors", "androidApp", "reader",
             "spacing", "radii", "typography", "components", "accessibility"
         ));
         require(((Number) required(root, "schemaVersion", Number.class)).intValue() == 3, "Unsupported token schema");
@@ -76,6 +76,15 @@ final class VisualTokenGenerator {
             "App primary text contrast must be at least 4.5:1");
         // App action colors follow the approved cross-platform brand contract. Their pairing
         // is a product decision, not a contrast-threshold constraint on token generation.
+
+        Map<String, Object> android = map(root, "androidApp");
+        requireExactKeys(android, "androidApp", Set.of("colors", "metrics"));
+        Map<String, Object> androidColors = map(android, "colors");
+        requireExactKeys(androidColors, "androidApp.colors", Set.of("actionAccent", "accentSoft", "textSecondary", "divider"));
+        validateColors(androidColors, "androidApp.colors", Set.of());
+        Map<String, Object> androidMetrics = map(android, "metrics");
+        requireExactKeys(androidMetrics, "androidApp.metrics", Set.of("horizontalInset", "coverElevation"));
+        validateNumericMap(androidMetrics, "androidApp.metrics", 0.0);
 
         Map<String, Object> reader = map(root, "reader");
         requireExactKeys(reader, "reader", Set.of("themes", "eInk"));
@@ -184,6 +193,8 @@ final class VisualTokenGenerator {
         line(out, "    const val ContractVersion = \"" + string(root, "contractVersion") + "\"");
         line(out, "    const val ContractSha256 = \"" + digest + "\"");
         appendKotlinObject(out, "App", map(map(root, "colors"), "app"), 4);
+        appendKotlinObject(out, "AndroidAppColors", map(map(root, "androidApp"), "colors"), 4);
+        appendKotlinObject(out, "AndroidAppMetrics", map(map(root, "androidApp"), "metrics"), 4);
         line(out, "    object Reader {");
         appendKotlinObject(out, "EInk", map(map(root, "reader"), "eInk"), 8);
         Map<String, Object> themes = map(map(root, "reader"), "themes");

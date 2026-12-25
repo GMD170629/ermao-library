@@ -22,7 +22,6 @@ from app.contracts.http import MessageError, SuccessEnvelope
 from app.contracts.http_errors import (
     BasicConflictError,
     BasicForbiddenError,
-    BasicNotFoundError,
     BasicUnauthorizedError,
     ErrorResponses,
 )
@@ -31,8 +30,6 @@ from app.db.session import get_db
 from app.modules.library.application.admin_maintenance import (
     AdminMaintenance,
     HistoryFilter,
-    IndexUnavailable,
-    ScanState,
     StaleTrashSelection,
     TrashAction,
 )
@@ -44,40 +41,6 @@ Identifier = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=191)
 ]
 Search = Annotated[str, Query(max_length=256)]
-
-
-class LibraryAdminIndex(AdminProjection):
-    id: str
-    name: str
-    enabled: bool
-    books: int
-    files: int
-    ready: int
-    pending: int
-    failed: int
-    active_tasks: int
-    scan_task_id: str | None
-    scan_state: ScanState | None
-    last_scan: datetime | None
-
-
-class LibraryAdminIndexes(AdminProjection):
-    libraries: list[LibraryAdminIndex]
-
-
-class LibraryAdminIndexCheck(AdminProjection):
-    checked: int
-    stale_ids: list[str]
-    next_after: str | None
-
-
-class LibraryAdminIndexRepair(AdminProjection):
-    library_id: Identifier
-    book_ids: list[Identifier] = Field(min_length=1, max_length=100)
-
-
-class LibraryAdminIndexResult(AdminProjection):
-    repaired: int
 
 
 class LibraryAdminOperation(AdminProjection):
@@ -130,64 +93,6 @@ def _maintenance(
 
 
 Maintenance = Annotated[AdminMaintenance | Response, Depends(_maintenance)]
-
-
-@router.get("/index", response_model=SuccessEnvelope[LibraryAdminIndexes])
-def library_indexes(
-    maintenance: Maintenance,
-    library_id: LibraryId = None,
-) -> Annotated[SuccessEnvelope[LibraryAdminIndexes] | Response, AccessErrors]:
-    if isinstance(maintenance, Response):
-        return maintenance
-    return SuccessEnvelope(
-        data=LibraryAdminIndexes(
-            libraries=[
-                LibraryAdminIndex.model_validate(row)
-                for row in maintenance.indexes(library_id)
-            ]
-        )
-    )
-
-
-IndexErrors = ErrorResponses(
-    BasicUnauthorizedError, BasicForbiddenError, BasicNotFoundError
-)
-
-
-def _unavailable(error: IndexUnavailable) -> BasicNotFoundError:
-    capture_exception(error, persist=False)
-    return BasicNotFoundError(
-        MessageError(message="书库不可用", code="INDEX_UNAVAILABLE")
-    )
-
-
-@router.get("/index/check", response_model=SuccessEnvelope[LibraryAdminIndexCheck])
-def check_search_index(
-    maintenance: Maintenance,
-    library_id: Annotated[str, Query(alias="libraryId", min_length=1, max_length=191)],
-    after: Annotated[str | None, Query(min_length=1, max_length=191)] = None,
-) -> Annotated[SuccessEnvelope[LibraryAdminIndexCheck] | Response, IndexErrors]:
-    if isinstance(maintenance, Response):
-        return maintenance
-    try:
-        result = maintenance.check_index(library_id, after)
-    except IndexUnavailable as error:
-        raise _unavailable(error) from error
-    return SuccessEnvelope(data=LibraryAdminIndexCheck.model_validate(result))
-
-
-@router.post("/index/repair", response_model=SuccessEnvelope[LibraryAdminIndexResult])
-def repair_search_index(
-    maintenance: Maintenance,
-    body: LibraryAdminIndexRepair,
-) -> Annotated[SuccessEnvelope[LibraryAdminIndexResult] | Response, IndexErrors]:
-    if isinstance(maintenance, Response):
-        return maintenance
-    try:
-        count = maintenance.repair_index(body.library_id, tuple(body.book_ids))
-    except IndexUnavailable as error:
-        raise _unavailable(error) from error
-    return SuccessEnvelope(data=LibraryAdminIndexResult(repaired=count))
 
 
 @router.get("/history", response_model=SuccessEnvelope[LibraryAdminHistory])

@@ -306,7 +306,7 @@ def login(
     user_status = user.status if user is not None else None
     user_id = user.id if user is not None else None
     release_read_transaction(db)
-    if password_hash is None or not verify_password(payload.password, password_hash):
+    if user is None or password_hash is None or not verify_password(payload.password, password_hash):
         raise BasicUnauthorizedError(MessageError(message="账号或密码不正确"))
     if user_status != "active":
         raise AccountDisabledError(

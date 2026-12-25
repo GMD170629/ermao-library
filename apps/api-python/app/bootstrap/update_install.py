@@ -15,6 +15,7 @@ from app.core.exception_diagnostics import (
     prepare_exception_diagnostic,
     record_exception,
 )
+from app.infrastructure.posix_files import posix
 from app.modules.updates.application.models import (
     Environment,
     PreparationState,
@@ -111,7 +112,7 @@ if __name__ == "__main__":
         try:
             log = get_settings().resolved_storage_root / "update-tmp/installation.log"
             with os.fdopen(
-                os.open(log, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW), "a"
+                os.open(log, os.O_WRONLY | os.O_APPEND | posix.O_NOFOLLOW), "a"
             ) as output:
                 output.write(message + "\n")
                 output.write(json.dumps(snapshot.metadata, ensure_ascii=False) + "\n")

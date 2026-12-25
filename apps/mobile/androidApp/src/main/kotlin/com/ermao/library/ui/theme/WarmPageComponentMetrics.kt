@@ -26,6 +26,8 @@ data class WarmPagePageMetrics(
     val sectionGap: Dp,
     val contentBottomInset: Dp,
     val expandedBreakpoint: Dp,
+    val brandMarkSize: Dp = WarmPageSpacingTokens.five,
+    val showPageArtwork: Boolean = true,
 )
 
 @Immutable
@@ -61,6 +63,7 @@ data class WarmPageGridMetrics(
     val verticalGap: Dp,
     val compactColumns: Int,
     val largeTextColumns: Int,
+    val headerGap: Dp = WarmPageSpacingTokens.oneAndHalf,
 )
 
 @Immutable
@@ -72,6 +75,8 @@ data class WarmPageComponentCoverMetrics(
     val groupingStackHeight: Dp,
     val groupingCoverWidth: Dp,
     val groupingCoverOffset: Dp,
+    val elevation: Dp = WarmPageSpacingTokens.half,
+    val showSpine: Boolean = true,
 )
 
 @Immutable
@@ -99,7 +104,7 @@ data class WarmPageSettingsMetrics(
     val bottomActionHeight: Dp,
 )
 
-val WarmPageComponentMetricTokens = WarmPageComponentMetrics(
+internal val SharedComponentMetrics = WarmPageComponentMetrics(
     page = WarmPagePageMetrics(
         compactGutter = WarmPageSpacingTokens.two,
         sectionGap = WarmPageSpacingTokens.three,
@@ -165,5 +170,24 @@ val WarmPageComponentMetricTokens = WarmPageComponentMetrics(
     ),
     dividerThickness = Dp.Hairline,
 )
+
+val WarmPageComponentMetricTokens = with(SharedComponentMetrics) {
+    val gutter = GeneratedDesignTokens.AndroidAppMetrics.HorizontalInset.dp
+    copy(
+        page = page.copy(
+            compactGutter = gutter,
+            brandMarkSize = WarmPageSpacingTokens.four,
+            showPageArtwork = false,
+        ),
+        topBar = topBar.copy(rootHeight = topBar.detailHeight),
+        grid = grid.copy(horizontalGap = gutter, headerGap = WarmPageSpacingTokens.one),
+        covers = covers.copy(
+            elevation = GeneratedDesignTokens.AndroidAppMetrics.CoverElevation.dp,
+            showSpine = false,
+        ),
+        controls = controls.copy(iconSize = settings.iconSize, toolbarIconSize = settings.iconSize),
+        settings = settings.copy(horizontalInset = gutter),
+    )
+}
 
 internal val LocalWarmPageComponentMetrics = staticCompositionLocalOf { WarmPageComponentMetricTokens }

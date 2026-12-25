@@ -82,15 +82,12 @@ fun AdministrativeSettingsDestination(
 ) {
     if (route.isRetiredMobileRoute()) return
     val states by viewModel.states.collectAsState()
-    val stateRoute = if (route is AdministrativeSettingsRoute.EmailKindle) {
-        AdministrativeSettingsRoute.EmailKindle(EmailKindleTab.Kindle)
-    } else {
-        route
+    val state = states[route] ?: AdministrativeScreenState()
+    LaunchedEffect(route, route is AdministrativeSettingsRoute.EmailKindle && state.phase == AdministrativePagePhase.Idle) {
+        viewModel.load(route)
     }
-    val state = states[stateRoute] ?: AdministrativeScreenState()
-    LaunchedEffect(stateRoute) { viewModel.load(stateRoute) }
-    LaunchedEffect(stateRoute, state.snapshot) {
-        if ((state.snapshot as? ImportScanJobSnapshot)?.job?.active == true) viewModel.poll(stateRoute)
+    LaunchedEffect(route, state.snapshot) {
+        if ((state.snapshot as? ImportScanJobSnapshot)?.job?.active == true) viewModel.poll(route)
     }
     var passwordResetRevision by remember(route) { mutableStateOf(0) }
     val currentRoute by rememberUpdatedState(route)
@@ -121,10 +118,14 @@ fun AdministrativeSettingsDestination(
         AdministrativeSettingsRoute.Root -> ManagementIndexScreen(
             state.typed(), locale, capabilities, onNavigate, { viewModel.load(route, true) }, onBack, modifier,
         )
-        is AdministrativeSettingsRoute.EmailKindle -> EmailKindleSettingsScreen(
-            route.tab, state.typed(), locale,
-            onCommand = viewModel::execute, onRetry = { viewModel.load(stateRoute, true) }, onBack = onBack, modifier = modifier,
-        )
+        is AdministrativeSettingsRoute.EmailKindle -> when (route.tab) {
+            EmailKindleTab.Kindle -> KindleSettingsScreen(
+                state.typed(), locale, viewModel::execute, { viewModel.load(route, true) }, onBack, modifier,
+            )
+            EmailKindleTab.Smtp -> SmtpSettingsScreen(
+                state.typed(), locale, viewModel::execute, { viewModel.load(route, true) }, onBack, modifier,
+            )
+        }
         AdministrativeSettingsRoute.KindleQueue -> KindleQueueScreen(
             state.typed(), locale, viewModel::execute, { viewModel.load(route, true) }, onBack, modifier, cover = kindleCover,
         )

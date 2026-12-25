@@ -11,6 +11,7 @@ sealed interface AppSession {
     data class ServerConnectionFailed(
         val draft: ServerConnectionDraft,
         val failureCode: ServerConnectionFailureCode,
+        val reasonCode: String? = null,
     ) : AppSession
 
     data class TlsRisk(
@@ -35,6 +36,7 @@ sealed interface AppSession {
         val profile: ServerProfile,
         val account: String,
         val failureCode: String,
+        val reasonCode: String = failureCode,
     ) : AppSession
 
     data class AccountDisabled(
@@ -106,7 +108,7 @@ fun AppSession.toSnapshot(): AppSessionSnapshot = when (this) {
     is AppSession.ServerConnectionFailed -> draftSnapshot(
         AppSessionKind.ServerConnectionFailed,
         draft,
-        failureCode.stableCode,
+        reasonCode ?: failureCode.stableCode,
     )
     is AppSession.TlsRisk -> draftSnapshot(AppSessionKind.TlsRisk, draft, reasonCode)
     is AppSession.IncompatibleServer -> draftSnapshot(AppSessionKind.IncompatibleServer, draft, reasonCode)
@@ -119,7 +121,7 @@ fun AppSession.toSnapshot(): AppSessionSnapshot = when (this) {
     is AppSession.Authenticating -> profileSnapshot(AppSessionKind.Authenticating, profile)
     is AppSession.LoginFailed -> profileSnapshot(AppSessionKind.LoginFailed, profile).copy(
         userAccount = account,
-        reasonCode = failureCode,
+        reasonCode = reasonCode,
     )
     is AppSession.AccountDisabled -> profileSnapshot(AppSessionKind.AccountDisabled, profile).copy(
         userAccount = account,

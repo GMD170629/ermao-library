@@ -36,10 +36,8 @@ struct LoginView: View {
     }
 
     private var hasInvalidCredentials: Bool {
-        (store.snapshot.phase == .loginFailed && store.snapshot.reasonCode == "UNAUTHORIZED") ||
-            store.snapshot.reasonCode == "INVALID_CREDENTIALS" ||
-            store.operationErrorCode == "UNAUTHORIZED" ||
-            store.operationErrorCode == "INVALID_CREDENTIALS"
+        store.snapshot.phase == .loginFailed && store.snapshot.reasonCode == "INVALID_CREDENTIALS" &&
+            store.operationErrorCode != nil && store.mobile.notice == nil
     }
 
     @State private var scanning = false
@@ -109,6 +107,7 @@ struct LoginView: View {
         .alert(item: $presentedAlert, content: makeAlert)
         .onAppear { presentAlert(for: store.snapshot.phase) }
         .onChange(of: store.snapshot.phase) { _, phase in presentAlert(for: phase) }
+        .onChange(of: store.operationErrorCode) { _, _ in presentAlert(for: store.snapshot.phase) }
         .onChange(of: store.serverBaseURL) { _, _ in passwordVisible = false }
     }
 
@@ -174,7 +173,9 @@ struct LoginView: View {
             addressField
             if hasInvalidServerAddress { fieldError("mobile_invalid_address") }
             field(.account, icon: "person") {
-                TextField("auth.account.placeholder", text: $store.account)
+                TextField("auth.account.placeholder", text: Binding(
+                    get: { store.account }, set: { store.updateLoginAccount($0) }
+                ))
                     .textContentType(.username)
                     .focused($focusedField, equals: .account)
                     .submitLabel(.next)
@@ -186,8 +187,9 @@ struct LoginView: View {
             passwordField.padding(.top, .space1Half)
             if hasInvalidCredentials {
                 fieldError("auth.invalidCredentials")
-            } else if store.snapshot.phase == .loginFailed && store.mobile.notice == nil {
-                fieldError("common.requestFailed")
+            } else if store.snapshot.phase == .loginFailed, store.mobile.notice == nil,
+                      store.operationErrorCode != nil, !store.isPresentingInfrastructureError {
+                fieldError(mobileMessage(store.snapshot.reasonCode))
             }
         }
         .textInputAutocapitalization(.never)
@@ -246,13 +248,17 @@ struct LoginView: View {
         }
     }
 
+    private var loginPassword: Binding<String> {
+        Binding(get: { store.password }, set: { store.updateLoginPassword($0) })
+    }
+
     private var passwordField: some View {
         field(.password, icon: "lock") {
             Group {
                 if passwordVisible {
-                    TextField("auth.password.placeholder", text: $store.password)
+                    TextField("auth.password.placeholder", text: loginPassword)
                 } else {
-                    SecureField("auth.password.placeholder", text: $store.password)
+                    SecureField("auth.password.placeholder", text: loginPassword)
                 }
             }
             .textContentType(.password)
@@ -284,10 +290,10 @@ struct LoginView: View {
                 .foregroundStyle(notice == "FNOS_BINDING_REQUIRED" ? theme.textSecondary : theme.danger)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, .space1Half)
-        } else if store.snapshot.phase == .accountDisabled {
+        } else if store.operationErrorCode == "ACCOUNT_DISABLED" {
             fieldError("auth.accountDisabled.message")
-        } else if store.snapshot.phase == .serverConnectionFailed, !hasInvalidServerAddress,
-                  store.snapshot.reasonCode?.hasPrefix("FNOS_") != true,
+        } else if store.snapshot.phase == .serverConnectionFailed,
+                  store.snapshot.reasonCode == "CONNECTION_FAILED", store.operationErrorCode != nil,
                   let url = URL(string: UIApplication.openSettingsURLString) {
             Button { openURL(url) } label: {
                 Label("auth.network.settings", systemImage: "gearshape")
@@ -305,8 +311,7 @@ struct LoginView: View {
     }
 
     private var hasInvalidServerAddress: Bool {
-        store.snapshot.reasonCode == "INVALID_ADDRESS" ||
-            store.operationErrorCode == "INVALID_SERVER_ADDRESS"
+        store.operationErrorCode == "INVALID_SERVER_ADDRESS"
     }
 
     private func loginIfValid() {
@@ -324,14 +329,15 @@ struct LoginView: View {
     }
 
     private func presentAlert(for phase: SessionPhase) {
-        guard !store.mobile.checking, store.mobile.notice == nil, store.mobile.webAddress == nil else {
-            presentedAlert = nil
+        guard store.operationErrorCode != nil, !store.isPresentingInfrastructureError,
+              !store.mobile.checking, store.mobile.notice == nil, store.mobile.webAddress == nil else {
+            if presentedAlert != .deleteServer { presentedAlert = nil }
             return
         }
         switch phase {
         case .serverConnectionFailed:
-            let gateway = store.snapshot.reasonCode?.hasPrefix("FNOS_") == true
-            presentedAlert = hasInvalidServerAddress || gateway ? nil : .unavailable
+            let gateway = store.snapshot.reasonCode == "FNOS_LOGIN_REQUIRED"
+            presentedAlert = store.snapshot.reasonCode == "INVALID_ADDRESS" || hasInvalidServerAddress || gateway ? nil : .unavailable
         case .incompatibleServer: presentedAlert = .incompatible
         case .tlsRisk: presentedAlert = .insecureTLS
         case .loginFailed:
@@ -360,16 +366,15 @@ struct LoginView: View {
             )
         case .unavailable:
             return Alert(
-                title: Text("server.unavailable.title"),
-                message: Text("server.unavailable.message"),
+                title: Text("mobile_check_failed"),
+                message: Text(mobileMessage(store.snapshot.reasonCode)),
                 primaryButton: .default(Text("server.retry.action"), action: loginIfValid),
                 secondaryButton: .cancel()
             )
         case .incompatible:
-            let copy = ServerCompatibilityCopy.resolve(reasonCode: store.snapshot.reasonCode)
             return Alert(
-                title: Text(LocalizedStringKey(copy.titleKey)),
-                message: Text(LocalizedStringKey(copy.messageKey)),
+                title: Text("server.incompatible.title"),
+                message: Text(mobileMessage(store.snapshot.reasonCode)),
                 dismissButton: .cancel()
             )
         case .insecureTLS:

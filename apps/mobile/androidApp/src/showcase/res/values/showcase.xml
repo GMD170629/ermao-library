@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="showcase_name">Ermao Studio</string>
+    <string name="showcase_old">Original</string>
+    <string name="showcase_new">New</string>
+    <string name="showcase_books">Books</string>
+    <string name="showcase_controls">Controls</string>
+    <string name="showcase_feedback">Feedback</string>
+    <string name="showcase_settings">Settings</string>
+    <string name="showcase_chapter">Chapter 3 · Across the pass</string>
+    <string name="showcase_excerpt">It was just getting light when the sea breeze reached the pass. The silver grass bent toward the valley and revealed a bright strip of sea.\n\nI sat on a flat stone and unfolded the map across my knees. A fine blue line left the old pier, passed two villages and curved around the foot of the mountain.</string>
+    <string name="showcase_shelf">Shelf name</string>
+    <string name="showcase_shelf_name">Weekend reading</string>
+    <string name="showcase_progress">Show progress</string>
+    <string name="showcase_reader">Reading and playback</string>
+    <string name="showcase_reset">Restore defaults</string>
+    <string name="showcase_reset_title">Restore defaults?</string>
+    <string name="showcase_saved">Saved</string>
+    <string name="showcase_loading">Loading</string>
+    <string name="showcase_empty">Empty</string>
+    <string name="showcase_error">Error</string>
+    <string name="showcase_permission">Access</string>
+    <string name="showcase_no_access">Access unavailable</string>
+    <string name="showcase_no_access_note">Ask the library administrator for access.</string>
+    <string name="showcase_title_empty">This shelf is empty</string>
+    <string name="showcase_body_empty">Books you add will appear here.</string>
+    <string name="showcase_failed">Could not load library</string>
+    <string name="showcase_retry_note">Check your connection and try again.</string>
+    <string name="showcase_sample">Robin</string>
+    <string name="showcase_spacing">Line spacing</string>
+    <string name="showcase_normal">Standard</string>
+    <string name="showcase_loose">Relaxed</string>
+    <string name="showcase_version">Version</string>
+    <string name="showcase_paging">Paging</string>
+    <string name="showcase_offline">Read offline</string>
+</resources>

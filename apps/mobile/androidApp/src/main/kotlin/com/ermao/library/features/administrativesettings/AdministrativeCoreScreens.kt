@@ -18,13 +18,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
-import com.ermao.library.ui.components.SettingsTabRow
 import com.ermao.library.ui.components.SettingsTextField
 import com.ermao.library.ui.components.WarmPageChoice
 import com.ermao.library.ui.components.WarmPageSegmentedControl
@@ -47,8 +45,8 @@ fun ManagementIndexScreen(
         PageStateContent(state, locale, onRetry) { snapshot ->
             val mobileEntries = snapshot.entries.filterNot { it.route.isRetiredMobileRoute() }
             ManagementGroup(AdministrativeCopy.Library, mobileEntries.filter { it.route.group() == ManagementGroup.Library }, locale, capabilities, onNavigate)
-            ManagementGroup(AdministrativeCopy.Services, mobileEntries.filter { it.route.group() == ManagementGroup.Services }, locale, capabilities, onNavigate)
-            ManagementGroup(AdministrativeCopy.System, mobileEntries.filter { it.route.group() == ManagementGroup.System }, locale, capabilities, onNavigate)
+            ManagementGroup(AdministrativeCopy.SystemSettings, mobileEntries.filter { it.route.group() == ManagementGroup.SystemSettings }, locale, capabilities, onNavigate)
+            ManagementGroup(AdministrativeCopy.SystemMaintenance, mobileEntries.filter { it.route.group() == ManagementGroup.SystemMaintenance }, locale, capabilities, onNavigate)
         }
     }
 }
@@ -77,7 +75,7 @@ private fun ManagementGroup(
     }
 }
 
-private enum class ManagementGroup { Library, Services, System }
+private enum class ManagementGroup { Library, SystemSettings, SystemMaintenance }
 
 private fun AdministrativeSettingsRoute.group(): ManagementGroup = when (this) {
     AdministrativeSettingsRoute.LibrarySources,
@@ -102,16 +100,19 @@ private fun AdministrativeSettingsRoute.group(): ManagementGroup = when (this) {
     AdministrativeSettingsRoute.Users,
     is AdministrativeSettingsRoute.UserEdit,
     AdministrativeSettingsRoute.Opds,
-    -> ManagementGroup.Services
+    -> ManagementGroup.SystemSettings
     AdministrativeSettingsRoute.Root,
     AdministrativeSettingsRoute.DetailOrder,
     AdministrativeSettingsRoute.Logs,
-    -> ManagementGroup.System
+    -> ManagementGroup.SystemMaintenance
 }
 
 private fun AdministrativeSettingsRoute.title(): AdministrativeCopy = when (this) {
     AdministrativeSettingsRoute.Root -> AdministrativeCopy.Management
-    is AdministrativeSettingsRoute.EmailKindle -> AdministrativeCopy.EmailAndKindle
+    is AdministrativeSettingsRoute.EmailKindle -> when (tab) {
+        EmailKindleTab.Kindle -> AdministrativeCopy.SendToKindle
+        EmailKindleTab.Smtp -> AdministrativeCopy.OutgoingMail
+    }
     AdministrativeSettingsRoute.KindleQueue -> AdministrativeCopy.KindleQueue
     AdministrativeSettingsRoute.Users,
     is AdministrativeSettingsRoute.UserEdit,
@@ -145,7 +146,10 @@ private fun AdministrativeSettingsRoute.icon(): ImageVector = when (this) {
     AdministrativeSettingsRoute.Users,
     is AdministrativeSettingsRoute.UserEdit,
     -> WarmSettingsIcons.Users
-    is AdministrativeSettingsRoute.EmailKindle -> WarmSettingsIcons.EmailAndKindle
+    is AdministrativeSettingsRoute.EmailKindle -> when (tab) {
+        EmailKindleTab.Kindle -> WarmSettingsIcons.EmailAndKindle
+        EmailKindleTab.Smtp -> WarmSettingsIcons.Smtp
+    }
     AdministrativeSettingsRoute.KindleQueue -> WarmSettingsIcons.KindleQueue
     AdministrativeSettingsRoute.Opds -> WarmSettingsIcons.Opds
     AdministrativeSettingsRoute.Logs -> WarmSettingsIcons.Logs
@@ -154,94 +158,80 @@ private fun AdministrativeSettingsRoute.icon(): ImageVector = when (this) {
 }
 
 @Composable
-fun EmailKindleSettingsScreen(
-    selectedTab: EmailKindleTab,
-    state: AdministrativePageState<EmailKindleSnapshot>,
+fun KindleSettingsScreen(
+    state: AdministrativePageState<KindleSettings>,
     locale: AdministrativeLocale,
     onCommand: (AdministrativeCommand) -> Unit,
     onRetry: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var selectedTabName by rememberSaveable { mutableStateOf(selectedTab.name) }
-    val activeTab = EmailKindleTab.entries.firstOrNull { it.name == selectedTabName } ?: EmailKindleTab.Kindle
-    val snapshot = state.snapshot
-    var kindleRecipient by remember(snapshot?.kindle?.recipient) {
-        mutableStateOf(snapshot?.kindle?.recipient.orEmpty())
-    }
-    var smtpForm by remember(snapshot?.smtp) {
-        mutableStateOf(SmtpFormState.from(snapshot?.smtp))
-    }
-    val kindleChanged = snapshot?.kindle?.let {
-        kindleRecipient.trim() != it.recipient.trim()
-    } == true
-    val smtpChanged = snapshot?.smtp?.let { smtpForm.hasChangesFrom(it) } ?: false
-    val smtpValid = smtpForm.host.isNotBlank() && smtpForm.senderEmail.isNotBlank() &&
-        (smtpForm.port.toIntOrNull() ?: 0) in 1..65535 && smtpForm.validAttachment
-    val canSave = !state.mutationInFlight && snapshot != null && when (activeTab) {
-        EmailKindleTab.Kindle -> kindleRecipient.isNotBlank() && kindleChanged
-        EmailKindleTab.Smtp -> smtpValid && smtpChanged
-    }
+    val initial = state.snapshot
+    var recipient by remember(initial?.recipient) { mutableStateOf(initial?.recipient.orEmpty()) }
+    val changed = initial != null && recipient.trim() != initial.recipient.trim()
     AdministrativePage(
-        title = AdministrativeCopy.EmailAndKindle,
+        title = AdministrativeCopy.SendToKindle,
         locale = locale,
         onBack = onBack,
         modifier = modifier,
-        tabs = {
-            SettingsTabRow(
-                selectedIndex = if (activeTab == EmailKindleTab.Kindle) 0 else 1,
-                tabs = buildList {
-                    add(AdministrativeCopy.Kindle.text(locale))
-                    if (snapshot?.canManageSmtp == true || activeTab == EmailKindleTab.Smtp) {
-                        add(AdministrativeCopy.Smtp.text(locale))
-                    }
-                },
-                enabled = !state.mutationInFlight,
-                onSelect = { index ->
-                    selectedTabName = if (index == 0) EmailKindleTab.Kindle.name else EmailKindleTab.Smtp.name
-                },
-                modifier = Modifier.fillMaxWidth().testTag("administrative-email-tabs"),
-            )
-        },
         toolbarActions = {
             AdministrativeSaveAction(
-                label = if (activeTab == EmailKindleTab.Kindle) AdministrativeCopy.SaveKindle else AdministrativeCopy.SaveSmtp,
+                label = AdministrativeCopy.SaveKindle,
                 locale = locale,
-                enabled = canSave,
+                enabled = !state.mutationInFlight && recipient.isNotBlank() && changed,
                 working = state.mutationInFlight,
                 onClick = {
-                    when (activeTab) {
-                        EmailKindleTab.Kindle -> snapshot?.let {
-                            onCommand(AdministrativeCommand.SaveKindle(it.kindle.copy(recipient = kindleRecipient.trim())))
-                        }
-                        EmailKindleTab.Smtp -> if (smtpValid) {
-                            onCommand(AdministrativeCommand.SaveSmtp(smtpForm.toDraft()))
-                        }
-                    }
+                    initial?.let { onCommand(AdministrativeCommand.SaveKindle(it.copy(recipient = recipient.trim()))) }
                 },
             )
         },
     ) {
         PageStateContent(state, locale, onRetry) { current ->
-            if (activeTab == EmailKindleTab.Kindle) {
-                KindleSettingsForm(
-                    initial = current.kindle,
-                    recipient = kindleRecipient,
-                    onRecipientChanged = { kindleRecipient = it },
-                    locale = locale,
-                )
-            } else {
-                current.smtp?.let {
-                    SmtpSettingsForm(
-                        initial = it,
-                        form = smtpForm,
-                        onFormChanged = { smtpForm = it },
-                        locale = locale,
-                        saving = state.mutationInFlight,
-                        onCommand = onCommand,
-                    )
-                }
-            }
+            KindleSettingsForm(
+                initial = current,
+                recipient = recipient,
+                onRecipientChanged = { recipient = it },
+                locale = locale,
+            )
+        }
+    }
+}
+
+@Composable
+fun SmtpSettingsScreen(
+    state: AdministrativePageState<SmtpSettings>,
+    locale: AdministrativeLocale,
+    onCommand: (AdministrativeCommand) -> Unit,
+    onRetry: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val initial = state.snapshot
+    var form by remember(initial) { mutableStateOf(SmtpFormState.from(initial)) }
+    AdministrativePage(
+        title = AdministrativeCopy.OutgoingMail,
+        locale = locale,
+        onBack = onBack,
+        modifier = modifier,
+        toolbarActions = {
+            AdministrativeSaveAction(
+                label = AdministrativeCopy.SaveSmtp,
+                locale = locale,
+                enabled = !state.mutationInFlight && initial != null && form.isValid && form.hasChangesFrom(initial),
+                working = state.mutationInFlight,
+                onClick = { if (form.isValid) onCommand(AdministrativeCommand.SaveSmtp(form.toDraft())) },
+            )
+        },
+    ) {
+        PageStateContent(state, locale, onRetry) { current ->
+            SmtpSettingsForm(
+                initial = current,
+                form = form,
+                onFormChanged = { form = it },
+                locale = locale,
+                saving = state.mutationInFlight,
+                onCommand = onCommand,
+            )
         }
     }
 }
@@ -259,6 +249,8 @@ private data class SmtpFormState(
     val validAttachment: Boolean get() = maximumAttachment.isBlank() || maximumAttachment.toDoubleOrNull()?.let {
         com.ermao.library.shared.modules.administrativesettings.isValidAdministrativeAttachmentMegabytes(it)
     } == true
+    val isValid: Boolean get() = host.isNotBlank() && senderEmail.isNotBlank() &&
+        (port.toIntOrNull() ?: 0) in 1..65535 && validAttachment
 
     fun toDraft(): SmtpSettingsDraft = SmtpSettingsDraft(
         host = host.trim(),
@@ -370,10 +362,9 @@ private fun ColumnScope.SmtpSettingsForm(
             value = it.latencyMilliseconds?.let { latency -> "$latency ms" } ?: it.code.orEmpty(),
         )
     }
-    val valid = form.host.isNotBlank() && form.senderEmail.isNotBlank() && (form.port.toIntOrNull() ?: 0) in 1..65535 && form.validAttachment
     OutlinedButton(
         onClick = { onCommand(AdministrativeCommand.TestSmtp(form.toDraft())) },
-        enabled = !saving && valid,
+        enabled = !saving && form.isValid,
         modifier = Modifier.fillMaxWidth().padding(horizontal = WarmPageThemeValues.components.settings.horizontalInset)
             .heightIn(min = WarmPageThemeValues.components.controls.minimumTouchTarget),
     ) {

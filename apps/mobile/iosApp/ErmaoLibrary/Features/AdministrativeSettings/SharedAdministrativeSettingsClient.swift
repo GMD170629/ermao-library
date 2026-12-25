@@ -33,36 +33,28 @@ actor SharedAdministrativeSettingsClient: AdministrativeSettingsClient {
         guard permissions.canManageSystem || permissions.isAdmin else {
             throw AdministrativeFailure(kind: .forbidden, code: "ADMINISTRATIVE_FORBIDDEN")
         }
-        async let kindle: ErmaoShared.KindleTaskPage = value(try await repository.listKindleTasks(context: context, filter: ErmaoShared.KindleTaskFilter(status: .failed, page: 1, pageSize: 1)))
-        let loadedKindle = try await kindle
-        let smtpEnabled: Bool
-        if permissions.canManageSystem {
-            do {
-                let loadedEmail: ErmaoShared.EmailSettings = try value(try await repository.loadEmailSettings(context: context))
-                smtpEnabled = !loadedEmail.smtp.host.isEmpty
-            } catch let failure as AdministrativeFailure where failure.kind == .forbidden {
-                smtpEnabled = false
-            }
-        } else {
-            smtpEnabled = false
-        }
+        async let failedTasks: ErmaoShared.KindleTaskPage = value(
+            try await repository.listKindleTasks(
+                context: context,
+                filter: ErmaoShared.KindleTaskFilter(status: .failed, page: 1, pageSize: 1)
+            )
+        )
+        let kindle = try await loadKindleSettings()
+        let failed = try await failedTasks
         return AdministrativeManagementSummary(
-            smtpEnabled: smtpEnabled,
-            failedKindleCount: Int(loadedKindle.pageInfo.total)
+            kindleConfigured: kindle.hasRecipient,
+            failedKindleCount: Int(failed.pageInfo.total)
         )
     }
 
-    func loadEmailAndKindle() async throws -> EmailKindleSnapshot {
-        async let kindleResult = repository.loadKindleSettings(context: context)
-        let kindleWire: ErmaoShared.KindleSettings = try value(await kindleResult)
-        let kindle = map(kindleWire)
-        do {
-            let smtpWire: ErmaoShared.EmailSettings = try value(try await repository.loadEmailSettings(context: context))
-            let smtp = map(smtpWire.smtp)
-            return EmailKindleSnapshot(kindle: kindle, smtp: smtp, canManageSMTP: true)
-        } catch let failure as AdministrativeFailure where failure.kind == .forbidden {
-            return EmailKindleSnapshot(kindle: kindle, smtp: nil, canManageSMTP: false)
-        }
+    func loadKindleSettings() async throws -> KindleSettings {
+        let settings: ErmaoShared.KindleSettings = try value(try await repository.loadKindleSettings(context: context))
+        return map(settings)
+    }
+
+    func loadSMTPSettings() async throws -> SMTPSettings {
+        let settings: ErmaoShared.EmailSettings = try value(try await repository.loadEmailSettings(context: context))
+        return map(settings.smtp)
     }
 
     func saveKindle(_ settings: KindleSettings) async throws -> KindleSettings {

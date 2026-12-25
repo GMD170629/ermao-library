@@ -1,11 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { ArrowUpRight } from 'lucide-react';
-import { I18nText } from '@/i18n/provider';
-import { catalogHref } from '../../management/navigation';
 import { recognitionSettings } from '../navigation';
 import { SettingsCenterShell } from './settings-center-shell';
 import { SettingsTabs } from './settings-tabs';
@@ -25,12 +21,7 @@ export function RecognitionSettingsPage() {
         ]}
       />
       <div className="mt-6">
-        {active === 'providers' ? <MetadataProvidersPanel /> : <>
-          <RecognitionSettingsPanel />
-          <Link href={catalogHref('organize')} className="mt-3 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-[#BC3D21] hover:underline">
-            <I18nText>查看推荐图书</I18nText><ArrowUpRight size={15} />
-          </Link>
-        </>}
+        {active === 'providers' ? <MetadataProvidersPanel /> : <RecognitionSettingsPanel />}
       </div>
     </SettingsCenterShell>
   );

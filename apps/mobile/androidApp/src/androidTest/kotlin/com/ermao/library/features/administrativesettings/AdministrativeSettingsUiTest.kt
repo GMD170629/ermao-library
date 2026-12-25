@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -86,41 +88,28 @@ class AdministrativeSettingsUiTest {
     }
 
     @Test
-    fun emailKindleTabsStayInTheSettingsTopBar() {
+    fun personalKindleFormShowsSenderWithoutOfferingSystemSettings() {
+        var command: AdministrativeCommand? = null
         compose.setContent {
             WarmPageTheme {
-                EmailKindleSettingsScreen(
-                    selectedTab = EmailKindleTab.Kindle,
+                KindleSettingsScreen(
                     state = AdministrativePageState(
                         phase = AdministrativePagePhase.Content,
-                        snapshot = EmailKindleSnapshot(
-                            kindle = KindleSettings("kindle@example.test", smtpConfigured = true, senderEmail = "sender@example.test"),
-                            smtp = SmtpSettings(
-                                host = "smtp.example.test",
-                                port = 587,
-                                encryption = SmtpEncryption.StartTls,
-                                senderEmail = "sender@example.test",
-                                username = "sender@example.test",
-                                passwordConfigured = true,
-                                senderName = "Library",
-                                maximumAttachmentMegabytes = 20.0,
-                            ),
-                            canManageSmtp = true,
-                        ),
+                        snapshot = KindleSettings("kindle@example.test", smtpConfigured = true, senderEmail = "sender@example.test"),
                         failure = null,
                         mutationInFlight = false,
                     ),
                     locale = AdministrativeLocale.EnUs,
-                    onCommand = {},
+                    onCommand = { command = it },
                     onRetry = {},
                     onBack = {},
                 )
             }
         }
-
-        compose.onNodeWithTag("administrative-page-EmailAndKindle").assertIsDisplayed()
-        compose.onNodeWithTag("administrative-email-tabs").assertIsDisplayed()
-        compose.onNodeWithText("Kindle").assertIsDisplayed()
+        compose.onNodeWithText("Send to Kindle").assertIsDisplayed()
+        compose.onNodeWithTag("administrative-email-tabs").assertDoesNotExist()
+        compose.onNodeWithText("SMTP host").assertDoesNotExist()
+        compose.onNodeWithText("Kindle email address").assertIsDisplayed()
         val sender = compose.onNodeWithText("sender@example.test").getUnclippedBoundsInRoot()
         val label = compose.onNodeWithText("Sender email").getUnclippedBoundsInRoot()
         val inline = sender.top < label.bottom && sender.bottom > label.top
@@ -129,11 +118,105 @@ class AdministrativeSettingsUiTest {
             if (inline) sender.height <= label.height else abs(sender.left.value - label.left.value) < 1f,
         )
         saveFixtureDisplay("settings-ui", "kindle")
-        compose.onNode(
-            SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and hasText("SMTP"),
-        ).performClick()
-        compose.onNodeWithTag("administrative-email-tabs").assertIsDisplayed()
+        compose.onNodeWithText("kindle@example.test").performTextReplacement("new@example.test")
+        compose.onNodeWithTag("administrative-save-SaveKindle").performClick()
+        compose.runOnIdle {
+            val saved = command as AdministrativeCommand.SaveKindle
+            assertTrue(saved.settings.recipient == "new@example.test")
+            assertTrue(saved.ownerRoute.tab == EmailKindleTab.Kindle)
+        }
+    }
+
+    @Test
+    fun outgoingMailKeepsTestAndSaveOnTheSystemRoute() {
+        val commands = mutableListOf<AdministrativeCommand>()
+        compose.setContent {
+            WarmPageTheme {
+                SmtpSettingsScreen(
+                    state = AdministrativePageState(
+                        phase = AdministrativePagePhase.Content,
+                        snapshot = SmtpSettings(
+                            host = "smtp.example.test",
+                            port = 587,
+                            encryption = SmtpEncryption.StartTls,
+                            senderEmail = "sender@example.test",
+                            username = "sender@example.test",
+                            passwordConfigured = true,
+                            senderName = "Library",
+                            maximumAttachmentMegabytes = 20.0,
+                        ),
+                        failure = null,
+                        mutationInFlight = false,
+                    ),
+                    locale = AdministrativeLocale.EnUs,
+                    onCommand = { commands.add(it) },
+                    onRetry = {},
+                    onBack = {},
+                )
+            }
+        }
+        compose.onNodeWithText("Outgoing mail (SMTP)").assertIsDisplayed()
+        compose.onNodeWithTag("administrative-email-tabs").assertDoesNotExist()
+        compose.onNodeWithText("Kindle email address").assertDoesNotExist()
+        compose.onNodeWithText("SMTP host").assertIsDisplayed()
         saveFixtureDisplay("settings-ui", "smtp")
+        compose.onNodeWithText("smtp.example.test").performTextReplacement("mail.example.test")
+        compose.onNodeWithText("Send test email").performScrollTo().performClick()
+        compose.onNodeWithTag("administrative-save-SaveSmtp").performClick()
+        compose.runOnIdle {
+            assertTrue(commands.size == 2)
+            assertTrue((commands.first() as AdministrativeCommand.TestSmtp).settings.host == "mail.example.test")
+            assertTrue((commands.last() as AdministrativeCommand.SaveSmtp).settings.host == "mail.example.test")
+            assertTrue(commands.all { it.ownerRoute == AdministrativeSettingsRoute.EmailKindle(EmailKindleTab.Smtp) })
+        }
+    }
+
+    @Test
+    fun unconfiguredPersonalAndSystemMailKeepSeparateChineseForms() {
+        val showSender = androidx.compose.runtime.mutableStateOf(false)
+        compose.setContent {
+            WarmPageTheme {
+                if (showSender.value) {
+                    SmtpSettingsScreen(
+                        state = AdministrativePageState(
+                            AdministrativePagePhase.Content,
+                            SmtpSettings("", 587, SmtpEncryption.StartTls, "", "", false, "", null),
+                            null,
+                            false,
+                        ),
+                        locale = AdministrativeLocale.ZhCn,
+                        onCommand = { error("Unexpected SMTP command") },
+                        onRetry = {},
+                        onBack = {},
+                    )
+                } else {
+                    KindleSettingsScreen(
+                        state = AdministrativePageState(
+                            AdministrativePagePhase.Content,
+                            KindleSettings("", smtpConfigured = false, senderEmail = ""),
+                            null,
+                            false,
+                        ),
+                        locale = AdministrativeLocale.ZhCn,
+                        onCommand = { error("Unexpected Kindle command") },
+                        onRetry = {},
+                        onBack = {},
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Kindle 推送").assertIsDisplayed()
+        compose.onNodeWithText("Kindle 收件邮箱").assertIsDisplayed()
+        compose.onNodeWithTag("administrative-save-SaveKindle").assertIsNotEnabled()
+        compose.onNodeWithText("SMTP 主机").assertDoesNotExist()
+        saveFixtureDisplay("settings-ui", "kindle-zh")
+        compose.runOnIdle { showSender.value = true }
+        compose.onNodeWithText("发件服务（SMTP）").assertIsDisplayed()
+        compose.onNodeWithText("SMTP 主机").assertIsDisplayed()
+        compose.onNodeWithTag("administrative-save-SaveSmtp").assertIsNotEnabled()
+        compose.onNodeWithText("Kindle 收件邮箱").assertDoesNotExist()
+        saveFixtureDisplay("settings-ui", "smtp-zh")
+        compose.onNodeWithText("发送测试邮件").performScrollTo().assertIsNotEnabled()
     }
 
     @Test

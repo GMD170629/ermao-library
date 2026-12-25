@@ -72,7 +72,7 @@ struct MobileAccessPresenter: ViewModifier {
                 set: { _ in }
             )) {
                 if let address = store.mobile.gateway,
-                   ["FNOS_WEB_LOGIN", "FNOS_LOGIN_REQUIRED"].contains(store.mobile.notice ?? "") {
+                   store.mobile.notice == "FNOS_LOGIN_REQUIRED" {
                     Button("mobile_fnos_verify") { store.signInWithFnos(address) }
                 }
                 Button("mobile_alert_ok", role: .cancel) { store.dismissMobileNotice() }
@@ -82,12 +82,11 @@ struct MobileAccessPresenter: ViewModifier {
 
 func mobileMessage(_ notice: String?) -> LocalizedStringKey {
     switch notice {
-    case "FNOS_LOGIN_REQUIRED", "FNOS_WEB_LOGIN": "mobile_fnos_renew"
+    case "FNOS_LOGIN_REQUIRED": "mobile_fnos_renew"
     case "FNOS_BINDING_REQUIRED": "mobile_fnos_unbound"
     case "FNOS_ALREADY_BOUND": "mobile_fnos_conflict"
-    case "FNOS_IDENTITY_REQUIRED", "FNOS_INVALID_PROOF", "FNOS_IDENTITY_UNAVAILABLE": "mobile_fnos_unavailable"
-    case "FNOS_GATEWAY_NOT_FOUND": "mobile_fnos_missing"
-    case "FNOS_UPSTREAM_UNAVAILABLE": "mobile_fnos_offline"
+    case "FNOS_IDENTITY_REQUIRED", "FNOS_IDENTITY_UNAVAILABLE": "mobile_fnos_unavailable"
+    case "FNOS_GATEWAY_NOT_FOUND", "FNOS_UPSTREAM_UNAVAILABLE", "FNOS_CONNECTION_FAILED": "mobile_fnos_missing"
     case "FNOS_NETWORK_UNAVAILABLE": "mobile_fnos_network"
     case "FNOS_TLS_FAILURE": "mobile_fnos_tls"
     case "FNOS_HTTPS": "mobile_fnos_https"
@@ -100,11 +99,22 @@ func mobileMessage(_ notice: String?) -> LocalizedStringKey {
     case "INVALID_SERVER_ADDRESS": "mobile_invalid_address"
     case "ACCOUNT_DISABLED": "auth.accountDisabled.message"
     case "SERVER_NOT_INITIALIZED": "mobile_uninitialized"
-    default:
-        if notice?.contains("PROTOCOL") == true || notice?.contains("SCHEMA") == true {
-            "mobile_version_error"
-        } else {
-            "mobile_try_again"
-        }
+    case "CONNECTION_FAILED": "mobile_connection_failed"
+    case "UNSUPPORTED_PROTOCOL_VERSION", "UNSUPPORTED_READER_SCHEMA", "UNSUPPORTED_LIBRARY_SCHEMA": "mobile_version_error"
+    case "CLIENT_UPDATE_REQUIRED": "mobile_client_update_required"
+    case "FEATURE_UNAVAILABLE": "mobile_feature_unavailable"
+    case "ACCESS_DENIED": "mobile_access_denied"
+    case "RATE_LIMITED": "mobile_rate_limited"
+    case "SESSION_CHECK_FAILED": "mobile_session_check_failed"
+    case "STORAGE_FAILURE": "mobile_storage_failure"
+    case "SERVER_ALREADY_SAVED": "mobile_server_already_saved"
+    case "FNOS_INVALID_PROOF": "mobile_fnos_invalid_proof"
+    case "TLS_FAILURE": "mobile_tls_failure"
+    case "LOGIN_FAILED": "mobile_login_failed"
+    case "FNOS_LOGIN_FAILED": "mobile_fnos_login_failed"
+    case "LOGIN_SERVER_CHANGED": "mobile_login_server_changed"
+    case "PAIR_FAILED": "mobile_pair_failed"
+    case "PAIR_SESSION_FAILED": "mobile_pair_session_failed"
+    default: "mobile_try_again"
     }
 }

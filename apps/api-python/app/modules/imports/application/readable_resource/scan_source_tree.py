@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterable
 from dataclasses import dataclass
 from itertools import chain
 from pathlib import Path
@@ -407,7 +407,7 @@ class ScanLibrarySourceTree:
                 SourceNodePhysicalKind.REGULAR_FILE,
             ):
                 continue
-            if relative and node.physical_kind is SourceNodePhysicalKind.DIRECTORY:
+            if relative and node is not None and node.physical_kind is SourceNodePhysicalKind.DIRECTORY:
                 self._uow.release_before_io()
                 absolute = self._filesystem.resolve_under_root(
                     config.root_path, relative
@@ -620,7 +620,7 @@ class ScanLibrarySourceTree:
         )
         stack = [(start_parent_id, start_parent_rel, initial_owner)]
         current_rel: str | None = start_parent_rel
-        active_stream: Iterator[tuple[DirectoryEntry, ...]] | None = None
+        active_stream: Generator[tuple[DirectoryEntry, ...], None, None] | None = None
         try:
             while stack:
                 if self._task_was_cancelled(task_id):
@@ -642,7 +642,7 @@ class ScanLibrarySourceTree:
                     active_stream = stream
                     first_batch = next(stream, ())
                     observations = first_batch
-                    observation_batches = (
+                    observation_batches: Iterable[tuple[DirectoryEntry, ...]] = (
                         chain((first_batch,), stream) if first_batch else ()
                     )
                 except (OSError, SourceScanIncompleteError) as error:
@@ -700,7 +700,7 @@ class ScanLibrarySourceTree:
                         if incomplete_paths is not None:
                             incomplete_paths.add(parent_rel or "")
                         continue
-                if owner is not None:
+                if owner is not None and parent_rel is not None:
                     owner_anchors.setdefault(owner.id, parent_rel)
                 sidecar_observations: tuple[tuple[str, int | None, int], ...] = ()
                 if owner is not None and owner.source_node_id == parent_id:
@@ -997,7 +997,7 @@ class ScanLibrarySourceTree:
 
     def _directory_batches(
         self, absolute: Path, *, library_id: str, task_id: str | None
-    ) -> Iterator[tuple[DirectoryEntry, ...]]:
+    ) -> Generator[tuple[DirectoryEntry, ...], None, None]:
         entries = self._filesystem.iter_directory_entries(absolute)
         batch: list[DirectoryEntry] = []
         try:

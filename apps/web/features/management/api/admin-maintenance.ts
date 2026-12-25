@@ -1,76 +1,13 @@
 import type {
-  LibraryAdminHistory, LibraryAdminIndex, LibraryAdminIndexCheck, LibraryAdminIndexRepair,
+  LibraryAdminHistory,
   LibraryAdminOperation, LibraryAdminTrash, LibraryAdminTrashRequest
 } from '@/generated/management';
 import { adminData, check, count, id, list, optional, record, text, timestamp } from '@/lib/management-api';
 import { request } from './admin-client';
-import { scanSummary } from './admin-overview';
 
 const root = '/api/management/library/';
 export const maintenancePageSize = 20;
 export type OperationStatus = LibraryAdminOperation['status'] | 'all';
-
-function indexRow(row: unknown): LibraryAdminIndex {
-  record(row);
-  return {
-    ...scanSummary(row), books: count(row.books), files: count(row.files),
-    ready: count(row.ready), pending: count(row.pending), failed: count(row.failed),
-    activeTasks: count(row.activeTasks)
-  };
-}
-
-export async function fetchIndexes(libraryId: string, signal: AbortSignal) {
-  const data = await request('index', signal, { libraryId });
-  record(data);
-  const libraries = list(data.libraries, indexRow);
-  check(!libraryId || libraries.every((row) => row.id === libraryId));
-  return libraries;
-}
-
-function parseCheck(data: unknown): LibraryAdminIndexCheck {
-  record(data);
-  const checked = count(data.checked);
-  const staleIds = list(data.staleIds, id);
-  const nextAfter = data.nextAfter === null ? null : id(data.nextAfter);
-  check(staleIds.length <= checked && checked <= 1000 && (!nextAfter || checked > 0));
-  return { checked, staleIds, nextAfter };
-}
-
-export async function checkIndex(libraryId: string, signal: AbortSignal, progress: (checked: number) => void) {
-  const stale = new Set<string>();
-  const cursors = new Set<string>();
-  let checked = 0;
-  let after = '';
-  do {
-    signal.throwIfAborted();
-    const page = parseCheck(await request('index/check', signal, { libraryId, after }));
-    signal.throwIfAborted();
-    checked += page.checked;
-    for (const key of page.staleIds) {
-      check(!stale.has(key));
-      stale.add(key);
-    }
-    progress(checked);
-    after = page.nextAfter ?? '';
-    check(!cursors.has(after));
-    cursors.add(after);
-  } while (after);
-  return { checked, staleIds: Array.from(stale) };
-}
-
-export async function repairIndex(libraryId: string, staleIds: string[], signal: AbortSignal) {
-  let repaired = 0;
-  for (let offset = 0; offset < staleIds.length; offset += 100) {
-    signal.throwIfAborted();
-    const body: LibraryAdminIndexRepair = { libraryId, bookIds: staleIds.slice(offset, offset + 100) };
-    const result = await adminData(root + 'index/repair', signal, { method: 'POST', body });
-    record(result);
-    const changed = count(result.repaired);
-    check(changed <= body.bookIds.length);
-    repaired += changed;
-  }
-  return repaired;
-}
 
 function operation(row: unknown): LibraryAdminOperation {
   record(row);

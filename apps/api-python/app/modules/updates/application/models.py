@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import re
-from typing import Literal
+from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 MAX_PACKAGE = 512 * 1024 * 1024
 MAX_EXPANDED = 2 * 1024 * 1024 * 1024
 MAX_FILES = 100_000
-REPOSITORY = "GMD170629/ermao-library"
+REPOSITORY: Final = "GMD170629/ermao-library"
 
 
 class UpdateError(Exception):

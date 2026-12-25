@@ -112,8 +112,8 @@ export async function fetchEditions(
   return pageOf(await request('editions', signal, new URLSearchParams(params)), edition);
 }
 
-export async function fetchFormats(signal: AbortSignal, libraryId: string, bookId: string, sourceNodeId: string) {
-  return list(await request('resource-formats', signal, { libraryId, bookId, sourceNodeId }), id);
+export async function fetchFormats(signal: AbortSignal, libraryId: string, bookId: string) {
+  return list(await request('resource-formats', signal, { libraryId, bookId }), id);
 }
 
 export async function fetchResources(

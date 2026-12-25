@@ -1333,7 +1333,7 @@ def lock_target_for_publication(
             ).exists(),
         ).values(updated_at=now)
     )
-    return bool(result.rowcount)
+    return bool(cast(CursorResult[Any], result).rowcount)
 
 
 def fail_target(

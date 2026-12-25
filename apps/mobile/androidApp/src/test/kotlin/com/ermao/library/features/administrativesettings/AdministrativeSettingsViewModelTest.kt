@@ -71,6 +71,87 @@ class AdministrativeSettingsViewModelTest {
     }
 
     @Test
+    fun personalKindlePermissionDoesNotAllowLoadingOutgoingMail() = runTest(dispatcher) {
+        val repository = RecordingRepository()
+        val viewModel = viewModel(repository, setOf(AdministrativeCapability.ManageEmail))
+        val kindle = AdministrativeSettingsRoute.EmailKindle(EmailKindleTab.Kindle)
+        val smtp = AdministrativeSettingsRoute.EmailKindle(EmailKindleTab.Smtp)
+        val recipient = KindleSettings("reader@example.test", true, "sender@example.test")
+        repository.loadResult = AdministrativeResult.Content(recipient)
+        viewModel.load(kindle)
+        viewModel.load(smtp)
+        advanceUntilIdle()
+
+        assertEquals(listOf(kindle), repository.loads)
+        assertEquals(recipient, viewModel.states.value[kindle]?.snapshot)
+        assertEquals(AdministrativePagePhase.PermissionDenied, viewModel.states.value[smtp]?.phase)
+    }
+
+    @Test
+    fun smtpFailureAndRetryDoNotReplacePersonalSettings() = runTest(dispatcher) {
+        val repository = RecordingRepository()
+        val viewModel = viewModel(repository, setOf(AdministrativeCapability.ManageEmail, AdministrativeCapability.ManageSystem))
+        val kindle = AdministrativeSettingsRoute.EmailKindle(EmailKindleTab.Kindle)
+        val smtp = AdministrativeSettingsRoute.EmailKindle(EmailKindleTab.Smtp)
+        val recipient = KindleSettings("reader@example.test", true, "sender@example.test")
+        repository.loadResult = AdministrativeResult.Content(recipient)
+        viewModel.load(kindle)
+        advanceUntilIdle()
+        repository.loadResult = AdministrativeResult.Failure(AdministrativeFailure(AdministrativeErrorKind.Forbidden, "FORBIDDEN"))
+        viewModel.load(smtp)
+        advanceUntilIdle()
+        assertEquals(AdministrativePagePhase.PermissionDenied, viewModel.states.value[smtp]?.phase)
+        assertEquals(recipient, viewModel.states.value[kindle]?.snapshot)
+
+        val sender = SmtpSettings("smtp.example.test", 587, SmtpEncryption.StartTls, "sender@example.test", "sender", true, "Books", null)
+        repository.loadResult = AdministrativeResult.Content(sender)
+        viewModel.load(smtp, force = true)
+        advanceUntilIdle()
+        assertEquals(listOf(kindle, smtp, smtp), repository.loads)
+        assertEquals(sender, viewModel.states.value[smtp]?.snapshot)
+        assertEquals(recipient, viewModel.states.value[kindle]?.snapshot)
+    }
+
+    @Test
+    fun updatingTheSenderWhileAKindleSaveIsPendingDoesNotCancelThatSave() = runTest(dispatcher) {
+        val kindleRoute = AdministrativeSettingsRoute.EmailKindle(EmailKindleTab.Kindle)
+        val smtpRoute = AdministrativeSettingsRoute.EmailKindle(EmailKindleTab.Smtp)
+        val pending = CompletableDeferred<Unit>()
+        val kindle = KindleSettings("reader@example.test", true, "after@example.test")
+        val mail = SmtpSettingsDraft("smtp.example.test", 587, SmtpEncryption.StartTls, kindle.senderEmail, "sender", null, "Books", null)
+        val repository = object : AdministrativeSettingsRepository {
+            override suspend fun load(
+                context: AdministrativeSettingsContext,
+                route: AdministrativeSettingsRoute,
+            ): AdministrativeResult<AdministrativePageSnapshot> = when (route) {
+                kindleRoute -> AdministrativeResult.Content(kindle)
+                smtpRoute -> AdministrativeResult.Content(
+                    SmtpSettings(mail.host, mail.port, mail.encryption, mail.senderEmail, mail.username, true, mail.senderName, null),
+                )
+                else -> error("Unexpected route $route")
+            }
+
+            override suspend fun execute(
+                context: AdministrativeSettingsContext,
+                command: AdministrativeCommand,
+            ): AdministrativeResult<AdministrativeCommandReceipt> {
+                if (command is AdministrativeCommand.SaveKindle) pending.await()
+                return AdministrativeResult.Content(AdministrativeCommandReceipt(setOf(command.ownerRoute, kindleRoute)))
+            }
+        }
+        val viewModel = viewModel(repository, setOf(AdministrativeCapability.ManageEmail, AdministrativeCapability.ManageSystem))
+        viewModel.execute(AdministrativeCommand.SaveKindle(kindle))
+        advanceUntilIdle()
+        viewModel.execute(AdministrativeCommand.SaveSmtp(mail))
+        advanceUntilIdle()
+        assertTrue(viewModel.states.value[kindleRoute]?.mutationInFlight == true)
+        pending.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(kindle, viewModel.states.value[kindleRoute]?.snapshot)
+        assertEquals(AdministrativePagePhase.Content, viewModel.states.value[smtpRoute]?.phase)
+    }
+
+    @Test
     fun unauthorizedMutationRequestsReauthenticationWithoutSuccessState() = runTest(dispatcher) {
         val repository = RecordingRepository().apply {
             commandResult = AdministrativeResult.Failure(

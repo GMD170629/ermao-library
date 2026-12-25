@@ -10,6 +10,7 @@
     "contractVersion",
     "appearance",
     "colors",
+    "androidApp",
     "reader",
     "spacing",
     "radii",
@@ -32,6 +33,33 @@
       "additionalProperties": false,
       "required": ["app"],
       "properties": { "app": { "$ref": "#/$defs/appPalette" } }
+    },
+    "androidApp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["colors", "metrics"],
+      "properties": {
+        "colors": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["actionAccent", "accentSoft", "textSecondary", "divider"],
+          "properties": {
+            "actionAccent": { "$ref": "#/$defs/hexColor" },
+            "accentSoft": { "$ref": "#/$defs/hexColor" },
+            "textSecondary": { "$ref": "#/$defs/hexColor" },
+            "divider": { "$ref": "#/$defs/hexColor" }
+          }
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["horizontalInset", "coverElevation"],
+          "properties": {
+            "horizontalInset": { "type": "number", "minimum": 0 },
+            "coverElevation": { "type": "number", "minimum": 0 }
+          }
+        }
+      }
     },
     "reader": {
       "type": "object",

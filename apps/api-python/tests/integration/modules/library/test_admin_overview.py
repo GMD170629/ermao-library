@@ -3,7 +3,6 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event, insert
 from sqlalchemy.orm import Session
 
 from app.bootstrap.library import admin_overview
@@ -17,12 +16,11 @@ from app.models import (
     LibraryReadableResource,
     LibraryResourceAsset,
     LibrarySourceNode,
-    OrganizeJob,
 )
 from app.models.auth import User, UserLibraryAccess
 
 BASE = "/api/management/library"
-ROUTES = ("summary", "changes", "issue-counts", "issues?kind=import", "storage")
+ROUTES = ("summary", "storage")
 
 
 def _login(client: TestClient, db: Session, *, admin=False, manager=False) -> User:
@@ -175,12 +173,6 @@ def test_manager_library_grants_and_retirement_apply_to_every_projection(
         payload = _data(client, route)
         assert "private" not in str(payload) and "retired" not in str(payload)
     assert [item["id"] for item in _data(client, "summary")] == ["test-library"]
-    assert [item["id"] for item in _data(client, "changes")["items"]] == ["b3"]
-    assert _data(client, "issue-counts")["failed"] == 0
-    for key in ("private", "retired", "unknown"):
-        assert _data(client, f"changes?libraryId={key}")["items"] == []
-        assert not any(_data(client, f"issue-counts?libraryId={key}").values())
-        assert _data(client, f"issues?kind=author&libraryId={key}")["items"] == []
 
 
 def test_overview_summary_and_file_identity(client, db_session, tmp_path: Path):
@@ -238,133 +230,3 @@ def test_overview_formats_require_visible_parent_and_ready_resource(client, db_s
     visible.visibility_state = "TRASHED"
     db_session.commit()
     assert _data(client, "summary")[0]["formats"] == []
-
-
-def test_changes_pagination_dates_and_metadata_updates(client, db_session):
-    _login(client, db_session, admin=True)
-    book = _book(db_session, 1, days=60)
-    _book(db_session, 2, author="Author")
-    _book(db_session, 3, hidden=True)
-    db_session.get(LibraryBookMetadata, book.id).title = "Changed"
-    _scan(db_session, "failed", "FAILED", 20)
-    _scan(db_session, "ok", "SUCCEEDED", 10)
-    db_session.commit()
-    first = _data(client, "changes?pageSize=2")
-    second = _data(client, "changes?pageSize=2&page=2")
-    assert first["hasMore"] and not second["hasMore"]
-    assert [r["kind"] for r in first["items"] + second["items"]] == [
-        "metadata",
-        "scanned",
-        "scan_failed",
-        "added",
-    ]
-    assert _data(client, "changes?kind=metadata")["items"][0]["title"] == "Changed"
-    assert len(_data(client, "changes?kind=added&days=0")["items"]) == 2
-    assert [r["id"] for r in _data(client, "changes?kind=scan")["items"]] == [
-        "ok",
-        "failed",
-    ]
-    for query in (
-        "changes?page=0",
-        "changes?pageSize=51",
-        "issues?kind=unknown",
-        "changes?days=-1",
-    ):
-        assert client.get(f"{BASE}/{query}").status_code == 422
-
-
-def test_issue_totals_match_details_and_hide_resolved_failures(client, db_session):
-    _login(client, db_session, admin=True)
-    _book(db_session, 1, author="未知作者")
-    book = _book(db_session, 2, author="Writer")
-    _resource(db_session, book, 1, book.source_node_id)
-    _book(db_session, 3, hidden=True)
-    meta = db_session.get(LibraryBookMetadata, book.id)
-    meta.cover_path = "covers/example.webp"
-    meta.cover_status = "READY"
-    db_session.add(
-        OrganizeJob(
-            id="job",
-            book_id=book.id,
-            trigger="MANUAL",
-            status="REVIEWING",
-            issue_codes="[]",
-        )
-    )
-    _scan(db_session, "failed", "FAILED", 5)
-    _scan(db_session, "newer", "FAILED", 3)
-    db_session.commit()
-    assert _data(client, "issue-counts") == {
-        "failed": 1,
-        "review": 1,
-        "unreadable": 1,
-        "author": 1,
-        "cover": 1,
-    }
-    for kind, expected in {
-        "import": "newer",
-        "unreadable": "b1",
-        "author": "b1",
-        "cover": "b1",
-        "review": "job",
-    }.items():
-        page = _data(client, f"issues?kind={kind}")
-        assert page["kind"] == kind and not page["hasMore"]
-        assert [row["id"] for row in page["items"]] == [expected]
-        assert "/private/" not in str(page)
-    _scan(db_session, "success", "SUCCEEDED", 1)
-    db_session.commit()
-    assert _data(client, "issue-counts")["failed"] == 0
-    assert not _data(client, "issues?kind=import")["items"]
-
-
-def test_many_import_failures_do_not_rescan_unrelated_task_history(client, db_session):
-    from tests.integration.modules.library.test_dashboard_query_scaling import (
-        _seed_manual_library,
-    )
-
-    user = _login(client, db_session, admin=True)
-    size = 1_000
-    _seed_manual_library(db_session, book_count=size)
-    start = datetime.now(UTC) - timedelta(hours=2)
-    db_session.execute(
-        insert(LibraryImportTask),
-        [
-            {
-                "id": f"task-{index}-{attempt}",
-                "source_node_id": f"scale-book-node-{index:06d}",
-                "kind": "CONTINUE_SOURCE",
-                "library_id": "test-library",
-                "state": "FAILED" if attempt == 0 else "SUCCEEDED",
-                "created_at": start + timedelta(minutes=attempt),
-                "finished_at": start + timedelta(minutes=attempt, seconds=1),
-            }
-            for index in range(size)
-            for attempt in range(1 + index % 2)
-        ],
-    )
-    db_session.commit()
-    overview = admin_overview(db_session, authorization_context(db_session, user))
-    statements = []
-
-    def capture(_connection, _cursor, sql, parameters, _context, _many):
-        statements.append((sql, parameters))
-
-    # The application also maintains SystemSetting on a separate connection.
-    # Measure only the connection running these two read projections.
-    connection = db_session.connection()
-    event.listen(connection, "after_cursor_execute", capture)
-    try:
-        counts = overview.issue_counts(None)
-        page, more = overview.issue_items(None, "import", 1, 12)
-    finally:
-        event.remove(connection, "after_cursor_execute", capture)
-    assert counts.failed == size // 2
-    assert len(page) == 12 and more
-    assert all(int(row.id.split("-")[1]) % 2 == 0 for row in page)
-    assert len(statements) == 2
-    for sql, parameters in statements:
-        plan = db_session.connection().exec_driver_sql(
-            "EXPLAIN QUERY PLAN " + sql, parameters
-        )
-        assert any("sourceNodeId=?" in row[3] for row in plan)

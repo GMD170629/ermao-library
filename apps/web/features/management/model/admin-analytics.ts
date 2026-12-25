@@ -1,8 +1,7 @@
 import type {
-  LibraryAdminCollectionTrend, LibraryAdminFileCount, LibraryAdminReadingBook, LibraryAdminReadingLibrary
+  LibraryAdminCollectionTrend, LibraryAdminReadingBook, LibraryAdminReadingLibrary
 } from '@/generated/management';
 import { commonFilters } from './admin-catalog';
-import { fileSize } from './admin-overview';
 
 export const analyticsPageSize = 8;
 export const periods = [
@@ -14,8 +13,6 @@ export type Period = typeof periods[number]['value'];
 export type ReadingStatus = LibraryAdminReadingBook['status'];
 export const readingStates = ['READING', 'FINISHED', 'UNREAD'] as const satisfies readonly ReadingStatus[];
 export const readingLabels = { READING: '在读', FINISHED: '已读', UNREAD: '未读' } satisfies Record<ReadingStatus, string>;
-export type SizeBand = LibraryAdminFileCount['band'];
-export const sizeBands = ['xs', 'sm', 'md', 'lg', 'xl'] as const satisfies readonly SizeBand[];
 
 export function calendarDay(value: string | null): value is string {
   if (!value || value.startsWith('0000') || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -29,8 +26,7 @@ export function analyticsFilters(params: Pick<URLSearchParams, 'get'>) {
   return {
     libraryId, p, bucket: calendarDay(bucket) ? bucket : '',
     period: periods.find(({ value }) => value === params.get('period'))?.value ?? '30d',
-    status: readingStates.find((value) => value === params.get('status')),
-    band: sizeBands.find((value) => value === params.get('band'))
+    status: readingStates.find((value) => value === params.get('status'))
   };
 }
 
@@ -54,12 +50,4 @@ export function readingCounts(libraries: LibraryAdminReadingLibrary[]) {
     counts.UNREAD += library.unread;
   }
   return { ...counts, total: counts.READING + counts.FINISHED + counts.UNREAD };
-}
-
-export function bandLabel(bands: LibraryAdminFileCount[], index: number, locale: string) {
-  const start = fileSize(bands[index].minBytes, locale);
-  const next = bands[index + 1];
-  if (!next) return '≥ ' + start;
-  const end = fileSize(next.minBytes, locale);
-  return index === 0 ? '< ' + end : start + ' – < ' + end;
 }

@@ -77,6 +77,10 @@ final class AdministrativeSettingsTests: XCTestCase {
         let admin = AdministrativePermission(isAdmin: true, canManageSystem: true)
 
         XCTAssertTrue(member.permits(.emailAndKindle))
+        XCTAssertFalse(member.permits(.smtp))
+        XCTAssertFalse(AdministrativePermission(isAdmin: true, canManageSystem: false).permits(.smtp))
+        XCTAssertTrue(systemManager.permits(.smtp))
+        XCTAssertTrue(systemManager.permits(.opds))
         XCTAssertTrue(systemManager.permits(.logs))
         XCTAssertFalse(systemManager.permits(.users))
         XCTAssertTrue(admin.permits(.users))
@@ -141,20 +145,37 @@ final class AdministrativeSettingsTests: XCTestCase {
         let first = Task { await store.loadSummary(force: true) }
         await Task.yield()
         client.summaryDelay = 0
-        client.summary = AdministrativeManagementSummary(smtpEnabled: true, failedKindleCount: 0)
+        client.summary = AdministrativeManagementSummary(kindleConfigured: true, failedKindleCount: 0)
         await store.loadSummary(force: true)
         await first.value
 
         guard case let .loaded(summary) = store.summary else {
             return XCTFail("Expected loaded summary")
         }
-        XCTAssertTrue(summary.smtpEnabled)
+        XCTAssertTrue(summary.kindleConfigured)
+    }
+
+    @MainActor
+    func testKindleStatusUsesPersonalRecipientAndPreservesQueueCount() async {
+        let client = AdministrativeSettingsClientFake()
+        client.summary = AdministrativeManagementSummary(kindleConfigured: true, failedKindleCount: 2)
+        let store = AdministrativeSettingsStore(
+            client: client,
+            permissions: .init(isAdmin: false, canManageSystem: true),
+            locale: .zhCN,
+            onUnauthorized: {}
+        )
+        await store.loadSummary()
+        store.updateKindleSummary(KindleSettings(recipient: "  ", smtpConfigured: true, senderEmail: "sender@example.test"))
+        XCTAssertEqual(store.summary, .loaded(.init(kindleConfigured: false, failedKindleCount: 2)))
+        store.updateKindleSummary(KindleSettings(recipient: "reader@example.test", smtpConfigured: false, senderEmail: ""))
+        XCTAssertEqual(store.summary, .loaded(.init(kindleConfigured: true, failedKindleCount: 2)))
     }
 
     func testEveryAvailableMobileDestinationHasAStableRoute() {
         let routes: [AdministrativeSettingsRoute] = [
             .emailAndKindle, .kindleQueue, .users, .userEditor(userID: nil),
-            .opds, .logs, .about
+            .opds, .smtp, .logs, .about
         ]
         XCTAssertEqual(Set(routes).count, routes.count)
         XCTAssertTrue(routes.allSatisfy { $0.isAvailableOnMobile })
@@ -330,12 +351,13 @@ private final class AdministrativeSettingsClientFake: AdministrativeSettingsClie
     var usersHandler: (@Sendable (String, Bool?) async throws -> UserPage)?
     var nextError: Error?
     var summaryDelay: UInt64 = 0
-    var summary = AdministrativeManagementSummary(smtpEnabled: false, failedKindleCount: 0)
+    var summary = AdministrativeManagementSummary(kindleConfigured: false, failedKindleCount: 0)
 
     func invalidatePendingResponses() async throws {}
     func loadManagementSummary() async throws -> AdministrativeManagementSummary { if summaryDelay > 0 { try await Task.sleep(nanoseconds: summaryDelay) }; return summary }
     private func fail() throws { if let nextError { throw nextError } }
-    func loadEmailAndKindle() async throws -> EmailKindleSnapshot { try fail(); throw AdministrativeFailure(kind: .notFound, code: "fixture") }
+    func loadKindleSettings() async throws -> KindleSettings { try fail(); throw AdministrativeFailure(kind: .notFound, code: "fixture") }
+    func loadSMTPSettings() async throws -> SMTPSettings { try fail(); throw AdministrativeFailure(kind: .notFound, code: "fixture") }
     func saveKindle(_ settings: KindleSettings) async throws -> KindleSettings { try fail(); return settings }
     func saveSMTP(_ settings: SMTPSettings) async throws -> SMTPSettings { try fail(); return settings }
     func sendSMTPTest(_ settings: SMTPSettings) async throws { try fail() }

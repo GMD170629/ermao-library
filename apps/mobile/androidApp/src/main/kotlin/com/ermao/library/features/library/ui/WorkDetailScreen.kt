@@ -116,7 +116,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -626,7 +625,6 @@ private fun WorkDetailBody(
                         context = context,
                         onOpenFacet = onOpenFacet,
                         coverRefreshToken = coverRefreshToken,
-                        titleStyle = if (state.isBookRoot) theme.typography.sectionTitle else theme.typography.title,
                         heroCoverWidth = if (state.presentation == BookDetailPresentation.ResourceDetail) {
                             theme.components.workDetail.heroCoverWidth
                         } else {
@@ -989,7 +987,6 @@ private fun IdentityHeader(
     onOpenFacet: (LibraryScope, String) -> Unit,
     coverRefreshToken: Int,
     heroCoverWidth: Dp,
-    titleStyle: TextStyle,
 ) {
     BookIdentityLayout(
         compactCoverWidth = heroCoverWidth,
@@ -1004,7 +1001,7 @@ private fun IdentityHeader(
             )
         },
     ) {
-        WorkIdentityText(content, onOpenFacet, titleStyle)
+        WorkIdentityText(content, onOpenFacet)
     }
 }
 
@@ -1012,7 +1009,6 @@ private fun IdentityHeader(
 private fun WorkIdentityText(
     content: BookDetailContent,
     onOpenFacet: (LibraryScope, String) -> Unit,
-    titleStyle: TextStyle,
 ) {
     val theme = WarmPageThemeValues
     val presentation = workDetailIdentityPresentation(
@@ -1026,7 +1022,7 @@ private fun WorkIdentityText(
     ) {
         presentation.elements.forEach { element ->
             when (element) {
-                WorkDetailIdentityElement.Title -> BookIdentityTitle(content.book.title, textStyle = titleStyle)
+                WorkDetailIdentityElement.Title -> BookIdentityTitle(content.book.title)
                 WorkDetailIdentityElement.AuthorAndSeries -> {
                     WorkCreatorAndSeriesLine(content, onOpenFacet)
                     val metadataMessage = when (content.metadataState) {

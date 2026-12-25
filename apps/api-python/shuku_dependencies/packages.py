@@ -14,6 +14,10 @@ import zipfile
 from dataclasses import asdict, dataclass
 from email.parser import Parser
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from typing_extensions import Buffer
 
 PROTOCOL = 2
 
@@ -116,17 +120,21 @@ def python_packages(wheels: Path) -> list[Package]:
     return packages
 
 
-class DigestWriter:
+class DigestWriter(io.RawIOBase):
     """Reproduce the D1 archive digest without creating copies during verification."""
 
     def __init__(self) -> None:
         self.hash = hashlib.sha256()
         self.size = 0
 
-    def write(self, data: bytes) -> int:
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data: Buffer, /) -> int:
         self.hash.update(data)
-        self.size += len(data)
-        return len(data)
+        size = memoryview(data).nbytes
+        self.size += size
+        return size
 
     def tell(self) -> int:
         return self.size
@@ -140,14 +148,14 @@ def node_packages(
     paths: list[Path] = []
     roots: set[Path] = set()
     scopes: set[str] = set()
-    for directory, dirs, files in os.walk(root, followlinks=False):
+    for directory, dirs, filenames in os.walk(root, followlinks=False):
         parent = Path(directory)
         if parent.name == "node_modules":
             scopes.add(parent.relative_to(root).as_posix())
-        paths.extend(parent / name for name in files)
+        paths.extend(parent / name for name in filenames)
         paths.extend(parent / name for name in dirs if (parent / name).is_symlink())
         # A package root is an immediate package child, including scoped packages.
-        if "package.json" in files and (
+        if "package.json" in filenames and (
             parent.parent.name == "node_modules"
             or (
                 parent.parent.name.startswith("@")
@@ -218,8 +226,8 @@ def node_packages(
                 member.uid = member.gid = member.mtime = 0
                 member.uname = member.gname = ""
                 if member.isfile():
-                    with path.open("rb") as stream:
-                        archive.addfile(member, stream)
+                    with path.open("rb") as source:
+                        archive.addfile(member, source)
                 elif member.issym():
                     archive.addfile(member)
                 else:

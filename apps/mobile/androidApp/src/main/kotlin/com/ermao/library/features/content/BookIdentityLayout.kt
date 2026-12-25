@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.ParagraphStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineBreak
@@ -42,9 +41,8 @@ internal fun BookIdentityTitle(
     title: String,
     modifier: Modifier = Modifier,
     maxLines: Int = Int.MAX_VALUE,
-    textStyle: TextStyle = WarmPageThemeValues.typography.title,
 ) {
-    val style = textStyle.copy(lineBreak = LineBreak.Heading)
+    val style = WarmPageThemeValues.typography.bookTitle.copy(lineBreak = LineBreak.Heading)
     val split = bookSubtitleBreakOffset(title)
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val measurer = rememberTextMeasurer()
@@ -69,12 +67,16 @@ internal fun BookIdentityTitle(
 internal fun Modifier.bookFrontispiece(horizontalBleed: Dp): Modifier {
     val theme = WarmPageThemeValues
     val paper = bookPaperColor()
+    val showArtwork = theme.components.page.showPageArtwork
     val ink = theme.colors.brandAccent
     val highlight = theme.colors.surfaceRaised.copy(alpha = 0.50f)
     val illustrationHeight = theme.spacing.eight
     return drawWithCache {
         val bleed = horizontalBleed.toPx()
         val width = size.width + 2 * bleed
+        val paperOrigin = Offset(-bleed, 0f)
+        val paperSize = Size(width, size.height)
+        if (!showArtwork) return@drawWithCache onDrawBehind { drawRect(paper, paperOrigin, paperSize) }
         val unit = minOf(width * 0.38f / 144f, illustrationHeight.toPx() / 64f)
         val right = size.width + bleed
         fun x(u: Float) = right - (144 - u) * unit
@@ -95,7 +97,7 @@ internal fun Modifier.bookFrontispiece(horizontalBleed: Dp): Modifier {
         }
         val stroke = Stroke(width = unit * 0.85f)
         onDrawBehind {
-            drawRect(paper, Offset(-bleed, 0f), Size(width, size.height))
+            drawRect(paper, paperOrigin, paperSize)
             drawCircle(ink.copy(alpha = 0.35f), radius = unit * 11f, center = Offset(x(91f), y(24f)))
             drawPath(fold, paper)
             drawPath(fold, highlight)

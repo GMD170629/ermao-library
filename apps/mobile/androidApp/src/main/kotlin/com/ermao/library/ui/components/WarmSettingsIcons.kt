@@ -5,6 +5,8 @@ import androidx.compose.material.icons.automirrored.outlined.ListAlt
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.AlternateEmail
+import androidx.compose.material.icons.outlined.Book
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Email
@@ -31,6 +33,7 @@ object WarmSettingsIcons {
     val Language: ImageVector = Icons.Outlined.Language
     val About: ImageVector = Icons.Outlined.Info
     val Users: ImageVector = Icons.Outlined.ManageAccounts
-    val Opds: ImageVector = Icons.Outlined.Dns
+    val Opds: ImageVector = Icons.Outlined.Book
+    val Smtp: ImageVector = Icons.Outlined.AlternateEmail
     val Logs: ImageVector = Icons.AutoMirrored.Outlined.ListAlt
 }

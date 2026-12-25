@@ -172,7 +172,7 @@ def lock_active_lookup_task(db: Session, task_id: str) -> bool:
         MetadataLookupTask.status.in_(("PENDING", "RUNNING")),
         active_book(MetadataLookupTask.book_id),
     ).values(updated_at=MetadataLookupTask.updated_at))
-    return bool(result.rowcount)
+    return bool(cast(CursorResult[Any], result).rowcount)
 
 
 def write_metadata_to_files_enabled(db: Session) -> bool:
@@ -608,7 +608,7 @@ def lock_book_metadata_write(db: Session, book_id: str) -> bool:
         LibraryBookMetadata.book_id == book_id,
         active_book(LibraryBookMetadata.book_id),
     ).values(import_revision=LibraryBookMetadata.import_revision, updated_at=LibraryBookMetadata.updated_at))
-    return bool(result.rowcount)
+    return bool(cast(CursorResult[Any], result).rowcount)
 
 
 def local_identification_failed(db: Session, book_id: str) -> bool:

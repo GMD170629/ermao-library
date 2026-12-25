@@ -267,7 +267,7 @@ export function OrganizePage({ embedded = false, jobHref, runId, libraryId }: {
         </div>
 
         {loading ? <div className="shuku-loading-panel p-8 text-sm" role="status" aria-live="polite"><I18nText>正在读取整理记录...</I18nText></div> : null}
-        {!loading && !error && jobs.length === 0 ? <div className="p-10 text-center text-sm text-slate-500">{searchQuery || statusFilter !== 'ALL' ? i18nAttribute("没有符合当前筛选条件的记录。") : i18nAttribute("尚无整理记录。可以在智能整理中选择图书，或启用自动识别。")}</div> : null}
+        {!loading && !error && jobs.length === 0 ? <div className="p-10 text-center text-sm text-slate-500">{searchQuery || statusFilter !== 'ALL' ? i18nAttribute("没有符合当前筛选条件的记录。") : i18nAttribute("尚无整理记录。")}</div> : null}
 
         {!loading && jobs.length > 0 ? (
           <>

@@ -12,23 +12,15 @@ from app.models import Library, LibraryBookFacet, LibraryFacet
 from app.models import LibraryBook as Book
 from app.models import LibraryBookMetadata as Metadata
 from app.models import LibraryReadableResource as Resource
-from app.models import LibraryResourceAsset as Asset
-from app.models import LibrarySourceNode as Node
 from app.modules.library.application.admin_analytics import (
-    SIZE_BANDS,
     Addition,
     BookCount,
     CollectionStats,
-    FileCount,
-    LibraryUsage,
     Ranking,
     ReadingBook,
     ReadingLibrary,
     ReadingState,
     ReadingStats,
-    SizeBand,
-    SourceFile,
-    SpaceStats,
 )
 from app.modules.library.application.admin_overview import FormatCount
 from app.modules.library.infrastructure.admin_scope import (
@@ -284,131 +276,3 @@ class SqlAlchemyAdminAnalytics(AdminLibraryScope):
                 if row.id is not None
             ),
         )
-
-    @shared_report
-    def space(
-        self, library_id: str | None, band: SizeBand | None, offset: int, limit: int
-    ) -> SpaceStats:
-        # Count a physical source node once, regardless of asset roles or resource references.
-        size = Node.observed_size_bytes
-        size_band = case(
-            *((size >= minimum, key) for key, minimum in reversed(SIZE_BANDS[1:])),
-            else_=SIZE_BANDS[0][0],
-        )
-        visible = (
-            select(Resource.id)
-            .join(Book, Book.id == Resource.book_id)
-            .where(
-                Resource.id == Asset.resource_id, self._readable_resources(library_id)
-            )
-            .exists()
-        )
-        # Start with unique physical nodes and probe the indexed asset links.
-        # Grouping a wide join first sorts every reference to a shared file.
-        references = (
-            select(func.count())
-            .select_from(Asset)
-            .where(
-                Asset.source_node_id == Node.id,
-                Asset.import_state == "READY",
-                visible,
-            )
-            .scalar_subquery()
-        )
-        files = (
-            select(
-                Node.id,
-                Node.library_id,
-                size.label("bytes"),
-                size_band.label("band"),
-                references.label("resources"),
-            )
-            .where(
-                Node.library_id.in_(self._libraries(library_id)),
-                Node.physical_kind == "REGULAR_FILE",
-            )
-            .cte()
-            .prefix_with("MATERIALIZED")
-        )
-        # Reuse the file counts for both the totals and the page. Only resolve
-        # relative paths for the requested rows, even on very large libraries.
-        summary = (
-            select(
-                files.c.library_id,
-                files.c.band,
-                func.count().label("files"),
-                func.sum(files.c.bytes).label("size_bytes"),
-                func.max(files.c.bytes).label("largest"),
-            )
-            .where(files.c.resources > 0)
-            .group_by(files.c.library_id, files.c.band)
-            .subquery()
-        )
-        page = select(files).where(files.c.resources > 0)
-        if band:
-            page = page.where(files.c.band == band)
-        selected = (
-            page.order_by(files.c.bytes.desc(), files.c.id)
-            .offset(offset)
-            .limit(limit)
-            .subquery()
-        )
-        rows = self.db.execute(
-            select(
-                summary,
-                Library.name,
-                selected.c.id,
-                selected.c.bytes,
-                selected.c.resources,
-                Node.relative_path,
-            )
-            .select_from(summary)
-            .join(Library, Library.id == summary.c.library_id)
-            .outerjoin(
-                selected,
-                (selected.c.library_id == summary.c.library_id)
-                & (selected.c.band == summary.c.band),
-            )
-            .outerjoin(Node, Node.id == selected.c.id)
-            .order_by(selected.c.bytes.desc(), selected.c.id)
-        )
-        counts: dict[str, int] = defaultdict(int)
-        sizes: dict[str, int] = defaultdict(int)
-        libraries: dict[str, LibraryUsage] = {}
-        items: list[SourceFile] = []
-        seen: set[tuple[str, str]] = set()
-        largest = 0
-        for row in rows:
-            if row.id is not None:
-                items.append(
-                    SourceFile(
-                        row.id, row.relative_path, row.name, row.bytes, row.resources
-                    )
-                )
-            # A library/size band can have several results on this page.
-            key = (row.library_id, row.band)
-            if key in seen:
-                continue
-            seen.add(key)
-            counts[row.band] += row.files
-            sizes[row.band] += row.size_bytes
-            largest = max(largest, row.largest)
-            prior = libraries.get(
-                row.library_id, LibraryUsage(row.library_id, row.name, 0, 0)
-            )
-            libraries[row.library_id] = LibraryUsage(
-                row.library_id,
-                row.name,
-                prior.files + row.files,
-                prior.size_bytes + row.size_bytes,
-            )
-        bands = tuple(
-            FileCount(key_name, minimum, counts[key_name], sizes[key_name])
-            for key_name, minimum in SIZE_BANDS
-        )
-        usage = tuple(
-            sorted(
-                libraries.values(), key=lambda row: (-row.size_bytes, row.name, row.id)
-            )
-        )
-        return SpaceStats(bands, usage, largest, tuple(items))

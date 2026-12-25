@@ -204,7 +204,8 @@ class ApiClient internal constructor(
                     raw.equals("invalid token", ignoreCase = true) -> "FNOS_LOGIN_REQUIRED"
                     exchange.status == 404 && !raw.startsWith("{") -> "FNOS_GATEWAY_NOT_FOUND"
                     exchange.status == 502 -> "FNOS_UPSTREAM_UNAVAILABLE"
-                    exchange.status in REDIRECT_STATUS_CODES || raw.startsWith("<") -> "FNOS_WEB_LOGIN"
+                    exchange.status in REDIRECT_STATUS_CODES || (exchange.status in 200..299 && raw.startsWith("<")) ->
+                        "FNOS_UNEXPECTED_PAGE"
                     else -> null
                 }
                 if (reason != null) return ApiResult.Failure(
@@ -258,7 +259,7 @@ class ApiClient internal constructor(
             val transport = mapTransportError(error)
             val code = if (!profile.baseUrl.isFnosGateway) transport.code else when (transport.kind) {
                 AppErrorKind.NetworkUnavailable -> "FNOS_NETWORK_UNAVAILABLE"
-                AppErrorKind.TlsFailure -> "FNOS_TLS_FAILURE"
+                AppErrorKind.TlsFailure -> if (transport.code == "TLS_FAILURE") "FNOS_CERTIFICATE_FAILED" else "FNOS_TLS_FAILURE"
                 else -> transport.code
             }
             return ApiResult.Failure(transport.copy(code = code, cause = error))

@@ -3,49 +3,34 @@
 from datetime import datetime
 
 from sqlalchemy import (
-    ColumnElement,
-    Integer,
     String,
     and_,
     case,
-    column,
-    delete,
     func,
-    insert,
     or_,
     select,
     true,
     update,
 )
-from sqlalchemy.sql.selectable import Subquery
 
-from app.core.library_lifecycle import lock_active_library
 from app.models import Library, User
 from app.models import LibraryBook as Book
 from app.models import LibraryBookMetadata as Metadata
-from app.models import LibraryImportTask as Task
 from app.models import LibraryOperation as Operation
-from app.models import LibraryReadableResource as Resource
 from app.models import LibrarySourceNode as Node
-from app.models import book_search_index as search_index
 from app.modules.library.application.admin_maintenance import (
     HistoryFilter,
-    IndexUnavailable,
-    LibraryIndex,
     OperationHistory,
     OperationRecord,
-    SearchIndexCheck,
     StaleTrashSelection,
     TrashAction,
     TrashedBook,
     TrashPage,
 )
 from app.modules.library.infrastructure.admin_predicates import (
-    latest_scan_id,
     manager_move_scope,
 )
 from app.modules.library.infrastructure.admin_scope import AdminLibraryScope
-from app.modules.library.infrastructure.book_search_schema import SEARCH_FIELDS
 from app.modules.library.infrastructure.file_move_schema import (
     LibraryFileMoveOperation as Move,
 )
@@ -56,175 +41,7 @@ from app.modules.library.infrastructure.operation_management import UNDOABLE_ACT
 from app.modules.library.infrastructure.operations import create_operation
 
 
-# The trigger-maintained FTS rowid is the metadata rowid. Keep it unambiguous
-# by selecting it from the source table before any joins.
-def _index_source() -> Subquery:
-    return (
-        select(
-            column("rowid", Integer).label("record_id"),
-            *(Metadata.__table__.c[name] for name in SEARCH_FIELDS),
-        )
-        .select_from(Metadata)
-        .subquery()
-    )
-
-
-def _index_mismatch(source: Subquery) -> ColumnElement[bool]:
-    return or_(
-        *(
-            source.c[name].is_distinct_from(search_index.c[name])
-            for name in SEARCH_FIELDS
-        )
-    )
-
-
 class SqlAlchemyMaintenance(AdminLibraryScope):
-    def indexes(self, library_id: str | None) -> tuple[LibraryIndex, ...]:
-        scope = self._libraries(library_id)
-        books = (
-            select(Book.library_id, func.count().label("books"))
-            .where(self._books(library_id))
-            .group_by(Book.library_id)
-            .subquery()
-        )
-        files = (
-            select(Node.library_id, func.count().label("files"))
-            .where(Node.library_id.in_(scope), Node.physical_kind == "REGULAR_FILE")
-            .group_by(Node.library_id)
-            .subquery()
-        )
-        resources = (
-            select(
-                Resource.library_id,
-                func.count().filter(Resource.import_state == "READY").label("ready"),
-                func.count()
-                .filter(Resource.import_state == "PENDING")
-                .label("pending"),
-                func.count().filter(Resource.import_state == "FAILED").label("failed"),
-            )
-            .join(Book, Book.id == Resource.book_id)
-            .where(
-                self._books(library_id),
-                Resource.enablement_state == "ENABLED",
-            )
-            .group_by(Resource.library_id)
-            .subquery()
-        )
-        tasks = (
-            select(Task.library_id, func.count().label("active_tasks"))
-            .where(Task.library_id.in_(scope), Task.state.in_(("QUEUED", "RUNNING")))
-            .group_by(Task.library_id)
-            .subquery()
-        )
-        rows = self.db.execute(
-            select(
-                Library.id,
-                Library.name,
-                Library.enabled,
-                books.c.books,
-                files.c.files,
-                resources.c.ready,
-                resources.c.pending,
-                resources.c.failed,
-                tasks.c.active_tasks,
-                Task.id.label("scan_id"),
-                Task.state,
-                func.coalesce(Task.finished_at, Task.started_at, Task.created_at).label(
-                    "last_scan"
-                ),
-            )
-            .outerjoin(books, books.c.library_id == Library.id)
-            .outerjoin(files, files.c.library_id == Library.id)
-            .outerjoin(resources, resources.c.library_id == Library.id)
-            .outerjoin(tasks, tasks.c.library_id == Library.id)
-            .outerjoin(Task, Task.id == latest_scan_id())
-            .where(Library.id.in_(scope))
-            .order_by(Library.sort_order, Library.created_at.desc(), Library.id.desc())
-        )
-        return tuple(
-            LibraryIndex(
-                row.id,
-                row.name,
-                row.enabled,
-                row.books or 0,
-                row.files or 0,
-                row.ready or 0,
-                row.pending or 0,
-                row.failed or 0,
-                row.active_tasks or 0,
-                row.scan_id,
-                row.state,
-                row.last_scan,
-            )
-            for row in rows
-        )
-
-    def check_index(self, library_id: str, after: str | None) -> SearchIndexCheck:
-        if self.db.scalar(self._libraries(library_id)) is None:
-            raise IndexUnavailable
-        source = _index_source()
-        query = (
-            select(Book.id, _index_mismatch(source).label("stale"))
-            .select_from(Book)
-            .join(source, source.c.bookId == Book.id)
-            .outerjoin(search_index, search_index.c.rowid == source.c.record_id)
-            .where(self._books(library_id), Book.library_id == library_id)
-        )
-        if after:
-            query = query.where(Book.id > after)
-        # Bound the metadata/FTS comparison, even for large NAS libraries.
-        limit = 1000
-        rows = self.db.execute(query.order_by(Book.id).limit(limit + 1)).all()
-        page = rows[:limit]
-        return SearchIndexCheck(
-            len(page),
-            tuple(row.id for row in page if row.stale),
-            page[-1].id if len(rows) > limit else None,
-        )
-
-    def repair_index(
-        self, library_id: str, book_ids: tuple[str, ...], now: datetime
-    ) -> int:
-        if self.db.scalar(
-            self._libraries(library_id)
-        ) is None or not lock_active_library(self.db, library_id):
-            raise IndexUnavailable
-        source = _index_source()
-        # Re-read under the writer lock. Never trust a stale client report or
-        # replace the catalog metadata that owns the search projection.
-        rows = self.db.execute(
-            select(Book.id, source.c.record_id)
-            .select_from(Book)
-            .join(source, source.c.bookId == Book.id)
-            .outerjoin(search_index, search_index.c.rowid == source.c.record_id)
-            .where(
-                self._books(library_id), Book.id.in_(book_ids), _index_mismatch(source)
-            )
-        ).all()
-        if not rows:
-            return 0
-        row_ids = tuple(row.record_id for row in rows)
-        self.db.execute(delete(search_index).where(search_index.c.rowid.in_(row_ids)))
-        self.db.execute(
-            insert(search_index).from_select(
-                ("rowid", *SEARCH_FIELDS),
-                select(source).where(source.c.record_id.in_(row_ids)),
-            )
-        )
-        create_operation(
-            self.db,
-            user_id=self.context.user_id,
-            action="REPAIR_SEARCH_INDEX",
-            target_type="LIBRARY",
-            target_id=library_id,
-            summary=f"修复 {len(rows)} 条图书搜索索引",
-            payload={"bookIds": [row.id for row in rows]},
-            inverse={},
-            now=now,
-            undoable=False,
-        )
-        return len(rows)
-
     def history(
         self,
         search: str,

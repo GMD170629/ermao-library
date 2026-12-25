@@ -15,7 +15,13 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-data class FnosAccount(val supported: Boolean, val bound: Boolean, val subject: String?, val username: String?)
+data class FnosAccount(val supported: Boolean, val bound: Boolean, val subject: String?, val username: String?) {
+    internal fun signInError(base: ServerBaseUrl): AppError? = when {
+        !supported || subject == null -> mobileError("FNOS_IDENTITY_UNAVAILABLE", "baseUrl" to base.value)
+        !bound -> mobileError("FNOS_BINDING_REQUIRED", "baseUrl" to base.value, "username" to username.orEmpty())
+        else -> null
+    }
+}
 data class PairApplication(val applicationId: String, val code: String, val pollIntervalMs: Long, val remainingMs: Long)
 class PairProof(val verifier: String, val challenge: String)
 class Exchange(val invitationId: String, val applicationId: String, val verifier: String)
@@ -71,7 +77,7 @@ internal class PhoneInvitation(
 internal fun AppError.canRetryRoute(): Boolean = kind == AppErrorKind.NetworkUnavailable ||
     kind == AppErrorKind.Timeout || kind == AppErrorKind.ServiceUnavailable || kind == AppErrorKind.ServerFailure
 
-internal fun AppError.needsFnosSession() = code == "FNOS_LOGIN_REQUIRED" || code == "FNOS_WEB_LOGIN"
+internal fun AppError.needsFnosSession() = code == "FNOS_LOGIN_REQUIRED"
 
 internal fun mobileError(code: String, vararg parameters: Pair<String, String>) = AppError(
     AppErrorKind.InvalidRequest, code, parameters = mapOf(*parameters),
@@ -131,7 +137,7 @@ internal class PhoneGrant(
                         active = null
                         return ApiResult.Failure(mobileError("PAIR_" + status.value.uppercase()))
                     }
-                    else -> return ApiResult.Failure(mobileError("PAIR_INVALID"))
+                    else -> return ApiResult.Failure(mobileError("PAIR_FAILED"))
                 }
             }
         }

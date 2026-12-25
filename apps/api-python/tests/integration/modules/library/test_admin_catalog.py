@@ -210,8 +210,6 @@ def test_resource_inventory_filters_and_assets(client, db_session):
     db_session.commit()
     assert _data(client, "resource-formats") == ["EPUB", "PDF"]
     assert _data(client, "resource-formats?bookId=b1") == ["EPUB"]
-    assert _data(client, "resource-formats?sourceNodeId=n1") == ["EPUB"]
-    assert _data(client, "resource-formats?sourceNodeId=n5") == []
     for query, expected in (
         ("search=2345", ["r1"]),
         ("search=book-5", ["r5"]),
@@ -219,8 +217,6 @@ def test_resource_inventory_filters_and_assets(client, db_session):
         ("state=failed", ["r2", "r5"]),
         ("state=ready", ["r1"]),
         ("state=readable", ["r1", "r5"]),
-        ("sourceNodeId=n1&state=readable", ["r1"]),
-        ("sourceNodeId=n5&state=readable", []),
         ("state=pending", ["r4"]),
         ("state=disabled", ["r3"]),
         ("format=PDF", ["r3"]),

@@ -58,10 +58,9 @@ import com.ermao.library.features.me.platform.AvatarSanitizationFailure
 import com.ermao.library.features.me.platform.AvatarSanitizationResult
 import com.ermao.library.features.me.platform.decodeBoundedAvatarPreview
 import com.ermao.library.shared.modules.personalsettings.PersonalSettingsLocale
-import com.ermao.library.shared.modules.settingscenter.SettingsCenterCatalog
 import com.ermao.library.shared.modules.settingscenter.SettingsGroupId
 import com.ermao.library.shared.modules.settingscenter.SettingsItemId
-import com.ermao.library.shared.modules.settingscenter.visibleSettingsItems
+import com.ermao.library.shared.modules.settingscenter.visibleSettingsGroups
 import com.ermao.library.ui.components.BrandImage
 import com.ermao.library.ui.components.SettingsSaveAction
 import com.ermao.library.ui.components.SettingsTabRow
@@ -97,7 +96,7 @@ fun MeRootScreen(
     isLoggingOut: Boolean = false,
     downloadStatus: String? = null,
     appVersion: String? = null,
-    emailAndKindleConfigured: Boolean = false,
+    kindleConfigured: Boolean = false,
     failedKindleTaskCount: Int = 0,
     isAdmin: Boolean = false,
     canManageSystem: Boolean = false,
@@ -105,11 +104,12 @@ fun MeRootScreen(
     onOpenKindleQueue: () -> Unit = {},
     onOpenUsers: () -> Unit = {},
     onOpenOpds: () -> Unit = {},
+    onOpenSmtp: () -> Unit = {},
     onOpenLogs: () -> Unit = {},
 ) {
     val theme = WarmPageThemeValues
     var confirmLogout by rememberSaveable { mutableStateOf(false) }
-    val visibleItems = visibleSettingsItems(isAdmin = isAdmin, canManageSystem = canManageSystem).toSet()
+    val groups = remember(isAdmin, canManageSystem) { visibleSettingsGroups(isAdmin, canManageSystem) }
     WarmSettingsScaffold(
         role = WarmSettingsScaffoldRole.Root,
         title = stringResource(R.string.me_title),
@@ -141,49 +141,36 @@ fun MeRootScreen(
                 },
             )
             state.failure?.let { InlineFailure(if (it.code == "LOGOUT_FAILED") null else onRetry) }
-            SettingsCenterCatalog.groups.forEach { group ->
-                if (group.id == SettingsGroupId.PREFERENCES) {
-                    WarmSettingsSection(stringResource(R.string.me_section_server)) {
-                        WarmSettingsValueRow(
-                            label = state.serverName,
-                            supporting = state.serverBaseUrl,
-                            value = stringResource(R.string.me_current_server),
-                            icon = WarmSettingsIcons.Server,
-                            modifier = Modifier.testTag("settings-row-value-server"),
+            groups.forEach { group ->
+                WarmSettingsSection(
+                    title = meSettingsGroupTitle(group.id),
+                    modifier = if (group.id == SettingsGroupId.PRODUCT) {
+                        Modifier.padding(bottom = theme.components.page.contentBottomInset)
+                    } else {
+                        Modifier
+                    },
+                ) {
+                    group.itemIds.forEachIndexed { index, item ->
+                        MeSettingsRow(
+                            item = item,
+                            state = state,
+                            downloadStatus = downloadStatus,
+                            appVersion = appVersion,
+                            kindleConfigured = kindleConfigured,
+                            failedKindleTaskCount = failedKindleTaskCount,
+                            onOpenProfile = onOpenProfile,
+                            onOpenSecurity = onOpenSecurity,
+                            onOpenDownloads = onOpenDownloads,
+                            onOpenEmailAndKindle = onOpenEmailAndKindle,
+                            onOpenKindleQueue = onOpenKindleQueue,
+                            onOpenUsers = onOpenUsers,
+                            onOpenOpds = onOpenOpds,
+                            onOpenSmtp = onOpenSmtp,
+                            onOpenLogs = onOpenLogs,
+                            onOpenLanguage = onOpenLanguage,
+                            onOpenAbout = onOpenAbout,
                         )
-                    }
-                }
-                val items = group.itemIds.filter(visibleItems::contains)
-                if (items.isNotEmpty()) {
-                    WarmSettingsSection(
-                        title = meSettingsGroupTitle(group.id),
-                        modifier = if (group.id == SettingsGroupId.PRODUCT) {
-                            Modifier.padding(bottom = theme.components.page.contentBottomInset)
-                        } else {
-                            Modifier
-                        },
-                    ) {
-                        items.forEachIndexed { index, item ->
-                            MeSettingsNavigationRow(
-                                item = item,
-                                state = state,
-                                downloadStatus = downloadStatus,
-                                appVersion = appVersion,
-                                emailAndKindleConfigured = emailAndKindleConfigured,
-                                failedKindleTaskCount = failedKindleTaskCount,
-                                onOpenProfile = onOpenProfile,
-                                onOpenSecurity = onOpenSecurity,
-                                onOpenDownloads = onOpenDownloads,
-                                onOpenEmailAndKindle = onOpenEmailAndKindle,
-                                onOpenKindleQueue = onOpenKindleQueue,
-                                onOpenUsers = onOpenUsers,
-                                onOpenOpds = onOpenOpds,
-                                onOpenLogs = onOpenLogs,
-                                onOpenLanguage = onOpenLanguage,
-                                onOpenAbout = onOpenAbout,
-                            )
-                            if (index < items.lastIndex) WarmSettingsDivider(afterIcon = true)
-                        }
+                        if (index < group.itemIds.lastIndex) WarmSettingsDivider(afterIcon = true)
                     }
                 }
             }
@@ -214,24 +201,21 @@ fun MeRootScreen(
 }
 
 @Composable
-private fun meSettingsGroupTitle(group: SettingsGroupId): String = stringResource(
-    when (group) {
-        SettingsGroupId.ACCOUNT -> R.string.me_section_account
-        SettingsGroupId.READING_AND_STORAGE -> R.string.me_section_offline_storage
-        SettingsGroupId.CONNECTED_SERVICES -> R.string.me_section_connected_services
-        SettingsGroupId.SYSTEM_MANAGEMENT -> R.string.me_section_administration
-        SettingsGroupId.PREFERENCES -> R.string.me_section_preferences
-        SettingsGroupId.PRODUCT -> R.string.me_section_product
-    },
-)
+private fun meSettingsGroupTitle(group: SettingsGroupId): String? = when (group) {
+    SettingsGroupId.USER_SETTINGS -> stringResource(R.string.me_section_user)
+    SettingsGroupId.SYSTEM_SETTINGS -> stringResource(R.string.me_section_system)
+    SettingsGroupId.SYSTEM_MAINTENANCE -> stringResource(R.string.me_section_maintenance)
+    SettingsGroupId.DEVICE -> stringResource(R.string.me_section_device)
+    SettingsGroupId.PRODUCT -> null
+}
 
 @Composable
-private fun MeSettingsNavigationRow(
+private fun MeSettingsRow(
     item: SettingsItemId,
     state: MeRootViewState,
     downloadStatus: String?,
     appVersion: String?,
-    emailAndKindleConfigured: Boolean,
+    kindleConfigured: Boolean,
     failedKindleTaskCount: Int,
     onOpenProfile: () -> Unit,
     onOpenSecurity: () -> Unit,
@@ -240,6 +224,7 @@ private fun MeSettingsNavigationRow(
     onOpenKindleQueue: () -> Unit,
     onOpenUsers: () -> Unit,
     onOpenOpds: () -> Unit,
+    onOpenSmtp: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenLanguage: () -> Unit,
     onOpenAbout: () -> Unit,
@@ -273,7 +258,7 @@ private fun MeSettingsNavigationRow(
         }
         SettingsItemId.EMAIL_KINDLE -> {
             title = stringResource(R.string.me_email_kindle_title)
-            status = stringResource(R.string.me_status_configured).takeIf { emailAndKindleConfigured }
+            status = stringResource(R.string.me_status_configured).takeIf { kindleConfigured }
             icon = WarmSettingsIcons.EmailAndKindle
             tag = "settings-row-email-kindle"
             onClick = onOpenEmailAndKindle
@@ -299,6 +284,13 @@ private fun MeSettingsNavigationRow(
             tag = "settings-row-opds"
             onClick = onOpenOpds
         }
+        SettingsItemId.SMTP -> {
+            title = stringResource(R.string.me_smtp_title)
+            status = null
+            icon = WarmSettingsIcons.Smtp
+            tag = "settings-row-smtp"
+            onClick = onOpenSmtp
+        }
         SettingsItemId.LOGS -> {
             title = stringResource(R.string.me_system_logs_title)
             status = null
@@ -314,6 +306,16 @@ private fun MeSettingsNavigationRow(
             icon = WarmSettingsIcons.Language
             tag = "settings-row-language"
             onClick = onOpenLanguage
+        }
+        SettingsItemId.CURRENT_SERVER -> {
+            WarmSettingsValueRow(
+                label = state.serverName,
+                supporting = state.serverBaseUrl,
+                value = stringResource(R.string.me_current_server),
+                icon = WarmSettingsIcons.Server,
+                modifier = Modifier.testTag("settings-row-value-server"),
+            )
+            return
         }
         SettingsItemId.ABOUT -> {
             title = stringResource(R.string.me_about_title)

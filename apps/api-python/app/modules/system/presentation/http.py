@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import Response
@@ -21,7 +21,6 @@ from app.bootstrap.system import (
     library_import_dashboard_snapshot,
     list_settings,
     list_system_events_page,
-    management_overview_snapshot,
     persist_system_settings_update,
     prepare_system_event,
     run_system_health_checks,
@@ -52,13 +51,12 @@ from app.modules.system.presentation.schemas import (
     ClearedEventsResponse,
     DashboardSystemStatusPayload,
     DashboardSystemStatusResponse,
+    LibraryScanIntervalMinutes,
     LibraryScanSystemSettingsPayload,
     LibraryScanSystemSettingsResponse,
     ManagementEventResponse,
     ManagementEventsPayload,
     ManagementEventsResponse,
-    ManagementOverviewPayload,
-    ManagementOverviewResponse,
     SystemLogArchiveResponse,
     SystemSettingsResponse,
     UpdateLibraryScanSystemSettingsRequest,
@@ -133,7 +131,7 @@ def _library_scan_settings_payload(
     snapshot = get_library_scan_settings(db)
     return LibraryScanSystemSettingsPayload(
         watchEnabled=snapshot.watch_enabled,
-        intervalMinutes=snapshot.interval_minutes,
+        intervalMinutes=cast(LibraryScanIntervalMinutes, snapshot.interval_minutes),
     )
 
 
@@ -175,7 +173,7 @@ def update_library_scan_system_settings(
     return ok(
         LibraryScanSystemSettingsPayload(
             watchEnabled=updated.watch_enabled,
-            intervalMinutes=updated.interval_minutes,
+            intervalMinutes=cast(LibraryScanIntervalMinutes, updated.interval_minutes),
         )
     )
 
@@ -343,25 +341,6 @@ def get_system_event_detail(
         return fail("日志不存在", status_code=404, code="EVENT_NOT_FOUND")
     return ManagementEventResponse(
         data=SystemEvent.model_validate(management_event_payload(event))
-    )
-
-
-@router.get("/management/overview", response_model=ManagementOverviewResponse)
-def get_management_overview(
-    request: Request,
-    db: Session = Depends(get_db),
-    settings: Settings = Depends(get_settings),
-) -> Annotated[
-    ManagementOverviewResponse | Response,
-    ErrorResponses(SystemManagerRequiredError),
-]:
-    _user, auth_error = _system_manager(db, request, settings)
-    if auth_error:
-        return auth_error
-    return ManagementOverviewResponse(
-        data=ManagementOverviewPayload.model_validate(
-            management_overview_snapshot(db, settings)
-        )
     )
 
 

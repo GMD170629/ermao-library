@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="showcase_name">二毛样板</string>
+    <string name="showcase_old">原版</string>
+    <string name="showcase_new">新版</string>
+    <string name="showcase_books">图书</string>
+    <string name="showcase_controls">控件</string>
+    <string name="showcase_feedback">反馈</string>
+    <string name="showcase_settings">设置</string>
+    <string name="showcase_chapter">第三章　山口的风</string>
+    <string name="showcase_excerpt">海风吹到山口的时候，天刚刚亮。路边的芒草齐齐往山下倒去，露出远处一片银白色的海。\n\n我在一块平整的石头上坐下，把地图摊在膝盖上。那条细细的蓝线从旧码头出发，经过两座村庄，又在山脚转了一个弯。</string>
+    <string name="showcase_shelf">书架名称</string>
+    <string name="showcase_shelf_name">周末阅读</string>
+    <string name="showcase_progress">显示阅读进度</string>
+    <string name="showcase_reader">阅读与播放</string>
+    <string name="showcase_reset">恢复默认样式</string>
+    <string name="showcase_reset_title">恢复默认样式？</string>
+    <string name="showcase_saved">已保存</string>
+    <string name="showcase_loading">加载</string>
+    <string name="showcase_empty">空白</string>
+    <string name="showcase_error">出错</string>
+    <string name="showcase_permission">权限</string>
+    <string name="showcase_no_access">暂无查看权限</string>
+    <string name="showcase_no_access_note">请联系书库管理员开通查看权限。</string>
+    <string name="showcase_title_empty">书架还是空的</string>
+    <string name="showcase_body_empty">添加的书会显示在这里。</string>
+    <string name="showcase_failed">未能加载书库</string>
+    <string name="showcase_retry_note">请检查网络连接后重试。</string>
+    <string name="showcase_sample">小满</string>
+    <string name="showcase_spacing">行间距</string>
+    <string name="showcase_normal">标准</string>
+    <string name="showcase_loose">宽松</string>
+    <string name="showcase_version">版本</string>
+    <string name="showcase_paging">分页</string>
+    <string name="showcase_offline">离线阅读</string>
+</resources>

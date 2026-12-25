@@ -1,56 +1,33 @@
 import SwiftUI
 
-struct EmailKindleSettingsView: View {
-    enum Tab: Hashable { case kindle, smtp }
+struct KindleSettingsView: View {
     @ObservedObject var store: AdministrativeSettingsStore
-    @State private var state: AdministrativeLoadState<EmailKindleSnapshot> = .idle
-    @State private var tab: Tab = .kindle
+    @State private var state: AdministrativeLoadState<KindleSettings> = .idle
     @State private var kindle: KindleSettings?
-    @State private var smtp: SMTPSettings?
-    @State private var initialKindle: KindleSettings?
-    @State private var initialSMTP: SMTPSettings?
-    @State private var testSucceeded = false
-
     @Environment(\.administrativeCopy) private var copy
 
     var body: some View {
-        VStack(spacing: 0) {
-            if snapshot?.canManageSMTP == true {
-                SettingsTabPicker(verbatim: copy[.emailKindle], selection: $tab) {
-                    Text(copy[.kindleTab]).tag(Tab.kindle)
-                    Text(copy[.smtpTab]).tag(Tab.smtp)
-                }
-                .disabled(store.operationInFlight != nil)
-            }
-
-            AdministrativeStateView(state: state, retry: load) { _ in
-                if tab == .kindle { kindleForm } else { smtpForm }
-            }
-            .disabled(store.operationInFlight != nil)
+        AdministrativeStateView(state: state, retry: { Task { await load() } }) { _ in
+            kindleForm.disabled(store.operationInFlight != nil)
         }
         .appGroupedCanvas()
-        .navigationTitle(copy[.emailKindle])
+        .navigationTitle(copy[.sendToKindle])
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if currentSettingsAreLoaded {
+            if case let .loaded(initial) = state, let kindle {
                 ToolbarItem(placement: .confirmationAction) {
                     AdministrativeToolbarAction(
-                        title: currentSaveTitle,
-                        working: currentSaveIsWorking,
-                        disabled: currentSaveIsDisabled,
-                        action: saveCurrentTab
+                        title: copy[.saveKindle],
+                        working: store.operationInFlight == "save-kindle",
+                        disabled: store.operationInFlight != nil || kindle == initial ||
+                            !AdministrativeInputValidation.isValidOptionalEmail(kindle.recipient),
+                        action: { saveKindle(kindle) }
                     )
                 }
             }
         }
-        .task { await loadAsync() }
+        .task { await load() }
         .onDisappear { store.cancelPendingRequests() }
-        .onChange(of: tab) { _, _ in testSucceeded = false }
-        .onChange(of: smtp) { _, _ in testSucceeded = false }
-    }
-
-    private var snapshot: EmailKindleSnapshot? {
-        guard case let .loaded(value) = state else { return nil }; return value
     }
 
     private var kindleForm: some View {
@@ -81,6 +58,57 @@ struct EmailKindleSettingsView: View {
                 SettingsLoadingState(title: LocalizedStringKey(copy[.loading]))
             }
         }
+    }
+
+    private func load() async {
+        state = .loading
+        let loaded = await store.load(scope: "email-kindle") { try await store.client.loadKindleSettings() }
+        if case let .loaded(value) = loaded { kindle = value }
+        state = loaded
+    }
+
+    private func saveKindle(_ value: KindleSettings) {
+        guard store.operationInFlight == nil, AdministrativeInputValidation.isValidOptionalEmail(value.recipient) else { return }
+        Task {
+            let result = await store.performValue(id: "save-kindle") { try await store.client.saveKindle(value) }
+            if case let .success(updated) = result {
+                kindle = updated
+                state = .loaded(updated)
+                store.updateKindleSummary(updated)
+            }
+        }
+    }
+}
+
+struct SMTPSettingsView: View {
+    @ObservedObject var store: AdministrativeSettingsStore
+    @State private var state: AdministrativeLoadState<SMTPSettings> = .idle
+    @State private var smtp: SMTPSettings?
+    @State private var testSucceeded = false
+    @Environment(\.administrativeCopy) private var copy
+
+    var body: some View {
+        AdministrativeStateView(state: state, retry: { Task { await load() } }) { _ in
+            smtpForm.disabled(store.operationInFlight != nil)
+        }
+        .appGroupedCanvas()
+        .navigationTitle(copy[.outgoingMail])
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if case let .loaded(initial) = state, let smtp {
+                ToolbarItem(placement: .confirmationAction) {
+                    AdministrativeToolbarAction(
+                        title: copy[.saveSMTP],
+                        working: store.operationInFlight == "save-smtp",
+                        disabled: store.operationInFlight != nil || smtp == initial || !isValidSMTP(smtp),
+                        action: { saveSMTP(smtp) }
+                    )
+                }
+            }
+        }
+        .task { await load() }
+        .onDisappear { store.cancelPendingRequests() }
+        .onChange(of: smtp) { _, _ in testSucceeded = false }
     }
 
     private var smtpForm: some View {
@@ -144,73 +172,29 @@ struct EmailKindleSettingsView: View {
         }
     }
 
-    private var currentSettingsAreLoaded: Bool {
-        switch tab {
-        case .kindle: kindle != nil
-        case .smtp: smtp != nil
-        }
-    }
-    private var currentSaveTitle: String {
-        tab == .kindle ? copy[.saveKindle] : copy[.saveSMTP]
-    }
-    private var currentSaveIsWorking: Bool {
-        store.operationInFlight == (tab == .kindle ? "save-kindle" : "save-smtp")
-    }
-    private var currentSaveIsDisabled: Bool {
-        if store.operationInFlight != nil { return true }
-        switch tab {
-        case .kindle:
-            guard let kindle, let initialKindle else { return true }
-            return !isValidKindleEmail(kindle.recipient) || kindle == initialKindle
-        case .smtp:
-            guard let smtp, let initialSMTP else { return true }
-            return !isValidSMTP(smtp) || smtp == initialSMTP
-        }
-    }
     private var smtpTestIsDisabled: Bool {
         guard let smtp else { return true }
         return store.operationInFlight != nil || !isValidSMTP(smtp)
     }
-    private func saveCurrentTab() {
-        switch tab {
-        case .kindle:
-            if let kindle { saveKindle(kindle) }
-        case .smtp:
-            if let smtp { saveSMTP(smtp) }
-        }
-    }
-    private func load() { Task { await loadAsync() } }
-    private func loadAsync() async {
+
+    private func load() async {
         state = .loading
-        let loaded = await store.load(scope: "email-kindle") { try await store.client.loadEmailAndKindle() }
+        let loaded = await store.load(scope: "smtp") { try await store.client.loadSMTPSettings() }
+        if case let .loaded(value) = loaded { smtp = value }
         state = loaded
-        if case let .loaded(value) = loaded {
-            kindle = value.kindle
-            smtp = value.smtp
-            initialKindle = value.kindle
-            initialSMTP = value.smtp
-        }
     }
-    private func saveKindle(_ value: KindleSettings) {
-        guard store.operationInFlight == nil, isValidKindleEmail(value.recipient) else { return }
-        Task {
-            let result = await store.performValue(id: "save-kindle") { try await store.client.saveKindle(value) }
-            if case let .success(updated) = result {
-                kindle = updated
-                initialKindle = updated
-            }
-        }
-    }
+
     private func saveSMTP(_ value: SMTPSettings) {
         guard store.operationInFlight == nil, isValidSMTP(value) else { return }
         Task {
             let result = await store.performValue(id: "save-smtp") { try await store.client.saveSMTP(value) }
             if case let .success(updated) = result {
                 smtp = updated
-                initialSMTP = updated
+                state = .loaded(updated)
             }
         }
     }
+
     private func testSMTP() {
         guard let smtp, isValidSMTP(smtp), store.operationInFlight == nil else { return }
         Task {
@@ -225,9 +209,7 @@ struct EmailKindleSettingsView: View {
         guard let maximumAttachment = value.maximumAttachmentMegabytes else { return true }
         return AdministrativeInputValidation.isValidAttachmentMegabytes(maximumAttachment)
     }
-    private func isValidKindleEmail(_ rawValue: String) -> Bool {
-        AdministrativeInputValidation.isValidOptionalEmail(rawValue)
-    }
+
     private func encryptionTitle(_ value: SMTPEncryption) -> String {
         switch value {
         case .none: copy[.noEncryption]

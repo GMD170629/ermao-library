@@ -2,59 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AdminAccessDenied, ManagementError } from '@/lib/management-api';
 import {
-  changeTrash, checkIndex, fetchHistory, fetchIndexes, fetchTrash, repairIndex, undoOperation
+  changeTrash, fetchHistory, fetchTrash, undoOperation
 } from './admin-maintenance';
 
 const scope = '书房 & 1+2';
 const at = '2026-12-16T22:51:00Z';
 const ok = (data: unknown) => Response.json({ ok: true, data });
-
-test('index checks use the cursor in the selected library and repair in bounded batches', async (context) => {
-  const controller = new AbortController();
-  const progress: number[] = [];
-  const ids = Array.from({ length: 103 }, (_, n) => 'book-' + n);
-  let checked = 0;
-  let repaired = 0;
-  context.mock.method(globalThis, 'fetch', (input: string, init: RequestInit) => {
-    const url = new URL(input, 'https://example.test');
-    assert.equal(init.cache, 'no-store');
-    assert.equal(init.signal, controller.signal);
-    if (init.method === 'POST') {
-      assert.equal(url.pathname, '/api/management/library/index/repair');
-      const expected = ids.slice(repaired, repaired + 100);
-      assert.deepEqual(JSON.parse(String(init.body)), { libraryId: scope, bookIds: expected });
-      repaired += expected.length;
-      return ok({ repaired: expected.length });
-    }
-    assert.equal(url.searchParams.get('libraryId'), scope);
-    if (url.pathname.endsWith('/index')) return ok({ libraries: [{
-      id: scope, name: 'Test', enabled: true, books: 104, ready: 100, files: 108, pending: 0, failed: 4,
-      scanTaskId: 't', scanState: 'SUCCEEDED', lastScan: at, activeTasks: 0
-    }] });
-    assert.equal(url.searchParams.get('after'), checked ? 'marker +&' : null);
-    if (++checked === 1) return ok({ checked: 101, staleIds: ids.slice(0, 100), nextAfter: 'marker +&' });
-    return ok({ checked: 3, staleIds: ids.slice(100), nextAfter: null });
-  });
-  assert.equal((await fetchIndexes(scope, controller.signal))[0].ready, 100);
-  const report = await checkIndex(scope, controller.signal, (n) => progress.push(n));
-  assert.deepEqual(progress, [101, 104]);
-  assert.equal(report.checked, 104);
-  assert.equal(await repairIndex(scope, report.staleIds, controller.signal), 103);
-  assert.equal(repaired, 103);
-});
-
-test('stale cursors stop the index walk and abort prevents subsequent requests', async (context) => {
-  const controller = new AbortController();
-  let calls = 0;
-  context.mock.method(globalThis, 'fetch', () => {
-    calls++;
-    return ok({ checked: 1, staleIds: [], nextAfter: 'same' });
-  });
-  await assert.rejects(checkIndex(scope, controller.signal, () => {}), /INVALID_LIBRARY_ADMIN_DATA/);
-  assert.equal(calls, 2);
-  await assert.rejects(checkIndex(scope, controller.signal, () => controller.abort()), { name: 'AbortError' });
-  assert.equal(calls, 3);
-});
 
 test('trash and history preserve the requested filters and validate write confirmations', async (context) => {
   const signal = new AbortController().signal;
@@ -95,7 +48,6 @@ test('maintenance rejects unauthorized and unconfirmed results', async (context)
     Response.json({ ok: false, error: { code: 'TRASH_SELECTION_CHANGED', message: 'changed' } }, { status: 409 }),
     ok({ restored: true, operation: { id: 'different', status: 'UNDONE' } }),
     ok({ items: [], total: -1 }),
-    ok({ libraries: [{}] })
   ];
   context.mock.method(globalThis, 'fetch', () => failures.shift());
   await assert.rejects(fetchHistory('', '', 'all', 1, signal), AdminAccessDenied);
@@ -103,5 +55,4 @@ test('maintenance rejects unauthorized and unconfirmed results', async (context)
     reason instanceof ManagementError && reason.code === 'TRASH_SELECTION_CHANGED');
   await assert.rejects(undoOperation('a', signal), /INVALID_LIBRARY_ADMIN_DATA/);
   await assert.rejects(fetchTrash(scope, '', 1, signal), /INVALID_LIBRARY_ADMIN_DATA/);
-  await assert.rejects(fetchIndexes(scope, signal), /INVALID_LIBRARY_ADMIN_DATA/);
 });

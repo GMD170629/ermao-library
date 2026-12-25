@@ -52,8 +52,8 @@ export function Toolbar({ query, children, refreshing }: {
   );
 }
 
-export function QueryState({ failed, retry, message = '读取管理概览失败' }: {
-  failed: boolean; retry: () => void; message?: string;
+export function QueryState({ failed, retry, message }: {
+  failed: boolean; retry: () => void; message: string;
 }) {
   const { t } = useI18n();
   return failed ? (

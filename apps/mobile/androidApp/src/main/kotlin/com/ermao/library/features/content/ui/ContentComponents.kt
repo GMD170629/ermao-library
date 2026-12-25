@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,7 +43,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -245,7 +243,7 @@ internal fun AuthenticatedCoverArtwork(
             artworkShape == null -> Modifier
             artwork == null -> Modifier.background(theme.colors.navigation, artworkShape)
             else -> Modifier
-                .shadow(theme.spacing.half, artworkShape)
+                .shadow(theme.components.covers.elevation, artworkShape)
                 .border(theme.components.dividerThickness, theme.colors.textPrimary.copy(alpha = 0.12f), artworkShape)
         }
         Box(modifier = artworkModifier.then(binding), contentAlignment = Alignment.Center) {
@@ -254,7 +252,7 @@ internal fun AuthenticatedCoverArtwork(
                     bitmap = artwork,
                     contentDescription = stringResource(R.string.cover_content_description, title),
                     contentScale = ContentScale.Fit,
-                    modifier = if (artworkShape != null && artwork.width < artwork.height) {
+                    modifier = if (artworkShape != null && artwork.width < artwork.height && theme.components.covers.showSpine) {
                         Modifier.fillMaxSize().bookSpine(theme.colors.textPrimary, theme.colors.surfaceRaised)
                     } else {
                         Modifier.fillMaxSize()
@@ -334,16 +332,12 @@ fun BookGridItem(
             modifier = Modifier.fillMaxWidth(),
             showProgress = book.progressPercent in 1..100,
         )
-        // Reserve the same line box for short and wrapped titles, including fallback CJK fonts.
-        val titleStyle = theme.typography.label.copy(fontWeight = theme.typography.headline.fontWeight)
-        val lineHeight = with(LocalDensity.current) { titleStyle.lineHeight.toDp() }
-        val authorGap = if (titleLines > 1) theme.spacing.half else theme.spacing.none
         Text(
             text = book.title,
-            style = titleStyle,
+            style = theme.typography.gridTitle,
             maxLines = titleLines,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = theme.spacing.one).heightIn(min = lineHeight * titleLines + authorGap),
+            modifier = Modifier.padding(top = theme.spacing.one),
         )
         book.author.takeIf { it.isNotBlank() }?.let { author ->
             Text(

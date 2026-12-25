@@ -58,7 +58,7 @@ from app.modules.metadata.public import (
 
 class BookSidecarReader(Protocol):
     def __call__(
-        self, source: Path, *, directory: bool
+        self, source: Path, /, *, directory: bool
     ) -> LocalMetadataCandidate | None: ...
 
 

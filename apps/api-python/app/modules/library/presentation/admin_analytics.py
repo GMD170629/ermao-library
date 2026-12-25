@@ -26,7 +26,6 @@ from app.modules.library.application.admin_analytics import (
     AdminAnalytics,
     Period,
     ReadingState,
-    SizeBand,
 )
 from app.modules.library.presentation.admin_overview import LibraryAdminFormat
 
@@ -100,35 +99,6 @@ class LibraryAdminReadingStats(AdminProjection):
     items: list[LibraryAdminReadingBook]
 
 
-class LibraryAdminFileCount(AdminProjection):
-    band: SizeBand
-    min_bytes: int
-    files: int
-    size_bytes: int
-
-
-class LibraryAdminLibraryUsage(AdminProjection):
-    id: str
-    name: str
-    files: int
-    size_bytes: int
-
-
-class LibraryAdminSourceFile(AdminProjection):
-    source_node_id: str
-    path: str
-    library_name: str
-    size_bytes: int
-    resources: int
-
-
-class LibraryAdminSpaceStats(AdminProjection):
-    bands: list[LibraryAdminFileCount]
-    libraries: list[LibraryAdminLibraryUsage]
-    largest_bytes: int
-    items: list[LibraryAdminSourceFile]
-
-
 def _manager(
     scope: AdminAccess, db: Session = Depends(get_db)
 ) -> AdminAnalytics | Response:
@@ -195,17 +165,3 @@ def reading_stats(
         return manager
     stats = manager.reading(library_id, status, page, page_size)
     return SuccessEnvelope(data=LibraryAdminReadingStats.model_validate(stats))
-
-
-@router.get("/space", response_model=SuccessEnvelope[LibraryAdminSpaceStats])
-def space_stats(
-    manager: Manager,
-    library_id: LibraryId = None,
-    band: SizeBand | None = None,
-    page: Page = 1,
-    page_size: PageSize = 8,
-) -> Annotated[SuccessEnvelope[LibraryAdminSpaceStats] | Response, AccessErrors]:
-    if isinstance(manager, Response):
-        return manager
-    stats = manager.space(library_id, band, page, page_size)
-    return SuccessEnvelope(data=LibraryAdminSpaceStats.model_validate(stats))

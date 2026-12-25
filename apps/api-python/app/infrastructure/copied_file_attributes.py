@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from app.contracts.file_operation import FileOperationError
 from app.core.exception_diagnostics import capture_exception, record_exception
+from app.infrastructure.posix_files import posix
 
 MAX_ATTRIBUTE_BYTES = 2 * 1024 * 1024
 
@@ -36,6 +37,7 @@ def _get_attribute(descriptor: int, name: str) -> bytes:
     getter = library.fgetxattr
     getter.restype = ctypes.c_ssize_t
     arguments: list[object] = [descriptor, os.fsencode(name)]
+    suffix: list[int]
     if sys.platform == "darwin":
         getter.argtypes = [
             ctypes.c_int,
@@ -45,7 +47,7 @@ def _get_attribute(descriptor: int, name: str) -> bytes:
             ctypes.c_uint32,
             ctypes.c_int,
         ]
-        suffix: list[object] = [0, 0]
+        suffix = [0, 0]
     elif sys.platform.startswith("linux"):
         getter.argtypes = [
             ctypes.c_int,
@@ -76,6 +78,7 @@ def _list_attributes(descriptor: int) -> tuple[str, ...]:
     library = ctypes.CDLL(None, use_errno=True)
     function = library.flistxattr
     function.restype = ctypes.c_ssize_t
+    suffix: list[int]
     if sys.platform == "darwin":
         function.argtypes = [
             ctypes.c_int,
@@ -83,7 +86,7 @@ def _list_attributes(descriptor: int) -> tuple[str, ...]:
             ctypes.c_size_t,
             ctypes.c_int,
         ]
-        suffix: list[int] = [0]
+        suffix = [0]
     else:
         function.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_size_t]
         suffix = []
@@ -259,12 +262,12 @@ def apply_copy_attributes(
     try:
         observed = os.fstat(descriptor)
         if (observed.st_uid, observed.st_gid) != (expected.uid, expected.gid):
-            os.fchown(descriptor, expected.uid, expected.gid)
+            posix.fchown(descriptor, expected.uid, expected.gid)
     except (OSError) as error:
         capture_exception(error, persist=False)
         record_exception(logging.getLogger(__name__), "file_attributes.set_owner_failed", error)
     try:
-        os.fchmod(descriptor, expected.mode)
+        posix.fchmod(descriptor, expected.mode)
     except (OSError) as error:
         capture_exception(error, persist=False)
         record_exception(logging.getLogger(__name__), "file_attributes.set_mode_failed", error)

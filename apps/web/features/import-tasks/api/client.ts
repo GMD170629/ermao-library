@@ -226,10 +226,6 @@ export function continueSourceImport(sourceNodeId: string, signal?: AbortSignal)
   return continueImport(`/api/source-nodes/${encodeURIComponent(sourceNodeId)}/continue`, signal);
 }
 
-export function scanLibrary(libraryId: string, signal?: AbortSignal): Promise<ContinueImportResult> {
-  return continueImport(`/api/libraries/${encodeURIComponent(libraryId)}/scan`, signal);
-}
-
 export function reimportTask(taskId: string, signal?: AbortSignal): Promise<ContinueImportResult> {
   return continueImport(`/api/library-import-tasks/${encodeURIComponent(taskId)}/reimport`, signal);
 }

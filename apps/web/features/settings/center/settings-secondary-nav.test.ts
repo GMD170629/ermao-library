@@ -5,8 +5,8 @@ import { activeSettingsItem, settingsGroups, settingsItemAllowed, settingsItems 
 
 test('settings place the management categories between user and system settings', () => {
   assert.deepEqual(settingsGroups.map((group) => group.label), ['用户设置', '图书管理', '系统设置', '系统维护', null]);
-  assert.equal(settingsItems.length, 17);
-  assert.equal(new Set(settingsItems.map(({ href }) => href)).size, 17);
+  assert.equal(settingsItems.length, 15);
+  assert.equal(new Set(settingsItems.map(({ href }) => href)).size, 15);
   const visible = (canManageSystem: boolean, isAdmin: boolean) => settingsItems
     .filter((item) => settingsItemAllowed(item.access, { canManageSystem, isAdmin })).map((item) => item.label);
   assert.deepEqual(visible(false, false), ['个人信息', 'Kindle 推送', '自动化授权', '关于']);
@@ -21,7 +21,7 @@ test('settings place the management categories between user and system settings'
   assert.ok(settingsItems.some((item) => item.href === '/settings/about' && item.label === '关于'));
   const management = settingsGroups.find((group) => group.key === 'management')?.items;
   assert.deepEqual(management?.map(({ label }) => label),
-    ['管理概览', '图书与文件', '元数据管理', '书库体检', '导入与整理', '任务与记录', '数据分析']);
+    ['图书与文件', '元数据管理', '书库体检', '任务与记录', '数据分析']);
   for (const item of management ?? []) {
     assert.equal(settingsItemAllowed(item.access, { isAdmin: false, canManageSystem: false }), false);
     assert.equal(settingsItemAllowed(item.access, { isAdmin: false, canManageSystem: true }), true);
@@ -37,8 +37,14 @@ test('only the matching settings section is active, including nested management 
   for (const path of ['/settings/management', '/settings/backups', '/settings/migration', '/settings/unknown', '/settings/recognition', '/settings/health']) {
     assert.equal(managementSelection(path), undefined);
   }
+  assert.deepEqual(managementGroups.find((group) => group.label === '数据分析')?.tabs.map(({ key }) => key),
+    ['overview', 'stats', 'trends', 'reading', 'storage']);
+  assert.equal(managementSelection('/settings/space'), undefined);
+  for (const key of ['changes', 'issues', 'import', 'index', 'folders', 'organize']) {
+    assert.equal(managementSelection('/settings/' + key), undefined);
+  }
   const tabs = managementGroups.flatMap((group) => group.tabs);
-  assert.equal(new Set(tabs.map(({ href }) => href)).size, 32);
+  assert.equal(new Set(tabs.map(({ href }) => href)).size, 25);
   assert.ok(tabs.every((tab) => !['books', 'metadata-sources', 'sources', 'rules'].includes(tab.key)));
   for (const group of managementGroups) {
     for (const tab of group.tabs) {

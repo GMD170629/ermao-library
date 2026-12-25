@@ -66,6 +66,10 @@ data class LoginFormState(
     val passwordRequired: Boolean = false,
     val invalidCredentials: Boolean = false,
 ) {
+    fun clearErrors() = copy(
+        serverAddressError = false, accountRequired = false, passwordRequired = false, invalidCredentials = false,
+    )
+
     val destination get() = resolveLoginAddress(serverAddress)
 }
 
@@ -144,7 +148,7 @@ class MainViewModel(
                     } else {
                         current.setupForm.copy(password = "", passwordConfirmation = "")
                     },
-                    operationErrorCode = null,
+                    operationErrorCode = if (session is AppSession.AccountDisabled) "ACCOUNT_DISABLED" else null,
                     operationErrorKind = null,
                     loginProfileId = profile?.id ?: current.loginProfileId,
                     savedLoginAccounts = current.savedLoginAccounts,
@@ -206,7 +210,7 @@ class MainViewModel(
     private fun submitMobile(request: MobileSignInRequest, web: FnosWebSession?) {
         if (uiState.value.operationInProgress) return
         pendingRequest = request
-        mutableUiState.update { it.copy(mobileAccess = MobileAccessState(checking = true)) }
+        mutableUiState.update { it.clearLoginFeedback().copy(mobileAccess = MobileAccessState(checking = true)) }
         mobileJob = viewModelScope.launch {
             cancelInitialSessionRestore()
             val result = performRuntimeOperation {
@@ -216,7 +220,7 @@ class MainViewModel(
             }
             val error = (result as? RuntimeOperationResult.Failure)?.error
             val address = error?.parameters?.get("baseUrl")
-            if (error != null && address != null && error.code in setOf("FNOS_LOGIN_REQUIRED", "FNOS_WEB_LOGIN")) {
+            if (error != null && address != null && error.code == "FNOS_LOGIN_REQUIRED") {
                 if (address.startsWith("https://") && web == null) {
                     mutableUiState.update { it.copy(mobileAccess = MobileAccessState(webAddress = address)) }
                 } else {
@@ -243,7 +247,7 @@ class MainViewModel(
                 val through = address?.takeIf { error.code == "FNOS_BINDING_REQUIRED" || error.code == "FNOS_IDENTITY_UNAVAILABLE" }
                 if (through != null) updateLoginServerAddress(through)
                 mutableUiState.update { it.copy(mobileAccess = MobileAccessState(
-                    message = error?.code ?: "RUNTIME_FAILURE",
+                    message = error?.parameters?.get("loginReason") ?: error?.code ?: "RUNTIME_FAILURE",
                     gateway = through ?: request.fnosAddress.takeIf { value ->
                         request.invitation.isNotBlank() && value.isNotBlank() && it.loginForm.serverAddress == value
                     },
@@ -265,7 +269,7 @@ class MainViewModel(
         mobileJob?.cancel()
         pendingRequest = null
         resumePassword = false
-        mutableUiState.update { it.copy(mobileAccess = MobileAccessState(), operationErrorCode = null) }
+        mutableUiState.update { it.clearLoginFeedback().copy(mobileAccess = MobileAccessState()) }
     }
 
     override fun forgetFnos(address: String) {
@@ -274,7 +278,7 @@ class MainViewModel(
             val result = performRuntimeOperation { runtime.forgetFnos(address) }
             val message = when (result) {
                 is RuntimeOperationResult.Success -> null
-                is RuntimeOperationResult.Failure -> result.error.code
+                is RuntimeOperationResult.Failure -> result.error.parameters["loginReason"] ?: result.error.code
                 null -> "RUNTIME_FAILURE"
             }
             mutableUiState.update { it.copy(mobileAccess = MobileAccessState(message = message)) }
@@ -289,16 +293,21 @@ class MainViewModel(
             val result = performRuntimeOperation { runtime.bindFnos(offer.subject, offer.userId) }
             val message = when (result) {
                 is RuntimeOperationResult.Success -> null
-                is RuntimeOperationResult.Failure -> result.error.code
+                is RuntimeOperationResult.Failure -> result.error.parameters["loginReason"] ?: result.error.code
                 null -> "RUNTIME_FAILURE"
             }
             mutableUiState.update { it.copy(mobileAccess = MobileAccessState(message = message)) }
         }
     }
 
-    override fun dismissMobileMessage() = mutableUiState.update {
-        it.copy(mobileAccess = it.mobileAccess.copy(message = null), operationErrorCode = null)
-    }
+    override fun dismissMobileMessage() = mutableUiState.update { it.clearLoginFeedback() }
+
+    private fun MainUiState.clearLoginFeedback(form: LoginFormState = loginForm) = copy(
+        mobileAccess = mobileAccess.copy(message = null),
+        operationErrorCode = null,
+        operationErrorKind = null,
+        loginForm = form.clearErrors(),
+    )
 
     fun onNetworkChanged(preferLocal: Boolean) {
         if (uiState.value.session !is AppSession.Authenticated || uiState.value.operationInProgress) return
@@ -311,7 +320,7 @@ class MainViewModel(
     }
 
     private fun showFnosReauthentication(error: AppError) {
-        if (error.code !in setOf("FNOS_LOGIN_REQUIRED", "FNOS_WEB_LOGIN")) return
+        if (error.code != "FNOS_LOGIN_REQUIRED") return
         val gateway = error.parameters["baseUrl"] ?: return
         mutableUiState.update { it.copy(mobileAccess = MobileAccessState(message = error.code, gateway = gateway)) }
     }
@@ -480,11 +489,11 @@ class MainViewModel(
     }
 
     fun updateLoginAccount(value: String) = mutableUiState.update {
-        it.copy(loginForm = it.loginForm.copy(account = value, accountRequired = false, invalidCredentials = false))
+        it.clearLoginFeedback(it.loginForm.copy(account = value))
     }
 
     fun updateLoginPassword(value: String) = mutableUiState.update {
-        it.copy(loginForm = it.loginForm.copy(password = value, passwordRequired = false, invalidCredentials = false))
+        it.clearLoginFeedback(it.loginForm.copy(password = value))
     }
 
     fun updateLoginServerAddress(value: String) {
@@ -496,9 +505,9 @@ class MainViewModel(
             val switching = it.loginProfileId != null && it.loginProfileId != matchingProfileId
             it.copy(
                 loginProfileId = matchingProfileId,
-                mobileAccess = if (url != null && it.mobileAccess.gateway == url) it.mobileAccess else MobileAccessState(),
+                mobileAccess = if (url != null && it.mobileAccess.gateway == url) it.mobileAccess.copy(message = null) else MobileAccessState(),
                 loginForm = if (switching) LoginFormState(serverAddress = value)
-                    else it.loginForm.copy(serverAddress = value, serverAddressError = false, invalidCredentials = false),
+                    else it.loginForm.clearErrors().copy(serverAddress = value),
                 operationErrorCode = null,
                 operationErrorKind = null,
             )
@@ -530,8 +539,8 @@ class MainViewModel(
         val passwordRequired = form.password.isBlank()
         if (destination == null || accountRequired || passwordRequired) {
             mutableUiState.update {
-                it.copy(
-                    loginForm = it.loginForm.copy(
+                it.clearLoginFeedback().copy(
+                    loginForm = it.loginForm.clearErrors().copy(
                         serverAddressError = destination == null,
                         accountRequired = accountRequired,
                         passwordRequired = passwordRequired,
@@ -636,7 +645,7 @@ class MainViewModel(
                 runtime.loginToServer(baseUrl, account, password)
             }
         }
-        if (result is RuntimeOperationResult.Failure && result.error.code in setOf("FNOS_LOGIN_REQUIRED", "FNOS_WEB_LOGIN")) {
+        if (result is RuntimeOperationResult.Failure && result.error.code == "FNOS_LOGIN_REQUIRED") {
             resumePassword = true
             beginMobileLogin("", baseUrl, true)
         } else if (result is RuntimeOperationResult.Success && runtime.currentSession is AppSession.Authenticated) {
@@ -644,7 +653,10 @@ class MainViewModel(
             if (profileId != null) {
                 saveCredential(profileId, account, password)
             }
-        } else if (result is RuntimeOperationResult.Failure && result.error.kind == AppErrorKind.Unauthorized) {
+        } else if (result is RuntimeOperationResult.Failure &&
+            (result.error.code == "INVALID_CREDENTIALS" ||
+                (runtime.currentSession as? AppSession.LoginFailed)?.reasonCode == "INVALID_CREDENTIALS")
+        ) {
             mutableUiState.update {
                 it.copy(loginForm = it.loginForm.copy(invalidCredentials = true))
             }
@@ -658,10 +670,7 @@ class MainViewModel(
         acceptUnsafeTls: Boolean,
     ) {
         mutableUiState.update {
-            it.copy(
-                operationInProgress = true, operationErrorCode = null, operationErrorKind = null,
-                mobileAccess = it.mobileAccess.copy(message = null),
-            )
+            it.clearLoginFeedback().copy(operationInProgress = true)
         }
         viewModelScope.launch {
             cancelInitialSessionRestore()
@@ -809,7 +818,8 @@ class MainViewModel(
                         mobileAccess = if (binding != null) MobileAccessState(offer = binding) else current.mobileAccess,
                         serverProfiles = runtime.serverProfiles,
                         operationInProgress = false,
-                        operationErrorCode = (result as? RuntimeOperationResult.Failure)?.error?.code,
+                        operationErrorCode = (result as? RuntimeOperationResult.Failure)?.error?.code
+                            ?: (result as? RuntimeOperationResult.Success)?.outcomeCode?.takeIf { it == "ACCOUNT_DISABLED" },
                         operationErrorKind = (result as? RuntimeOperationResult.Failure)?.error?.kind,
                         showServerCenter = when (directive) {
                             NavigationDirective.ResetAllStacksHome -> false

@@ -828,7 +828,7 @@ private fun fixtureResource(
     selected = id == "resource-2",
 )
 
-private val fixtureRequestContext: ContentRequestContext = run {
+internal val fixtureRequestContext: ContentRequestContext = run {
     val parsed = ServerBaseUrl.parse("https://visual-fixture.invalid")
     require(parsed is ServerBaseUrlParseResult.Valid)
     ContentRequestContext(

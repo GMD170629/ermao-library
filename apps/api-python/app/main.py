@@ -232,18 +232,17 @@ def create_app(
 
             loop = asyncio.get_running_loop()
             install_loop_exception_handler(loop)
-            signal_installed = (
-                hasattr(signal, "SIGUSR1")
-                and threading.current_thread() is threading.main_thread()
-            )
-            if signal_installed:
-                loop.add_signal_handler(signal.SIGUSR1, stop_background)
+            stop_signal: signal.Signals | None = getattr(signal, "SIGUSR1", None)
+            if threading.current_thread() is not threading.main_thread():
+                stop_signal = None
+            if stop_signal is not None:
+                loop.add_signal_handler(stop_signal, stop_background)
             try:
                 yield
             finally:
                 stop_background()
-                if signal_installed:
-                    loop.remove_signal_handler(signal.SIGUSR1)
+                if stop_signal is not None:
+                    loop.remove_signal_handler(stop_signal)
                 await run_in_threadpool(
                     release, "update_stop", app.state.update_runtime.close
                 )

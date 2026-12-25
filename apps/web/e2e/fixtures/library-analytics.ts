@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type {
-  LibraryAdminCollectionStats, LibraryAdminCollectionTrend, LibraryAdminReadingStats, LibraryAdminSpaceStats
+  LibraryAdminCollectionStats, LibraryAdminCollectionTrend, LibraryAdminReadingStats
 } from '../../generated/management';
 import { adminSession } from './admin-session';
 
@@ -62,20 +62,6 @@ function reading(params: URLSearchParams): LibraryAdminReadingStats {
   return { libraries, items };
 }
 
-function space(params: URLSearchParams): LibraryAdminSpaceStats {
-  const mib = 1024 ** 2;
-  const keys = ['xs', 'sm', 'md', 'lg', 'xl'] as const;
-  const bands = keys.map((band, i) => ({
-    band, minBytes: [0, 1, 10, 100, 1024][i] * mib, files: [10, 12, 7, 2, 0][i], sizeBytes: [3, 71, 360, 240, 0][i] * mib
-  }));
-  const band = params.get('band');
-  const items = [{ ...book(0), path: '原稿/水鸟 & 春天.pdf', sizeBytes: 125 * mib },
-    { ...book(1), path: '科普/冬季星图.pdf', sizeBytes: 115 * mib }]
-    .filter(() => !band || band === 'lg')
-    .map(({ id, path, sizeBytes }) => ({ sourceNodeId: 'source-' + id, libraryName: a.name, path, resources: 2, sizeBytes }));
-  return { bands, items, largestBytes: 125 * mib, libraries: [{ ...a, files: 31, sizeBytes: 674 * mib }] };
-}
-
 export async function analyticsSession(page: Page, locale: string, manager = true) {
   await adminSession(page, locale, manager);
   const requests: URL[] = [];
@@ -83,7 +69,7 @@ export async function analyticsSession(page: Page, locale: string, manager = tru
     const url = new URL(route.request().url());
     requests.push(url);
     const params = url.searchParams;
-    const data = url.pathname.endsWith('/trends') ? trends(params) : url.pathname.endsWith('/space') ? space(params)
+    const data = url.pathname.endsWith('/trends') ? trends(params)
       : url.pathname.endsWith('/reading') ? reading(params) : analyticsStats(params.has('libraryId'));
     return route.fulfill({ json: { ok: true, data } });
   });

@@ -15,7 +15,6 @@ from tests.integration.modules.library.test_admin_overview import (
     BASE,
     _data,
     _login,
-    _scan,
 )
 
 TRASH = f"{BASE}/trash"
@@ -31,7 +30,7 @@ def test_maintenance_requires_manager(client, db_session):
             user = _login(client, db_session)
             with pytest.raises(PermissionError):
                 admin_maintenance(db_session, authorization_context(db_session, user))
-        for route in ("index", "trash", "history"):
+        for route in ("trash", "history"):
             assert client.get(f"{BASE}/{route}").status_code == status
         assert _change(client, "b1").status_code == status
 
@@ -75,7 +74,9 @@ def test_trashed_books_cannot_be_opened_or_edited_until_restored(
     assert client.get("/api/books/b1").json()["data"]["book"]["title"] == "Original"
 
 
-def test_book_editor_can_toggle_ignore_but_cannot_send_books_to_trash(client, db_session):
+def test_book_editor_can_toggle_ignore_but_cannot_send_books_to_trash(
+    client, db_session
+):
     user = _login(client, db_session)
     db_session.add(UserLibraryAccess(user_id=user.id, library_id="test-library"))
     _with_resource(db_session, 1)
@@ -95,7 +96,6 @@ def test_reject_invalid_requests(client, db_session):
         "trash?pageSize=51",
         "history?status=unknown",
         "history?page=0",
-        "index?libraryId=",
     ):
         assert client.get(f"{BASE}/{route}").status_code == 422
     for ids in ([], [" "], ["b"] * 501):
@@ -104,7 +104,7 @@ def test_reject_invalid_requests(client, db_session):
     assert _change(client, "b1", "b1").status_code == 409
 
 
-def test_scoped_index_and_atomic_trash(client, db_session):
+def test_scoped_atomic_trash(client, db_session):
     manager = _login(client, db_session, manager=True)
     db_session.add(UserLibraryAccess(library_id="test-library", user_id=manager.id))
     for name in ("private", "retired"):
@@ -127,24 +127,13 @@ def test_scoped_index_and_atomic_trash(client, db_session):
     _with_resource(db_session, 6)
     db_session.get_one(LibraryReadableResource, "r2").import_state = "FAILED"
     db_session.get_one(LibraryReadableResource, "r6").import_state = "PENDING"
-    _scan(db_session, "old", "FAILED", 30)
-    _scan(db_session, "new", "RUNNING", 5)
     db_session.commit()
-    (index,) = _data(client, "index")["libraries"]
-    assert index["id"] == "test-library" and index["books"] == 3
-    assert index["files"] == 4
-    assert (index["ready"], index["failed"], index["pending"]) == (1, 1, 1)
-    assert index["activeTasks"] == 1
-    assert index["scanTaskId"] == "new" and index["scanState"] == "RUNNING"
-    for key in ("private", "retired", "missing"):
-        assert not _data(client, f"index?libraryId={key}")["libraries"]
     for key in ("b3", "b4", "b5", "missing"):
         assert _change(client, "b1", key).status_code == 409
     assert _list(client)["total"] == 3
     assert _data(client, "history")["total"] == 0
     assert _change(client, "b1", "b2").json()["data"]["changed"] == 2
     assert _list(client)["total"] == 1
-    assert _data(client, "index")["libraries"][0]["ready"] == 0
     assert _data(client, "trash?libraryId=private")["total"] == 0
     assert _data(client, "trash?search=50%25")["total"] == 1
     assert _data(client, "trash?search=甲")["items"][0]["id"] == "b1"
@@ -210,73 +199,6 @@ def test_history_actor_scope_paging_status_and_privacy(client, db_session, admin
     assert db_session.get_one(LibraryOperation, row["id"]).status == "UNDONE"
 
 
-def test_index_rechecks_projection_only_and_scopes_repairs(client, db_session):
-    from sqlalchemy import delete, update
-
-    from app.models import LibraryBookMetadata, book_search_index
-
-    user = _login(client, db_session, manager=True)
-    db_session.add(UserLibraryAccess(library_id="test-library", user_id=user.id))
-    db_session.add(
-        Library(
-            id="secret", name="Secret", root_path="/secret", organization_mode="FLAT"
-        )
-    )
-    db_session.flush()
-    for key in range(1, 6):
-        _with_resource(
-            db_session,
-            key,
-            title=f"Catalog {key}",
-            hidden=key == 4,
-            library="secret" if key == 5 else "test-library",
-        )
-    # Model both possible projection faults in the fixture, without changing the source.
-    db_session.execute(
-        delete(book_search_index).where(
-            book_search_index.c.bookId.in_(("b1", "b4", "b5"))
-        )
-    )
-    db_session.execute(
-        update(book_search_index)
-        .where(book_search_index.c.bookId == "b2")
-        .values(title="wrong")
-    )
-    db_session.commit()
-    check = "index/check?libraryId=test-library"
-    repair = f"{BASE}/index/repair"
-    assert client.get(f"{BASE}/index/check?libraryId=secret").status_code == 404
-    assert (
-        client.post(repair, json={"libraryId": "secret", "bookIds": ["b5"]}).status_code
-        == 404
-    )
-    assert (
-        client.post(
-            repair, json={"libraryId": "test-library", "bookIds": ["b1"] * 101}
-        ).status_code
-        == 422
-    )
-    assert _list(client, search="Catalog")["total"] == 1
-    assert _list(client, search="wrong")["total"] == 1
-    assert _data(client, check) == {
-        "checked": 3,
-        "staleIds": ["b1", "b2"],
-        "nextAfter": None,
-    }
-    assert _data(client, check + "&after=b1")["staleIds"] == ["b2"]
-    batch = {"libraryId": "test-library", "bookIds": ["b1", "b2", "b3", "b4", "b5"]}
-    response = client.post(repair, json=batch)
-    assert response.status_code == 200, response.text
-    assert response.json()["data"]["repaired"] == 2
-    assert not _data(client, check)["staleIds"]
-    assert client.post(repair, json=batch).json()["data"]["repaired"] == 0
-    assert _data(client, "history?action=REPAIR_SEARCH_INDEX")["total"] == 1
-    db_session.expire_all()
-    assert db_session.get_one(LibraryBookMetadata, "b2").title == "Catalog 2"
-    assert _list(client, search="Catalog")["total"] == 3
-    assert _list(client, search="wrong")["total"] == 0
-
-
 @pytest.mark.skipif(
     sys.platform not in {"linux", "darwin"}, reason="native file move runtime"
 )
@@ -288,17 +210,15 @@ def test_move_history_paths_require_an_owned_accessible_move(
     from app.models.auth import User
     from tests.integration.modules.library.test_admin_folders import (
         KEY,
-        _preview,
+        _queued_move,
         _source,
-        _submit,
     )
 
     user = _login(client, db_session, manager=True)
     grant = UserLibraryAccess(user_id=user.id, library_id=KEY)
     db_session.add(grant)
     source = _source(db_session, tmp_path / "journal")
-    plan = _preview(client).json()["data"]
-    move_id = _submit(client, plan["planId"])
+    move_id = _queued_move(db_session, user)
     assert build_file_move_worker(db_session).process_once()
     (entry,) = _data(client, "history?search=new%20name")["items"]
     assert entry["summary"] == f"{source.name} → history/new name.epub"

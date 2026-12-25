@@ -3,13 +3,9 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Literal, Protocol
+from typing import Protocol
 
 from app.core.authorization import AuthorizationContext
-
-ChangeFilter = Literal["all", "added", "metadata", "scan"]
-ChangeKind = Literal["added", "metadata", "scanned", "scan_failed"]
-IssueKind = Literal["import", "review", "unreadable", "author", "cover"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,33 +26,6 @@ class LibrarySummary:
     scan_task_id: str | None
     last_scan: datetime | None
     scan_state: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class LibraryChange:
-    kind: ChangeKind
-    id: str
-    library_name: str
-    at: datetime
-    title: str | None
-    author: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class IssueCounts:
-    failed: int
-    review: int
-    unreadable: int
-    author: int
-    cover: int
-
-
-@dataclass(frozen=True, slots=True)
-class IssueItem:
-    id: str
-    library_name: str
-    title: str | None
-    at: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,18 +56,6 @@ class OverviewReader(Protocol):
     context: AuthorizationContext
 
     def summary(self, since: datetime) -> tuple[LibrarySummary, ...]: ...
-    def changes(
-        self,
-        library_id: str | None,
-        kind: ChangeFilter,
-        since: datetime | None,
-        offset: int,
-        limit: int,
-    ) -> tuple[LibraryChange, ...]: ...
-    def issue_counts(self, library_id: str | None) -> IssueCounts: ...
-    def issue_items(
-        self, library_id: str | None, kind: IssueKind, offset: int, limit: int
-    ) -> tuple[IssueItem, ...]: ...
     def files(self) -> tuple[LibraryFiles, ...]: ...
 
 
@@ -115,27 +72,6 @@ class AdminOverview:
 
     def summary(self) -> tuple[LibrarySummary, ...]:
         return self.reader.summary(self.now() - timedelta(days=7))
-
-    def changes(
-        self,
-        library_id: str | None,
-        kind: ChangeFilter,
-        days: int,
-        page: int,
-        size: int,
-    ) -> tuple[tuple[LibraryChange, ...], bool]:
-        since = self.now() - timedelta(days=days) if days else None
-        rows = self.reader.changes(library_id, kind, since, (page - 1) * size, size + 1)
-        return rows[:size], len(rows) > size
-
-    def issue_counts(self, library_id: str | None) -> IssueCounts:
-        return self.reader.issue_counts(library_id)
-
-    def issue_items(
-        self, library_id: str | None, kind: IssueKind, page: int, size: int
-    ) -> tuple[tuple[IssueItem, ...], bool]:
-        rows = self.reader.issue_items(library_id, kind, (page - 1) * size, size + 1)
-        return rows[:size], len(rows) > size
 
     def storage(self) -> tuple[LibraryStorage, ...]:
         rows = self.reader.files()

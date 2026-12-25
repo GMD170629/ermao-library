@@ -16,6 +16,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from app.contracts.automation_upload import UploadError
 from app.db.file_lock import try_file_lock, unlock_file
 from app.infrastructure.file_operation_conflicts import file_operation_blocks_library
+from app.infrastructure.posix_files import posix
 from app.models import Library, LibraryImportTask
 from app.modules.automation.application.uploads import TRANSFER_STATES, UploadRecord
 from app.modules.automation.infrastructure.upload_schema import AutomationUploadRow
@@ -157,7 +158,7 @@ class StagedUploadFiles:
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         fd = os.open(
             self._path(upload_id, ".lock"),
-            os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW,
+            os.O_RDWR | os.O_CREAT | posix.O_NOFOLLOW,
             0o600,
         )
         with os.fdopen(fd, "r+b") as handle:
@@ -173,7 +174,7 @@ class StagedUploadFiles:
             raise UploadError("UPLOAD_OFFSET_MISMATCH")
         fd = os.open(
             self._path(upload_id, ".part"),
-            os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW,
+            os.O_RDWR | os.O_CREAT | posix.O_NOFOLLOW,
             0o600,
         )
         with os.fdopen(fd, "r+b") as handle:
@@ -191,7 +192,7 @@ class StagedUploadFiles:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        directory = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        directory = os.open(self.root, os.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW)
         try:
             os.fsync(directory)
         finally:
@@ -200,7 +201,7 @@ class StagedUploadFiles:
 
     def verify(self, upload_id: str, size: int, digest: str) -> Path:
         path = self._path(upload_id, ".part")
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | posix.O_NOFOLLOW)
         observed = hashlib.sha256()
         with os.fdopen(fd, "rb") as handle:
             if os.fstat(handle.fileno()).st_size != size:
@@ -213,7 +214,7 @@ class StagedUploadFiles:
 
     def remove(self, upload_id: str) -> None:
         self._path(upload_id, ".part").unlink(missing_ok=True)
-        directory = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        directory = os.open(self.root, os.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW)
         try:
             os.fsync(directory)
         finally:

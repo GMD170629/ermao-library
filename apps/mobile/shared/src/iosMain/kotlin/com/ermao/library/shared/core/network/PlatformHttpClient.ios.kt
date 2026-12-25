@@ -59,7 +59,7 @@ internal actual fun mapTransportError(error: Throwable): AppError {
     }
     return when (origin.code) {
         NSURLErrorTimedOut -> AppError(AppErrorKind.Timeout, "REQUEST_TIMEOUT", origin.localizedDescription)
-        NSURLErrorSecureConnectionFailed,
+        NSURLErrorSecureConnectionFailed -> AppError(AppErrorKind.TlsFailure, "TLS_HANDSHAKE_FAILED", origin.localizedDescription)
         NSURLErrorServerCertificateHasBadDate,
         NSURLErrorServerCertificateNotYetValid,
         NSURLErrorServerCertificateUntrusted,

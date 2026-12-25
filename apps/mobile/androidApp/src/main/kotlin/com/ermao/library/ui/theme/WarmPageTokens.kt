@@ -48,7 +48,7 @@ data class WarmPageRadii(
     val pill: Dp,
 )
 
-internal val AppLightColors = WarmPageColors(
+internal val SharedLightColors = WarmPageColors(
     canvas = colorOf(GeneratedDesignTokens.App.Canvas),
     navigation = colorOf(GeneratedDesignTokens.App.Navigation),
     surface = colorOf(GeneratedDesignTokens.App.Surface),
@@ -62,6 +62,19 @@ internal val AppLightColors = WarmPageColors(
     accentSoft = colorOf(GeneratedDesignTokens.App.AccentSoft),
     onAction = colorOf(GeneratedDesignTokens.App.OnAction),
 )
+
+internal val AppLightColors = with(SharedLightColors) {
+    val accent = colorOf(GeneratedDesignTokens.AndroidAppColors.ActionAccent)
+    copy(
+        brandAccent = accent,
+        actionAccent = accent,
+        accentSoft = colorOf(GeneratedDesignTokens.AndroidAppColors.AccentSoft),
+        textSecondary = colorOf(GeneratedDesignTokens.AndroidAppColors.TextSecondary),
+        textTertiary = textSecondary,
+        divider = colorOf(GeneratedDesignTokens.AndroidAppColors.Divider),
+        surfaceRaised = surface,
+    )
+}
 
 val ReaderPaperColors = WarmPageColors(
     canvas = colorOf(GeneratedDesignTokens.Reader.Warm.Canvas),
@@ -186,7 +199,7 @@ val WarmPageSpacingTokens = WarmPageSpacing(
     eight = GeneratedDesignTokens.Spacing.Space8.dp,
 )
 
-val WarmPageRadiusTokens = WarmPageRadii(
+internal val SharedRadiusTokens = WarmPageRadii(
     control = GeneratedDesignTokens.Radii.Control.dp,
     task = GeneratedDesignTokens.Radii.Task.dp,
     coverCompact = GeneratedDesignTokens.Radii.CoverCompact.dp,
@@ -194,6 +207,12 @@ val WarmPageRadiusTokens = WarmPageRadii(
     panel = GeneratedDesignTokens.Radii.Panel.dp,
     dialog = GeneratedDesignTokens.Radii.Dialog.dp,
     pill = GeneratedDesignTokens.Radii.Pill.dp,
+)
+
+val WarmPageRadiusTokens = SharedRadiusTokens.copy(
+    pill = SharedRadiusTokens.control,
+    coverCompact = WarmPageSpacingTokens.half,
+    coverHero = SharedRadiusTokens.coverCompact,
 )
 
 internal val LocalWarmPageColors = staticCompositionLocalOf { AppLightColors }

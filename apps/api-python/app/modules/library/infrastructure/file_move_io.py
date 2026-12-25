@@ -103,6 +103,7 @@ class SystemMovePublication:
         source_name: str,
         target_name: str,
     ) -> None:
+        arguments: list[str]
         if sys.platform.startswith("linux"):
             # The authorized parents stay anchored throughout the system move.
             arguments = [

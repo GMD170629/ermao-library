@@ -114,18 +114,8 @@ function Breakdown({ data, libraryId }: { data: LibraryAdminCollectionStats; lib
 }
 
 export function CollectionStats({ libraryId }: { libraryId: string }) {
-  const { t } = useI18n();
   const query = useAdminQuery(useCallback((signal) => fetchStats(signal, libraryId), [libraryId]));
-  return <AnalyticsFrame query={query} libraryId={libraryId} title="藏书统计" scopeHref={(id) => catalogHref('stats', { libraryId: id })}
-    report={(data) => [
-      [t('统计维度'), t('名称'), t('数量')],
-      ...data.libraries.map((row) => [t('书库'), row.name, String(row.books)]),
-      ...data.formats.map((row) => [t('资源格式'), row.format, String(row.count)]),
-      ...rankings.flatMap((key) => [
-        [t(names[key].label), t('总数'), String(data[key].total)],
-        ...data[key].top.map((row) => [t(names[key].label), row.name, String(row.books)])
-      ])
-    ]}>
+  return <AnalyticsFrame query={query} libraryId={libraryId} scopeHref={(id) => catalogHref('stats', { libraryId: id })}>
     {(data) => <Breakdown data={data} libraryId={libraryId} />}
   </AnalyticsFrame>;
 }

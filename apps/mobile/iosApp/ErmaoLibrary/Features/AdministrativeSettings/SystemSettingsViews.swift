@@ -68,7 +68,7 @@ struct OPDSSettingsView: View {
                 }.administrativeNotice(store: store)
             }
         }
-        .navigationTitle(copy[.opdsTitle]).navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(copy[.opds]).navigationBarTitleDisplayMode(.inline)
         .alert(copy[.catalogURL], isPresented: $addressShown) {
             Button(copy[.close], role: .cancel) {}
         } message: {

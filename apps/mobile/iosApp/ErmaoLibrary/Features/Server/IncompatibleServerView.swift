@@ -12,8 +12,7 @@ struct ServerCompatibilityCopy: Equatable {
                 messageKey: "server.compatibility.appUpdate.message"
             )
         case "UNSUPPORTED_PROTOCOL_VERSION", "UNSUPPORTED_READER_SCHEMA",
-             "UNSUPPORTED_LIBRARY_SCHEMA", "COOKIE_SESSION_REQUIRED", "READER_V4_REQUIRED",
-             "BOOK_RESOURCE_ASSET_REQUIRED", "MOBILE_DOWNLOADS_REQUIRED":
+             "UNSUPPORTED_LIBRARY_SCHEMA":
             ServerCompatibilityCopy(
                 titleKey: "server.compatibility.serverUpdate.title",
                 messageKey: "server.compatibility.serverUpdate.message"

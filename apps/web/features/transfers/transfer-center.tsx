@@ -354,10 +354,8 @@ function readSession(): Active | null {
   return null;
 }
 
-export function TransferCenter({ addresses, embedded = false, onUploadingChange }: {
+export function TransferCenter({ addresses }: {
   addresses: string[];
-  embedded?: boolean;
-  onUploadingChange?: (uploading: boolean) => void;
 }) {
   const { t } = useI18n();
   const router = useRouter(),
@@ -374,8 +372,6 @@ export function TransferCenter({ addresses, embedded = false, onUploadingChange 
     [creating, setCreating] = useState(false);
   const hub = useTransfers(false, null, active);
   const target = resolve(path, libraries);
-  const uploading = creating || hub.drafts.some((draft) => ['TRANSFERRING', 'PUBLISHING'].includes(draft.transferStatus));
-  useEffect(() => { onUploadingChange?.(uploading); }, [uploading, onUploadingChange]);
   useEffect(() => {
     setRestored(true);
     const data = readSession();
@@ -443,7 +439,7 @@ export function TransferCenter({ addresses, embedded = false, onUploadingChange 
   const next = change ? resolve(change, libraries) : null;
   return (
     <div
-      className={embedded ? "transferHub adminTransfers" : "transferHub"}
+      className="transferHub"
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
@@ -473,22 +469,22 @@ export function TransferCenter({ addresses, embedded = false, onUploadingChange 
           {target ? locationName(target) : t('请选择保存目录')}
         </div>
       )}
-      {!embedded && <button
+      <button
         className="back"
         onClick={() => router.push(home ? '/' : '/library' + (query ? '?' + query : ''))}
       >
         <ArrowLeft />
         {home ? t('返回首页') : t('返回图书库')}
-      </button>}
-      {(!embedded || (active && method !== 'WIFI')) && <div className="heading">
-        {!embedded && <h1>{t('图书上传中心')}</h1>}
+      </button>
+      <div className="heading">
+        <h1>{t('图书上传中心')}</h1>
         {active && method !== 'WIFI' && (
           <button className="online" onClick={() => methodTo('WIFI')}>
             <Wifi />
             {t('WiFi 接收中')}
           </button>
         )}
-      </div>}
+      </div>
       {hub.error && (
         <p className="notice" role="alert">
           {hub.error}
@@ -511,7 +507,6 @@ export function TransferCenter({ addresses, embedded = false, onUploadingChange 
               memory="upload"
               label={t('保存位置')}
               requiredMessage={t('请选择保存目录')}
-              showRequiredState={!embedded}
               restrictToEnabledLibraries
             />
           )}

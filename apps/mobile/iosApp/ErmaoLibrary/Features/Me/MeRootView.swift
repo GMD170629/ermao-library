@@ -40,18 +40,9 @@ struct MeRootView: View {
     var body: some View {
         SettingsScreen("tab.me") {
             ForEach(visibleCatalogGroups, id: \.id.wireValue) { group in
-                if group.id.wireValue == SettingsGroupId.preferences.wireValue {
-                    SettingsSection("me.server.section") {
-                        serverIdentityRow
-                    }
-                }
-
-                let items = visibleItems(in: group)
-                if !items.isEmpty {
-                    SettingsSection(groupTitle(group.id.wireValue)) {
-                        ForEach(items, id: \.wireValue) { item in
-                            settingsRow(item.wireValue)
-                        }
+                SettingsSection(groupTitle(group.id.wireValue)) {
+                    ForEach(group.itemIds, id: \.wireValue) { item in
+                        settingsRow(item.wireValue)
                     }
                 }
             }
@@ -194,29 +185,18 @@ struct MeRootView: View {
     }
 
     private var visibleCatalogGroups: [SettingsCatalogGroup] {
-        SettingsCenterCatalog.shared.groups
-    }
-
-    private var visibleItemIDs: Set<String> {
-        Set(
-            SettingsCenterPublicKt.visibleSettingsItems(
-                isAdmin: administrativeStore.permissions.isAdmin,
-                canManageSystem: administrativeStore.permissions.canManageSystem
-            ).map(\.wireValue)
+        SettingsCenterPublicKt.visibleSettingsGroups(
+            isAdmin: administrativeStore.permissions.isAdmin,
+            canManageSystem: administrativeStore.permissions.canManageSystem
         )
-    }
-
-    private func visibleItems(in group: SettingsCatalogGroup) -> [SettingsItemId] {
-        group.itemIds.filter { visibleItemIDs.contains($0.wireValue) }
     }
 
     private func groupTitle(_ groupID: String) -> LocalizedStringKey? {
         switch groupID {
-        case SettingsGroupId.account.wireValue: nil
-        case SettingsGroupId.readingAndStorage.wireValue: "me.offline.section"
-        case SettingsGroupId.connectedServices.wireValue: "settings.connectedServices.section"
-        case SettingsGroupId.systemManagement.wireValue: "settings.administration.section"
-        case SettingsGroupId.preferences.wireValue: "settings.preferences.section"
+        case SettingsGroupId.userSettings.wireValue: "settings.user.section"
+        case SettingsGroupId.systemSettings.wireValue: "settings.system.section"
+        case SettingsGroupId.systemMaintenance.wireValue: "settings.maintenance.section"
+        case SettingsGroupId.device.wireValue: "settings.device.section"
         case SettingsGroupId.product.wireValue: nil
         default: nil
         }
@@ -257,7 +237,7 @@ struct MeRootView: View {
         case SettingsItemId.emailKindle.wireValue:
             SettingsNavigationRow(
                 "settings.emailKindle.title",
-                statusKey: emailAndKindleStatusKey,
+                statusKey: kindleStatusKey,
                 systemImage: "envelope",
                 action: onOpenEmailAndKindle
             )
@@ -272,6 +252,8 @@ struct MeRootView: View {
             administrativeRow(.usersPermissions, icon: "person.2", route: .users)
         case SettingsItemId.opds.wireValue:
             administrativeRow(.opds, icon: "network", route: .opds)
+        case SettingsItemId.smtp.wireValue:
+            administrativeRow(.outgoingMail, icon: "at", route: .smtp)
         case SettingsItemId.logs.wireValue:
             administrativeRow(.systemLogs, icon: "doc.text", route: .logs)
         case SettingsItemId.language.wireValue:
@@ -280,6 +262,8 @@ struct MeRootView: View {
                 statusKey: LocalizedStringKey(viewModel.snapshot.locale.titleKey),
                 systemImage: "globe"
             ) { onOpenRoute(.language) }
+        case SettingsItemId.currentServer.wireValue:
+            serverIdentityRow
         case SettingsItemId.about.wireValue:
             SettingsNavigationRow(
                 "settings.about.title",
@@ -291,8 +275,8 @@ struct MeRootView: View {
         }
     }
 
-    private var emailAndKindleStatusKey: LocalizedStringKey? {
-        guard case let .loaded(summary) = administrativeStore.summary, summary.smtpEnabled else {
+    private var kindleStatusKey: LocalizedStringKey? {
+        guard case let .loaded(summary) = administrativeStore.summary, summary.kindleConfigured else {
             return nil
         }
         return "settings.status.configured"

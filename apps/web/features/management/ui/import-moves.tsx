@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, FolderOpen } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useState } from 'react';
@@ -11,7 +11,7 @@ import { useI18n } from '@/i18n/provider';
 import { ManagementError } from '@/lib/management-api';
 import { cancelMove, fetchMoves } from '../api/admin-import';
 import { catalogHref, commonFilters } from '../model/admin-catalog';
-import { folderHref, moveLabels, moveProblem, moving } from '../model/admin-import';
+import { moveLabels, moveProblem, moving } from '../model/admin-import';
 import { actionLink, Empty, LibraryPicker, Pager, panel, QueryState, subtle, Toolbar } from './admin-controls';
 import { AdminDialog } from './admin-dialog';
 import { metadata } from './catalog-controls';
@@ -46,11 +46,8 @@ export function ImportMoves() {
     </Toolbar>
     {!data ? <QueryState failed={data === null} retry={query.refresh} message="读取移动记录失败" /> :
       <section className={panel}>
-        {!data.items.length ? <Empty label={operationId ? '找不到该移动任务' : '暂无移动记录'}>
-          <Link href={folderHref(libraryId)} className={actionLink}>{t('目录整理')}</Link>
-        </Empty> : <ul className="divide-y divide-[#EFEAE5]">
+        {!data.items.length ? <Empty label={operationId ? '找不到该移动任务' : '暂无移动记录'} /> : <ul className="divide-y divide-[#EFEAE5]">
           {data.items.map((item) => {
-            const active = moving(item.status);
             const issue = ['RECOVERY_REQUIRED', 'PARTIAL', 'FAILED'].includes(item.status);
             return <li key={item.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-4 sm:px-5">
               <div className="min-w-0 flex-[1_1_22rem]">
@@ -71,9 +68,6 @@ export function ImportMoves() {
               <div className="ml-auto flex flex-wrap items-center gap-3">
                 {item.status === 'QUEUED' && !item.cancelRequested &&
                   <Button variant="secondary" onClick={() => setCancel(item)}>取消移动</Button>}
-                <Link className={actionLink + ' min-h-11'} href={folderHref(item.libraryId)}>
-                  <FolderOpen size={16} />{t('查看目录')}
-                </Link>
               </div>
             </li>;
           })}

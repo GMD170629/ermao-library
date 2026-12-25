@@ -1,10 +1,10 @@
 import type {
-  LibraryAdminBookCount, LibraryAdminCollectionStats, LibraryAdminCollectionTrend, LibraryAdminFileCount,
-  LibraryAdminReadingBook, LibraryAdminReadingStats, LibraryAdminSpaceStats
+  LibraryAdminBookCount, LibraryAdminCollectionStats, LibraryAdminCollectionTrend,
+  LibraryAdminReadingBook, LibraryAdminReadingStats
 } from '@/generated/management';
 import { check, count, id, list, optional, record, text, timestamp } from '@/lib/management-api';
 import {
-  analyticsPageSize, calendarDay, periods, readingStates, sizeBands, type Period, type ReadingStatus, type SizeBand
+  analyticsPageSize, calendarDay, periods, readingStates, type Period, type ReadingStatus
 } from '../model/admin-analytics';
 import { request, resourceFormats } from './admin-client';
 
@@ -90,36 +90,4 @@ export async function fetchReading(
   const items = list(data.items, readingBook);
   check(!status || items.every((item) => item.status === status));
   return { libraries, items };
-}
-
-function fileCount(row: Record<string, unknown>) {
-  return { files: count(row.files), sizeBytes: count(row.sizeBytes) };
-}
-
-export async function fetchSpace(
-  signal: AbortSignal, libraryId: string, band: SizeBand | undefined, page: number
-): Promise<LibraryAdminSpaceStats> {
-  const data = await request('analytics/space', signal, { ...paging(libraryId, page), band: band ?? '' });
-  record(data);
-  const bands = list(data.bands, (row): LibraryAdminFileCount => {
-    record(row);
-    const key = sizeBands.find((value) => value === row.band);
-    check(key);
-    return { ...fileCount(row), band: key, minBytes: count(row.minBytes) };
-  });
-  check(bands.length === sizeBands.length && bands.every((row, index) =>
-    row.band === sizeBands[index] && (index === 0 ? row.minBytes === 0 : row.minBytes > bands[index - 1].minBytes)));
-  const libraries = list(data.libraries, (row) => {
-    record(row);
-    return { ...fileCount(row), id: id(row.id), name: text(row.name) };
-  });
-  const largestBytes = count(data.largestBytes);
-  const items = list(data.items, (row) => {
-    record(row);
-    const sizeBytes = count(row.sizeBytes);
-    const resources = count(row.resources);
-    check(sizeBytes <= largestBytes && resources > 0);
-    return { sourceNodeId: id(row.sourceNodeId), libraryName: text(row.libraryName), path: text(row.path), sizeBytes, resources };
-  });
-  return { bands, libraries, largestBytes, items };
 }

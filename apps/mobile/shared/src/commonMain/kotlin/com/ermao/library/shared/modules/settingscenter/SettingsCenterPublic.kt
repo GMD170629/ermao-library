@@ -11,6 +11,12 @@ typealias SettingsCenterCatalog =
 typealias SettingsGroupId = com.ermao.library.shared.modules.settingscenter.domain.SettingsGroupId
 typealias SettingsItemId = com.ermao.library.shared.modules.settingscenter.domain.SettingsItemId
 
+fun visibleSettingsGroups(
+    isAdmin: Boolean,
+    canManageSystem: Boolean,
+): List<SettingsCatalogGroup> =
+    com.ermao.library.shared.modules.settingscenter.domain.visibleSettingsGroups(isAdmin, canManageSystem)
+
 fun visibleSettingsCatalog(
     isAdmin: Boolean,
     canManageSystem: Boolean,

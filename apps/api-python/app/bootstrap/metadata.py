@@ -41,10 +41,12 @@ def build_automatic_metadata_request_gate() -> AutomaticMetadataRequestRateLimit
 def maintain_external_metadata_cache(
     db: Session, *, cancelled: Callable[[], bool]
 ) -> int:
+    now = timestamp_ms_to_datetime(now_timestamp_ms())
+    assert now is not None
     return prune_expired_metadata_cache(
         SqlAlchemyExpiredMetadataCacheStore(db),
         unit_of_work=db,
-        now=timestamp_ms_to_datetime(now_timestamp_ms()),
+        now=now,
         cancelled=cancelled,
     )
 

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from app.core.exception_diagnostics import capture_exception
 from app.infrastructure.file_identity import file_identity
+from app.infrastructure.posix_files import posix
 from app.modules.library.application.file_move_plans import (
     DestinationInspection,
     MoveDestination,
@@ -45,7 +46,7 @@ def inspect_move_source(root: Path, relative_path: str) -> MoveInventory:
         entries.append(MoveInventoryEntry(path, is_directory, identity))
         if is_directory:
             descriptor = os.open(
-                name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory_fd
+                name, os.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW, dir_fd=directory_fd
             )
             try:
                 if file_identity(os.fstat(descriptor)) != identity:
@@ -133,7 +134,7 @@ def inspect_move_destination(
                 if matches != [name] or index == len(parts) - 1:
                     raise FileMoveError("DESTINATION_EXISTS")
                 descriptor = os.open(
-                    name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory
+                    name, os.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW, dir_fd=directory
                 )
                 descriptors.append(descriptor)
                 if os.fstat(descriptor).st_dev != os.fstat(root_fd).st_dev:
@@ -151,7 +152,7 @@ def inspect_move_destination(
 
 def require_writable_move_directory(root: Path, relative_path: str) -> None:
     with open_library_directory(root, relative_path) as descriptor:
-        if os.fstatvfs(descriptor).f_flag & os.ST_RDONLY:
+        if posix.fstatvfs(descriptor).f_flag & posix.ST_RDONLY:
             raise FileMoveError("READ_ONLY_FILESYSTEM")
         if not os.access(".", os.W_OK | os.X_OK, dir_fd=descriptor, effective_ids=True):
             raise FileMoveError("DIRECTORY_NOT_WRITABLE")

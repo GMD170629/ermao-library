@@ -1,4 +1,4 @@
-"""Read the catalog index and operation journal, and change book visibility atomically."""
+"""Read the operation journal, and change book visibility atomically."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -13,38 +13,10 @@ from app.modules.library.application.management_commands import (
 
 HistoryFilter = Literal["all", "available", "undone", "closed"]
 TrashAction = Literal["trash", "restore"]
-ScanState = Literal["QUEUED", "RUNNING", "SUCCEEDED", "FAILED"]
-
-
-class IndexUnavailable(LookupError):
-    """The requested book index is not visible to this manager."""
-
-
-@dataclass(frozen=True, slots=True)
-class SearchIndexCheck:
-    checked: int
-    stale_ids: tuple[str, ...]
-    next_after: str | None
 
 
 class StaleTrashSelection(ValueError):
     """At least one selected book is outside the expected catalog state or scope."""
-
-
-@dataclass(frozen=True, slots=True)
-class LibraryIndex:
-    id: str
-    name: str
-    enabled: bool
-    books: int
-    files: int
-    ready: int
-    pending: int
-    failed: int
-    active_tasks: int
-    scan_task_id: str | None
-    scan_state: ScanState | None
-    last_scan: datetime | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,11 +58,6 @@ class TrashPage:
 class MaintenanceStore(Protocol):
     context: AuthorizationContext
 
-    def indexes(self, library_id: str | None) -> tuple[LibraryIndex, ...]: ...
-    def check_index(self, library_id: str, after: str | None) -> SearchIndexCheck: ...
-    def repair_index(
-        self, library_id: str, book_ids: tuple[str, ...], now: datetime
-    ) -> int: ...
     def history(
         self,
         search: str,
@@ -124,18 +91,6 @@ class AdminMaintenance:
     def __post_init__(self) -> None:
         if not self.store.context.can_manage_system:
             raise PermissionError("Library maintenance requires system management")
-
-    def indexes(self, library_id: str | None) -> tuple[LibraryIndex, ...]:
-        return self.store.indexes(library_id)
-
-    def check_index(self, library_id: str, after: str | None) -> SearchIndexCheck:
-        return self.store.check_index(library_id, after)
-
-    def repair_index(self, library_id: str, book_ids: tuple[str, ...]) -> int:
-        if not library_id or not 1 <= len(book_ids) <= 100:
-            raise IndexUnavailable
-        with management_edit(self.uow):
-            return self.store.repair_index(library_id, book_ids, self.clock())
 
     def history(
         self,

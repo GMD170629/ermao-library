@@ -48,34 +48,6 @@ export type LibraryAdminBookCount = {
   books: number;
 };
 
-export type LibraryAdminCandidate = {
-  id: string;
-  title: string;
-  author: string | null;
-  libraryName: string;
-  unrecognized: boolean;
-  missingMetadata: boolean;
-};
-
-export type LibraryAdminCandidates = {
-  items: Array<LibraryAdminCandidate>;
-  total: number;
-};
-
-export type LibraryAdminChange = {
-  kind: "added" | "metadata" | "scanned" | "scan_failed";
-  id: string;
-  libraryName: string;
-  at: string;
-  title: string | null;
-  author: string | null;
-};
-
-export type LibraryAdminChanges = {
-  items: Array<LibraryAdminChange>;
-  hasMore: boolean;
-};
-
 export type LibraryAdminCollectionStats = {
   libraries: Array<LibraryAdminBookCount>;
   formats: Array<LibraryAdminFormat>;
@@ -89,14 +61,6 @@ export type LibraryAdminCollectionTrend = {
   points: Array<LibraryAdminTrendPoint>;
   selected: string | null;
   items: Array<LibraryAdminAddition>;
-};
-
-export type LibraryAdminCounts = {
-  failed: number;
-  review: number;
-  unreadable: number;
-  author: number;
-  cover: number;
 };
 
 export type LibraryAdminDisk = {
@@ -151,13 +115,6 @@ export type LibraryAdminEditions = {
   hasMore: boolean;
 };
 
-export type LibraryAdminEntry = {
-  id: string;
-  name: string;
-  physicalKind: SourceNodePhysicalKind;
-  observedSizeBytes: number | null;
-};
-
 export type LibraryAdminField = {
   id: string;
   name: string;
@@ -203,27 +160,12 @@ export type LibraryAdminFileBatch = {
   items: Array<LibraryAdminFileFinding>;
 };
 
-export type LibraryAdminFileCount = {
-  band: "xs" | "sm" | "md" | "lg" | "xl";
-  minBytes: number;
-  files: number;
-  sizeBytes: number;
-};
-
 export type LibraryAdminFileFinding = {
   bookId: string;
   title: string;
   libraryName: string;
   path: string;
   issue: "missing" | "root" | "unavailable" | "changed" | "empty" | "archive" | "pdf" | "mobi" | "blank" | "encoding";
-};
-
-export type LibraryAdminFolder = {
-  path: string;
-  upId: string | null;
-  total: number;
-  canMove: boolean;
-  items: Array<LibraryAdminEntry>;
 };
 
 export type LibraryAdminFormat = {
@@ -272,60 +214,6 @@ export type LibraryAdminHistory = {
   ownOnly: boolean;
 };
 
-export type LibraryAdminIndex = {
-  id: string;
-  name: string;
-  enabled: boolean;
-  books: number;
-  files: number;
-  ready: number;
-  pending: number;
-  failed: number;
-  activeTasks: number;
-  scanTaskId: string | null;
-  scanState: "QUEUED" | "RUNNING" | "FAILED" | "SUCCEEDED" | null;
-  lastScan: string | null;
-};
-
-export type LibraryAdminIndexCheck = {
-  checked: number;
-  staleIds: Array<string>;
-  nextAfter: string | null;
-};
-
-export type LibraryAdminIndexRepair = {
-  libraryId: string;
-  bookIds: Array<string>;
-};
-
-export type LibraryAdminIndexResult = {
-  repaired: number;
-};
-
-export type LibraryAdminIndexes = {
-  libraries: Array<LibraryAdminIndex>;
-};
-
-export type LibraryAdminIssue = {
-  id: string;
-  libraryName: string;
-  title: string | null;
-  at: string;
-};
-
-export type LibraryAdminIssues = {
-  kind: "import" | "review" | "unreadable" | "author" | "cover";
-  items: Array<LibraryAdminIssue>;
-  hasMore: boolean;
-};
-
-export type LibraryAdminLibraryUsage = {
-  id: string;
-  name: string;
-  files: number;
-  sizeBytes: number;
-};
-
 export type LibraryAdminMove = {
   source: string;
   destination: string;
@@ -336,32 +224,6 @@ export type LibraryAdminMove = {
   status: string;
   cancelRequested: boolean;
   errorCode: string | null;
-};
-
-export type LibraryAdminMoveConfirmation = {
-  libraryId: string;
-  planId: string;
-};
-
-export type LibraryAdminMovePath = {
-  source: string;
-  destination: string;
-};
-
-export type LibraryAdminMovePreview = {
-  planId: string;
-  expiresAtMs: number;
-  files: number;
-  books: number;
-  sizeBytes: number;
-  directories: Array<string>;
-  paths: Array<LibraryAdminMovePath>;
-};
-
-export type LibraryAdminMoveRequest = {
-  libraryId: string;
-  nodeId: string;
-  destination: string;
 };
 
 export type LibraryAdminMoveResult = {
@@ -486,30 +348,6 @@ export type LibraryAdminResource = {
 export type LibraryAdminResources = {
   items: Array<LibraryAdminResource>;
   hasMore: boolean;
-};
-
-export type LibraryAdminRun = {
-  runId: string;
-  queued: number;
-};
-
-export type LibraryAdminSelection = {
-  bookIds: Array<string>;
-};
-
-export type LibraryAdminSourceFile = {
-  sourceNodeId: string;
-  path: string;
-  libraryName: string;
-  sizeBytes: number;
-  resources: number;
-};
-
-export type LibraryAdminSpaceStats = {
-  bands: Array<LibraryAdminFileCount>;
-  libraries: Array<LibraryAdminLibraryUsage>;
-  largestBytes: number;
-  items: Array<LibraryAdminSourceFile>;
 };
 
 export type LibraryAdminStorage = {
@@ -727,8 +565,6 @@ export type ResourceImportSummary = {
   failed?: number;
   failedFiles?: number;
 };
-
-export type SourceNodePhysicalKind = "REGULAR_FILE" | "DIRECTORY" | "SYMLINK" | "OTHER";
 
 export type UpdateMetadataProviderOrderRequest = {
   items: Array<MetadataProviderOrderItemRequest>;

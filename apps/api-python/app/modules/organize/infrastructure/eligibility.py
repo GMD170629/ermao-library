@@ -8,22 +8,14 @@ from sqlalchemy import ColumnElement, Select, and_, false, func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.selectable import ScalarSelect
 
-from app.core.authorization import AuthorizationContext, visible_library_ids_statement
 from app.core.library_lifecycle import active_library
 from app.core.time import timestamp_ms_to_datetime, to_timestamp_ms
 from app.models import (
-    Library,
     LibraryBook,
     LibraryBookMetadata,
     LibraryReadableResource,
 )
 from app.models.organize import OrganizeJob
-from app.modules.organize.application.admin_selection import (
-    Candidate,
-    CandidatePage,
-    SelectionMode,
-)
-from app.modules.organize.infrastructure.policy import get_organize_policy
 
 UNRESOLVED_JOB_STATUSES = (
     "LOOKUP_PENDING",
@@ -124,96 +116,10 @@ def _first_resource() -> ScalarSelect[str]:
     )
 
 
-def _manual_scope(scope: AuthorizationContext) -> ColumnElement[bool]:
-    return and_(
-        _available(),
-        LibraryBook.library_id.in_(
-            visible_library_ids_statement(scope).where(Library.enabled.is_(True))
-        ),
-    )
-
-
-class SqlAlchemyCandidates:
-    def __init__(self, db: Session) -> None:
-        self.db = db
-
-    def page(
-        self,
-        scope: AuthorizationContext,
-        library_id: str | None,
-        search: str,
-        mode: SelectionMode,
-        offset: int,
-        size: int,
-    ) -> CandidatePage:
-        unrecognized, missing = _reasons()
-        query = select(LibraryBook.id).where(
-            _manual_scope(scope), _enabled_resources().exists()
-        )
-        if search or mode == "rules":
-            query = query.outerjoin(
-                LibraryBookMetadata, LibraryBookMetadata.book_id == LibraryBook.id
-            )
-        if library_id:
-            query = query.where(LibraryBook.library_id == library_id)
-        if search:
-            query = query.where(
-                or_(
-                    LibraryBookMetadata.title.icontains(search, autoescape=True),
-                    LibraryBookMetadata.author.icontains(search, autoescape=True),
-                )
-            )
-        if mode == "rules":
-            rules = get_organize_policy(self.db)["rules"]
-            query = query.where(_matches_rules(rules, unrecognized, missing))
-        total = self.db.scalar(query.with_only_columns(func.count())) or 0
-        if total <= offset:
-            return CandidatePage((), total)
-        # Page the IDs first. Reverse the shorter tail when navigating near
-        # the end and restore the public order after the bounded join.
-        remaining = total - offset
-        reverse = remaining < offset
-        order = (LibraryBook.created_at, LibraryBook.id)
-        page = (
-            query.order_by(*(key.desc() if reverse else key for key in order))
-            .limit(min(size, remaining))
-            .offset(max(remaining - size, 0) if reverse else offset)
-            .subquery()
-        )
-        rows = self.db.execute(
-            select(
-                LibraryBook.id,
-                LibraryBookMetadata.title,
-                LibraryBookMetadata.author,
-                Library.name,
-                unrecognized,
-                missing,
-            )
-            .select_from(page)
-            .join(LibraryBook, LibraryBook.id == page.c.id)
-            .join(Library, Library.id == LibraryBook.library_id)
-            .outerjoin(
-                LibraryBookMetadata, LibraryBookMetadata.book_id == LibraryBook.id
-            )
-            .order_by(*order)
-        )
-        return CandidatePage(
-            tuple(
-                Candidate(key, title or "", author, name, unknown, incomplete)
-                for key, title, author, name, unknown, incomplete in rows
-            ),
-            total,
-        )
-
-
-def first_enabled_resources(
-    db: Session, ids: tuple[str, ...], *, scope: AuthorizationContext | None = None
-) -> dict[str, str]:
+def first_enabled_resources(db: Session, ids: tuple[str, ...]) -> dict[str, str]:
     if not ids:
         return {}
     stmt = select(LibraryBook.id, _first_resource()).where(LibraryBook.id.in_(ids))
-    if scope is not None:
-        stmt = stmt.where(_manual_scope(scope))
     return {key: resource for key, resource in db.execute(stmt) if resource}
 
 

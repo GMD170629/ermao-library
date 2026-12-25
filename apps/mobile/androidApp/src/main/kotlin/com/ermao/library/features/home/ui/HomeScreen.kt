@@ -83,7 +83,7 @@ fun HomeScreen(
         role = WarmPageTopBarRole.Root,
         title = stringResource(R.string.app_name),
         topBarContainerColor = if (!state.isLoading && state.content?.continueReading != null) bookPaperColor() else null,
-        titleMark = { BrandImage(Modifier.size(theme.spacing.five)) },
+        titleMark = { BrandImage(Modifier.size(theme.components.page.brandMarkSize)) },
         modifier = modifier.testTag("tab-home"),
     ) { padding ->
         when {
@@ -208,7 +208,7 @@ private fun HomeSingleRecentReading(
             .testTag("home-recent-reading-list"),
         verticalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf),
     ) {
-        WarmPageSectionHeader(title = stringResource(R.string.home_recent_reading), showBookmark = true)
+        WarmPageSectionHeader(title = stringResource(R.string.home_recent_reading), showBookmark = theme.components.page.showPageArtwork)
         BookListItem(
             book = book,
             repository = repository,
@@ -222,7 +222,7 @@ private fun HomeSingleRecentReading(
 }
 
 @Composable
-private fun ContinueReadingTask(
+internal fun ContinueReadingTask(
     item: ContinueReadingCard,
     repository: ContentRepository,
     context: ContentRequestContext,
@@ -352,7 +352,7 @@ private fun HomeLastReadPresentation.localizedLabel(zoneId: ZoneId): String {
 }
 
 @Composable
-private fun HomeShelf(
+internal fun HomeShelf(
     title: String,
     listTag: String,
     books: List<BookCard>,
@@ -361,9 +361,9 @@ private fun HomeShelf(
     onOpenBook: (String) -> Unit,
 ) {
     val theme = WarmPageThemeValues
-    Column(verticalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf)) {
+    Column(verticalArrangement = Arrangement.spacedBy(theme.components.grid.headerGap)) {
         val gutter = theme.components.page.compactGutter
-        WarmPageSectionHeader(title = title, showBookmark = true, modifier = Modifier.padding(horizontal = gutter))
+        WarmPageSectionHeader(title = title, showBookmark = theme.components.page.showPageArtwork, modifier = Modifier.padding(horizontal = gutter))
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val columns = compactCoverGridColumnCount(
                 compactColumns = theme.components.grid.compactColumns,
@@ -379,7 +379,7 @@ private fun HomeShelf(
             val shadowInset = gutter / 2
             LazyRow(
                 modifier = Modifier.padding(horizontal = gutter - shadowInset).testTag(listTag),
-                contentPadding = PaddingValues(horizontal = shadowInset, vertical = theme.spacing.half),
+                contentPadding = PaddingValues(horizontal = shadowInset, vertical = theme.components.covers.elevation),
                 horizontalArrangement = Arrangement.spacedBy(theme.components.grid.horizontalGap),
             ) {
                 items(books, key = BookCard::id) { book ->

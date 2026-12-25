@@ -20,11 +20,18 @@ $env:STORAGE_ROOT = Join-Path $RootDirectory "storage"
 $env:SESSION_SECRET = "dev-test-session-secret-change-me-at-least-32-chars"
 $env:MONITOR_REFRESH_INTERVAL_MS = "10000"
 $env:GATEWAY_HOST = "0.0.0.0"
-$env:GATEWAY_PORT = "3000"
+if (-not $env:GATEWAY_PORT) { $env:GATEWAY_PORT = "3000" }
 $env:API_HOST = "127.0.0.1"
 $env:API_PORT = "8000"
 $env:WEB_UPSTREAM_HOST = "127.0.0.1"
 $env:WEB_UPSTREAM_PORT = "3001"
+
+# WinRAR installs UnRAR beside its GUI without necessarily adding it to PATH.
+$winRarDirectory = Join-Path $env:ProgramFiles "WinRAR"
+if (-not (Get-Command UnRAR.exe -CommandType Application -ErrorAction SilentlyContinue) -and
+    (Test-Path -LiteralPath (Join-Path $winRarDirectory "UnRAR.exe") -PathType Leaf)) {
+    $env:Path += ";$winRarDirectory"
+}
 
 function Invoke-Pnpm {
     & $CorepackExecutable pnpm @args
@@ -84,12 +91,12 @@ if (Test-Path -LiteralPath $StatePath) {
 $portDeadline = [DateTime]::UtcNow.AddSeconds(15)
 do {
     $listeners = Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
-        Where-Object { $_.LocalPort -in @(3000, 3001, 8000) }
+        Where-Object { $_.LocalPort -in @([int]$env:GATEWAY_PORT, 3001, 8000) }
     if (-not $listeners) { break }
     Start-Sleep -Milliseconds 250
 } while ([DateTime]::UtcNow -lt $portDeadline)
 if ($listeners) {
-    throw "Ports 3000, 3001, or 8000 are already in use."
+    throw "Ports $env:GATEWAY_PORT, 3001, or 8000 are already in use."
 }
 
 Write-Host "Running database prestart check..."
@@ -162,11 +169,11 @@ try {
         logDirectory = $logDirectory
     } | ConvertTo-Json | Set-Content -LiteralPath $StatePath -Encoding UTF8
 
-    Wait-ForUrl "http://127.0.0.1:3000/api/health" $processes[3]
-    Wait-ForUrl "http://127.0.0.1:3000/" $processes[3]
+    Wait-ForUrl "http://127.0.0.1:$env:GATEWAY_PORT/api/health" $processes[3]
+    Wait-ForUrl "http://127.0.0.1:$env:GATEWAY_PORT/" $processes[3]
 
     Write-Host ""
-    Write-Host "Windows test service is ready: http://localhost:3000"
+    Write-Host "Windows test service is ready: http://localhost:$env:GATEWAY_PORT"
     Write-Host "Logs: $logDirectory"
     Write-Host "Press Ctrl+C to stop. Run start-windows.cmd again to restart."
 

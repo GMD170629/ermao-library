@@ -11,7 +11,6 @@ from app.models import (
     LibraryBookFacet,
     LibraryFacet,
     LibraryResourceAsset,
-    LibrarySourceNode,
     ReaderResourceProgressV5,
     ReaderResourceReadingStatusV5,
 )
@@ -31,12 +30,11 @@ from tests.integration.modules.library.test_dashboard_query_scaling import (
     _seed_manual_library,
     _sqlite_vm_steps,
 )
-from tests.support.sqlalchemy import StatementRecorder
 
 analytics_db = reading_fixture.recent_read_session
 
 ROOT = f"{BASE}/analytics"
-ROUTES = ("stats", "trends", "reading", "space")
+ROUTES = ("stats", "trends", "reading")
 
 
 def test_analytics_require_manager(client, db_session):
@@ -58,9 +56,7 @@ def test_analytics_reject_invalid_parameters(client, db_session):
         "trends?timeZone=../UTC",
         "trends?bucket=2025-02-30",
         "reading?status=all",
-        "space?band=huge",
         "reading?page=0",
-        "space?pageSize=51",
     ):
         assert client.get(f"{ROOT}/{path}").status_code == 422, path
 
@@ -84,8 +80,6 @@ def test_scope_hidden_books_and_retired_libraries(client, db_session):
     _with_resource(db_session, 1)
     _with_resource(db_session, 4, hidden=True)
     db_session.commit()
-    assert not _data(client, "resources?state=readable&sourceNodeId=n3")["items"]
-    assert not _data(client, "resource-formats?sourceNodeId=n3")
     for route in ROUTES:
         result = _data(client, f"analytics/{route}")
         assert "private" not in str(result) and "retired" not in str(result)
@@ -104,8 +98,6 @@ def test_scope_hidden_books_and_retired_libraries(client, db_session):
             assert not any(point["cumulative"] for point in empty["points"])
         if route == "reading":
             assert result["libraries"][0]["unread"] == 1 and not empty["libraries"]
-        if route == "space":
-            assert result["largestBytes"] == 100 and empty["largestBytes"] == 0
 
 
 def test_collection_ranks_and_counts_different_entities(client, db_session):
@@ -283,9 +275,7 @@ def test_reader_status_progress_and_privacy(client, db_session):
         assert filtered["items"] == ([items[key]] if key else [])
 
 
-def test_file_drilldown_includes_every_visible_book_using_the_same_original(
-    client, db_session
-):
+def test_format_counts_exclude_hidden_books_with_shared_assets(client, db_session):
     _login(client, db_session, admin=True)
     for i in range(1, 5):
         _with_resource(db_session, i, hidden=i == 3)
@@ -301,71 +291,9 @@ def test_file_drilldown_includes_every_visible_book_using_the_same_original(
                 )
             )
     db_session.commit()
-    space = _data(client, "analytics/space")
-    assert space["libraries"][0]["sizeBytes"] == 700
-    shared = next(file for file in space["items"] if file["sourceNodeId"] == "n1")
-    assert shared["resources"] == 2
-    result = _data(client, "resources?sourceNodeId=n1&state=readable")
-    assert {item["bookId"] for item in result["items"]} == {"b1", "b2"}
     formats = _data(client, "analytics/stats")["formats"]
     assert formats == [{"format": "EPUB", "count": 3}]
     assert len(_data(client, "resources?format=EPUB&state=readable")["items"]) == 3
-
-
-def test_space_bytes_bands_unique_files_and_pages(client, db_session):
-    actor = _login(client, db_session, admin=True)
-    mib = 1024 * 1024
-    sizes = [0, mib - 1, mib, 10 * mib, 100 * mib, 1024 * mib, 1024 * mib]
-    first = _with_resource(db_session, 1)
-    for i in range(2, 8):
-        _with_resource(db_session, i)
-    _with_resource(db_session, 8, hidden=True)
-    disabled = _book(db_session, 9)
-    _resource(db_session, disabled, 9, "n9", enabled=False)
-    _book(db_session, 10)
-    _resource(db_session, first, 10, "n10")
-    for i, value in enumerate(sizes, start=1):
-        db_session.get(LibrarySourceNode, f"n{i}").observed_size_bytes = value
-    db_session.commit()
-    stats = _data(client, "analytics/space")
-    assert stats["largestBytes"] == 1024 * mib
-    source_node_id = stats["items"][-1]["sourceNodeId"]
-    assert source_node_id == "n1"
-    resources = _data(client, f"resources?sourceNodeId={source_node_id}&state=readable")
-    assert {row["id"] for row in resources["items"]} == {"r1", "r10"}
-    assert not _data(
-        client, f"resources?libraryId=private&sourceNodeId={source_node_id}"
-    )["items"]
-    assert stats["libraries"] == [
-        {
-            "id": "test-library",
-            "name": "Test Library",
-            "files": 7,
-            "sizeBytes": sum(sizes),
-        }
-    ]
-    assert [band["files"] for band in stats["bands"]] == [2, 1, 1, 1, 2]
-    assert [band["minBytes"] for band in stats["bands"]] == [
-        0,
-        mib,
-        10 * mib,
-        100 * mib,
-        1024 * mib,
-    ]
-    assert [row["sizeBytes"] for row in stats["items"]] == sizes[::-1]
-    assert (
-        stats["items"][-1]["resources"] == 2 and stats["items"][-1]["path"] == "book-1"
-    )
-    assert _data(client, "analytics/space?band=xl&pageSize=1&page=2")["items"] == [
-        stats["items"][1]
-    ]
-    assert _data(client, "analytics/space?band=md&page=2")["items"] == []
-    manager = admin_analytics(db_session, authorization_context(db_session, actor))
-    with StatementRecorder(db_session.get_bind()) as queries:
-        manager.space(None, None, 1, 5)
-        manager.reading(None, None, 1, 5)
-        manager.stats(None)
-    assert queries.statement_count <= 5 and queries.dml_count == 0
 
 
 def test_reading_comparison_keeps_libraries_with_no_matching_rows(client, db_session):
@@ -396,9 +324,6 @@ def test_reading_comparison_keeps_libraries_with_no_matching_rows(client, db_ses
     ]
     assert [item["id"] for item in data["items"]] == ["b1"]
     assert len(_data(client, "analytics/reading?libraryId=extra")["items"]) == 2
-    usage = _data(client, "analytics/space?pageSize=1")
-    assert [item["sizeBytes"] for item in usage["libraries"]] == [500, 100]
-    assert usage["bands"][0]["files"] == 3 and usage["bands"][0]["sizeBytes"] == 600
 
 
 def test_deep_analytics_pages_do_not_rescan_all_progress_per_book(
@@ -425,11 +350,3 @@ def test_deep_analytics_pages_do_not_rescan_all_progress_per_book(
     assert len(progress.items) == 50 and progress.items[-1].id == "scale-book-000000"
     assert progress.items[0].progress_percent == 40
     assert 0 < steps < 10_000_000
-    space, steps = _sqlite_vm_steps(db, lambda: manager.space(None, "xs", 200, 50))
-    record_property("space_vm_steps", steps)
-    assert space.libraries[0].size_bytes == 100_000
-    assert (
-        len(space.items) == 50
-        and space.items[-1].source_node_id == "scale-resource-node-009999"
-    )
-    assert 0 < steps < 5_000_000

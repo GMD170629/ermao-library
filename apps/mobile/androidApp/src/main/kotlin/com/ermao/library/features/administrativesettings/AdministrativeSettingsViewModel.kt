@@ -131,9 +131,13 @@ class AdministrativeSettingsViewModel(
                         }
                         mutableEffects.emit(AdministrativeSettingsEffect.OperationSucceeded(command.operation, route))
                         result.value.exportFile?.let { mutableEffects.emit(AdministrativeSettingsEffect.ExportReady(it)) }
-                        val routes = result.value.invalidatedRoutes + route
-                        routes.forEach { invalidated ->
-                            if (invalidated != route) invalidate(invalidated)
+                        result.value.invalidatedRoutes.forEach { invalidated ->
+                            if (invalidated == route) return@forEach
+                            // A pending recipient save reloads the sender itself. Invalidating it would cancel the write.
+                            if (command is AdministrativeCommand.SaveSmtp &&
+                                states.value[invalidated]?.mutationInFlight == true
+                            ) return@forEach
+                            invalidate(invalidated)
                         }
                         if (updated == null) {
                             when (command) {
@@ -231,7 +235,10 @@ class AdministrativeSettingsViewModel(
 
 private fun AdministrativePageSnapshot.supports(route: AdministrativeSettingsRoute): Boolean = when (route) {
     AdministrativeSettingsRoute.Root -> this is ManagementSnapshot
-    is AdministrativeSettingsRoute.EmailKindle -> this is EmailKindleSnapshot
+    is AdministrativeSettingsRoute.EmailKindle -> when (route.tab) {
+        EmailKindleTab.Kindle -> this is KindleSettings
+        EmailKindleTab.Smtp -> this is SmtpSettings
+    }
     AdministrativeSettingsRoute.KindleQueue -> this is KindleQueueSnapshot
     AdministrativeSettingsRoute.Users -> this is UsersSnapshot
     is AdministrativeSettingsRoute.UserEdit -> this is UserEditorSnapshot

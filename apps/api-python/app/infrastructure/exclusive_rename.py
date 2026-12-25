@@ -22,6 +22,7 @@ def exclusive_rename(
     ):
         raise FileOperationError("INVALID_FILE_NAME")
     library = ctypes.CDLL(None, use_errno=True)
+    flag: int
     if sys.platform == "darwin":
         function = getattr(library, "renameatx_np", None)
         flag = 4

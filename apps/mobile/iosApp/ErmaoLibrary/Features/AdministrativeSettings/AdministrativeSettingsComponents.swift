@@ -38,7 +38,8 @@ struct AdministrativeSettingsDestination: View {
     var body: some View {
         Group {
             switch route {
-            case .emailAndKindle: EmailKindleSettingsView(store: store)
+            case .emailAndKindle: KindleSettingsView(store: store)
+            case .smtp: SMTPSettingsView(store: store)
             case .kindleQueue: KindleQueueView(cover: cover, store: store)
             case .users: UsersSettingsView(store: store)
             case let .userEditor(userID): UserEditorView(store: store, userID: userID)

@@ -10,14 +10,6 @@ from app.modules.library.application.admin_overview import FormatCount
 
 Period = Literal["7d", "30d", "12m"]
 ReadingState = Literal["UNREAD", "READING", "FINISHED"]
-SizeBand = Literal["xs", "sm", "md", "lg", "xl"]
-SIZE_BANDS: tuple[tuple[SizeBand, int], ...] = (
-    ("xs", 0),
-    ("sm", 1 << 20),
-    ("md", 10 << 20),
-    ("lg", 100 << 20),
-    ("xl", 1 << 30),
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,39 +84,6 @@ class ReadingStats:
     items: tuple[ReadingBook, ...]
 
 
-@dataclass(frozen=True, slots=True)
-class FileCount:
-    band: SizeBand
-    min_bytes: int
-    files: int
-    size_bytes: int
-
-
-@dataclass(frozen=True, slots=True)
-class LibraryUsage:
-    id: str
-    name: str
-    files: int
-    size_bytes: int
-
-
-@dataclass(frozen=True, slots=True)
-class SourceFile:
-    source_node_id: str
-    path: str
-    library_name: str
-    size_bytes: int
-    resources: int
-
-
-@dataclass(frozen=True, slots=True)
-class SpaceStats:
-    bands: tuple[FileCount, ...]
-    libraries: tuple[LibraryUsage, ...]
-    largest_bytes: int
-    items: tuple[SourceFile, ...]
-
-
 class AnalyticsReader(Protocol):
     context: AuthorizationContext
 
@@ -151,9 +110,6 @@ class AnalyticsReader(Protocol):
         offset: int,
         limit: int,
     ) -> ReadingStats: ...
-    def space(
-        self, library_id: str | None, band: SizeBand | None, offset: int, limit: int
-    ) -> SpaceStats: ...
 
 
 def _calendar_start(today: date, period: Period, ago: int, zone: tzinfo) -> datetime:
@@ -225,8 +181,3 @@ class AdminAnalytics:
         self, library_id: str | None, status: ReadingState | None, page: int, size: int
     ) -> ReadingStats:
         return self.reader.reading(library_id, status, (page - 1) * size, size)
-
-    def space(
-        self, library_id: str | None, band: SizeBand | None, page: int, size: int
-    ) -> SpaceStats:
-        return self.reader.space(library_id, band, (page - 1) * size, size)

@@ -589,13 +589,7 @@ def test_manager_metadata_action_rejects_member_and_legacy_routes_stay_absent(
         405,
     }
 
-    overview = client.get("/api/management/overview")
-    assert overview.status_code == 200, overview.text
-    overview_data = overview.json()["data"]
-    assert "failedImports" in overview_data["cards"]
-    assert "eventLogSizeBytes" in overview_data["cards"]
-    assert "database" in overview_data["checks"]
-    assert isinstance(overview_data["recentEvents"], list)
+    assert client.get("/api/management/overview").status_code == 404
 
 
 def test_resource_delete_without_name_and_legacy_body(client, db_session) -> None:

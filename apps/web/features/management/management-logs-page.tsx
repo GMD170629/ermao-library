@@ -8,7 +8,6 @@ import { Select } from '../../components/ui/select';
 import { useConfirm, useToast } from '../../components/ui/feedback';
 import { PageTitle } from '../../components/ui/page-title';
 import { useI18n } from '../../i18n/provider';
-import { ManagementNav } from './management-nav';
 import { ignoredImportEventSummary } from './system-event-presentation';
 import {
   clearManagementEvents,
@@ -253,7 +252,6 @@ export function ManagementLogsPage({ embedded = false }: { embedded?: boolean })
   return (
     <div className={embedded ? 'space-y-4' : 'space-y-6'}>
       {!embedded ? <PageTitle title={i18nAttribute("系统日志")} desc={i18nAttribute("按级别、来源和关键字查看系统事件。")} action={<Button variant="secondary" icon={RefreshCw} loading={loading} loadingText={i18nAttribute("刷新中")} onClick={() => void load()}><I18nText>刷新</I18nText></Button>} /> : null}
-      {!embedded ? <ManagementNav /> : null}
       <section className="rounded-[22px] border border-[#DEDAD4] bg-white p-4" aria-labelledby="log-storage-title">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>

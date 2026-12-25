@@ -1,25 +1,4 @@
-import type { LibraryAdminCounts, LibraryAdminIssues, LibraryAdminSummary } from '@/generated/management';
-
-export type IssueKind = LibraryAdminIssues['kind'];
-export const issueKinds: readonly IssueKind[] = ['import', 'review', 'unreadable', 'author', 'cover'];
-export const changeKinds = ['all', 'added', 'metadata', 'scan'] as const;
-export type ChangeKind = typeof changeKinds[number];
-
-export function issueCount(counts: LibraryAdminCounts, kind: IssueKind) {
-  return counts[kind === 'import' ? 'failed' : kind];
-}
-
-export function overviewFilters(params: Pick<URLSearchParams, 'get'>) {
-  const page = Number(params.get('p'));
-  const days = params.get('days');
-  return {
-    libraryId: params.get('libraryId') ?? '',
-    page: Number.isSafeInteger(page) && page > 0 && page <= 1_000_000 ? page : 1,
-    days: days === '0' || days === '7' ? days : '30',
-    kind: changeKinds.find((item) => item === params.get('kind')) ?? 'all',
-    issue: issueKinds.find((item) => item === params.get('issue'))
-  };
-}
+import type { LibraryAdminSummary } from '@/generated/management';
 
 export function resourceTotal(library: LibraryAdminSummary) {
   return library.formats.reduce((sum, item) => sum + item.count, 0);

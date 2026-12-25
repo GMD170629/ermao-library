@@ -809,6 +809,7 @@ private extension AdministrativeSettingsRoute {
         case .metadataProviders: "metadata-providers"
         case .metadataProvider(let providerID): "metadata-provider:\(providerID)"
         case .opds: "opds"
+        case .smtp: "smtp"
         case .workDetailOrder: "work-detail-order"
         case .logs: "logs"
         case .about: "about"

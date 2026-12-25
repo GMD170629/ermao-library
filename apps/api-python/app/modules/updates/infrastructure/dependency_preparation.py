@@ -15,6 +15,7 @@ from pathlib import Path
 from threading import Event
 
 from app.core.exception_diagnostics import capture_exception
+from app.infrastructure.posix_files import posix
 from shuku_dependencies import (
     Package,
     canonical_digest,
@@ -28,7 +29,7 @@ from ..application.models import MAX_EXPANDED, MAX_FILES, UpdateError
 def read_bounded(path: Path, limit: int) -> bytes:
     if path.is_symlink():
         raise UpdateError("UNSAFE_STORAGE")
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream:
+    with os.fdopen(os.open(path, os.O_RDONLY | posix.O_NOFOLLOW), "rb") as stream:
         if os.fstat(stream.fileno()).st_size > limit:
             raise UpdateError("SIZE_LIMIT")
         data = stream.read(limit + 1)
@@ -167,16 +168,12 @@ def verify_dependency_artifact(
                     if metadata is not None:
                         raise UpdateError("INVALID_DEPENDENCY_ARTIFACT")
                     metadata = contents
-            if verify_identity and (
-                set(seen) != set(package.files) or metadata is None
-            ):
-                raise UpdateError("INVALID_DEPENDENCY_ARTIFACT")
-            info = Parser().parsestr(metadata.decode()) if verify_identity else {}
-            if verify_identity and (
-                normalized(info["Name"]) != package.name
-                or info["Version"] != package.version
-            ):
-                raise UpdateError("INVALID_DEPENDENCY_ARTIFACT")
+            if verify_identity:
+                if set(seen) != set(package.files) or metadata is None:
+                    raise UpdateError("INVALID_DEPENDENCY_ARTIFACT")
+                headers = Parser().parsestr(metadata.decode())
+                if normalized(headers["Name"]) != package.name or headers["Version"] != package.version:
+                    raise UpdateError("INVALID_DEPENDENCY_ARTIFACT")
     else:
         with tarfile.open(path, "r:") as bundle:
             for member in bundle:
@@ -215,13 +212,13 @@ def verify_dependency_artifact(
                         metadata = contents
                 else:
                     raise UpdateError("UNSAFE_ARCHIVE")
-        if verify_identity and (
-            tuple(seen) != package.files
-            or canonical_digest(inventory) != package.content_sha256
-            or metadata is None
-        ):
-            raise UpdateError("INVALID_DEPENDENCY_ARTIFACT")
         if verify_identity:
+            if (
+                tuple(seen) != package.files
+                or canonical_digest(inventory) != package.content_sha256
+                or metadata is None
+            ):
+                raise UpdateError("INVALID_DEPENDENCY_ARTIFACT")
             info = json.loads(metadata)
             if info["name"] != package.name or info["version"] != package.version:
                 raise UpdateError("INVALID_DEPENDENCY_ARTIFACT")

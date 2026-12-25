@@ -1,12 +1,9 @@
 'use client';
 
-import { ArrowLeft } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useAppSession } from '@/components/layout/app-session-context';
 import { useI18n } from '@/i18n/provider';
-import { catalogHref } from '../../management/navigation';
 import { librarySettings } from '../navigation';
 import { SettingsCenterShell } from './settings-center-shell';
 import { SettingsTabs } from './settings-tabs';
@@ -37,12 +34,6 @@ export function LibrarySettingsPage() {
         {active === 'scan' && <>
           <div className="flex flex-wrap items-center justify-between gap-x-4 text-sm leading-6 text-[#706A64]">
             {t('自动扫描设置对所有启用的书库生效。')}
-            {params.get('from') === 'index' && (
-              <Link href={catalogHref('index', { libraryId: params.get('libraryId') ?? '' })} prefetch={false}
-                className="inline-flex min-h-11 items-center gap-1 font-medium text-[#BC3D21] hover:underline">
-                <ArrowLeft size={16} />{t('返回扫描与索引')}
-              </Link>
-            )}
           </div>
           <LibraryScanSettingsPanel />
         </>}

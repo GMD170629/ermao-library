@@ -311,6 +311,42 @@ class MainViewModelTest {
     }
 
     @Test
+    fun changingLoginMethodOrEditingFieldsClearsPreviousFeedback() = runTest(dispatcher) {
+        val runtime = FakeMobileRuntime(AppSession.NoServer)
+        val model = viewModel(runtime)
+        advanceUntilIdle()
+        model.updateLoginServerAddress("https://books.example")
+        model.updateLoginAccount("reader")
+        model.updateLoginPassword("wrong")
+        runtime.loginToServerResult = RuntimeOperationResult.Failure(
+            AppError(AppErrorKind.Unauthorized, "INVALID_CREDENTIALS"),
+        )
+        model.loginFromEntry()
+        advanceUntilIdle()
+        assertTrue(model.uiState.value.loginForm.invalidCredentials)
+        model.dismissMobileMessage()
+        assertFalse(model.uiState.value.loginForm.invalidCredentials)
+
+        for (change in listOf<() -> Unit>(
+            { model.updateLoginAccount("other") },
+            { model.updateLoginPassword("new") },
+            { model.updateLoginServerAddress("https://other.example") },
+        )) {
+            runtime.signInResult = RuntimeOperationResult.Failure(
+                AppError(AppErrorKind.Conflict, "PAIR_INVALID", parameters = mapOf("loginReason" to "PAIR_EXPIRED")),
+            )
+            model.scanInvitation("invitation")
+            advanceUntilIdle()
+            assertEquals("PAIR_EXPIRED", model.uiState.value.mobileAccess.message)
+            change()
+            assertEquals(null, model.uiState.value.mobileAccess.message)
+            assertEquals(null, model.uiState.value.operationErrorCode)
+        }
+        assertEquals("other", model.uiState.value.loginForm.account)
+        assertEquals("new", model.uiState.value.loginForm.password)
+    }
+
+    @Test
     fun ordinaryLoginRequiresCredentialsAndNeverConvertsAHostToFnId() = runTest(dispatcher) {
         val runtime = FakeMobileRuntime(AppSession.NoServer)
         val viewModel = viewModel(runtime)

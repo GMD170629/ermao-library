@@ -1,5 +1,6 @@
 package com.ermao.library.features.home.ui
 
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -31,6 +32,7 @@ import com.ermao.library.features.content.BookIdentityTitle
 import com.ermao.library.features.content.model.ContinueReadingCard
 import com.ermao.library.features.content.model.HomeContent
 import com.ermao.library.features.content.model.BookCard
+import com.ermao.library.features.content.ui.BookGridItem
 import com.ermao.library.features.home.application.HomeUiState
 import com.ermao.library.shared.modules.auth.domain.PrivateDataNamespace
 import com.ermao.library.shared.modules.library.AuthenticatedCover
@@ -170,6 +172,33 @@ class HomeScreenTest {
     }
 
     @Test
+    fun gridAuthorsFollowTheActualTitleHeightWithoutAnEmptyLine() {
+        val short = book("short", "三体", null).copy(author = "刘慈欣")
+        val wrapped = book("long", "在山丘上看海的日子", null).copy(author = "林野")
+        compose.setContent {
+            WarmPageTheme {
+                Row {
+                    val width = with(LocalDensity.current) { 108.sp.toDp() }
+                    for (item in listOf(short, wrapped)) {
+                        BookGridItem(item, StubContentRepository, contentRequestContext(), Modifier.width(width))
+                    }
+                }
+            }
+        }
+        fun titleHeight(item: BookCard, lines: Int): androidx.compose.ui.unit.Dp {
+            val node = compose.onNodeWithText(item.title, useUnmergedTree = true)
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertEquals(lines, layouts.single().lineCount)
+            val author = compose.onNodeWithText(item.author, useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val title = node.getUnclippedBoundsInRoot()
+            assertEquals(title.bottom, author.top)
+            return author.top - title.top
+        }
+        assertTrue(titleHeight(short, 1) < titleHeight(wrapped, 2))
+    }
+
+    @Test
     fun dailyStateUsesCompactGutterThreeScanTargetsAndOneTruthfulPrimaryAction() {
         var openedBookId: String? = null
         var continuedResourceId: String? = null
@@ -195,7 +224,7 @@ class HomeScreenTest {
         compose.waitForIdle()
         compose.onNodeWithTag("home-continue")
             .assertIsDisplayed()
-            .assertLeftPositionInRootIsEqualTo(16.dp)
+            .assertLeftPositionInRootIsEqualTo(20.dp)
         compose.onNodeWithTag("book-recent-1").assertIsDisplayed()
         compose.onNodeWithTag("book-recent-2").assertIsDisplayed()
         compose.onNodeWithTag("book-recent-3").assertIsDisplayed()

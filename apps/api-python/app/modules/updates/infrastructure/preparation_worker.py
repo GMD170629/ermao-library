@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import shutil
+import sys
 import tarfile
 import threading
 from datetime import UTC, datetime
@@ -17,6 +18,7 @@ from typing import IO
 
 from app.bootstrap.outbound_http import current_outbound_sessions, use_outbound_sessions
 from app.core.exception_diagnostics import capture_exception, record_exception
+from app.infrastructure.posix_files import posix
 from shuku_dependencies import canonical_digest
 
 from ..application.dependency_release import (
@@ -50,6 +52,14 @@ LOGGER = logging.getLogger(__name__)
 ACTIVE = {"downloading", "verifying", "extracting"}
 
 
+def _lock_exclusive(lock: IO[str]) -> None:
+    if sys.platform == "win32":
+        raise UpdateError("UNSUPPORTED_DEPLOYMENT")
+    import fcntl
+
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
 class PreparationOwnerMissing(RuntimeError):
     """An active persisted preparation has no process holding its worker lock."""
 
@@ -79,7 +89,7 @@ class PreparationWorker:
             return os.fdopen(
                 os.open(
                     self.root / "prepare.lock",
-                    os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW,
+                    os.O_CREAT | os.O_RDWR | posix.O_NOFOLLOW,
                     0o600,
                 ),
                 "w",
@@ -111,7 +121,7 @@ class PreparationWorker:
             with os.fdopen(
                 os.open(
                     temporary,
-                    os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW,
+                    os.O_WRONLY | os.O_CREAT | os.O_TRUNC | posix.O_NOFOLLOW,
                     0o600,
                 ),
                 "w",
@@ -126,13 +136,11 @@ class PreparationWorker:
             raise UpdateError("STATE_WRITE_FAILED") from error
 
     def status(self) -> PreparationState:
-        import fcntl
-
         if os.name != "posix":
             raise UpdateError("UNSUPPORTED_DEPLOYMENT")
         with self.guard, self._lock() as lock:
             try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                _lock_exclusive(lock)
             except BlockingIOError as _caught_error:
                 # diagnostics-control-flow: the preparation lock is held by the active worker.
                 capture_exception(_caught_error)
@@ -157,8 +165,6 @@ class PreparationWorker:
             return state
 
     def submit(self, package: Package | ReleaseReference) -> PreparationState:
-        import fcntl
-
         if os.name != "posix":
             raise UpdateError("UNSUPPORTED_DEPLOYMENT")
         with self.guard:
@@ -167,7 +173,7 @@ class PreparationWorker:
             lock = self._lock()
             try:
                 try:
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    _lock_exclusive(lock)
                 except BlockingIOError as _caught_error:
                     # diagnostics-control-flow: lock contention is the explicit UPDATE_BUSY outcome.
                     capture_exception(_caught_error, persist=False)
@@ -215,12 +221,11 @@ class PreparationWorker:
         current: str,
         plan_sha256: str | None = None,
     ) -> PreparationState:
-        import fcntl
         import json
 
         with self.guard, self._lock() as lock:
             try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                _lock_exclusive(lock)
             except BlockingIOError as _caught_error:
                 # diagnostics-control-flow: lock contention is the explicit UPDATE_BUSY outcome.
                 capture_exception(_caught_error, persist=False)

@@ -4,13 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ermao-books-api-python"
-version = "1.8.0"
+version = "1.8.1"
 description = "Python FastAPI backend for 二毛图书"
 requires-python = "==3.11.*"
 dependencies = [
   "cryptography==50.0.1",
   "fastapi>=0.115.0",
   "uvicorn[standard]>=0.30.0",
+  "tzdata; sys_platform == 'win32'",
   "sqlalchemy>=2.0.30",
   "alembic>=1.13.0",
   "pydantic>=2.8.0",
@@ -67,3 +68,6 @@ extend-immutable-calls = [
   "fastapi.Query",
   "fastapi.Security",
 ]
+
+[tool.mypy]
+plugins = ["scripts/sqlalchemy_column_types.py"]

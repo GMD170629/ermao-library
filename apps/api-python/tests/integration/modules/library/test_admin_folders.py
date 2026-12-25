@@ -1,8 +1,7 @@
-"""HTTP to worker coverage for the manager's own, same-library file moves."""
+"""History, cancellation and worker handling of existing manager moves."""
 
 import sys
 from dataclasses import replace
-from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import select
@@ -25,6 +24,33 @@ FOLDERS = BASE + "/folders"
 KEY = "test-library"
 
 
+def _queued_move(db, user, node_id="n1", destination="history/new name.epub"):
+    from uuid import uuid4
+
+    from app.bootstrap.library import file_move_planner
+    from app.core.authorization import authorization_context
+    from app.core.time import now_timestamp_ms
+    from app.modules.library.application.admin_folders import MANAGER_MOVES
+    from app.modules.library.application.file_move_plans import MoveActor
+    from app.modules.library.domain.file_moves import MoveRequest
+    from app.modules.library.infrastructure.file_move_operations import (
+        SqlAlchemyFileMoveOperations,
+    )
+
+    context = authorization_context(db, user)
+    actor = MoveActor(
+        context.user_id, MANAGER_MOVES, frozenset({KEY}), False, context.authz_version
+    )
+    plan = file_move_planner(db).execute(
+        actor, (MoveRequest(node_id, KEY, destination),)
+    )
+    operations = SqlAlchemyFileMoveOperations(db)
+    operations.save_plan(plan)
+    operation_id = operations.enqueue(plan, uuid4().hex, plan.id, now_timestamp_ms())
+    db.commit()
+    return operation_id
+
+
 def _source(db, root):
     library = db.get(Library, KEY)
     library.root_path = str(root)
@@ -43,77 +69,18 @@ def _source(db, root):
     return path
 
 
-def _preview(client, destination="history/new name.epub"):
-    return client.post(
-        FOLDERS + "/preview",
-        json={"nodeId": "n1", "libraryId": KEY, "destination": destination},
-    )
-
-
-def _submit(client, plan_id):
-    result = client.post(FOLDERS + "/moves", json={"planId": plan_id, "libraryId": KEY})
-    assert result.status_code == 202, result.text
-    return result.json()["data"]["operationId"]
-
-
-def test_browse_and_preview_scope(client, db_session, tmp_path):
-    assert client.get(FOLDERS, params={"libraryId": KEY}).status_code == 401
-    user = _login(client, db_session)
-    source = _source(db_session, tmp_path / "library")
-    assert _preview(client).status_code == 403
-    user.can_manage_system = True
-    db_session.commit()
-    assert client.get(FOLDERS, params={"libraryId": KEY}).status_code == 404
-    assert _preview(client).status_code == 404
-    db_session.add(UserLibraryAccess(user_id=user.id, library_id=KEY))
-    db_session.commit()
-    result = client.get(FOLDERS, params={"libraryId": KEY}).json()["data"]
-    assert result["items"] == [
-        {
-            "id": "n1",
-            "name": source.name,
-            "physicalKind": "REGULAR_FILE",
-            "observedSizeBytes": source.stat().st_size,
-        }
-    ]
-    assert result["total"] == 1 and not result["path"]
-    assert (
-        client.get(FOLDERS, params={"libraryId": KEY, "parentId": "n1"}).status_code
-        == 404
-    )
-    assert client.get(
-        FOLDERS, params={"libraryId": KEY, "pageSize": 51}
-    ).status_code in {400, 422}
-    assert _preview(client, "../escape.epub").status_code in {400, 409}
-    assert source.exists()
-
-
 @pytest.mark.skipif(
     sys.platform not in {"linux", "darwin"}, reason="native file move runtime"
 )
-def test_preview_submit_and_worker_keep_book_identity(client, db_session, tmp_path):
-    _login(client, db_session, admin=True)
+def test_queued_move_and_worker_keep_book_identity(client, db_session, tmp_path):
+    user = _login(client, db_session, admin=True)
     source = _source(db_session, tmp_path / "library")
-    response = _preview(client)
-    assert response.status_code == 200, response.text
-    assert str(tmp_path) not in response.text
-    preview = response.json()["data"]
-    assert preview["paths"] == [
-        {"source": source.name, "destination": "history/new name.epub"}
-    ]
-    assert (
-        preview["directories"] == ["history"]
-        and preview["files"] == preview["books"] == 1
-    )
-    assert source.exists() and not (source.parent / "history").exists()
-    op = _submit(client, preview["planId"])
-    assert _submit(client, preview["planId"]) == op
+    op = _queued_move(db_session, user)
     assert source.exists() and not (source.parent / "history").exists()
     moves = client.get(FOLDERS + "/moves").json()["data"]["items"]
     assert len(moves) == 1 and moves[0]["status"] == "QUEUED" and moves[0]["id"] == op
     assert moves[0]["source"] == source.name
     assert build_file_move_worker(db_session).process_once()
-    assert _submit(client, preview["planId"]) == op
     final = client.get(FOLDERS + "/moves", params={"operationId": op}).json()["data"][
         "items"
     ][0]
@@ -122,41 +89,15 @@ def test_preview_submit_and_worker_keep_book_identity(client, db_session, tmp_pa
     assert (source.parent / final["destination"]).read_bytes() == b"original contents"
     db_session.expire_all()
     assert db_session.get(LibraryBook, "b1").source_node_id == "n1"
-    parent = db_session.get(LibrarySourceNode, "n1").parent_id
-    result = client.get(FOLDERS, params={"libraryId": KEY, "parentId": parent}).json()[
-        "data"
-    ]
-    assert result["path"] == "history" and result["upId"] is None
-    assert result["items"][0]["name"] == "new name.epub"
 
 
 @pytest.mark.skipif(
     sys.platform not in {"linux", "darwin"}, reason="native file move runtime"
 )
-def test_folder_preview_checks_and_cancellation(client, db_session, tmp_path):
-    _login(client, db_session, admin=True)
+def test_queued_move_cancellation(client, db_session, tmp_path):
+    user = _login(client, db_session, admin=True)
     source = _source(db_session, tmp_path / "library")
-    (source.parent / "taken.epub").write_bytes(b"other")
-    (source.parent / "new").mkdir()
-    for path, code in [
-        ("taken.epub", "DESTINATION_EXISTS"),
-        ("new/name.epub", "DESTINATION_PARENT_NOT_INDEXED"),
-        ("other.txt", "EXTENSION_CHANGE"),
-        (source.name, "SOURCE_DESTINATION_OVERLAP"),
-    ]:
-        result = _preview(client, path)
-        assert result.json()["error"]["code"] == code, result.text
-    preview = _preview(client).json()["data"]
-    response = client.post(
-        FOLDERS + "/moves",
-        json={
-            "planId": preview["planId"],
-            "libraryId": KEY,
-            "destination": "different.epub",
-        },
-    )
-    assert response.status_code in (400, 422)
-    op = _submit(client, preview["planId"])
+    op = _queued_move(db_session, user)
     response = client.post(f"{FOLDERS}/moves/{op}/cancel", params={"libraryId": KEY})
     assert response.status_code == 200, response.text
     assert (
@@ -174,8 +115,7 @@ def test_move_permission_rechecked_by_worker(client, db_session, tmp_path):
     user = _login(client, db_session, manager=True)
     db_session.add(UserLibraryAccess(user_id=user.id, library_id=KEY))
     source = _source(db_session, tmp_path / "library")
-    plan_id = _preview(client).json()["data"]["planId"]
-    _submit(client, plan_id)
+    _queued_move(db_session, user)
     user.can_manage_system = False
     db_session.commit()
     assert build_file_move_worker(db_session).process_once()
@@ -184,33 +124,6 @@ def test_move_permission_rechecked_by_worker(client, db_session, tmp_path):
     db_session.commit()
     row = client.get(FOLDERS + "/moves").json()["data"]["items"][0]
     assert row["status"] == "FAILED" and row["errorCode"] == "AUTHORIZATION_REVOKED"
-
-
-def test_folder_pagination_sorts_directories_then_file_names(client, db_session):
-    _login(client, db_session, admin=True)
-    for name in ("Book 10.txt", "Shelf 10", "Book 2.txt", "Shelf 2"):
-        file = name.endswith(".txt")
-        db_session.add(
-            LibrarySourceNode(
-                library_id=KEY,
-                name=name,
-                relative_path=name,
-                physical_kind="REGULAR_FILE" if file else "DIRECTORY",
-                path_key=SourceNodeRelativePath(name).path_key,
-                observed_size_bytes=10 if file else None,
-                observed_mtime_ns=1,
-                observed_at=datetime.now(UTC),
-            )
-        )
-    db_session.commit()
-    names = []
-    for page in (1, 2):
-        result = client.get(
-            FOLDERS, params={"libraryId": KEY, "pageSize": 2, "page": page}
-        ).json()["data"]
-        assert result["total"] == 4
-        names.extend(row["name"] for row in result["items"])
-    assert names == ["Shelf 2", "Shelf 10", "Book 2.txt", "Book 10.txt"]
 
 
 @pytest.mark.skipif(
@@ -226,7 +139,7 @@ def test_transfer_tracks_the_published_file_after_move_and_path_reuse(
     library.root_path = str(root)
     library.organization_mode = "FLAT"
     library.min_file_size_bytes = 0
-    _login(client, db_session, admin=True)
+    user = _login(client, db_session, admin=True)
     worker = build_readable_resource_worker(
         build_readable_resource_pipeline(db_session, test_settings)
     )
@@ -263,15 +176,14 @@ def test_transfer_tracks_the_published_file_after_move_and_path_reuse(
     tid = upload(text)
     before = client.get(tid + "/files").json()["data"]
     assert len(before) == len(names) and all(item["bookIds"] for item in before)
-    nodes = client.get(FOLDERS, params={"libraryId": KEY}).json()["data"]["items"]
-    node = next(row for row in nodes if row["name"] == source)
     destination = "private/fiction" if folder else "private/renamed.txt"
-    preview = client.post(
-        FOLDERS + "/preview",
-        json={"libraryId": KEY, "nodeId": node["id"], "destination": destination},
-    )
-    assert preview.status_code == 200, preview.text
-    _submit(client, preview.json()["data"]["planId"])
+    node_id = db_session.scalars(
+        select(LibrarySourceNode.id).where(
+            LibrarySourceNode.library_id == KEY,
+            LibrarySourceNode.relative_path == source,
+        )
+    ).one()
+    _queued_move(db_session, user, node_id, destination)
     assert build_file_move_worker(db_session).process_once()
     drain()
     assert not (root / source).exists()

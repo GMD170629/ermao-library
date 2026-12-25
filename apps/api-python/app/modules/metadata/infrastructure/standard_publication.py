@@ -21,6 +21,7 @@ from app.infrastructure.copied_file_attributes import (
 from app.infrastructure.epub_metadata import read_epub_package, read_zip_metadata
 from app.infrastructure.exclusive_rename import exclusive_rename
 from app.infrastructure.file_identity import file_identity
+from app.infrastructure.posix_files import posix
 from app.infrastructure.sidecar_paths import same_stem_source_names, sidecar_opf_paths
 from app.modules.metadata.application.opf import MAX_OPF_BYTES, parse_opf_metadata
 from app.modules.metadata.application.standard_files import StandardMetadataError
@@ -228,18 +229,18 @@ class StandardMetadataPublication:
             self._validate_parent(directory, target)
             if not _same_identity(_identity(directory, name), target.original):
                 raise StandardMetadataError("SOURCE_CHANGED")
-            available = os.fstatvfs(directory)
+            available = posix.fstatvfs(directory)
             required = (
                 target.original.size if target.original else 0
             ) + STANDARD_PREPARATION_OVERHEAD
             if (
-                available.f_flag & os.ST_RDONLY
+                available.f_flag & posix.ST_RDONLY
                 or available.f_bavail * available.f_frsize < required
             ):
                 raise StandardMetadataError("PREPARATION_SPACE_UNAVAILABLE")
             prepared_fd = os.open(
                 target.prepared_name,
-                os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                os.O_RDWR | os.O_CREAT | os.O_EXCL | posix.O_NOFOLLOW,
                 0o600,
                 dir_fd=directory,
             )

@@ -1,7 +1,7 @@
 {
   "$schema": "./schemas/visual-tokens.schema.json",
   "schemaVersion": 3,
-  "contractVersion": "1.2.0",
+  "contractVersion": "1.3.0",
   "appearance": {
     "app": "lightOnly"
   },
@@ -29,6 +29,18 @@
       "onDanger": "#FFFFFF",
       "onDangerContainer": "#410002",
       "onAction": "#FFFFFF"
+    }
+  },
+  "androidApp": {
+    "colors": {
+      "actionAccent": "#C5462D",
+      "accentSoft": "#FEF3EF",
+      "textSecondary": "#686563",
+      "divider": "#EBE6E1"
+    },
+    "metrics": {
+      "horizontalInset": 20,
+      "coverElevation": 2
     }
   },
   "reader": {

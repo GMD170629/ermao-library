@@ -1,18 +1,15 @@
 'use client';
 
-import { ChevronRight, Download } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
-import { Button } from '@/components/ui/button';
 import { cn } from '@/components/ui/cn';
 import { useI18n } from '@/i18n/provider';
 import { authorDisplayLabel } from '@/types/book';
 import { analyticsPageSize } from '../model/admin-analytics';
 import { bookHref } from '../model/admin-catalog';
-import { catalogCsv } from '../model/catalog-csv';
 import { Empty, LibraryPicker, Pager, panel, QueryState, subtle, Toolbar } from './admin-controls';
-import { downloadCsv } from './download-csv';
 
 export const metricGrid = 'grid grid-cols-2 gap-3 xl:grid-cols-4';
 export const chartCard = panel + ' p-4 sm:p-6';
@@ -22,23 +19,16 @@ export const chartLink = 'rounded-xl hover:bg-[#FBF7F3] focus-visible:outline-2 
 
 type Query<T> = { previousInScope?: T | null; data: T | null | undefined; updated: Date | null; refresh: () => void };
 
-export function AnalyticsFrame<T>({ query, libraryId, scopeHref, title, toolbar, report, children }: {
-  query: Query<T>; libraryId: string; scopeHref: (id: string) => string; title: string; toolbar?: ReactNode;
-  report: (data: T) => string[][]; children: (data: T, loadingRows: boolean) => ReactNode;
+export function AnalyticsFrame<T>({ query, libraryId, scopeHref, toolbar, children }: {
+  query: Query<T>; libraryId: string; scopeHref: (id: string) => string; toolbar?: ReactNode;
+  children: (data: T, loadingRows: boolean) => ReactNode;
 }) {
   const router = useRouter();
-  const { t } = useI18n();
   const { data } = query;
   const reportData = data === undefined ? query.previousInScope : data;
   return <div className="mt-5 min-w-0 space-y-4">
     <Toolbar query={query}>
-      <div className="flex min-w-0 items-center gap-2 max-sm:w-full">
-        <LibraryPicker value={libraryId} onChange={(value) => router.push(scopeHref(value), { scroll: false })} />
-        <Button variant="ghost" icon={Download} className="shrink-0 !px-2.5" disabled={!data}
-          title={t('导出统计摘要为 CSV')} onClick={() => {
-            if (data) downloadCsv(catalogCsv(report(data)), t(title) + '.csv');
-          }}>导出统计</Button>
-      </div>
+      <LibraryPicker value={libraryId} onChange={(value) => router.push(scopeHref(value), { scroll: false })} />
       {toolbar}
     </Toolbar>
     {reportData ? children(reportData, data === undefined) : <QueryState message="读取数据分析失败" failed={data === null} retry={query.refresh} />}

@@ -86,12 +86,16 @@ struct InvitationScanner: View {
         .task(id: photo) {
             guard let item = photo else { return }
             do {
-                guard let data = try await item.loadTransferable(type: Data.self),
-                      let decoded = try await Self.readQR(data) else {
-                    if !Task.isCancelled {
-                        notice = "mobile_pair_photo_unavailable"
-                        photo = nil
-                    }
+                guard let data = try await item.loadTransferable(type: Data.self) else {
+                    guard !Task.isCancelled else { return }
+                    notice = "mobile_pair_photo_unavailable"
+                    photo = nil
+                    return
+                }
+                guard let decoded = try await Self.readQR(data) else {
+                    guard !Task.isCancelled else { return }
+                    notice = "mobile_pair_no_code"
+                    photo = nil
                     return
                 }
                 guard !Task.isCancelled else { return }

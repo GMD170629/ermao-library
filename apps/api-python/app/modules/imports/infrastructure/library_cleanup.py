@@ -1,6 +1,9 @@
 """Remove one bounded batch of books and their dependents atomically."""
 
+from typing import Any, cast
+
 from sqlalchemy import delete, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from app.models import LibraryBook
@@ -42,7 +45,7 @@ class SqlAlchemyLibraryCleanupStore:
                 Library.deletion_requested_at.is_not(None),
             ).values(enabled=False, updated_at=Library.updated_at)
         )
-        if not claimed.rowcount:
+        if not cast(CursorResult[Any], claimed).rowcount:
             return False
         books = (
             select(LibraryBook.id)
@@ -66,9 +69,9 @@ class SqlAlchemyLibraryCleanupStore:
             )
         # These rows would otherwise be rewritten with SET NULL while the
         # selected books/resources/import tasks cascade away.
-        for model in (MetadataLookupTask, OrganizeJob, LibraryImportTask):
+        for task_model in (MetadataLookupTask, OrganizeJob, LibraryImportTask):
             self._db.execute(
-                delete(model).where(model.book_id.in_(books))
+                delete(task_model).where(task_model.book_id.in_(books))
                 .execution_options(synchronize_session=False)
             )
         self._db.execute(

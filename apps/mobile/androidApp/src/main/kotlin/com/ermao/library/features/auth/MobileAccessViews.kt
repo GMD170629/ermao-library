@@ -128,7 +128,7 @@ fun MobileAccessDialogs(state: MobileAccessState, actions: MobileAccessActions, 
             dismissButton = { TextButton(onClick = { actions.answerBinding(false) }) { Text(stringResource(R.string.cancel)) } },
         )
         showNotice && state.message != null -> {
-            val retry = state.gateway != null && state.message in setOf("FNOS_WEB_LOGIN", "FNOS_LOGIN_REQUIRED")
+            val retry = state.gateway != null && state.message == "FNOS_LOGIN_REQUIRED"
             AlertDialog(
                 onDismissRequest = actions::dismissMobileMessage,
                 text = { Text(stringResource(mobileMessage(state.message))) },
@@ -146,12 +146,11 @@ fun MobileAccessDialogs(state: MobileAccessState, actions: MobileAccessActions, 
 }
 
 internal fun mobileMessage(code: String) = when (code) {
-    "FNOS_LOGIN_REQUIRED", "FNOS_WEB_LOGIN" -> R.string.mobile_fnos_renew
+    "FNOS_LOGIN_REQUIRED" -> R.string.mobile_fnos_renew
     "FNOS_BINDING_REQUIRED" -> R.string.mobile_fnos_unbound
     "FNOS_ALREADY_BOUND" -> R.string.mobile_fnos_conflict
-    "FNOS_IDENTITY_REQUIRED", "FNOS_INVALID_PROOF", "FNOS_IDENTITY_UNAVAILABLE" -> R.string.mobile_fnos_unavailable
-    "FNOS_GATEWAY_NOT_FOUND" -> R.string.mobile_fnos_missing
-    "FNOS_UPSTREAM_UNAVAILABLE" -> R.string.mobile_fnos_offline
+    "FNOS_IDENTITY_REQUIRED", "FNOS_IDENTITY_UNAVAILABLE" -> R.string.mobile_fnos_unavailable
+    "FNOS_GATEWAY_NOT_FOUND", "FNOS_UPSTREAM_UNAVAILABLE", "FNOS_CONNECTION_FAILED" -> R.string.mobile_fnos_missing
     "FNOS_NETWORK_UNAVAILABLE" -> R.string.mobile_fnos_network
     "FNOS_TLS_FAILURE" -> R.string.mobile_fnos_tls
     "FNOS_HTTPS" -> R.string.mobile_fnos_https
@@ -164,5 +163,21 @@ internal fun mobileMessage(code: String) = when (code) {
     "ACCOUNT_DISABLED" -> R.string.login_account_disabled_message
     "INVALID_SERVER_ADDRESS" -> R.string.mobile_invalid_address
     "SERVER_NOT_INITIALIZED" -> R.string.mobile_uninitialized
-    else -> if (code.contains("PROTOCOL") || code.contains("SCHEMA")) R.string.mobile_version_error else R.string.mobile_try_again
+    "CONNECTION_FAILED" -> R.string.mobile_connection_failed
+    "UNSUPPORTED_PROTOCOL_VERSION", "UNSUPPORTED_READER_SCHEMA", "UNSUPPORTED_LIBRARY_SCHEMA" -> R.string.mobile_version_error
+    "CLIENT_UPDATE_REQUIRED" -> R.string.mobile_client_update_required
+    "FEATURE_UNAVAILABLE" -> R.string.mobile_feature_unavailable
+    "ACCESS_DENIED" -> R.string.mobile_access_denied
+    "RATE_LIMITED" -> R.string.mobile_rate_limited
+    "SESSION_CHECK_FAILED" -> R.string.mobile_session_check_failed
+    "STORAGE_FAILURE" -> R.string.mobile_storage_failure
+    "SERVER_ALREADY_SAVED" -> R.string.mobile_server_already_saved
+    "FNOS_INVALID_PROOF" -> R.string.mobile_fnos_invalid_proof
+    "TLS_FAILURE" -> R.string.mobile_tls_failure
+    "LOGIN_FAILED" -> R.string.mobile_login_failed
+    "FNOS_LOGIN_FAILED" -> R.string.mobile_fnos_login_failed
+    "LOGIN_SERVER_CHANGED" -> R.string.mobile_login_server_changed
+    "PAIR_FAILED" -> R.string.mobile_pair_failed
+    "PAIR_SESSION_FAILED" -> R.string.mobile_pair_session_failed
+    else -> R.string.mobile_try_again
 }

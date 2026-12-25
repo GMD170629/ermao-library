@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import configparser
 import hashlib
 import json
 import os
@@ -13,6 +14,8 @@ from .records import installed_records
 
 
 def bounded_bytes(path: Path, limit: int = 64 * 1024 * 1024) -> bytes:
+    if not hasattr(os, "O_NOFOLLOW"):
+        raise AttributeError("os.O_NOFOLLOW is unavailable")
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream:
         if os.fstat(stream.fileno()).st_size > limit:
             raise ValueError("SIZE_LIMIT")
@@ -105,9 +108,13 @@ def wheel_destination(prefix: Path, distribution: str, name: str) -> Path:
     return roots[parts[1]] / "/".join(parts[2:])
 
 
+class _EntryPoints(configparser.ConfigParser):
+    def optionxform(self, optionstr: str) -> str:
+        return optionstr
+
+
 def wheel_install_paths(prefix: Path, package: dict, archive: Path) -> set[str]:
     """Include tool-generated entry points when rejecting pre-install ownership conflicts."""
-    import configparser
     import re
     import zipfile
 
@@ -120,8 +127,7 @@ def wheel_install_paths(prefix: Path, package: dict, archive: Path) -> set[str]:
             if name.endswith(".dist-info/entry_points.txt"):
                 if wheel.getinfo(name).file_size > 1024 * 1024:
                     raise ValueError("SIZE_LIMIT")
-                parser = configparser.ConfigParser(interpolation=None)
-                parser.optionxform = str
+                parser = _EntryPoints(interpolation=None)
                 parser.read_string(wheel.read(name).decode())
                 for section in ("console_scripts", "gui_scripts"):
                     if not parser.has_section(section):

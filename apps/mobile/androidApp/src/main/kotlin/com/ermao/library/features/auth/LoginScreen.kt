@@ -92,7 +92,7 @@ fun LoginScreen(
     form: LoginFormState,
     isAuthenticating: Boolean,
     alert: LoginEntryAlert?,
-    unexpectedFailure: Boolean,
+    failureReason: String?,
     onServerAddressChanged: (String) -> Unit,
     onAccountChanged: (String) -> Unit,
     onPasswordChanged: (String) -> Unit,
@@ -181,7 +181,7 @@ fun LoginScreen(
                 val error = when {
                     accessState.message != null -> mobileMessage(accessState.message)
                     accountDisabled -> R.string.login_account_disabled_message
-                    unexpectedFailure -> R.string.unexpected_failure
+                    alert == null && failureReason != null -> mobileMessage(failureReason)
                     else -> null
                 }
                 if (error != null) {
@@ -280,15 +280,14 @@ fun LoginScreen(
             onDismissRequest = onDismissAlert,
             title = {
                 Text(stringResource(when (currentAlert) {
-                    LoginEntryAlert.ServerUnavailable -> R.string.server_connection_failed_title
+                    LoginEntryAlert.ServerUnavailable -> R.string.mobile_check_failed
                     LoginEntryAlert.IncompatibleServer -> R.string.server_incompatible_title
                     LoginEntryAlert.UnsafeSsl -> R.string.tls_risk_title
                 }))
             },
             text = {
                 Text(stringResource(when (currentAlert) {
-                    LoginEntryAlert.ServerUnavailable -> R.string.server_connection_failed_message
-                    LoginEntryAlert.IncompatibleServer -> R.string.server_incompatible_message
+                    LoginEntryAlert.ServerUnavailable, LoginEntryAlert.IncompatibleServer -> mobileMessage(failureReason.orEmpty())
                     LoginEntryAlert.UnsafeSsl -> R.string.tls_risk_message
                 }))
             },

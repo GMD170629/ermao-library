@@ -30,7 +30,7 @@ class FnosWebLoginCheck internal constructor(
         if (!vault.saveFnosSession(profile, header)) return false
         val probe = KtorServerProbe { clientFor(vault, it) }
         val error = probe.healthError(profile)
-        if (error?.code == "FNOS_LOGIN_REQUIRED" || error?.code == "FNOS_WEB_LOGIN") rejected = header
+        if (error?.code == "FNOS_LOGIN_REQUIRED" || error?.code == "FNOS_UNEXPECTED_PAGE") rejected = header
         return error == null
     }
 }

@@ -1,17 +1,48 @@
 package com.ermao.library.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class WarmPageTokensTest {
     @Test
-    fun appPaletteUsesTheFrozenLightOnlyValues() {
+    fun androidAppUsesTheApprovedLightPaletteWithoutChangingTheSharedPalette() {
         assertEquals(Color(0xFFFBFAF8), AppLightColors.canvas)
         assertEquals(Color(0xFF17191D), AppLightColors.textPrimary)
-        assertEquals(Color(0xFFFF4F2A), AppLightColors.brandAccent)
-        assertEquals(Color(0xFFFF4F2A), AppLightColors.actionAccent)
+        assertEquals(Color(0xFFC5462D), AppLightColors.brandAccent)
+        assertEquals(Color(0xFFC5462D), AppLightColors.actionAccent)
+        assertEquals(Color(0xFFFEF3EF), AppLightColors.accentSoft)
+        assertEquals(Color(0xFF686563), AppLightColors.textSecondary)
+        assertEquals(Color(0xFF77736F), AppLightColors.textTertiary)
+        assertEquals(Color(0xFFEBE6E1), AppLightColors.divider)
+        assertEquals(AppLightColors.surface, AppLightColors.surfaceRaised)
         assertEquals(Color(0xFFF3F1EE), AppLightColors.navigation)
+        assertEquals(Color(0xFFFF4F2A), SharedLightColors.brandAccent)
+        assertEquals(Color(0xFFFF4F2A), SharedLightColors.actionAccent)
+    }
+
+    @Test
+    fun bookTitlesKeepTheirOwnHierarchyAndReaderRolesRemainIndependent() {
+        val type = WarmPageTypographyTokens
+        assertEquals(24.sp, type.bookTitle.fontSize)
+        assertEquals(FontWeight.Bold, type.bookTitle.fontWeight)
+        assertEquals(20.sp, type.title.fontSize)
+        assertEquals(17.sp, type.sectionTitle.fontSize)
+        assertEquals(14.sp, type.gridTitle.fontSize)
+        assertEquals(FontWeight.Medium, type.gridTitle.fontWeight)
+        assertEquals(15.sp, type.button.fontSize)
+        assertEquals(FontWeight.SemiBold, type.button.fontWeight)
+        assertEquals(12.sp, type.caption.fontSize)
+        assertEquals(SharedTypographyTokens.readerBody, type.readerBody)
+        assertEquals(SharedTypographyTokens.readerChapter, type.readerChapter)
+        assertEquals(SharedTypographyTokens.readerAuxiliary, type.readerAuxiliary)
+        assertEquals(SharedTypographyTokens.button, SharedMaterialTypography.labelLarge)
+        assertEquals(12.dp, WarmPageRadiusTokens.pill)
+        assertEquals(4.dp, WarmPageRadiusTokens.coverCompact)
+        assertEquals(8.dp, WarmPageRadiusTokens.coverHero)
     }
 
     @Test

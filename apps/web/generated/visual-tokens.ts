@@ -1,4 +1,4 @@
-// Generated from packages/design-contracts/visual-tokens.json v1.2.0 sha256:bfaef6a656c4eac975586fd3d4085ff1139e328bf742c2f6a6f3d256ea01b8c5. Do not edit.
+// Generated from packages/design-contracts/visual-tokens.json v1.3.0 sha256:14d2652e5117178607b7054011809e0f2121580ddc27ba9bbf3ea81ad6bd9452. Do not edit.
 export const visualTokens = {
     "accessibility": {
         "minimumTouchTarget": {
@@ -81,7 +81,7 @@ export const visualTokens = {
             "verticalInset": 8
         }
     },
-    "contractVersion": "1.2.0",
+    "contractVersion": "1.3.0",
     "radii": {
         "control": 12,
         "coverCompact": 8,

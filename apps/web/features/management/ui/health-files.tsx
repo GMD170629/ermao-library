@@ -195,7 +195,7 @@ export function HealthFiles({ tab, libraryId, check }: { tab: FileTab; libraryId
       </header>
       {idle ? <div className="flex flex-wrap items-center gap-x-5 border-t border-[#EFEAE5] px-4 py-2 sm:px-5">
         {tab === 'damaged' ? <>
-          <Link className={actionLink + ' min-h-11'} href={catalogHref('issues', { issue: 'import', libraryId })}>
+          <Link className={actionLink + ' min-h-11'} href={catalogHref('tasks', { state: 'FAILED', libraryId })}>
             {t('查看导入失败记录')}<ArrowUpRight size={15} />
           </Link>
           <Link className={actionLink + ' min-h-11'} href={catalogHref('resources', { libraryId, state: 'failed' })}>

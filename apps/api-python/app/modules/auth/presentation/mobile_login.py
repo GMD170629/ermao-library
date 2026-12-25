@@ -172,7 +172,7 @@ def _issue(
     issued: Issued, response: Response, settings: Settings
 ) -> SuccessEnvelope[SessionReceipt]:
     set_session_cookie(response, issued.token, issued.expires, settings)
-    return SuccessEnvelope(data=SessionReceipt(user_id=issued.user_id))
+    return SuccessEnvelope(data=SessionReceipt(userId=issued.user_id))
 
 
 @router.post("/pair/start")
@@ -182,11 +182,11 @@ def start_pair(
     invite = login.start()
     return SuccessEnvelope(
         data=PairStart(
-            invitation_id=invite.invitation_id,
-            server=invite.server,
-            expires=invite.expires,
-            poll=POLL_INTERVAL_MS,
-            gateway=f"/app/{settings.fnos_app_id}",
+            invitationId=invite.invitation_id,
+            serverIdentity=invite.server,
+            expiresAt=invite.expires,
+            pollIntervalMs=POLL_INTERVAL_MS,
+            fnosGateway=f"/app/{settings.fnos_app_id}",
         )
     )
 
@@ -200,11 +200,11 @@ def join_pair(
     )
     return SuccessEnvelope(
         data=PairJoined(
-            application_id=phone.application_id,
+            applicationId=phone.application_id,
             device=phone.device,
             code=phone.code,
-            poll=POLL_INTERVAL_MS,
-            remaining_ms=phone.remaining_ms,
+            pollIntervalMs=POLL_INTERVAL_MS,
+            remainingMs=phone.remaining_ms,
         )
     )
 
@@ -221,7 +221,7 @@ def pair_status(
         if application
         else [
             PairApplicant(
-                application_id=phone.application_id,
+                applicationId=phone.application_id,
                 device=phone.device,
                 code=phone.code,
             )
@@ -302,7 +302,7 @@ def fnos_bindings(login: Login) -> Annotated[SuccessEnvelope[FnosLinks], Errors]
     return SuccessEnvelope(
         data=FnosLinks(
             bindings=[
-                FnosLink(binding_id=binding.id, username=binding.username)
+                FnosLink(bindingId=binding.id, username=binding.username)
                 for binding in login.bindings()
             ]
         )

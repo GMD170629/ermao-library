@@ -29,7 +29,7 @@ def installed_records(
     sites = sorted(prefix.glob("lib/python*/site-packages"))
     if len(sites) != 1:
         raise ValueError("invalid business site-packages")
-    records = []
+    records: list[dict[str, object]] = []
     owners: set[str] = set()
     for distribution in importlib.metadata.distributions(path=[str(sites[0])]):
         name = re.sub(r"[-_.]+", "-", distribution.metadata["Name"]).lower()
@@ -39,7 +39,7 @@ def installed_records(
         if distribution.files is None:
             raise ValueError("missing installed RECORD")
         for item in distribution.files:
-            path = Path(distribution.locate_file(item)).resolve()
+            path = Path(str(distribution.locate_file(item))).resolve()
             if not path.is_relative_to(prefix):
                 raise ValueError("invalid installed ownership")
             if not path.is_file():

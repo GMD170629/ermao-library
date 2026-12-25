@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowDown, ArrowUp, ChevronDown, FolderOpen, RefreshCw, ArrowUpRight, Settings2, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, FolderOpen, RefreshCw, Settings2, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/components/ui/cn';
@@ -8,8 +8,6 @@ import { useConfirm, useToast } from '@/components/ui/feedback';
 import { Select } from '@/components/ui/select';
 import { I18nText, useI18n } from '@/i18n/provider';
 import { ManagementError } from '@/lib/management-api';
-import Link from 'next/link';
-import { catalogHref } from '../management/navigation';
 import {
   deleteLibrary, LibraryApiError, loadConfiguredLibraries, reorderLibraries, saveLibrary,
   type ConfiguredLibrary, type LibraryRules
@@ -175,17 +173,6 @@ export function LibrarySourcesPanel() {
           <div className="flex flex-wrap items-center gap-2 [&>button]:px-3">
             <Button variant="secondary" icon={Settings2} disabled={locked || (!!editor && !editing)} aria-expanded={editing}
               onClick={() => setEditor(editing ? null : path.id)}>{editing ? '收起' : '设置'}</Button>
-            {disabled || !path.enabled ? (
-              <span className="inline-flex min-h-11 cursor-not-allowed items-center px-2 text-sm font-medium text-stone-400" aria-disabled="true">
-                {t('扫描与索引')}
-              </span>
-            ) : (
-              <Link href={catalogHref('index', { libraryId: path.id })} prefetch={false}
-                aria-label={t('扫描与索引 · {name}', { name: path.name })}
-                className="inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-sm font-medium text-[#BC3D21] hover:underline">
-                {t('扫描与索引')}<ArrowUpRight size={15} aria-hidden="true" />
-              </Link>
-            )}
             <Button variant="danger" icon={Trash2} disabled={disabled} loading={busy === 'delete:' + path.id} onClick={() => void remove(path)}>删除</Button>
           </div>
         </div>

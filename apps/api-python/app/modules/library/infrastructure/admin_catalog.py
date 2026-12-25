@@ -198,30 +198,22 @@ class SqlAlchemyAdminCatalog(AdminLibraryScope):
         )
 
     def _resource_scope(
-        self, library_id: str | None, book_id: str | None, source_node_id: str | None
+        self, library_id: str | None, book_id: str | None
     ) -> ColumnElement[bool]:
         scope = self._books(library_id)
         if book_id:
             scope &= Resource.book_id == book_id
-        if source_node_id:
-            scope &= Resource.id.in_(
-                select(Asset.resource_id).where(
-                    Asset.source_node_id == source_node_id,
-                    Asset.import_state == "READY",
-                )
-            )
         return scope
 
     def formats(
         self,
         library_id: str | None,
         book_id: str | None,
-        source_node_id: str | None = None,
     ) -> tuple[str, ...]:
         query = (
             select(Resource.format)
             .join(Book, Book.id == Resource.book_id)
-            .where(self._resource_scope(library_id, book_id, source_node_id))
+            .where(self._resource_scope(library_id, book_id))
             .distinct()
             .order_by(Resource.format)
         )
@@ -233,11 +225,7 @@ class SqlAlchemyAdminCatalog(AdminLibraryScope):
         page = (
             select(Resource.id)
             .join(Book, Book.id == Resource.book_id)
-            .where(
-                self._resource_scope(
-                    query.library_id, query.book_id, query.source_node_id
-                )
-            )
+            .where(self._resource_scope(query.library_id, query.book_id))
         )
         if query.order == "path":
             page = page.join(Node, Node.id == Resource.source_node_id)

@@ -40,6 +40,12 @@ public abstract class VerifyVisualTokenContract extends DefaultTask {
             digest
         );
         require(first.equals(second), "Design token generation must be deterministic");
+        String kotlin = first.get("kotlin/com/ermao/library/design/GeneratedDesignTokens.kt");
+        require(kotlin.contains("object AndroidAppColors") && kotlin.contains("object AndroidAppMetrics"),
+            "Kotlin must expose the Android app shell tokens");
+        require(!first.get("swift/GeneratedDesignTokens.swift").contains("AndroidAppColors")
+                && !first.get("typescript/visual-tokens.ts").contains("\"androidApp\""),
+            "Android app roles must not override the other platforms");
         require(first.get("css/visual-tokens.css").contains("[data-reader-theme='black']"),
             "Generated CSS must contain all reader theme selectors");
         require(first.get("kotlin/com/ermao/library/design/GeneratedDesignTokens.kt").contains("object Reader"),
@@ -60,6 +66,8 @@ public abstract class VerifyVisualTokenContract extends DefaultTask {
             object(copy, "reader", "themes", "warm")
         ));
         expectInvalid(canonical, copy -> object(copy, "spacing").put("space1", -1));
+        expectInvalid(canonical, copy -> object(copy, "androidApp", "colors").remove("actionAccent"));
+        expectInvalid(canonical, copy -> object(copy, "androidApp", "metrics").put("horizontalInset", -1));
         expectInvalid(canonical, copy -> object(copy, "typography", "readerBody").put("familyRole", "unknown"));
         expectInvalid(canonical, copy -> object(copy, "components", "readerControls").remove("navigationHeight"));
         expectInvalid(canonical, copy -> object(copy, "components", "readerControls").put("compactControlHeight", 32));

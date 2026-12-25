@@ -62,6 +62,13 @@ class MeRootScreenTest {
         compose.waitForIdle()
         val context = checkNotNull(renderedContext.get())
         compose.onNodeWithTag("settings-identity").assertIsDisplayed()
+        listOf("users", "opds", "smtp", "logs").forEach { id ->
+            compose.onNodeWithTag("settings-row-$id").assertDoesNotExist()
+        }
+        compose.onNodeWithText(context.getString(R.string.me_section_system)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.me_section_maintenance)).assertDoesNotExist()
+        compose.onNodeWithTag("settings-row-email-kindle").assertIsDisplayed()
+        compose.onNodeWithTag("settings-row-kindle-queue").assertIsDisplayed()
         compose.onNodeWithTag("settings-danger-logout").assertIsDisplayed().performClick()
         compose.onNodeWithText(context.getString(R.string.logout_confirm_title)).assertIsDisplayed()
         org.junit.Assert.assertEquals(0, logoutCount)

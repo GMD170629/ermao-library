@@ -2,7 +2,9 @@ package com.ermao.library
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.Uri
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -34,6 +36,8 @@ import com.ermao.library.bootstrap.MainActions
 import com.ermao.library.bootstrap.MainUiState
 import com.ermao.library.design.GeneratedDesignTokens
 import com.ermao.library.features.auth.MobileAccessActions
+import com.ermao.library.features.auth.MobileAccessState
+import com.ermao.library.features.auth.scanPhoto
 import com.ermao.library.features.shell.MainShell
 import com.ermao.library.shared.createAndroidContentRepository
 import com.ermao.library.shared.modules.auth.domain.AppSession
@@ -49,7 +53,10 @@ import com.ermao.library.shared.createAndroidPersonalSettingsRepository
 import com.ermao.library.shared.createAndroidAdministrativeSettingsRepository
 import com.ermao.library.features.me.platform.AndroidXAppLocaleController
 import com.ermao.library.ui.theme.WarmPageTheme
+import java.io.File
+import java.io.IOException
 import java.util.Locale
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -138,6 +145,7 @@ class AndroidShellSmokeTest {
             composeRule.runOnIdle {
                 state.value = state.value.copy(
                     session = session,
+                    operationErrorCode = if (session is AppSession.AccountDisabled) "ACCOUNT_DISABLED" else null,
                     operationInProgress = session is AppSession.Authenticating,
                 )
             }
@@ -148,6 +156,8 @@ class AndroidShellSmokeTest {
             if (session is AppSession.AccountDisabled) {
                 composeRule.onNodeWithText(context.getString(R.string.login_account_disabled_message))
                     .performScrollTo().assertIsDisplayed()
+                composeRule.runOnIdle { state.value = state.value.copy(operationErrorCode = null) }
+                composeRule.onNodeWithText(context.getString(R.string.login_account_disabled_message)).assertDoesNotExist()
             }
             val submit = composeRule.onNodeWithTag("login-submit").performScrollTo()
             if (session is AppSession.Authenticating) {
@@ -392,6 +402,62 @@ class AndroidShellSmokeTest {
         composeRule.onNodeWithTag("login-server-address").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("login-password").assertExists()
         composeRule.onAllNodesWithTag("login-entry-close").assertCountEquals(0)
+    }
+
+    @Test
+    fun unreadablePhotoAndReadablePhotoWithoutCodeHaveDifferentResults() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File.createTempFile("scan", ".png", context.cacheDir)
+        val uri = Uri.fromFile(file)
+        try {
+            try {
+                scanPhoto(context, uri)
+                error("Empty file must not be treated as a readable photo")
+            } catch (_: IOException) {
+                // The photo picker displays the read failure separately.
+            }
+            val bitmap = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.eraseColor(Color.WHITE)
+                file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                assertEquals(null, scanPhoto(context, uri))
+            } finally {
+                bitmap.recycle()
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun loginNoticesReplaceOneAnotherWithoutVersionOrCredentialErrors() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val state = mutableStateOf(MainUiState(session = AppSession.NoServer))
+        composeRule.setContent {
+            WarmPageTheme(darkTheme = false) {
+                ErmaoLibraryRoot(
+                    state = state.value, actions = noOpMainActions,
+                    contentRepository = createAndroidContentRepository(context),
+                )
+            }
+        }
+        for ((code, resource) in listOf(
+            "FNOS_CONNECTION_FAILED" to R.string.mobile_fnos_missing,
+            "FNOS_LOGIN_FAILED" to R.string.mobile_fnos_login_failed,
+            "PAIR_EXPIRED" to R.string.mobile_pair_expired,
+            "PAIR_REJECTED" to R.string.mobile_pair_rejected,
+            "PAIR_SESSION_FAILED" to R.string.mobile_pair_session_failed,
+            "LOGIN_SERVER_CHANGED" to R.string.mobile_login_server_changed,
+            "LOGIN_USER_CHANGED" to R.string.mobile_identity_changed,
+            "TLS_FAILURE" to R.string.mobile_tls_failure,
+        )) {
+            composeRule.runOnIdle { state.value = state.value.copy(mobileAccess = MobileAccessState(message = code)) }
+            composeRule.onNodeWithText(context.getString(resource)).performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText(context.getString(R.string.mobile_version_error)).assertDoesNotExist()
+            composeRule.onNodeWithText(context.getString(R.string.login_invalid_credentials)).assertDoesNotExist()
+            composeRule.runOnIdle { state.value = state.value.copy(mobileAccess = MobileAccessState()) }
+            composeRule.onNodeWithText(context.getString(resource)).assertDoesNotExist()
+        }
     }
 
     @Test

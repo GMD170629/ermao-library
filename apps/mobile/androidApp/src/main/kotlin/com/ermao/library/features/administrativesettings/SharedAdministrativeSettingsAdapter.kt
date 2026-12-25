@@ -44,7 +44,6 @@ import com.ermao.library.shared.modules.administrativesettings.WorkDetailTab as 
 import com.ermao.library.shared.modules.administrativesettings.WorkDetailTabOrder as SharedDetailOrder
 import com.ermao.library.shared.modules.administrativesettings.domain.ProviderSettingValue as SharedProviderValue
 import com.ermao.library.shared.modules.settingscenter.SettingsItemId
-import com.ermao.library.shared.modules.settingscenter.SettingsGroupId
 import com.ermao.library.shared.modules.settingscenter.visibleSettingsCatalog
 
 class SharedAdministrativeSettingsAdapter(
@@ -57,7 +56,16 @@ class SharedAdministrativeSettingsAdapter(
         route: AdministrativeSettingsRoute,
     ): AdministrativeResult<AdministrativePageSnapshot> = when (route) {
         AdministrativeSettingsRoute.Root -> AdministrativeResult.Content(managementSnapshot(context.capabilities))
-        is AdministrativeSettingsRoute.EmailKindle -> loadEmailKindle(context, route)
+        is AdministrativeSettingsRoute.EmailKindle -> when (route.tab) {
+            EmailKindleTab.Kindle -> sharedRepository.loadKindleSettings(sharedContext).map {
+                KindleSettings(it.recipientEmail, it.smtpConfigured, it.senderEmail)
+            }
+            EmailKindleTab.Smtp -> if (AdministrativeCapability.ManageSystem in context.capabilities) {
+                sharedRepository.loadEmailSettings(sharedContext).map { it.smtp.toLocal() }
+            } else {
+                forbidden("SMTP_ADMIN_REQUIRED")
+            }
+        }
         AdministrativeSettingsRoute.KindleQueue -> sharedRepository.listKindleTasks(sharedContext, SharedKindleTaskFilter()).map { page ->
             KindleQueueSnapshot(page.tasks.map { task ->
                 KindleTask(task.id, task.bookTitle, maskEmail(task.recipientEmail), task.status.toLocal(), null, task.errorMessage, task.createdAt, task.bookId)
@@ -147,7 +155,10 @@ class SharedAdministrativeSettingsAdapter(
         command: AdministrativeCommand,
     ): AdministrativeResult<AdministrativeCommandReceipt> = when (command) {
         is AdministrativeCommand.SaveKindle -> sharedRepository.updateKindleEmail(sharedContext, command.settings.recipient).receipt(command)
-        is AdministrativeCommand.SaveSmtp -> sharedRepository.updateEmailSettings(sharedContext, command.settings.toShared()).receipt(command)
+        is AdministrativeCommand.SaveSmtp -> sharedRepository.updateEmailSettings(sharedContext, command.settings.toShared()).map {
+            // The recipient page also displays the service's current sender address.
+            AdministrativeCommandReceipt(setOf(command.ownerRoute, AdministrativeSettingsRoute.EmailKindle(EmailKindleTab.Kindle)))
+        }
         is AdministrativeCommand.TestSmtp -> sharedRepository.testSmtp(sharedContext, command.settings.toShared()).receipt(command)
         is AdministrativeCommand.CancelKindleTask -> sharedRepository.cancelKindleTask(sharedContext, command.taskId).receipt(command)
         is AdministrativeCommand.RetryKindleTask -> sharedRepository.retryKindleTask(sharedContext, command.taskId).receipt(command)
@@ -196,26 +207,6 @@ class SharedAdministrativeSettingsAdapter(
         AdministrativeCommand.ClearInformationalLogs -> sharedRepository.clearManagementEvents(sharedContext).receipt(command)
     }
 
-    private suspend fun loadEmailKindle(
-        context: AdministrativeSettingsContext,
-        route: AdministrativeSettingsRoute.EmailKindle,
-    ): AdministrativeResult<AdministrativePageSnapshot> {
-        val kindle = when (val result = sharedRepository.loadKindleSettings(sharedContext)) {
-            is SharedContent -> result.value
-            is SharedFailure -> return result.toLocalFailure()
-        }
-        val canManageSmtp = AdministrativeCapability.ManageSystem in context.capabilities
-        val smtp = if (canManageSmtp) {
-            when (val result = sharedRepository.loadEmailSettings(sharedContext)) {
-                is SharedContent -> result.value.smtp.toLocal()
-                is SharedFailure -> return result.toLocalFailure()
-            }
-        } else null
-        if (route.tab == EmailKindleTab.Smtp && smtp == null) return forbidden("SMTP_ADMIN_REQUIRED")
-        return AdministrativeResult.Content(
-            EmailKindleSnapshot(KindleSettings(kindle.recipientEmail, kindle.smtpConfigured, kindle.senderEmail), smtp, canManageSmtp),
-        )
-    }
 
     private suspend fun loadUserEditor(route: AdministrativeSettingsRoute.UserEdit): AdministrativeResult<AdministrativePageSnapshot> {
         val user = if (route.userId == null) null else when (val result = sharedRepository.loadUser(sharedContext, route.userId)) {
@@ -376,18 +367,19 @@ class SharedAdministrativeSettingsAdapter(
 private fun managementSnapshot(capabilities: Set<AdministrativeCapability>): ManagementSnapshot {
     val catalog = visibleSettingsCatalog(
         isAdmin = AdministrativeCapability.ManageUsers in capabilities,
-        canManageSystem = AdministrativeCapability.ManageOpds in capabilities ||
-            AdministrativeCapability.ViewLogs in capabilities,
-    ).filter { it.groupId == SettingsGroupId.SYSTEM_MANAGEMENT }
+        canManageSystem = AdministrativeCapability.ManageSystem in capabilities ||
+            AdministrativeCapability.ManageOpds in capabilities || AdministrativeCapability.ViewLogs in capabilities,
+    )
     val routes = catalog.mapNotNull { entry ->
         when (entry.itemId) {
             SettingsItemId.USERS -> AdministrativeSettingsRoute.Users
             SettingsItemId.OPDS -> AdministrativeSettingsRoute.Opds
+            SettingsItemId.SMTP -> AdministrativeSettingsRoute.EmailKindle(EmailKindleTab.Smtp)
             SettingsItemId.LOGS -> AdministrativeSettingsRoute.Logs
             else -> null
         }
     }
-    return ManagementSnapshot(routes.map(::ManagementEntry))
+    return ManagementSnapshot(routes.filter { it.requiredCapability() in capabilities }.map(::ManagementEntry))
 }
 
 private inline fun <T, R> SharedResult<T>.map(transform: (T) -> R): AdministrativeResult<R> = when (this) {

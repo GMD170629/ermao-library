@@ -18,6 +18,7 @@ from app.contracts.automation_upload import (
 )
 from app.core.exception_diagnostics import capture_exception
 from app.infrastructure.file_identity import file_identity
+from app.infrastructure.posix_files import posix
 from app.models import Library
 from app.modules.library.application.metadata_patches import (
     MetadataPatchActor,
@@ -64,7 +65,7 @@ class LibraryAttachmentCovers:
     def prepare(
         self, upload_id: str, spec: UploadSpec, target: UploadTarget, source: Path
     ) -> UploadPublication:
-        descriptor = os.open(source, os.O_RDONLY | os.O_NOFOLLOW)
+        descriptor = os.open(source, os.O_RDONLY | posix.O_NOFOLLOW)
         with os.fdopen(descriptor, "rb") as handle:
             content = handle.read(12 * 1024**2 + 1)
         try:
@@ -74,14 +75,14 @@ class LibraryAttachmentCovers:
         except ValueError as error:
             capture_exception(error, persist=False)
             raise UploadError("INVALID_COVER_IMAGE") from error
-        fd = os.open(prepared.temporary_path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(prepared.temporary_path, os.O_RDONLY | posix.O_NOFOLLOW)
         try:
             os.fsync(fd)
             identity = file_identity(os.fstat(fd))
         finally:
             os.close(fd)
         directory = os.open(
-            prepared.final_path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+            prepared.final_path.parent, os.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW
         )
         try:
             os.fsync(directory)
@@ -121,7 +122,7 @@ class LibraryAttachmentCovers:
         )
         published = self.publication.publish(prepared, previous_stored_path=None)
         self.publication.complete(published, previous_stored_path=None)
-        directory = os.open(final.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        directory = os.open(final.parent, os.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW)
         try:
             os.fsync(directory)
         finally:

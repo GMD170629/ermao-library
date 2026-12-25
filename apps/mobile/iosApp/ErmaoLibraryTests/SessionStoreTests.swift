@@ -98,6 +98,23 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(store.snapshot.phase, .authenticated)
     }
 
+    func testEditingLoginFieldsClearsFailedGatewayAndScanNotices() async {
+        let store = SessionStore(runtime: PreviewMobileRuntime(), credentialStore: InMemoryCredentialStore())
+        defer { store.close() }
+        store.signInWithFnos("example")
+        await waitUntilIdle(store)
+        XCTAssertNotNil(store.mobile.notice)
+        store.updateLoginAccount("reader")
+        XCTAssertNil(store.mobile.notice)
+        store.scanInvitation("invitation", device: "Phone")
+        await waitUntilIdle(store)
+        XCTAssertNotNil(store.mobile.notice)
+        store.updateLoginPassword("new")
+        XCTAssertNil(store.mobile.notice)
+        XCTAssertNil(store.operationErrorCode)
+        XCTAssertEqual(store.account, "reader")
+    }
+
     func testAllAuthenticationStatesKeepTheExistingLoginForm() async throws {
         let profile = makeProfile(id: "saved", baseURL: "https://books.example.com/base", active: true)
         let runtime = PreviewMobileRuntime(snapshot: RuntimeSessionSnapshot(

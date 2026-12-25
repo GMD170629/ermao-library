@@ -177,13 +177,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cannot reach fnOS right now. Check your connection and FN ID, then try again."
+            "value": "Could not connect to fnOS. Check the address and your network, then try again."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "暂时无法连接飞牛，请检查网络和飞牛 ID，稍后重试。"
+            "value": "无法连接飞牛，请检查地址和网络后重试。"
           }
         }
       }
@@ -194,13 +194,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Could not establish a secure fnOS connection. Check your network, clock and certificate."
+            "value": "Could not establish a secure connection to fnOS. Contact the administrator."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "飞牛安全连接失败，请检查网络、系统时间和证书后重试。"
+            "value": "无法与飞牛建立安全连接，请联系管理员。"
           }
         }
       }
@@ -330,13 +330,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sign in to fnOS to continue."
+            "value": "Could not verify your fnOS sign-in. Try again."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请先登录飞牛，再继续。"
+            "value": "无法确认飞牛登录状态，请重试。"
           }
         }
       }
@@ -381,13 +381,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scan or sign in with your Ermao account to link it."
+            "value": "Scan a code or sign in with your Ermao account to link your fnOS account."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "首次关联请扫码或登录二毛账号。"
+            "value": "请扫码或登录二毛账号，完成飞牛账号关联。"
           }
         }
       }
@@ -432,13 +432,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This gateway cannot verify your fnOS identity. Use your Ermao account or scan a code."
+            "value": "Could not verify your fnOS account. Use your Ermao account or scan a code."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此入口未提供可验证的飞牛身份。请用二毛账号或扫码登录。"
+            "value": "无法确认飞牛账号，请用二毛账号或扫码登录。"
           }
         }
       }
@@ -449,30 +449,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ermao gateway not found. Check the fnOS package and gateway registration."
+            "value": "Could not connect to Ermao Books through fnOS. Try again later."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未找到二毛图书网关。请确认飞牛安装包已启用统一网关。"
-          }
-        }
-      }
-    },
-    "mobile_fnos_offline": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The fnOS gateway cannot reach Ermao Books. Check that the app is running."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "飞牛网关暂时无法连接二毛图书，请检查应用运行状态。"
+            "value": "无法通过飞牛连接二毛图书，请稍后重试。"
           }
         }
       }
@@ -551,13 +534,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No valid Ermao invitation found."
+            "value": "Scan the sign-in QR code for Ermao Books."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未识别到二毛图书邀请"
+            "value": "请扫描二毛图书的登录二维码。"
           }
         }
       }
@@ -568,13 +551,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Invitation expired. Generate a new one on the website."
+            "value": "This QR code is no longer valid. Generate a new code on the website and scan it."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "邀请已失效，请在网页重新生成。"
+            "value": "二维码已失效，请在网页上重新生成后扫码。"
           }
         }
       }
@@ -585,13 +568,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sign-in was declined on the website."
+            "value": "Sign-in was not approved. Scan again."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "网页已拒绝本次登录。"
+            "value": "本次登录未获授权，请重新扫码。"
           }
         }
       }
@@ -602,13 +585,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Invitation cancelled."
+            "value": "QR sign-in was cancelled."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "本次邀请已取消。"
+            "value": "本次扫码登录已取消。"
           }
         }
       }
@@ -619,13 +602,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The server does not match the invitation. Check the address."
+            "value": "The server does not match the QR code. Scan again."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "服务器与邀请不一致，请检查地址。"
+            "value": "服务器与二维码不匹配，请重新扫码。"
           }
         }
       }
@@ -636,13 +619,115 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The account changed. Confirm sign-in again."
+            "value": "The accounts do not match. Sign in again."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "账号已变更，请重新确认登录。"
+            "value": "登录账号不一致，请重新登录。"
+          }
+        }
+      }
+    },
+    "mobile_login_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign-in failed. Try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录失败，请重试。"
+          }
+        }
+      }
+    },
+    "mobile_fnos_login_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not complete fnOS sign-in. Try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "飞牛登录未完成，请重试。"
+          }
+        }
+      }
+    },
+    "mobile_login_server_changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not verify the server’s identity. Sign in again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法确认服务器身份，请重新登录。"
+          }
+        }
+      }
+    },
+    "mobile_pair_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not sign in with this QR code. Scan again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫码登录失败，请重新扫码。"
+          }
+        }
+      }
+    },
+    "mobile_pair_session_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign-in was not completed. Scan again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录未完成，请重新扫码。"
+          }
+        }
+      }
+    },
+    "mobile_pair_no_code": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No QR code was detected. Scan again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未识别到二维码，请重新扫码。"
           }
         }
       }
@@ -653,13 +738,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Could not connect. Check your address and network, then try again."
+            "value": "Could not complete the operation. Try again."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "连接失败，请检查地址和网络后重试。"
+            "value": "操作未完成，请重试。"
           }
         }
       }
@@ -715,19 +800,206 @@
         }
       }
     },
+    "mobile_connection_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not connect to Ermao Books. Check the address and your network, then try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法连接二毛图书，请检查地址和网络后重试。"
+          }
+        }
+      }
+    },
     "mobile_version_error": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Incompatible protocol. Check the app and server versions."
+            "value": "This app and server use incompatible versions. Contact the administrator."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "服务器协议不兼容，请检查应用和服务端版本。"
+            "value": "当前 App 与服务器版本不兼容，请联系管理员。"
+          }
+        }
+      }
+    },
+    "mobile_client_update_required": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update the app to sign in."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请更新 App 后再登录。"
+          }
+        }
+      }
+    },
+    "mobile_feature_unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server lacks a feature this app needs. Contact the administrator."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器缺少 App 所需的功能，请联系管理员。"
+          }
+        }
+      }
+    },
+    "mobile_access_denied": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You do not have access. Contact the administrator."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有访问权限，请联系管理员。"
+          }
+        }
+      }
+    },
+    "mobile_rate_limited": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many requests. Try again later."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求过于频繁，请稍后再试。"
+          }
+        }
+      }
+    },
+    "mobile_session_check_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not verify your session. Sign in again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法确认登录状态，请重新登录。"
+          }
+        }
+      }
+    },
+    "mobile_storage_failure": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not read or save sign-in details. Check device storage."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读写本机登录信息，请检查设备存储空间。"
+          }
+        }
+      }
+    },
+    "mobile_server_already_saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This server is already saved. Select it from the server list."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此服务器已保存，请从服务器列表中选择。"
+          }
+        }
+      }
+    },
+    "mobile_fnos_invalid_proof": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fnOS sign-in failed. Sign in to fnOS again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "飞牛登录失败，请重新登录飞牛。"
+          }
+        }
+      }
+    },
+    "mobile_tls_failure": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not establish a secure connection. Check the server address."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法建立安全连接，请检查服务器地址。"
+          }
+        }
+      }
+    },
+    "mobile_check_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connection failed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接失败"
           }
         }
       }
@@ -789,13 +1061,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The fnOS page could not load. Check the connection and try again."
+            "value": "Could not open the fnOS sign-in page. Try again."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "飞牛页面加载失败，请检查网络后重试。"
+            "value": "无法打开飞牛登录页，请重试。"
           }
         }
       }
@@ -823,13 +1095,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Could not read a QR code in this photo. Choose another photo."
+            "value": "Could not read the image. Choose another one."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法从照片读取二维码，请选择其他图片。"
+            "value": "无法读取图片，请重新选择。"
           }
         }
       }
@@ -3552,18 +3824,18 @@
         }
       }
     },
-    "me.offline.section": {
+    "settings.device.section": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Downloads & Storage"
+            "value": "This Device"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "下载与存储"
+            "value": "本机"
           }
         }
       }
@@ -3600,18 +3872,18 @@
         }
       }
     },
-    "settings.connectedServices.section": {
+    "settings.user.section": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connected Services"
+            "value": "User Settings"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "连接服务"
+            "value": "用户设置"
           }
         }
       }
@@ -3621,29 +3893,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Email & Kindle"
+            "value": "Send to Kindle"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "邮件与 Kindle"
-          }
-        }
-      }
-    },
-    "settings.emailKindle.subtitle": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kindle recipient and SMTP"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kindle 接收地址与 SMTP"
+            "value": "Kindle 推送"
           }
         }
       }
@@ -3696,18 +3952,18 @@
         }
       }
     },
-    "settings.administration.section": {
+    "settings.system.section": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Administration"
+            "value": "System Settings"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "系统管理"
+            "value": "系统设置"
           }
         }
       }
@@ -6453,13 +6709,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ask the server administrator to restore this account before signing in again."
+            "value": "This account is disabled. Contact the server administrator or sign in with another account."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请联系服务器管理员恢复账户后再登录。"
+            "value": "此账户已停用，请联系服务器管理员，或使用其他账户登录。"
           }
         }
       }
@@ -6933,13 +7189,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The address did not return a valid Ermao Library compatibility response. Check the server address and service status."
+            "value": "Could not connect to Ermao Books. Check the address and your network, then try again."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "该地址未返回有效的二毛图书兼容性信息，请检查服务器地址和服务状态。"
+            "value": "无法连接二毛图书，请检查地址和网络后重试。"
           }
         }
       }
@@ -6949,13 +7205,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Invalid Server Response"
+            "value": "Connection failed"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "服务器响应无效"
+            "value": "连接失败"
           }
         }
       }
@@ -6965,13 +7221,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The server protocol, data schema, or required mobile capability is not supported. Update the server and try again."
+            "value": "This app and server use incompatible versions. Contact the administrator."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "服务器协议、数据结构或移动端必需能力不受支持，请更新服务器后重试。"
+            "value": "当前 App 与服务器版本不兼容，请联系管理员。"
           }
         }
       }
@@ -6981,13 +7237,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Server Update Required"
+            "value": "Incompatible Versions"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "需要更新服务器"
+            "value": "版本不兼容"
           }
         }
       }
@@ -7029,13 +7285,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Server Incompatible"
+            "value": "Incompatible Versions"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "服务器不兼容"
+            "value": "版本不兼容"
           }
         }
       }
@@ -7301,13 +7557,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Continuing may allow someone else to intercept your login credentials, session, and reading data."
+            "value": "The server certificate could not be verified. Permanently ignoring certificate checks could expose your sign-in details and reading data."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "继续可能使登录凭证、会话和阅读数据被他人截获。"
+            "value": "服务器证书验证失败。永久忽略证书验证可能让他人截获你的登录信息和阅读数据。"
           }
         }
       }
@@ -7317,7 +7573,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Server Identity Can’t Be Confirmed"
+            "value": "Cannot verify server identity"
           }
         },
         "zh-Hans": {
@@ -7708,22 +7964,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "服务器管理"
-          }
-        }
-      }
-    },
-    "me.server.section": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Server"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "服务器"
           }
         }
       }
@@ -9024,18 +9264,18 @@
         }
       }
     },
-    "settings.preferences.section": {
+    "settings.maintenance.section": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Preferences"
+            "value": "System Maintenance"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "偏好"
+            "value": "系统维护"
           }
         }
       }
@@ -9158,13 +9398,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Profile"
+            "value": "Personal Information"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "个人资料"
+            "value": "个人信息"
           }
         }
       }
@@ -9526,13 +9766,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Current"
+            "value": "Current server"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "当前"
+            "value": "当前服务器"
           }
         }
       }

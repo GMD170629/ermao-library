@@ -21,78 +21,93 @@ private val DarkOnError = colorOf("#690005")
 private val DarkErrorContainer = colorOf("#93000A")
 private val DarkOnErrorContainer = colorOf("#FFDAD6")
 
-internal val AppLightColorScheme = lightColorScheme(
-    primary = AppLightColors.actionAccent,
-    onPrimary = AppLightColors.onAction,
-    primaryContainer = AppLightColors.accentSoft,
-    onPrimaryContainer = AppLightColors.textPrimary,
-    secondary = AppLightColors.brandAccent,
-    onSecondary = AppLightColors.surface,
-    background = AppLightColors.canvas,
-    onBackground = AppLightColors.textPrimary,
-    surface = AppLightColors.surface,
-    onSurface = AppLightColors.textPrimary,
-    surfaceVariant = AppLightColors.accentSoft,
-    onSurfaceVariant = AppLightColors.textSecondary,
-    outline = AppLightColors.divider,
-    outlineVariant = AppLightColors.divider,
-    inversePrimary = AppLightColors.brandAccent,
-    secondaryContainer = AppLightColors.accentSoft,
-    onSecondaryContainer = AppLightColors.textPrimary,
-    tertiary = AppLightColors.brandAccent,
-    onTertiary = AppLightColors.surface,
-    tertiaryContainer = AppLightColors.accentSoft,
-    onTertiaryContainer = AppLightColors.textPrimary,
-    surfaceTint = AppLightColors.actionAccent,
-    inverseSurface = AppLightColors.textPrimary,
-    inverseOnSurface = AppLightColors.canvas,
+internal fun appColorScheme(colors: WarmPageColors) = lightColorScheme(
+    primary = colors.actionAccent,
+    onPrimary = colors.onAction,
+    primaryContainer = colors.accentSoft,
+    onPrimaryContainer = colors.textPrimary,
+    secondary = colors.brandAccent,
+    onSecondary = colors.surface,
+    background = colors.canvas,
+    onBackground = colors.textPrimary,
+    surface = colors.surface,
+    onSurface = colors.textPrimary,
+    surfaceVariant = colors.accentSoft,
+    onSurfaceVariant = colors.textSecondary,
+    outline = colors.divider,
+    outlineVariant = colors.divider,
+    inversePrimary = colors.brandAccent,
+    secondaryContainer = colors.accentSoft,
+    onSecondaryContainer = colors.textPrimary,
+    tertiary = colors.brandAccent,
+    onTertiary = colors.surface,
+    tertiaryContainer = colors.accentSoft,
+    onTertiaryContainer = colors.textPrimary,
+    surfaceTint = colors.actionAccent,
+    inverseSurface = colors.textPrimary,
+    inverseOnSurface = colors.canvas,
     error = LightError,
     onError = LightOnError,
     errorContainer = LightErrorContainer,
     onErrorContainer = LightOnErrorContainer,
-    scrim = AppLightColors.textPrimary,
-    surfaceBright = AppLightColors.surfaceRaised,
-    surfaceDim = AppLightColors.canvas,
-    surfaceContainerLowest = AppLightColors.surfaceRaised,
-    surfaceContainerLow = AppLightColors.canvas,
-    surfaceContainer = AppLightColors.surface,
-    surfaceContainerHigh = AppLightColors.surface,
-    surfaceContainerHighest = AppLightColors.surfaceRaised,
+    scrim = colors.textPrimary,
+    surfaceBright = colors.surfaceRaised,
+    surfaceDim = colors.canvas,
+    surfaceContainerLowest = colors.surfaceRaised,
+    surfaceContainerLow = colors.canvas,
+    surfaceContainer = colors.surface,
+    surfaceContainerHigh = colors.surface,
+    surfaceContainerHighest = colors.surfaceRaised,
 )
 
-internal val AppMaterialTypography = Typography(
-    displayLarge = WarmPageTypographyTokens.display,
-    displayMedium = WarmPageTypographyTokens.display,
-    displaySmall = WarmPageTypographyTokens.title,
-    headlineLarge = WarmPageTypographyTokens.title,
-    headlineMedium = WarmPageTypographyTokens.sectionTitle,
-    headlineSmall = WarmPageTypographyTokens.headline,
-    titleLarge = WarmPageTypographyTokens.sectionTitle,
-    titleMedium = WarmPageTypographyTokens.headline,
-    titleSmall = WarmPageTypographyTokens.label,
-    bodyLarge = WarmPageTypographyTokens.body,
-    bodyMedium = WarmPageTypographyTokens.callout,
-    bodySmall = WarmPageTypographyTokens.caption,
-    labelLarge = WarmPageTypographyTokens.button,
-    labelMedium = WarmPageTypographyTokens.label,
-    labelSmall = WarmPageTypographyTokens.caption,
+internal fun materialTypography(type: WarmPageTypography) = Typography(
+    displayLarge = type.display,
+    displayMedium = type.display,
+    displaySmall = type.title,
+    headlineLarge = type.title,
+    headlineMedium = type.sectionTitle,
+    headlineSmall = type.headline,
+    titleLarge = type.sectionTitle,
+    titleMedium = type.headline,
+    titleSmall = type.label,
+    bodyLarge = type.body,
+    bodyMedium = type.callout,
+    bodySmall = type.caption,
+    labelLarge = type.button,
+    labelMedium = type.label,
+    labelSmall = type.caption,
 )
+
+internal val AppLightColorScheme = appColorScheme(AppLightColors)
+internal val AppMaterialTypography = materialTypography(WarmPageTypographyTokens)
+internal val SharedMaterialTypography = materialTypography(SharedTypographyTokens)
 
 @Composable
 fun WarmPageTheme(
     content: @Composable () -> Unit,
+) = ProvideWarmPageTheme(content = content)
+
+@Composable
+internal fun ProvideWarmPageTheme(
+    colors: WarmPageColors = AppLightColors,
+    radii: WarmPageRadii = WarmPageRadiusTokens,
+    components: WarmPageComponentMetrics = WarmPageComponentMetricTokens,
+    type: WarmPageTypography = WarmPageTypographyTokens,
+    scheme: ColorScheme = AppLightColorScheme,
+    materialType: Typography = AppMaterialTypography,
+    content: @Composable () -> Unit,
 ) {
     CompositionLocalProvider(
-        LocalWarmPageColors provides AppLightColors,
+        LocalWarmPageColors provides colors,
         LocalWarmPageSpacing provides WarmPageSpacingTokens,
-        LocalWarmPageRadii provides WarmPageRadiusTokens,
+        LocalWarmPageRadii provides radii,
         LocalWarmPageMetrics provides WarmPageMetricTokens,
-        LocalWarmPageComponentMetrics provides WarmPageComponentMetricTokens,
-        LocalWarmPageTypography provides WarmPageTypographyTokens,
+        LocalWarmPageComponentMetrics provides components,
+        LocalWarmPageTypography provides type,
     ) {
         MaterialTheme(
-            colorScheme = AppLightColorScheme,
-            typography = AppMaterialTypography,
+            colorScheme = scheme,
+            typography = materialType,
             content = content,
         )
     }
@@ -117,18 +132,14 @@ fun ReaderWarmPageTheme(
     val colors = if (eInk) ReaderEInkColors else readerColors(effectiveTheme)
     val materialColors = readerMaterialColorScheme(colors, usesNightPalette)
 
-    CompositionLocalProvider(
-        LocalReaderEInk provides eInk,
-        LocalWarmPageColors provides colors,
-        LocalWarmPageSpacing provides WarmPageSpacingTokens,
-        LocalWarmPageRadii provides WarmPageRadiusTokens,
-        LocalWarmPageMetrics provides WarmPageMetricTokens,
-        LocalWarmPageComponentMetrics provides WarmPageComponentMetricTokens,
-        LocalWarmPageTypography provides WarmPageTypographyTokens,
-    ) {
-        MaterialTheme(
-            colorScheme = materialColors,
-            typography = AppMaterialTypography,
+    CompositionLocalProvider(LocalReaderEInk provides eInk) {
+        ProvideWarmPageTheme(
+            colors = colors,
+            radii = SharedRadiusTokens,
+            components = SharedComponentMetrics,
+            type = SharedTypographyTokens,
+            scheme = materialColors,
+            materialType = SharedMaterialTypography,
             content = content,
         )
     }

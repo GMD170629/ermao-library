@@ -1,8 +1,6 @@
 export {
-  scanLibrary,
   reimportTask,
   continueSourceImport,
-  fetchImportLibraries,
   fetchImportTask,
   fetchImportTasks,
   parseContinueImportResult,
@@ -12,7 +10,6 @@ export {
   parseImportTasksPage,
   parseLibraryImportTask,
   type ContinueImportResult,
-  type ImportLibrary,
   type ImportTaskKind,
   type ImportTaskRole,
   type ImportTasksPage,
@@ -24,4 +21,3 @@ export {
 export { waitForImportTask } from './application/wait-for-import-task';
 export { importTaskHref } from './model/import-task-link';
 export { ImportTasksPage as ImportTasksPanel } from './import-tasks-page';
-export { useLibraryScan } from './use-library-scan';

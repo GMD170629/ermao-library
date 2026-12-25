@@ -60,7 +60,7 @@ export function StoragePanel() {
         <Database size={17} />{t('系统目录与清理')}
       </a>
     </Toolbar>
-    {!rows ? <QueryState failed={rows === null} retry={query.refresh} /> : !rows.length ? <NoLibraries /> : <>
+    {!rows ? <QueryState message="读取数据分析失败" failed={rows === null} retry={query.refresh} /> : !rows.length ? <NoLibraries /> : <>
       <div className="grid gap-3 sm:grid-cols-3">
         <Metric label="原文件占用" icon={<HardDrive size={18} />} value={fileSize(bytes, locale)} />
         <Metric label="原文件数量" icon={<FileStack size={18} />} value={formatNumber(rows.reduce((sum, row) => sum + row.files, 0))} />

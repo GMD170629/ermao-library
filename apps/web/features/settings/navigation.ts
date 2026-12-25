@@ -16,12 +16,6 @@ export const recognitionSettings = {
   providers: '/settings/recognition?tab=providers'
 };
 
-export function scanSettingsHref(libraryId: string) {
-  const params = new URLSearchParams({ from: 'index' });
-  if (libraryId) params.set('libraryId', libraryId);
-  return librarySettings.scan + '&' + params.toString();
-}
-
 export function fieldDefinitionsHref(search: string, page = 1) {
   const params = new URLSearchParams();
   if (search) params.set('search', search);

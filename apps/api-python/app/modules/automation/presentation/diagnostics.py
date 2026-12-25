@@ -8,6 +8,7 @@ from typing import Any
 from mcp.server import MCPServer
 from mcp.server.mcpserver.context import Context
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
+from mcp.types import CallToolResult, InputRequiredResult
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
@@ -56,8 +57,8 @@ class DiagnosticMcpServer(MCPServer):
     """Intercept the public SDK call before it redacts/terminates exceptions."""
 
     async def call_tool(
-        self, name: str, arguments: dict[str, Any], context: Context
-    ) -> Any:
+        self, name: str, arguments: dict[str, Any], context: Context | None = None
+    ) -> CallToolResult | InputRequiredResult:
         pending: list[DiagnosticSnapshot] = []
         try:
             with deferred_exception_persistence(
@@ -67,7 +68,7 @@ class DiagnosticMcpServer(MCPServer):
                 except Exception as error:
                     capture_exception(error)
                     record_mcp_failure(error, stage="mcp_tool")
-                    cause = error
+                    cause: BaseException = error
                     while isinstance(cause, ToolError) and cause.__cause__ is not None:
                         cause = cause.__cause__
                     if isinstance(cause, _REJECTED):

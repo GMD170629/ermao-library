@@ -22,12 +22,14 @@ data class WarmPageTypography(
     val readerChapter: TextStyle,
     val readerBody: TextStyle,
     val readerAuxiliary: TextStyle,
+    val bookTitle: TextStyle = title,
+    val gridTitle: TextStyle = label.copy(fontWeight = headline.fontWeight),
 )
 
 private val SystemSans = FontFamily.SansSerif
 private val ReaderSerif = FontFamily.Serif
 
-val WarmPageTypographyTokens = WarmPageTypography(
+internal val SharedTypographyTokens = WarmPageTypography(
     display = tokenTextStyle(
         GeneratedDesignTokens.Display.Size,
         GeneratedDesignTokens.Display.LineHeight,
@@ -101,6 +103,16 @@ val WarmPageTypographyTokens = WarmPageTypography(
         GeneratedDesignTokens.ReaderAuxiliary.FamilyRole,
     ),
 )
+
+val WarmPageTypographyTokens = with(SharedTypographyTokens) {
+    copy(
+        title = sectionTitle,
+        sectionTitle = headline,
+        bookTitle = title,
+        gridTitle = label,
+        button = callout.copy(fontWeight = headline.fontWeight),
+    )
+}
 
 private fun tokenTextStyle(
     size: Double,

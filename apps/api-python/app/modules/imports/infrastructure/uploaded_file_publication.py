@@ -20,6 +20,7 @@ from app.infrastructure.copied_file_attributes import (
 )
 from app.infrastructure.exclusive_rename import exclusive_rename
 from app.infrastructure.file_identity import file_identity
+from app.infrastructure.posix_files import posix
 from app.modules.imports.application.errors import ImportFileTooLargeError
 from app.modules.imports.application.import_file_size import validate_import_file_size
 from app.modules.imports.application.save_uploaded_files import (
@@ -133,7 +134,7 @@ class AtomicUploadedFilePublisher:
             try:
                 descriptor = os.open(
                     staged,
-                    os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                    os.O_RDWR | os.O_CREAT | os.O_EXCL | posix.O_NOFOLLOW,
                     0o600,
                     dir_fd=directory,
                 )
@@ -141,7 +142,7 @@ class AtomicUploadedFilePublisher:
                 # diagnostics-control-flow: an uncheckpointed prepare may be retried.
                 capture_exception(_caught_error)
                 descriptor = os.open(
-                    staged, os.O_RDWR | os.O_NOFOLLOW, dir_fd=directory
+                    staged, os.O_RDWR | posix.O_NOFOLLOW, dir_fd=directory
                 )
             with os.fdopen(descriptor, "r+b") as output:
                 if (
@@ -151,14 +152,14 @@ class AtomicUploadedFilePublisher:
                     raise UploadError("UPLOAD_STAGING_CONFLICT")
                 # No publication checkpoint exists yet; recopy an interrupted prepare.
                 output.truncate(0)
-                source_fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW)
+                source_fd = os.open(source, os.O_RDONLY | posix.O_NOFOLLOW)
                 with os.fdopen(source_fd, "rb") as input_file:
                     if os.fstat(input_file.fileno()).st_size != size:
                         raise UploadError("UPLOAD_SIZE_MISMATCH")
                     self._copy_contents(input_file, output, max_bytes=size)
                 if target.original is not None:
                     original_fd = os.open(
-                        name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=directory
+                        name, os.O_RDONLY | posix.O_NOFOLLOW, dir_fd=directory
                     )
                     try:
                         if file_identity(os.fstat(original_fd)) != target.original:
@@ -246,7 +247,7 @@ class AtomicUploadedFilePublisher:
         if os.name == "nt":
             staged.rename(target)
             return
-        fd = os.open(staged.parent, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(staged.parent, posix.O_DIRECTORY | os.O_RDONLY | posix.O_NOFOLLOW)
         try:
             exclusive_rename(fd, staged.name, fd, target.name)
         except FileOperationError as exc:

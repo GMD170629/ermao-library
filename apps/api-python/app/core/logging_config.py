@@ -93,7 +93,7 @@ def _handler_failure(handler: logging.Handler, record: logging.LogRecord) -> Non
 
 
 def install_handler_fallback(handler: logging.Handler) -> None:
-    handler.handleError = MethodType(_handler_failure, handler)
+    vars(handler)["handleError"] = MethodType(_handler_failure, handler)
 
 
 def configure_logging(level: int = logging.ERROR, *, force: bool = False) -> None:

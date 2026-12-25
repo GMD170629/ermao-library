@@ -111,14 +111,10 @@ export function CollectionTrends({ libraryId, period, bucket, p }: AnalyticsFilt
   const href = (target: string, page = 1) => catalogHref('trends', { libraryId, period, bucket: target, p: page });
   const select = (target: string) => router.push(href(target), { scroll: false });
   const monthly = period === '12m';
-  return <AnalyticsFrame query={query} libraryId={libraryId} title="收藏趋势"
+  return <AnalyticsFrame query={query} libraryId={libraryId}
     scopeHref={(id) => catalogHref('trends', { libraryId: id, period })}
     toolbar={<Segments label="时间范围" value={period} options={periods}
-      onChange={(value) => router.push(catalogHref('trends', { libraryId, period: value }), { scroll: false })} />}
-    report={(data) => [
-      [t(monthly ? '月份' : '日期'), t('新增图书'), t('累计藏书')],
-      ...data.points.map((row) => [monthly ? row.start.slice(0, 7) : row.start, String(row.added), String(row.cumulative)])
-    ]}>
+      onChange={(value) => router.push(catalogHref('trends', { libraryId, period: value }), { scroll: false })} />}>
     {(report, loading) => {
       const data = loading ? { ...report, selected: bucket || null } : report;
       const { added, difference, peak, active, matching } = trendSummary(data);

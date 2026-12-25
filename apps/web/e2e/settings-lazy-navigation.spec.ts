@@ -525,49 +525,6 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
 }
 
 for (const locale of ['zh-CN', 'en-US'] as const) {
-  test(`library scan queues once and reports acceptance ${locale}`, async ({ page }) => {
-    await mockSettingsApi(page, locale);
-    const chinese = locale === 'zh-CN';
-    await page.route('**/api/libraries', (route) => route.fulfill({ json: { ok: true, data: { libraries: [
-      { id: 'library-1', name: 'Scan target', rootPath: '/library', enabled: true, organizationMode: 'FLAT', ignoreHidden: true, minFileSizeBytes: 10240, allowEmptyLibraryCleanup: false },
-      { id: 'disabled', name: 'Disabled library', rootPath: '/disabled', enabled: false, organizationMode: 'FLAT', ignoreHidden: true, minFileSizeBytes: 10240, allowEmptyLibraryCleanup: false }
-    ] } } }));
-    const requests: Route[] = [];
-    await page.route('**/api/libraries/library-1/scan', (route) => { requests.push(route); });
-    await page.route('**/api/management/library/index?**', (route) => {
-      expect(new URL(route.request().url()).searchParams.get('libraryId')).toBe('library-1');
-      return route.fulfill({ json: { ok: true, data: { libraries: [{
-        id: 'library-1', name: 'Scan target', enabled: true, books: 1, ready: 1, files: 1, pending: 0,
-        failed: 0, activeTasks: 0, scanState: null, lastScan: null, scanTaskId: null
-      }] } } });
-    });
-    await page.goto('/settings/library');
-    const sources = page.locator('main');
-    await expect(sources.getByText('Disabled library', { exact: true })).toBeVisible();
-    await expect(sources.getByRole('link', { name: /Disabled library/ })).toHaveCount(0);
-    await expect(sources.locator('span[aria-disabled=true]', { hasText: chinese ? '扫描与索引' : 'Scanning and indexing' })).toBeVisible();
-    await sources.getByRole('link', { name: / · Scan target$/ }).click();
-    await expect(page).toHaveURL(/\/settings\/index\?libraryId=library-1/);
-    const buttons = page.getByRole('button', { name: chinese ? '立即扫描' : 'Scan now', exact: true });
-    await expect(buttons).toHaveCount(1);
-    expect(requests).toHaveLength(0);
-    await buttons.first().click();
-    await expect.poll(() => requests.length).toBe(1);
-    await expect(buttons.first()).toBeDisabled();
-    expect(requests[0].request().method()).toBe('POST');
-    await requests[0].fulfill({ status: 202, json: { ok: true, data: { taskId: 'scan-1', libraryId: 'library-1', sourceNodeId: null, enqueued: true } } });
-    await expect(page.getByText(chinese ? '已加入扫描队列' : 'Scan queued', { exact: true })).toBeVisible();
-    await expect(buttons.first()).toBeEnabled();
-    await page.screenshot({ path: test.info().outputPath('library-scan.png'), fullPage: true });
-    await buttons.first().click();
-    await expect.poll(() => requests.length).toBe(2);
-    await requests[1].fulfill({ status: 503, json: { ok: false, error: { message: 'Unavailable' } } });
-    await expect(page.getByText(chinese ? '扫描入队失败' : 'Could not queue the scan', { exact: true })).toBeVisible();
-    await expect(buttons.first()).toBeEnabled();
-  });
-}
-
-for (const locale of ['zh-CN', 'en-US'] as const) {
   test(`library rows reorder through the manual order endpoint ${locale}`, async ({ page }) => {
     await mockSettingsApi(page, locale);
     await page.setViewportSize({ width: 1440, height: 1000 });

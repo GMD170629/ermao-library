@@ -10,15 +10,18 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic, thread_time
+from types import FrameType
 from typing import Any, Protocol, Self, TypeVar, cast, overload
 
 from app.core.exception_diagnostics import capture_exception
 
 try:
-    import resource
+    import resource as _resource
 except ImportError as _caught_error:  # diagnostics-control-flow: Windows does not provide the optional resource module.
     capture_exception(_caught_error)
     resource = None
+else:
+    resource = _resource
 
 from sqlalchemy import Select, create_engine, event
 from sqlalchemy.engine import URL, Engine
@@ -45,7 +48,7 @@ def _utc_now() -> str:
 
 def _thread_usage() -> tuple[float, int | None, int | None, int | None, int | None]:
     cpu = thread_time()
-    if resource is None or not hasattr(resource, "RUSAGE_THREAD"):
+    if sys.platform == "win32" or resource is None or not hasattr(resource, "RUSAGE_THREAD"):
         return (cpu, None, None, None, None)
     usage = resource.getrusage(resource.RUSAGE_THREAD)
     return (cpu, usage.ru_inblock, usage.ru_oublock, usage.ru_nvcsw, usage.ru_nivcsw)
@@ -65,7 +68,7 @@ def _usage_delta(
 
 
 def _application_callsite() -> str | None:
-    frame = sys._getframe(1)
+    frame: FrameType | None = sys._getframe(1)
     while frame is not None:
         name = frame.f_code.co_filename.replace("\\", "/")
         marker = "/app/"
@@ -143,9 +146,14 @@ def _log_timing(event_name: str, *, level: int = logging.INFO, **fields: object)
     )
 
 
+class _DatabaseDiagnostics(Protocol):
+    database_trace: dict[str, object]
+    time_budget_exceeded: bool
+
+
 def _attach_database_trace(error: BaseException, fields: dict[str, object]) -> None:
     try:
-        error.database_trace = fields
+        cast(_DatabaseDiagnostics, error).database_trace = fields
     except (AttributeError, TypeError) as _caught_error:  # diagnostics-control-flow: Foreign DBAPI exceptions may reject diagnostic attributes.
         capture_exception(_caught_error)
 
@@ -252,7 +260,7 @@ class _StatementBudgetCursor(sqlite3.Cursor):
             error = sqlite3.OperationalError("interrupted")
             error.sqlite_errorcode = sqlite3.SQLITE_INTERRUPT
             error.sqlite_errorname = "SQLITE_INTERRUPT"
-            error.time_budget_exceeded = True
+            cast(_DatabaseDiagnostics, error).time_budget_exceeded = True
             raise error
 
     def _run(self, operation: Callable[[], _Result]) -> _Result:
@@ -273,7 +281,7 @@ class _StatementBudgetCursor(sqlite3.Cursor):
         except sqlite3.OperationalError as error:
             capture_exception(error)
             if self._budget_exhausted:
-                error.time_budget_exceeded = True
+                cast(_DatabaseDiagnostics, error).time_budget_exceeded = True
             raise
         finally:
             self._remaining_seconds -= monotonic() - self._started_at

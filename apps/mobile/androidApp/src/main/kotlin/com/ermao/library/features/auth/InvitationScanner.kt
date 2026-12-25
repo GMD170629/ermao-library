@@ -106,9 +106,16 @@ internal fun InvitationScanner(
         if (uri != null) {
             decoding = true
             scope.launch {
-                val decoded = scanPhoto(context, uri)
-                decoding = false
-                accept(decoded)
+                try {
+                    val decoded = scanPhoto(context, uri)
+                    if (decoded == null) problem = R.string.mobile_pair_no_code else accept(decoded)
+                } catch (_: IOException) {
+                    problem = R.string.mobile_pair_photo_unavailable
+                } catch (_: SecurityException) {
+                    problem = R.string.mobile_pair_photo_unavailable
+                } finally {
+                    decoding = false
+                }
             }
         } else decoding = false
     }
@@ -273,7 +280,7 @@ internal suspend fun scanPhoto(context: Context, uri: Uri): String? = withContex
             options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
         }
         val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-            ?: return@withContext null
+            ?: throw IOException("Could not decode the selected image")
         try {
             val pixels = IntArray(bitmap.width * bitmap.height)
             bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
@@ -283,10 +290,6 @@ internal suspend fun scanPhoto(context: Context, uri: Uri): String? = withContex
             bitmap.recycle()
         }
     } catch (_: ReaderException) {
-        null
-    } catch (_: IOException) {
-        null
-    } catch (_: SecurityException) {
         null
     }
 }

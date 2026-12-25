@@ -20,36 +20,11 @@ async function session(page: Page, locale: string) {
 
 for (const locale of ['zh-CN', 'en-US']) {
   const en = locale === 'en-US';
-  test('maintenance tabs, source controls, bounded index repair and undo ' + locale, async ({ page }) => {
+  test('maintenance tabs, source controls, undo ' + locale, async ({ page }) => {
     const { main, button, link, dialog, fits } = await session(page, locale);
-    let repaired = false;
     let undone = false;
-    let scans = 0;
-    let settingsReads = 0;
     await page.route('**/api/libraries', (route) => route.fulfill(ok({ libraries: [source] })));
-    await page.route('**/api/system-settings/library-scan', async (route) => {
-      settingsReads++;
-      await route.fulfill(ok({ watchEnabled: true, intervalMinutes: 0 }));
-    });
-    await page.route('**/api/libraries/a/scan', async (route) => {
-      scans++;
-      await route.fulfill({ status: 202, ...ok({ libraryId: 'a', enqueued: true, taskId: 'scan-1', sourceNodeId: null }) });
-    });
     await page.route('**/api/management/library/**', async (route) => {
-      const url = new URL(route.request().url());
-      if (url.pathname.endsWith('/index')) return route.fulfill(ok({ libraries: [{
-        id: 'a', name: source.name, enabled: true, books: 5, ready: 6, files: 7, pending: 0, failed: 0, activeTasks: 0,
-        scanState: 'SUCCEEDED', lastScan: at, scanTaskId: 'scan-1'
-      }] }));
-      if (url.pathname.endsWith('/index/check')) {
-        expect(url.searchParams.get('libraryId')).toBe('a');
-        return route.fulfill(ok({ checked: 5, staleIds: repaired ? [] : ['b'], nextAfter: null }));
-      }
-      if (url.pathname.endsWith('/index/repair')) {
-        expect(route.request().postDataJSON()).toEqual({ libraryId: 'a', bookIds: ['b'] });
-        repaired = true;
-        return route.fulfill(ok({ repaired: 1 }));
-      }
       return route.fulfill(ok({
         total: 2, ownOnly: false, actions: ['MOVE_FILES', 'RENAME_FACET'], items: [{
           id: 'entry-1', actor: 'Test', action: 'MOVE_FILES', summary: '旧/读本.epub → 新/读本.epub', createdAt: at,
@@ -70,33 +45,6 @@ for (const locale of ['zh-CN', 'en-US']) {
     await expect(main.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
     await fits();
     await expect(page).toHaveURL(/\/settings\/library$/);
-    await link(en ? 'Scanning and indexing · 文库 A' : '扫描与索引 · 文库 A').click();
-    await expect(page).toHaveURL(/\/settings\/index\?libraryId=a$/);
-    await expect(link(en ? 'Scanning and indexing' : '扫描与索引')).toHaveAttribute('aria-current', 'page');
-    await expect(link(en ? 'View tasks' : '查看任务记录')).toHaveAttribute('href', /\/settings\/tasks\?libraryId=a/);
-    await button(en ? 'Scan now' : '立即扫描').click();
-    await expect.poll(() => scans).toBe(1);
-    await button(en ? 'Check index' : '核对索引').click();
-    await button(en ? 'Repair entries' : '修复异常项').click();
-    expect(repaired).toBe(false);
-    await dialog.getByRole('button', { name: en ? 'Confirm repair' : '确认修复' }).click();
-    await expect(main.getByText(en ? 'Checked 5 entries, 0 issues' : '已核对 5 条，异常 0 条')).toBeVisible();
-    await expect(main).toContainText(en ? 'File watching on · Scheduled scans off' : '实时监听已开启 · 定时扫描已关闭');
-    await expect(main.getByRole('switch')).toHaveCount(0);
-    expect(settingsReads).toBe(1);
-    await link(en ? 'Adjust automatic scans' : '调整自动扫描').click();
-    await expect(page).toHaveURL(/\/settings\/library\?tab=scan&from=index&libraryId=a$/);
-    await expect(link(en ? 'Back to scanning and indexing' : '返回扫描与索引')).toHaveAttribute('href',
-      '/settings/index?libraryId=a');
-    const watch = main.getByRole('switch').first();
-    await expect(watch).toBeChecked();
-    await watch.click();
-    await expect(link(en ? 'Automatic scanning' : '自动扫描')).toHaveAttribute('aria-current', 'page');
-    await expect(watch).not.toBeChecked();
-    expect(settingsReads).toBe(2);
-    await fits();
-    await link(en ? 'Back to scanning and indexing' : '返回扫描与索引').click();
-    await expect(page).toHaveURL(/\/settings\/index\?libraryId=a$/);
     await page.goto('/settings/history');
     await expect(link(en ? 'Activity history' : '操作历史')).toHaveAttribute('aria-current', 'page');
     await expect(link(en ? 'Scans and imports' : '扫描与导入')).toBeVisible();
@@ -169,7 +117,7 @@ test('an ordinary reader cannot reach maintenance or request library data', asyn
   page.on('request', (req) => {
     if (/\/api\/(backups|management\/library|libraries)/.test(req.url())) reads.push(req.url());
   });
-  await page.goto('/settings/index');
+  await page.goto('/settings/history');
   await expect(page).toHaveURL(/\/forbidden/);
   expect(reads).toEqual([]);
 });
