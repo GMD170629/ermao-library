@@ -68,7 +68,7 @@ def main() -> None:
             "-v",
             books + (":/books" if writable_books else ":/books:ro"),
             "-v",
-            str(Path(__file__).resolve().parents[1]) + ":/tooling:ro",
+            str(Path(__file__).resolve().parent) + ":/tooling/scripts:ro",
             *(
                 [
                     "-e",
