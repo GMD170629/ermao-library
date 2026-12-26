@@ -16,6 +16,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
+from app.core.exception_diagnostics import capture_exception
 from app.models import (
     LibraryBookFacet,
     LibraryBookMetadata,
@@ -319,6 +320,7 @@ def write_book_metadata(
                     [{"book_id": key, **values} for key, values in batch],
                 )
             except StaleDataError as error:
+                capture_exception(error)
                 raise ValueError(
                     "Book metadata snapshot target does not exist"
                 ) from error
@@ -333,6 +335,7 @@ def restore_resource_metadata(db: Session, rows: list[dict[str, Any]]) -> None:
         for batch in operation_batches(map(_resource_restore_values, rows)):
             db.execute(update(LibraryReadableResourceMetadata), batch)
     except StaleDataError as error:
+        capture_exception(error)
         raise ValueError("Resource metadata snapshot target does not exist") from error
 
 

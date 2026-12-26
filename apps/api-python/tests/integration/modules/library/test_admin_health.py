@@ -242,7 +242,7 @@ def test_isbn_groups_distinct_books_and_search_preserves_partners(client, db_ses
     assert not _get(client, "duplicates?match=isbn&search=invalid")["items"]
 
 
-def test_missing_fields_share_overview_rules_and_filter_per_book(client, db_session):
+def test_missing_field_counts_match_filtered_books(client, db_session):
     _login(client, db_session, admin=True)
     one = _with_resource(db_session, 1, author="未知作者")
     _with_resource(db_session, 2, title=" complete ", author="Someone")
@@ -272,10 +272,17 @@ def test_missing_fields_share_overview_rules_and_filter_per_book(client, db_sess
         "seriesIndex",
     ]
     counts = {row["issue"]: row["count"] for row in data["counts"]}
-    overview = _data(client, "issue-counts")
-    assert counts["author"] == overview["author"] == 1
-    assert counts["cover"] == overview["cover"] == 2
-    assert counts["title"] == 1
+    assert counts == {
+        "author": 1,
+        "cover": 2,
+        "title": 1,
+        "description": 2,
+        "tags": 2,
+        "seriesIndex": 1,
+    }
+    for issue in ("author", "cover"):
+        assert _get(client, f"incomplete?issue={issue}")["total"] == counts[issue]
+    assert client.get(f"{BASE}/issue-counts").status_code == 404
     assert _get(client, "incomplete?search=complete")["affected"] == 0
     assert _get(client, "incomplete?pageSize=1&page=2")["items"][0]["id"] == "b3"
 

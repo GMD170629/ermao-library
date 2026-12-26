@@ -5,6 +5,7 @@ import sqlite3
 
 import pytest
 from sqlalchemy import func, insert, select
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.models import (
     Library,
@@ -26,6 +27,10 @@ from app.modules.library.infrastructure.facets import sync_book_facets
 from app.modules.library.infrastructure.operation_management import (
     SqlAlchemyLibraryOperationManagement,
 )
+from app.modules.library.infrastructure.operations import (
+    restore_book_metadata,
+    restore_resource_metadata,
+)
 from tests.integration.modules.library.test_admin_overview import (
     BASE,
     _book,
@@ -36,6 +41,7 @@ from tests.integration.modules.library.test_admin_overview import (
 from tests.integration.modules.library.test_dashboard_query_scaling import (
     _seed_manual_library,
 )
+from tests.support.log_events import log_records, one_log
 from tests.support.sqlalchemy import StatementRecorder
 
 FIELDS = f"{BASE}/custom-fields"
@@ -556,3 +562,23 @@ def test_missing_target_on_later_undo_batch_rolls_back_whole_operation(db_sessio
     )
     assert db.get_one(LibraryFacet, "source").name == "Renamed"
     assert record.status == "COMPLETED"
+
+
+@pytest.mark.parametrize(
+    ("restore", "kind"),
+    [(restore_book_metadata, "Book"), (restore_resource_metadata, "Resource")],
+)
+def test_stale_snapshot_records_original_database_error(db_session, restore, kind):
+    rows = [{"id": "missing-a", "title": "A"}, {"id": "missing-b", "title": "B"}]
+    with pytest.raises(
+        ValueError, match=f"{kind} metadata snapshot target does not exist"
+    ) as failure:
+        restore(db_session, rows)
+    cause = failure.value.__cause__
+    assert isinstance(cause, StaleDataError)
+    db_session.rollback()
+    event = one_log(log_records())
+    diagnostics = json.dumps(event.metadata_json["diagnostics"], ensure_ascii=False)
+    assert str(cause) in diagnostics
+    assert "StaleDataError" in diagnostics
+    assert "operations.py" in diagnostics
