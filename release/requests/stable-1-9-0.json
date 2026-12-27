@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "stable-1-9-0",
+  "sourceCommit": "28f74457f88330496a79f8d3e2f98d091ee3f3f5",
+  "channel": "stable",
+  "targets": [
+    "android"
+  ],
+  "versions": {
+    "android": "1.9.0"
+  },
+  "promoteLatest": true,
+  "notes": {
+    "zh-CN": "## 新增：\n\n1. 阅读电子书时可以在全书或本章内搜索。点开结果查看上下文，再选择返回原位置或从这里继续读。\n2. 选中文字就能划线、写笔记、添加标签或制作书摘图片。在「笔记」里可以查找书签和标注，点一下就能回到原文。\n3. 阅读器支持自定义点击区域、自动翻页和匀速滚屏。可以调整字体与纸张背景，也可以选择要在设备间同步的阅读设置。\n4. 安卓端的书库和书架把排序、视图和阅读状态筛选集中到了「显示」里，分别记住排序和视图。创建合集时，可以搜索并选择已有书架。\n\n## 修复：\n\n1. 修复了安卓端跨章节查看搜索结果时，可能停在章首或章末、看不到匹配文字的问题。\n2. 修复了安卓端在「发件服务（SMTP）」中滚动到顶部时，页面可能反复上下抖动的问题。\n\n## 注意事项：\n\n1. 部分旧书签和阅读进度可能无法恢复。升级前，建议记下正在阅读的章节和需要保留的位置。",
+    "en-US": "## Added:\n\n1. Search the whole ebook or just the current chapter. Open a result to read the surrounding text, then return to your original place or keep reading from there.\n2. Select text to highlight it, write a note, add tags or create a quote image. Find bookmarks and annotations in Notes and tap an entry to revisit the passage.\n3. Customize tap zones, turn pages automatically or scroll at a steady speed. Choose fonts and page backgrounds, and select which reading settings to sync across devices.\n4. On Android, use Display in the library and on shelves to sort books, switch views and filter by reading status. Each remembers its own sort order and view. You can also search for shelves to include in a new collection.\n\n## Fixed:\n\n1. On Android, opening a search result in another chapter now shows the matching text instead of the first or last page.\n2. The outgoing email settings page on Android no longer jumps up and down when you scroll to the top.\n\n## Notes:\n\n1. Some older bookmarks and reading positions may not be restored. Before upgrading, note your current chapter and any passages you want to find again."
+  },
+  "android": {
+    "destination": "github-apk",
+    "buildNumber": 26
+  }
+}
