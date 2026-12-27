@@ -207,6 +207,7 @@ final class IosReaderComposition: ObservableObject {
 
     fileprivate func reattach(_ request: IosReaderLaunchRequest) -> IosReflowableReaderSession? {
         guard let listening, listening.detached, listeningRequest?.id == request.id,
+              listeningRequest?.context.connectionKey == request.context.connectionKey,
               request.initialTargetPayload == nil, downloads?.isCurrent(request.context) != false else { return nil }
         listening.reattach(startSpeech: request.startSpeech, noteID: request.noteID)
         return listening

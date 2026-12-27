@@ -416,9 +416,14 @@ struct MainTabView: View {
             guard noteSyncKey != nil, let contentContext else { return }
             await readerComposition?.flushNotes(context: contentContext)
         }
+        .onChange(of: contentContext?.connectionKey, initial: true) { _, connection in
+            if let contentContext { downloads.activate(context: contentContext) }
+            if let readerLaunch, readerLaunch.context.connectionKey != connection {
+                self.readerLaunch = nil
+            }
+        }
         .task(id: contentContext?.namespaceKey) {
             if let contentContext {
-                downloads.activate(context: contentContext)
                 if restoredNavigationNamespace != contentContext.namespaceKey {
                     restoredNavigationNamespace = contentContext.namespaceKey
                     let namespace = contentContext.namespaceKey

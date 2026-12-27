@@ -10,6 +10,19 @@ struct ContentRequestContext: Hashable, Codable, Sendable {
     let baseURL: String
     let acceptsInsecureTLS: Bool
 
+    // Storage follows the account. Network clients also bind to the selected endpoint.
+    struct ConnectionKey: Hashable {
+        let namespace: String
+        let profileID: String
+        let baseURL: String
+        let acceptsInsecureTLS: Bool
+    }
+
+    var connectionKey: ConnectionKey {
+        ConnectionKey(namespace: namespaceKey, profileID: profileID, baseURL: baseURL,
+                      acceptsInsecureTLS: acceptsInsecureTLS)
+    }
+
     var namespaceKey: String {
         "\(serverIdentity)|\(userID)|\(authorizationVersion)"
     }

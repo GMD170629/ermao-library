@@ -44,8 +44,14 @@ final class DownloadCenterStore: ObservableObject {
     var usedBytes: Int64 { records.filter(\.isVerifiedOfflineCopy).reduce(0) { $0 + $1.receivedBytes } }
 
     func activate(context: ContentRequestContext) {
-        guard self.context?.namespaceKey != context.namespaceKey else { return }
+        guard !isCurrent(context) else { return }
         runningTasks.values.forEach { $0.cancel() }
+        if self.context?.namespaceKey == context.namespaceKey {
+            // Keep each resource reserved until cancellation has persisted its pause.
+            self.context = context
+            readerFailures = [:]
+            return
+        }
         runningTasks.removeAll()
         activeManagementResourceIDs.removeAll()
         runningReaderDescriptors.removeAll()
@@ -212,7 +218,7 @@ final class DownloadCenterStore: ObservableObject {
         }
     }
 
-    func isCurrent(_ context: ContentRequestContext) -> Bool { self.context?.namespaceKey == context.namespaceKey }
+    func isCurrent(_ context: ContentRequestContext) -> Bool { self.context?.connectionKey == context.connectionKey }
 
     /// Returns ownership of the transfer, not ownership of the persisted download.
     func beginReaderDownload(resourceID: String, descriptor: DownloadDescriptor) -> Bool {

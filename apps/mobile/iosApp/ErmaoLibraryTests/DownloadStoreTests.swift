@@ -47,6 +47,41 @@ final class DownloadStoreTests: XCTestCase {
         XCTAssertTrue(store.isCurrent(other))
         await store.cancelAllTransfers()
     }
+
+    func testDownloadConnectionChangesWithoutChangingStoredAccount() async throws {
+        let root = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let transfer = SuspendedReaderDownloadTransfer()
+        let store = DownloadCenterStore(repository: ManagedDownloadStore(rootDirectory: root), transfer: transfer)
+        func endpoint(_ url: String, profile: String = "profile", insecure: Bool = false) -> ContentRequestContext {
+            ContentRequestContext(profileID: profile, profileDisplayName: "Books", serverIdentity: "server",
+                                  userID: "user", authorizationVersion: 1, baseURL: url, acceptsInsecureTLS: insecure)
+        }
+        let local = endpoint("http://192.168.50.4:3000")
+        let remote = endpoint("https://books.example")
+        XCTAssertEqual(local.namespaceKey, remote.namespaceKey)
+        let book = BookCard(id: "book", title: "Book", author: nil, cover: nil, progress: nil)
+        let resource = BookResource(id: "resource", bookID: book.id, sourceNodeID: "source",
+                                    title: "Volume", format: "ZIP", sizeLabel: "4 bytes",
+                                    progress: nil, isReadable: true, isSelected: true)
+        store.activate(context: local)
+        store.enqueue(book: book, resource: resource)
+        try await waitUntil { transfer.started == 1 }
+        store.activate(context: remote)
+        try await waitUntil { transfer.cancelled == 1 && !store.activeManagementResourceIDs.contains(resource.id) }
+        store.enqueue(book: book, resource: resource)
+        try await waitUntil { transfer.started == 2 }
+        XCTAssertEqual(transfer.lastContext, remote)
+        XCTAssertFalse(store.isCurrent(local))
+        XCTAssertTrue(store.isCurrent(remote))
+        XCTAssertFalse(store.isCurrent(endpoint(remote.baseURL, profile: "other")))
+        XCTAssertFalse(store.isCurrent(endpoint(remote.baseURL, insecure: true)))
+        store.activate(context: local)
+        XCTAssertTrue(store.isCurrent(local))
+        XCTAssertFalse(store.isCurrent(remote))
+        await store.cancelAllTransfers()
+    }
+
     func testOriginalPageSetPublishesAsOneVerifiedDirectoryArtifact() async throws {
         let root = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -1273,9 +1308,11 @@ private extension Array {
 @MainActor
 private final class SuspendedReaderDownloadTransfer: ManagedDownloadTransferring {
     private(set) var started = 0
+    private(set) var lastContext: ErmaoLibrary.ContentRequestContext?
     private(set) var cancelled = 0
     func download(context: ErmaoLibrary.ContentRequestContext, resourceID: String, repository: ManagedDownloadStore,
                   expectedDescriptor: DownloadDescriptor?, changed: @escaping @Sendable (ManagedDownloadRecord) async -> Void) async throws {
+        lastContext = context
         started += 1
         do { try await Task.sleep(for: .seconds(60)) }
         catch is CancellationError { cancelled += 1; throw CancellationError() }

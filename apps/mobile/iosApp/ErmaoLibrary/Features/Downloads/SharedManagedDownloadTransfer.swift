@@ -5,7 +5,7 @@ import Foundation
 @MainActor
 final class SharedManagedDownloadTransfer: ManagedDownloadTransferring {
     private let cookieStore: KeychainCookiePayloadStore
-    private var activeNamespace: String?
+    private var activeConnection: ContentRequestContext.ConnectionKey?
     private var runtime: DownloadResourceRuntime?
     private var catalog: IosDownloadCatalog?
     private var gateway: KtorDownloadsGateway?
@@ -14,7 +14,9 @@ final class SharedManagedDownloadTransfer: ManagedDownloadTransferring {
 
     private func activate(context: ContentRequestContext, repository: ManagedDownloadStore,
                           changed: @escaping @Sendable (ManagedDownloadRecord) async -> Void) async throws {
-        if activeNamespace != context.namespaceKey {
+        try Task.checkCancellation()
+        if activeConnection != context.connectionKey {
+            let changedAccount = activeConnection?.namespace != context.namespaceKey
             gateway?.close()
             let catalog = IosDownloadCatalog(context: context, repository: repository, changed: changed)
             let gateway = IosCompositionKt.createIosDownloadsGateway(
@@ -24,14 +26,17 @@ final class SharedManagedDownloadTransfer: ManagedDownloadTransferring {
             self.catalog = catalog
             self.gateway = gateway
             runtime = PublicKt.createDownloadResourceRuntime(catalog: catalog, gateway: gateway)
-            activeNamespace = context.namespaceKey
-            try await runtime?.recoverInterrupted(namespace: context.downloadRequestContext.namespace_)
+            activeConnection = context.connectionKey
+            if changedAccount {
+                try await runtime?.recoverInterrupted(namespace: context.downloadRequestContext.namespace_)
+            }
         }
     }
 
     func readerCoordinator(context: ContentRequestContext, repository: ManagedDownloadStore,
                            changed: @escaping @Sendable (ManagedDownloadRecord) async -> Void) async throws -> ReaderLaunchCoordinator {
         try await activate(context: context, repository: repository, changed: changed)
+        guard activeConnection == context.connectionKey else { throw CancellationError() }
         guard let catalog, let gateway else { throw ManagedDownloadTransferError.invalidResponse }
         return ReaderLaunchCoordinator(catalog: catalog, gateway: gateway)
     }
@@ -40,6 +45,7 @@ final class SharedManagedDownloadTransfer: ManagedDownloadTransferring {
                   expectedDescriptor: DownloadDescriptor? = nil,
                   changed: @escaping @Sendable (ManagedDownloadRecord) async -> Void) async throws {
         try await activate(context: context, repository: repository, changed: changed)
+        guard activeConnection == context.connectionKey else { throw CancellationError() }
         guard let runtime, let catalog else { throw ManagedDownloadTransferError.invalidResponse }
         let cancellation = DownloadCancellation()
         try await withTaskCancellationHandler {
