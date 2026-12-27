@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -35,8 +36,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ermao.library.R
 import com.ermao.library.design.GeneratedDesignTokens
@@ -143,12 +146,18 @@ internal fun ReaderJourneyControls(
                 if (selected == null && !visit.recovery) IconButton(onClick = { controller.goPrevious() }, enabled = !visit.pending) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.reader_toc_prev_page))
                 }
-                TextButton(onClick = { if (visit.recovery) locate() else restore() }, enabled = !visit.pending, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(if (visit.recovery) R.string.reader_toc_manual else R.string.reader_toc_restore))
+                val padding = PaddingValues(horizontal = theme.spacing.half, vertical = theme.spacing.one)
+                val label = theme.typography.callout.copy(
+                    fontSize = GeneratedDesignTokens.ReaderControls.SettingValueSize.sp,
+                    textAlign = TextAlign.Center,
+                )
+                TextButton(onClick = { if (visit.recovery) locate() else restore() },
+                    enabled = !visit.pending, modifier = Modifier.weight(1f), contentPadding = padding) {
+                    Text(stringResource(if (visit.recovery) R.string.reader_toc_manual else R.string.reader_toc_restore), style = label)
                 }
                 TextButton(onClick = { scope.launch { failed = !navigation.continueHere() } },
-                    enabled = !visit.pending, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.reader_toc_commit))
+                    enabled = !visit.pending, modifier = Modifier.weight(1f), contentPadding = padding) {
+                    Text(stringResource(R.string.reader_toc_commit), style = label)
                 }
                 if (selected == null && !visit.recovery) IconButton(onClick = { controller.goNext() }, enabled = !visit.pending) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.reader_toc_next_page))

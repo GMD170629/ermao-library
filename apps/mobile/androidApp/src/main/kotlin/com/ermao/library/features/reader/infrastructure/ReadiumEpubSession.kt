@@ -259,6 +259,7 @@ internal class ReadiumEpubSession(
 
     // A gesture is only intent. Readium can consume it without turning a page.
     private fun manualNavigation() {
+        lookupDispatched?.cancel()
         journey.userMoved()
         writer.chapters?.selectedAnchor = null
         heldLocator = null
@@ -1104,6 +1105,13 @@ internal class ReadiumEpubSession(
 
     private var lookupDispatched: Job? = null
 
+    // Readium's initial page placement can override an anchor, especially on a backward jump.
+    // Its first locator for the new resource signals that we can apply the target in that document.
+    private suspend fun EpubNavigatorFragment.reapplyAfterResourceChange(target: Locator): Boolean {
+        currentLocator.first { it.href == target.href }
+        return navigator === this && go(target, animated = false)
+    }
+
     private fun moveToLocator(locator: Locator, kind: ReaderJump): Boolean {
         val book = publication ?: return false
         val active = navigator ?: return false
@@ -1112,15 +1120,15 @@ internal class ReadiumEpubSession(
         requestedNavigationTarget = ReaderNavigationTargetReflowable(locator.href.toString())
         var moved = false
         try {
+            val changesResource = active.currentLocator.value.href != locator.href
             moved = active.go(locator, animated = navigationAnimationsEnabled())
             if (moved && kind == ReaderJump.Remote) heldLocator = locator
             if (moved && kind == ReaderJump.Consult && locator.text.highlight != null) {
                 // Readium schedules text scrolling in the WebView. Wait for that queue before a
                 // native page restore, which can otherwise land before the previous text scroll.
-                lookupDispatched?.cancel()
                 lookupDispatched = bookmarkScope?.launch {
                     withTimeoutOrNull(com.ermao.library.features.reader.application.NAVIGATION_VERIFICATION_TIMEOUT_MILLIS) {
-                        active.currentLocator.first { it.href == locator.href }
+                        if (changesResource && !active.reapplyAfterResourceChange(locator)) return@withTimeoutOrNull
                         active.evaluateJavascript("document.scrollingElement.scrollLeft")
                         kotlinx.coroutines.android.awaitFrame()
                     }
@@ -1240,12 +1248,8 @@ internal class ReadiumEpubSession(
             return ReaderNavigationRejected("READER_NAVIGATION_REJECTED")
         }
         val verified = withTimeoutOrNull(com.ermao.library.features.reader.application.NAVIGATION_VERIFICATION_TIMEOUT_MILLIS) {
-            if (changesResource) {
-                // Readium emits this only after the resource is loaded and its transition
-                // has settled. Its initial page selection may place a backward jump at
-                // the resource end; apply the authored locator after that placement.
-                activeNavigator.currentLocator.first { it.href == targetLocator.href }
-                if (!activeNavigator.go(targetLocator, animated = false)) return@withTimeoutOrNull false
+            if (changesResource && !activeNavigator.reapplyAfterResourceChange(targetLocator)) {
+                return@withTimeoutOrNull false
             }
             // The progression stream need not echo the requested HTML anchor.
             while (!isLocatorVisible(activeNavigator, targetLocator)) delay(50)

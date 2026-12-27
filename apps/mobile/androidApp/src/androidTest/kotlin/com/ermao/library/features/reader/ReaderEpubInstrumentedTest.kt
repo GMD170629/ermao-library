@@ -42,9 +42,13 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -836,9 +840,14 @@ class ReaderEpubInstrumentedTest {
             assertTrue(main { reader.navigateTo(contents.first()) } is ReaderNavigationCompleted)
             waitUntilValue("first jump") { currentLocation(scenario).progression == 0.0 }
             assertTrue(!navigation.visit.value.consulting)
-            assertTrue(main { reader.navigateTo(children.last()) } is ReaderNavigationCompleted)
-            assertTrue(navigation.visit.value.consulting)
-            assertTrue(main { navigation.travel(ReaderJump.Restore) })
+            // Rapid TOC jumps expose a short-lived undo action without entering preview mode.
+            val quickReturn = runBlocking {
+                val action = async(start = CoroutineStart.UNDISPATCHED) { navigation.quickReturns.first() }
+                assertTrue(withContext(Dispatchers.Main) { reader.navigateTo(children.last()) } is ReaderNavigationCompleted)
+                withTimeout(TEST_TIMEOUT_MILLIS) { action.await() }
+            }
+            assertTrue(!navigation.visit.value.consulting)
+            assertTrue(main { quickReturn() })
             assertTrue(!navigation.visit.value.consulting)
             waitUntilValue("before rapid jumps") {
                 abs((currentLocation(scenario).progression ?: 0.0) - part) < 0.001
@@ -883,6 +892,37 @@ class ReaderEpubInstrumentedTest {
             fun hasEditor(node: android.view.accessibility.AccessibilityNodeInfo): Boolean =
                 node.text?.toString() == editorTitle || (0 until node.childCount).any { node.getChild(it)?.let(::hasEditor) == true }
             waitUntilValue("click annotation") { automation.rootInActiveWindow?.let(::hasEditor) == true }
+        }
+    }
+
+    @Test
+    fun crossChapterSearchShowsTheMatchedParagraphAndRestoresTheOrigin() {
+        publishRealEpub(semantic = true)
+        fun <T> main(block: suspend () -> T) = runBlocking { withContext(Dispatchers.Main) { block() } }
+        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+            scenario.keepReaderTestFixtureVisible()
+            waitForReader(scenario)
+            val reader = controller(scenario)
+            val navigation = checkNotNull(reader.textNavigation)
+            val tools = checkNotNull(reader.textTools)
+            assertTrue(runBlocking { navigation.awaitFirstPage() })
+            val second = runBlocking { reader.loadTableOfContents() }.last()
+            assertTrue(main { reader.navigateTo(second) } is ReaderNavigationCompleted)
+            main { tools.search(ReaderSearchQuery("第40行"), true) }
+            waitUntilValue("book results") { tools.search.value.phase == ReaderSearchPhase.Complete }
+            assertEquals(1, tools.search.value.hits.size)
+            assertTrue(main { tools.previewResult(0) })
+            waitUntilValue("matched paragraph in the viewport") {
+                evaluateJavascript(scenario, """
+                    (() => {
+                      const match = [...document.querySelectorAll("p")].find(p => p.textContent.includes("第40行"));
+                      return !!match && [...match.getClientRects()].some(r =>
+                        r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight);
+                    })()
+                """.trimIndent()) == "true"
+            }
+            assertTrue(main { navigation.travel(ReaderJump.Restore) })
+            waitUntilValue("original chapter") { renderedText(scenario).contains("第二章") }
         }
     }
 

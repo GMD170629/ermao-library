@@ -3,6 +3,13 @@
   "repository": "GMD170629/ermao-library",
   "releases": [
     {
+      "version": "1.9.0",
+      "tag": "v1.9.0",
+      "publishedAt": "2026-12-27T16:17:56Z",
+      "notesPath": "v1.9.0.md",
+      "releaseUrl": "https://github.com/GMD170629/ermao-library/releases/tag/v1.9.0"
+    },
+    {
       "version": "1.8.1",
       "tag": "v1.8.1",
       "publishedAt": "2026-12-25T17:17:22Z",
