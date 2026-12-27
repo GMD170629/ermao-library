@@ -514,13 +514,15 @@ struct IosReaderStyleEditor: View {
                 if renaming?.id == font.id {
                     TextField("reader.style.fontname", text: Binding(get: { renaming?.name ?? "" }, set: { renaming?.name = $0 }))
                     ReaderActionRow(palette: palette) {
-                        Button("reader.style.cancel", systemImage: "xmark") { renaming = nil }
+                        Button("reader.style.cancel", systemImage: "xmark", role: .cancel) { renaming = nil }
                         Button("reader.style.save", systemImage: "checkmark") {
                             let name = renaming?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                             guard !name.isEmpty else { return }
                             editor.changeLibrary { library.saveFont(preferences: $0, font: ReaderLocalFont(id: font.id, name: name)) }
                             renaming = nil
                         }
+                        .buttonStyle(PanelActionStyle(palette: palette, prominent: true))
+                        .disabled(renaming?.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false)
                     }
                 } else {
                     HStack {
@@ -615,8 +617,9 @@ struct IosReaderStyleEditor: View {
             }
             Section {
                 ReaderActionRow(palette: palette) {
-                    Button("reader.style.cancel", systemImage: "xmark") { dismiss() }
+                    Button("reader.style.cancel", systemImage: "xmark", role: .cancel) { dismiss() }
                     Button("reader.style.save", systemImage: "checkmark") { saveTheme(item) }
+                        .buttonStyle(PanelActionStyle(palette: palette, prominent: true))
                         .disabled(item.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }

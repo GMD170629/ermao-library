@@ -286,30 +286,33 @@ struct IosReaderVisitBar: View {
             HStack(spacing: 2) {
                 if session.textTools?.selected == nil {
                     Button { Task { await session.goPrevious() } } label: {
-                        Image(systemName: "chevron.backward").frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                        PanelIcon(symbol: "chevron.backward")
                     }.accessibilityLabel(Text("reader.toc.prev_page"))
                 }
-                if session.visit.recovery {
-                    Button("reader.toc.manual") {
-                        session.controlsVisible = true
-                        session.activeControlPanel = .contents
-                    }.frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget)
-                } else {
-                    Button("reader.toc.restore") {
-                        Task { failed = !(await session.travel(.restore)) }
-                    }.frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget)
+                ReaderActionRow(palette: palette) {
+                    if session.visit.recovery {
+                        Button("reader.toc.manual", systemImage: "scope") {
+                            session.controlsVisible = true
+                            session.activeControlPanel = .contents
+                        }
+                    } else {
+                        Button("reader.toc.restore", systemImage: "arrow.uturn.backward") {
+                            Task { failed = !(await session.travel(.restore)) }
+                        }
+                    }
+                    Button("reader.toc.commit", systemImage: "book") {
+                        Task { failed = !(await session.continueHere()) }
+                    }
+                    .buttonStyle(PanelActionStyle(palette: palette, prominent: true))
                 }
-                Button("reader.toc.commit") {
-                    Task { failed = !(await session.continueHere()) }
-                }.frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget)
                 if session.textTools?.selected == nil {
                     Button { Task { await session.goNext() } } label: {
-                        Image(systemName: "chevron.forward").frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                        PanelIcon(symbol: "chevron.forward")
                     }.accessibilityLabel(Text("reader.toc.next_page"))
                 }
                 if !session.visit.recovery {
                     Button { minimized = true } label: {
-                        Image(systemName: "chevron.down").frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                        PanelIcon(symbol: "chevron.down")
                     }.accessibilityLabel(Text("reader.toc.minimize"))
                 }
             }.disabled(session.visit.pending).font(.subheadline)
@@ -346,11 +349,12 @@ struct IosReaderNoteSheet: View {
         .safeAreaInset(edge: .bottom) {
             HStack {
                 Button { detent = detent == .medium ? .large : .medium } label: {
-                    Image(systemName: detent == .medium ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left")
-                        .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                    PanelIcon(symbol: detent == .medium ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left")
                 }.accessibilityLabel(Text(LocalizedStringKey(detent == .medium ? "reader.toc.expand_note" : "reader.toc.collapse_note")))
                 Spacer()
-                Button("reader.toc.original") { follow(note.id) }.frame(minHeight: .iosMinimumTouchTarget)
+                Button { follow(note.id) } label: {
+                    ReaderPanelToolLabel(title: "reader.toc.original", symbol: "arrow.up.right")
+                }
             }.padding(.horizontal, .space2).background(palette.surface)
         }
         .readerActionSheet("reader.toc.note", palette: palette, closeLabel: "reader.toc.close_note")

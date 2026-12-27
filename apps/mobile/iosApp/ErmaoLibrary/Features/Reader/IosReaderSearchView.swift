@@ -198,7 +198,7 @@ struct IosReaderSearchStepper: View {
         if let index = tools.selected {
             HStack(spacing: 8) {
                 Button { Task { failed = !(await tools.previewResult(index - 1)) } } label: {
-                    Image(systemName: "chevron.backward").frame(width: 44, height: 44)
+                    PanelIcon(symbol: "chevron.backward")
                 }.disabled(index == 0).accessibilityLabel(Text("reader.notes.prev"))
                 Button { tools.openSearch() } label: {
                     HStack {
@@ -207,7 +207,7 @@ struct IosReaderSearchStepper: View {
                     }.font(.caption.weight(.medium)).frame(minHeight: 44)
                 }
                 Button { Task { failed = !(await tools.previewResult(index + 1)) } } label: {
-                    Image(systemName: "chevron.forward").frame(width: 44, height: 44)
+                    PanelIcon(symbol: "chevron.forward")
                 }.disabled(index + 1 >= tools.hits.count).accessibilityLabel(Text("reader.notes.next"))
             }
         }

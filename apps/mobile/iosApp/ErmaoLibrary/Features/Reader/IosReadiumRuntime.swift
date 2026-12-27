@@ -128,7 +128,7 @@ final class IosReadiumRuntime {
         switch await publicationOpener.open(
             asset: protectedAsset,
             allowUserInteraction: false,
-            onCreatePublication: { manifest, _, services in
+            onCreatePublication: { @Sendable manifest, _, services in
                 if manifest.metadata.layout != .fixed { services.setSearchServiceFactory(IosReaderLiteralSearch.factory()) }
             }
         ) {

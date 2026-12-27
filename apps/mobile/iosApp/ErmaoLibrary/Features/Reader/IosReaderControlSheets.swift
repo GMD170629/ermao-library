@@ -2,7 +2,9 @@ import AVFoundation
 import SwiftUI
 @preconcurrency import ErmaoShared
 
-extension ReaderPalette: PanelPalette {}
+extension ReaderPalette: PanelPalette {
+    var danger: Color { theme.preferredColorScheme == .dark ? .red : AppTheme.app.danger }
+}
 
 extension View {
     func readerActionSheet(_ title: LocalizedStringKey, parent: LocalizedStringKey? = nil, palette: ReaderPalette,
@@ -16,32 +18,17 @@ extension View {
 
 struct ReaderActionRow<Content: View>: View {
     let palette: ReaderPalette
+    var prominent = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ViewBuilder let content: Content
 
     var body: some View {
-        HStack(spacing: .space1) { content }
-            .buttonStyle(ReaderActionButtonStyle(palette: palette))
-            .labelStyle(.titleAndIcon)
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: .space1))
+            : AnyLayout(HStackLayout(spacing: .space1))
+        layout { content }
+            .buttonStyle(PanelActionStyle(palette: palette, prominent: prominent))
             .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-private struct ReaderActionButtonStyle: ButtonStyle {
-    let palette: ReaderPalette
-    @Environment(\.isEnabled) private var enabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        let danger = palette.theme == .night || palette.theme == .black ? Color.red : AppTheme.app.danger
-        let foreground = configuration.role == .destructive ? danger : palette.accent
-        return configuration.label
-            .font(.subheadline.weight(.medium))
-            .multilineTextAlignment(.center)
-            .foregroundStyle(foreground.opacity(enabled ? 1 : 0.45))
-            .padding(.horizontal, .spaceHalf).padding(.vertical, .space1)
-            .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget, maxHeight: .infinity)
-            .background(palette.foreground.opacity(configuration.isPressed ? 0.11 : 0.06),
-                        in: RoundedRectangle(cornerRadius: .space1Half))
-            .contentShape(Rectangle())
     }
 }
 
@@ -66,23 +53,6 @@ struct ReaderConfirmation: View {
         .scrollBounceBehavior(.basedOnSize)
         .readerActionSheet(title, parent: parent, palette: palette, onClose: cancel)
         .presentationDetents([.height(244), .large])
-    }
-}
-
-struct ReaderControlButton: View {
-    let title: LocalizedStringKey
-    let systemImage: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: .spaceHalf) {
-                Image(systemName: systemImage).font(.title3)
-                Text(title).font(.caption.weight(.medium))
-            }
-            .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget)
-        }
-        .accessibilityLabel(Text(title))
     }
 }
 
@@ -617,7 +587,7 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.red)
+                .foregroundStyle(palette.danger)
                 .accessibilityIdentifier("reader.setting.reset")
             }
         }

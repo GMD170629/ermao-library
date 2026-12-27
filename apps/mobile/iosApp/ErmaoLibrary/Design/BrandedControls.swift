@@ -72,6 +72,37 @@ struct AppBrandMark: View {
     }
 }
 
+struct PanelIcon: View {
+    let symbol: String
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: CGFloat(PanelMetrics.settingIconSize), weight: .medium))
+            .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+            .contentShape(Rectangle())
+    }
+}
+
+struct PanelShortcutLabel: View {
+    let title: LocalizedStringKey
+    let symbol: String
+
+    var body: some View {
+        VStack(spacing: .spaceHalf) {
+            Image(systemName: symbol)
+                .font(.system(size: CGFloat(PanelMetrics.settingIconSize), weight: .medium))
+                .frame(height: CGFloat(PanelMetrics.settingIconSize))
+                .accessibilityHidden(true)
+            Text(title).appTextStyle(.caption).fontWeight(.medium)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, .spaceHalf)
+        .frame(maxWidth: .infinity, minHeight: CGFloat(PanelMetrics.settingRowHeight))
+        .contentShape(Rectangle())
+    }
+}
+
 struct AppRowIcon: View {
     let systemImage: String
     private let slotSize = CGFloat(PanelMetrics.settingIconSize)

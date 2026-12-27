@@ -88,14 +88,14 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                     panelButton(.bookmarks, title: "reader.bookmarks", image: "bookmark").disabled(!session.controlReady)
                 }
             }
-            panelButton(.appearance, title: "reader.appearance", image: "textformat.size")
+            panelButton(.appearance, title: "reader.appearance", image: "paintpalette")
             panelButton(.settings, title: "reader.settings", image: "gearshape")
         }
     }
 
     private var toolbar: some View {
         return VStack(spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(spacing: .spaceHalf) {
                 Button {
                     Task {
                         await progressSeek?.value
@@ -103,15 +103,15 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                         onClose()
                     }
                 } label: {
-                    Image(systemName: "chevron.backward").frame(width: 44, height: 44)
+                    PanelIcon(symbol: "chevron.backward")
                 }.accessibilityLabel(Text("reader.close")).accessibilityIdentifier("reader.close")
-                VStack(spacing: 2) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(session.chapterTitle ?? session.displayTitle).font(.headline).lineLimit(1)
-                    if session.chapterTitle != nil { Text(session.displayTitle).font(.caption).lineLimit(1) }
-                }.frame(maxWidth: .infinity)
+                    if session.chapterTitle != nil { Text(session.displayTitle).font(.caption).foregroundStyle(palette.secondary).lineLimit(1) }
+                }.frame(maxWidth: .infinity, alignment: .leading)
                 if let owner = (session as? IosReflowableReaderSession)?.comfort {
                     Button { owner.autoPanel = true } label: {
-                        Image(systemName: "timer").frame(width: 44, height: 44)
+                        PanelIcon(symbol: "timer")
                     }
                     .accessibilityLabel(Text("reader.comfort.auto"))
                     .accessibilityIdentifier("reader.auto.open")
@@ -121,7 +121,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                         trigger = .search
                         tools.openSearch()
                     } label: {
-                        Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
+                        PanelIcon(symbol: "magnifyingglass")
                     }.accessibilityLabel(Text("reader.notes.search"))
                         .accessibilityIdentifier("reader.search")
                         .accessibilityFocused($focusedPanel, equals: .search)
@@ -129,15 +129,15 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                         .keyboardShortcut("f", modifiers: .command)
                 }
                 if let reader = session as? IosReflowableReaderSession, let speech = reader.speech {
-                    ReaderSpeechButton(speech: speech, toggle: reader.toggleSpeech)
+                    ReaderSpeechButton(speech: speech, palette: palette, toggle: reader.toggleSpeech)
                 }
                 if session.controlMorphology == .comic { Spacer().frame(width: .iosMinimumTouchTarget) }
                 if session.controlMorphology == .pdf {
-                    Button { session.zoomControl(-1) } label: { Image(systemName: "minus.magnifyingglass").frame(width: 44, height: 44) }
+                    Button { session.zoomControl(-1) } label: { PanelIcon(symbol: "minus.magnifyingglass") }
                         .accessibilityLabel(Text("reader.pdf.zoom.out"))
-                    Button { session.zoomControl(0) } label: { Image(systemName: "arrow.down.right.and.arrow.up.left").frame(width: 44, height: 44) }
+                    Button { session.zoomControl(0) } label: { PanelIcon(symbol: "arrow.down.right.and.arrow.up.left") }
                         .accessibilityLabel(Text("reader.pdf.zoom.fit"))
-                    Button { session.zoomControl(1) } label: { Image(systemName: "plus.magnifyingglass").frame(width: 44, height: 44) }
+                    Button { session.zoomControl(1) } label: { PanelIcon(symbol: "plus.magnifyingglass") }
                         .accessibilityLabel(Text("reader.pdf.zoom.in"))
                 }
             }.padding(.horizontal, 8).background(palette.surface)
@@ -150,7 +150,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                 }
                 HStack(spacing: 8) {
                     Button { Task { await activate(.left) } } label: {
-                        Image(systemName: "chevron.left").frame(width: 44, height: 44)
+                        PanelIcon(symbol: "chevron.left")
                     }.accessibilityLabel(Text(LocalizedStringKey(progressControlLabel(.left))))
                         .accessibilityIdentifier(progressControlLabel(.left))
                         .disabled(session.controlMorphology == .reflowable && leftChapter == nil)
@@ -193,7 +193,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                         }
                     }
                     Button { Task { await activate(.right) } } label: {
-                        Image(systemName: "chevron.right").frame(width: 44, height: 44)
+                        PanelIcon(symbol: "chevron.right")
                     }.accessibilityLabel(Text(LocalizedStringKey(progressControlLabel(.right))))
                         .accessibilityIdentifier(progressControlLabel(.right))
                         .disabled(session.controlMorphology == .reflowable && rightChapter == nil)
@@ -279,10 +279,15 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
     }
 
     private func panelButton(_ panel: IosReaderPanel, title: LocalizedStringKey, image: String) -> some View {
-        ReaderControlButton(title: title, systemImage: image) {
+        Button {
             trigger = panel
             session.activeControlPanel = session.activeControlPanel == panel ? nil : panel
+        } label: {
+            PanelShortcutLabel(title: title, symbol: image)
+                .background(session.activeControlPanel == panel ? palette.accent.opacity(0.12) : .clear,
+                            in: RoundedRectangle(cornerRadius: CGFloat(GeneratedDesignTokens.Radii.control)))
         }
+        .buttonStyle(.plain)
         .foregroundStyle(session.activeControlPanel == panel ? palette.accent : palette.foreground)
         .accessibilityAddTraits(session.activeControlPanel == panel ? .isSelected : [])
         .accessibilityIdentifier(panel == .contents ? "reader.toc" : "reader.\(panel.rawValue)")

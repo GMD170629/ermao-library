@@ -10,6 +10,7 @@ protocol PanelPalette {
     var secondary: Color { get }
     var divider: Color { get }
     var accent: Color { get }
+    var danger: Color { get }
 }
 
 extension AppTheme: PanelPalette {
@@ -224,15 +225,25 @@ struct PanelActionStyle: ButtonStyle {
     @Environment(\.appTheme) private var theme
     @Environment(\.isEnabled) private var enabled
 
+    var palette: (any PanelPalette)?
+    var prominent = false
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        let colors = palette ?? theme
+        let destructive = configuration.role == .destructive
+        let tint = destructive ? colors.danger : colors.accent
+        let emphasis = configuration.isPressed ? 0.20 : 0.12
+        let fill = prominent || destructive ? tint.opacity(emphasis)
+            : colors.foreground.opacity(configuration.isPressed ? 0.12 : 0.06)
+        return configuration.label
+            .labelStyle(.titleAndIcon)
             .appTextStyle(.callout)
-            .foregroundStyle(configuration.role == .destructive ? theme.danger : theme.actionAccent)
+            .fontWeight(prominent ? .semibold : .medium)
+            .foregroundStyle(configuration.role == .cancel ? colors.foreground : tint)
             .multilineTextAlignment(.center)
             .padding(.horizontal, .spaceHalf).padding(.vertical, .space1)
             .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget, maxHeight: .infinity)
-            .background(configuration.isPressed ? theme.accentSoft : theme.surfaceRaised,
-                        in: RoundedRectangle(cornerRadius: CGFloat(GeneratedDesignTokens.Radii.control)))
+            .background(fill, in: RoundedRectangle(cornerRadius: CGFloat(GeneratedDesignTokens.Radii.control)))
             .opacity(enabled ? 1 : 0.45)
             .contentShape(Rectangle())
     }

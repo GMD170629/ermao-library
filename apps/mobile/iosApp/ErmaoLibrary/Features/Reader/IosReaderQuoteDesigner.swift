@@ -201,9 +201,10 @@ struct IosReaderQuoteDesigner: View {
                     Text("reader.notes.large").tag(2)
                 }.pickerStyle(.segmented)
                 Button { design.centered.toggle() } label: {
-                    Image(systemName: design.centered ? "text.aligncenter" : "text.alignleft")
-                        .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
-                        .background(palette.accent.opacity(design.centered ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 10))
+                    PanelIcon(symbol: design.centered ? "text.aligncenter" : "text.alignleft")
+                        .foregroundStyle(design.centered ? palette.accent : palette.foreground)
+                        .background(palette.accent.opacity(design.centered ? 0.12 : 0),
+                                    in: RoundedRectangle(cornerRadius: CGFloat(GeneratedDesignTokens.Radii.control)))
                 }
                 .accessibilityLabel(Text("reader.notes.center"))
                 .accessibilityAddTraits(design.centered ? .isSelected : [])
@@ -233,8 +234,9 @@ struct IosReaderQuoteDesigner: View {
                         .shadow(color: .black.opacity(0.13), radius: 5, y: 3)
                         .padding(12).frame(maxWidth: .infinity)
                 } else {
-                    Button("reader.notes.retry") { render() }
-                        .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget)
+                    Button { render() } label: {
+                        ReaderPanelToolLabel(title: "reader.notes.retry", symbol: "arrow.clockwise")
+                    }.frame(maxWidth: .infinity)
                 }
             }.background(palette.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
         }

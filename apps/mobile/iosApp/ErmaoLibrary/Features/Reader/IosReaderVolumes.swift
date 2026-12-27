@@ -98,7 +98,9 @@ struct IosReaderVolumesPanel: View {
                 }
             }.task(id: "\(expanded ?? ""):\(page):\(attempt)") { await loadPreview() }
         } else if volumes.failed {
-            Button("reader.toc.preview_failed") { Task { await volumes.load() } }
+            Button { Task { await volumes.load() } } label: {
+                ReaderPanelToolLabel(title: "reader.toc.preview_failed", symbol: "arrow.clockwise")
+            }
             Spacer()
         } else {
             ProgressView("reader.toc.loading")
@@ -172,20 +174,22 @@ struct IosReaderVolumesPanel: View {
             if preview.totalPages > 1 {
                 HStack {
                     Button { setPage(page - 1) } label: {
-                        Image(systemName: "chevron.backward").frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                        PanelIcon(symbol: "chevron.backward")
                     }
                         .disabled(page == 1).accessibilityLabel(Text("reader.toc.prev_page"))
                     Spacer()
                     Text(verbatim: page.formatted() + " / " + preview.totalPages.formatted())
                     Spacer()
                     Button { setPage(page + 1) } label: {
-                        Image(systemName: "chevron.forward").frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                        PanelIcon(symbol: "chevron.forward")
                     }
                         .disabled(page >= Int(preview.totalPages)).accessibilityLabel(Text("reader.toc.next_page"))
                 }.buttonStyle(.borderless).frame(minHeight: .iosMinimumTouchTarget)
             }
         } else if failed {
-            Button("reader.toc.preview_failed") { attempt += 1 }
+            Button { attempt += 1 } label: {
+                ReaderPanelToolLabel(title: "reader.toc.preview_failed", symbol: "arrow.clockwise")
+            }
         } else {
             ProgressView("reader.toc.loading")
         }
@@ -236,15 +240,15 @@ private struct VolumePreparation: View {
                 Text((Double(record.receivedBytes) / Double(total)).formatted(.percent)).font(.caption)
             } else { ProgressView() }
             Button { downloads.pauseReaderDownload(resourceID: id) } label: {
-                Image(systemName: "xmark.circle").frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                PanelIcon(symbol: "xmark.circle")
             }.accessibilityLabel(Text("reader.toc.cancel"))
         } else if downloads.readerFailures[id] != nil || record?.state == .failedRetryable || record?.state == .failedTerminal {
             Button { downloads.prepareVolume(id, in: request.context) } label: {
-                Image(systemName: "arrow.clockwise").frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                PanelIcon(symbol: "arrow.clockwise")
             }.accessibilityLabel(Text("reader.toc.retry"))
         } else {
             Button { downloads.prepareVolume(id, in: request.context) } label: {
-                Image(systemName: "arrow.down.circle").frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                PanelIcon(symbol: "arrow.down.circle")
             }.accessibilityLabel(Text("reader.toc.download"))
         }
     }
@@ -261,7 +265,9 @@ struct IosReaderVolumePrompts: View {
             if volumes.switching != nil {
                 HStack {
                     ProgressView("reader.toc.preparing")
-                    Button("reader.toc.cancel") { volumes.cancel() }.frame(minHeight: .iosMinimumTouchTarget)
+                    Button { volumes.cancel() } label: {
+                        ReaderPanelToolLabel(title: "reader.toc.cancel", symbol: "xmark")
+                    }
                 }.padding(.horizontal).background(palette.surface, in: Capsule())
             }
         }
@@ -279,8 +285,9 @@ struct IosReaderVolumePrompts: View {
                         VolumePreparation(downloads: volumes.downloads, request: volumes.request, id: next.id)
                     }
                     ReaderActionRow(palette: palette) {
-                        Button("reader.toc.stay", systemImage: "xmark") { prompt = false }
+                        Button("reader.toc.stay", systemImage: "xmark", role: .cancel) { prompt = false }
                         Button("reader.toc.read_next", systemImage: "book") { prompt = false; volumes.choose(next) }
+                            .buttonStyle(PanelActionStyle(palette: palette, prominent: true))
                     }
                 }.padding()
                     .readerActionSheet("reader.toc.read_next", palette: palette)

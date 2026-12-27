@@ -597,6 +597,36 @@ final class ContentDiscoveryUITests: XCTestCase {
         XCTAssertTrue(app.scrollViews["work.detail.screen"].waitForExistence(timeout: 10))
     }
 
+    func testLiveReadAloudFromWorkDetailOnPhysicalDevice() throws {
+        let app = XCUIApplication()
+        let epub = try XCTUnwrap(Self.liveFormats.first { $0.format == "EPUB" })
+        let key = "ERMAO_UI_TEST_LIVE_INITIAL_WORK_ID"
+        app.launchEnvironment[key] = ProcessInfo.processInfo.environment[key] ?? epub.bookID
+        app.launch()
+        defer { app.terminate() }
+        let listen = app.buttons["work.speech.action"]
+        XCTAssertTrue(listen.waitForExistence(timeout: 20))
+        listen.tap()
+        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 30))
+        let speech = app.buttons["reader.speech.toggle"]
+        if !speech.waitForExistence(timeout: 2) {
+            // Avoid the highlighted line at the center of a previously annotated page.
+            app.otherElements[epub.screenID].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.375)).tap()
+        }
+        XCTAssertTrue(speech.waitForExistence(timeout: 10))
+        let stop = NSPredicate(format: "label IN %@", ["结束朗读", "Stop reading aloud"])
+        let start = NSPredicate(format: "label IN %@", ["开始朗读", "Read aloud"])
+        for attempt in 1...2 {
+            let playing = XCTNSPredicateExpectation(predicate: stop, object: speech)
+            wait(for: [playing], timeout: 15)
+            attachScreenshot(named: "read-aloud-\(attempt)", app: app)
+            speech.tap()
+            wait(for: [XCTNSPredicateExpectation(predicate: start, object: speech)], timeout: 10)
+            if attempt == 1 { speech.tap() }
+        }
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
     func testLiveEpubOpensFromWorkDetailOnPhysicalDevice() throws {
         try exerciseLiveReader(
             format: "EPUB", bookID: "py_75b1eb8b3f5c4a0386a7f06ffc956563",

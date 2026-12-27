@@ -96,7 +96,7 @@ struct IosReaderNotebookView: View {
                 TextField("reader.notes.bookmark_label", text: $name)
                     .textFieldStyle(.roundedBorder)
                 if renameFailed { Text("reader.notes.invalid_name").font(.footnote) }
-                ReaderActionRow(palette: palette) {
+                ReaderActionRow(palette: palette, prominent: true) {
                     Button("reader.notes.save", systemImage: "checkmark") {
                         if let mark = rename, session.renameBookmark(id: mark.id, label: name) {
                             rename = nil
@@ -109,30 +109,6 @@ struct IosReaderNotebookView: View {
             .readerActionSheet("reader.notes.bookmark_rename", parent: "reader.notes.title", palette: palette)
             .presentationDetents([.height(260), .large])
         }
-    }
-
-    private var search: some View {
-        let count = [color, style].filter { !$0.isEmpty }.count
-        let label = count == 0 ? String(localized: "reader.notes.filters")
-            : String(localized: "reader.notes.active_filters").replacingOccurrences(of: "{count}", with: count.formatted())
-        return HStack(spacing: .space1) {
-            ReaderPanelSearch(hint: "reader.notes.filter", palette: palette, query: $query, focus: $editing,
-                              identifier: "reader.notes.search.field") { editing = false }
-            Button {
-                editing = false
-                filtering.toggle()
-            } label: {
-                ReaderPanelToolLabel(title: "reader.notes.filters", symbol: "slider.horizontal.3")
-                    .overlay(alignment: .topTrailing) {
-                        if count > 0 { Circle().fill(palette.accent).frame(width: 6, height: 6).padding(.top, 5) }
-                    }
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(filtering || count > 0 ? palette.accent : palette.secondary)
-            .accessibilityLabel(Text(verbatim: label))
-            .accessibilityIdentifier("reader.notes.filters")
-            .accessibilityAddTraits(filtering ? .isSelected : [])
-        }.padding(.horizontal, .space2)
     }
 
     private var syncStatus: NoteSyncStatus? {
@@ -185,13 +161,10 @@ struct IosReaderNotebookView: View {
         return VStack(spacing: 0) {
             if managing { actions }
             else {
-                search
-                if filtering {
-                    IosMarkChoices(color: $color, style: $style, palette: palette, filtering: true, compact: true)
-                        .padding(.horizontal, .space2).padding(.top, .spaceHalf)
-                }
+                NoteSearchBar(palette: palette, hint: "reader.notes.filter", query: $query,
+                              color: $color, style: $style, filtering: $filtering, editing: $editing)
                 if !tools.state.notes.isEmpty || syncStatus != nil {
-                    NoteToolbar(palette: palette, count: visible.count, status: syncStatus, export: export(markdown:), inReader: true) {
+                    NoteToolbar(palette: palette, count: visible.count, status: syncStatus, export: export(markdown:)) {
                         Button { editing = false; managing = true; selected = [] } label: {
                             ReaderPanelToolLabel(title: "reader.notes.manage", symbol: "checklist")
                         }.disabled(visible.isEmpty)
@@ -382,49 +355,35 @@ private struct NoteSearchBar: View {
     @Binding var query: String
     @Binding var color: String
     @Binding var style: String
-    var allowsFilters = true
-    @State private var expanded = false
-    @FocusState private var focused: Bool
+    @Binding var filtering: Bool
+    let editing: FocusState<Bool>.Binding
 
     var body: some View {
         let count = [color, style].filter { !$0.isEmpty }.count
         let label = count == 0 ? String(localized: "reader.notes.filters")
             : String(localized: "reader.notes.active_filters").replacingOccurrences(of: "{count}", with: count.formatted())
-        VStack(spacing: 4) {
-            HStack(spacing: 0) {
-                Image(systemName: "magnifyingglass").foregroundStyle(palette.secondary).padding(.trailing, 10)
-                TextField(hint, text: $query).focused($focused)
-                    .autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search)
-                    .onSubmit { focused = false }
-                if !query.isEmpty {
-                    Button { query = "" } label: {
-                        Image(systemName: "xmark").frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
-                    }.foregroundStyle(palette.secondary).accessibilityLabel(Text("reader.notes.clear"))
-                }
-                if allowsFilters {
-                    Divider().frame(height: 20)
-                    Button {
-                        focused = false
-                        expanded.toggle()
-                    } label: {
-                        Image(systemName: "slider.horizontal.3")
-                            .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
-                            .overlay(alignment: .topTrailing) {
-                                if count > 0 { Circle().fill(palette.accent).frame(width: 6, height: 6).padding(6) }
-                            }
+        HStack(spacing: .space1) {
+            ReaderPanelSearch(hint: hint, palette: palette, query: $query, focus: editing,
+                              identifier: "reader.notes.search.field") { editing.wrappedValue = false }
+            Button {
+                editing.wrappedValue = false
+                filtering.toggle()
+            } label: {
+                ReaderPanelToolLabel(title: "reader.notes.filters", symbol: "slider.horizontal.3")
+                    .overlay(alignment: .topTrailing) {
+                        if count > 0 { Circle().fill(palette.accent).frame(width: 6, height: 6).padding(.top, 5) }
                     }
-                    .foregroundStyle(expanded || count > 0 ? palette.accent : palette.secondary)
-                    .accessibilityLabel(Text(label)).accessibilityAddTraits(expanded ? .isSelected : [])
-                }
             }
-            .buttonStyle(.plain).padding(.leading, 12).padding(.trailing, allowsFilters ? 0 : 8)
-            .frame(minHeight: .iosMinimumTouchTarget)
-            .background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.divider).allowsHitTesting(false))
-            if allowsFilters && expanded {
-                IosMarkChoices(color: $color, style: $style, palette: palette, filtering: true)
-            }
-        }.padding(.horizontal)
+            .buttonStyle(.plain)
+            .foregroundStyle(filtering || count > 0 ? palette.accent : palette.secondary)
+            .accessibilityLabel(Text(verbatim: label))
+            .accessibilityIdentifier("reader.notes.filters")
+            .accessibilityAddTraits(filtering ? .isSelected : [])
+        }.padding(.horizontal, .space2)
+        if filtering {
+            IosMarkChoices(color: $color, style: $style, palette: palette, filtering: true, compact: true)
+                .padding(.horizontal, .space2).padding(.top, .spaceHalf)
+        }
     }
 }
 
@@ -439,13 +398,12 @@ private struct NoteToolbar<Action: View>: View {
     let count: Int
     let status: NoteSyncStatus?
     let export: (Bool) -> Void
-    var inReader = false
     @ViewBuilder var action: () -> Action
 
     var body: some View {
-        HStack(spacing: 4) {
-            HStack(spacing: 4) {
-                if inReader && count == 1 {
+        HStack(spacing: .space1Half) {
+            HStack(spacing: .spaceHalf) {
+                if count == 1 {
                     Text("reader.notes.one_mark").monospacedDigit()
                 } else {
                     Text(String(localized: "reader.notes.marks_count").replacingOccurrences(of: "{count}", with: count.formatted()))
@@ -456,24 +414,22 @@ private struct NoteToolbar<Action: View>: View {
                     Text(status.label).accessibilityLabel(Text(status.detail))
                     if let retry = status.retry {
                         Button(action: retry) {
-                            if inReader { ReaderPanelToolLabel(title: "reader.notes.retry", symbol: "arrow.clockwise") }
-                            else { Text("reader.notes.retry").frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget) }
+                            ReaderPanelToolLabel(title: "reader.notes.retry", symbol: "arrow.clockwise")
                         }.foregroundStyle(palette.accent)
                     }
                 }
-            }.font(.caption)
+            }.font(.caption).foregroundStyle(palette.secondary)
             Spacer(minLength: 0)
             action()
             Menu {
-                Button("reader.notes.export_md") { export(true) }
-                Button("reader.notes.export_txt") { export(false) }
+                Button("reader.notes.export_md", systemImage: "doc.richtext") { export(true) }
+                Button("reader.notes.export_txt", systemImage: "doc.plaintext") { export(false) }
             } label: {
-                if inReader { ReaderPanelToolLabel(title: "reader.notes.export_file", symbol: "square.and.arrow.up") }
-                else { Text("reader.notes.export_file").frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget) }
+                ReaderPanelToolLabel(title: "reader.notes.export_file", symbol: "square.and.arrow.up")
             }
             .disabled(count == 0)
         }
-        .font(.subheadline).buttonStyle(.plain).foregroundStyle(palette.secondary).tint(palette.secondary)
+        .font(.subheadline).buttonStyle(.plain).foregroundStyle(palette.accent).tint(palette.accent)
         .frame(minHeight: .iosMinimumTouchTarget).padding(.horizontal)
     }
 }
@@ -486,6 +442,8 @@ private struct IosReaderLibraryList: View {
     @State private var refresh = 0
     @State private var failed = false
     @State private var mode = "timeline"
+    @State private var filtering = false
+    @FocusState private var editing: Bool
     @State private var query = ""
     @State private var color = ""
     @State private var style = ""
@@ -524,7 +482,8 @@ private struct IosReaderLibraryList: View {
             Date(timeIntervalSince1970: Double(timestamp.int64Value) / 1000).formatted(date: .abbreviated, time: .omitted)
         } ?? []
         VStack(spacing: 0) {
-            NoteSearchBar(palette: palette, hint: "reader.notes.library_filter", query: $query, color: $color, style: $style)
+            NoteSearchBar(palette: palette, hint: "reader.notes.library_filter", query: $query,
+                          color: $color, style: $style, filtering: $filtering, editing: $editing)
             if let visible { toolbar(visible) }
             entries(sections)
         }
@@ -541,8 +500,8 @@ private struct IosReaderLibraryList: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button("reader.notes.go") { open(row) }
-            Button("reader.notes.copy_quote") {
+            Button("reader.notes.go", systemImage: "book") { open(row) }
+            Button("reader.notes.copy_quote", systemImage: "doc.on.doc") {
                 UIPasteboard.general.string = row.quote
                 feedback.present(message: String(localized: "reader.notes.copy_done"), kind: .success)
             }
@@ -556,7 +515,9 @@ private struct IosReaderLibraryList: View {
                 HStack {
                     Text("reader.notes.failure").font(.footnote)
                     Spacer()
-                    Button("reader.notes.retry") { refresh += 1 }
+                    Button { refresh += 1 } label: {
+                        ReaderPanelToolLabel(title: "reader.notes.retry", symbol: "arrow.clockwise")
+                    }.buttonStyle(.plain).foregroundStyle(palette.accent)
                 }.listRowBackground(palette.background)
             }
             if let shelf {

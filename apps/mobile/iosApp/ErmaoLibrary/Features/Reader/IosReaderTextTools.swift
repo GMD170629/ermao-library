@@ -344,7 +344,7 @@ final class IosReaderTextTools: ObservableObject {
             case .search: openSearch(quote)
             case .write: editor = IosReaderDraft(value: draft)
             case .mark:
-                let id = ReaderMarks.shared.newId()
+                let id = ReaderMarks.shared.doNewId()
                 if save(id, draft) {
                     reader.quickActionFeedback.presentQuickAction(
                         message: String(localized: "reader.notes.marked"), id: "edit",

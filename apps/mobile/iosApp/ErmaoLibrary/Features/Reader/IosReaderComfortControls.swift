@@ -436,7 +436,7 @@ private struct ReaderAutoForm: View {
                         }.frame(minHeight: CGFloat(ReaderSettingMetrics.settingRowHeight))
                     }
                 }
-                ReaderActionRow(palette: palette) {
+                ReaderActionRow(palette: palette, prominent: true) {
                     Button { applying = true } label: {
                         Label {
                             if owner.auto == .off { Text(scrolling ? "reader.auto.flow" : "reader.auto.start") }
@@ -853,7 +853,7 @@ struct ReaderDeviceForm: View {
         VStack(spacing: .space1) {
             Text(failed ? "reader.device.failed" : "reader.device.scope")
                 .font(.footnote).foregroundStyle(failed ? Color.red : palette.secondary).multilineTextAlignment(.center)
-            ReaderActionRow(palette: palette) {
+            ReaderActionRow(palette: palette, prominent: true) {
                 Button {
                     failed = false
                     applying = true

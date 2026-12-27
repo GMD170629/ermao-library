@@ -932,16 +932,8 @@ struct WorkDetailView: View {
     }
 
     private func quickActionLabel(_ title: LocalizedStringKey, systemImage: String) -> some View {
-        VStack(spacing: .spaceHalf) {
-            AppRowIcon(systemImage: systemImage)
-            Text(title)
-                .appTextStyle(.caption)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .foregroundStyle(theme.textSecondary)
-        .frame(maxWidth: .infinity, minHeight: 56)
-        .contentShape(Rectangle())
+        PanelShortcutLabel(title: title, symbol: systemImage)
+            .foregroundStyle(theme.textPrimary)
     }
 
     @ViewBuilder
@@ -956,12 +948,16 @@ struct WorkDetailView: View {
                 Button {
                     isDescriptionExpanded.toggle()
                 } label: {
-                    Text(isDescriptionExpanded ? "work.description.collapse" : "work.description.expand")
-                        .appTextStyle(.caption)
-                        .frame(minHeight: .iosMinimumTouchTarget)
+                    HStack(spacing: .spaceHalf) {
+                        Text(isDescriptionExpanded ? "work.description.collapse" : "work.description.expand")
+                        Image(systemName: isDescriptionExpanded ? "chevron.up" : "chevron.down")
+                    }
+                    .appTextStyle(.caption)
+                    .foregroundStyle(theme.actionAccent)
+                    .frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(theme.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityLabel(Text(isDescriptionExpanded ? "work.description.collapse" : "work.description.expand"))
             }

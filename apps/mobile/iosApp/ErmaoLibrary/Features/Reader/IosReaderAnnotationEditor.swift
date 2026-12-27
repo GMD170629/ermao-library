@@ -63,10 +63,11 @@ struct IosMarkChoices: View {
     let palette: ReaderPalette
     let filtering: Bool
     var compact = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var colors: some View {
         let size = compact ? CGFloat(ReaderSettingMetrics.themeSwatchSize) : 30
-        return HStack(spacing: compact ? 0 : 6) {
+        return HStack(spacing: 0) {
             ForEach(ReaderMarks.shared.colors, id: \.self) { name in
                 Button { color = filtering && color == name ? "" : name } label: {
                     Circle().fill(Color(hex: ReaderMarks.shared.tint(color: name))).frame(width: size, height: size)
@@ -78,7 +79,8 @@ struct IosMarkChoices: View {
                             }
                         }
                         .padding(4).overlay(Circle().stroke(palette.foreground, lineWidth: name == color ? 2 : 0))
-                        .frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget)
+                        .frame(minWidth: .iosMinimumTouchTarget, maxWidth: .infinity, minHeight: .iosMinimumTouchTarget)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel(Text(LocalizedStringKey("reader.notes." + name)))
                 .accessibilityAddTraits(color == name ? .isSelected : [])
@@ -100,17 +102,20 @@ struct IosMarkChoices: View {
                 colors
                 ScrollView(.horizontal, showsIndicators: false) { colors }
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 70), spacing: 4)], spacing: 4) {
-                ForEach(ReaderMarks.shared.styles, id: \.self) { kind in
+            let styles = ReaderMarks.shared.styles
+            let columns = typeSize.isAccessibilitySize ? 2 : styles.count
+            let shape = RoundedRectangle(cornerRadius: CGFloat(GeneratedDesignTokens.Radii.control))
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: .space1), count: columns), spacing: .space1) {
+                ForEach(styles, id: \.self) { kind in
                     Button { style = filtering && style == kind ? "" : kind } label: {
                         IosReaderMarkedQuote(
                             quote: NSLocalizedString("reader.notes." + kind, comment: ""),
                             color: color.isEmpty ? "yellow" : color, style: kind
                         )
-                        .font(.caption.weight(.medium))
+                        .appTextStyle(.label)
                         .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget)
-                        .background(style == kind ? palette.accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(style == kind ? palette.accent : palette.divider))
+                        .background(style == kind ? palette.accent.opacity(0.12) : .clear, in: shape)
+                        .overlay(shape.stroke(style == kind ? palette.accent : palette.divider))
                     }
                     .accessibilityAddTraits(style == kind ? .isSelected : [])
                 }
@@ -167,10 +172,10 @@ struct IosReaderAnnotationEditor: View {
 
     private var actions: some View {
         Menu {
-            Button("reader.notes.copy") { tools.copy(draft.value) }
-            Button("reader.notes.image") { picture = tools.quoteImage(draft.value) }
+            Button("reader.notes.copy", systemImage: "doc.on.doc") { tools.copy(draft.value) }
+            Button("reader.notes.image", systemImage: "photo") { picture = tools.quoteImage(draft.value) }
         } label: {
-            Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+            PanelIcon(symbol: "ellipsis.circle")
         }.accessibilityLabel(Text("reader.notes.more"))
     }
 
@@ -221,12 +226,14 @@ struct IosReaderAnnotationEditor: View {
                     }
                 }
                 Button(LocalizedStringKey(changed ? "reader.notes.as_new" : "reader.notes.save"), systemImage: "checkmark") {
-                    let id = changed ? ReaderMarks.shared.newId() : (draft.noteID ?? ReaderMarks.shared.newId())
+                    let id = changed ? ReaderMarks.shared.doNewId() : (draft.noteID ?? ReaderMarks.shared.doNewId())
                     if tools.save(id, value) {
                         dismiss()
                         tools.feedback(String(localized: "reader.notes.saved"))
                     } else { failed = true }
-                }.accessibilityIdentifier("reader.note.save")
+                }
+                .buttonStyle(PanelActionStyle(palette: palette, prominent: true))
+                .accessibilityIdentifier("reader.note.save")
             }
             .padding(.horizontal, .space2).padding(.vertical, .space1)
             .background(palette.surface)

@@ -1,21 +1,21 @@
 import AVFoundation
 import Foundation
+import os
 import SwiftUI
 @preconcurrency import ErmaoShared
 @preconcurrency import ReadiumNavigator
 @preconcurrency import ReadiumShared
 
 // Readium creates utterances on its engine queue, outside the main actor.
-private final class SpeechRate: AVTTSEngineDelegate {
-    private let lock = NSLock()
-    private var speed = 1.0
+private final class SpeechRate: AVTTSEngineDelegate, Sendable {
+    private let speed = OSAllocatedUnfairLock(initialState: 1.0)
 
     func update(_ value: Double) {
-        lock.withLock { speed = value }
+        speed.withLock { $0 = value }
     }
 
     func avTTSEngine(_ engine: AVTTSEngine, didCreateUtterance utterance: AVSpeechUtterance) {
-        let requested = AVSpeechUtteranceDefaultSpeechRate * Float(lock.withLock { speed })
+        let requested = AVSpeechUtteranceDefaultSpeechRate * Float(speed.withLock { $0 })
         utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, max(AVSpeechUtteranceMinimumSpeechRate, requested))
     }
 }
@@ -101,7 +101,8 @@ final class IosReaderSpeech: ObservableObject {
             case let start as TtsEffectStart:
                 let handler = Callback(self, token: start.token)
                 guard let locator = try? mapper.locator(from: start.locator),
-                      let engine = Synth(publication: publication, engineFactory: { [rate] in
+                      // Readium lazily calls the factory from its playback task.
+                      let engine = Synth(publication: publication, engineFactory: { @Sendable [rate] in
                           AVTTSEngine(delegate: rate)
                       }, delegate: handler) else {
                     failed(start.token, code: "TTS_CONTENT")
@@ -199,15 +200,27 @@ final class IosReaderSpeech: ObservableObject {
 
 struct ReaderSpeechButton: View {
     @ObservedObject var speech: IosReaderSpeech
+    let palette: ReaderPalette
     let toggle: () -> Void
+
+    private var action: (symbol: String, title: LocalizedStringKey) {
+        if speech.starting { return ("xmark", "reader.speech.cancel") }
+        if speech.state == .playing { return ("stop.fill", "reader.speech.stop") }
+        if speech.state == .paused { return ("play.fill", "reader.speech.resume") }
+        return ("headphones", "reader.speech.start")
+    }
 
     var body: some View {
         Button(action: toggle) {
-            Image(systemName: speech.starting ? "xmark" : speech.state == .playing ? "pause.fill" : "headphones")
-                .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+            PanelIcon(symbol: action.symbol)
+                .foregroundStyle(speech.active ? palette.accent : palette.foreground)
+                .background {
+                    if speech.active {
+                        Circle().fill(palette.accent.opacity(0.12)).padding(.spaceHalf)
+                    }
+                }
         }
-        .accessibilityLabel(Text(LocalizedStringKey(speech.starting ? "reader.speech.cancel" : speech.state == .playing
-            ? "reader.speech.stop" : speech.state == .paused ? "reader.speech.resume" : "reader.speech.start")))
+        .accessibilityLabel(Text(action.title))
         .accessibilityIdentifier("reader.speech.toggle")
         .alert("reader.error.title", isPresented: Binding(
             get: { speech.problem != nil }, set: { if !$0 { speech.problem = nil } }
@@ -276,12 +289,12 @@ struct ReaderPlaybackBar<Audiobook: View>: View {
                 Button {
                     if speech.state == .paused { speech.resume() } else { speech.pause() }
                 } label: {
-                    Image(systemName: speech.state == .paused ? "play.fill" : "pause.fill")
-                        .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                    PanelIcon(symbol: speech.state == .paused ? "play.fill" : "pause.fill")
+                        .foregroundStyle(theme.actionAccent)
                 }
                 .accessibilityLabel(Text(LocalizedStringKey(speech.state == .paused ? "reader.speech.resume" : "reader.speech.pause")))
                 Button(action: speech.stop) {
-                    Image(systemName: "xmark").frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                    PanelIcon(symbol: "xmark")
                 }.accessibilityLabel(Text("reader.speech.stop"))
             }
             .padding(.horizontal, .space1Half)
