@@ -1,14 +1,14 @@
 package com.ermao.library.shared.modules.reader.domain
 
 /** Task semantics only; each platform owns its native sheet and focus behavior. */
-enum class ReaderPanel { Contents, Bookmarks, Appearance, Settings }
+enum class ReaderPanel { Contents, Bookmarks, Appearance, Settings, Search }
 
 enum class ReaderControl {
     Previous, Next, Progress, Contents, Bookmarks, Annotations,
     Theme, SystemTheme, FontSize, FontFamily, FontWeight, LineHeight,
     LetterSpacing, NegativeLetterSpacing, PageMargins, PageWidth,
     ReadingMode, ReadingProgression, WritingMode, Spread, ParagraphIndent, ParagraphSpacing, TextAlignment,
-    PublisherStyles, SmartOptimization,
+    PublisherStyles, SmartOptimization, TextDesign,
     DeduplicateIndent, IndentUnindented, ProgressStyle, Clock, KeepAwake,
     TapZones, Swipe, CommandAnimation, Keyboard, VolumeKeys,
     ComicZoom, ComicFit, ComicQuality, ComicDirection, ComicCoverSingle, ComicPageGap, PdfZoom, PdfFit, PdfRotation, PdfCrop,
@@ -46,7 +46,7 @@ private fun ReaderCapabilities.supportsDeclaredControl(control: ReaderControl): 
     ReaderControl.ReadingProgression -> supportsReadingProgression
     ReaderControl.WritingMode -> supportsWritingMode
     ReaderControl.Spread -> supportsSpreadMode
-    ReaderControl.ParagraphIndent, ReaderControl.ParagraphSpacing, ReaderControl.TextAlignment -> supportsParagraphLayout
+    ReaderControl.TextDesign, ReaderControl.ParagraphIndent, ReaderControl.ParagraphSpacing, ReaderControl.TextAlignment -> supportsParagraphLayout
     ReaderControl.PublisherStyles -> supportsPublisherStyles
     ReaderControl.SmartOptimization, ReaderControl.DeduplicateIndent, ReaderControl.IndentUnindented -> supportsSmartOptimization
     ReaderControl.ProgressStyle -> supportsProgressStyles

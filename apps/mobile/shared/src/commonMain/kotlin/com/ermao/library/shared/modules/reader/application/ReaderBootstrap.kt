@@ -35,6 +35,7 @@ data class ReaderBootstrapResource(
     val durationMillis: Long? = null,
     val trackCount: Int? = null,
     val chapterCount: Int? = null,
+    val progressPercent: Double = 0.0,
 ) {
     init {
         require(resourceId.isNotBlank())
@@ -47,6 +48,7 @@ data class ReaderBootstrapResource(
         require(durationMillis == null || durationMillis >= 0)
         require(trackCount == null || trackCount >= 0)
         require(chapterCount == null || chapterCount >= 0)
+        require(progressPercent in 0.0..100.0)
     }
 }
 

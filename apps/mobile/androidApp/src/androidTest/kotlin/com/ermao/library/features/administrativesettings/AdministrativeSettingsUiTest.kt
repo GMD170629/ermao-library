@@ -1,5 +1,6 @@
 package com.ermao.library.features.administrativesettings
 
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -7,17 +8,21 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -156,19 +161,88 @@ class AdministrativeSettingsUiTest {
             }
         }
         compose.onNodeWithText("Outgoing mail (SMTP)").assertIsDisplayed()
+        compose.onNodeWithText("Me").assertIsDisplayed()
         compose.onNodeWithTag("administrative-email-tabs").assertDoesNotExist()
         compose.onNodeWithText("Kindle email address").assertDoesNotExist()
         compose.onNodeWithText("SMTP host").assertIsDisplayed()
         saveFixtureDisplay("settings-ui", "smtp")
         compose.onNodeWithText("smtp.example.test").performTextReplacement("mail.example.test")
+        compose.onNodeWithText("587").performTextReplacement("465")
+        val encryption = compose.onNodeWithTag("administrative-choice-Encryption")
+        encryption.performScrollTo().performClick()
+        compose.onNodeWithTag("settings-choice-Encryption-1").assertIsSelected()
+        saveFixtureDisplay("settings-ui", "smtp-encryption")
+        compose.onNode(hasTestTag("settings-action-back") and hasAnyAncestor(hasTestTag("settings-choice-sheet")))
+            .performClick()
+        compose.onNodeWithTag("settings-choice-sheet").assertDoesNotExist()
+        encryption.performScrollTo().performClick()
+        compose.onNodeWithTag("settings-choice-Encryption-1").assertIsSelected()
+        compose.onNodeWithTag("settings-choice-Encryption-2").performClick()
+        compose.onNodeWithText("mail.example.test").assertExists()
+        compose.onNodeWithText("465").assertExists()
+        compose.onNodeWithTag("settings-choice-sheet").assertDoesNotExist()
+        compose.runOnIdle { assertTrue(commands.isEmpty()) }
         compose.onNodeWithText("Send test email").performScrollTo().performClick()
         compose.onNodeWithTag("administrative-save-SaveSmtp").performClick()
         compose.runOnIdle {
             assertTrue(commands.size == 2)
             assertTrue((commands.first() as AdministrativeCommand.TestSmtp).settings.host == "mail.example.test")
-            assertTrue((commands.last() as AdministrativeCommand.SaveSmtp).settings.host == "mail.example.test")
+            val saved = (commands.last() as AdministrativeCommand.SaveSmtp).settings
+            assertTrue(saved.host == "mail.example.test")
+            assertTrue(saved.port == 465 && saved.encryption == SmtpEncryption.Tls)
             assertTrue(commands.all { it.ownerRoute == AdministrativeSettingsRoute.EmailKindle(EmailKindleTab.Smtp) })
         }
+    }
+
+    @Test
+    fun smtpFormStaysInPlaceAfterFlingingToEitherEnd() {
+        var dismissals = 0
+        compose.setContent {
+            WarmPageTheme {
+                SmtpSettingsScreen(
+                    state = AdministrativePageState(
+                        AdministrativePagePhase.Content,
+                        SmtpSettings("", 587, SmtpEncryption.StartTls, "", "", false, "", null),
+                        null, false,
+                    ),
+                    locale = AdministrativeLocale.ZhCn,
+                    onCommand = { error("Scrolling must not submit the form") },
+                    onRetry = {},
+                    onBack = { dismissals++ },
+                )
+            }
+        }
+        val body = compose.onNodeWithTag("settings-page-scroll")
+        val title = compose.onNodeWithText("发件服务（SMTP）")
+        val save = compose.onNodeWithTag("administrative-save-SaveSmtp")
+        val titleTop = title.getUnclippedBoundsInRoot().top
+        val saveTop = save.getUnclippedBoundsInRoot().top
+
+        // Keep the clock bounded so a sheet endlessly settling between anchors fails promptly.
+        fun assertSettled() {
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.runOnIdle { assertTrue("Scrolling the form closed the sheet", dismissals == 0) }
+            repeat(6) {
+                compose.mainClock.advanceTimeBy(64)
+                val top = title.getUnclippedBoundsInRoot().top
+                assertTrue("SMTP title moved from $titleTop to $top", abs((top - titleTop).value) < 1f)
+                assertTrue(abs((save.getUnclippedBoundsInRoot().top - saveTop).value) < 1f)
+            }
+        }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            body.performTouchInput { swipeUp(startY = bottom * 0.84f, endY = bottom * 0.18f, durationMillis = 350) }
+            assertSettled()
+            compose.onNodeWithText("发送测试邮件").assertIsDisplayed()
+            body.performTouchInput { swipeDown(startY = bottom * 0.16f, endY = bottom * 0.82f, durationMillis = 350) }
+            assertSettled()
+            compose.onNodeWithText("SMTP 主机").assertIsDisplayed()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        body.performTouchInput { swipeDown() }
+        compose.runOnIdle { assertTrue("A fresh pull from the top should dismiss once", dismissals == 1) }
     }
 
     @Test
@@ -212,6 +286,7 @@ class AdministrativeSettingsUiTest {
         saveFixtureDisplay("settings-ui", "kindle-zh")
         compose.runOnIdle { showSender.value = true }
         compose.onNodeWithText("发件服务（SMTP）").assertIsDisplayed()
+        compose.onNodeWithText("我的").assertIsDisplayed()
         compose.onNodeWithText("SMTP 主机").assertIsDisplayed()
         compose.onNodeWithTag("administrative-save-SaveSmtp").assertIsNotEnabled()
         compose.onNodeWithText("Kindle 收件邮箱").assertDoesNotExist()
@@ -350,5 +425,70 @@ class AdministrativeSettingsUiTest {
         compose.onNodeWithText("running.epub").assertDoesNotExist()
         compose.onNodeWithText("failed.epub").assertIsDisplayed()
         compose.onNodeWithText("completed.epub").assertDoesNotExist()
+    }
+
+    @Test
+    fun editingUserKeepsParentPositionAndCancellingDiscardKeepsDraft() {
+        val locale = AdministrativeLocale.EnUs
+        val users = (1..24).map { AdministrativeUser("$it", "Reader $it", "reader$it", UserRole.Member, true, locale) }
+        val routes = mutableStateListOf<AdministrativeSettingsRoute>(AdministrativeSettingsRoute.Users)
+        val loaded = mutableListOf<AdministrativeSettingsRoute>()
+        val context = AdministrativeSettingsContext("profile", "server", "admin", locale,
+            setOf(AdministrativeCapability.ManageUsers))
+        val viewModel = AdministrativeSettingsViewModel(
+            repository = object : AdministrativeSettingsRepository {
+                override suspend fun load(
+                    context: AdministrativeSettingsContext, route: AdministrativeSettingsRoute,
+                ): AdministrativeResult<AdministrativePageSnapshot> {
+                    loaded += route
+                    return AdministrativeResult.Content(when (route) {
+                        AdministrativeSettingsRoute.Users -> UsersSnapshot(users, 1, 1, users.size)
+                        is AdministrativeSettingsRoute.UserEdit ->
+                            UserEditorSnapshot(users.last(), false, false, emptySet())
+                        else -> error("Unexpected route $route")
+                    })
+                }
+
+                override suspend fun execute(
+                    context: AdministrativeSettingsContext, command: AdministrativeCommand,
+                ): AdministrativeResult<AdministrativeCommandReceipt> = error("Discard must not submit $command")
+            },
+            context = context,
+            sideEffects = AdministrativeSettingsSideEffects { error("Unexpected reauthentication") },
+        )
+        val actions = object : AdministrativeSettingsSystemActions {
+            override fun saveExport(file: AdministrativeExportFile) = error("Unexpected export")
+            override fun copyText(text: String) = error("Unexpected copy")
+            override fun shareText(text: String) = error("Unexpected share")
+        }
+        compose.setContent {
+            WarmPageTheme {
+                AdministrativeSettingsDestination(
+                    routes.toList(), viewModel, locale, context.capabilities, actions,
+                    onNavigate = { routes.add(it) }, onReplace = { error("Unexpected replacement") },
+                    onBack = { routes.removeAt(routes.lastIndex) },
+                )
+            }
+        }
+        val last = compose.onNodeWithTag("administrative-user-24")
+        last.performScrollTo().assertIsDisplayed()
+        val initialTop = last.getUnclippedBoundsInRoot().top
+        saveFixtureDisplay("settings-ui", "users-list")
+        last.performClick()
+        val editing = hasAnyAncestor(hasTestTag("administrative-page-EditUser"))
+        compose.onNode(editing and hasText("Reader 24")).performTextReplacement("Reader draft")
+        compose.onNode(editing and hasTestTag("settings-action-close")).performClick()
+        compose.onNodeWithText(AdministrativeCopy.Cancel.text(locale)).performClick()
+        compose.onNodeWithText("Reader draft").assertExists()
+        saveFixtureDisplay("settings-ui", "user-draft")
+        compose.onNode(editing and hasTestTag("settings-action-back")).performClick()
+        compose.onNodeWithText(AdministrativeCopy.DiscardChanges.text(locale)).performClick()
+        compose.onNodeWithTag("administrative-page-EditUser").assertDoesNotExist()
+        last.assertIsDisplayed()
+        assertTrue(abs((last.getUnclippedBoundsInRoot().top - initialTop).value) < 1f)
+        compose.runOnIdle {
+            assertTrue(routes.single() == AdministrativeSettingsRoute.Users)
+            assertTrue(loaded == listOf(AdministrativeSettingsRoute.Users, AdministrativeSettingsRoute.UserEdit("24")))
+        }
     }
 }

@@ -27,6 +27,10 @@ export type ReadiumPublication = Readonly<{
  * archive adapters build this value before a `Manifest` exists, while the
  * navigator consumes the nested hierarchy through the generated manifest.
  */
+export const publicationNavigationRoles = ['pageList', 'loi', 'lot', 'loa', 'lov'] as const;
+export type PublicationNavigationRole = typeof publicationNavigationRoles[number];
+export type PublicationDirectory = Partial<Record<PublicationNavigationRole, Array<{ href: string; title: string }>>>;
+
 export type LocalPublicationTocEntry = Readonly<{
   href: string | null;
   title: string;
@@ -144,6 +148,7 @@ export function createLocalPublication(input: Readonly<{
     read: () => Promise<Uint8Array>;
   }>[];
   toc?: readonly LocalPublicationTocEntry[];
+  directory?: PublicationDirectory;
   extraResources?: readonly Readonly<{
     href: string;
     type: string;
@@ -176,6 +181,7 @@ export function createLocalPublication(input: Readonly<{
     },
     readingOrder,
     resources: (input.extraResources ?? []).map((item) => ({ href: item.href, type: item.type })),
+    ...input.directory,
     toc: localTocLinks(toc)
   });
   if (!manifest || readingOrder.length === 0) throw new Error('PUBLICATION_STRUCTURE_INVALID');

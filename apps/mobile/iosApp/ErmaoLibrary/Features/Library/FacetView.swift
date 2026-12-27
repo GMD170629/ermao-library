@@ -117,7 +117,7 @@ struct FacetView: View {
         VStack(alignment: .leading, spacing: .space1) {
             VStack(alignment: .leading, spacing: .space1) {
                 Text(identity.name)
-                    .appTextStyle(.title)
+                    .appTextStyle(.sectionTitle)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: .space1) {
                     Text(String(format: NSLocalizedString("facet.workCount.format", comment: ""), count))
@@ -150,7 +150,7 @@ struct FacetView: View {
                         .frame(width: dynamicTypeSize >= .xxLarge ? 72 : 96)
                         VStack(alignment: .leading, spacing: .spaceHalf) {
                             Text(work.title)
-                                .appTextStyle(.headline)
+                                .appTextStyle(.callout)
                                 .foregroundStyle(theme.textPrimary)
                                 .lineLimit(2)
                             Text(work.displayAuthor)
@@ -169,6 +169,7 @@ struct FacetView: View {
                         }
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.forward")
+                            .font(.system(size: CGFloat(PanelMetrics.settingChevronSize)))
                             .foregroundStyle(theme.textTertiary)
                             .accessibilityHidden(true)
                     }

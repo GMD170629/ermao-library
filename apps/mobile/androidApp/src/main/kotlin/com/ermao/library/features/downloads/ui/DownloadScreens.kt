@@ -85,7 +85,7 @@ fun DownloadCenterScreen(
                     Icon(Icons.Outlined.Storage, null, Modifier.size(theme.components.settings.iconSize), tint = theme.colors.textSecondary)
                     Text(
                         stringResource(R.string.downloads_used_space, downloadBytes(state.totalCompletedBytes)),
-                        style = theme.typography.callout, color = theme.colors.textSecondary,
+                        style = theme.typography.label, color = theme.colors.textSecondary,
                         modifier = Modifier.testTag("downloads-storage"),
                     )
                 }
@@ -147,7 +147,7 @@ private fun DownloadBookRow(book: DownloadedBookGroup, cover: @Composable () -> 
             if (onlyStatus == DownloadManagementStatus.Completed) DownloadCompleteIcon()
             Text(
                 "${resourceCount(book)} · $summary",
-                style = theme.typography.label,
+                style = theme.typography.caption,
                 color = theme.colors.textSecondary,
             )
         }
@@ -158,7 +158,7 @@ private fun DownloadBookRow(book: DownloadedBookGroup, cover: @Composable () -> 
 private fun DownloadAuthor(book: DownloadedBookGroup) {
     val author = AuthorDisplay.label(book.author)
     if (author.isNotEmpty()) {
-        Text(author, style = WarmPageThemeValues.typography.callout, color = WarmPageThemeValues.colors.textSecondary)
+        Text(author, style = WarmPageThemeValues.typography.label, color = WarmPageThemeValues.colors.textSecondary)
     }
 }
 
@@ -228,7 +228,7 @@ fun DownloadedBookScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(theme.spacing.one)) {
                             BookIdentityTitle(book.title, modifier = Modifier.semantics { heading() })
                             DownloadAuthor(book)
-                            Text(resourceCount(book), style = theme.typography.label, color = theme.colors.textSecondary)
+                            Text(resourceCount(book), style = theme.typography.caption, color = theme.colors.textSecondary)
                         }
                     }
                 }

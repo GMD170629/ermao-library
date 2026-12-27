@@ -64,3 +64,14 @@ test('candidate text, voice and cancellation failures leave active speech intact
     }
   }
 });
+
+test('only the matching live detail action starts speech, never reload or a different account', () => {
+  const player = new ReaderSpeech();
+  const url = new URL(player.requestFromDetail('a', 'r'), 'https://example.org');
+  const token = url.searchParams.get('readAloud');
+  assert.equal(player.consumeLaunch('b', 'r', token), false);
+  assert.equal(player.consumeLaunch('a', 'x', token), false);
+  assert.equal(player.consumeLaunch('a', 'r', token), true);
+  assert.equal(player.consumeLaunch('a', 'r', token), false);
+  assert.equal(new ReaderSpeech().consumeLaunch('a', 'r', token), false);
+});

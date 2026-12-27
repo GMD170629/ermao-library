@@ -2,11 +2,11 @@ import SwiftUI
 import UIKit
 
 enum SettingsMetrics {
-    static let rowMinimumHeight = CGFloat(GeneratedDesignTokens.Settings.rowMinimumHeight)
+    static let rowMinimumHeight = CGFloat(PanelMetrics.settingRowHeight)
     static let horizontalInset = CGFloat(GeneratedDesignTokens.Settings.horizontalInset)
-    static let verticalInset = CGFloat(GeneratedDesignTokens.Settings.verticalInset)
-    static let iconSlotSize = CGFloat(GeneratedDesignTokens.Settings.iconSlotSize)
-    static let iconSize = CGFloat(GeneratedDesignTokens.Settings.iconSize)
+    static let verticalInset = CGFloat.spaceHalf
+    static let iconSlotSize = CGFloat(PanelMetrics.settingIconSize)
+    static let iconSize = CGFloat(PanelMetrics.settingIconSize)
     static let iconTitleSpacing = CGFloat(GeneratedDesignTokens.Settings.iconTitleSpacing)
     static let trailingSlotWidth = CGFloat(GeneratedDesignTokens.Settings.trailingSlotWidth)
     static let sectionSpacing = CGFloat(GeneratedDesignTokens.Settings.sectionSpacing)
@@ -107,7 +107,7 @@ struct SettingsRowLabel: View {
         HStack(spacing: SettingsMetrics.iconTitleSpacing) {
             AppRowIcon(systemImage: systemImage)
             Text(LocalizedStringKey(titleKey))
-                .font(.body)
+                .appTextStyle(.callout)
                 .foregroundStyle(theme.textPrimary)
         }
     }
@@ -118,7 +118,7 @@ struct SettingsChevron: View {
 
     var body: some View {
         Image(systemName: "chevron.forward")
-            .font(.caption.weight(.semibold))
+            .font(.system(size: CGFloat(PanelMetrics.settingChevronSize), weight: .medium))
             .foregroundStyle(theme.textTertiary)
             .frame(width: SettingsMetrics.trailingSlotWidth)
             .accessibilityHidden(true)
@@ -144,7 +144,7 @@ struct SettingsSectionHeader: View {
 
     var body: some View {
         title
-            .font(.footnote.weight(.semibold))
+            .appTextStyle(.headline)
             .foregroundStyle(theme.textSecondary)
             .textCase(nil)
             .padding(.bottom, SettingsMetrics.sectionHeaderBottomSpacing)
@@ -171,14 +171,38 @@ struct SettingsSection<Content: View>: View {
     }
 }
 
+private struct SettingsRowText: View {
+    let title: Text
+    let detail: Text?
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        if let detail {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: .space1) {
+                    title.appTextStyle(.callout).foregroundStyle(theme.textPrimary).fixedSize()
+                    Spacer(minLength: 0)
+                    detail.appTextStyle(.label).foregroundStyle(theme.textSecondary).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: .spaceHalf) {
+                    title.appTextStyle(.callout).foregroundStyle(theme.textPrimary)
+                    detail.appTextStyle(.label).foregroundStyle(theme.textSecondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .multilineTextAlignment(.leading)
+            }
+        } else {
+            title.appTextStyle(.callout).foregroundStyle(theme.textPrimary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 struct SettingsNavigationRow: View {
     let title: Text
     let status: Text?
     let systemImage: String
     let action: @MainActor () -> Void
-
-    @Environment(\.appTheme) private var theme
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(
         _ titleKey: LocalizedStringKey,
@@ -220,32 +244,7 @@ struct SettingsNavigationRow: View {
         Button(action: action) {
             HStack(spacing: SettingsMetrics.iconTitleSpacing) {
                 AppRowIcon(systemImage: systemImage)
-                if dynamicTypeSize.isAccessibilitySize, let status {
-                    VStack(alignment: .leading, spacing: .spaceHalf) {
-                        title
-                            .font(.body)
-                            .foregroundStyle(theme.textPrimary)
-                        status
-                            .font(.subheadline)
-                            .foregroundStyle(theme.textSecondary)
-                            .lineLimit(2)
-                    }
-                    Spacer(minLength: .space1)
-                } else {
-                    title
-                        .font(.body)
-                        .foregroundStyle(theme.textPrimary)
-                        .lineLimit(1)
-                    Spacer(minLength: .space1)
-                    if let status {
-                        status
-                            .font(.subheadline)
-                            .foregroundStyle(theme.textSecondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .multilineTextAlignment(.trailing)
-                    }
-                }
+                SettingsRowText(title: title, detail: status)
                 SettingsChevron()
             }
             .frame(minHeight: SettingsMetrics.rowContentMinimumHeight)
@@ -266,9 +265,6 @@ struct SettingsValueRow: View {
     let value: Text
     let systemImage: String?
 
-    @Environment(\.appTheme) private var theme
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
     init(_ titleKey: LocalizedStringKey, value: String, systemImage: String? = nil) {
         title = Text(titleKey)
         self.value = Text(verbatim: value)
@@ -286,21 +282,7 @@ struct SettingsValueRow: View {
             if let systemImage {
                 AppRowIcon(systemImage: systemImage)
             }
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: .spaceHalf) {
-                    title.font(.body).foregroundStyle(theme.textPrimary)
-                    value.font(.subheadline).foregroundStyle(theme.textSecondary)
-                }
-                Spacer(minLength: 0)
-            } else {
-                title.font(.body).foregroundStyle(theme.textPrimary)
-                Spacer(minLength: .space1)
-                value
-                    .font(.subheadline)
-                    .foregroundStyle(theme.textSecondary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.trailing)
-            }
+            SettingsRowText(title: title, detail: value)
         }
         .frame(minHeight: SettingsMetrics.rowContentMinimumHeight)
         .listRowInsets(SettingsMetrics.rowInsets)
@@ -310,40 +292,40 @@ struct SettingsValueRow: View {
     }
 }
 
-struct SettingsPickerRow<SelectionValue: Hashable, Options: View>: View {
-    let title: Text
-    let systemImage: String?
-    @Binding var selection: SelectionValue
-    let options: Options
-
-    init(
-        _ titleKey: LocalizedStringKey,
-        systemImage: String? = nil,
-        selection: Binding<SelectionValue>,
-        @ViewBuilder options: () -> Options
-    ) {
-        title = Text(titleKey)
-        self.systemImage = systemImage
-        _selection = selection
-        self.options = options()
-    }
+/// Draft selection belongs to the caller. Closing this sheet without a choice never writes to it.
+struct SettingsChoiceRow<Value: Hashable>: View {
+    let title: String
+    let systemImage: String
+    let options: [Value]
+    @Binding var selection: Value
+    let label: (Value) -> String
+    var onOpen: (() -> Void)?
+    var onReturn: (() -> Void)?
+    @State private var presented = false
+    @AccessibilityFocusState private var focused: Bool
 
     var body: some View {
-        let separatorLeading = systemImage == nil ? 0 : SettingsMetrics.separatorLeading
-        Picker(selection: $selection) {
-            options
-        } label: {
-            HStack(spacing: SettingsMetrics.iconTitleSpacing) {
-                if let systemImage {
-                    AppRowIcon(systemImage: systemImage)
-                }
-                title.font(.body)
-            }
+        SettingsNavigationRow(verbatim: title, status: label(selection), systemImage: systemImage) {
+            onOpen?()
+            presented = true
         }
-        .frame(minHeight: SettingsMetrics.rowContentMinimumHeight)
-        .listRowInsets(SettingsMetrics.rowInsets)
-        .alignmentGuide(.listRowSeparatorLeading) { _ in
-            separatorLeading
+        .accessibilityFocused($focused)
+        .sheet(isPresented: $presented, onDismiss: {
+            onReturn?()
+            focused = true
+        }) {
+            CompactActionSheet(title: Text(verbatim: title)) {
+                PanelGroup {
+                    ForEach(options, id: \.self) { option in
+                        if option != options.first { Divider() }
+                        AppSelectionRow(Text(verbatim: label(option)), systemImage: systemImage, selected: selection == option) {
+                            selection = option
+                            presented = false
+                        }
+                        .padding(.vertical, .spaceHalf)
+                    }
+                }
+            }
         }
     }
 }
@@ -375,10 +357,10 @@ struct SettingsToggleRow: View {
                     AppRowIcon(systemImage: systemImage)
                 }
                 VStack(alignment: .leading, spacing: .spaceHalf) {
-                    title.font(.body)
+                    title.appTextStyle(.callout)
                     if let subtitle, !subtitle.isEmpty {
                         Text(verbatim: subtitle)
-                            .font(.caption)
+                            .appTextStyle(.label)
                             .foregroundStyle(theme.textSecondary)
                             .lineLimit(2)
                             .truncationMode(.middle)
@@ -412,7 +394,7 @@ struct SettingsFieldRow<Field: View>: View {
         LabeledContent {
             field
         } label: {
-            label.font(.body)
+            label.appTextStyle(.callout)
         }
         .frame(minHeight: SettingsMetrics.rowContentMinimumHeight)
         .listRowInsets(SettingsMetrics.rowInsets)
@@ -428,95 +410,71 @@ struct SettingsFieldRow<Field: View>: View {
 /// pickers, toggles and other controls should use their dedicated row types.
 struct SettingsTextInputRow<Field: View>: View {
     private let label: Text
+    private let systemImage: String?
     private let field: Field
 
-    init(_ labelKey: LocalizedStringKey, @ViewBuilder field: () -> Field) {
+    init(_ labelKey: LocalizedStringKey, systemImage: String? = nil, @ViewBuilder field: () -> Field) {
         label = Text(labelKey)
+        self.systemImage = systemImage
         self.field = field()
     }
 
-    init(verbatim label: String, @ViewBuilder field: () -> Field) {
+    init(verbatim label: String, systemImage: String? = nil, @ViewBuilder field: () -> Field) {
         self.label = Text(verbatim: label)
+        self.systemImage = systemImage
         self.field = field()
     }
 
     var body: some View {
-        LabeledContent {
-            field
-                .multilineTextAlignment(.trailing)
-        } label: {
-            label.font(.body)
+        HStack(spacing: SettingsMetrics.iconTitleSpacing) {
+            if let systemImage { AppRowIcon(systemImage: systemImage) }
+            LabeledContent {
+                field.appTextStyle(.label).multilineTextAlignment(.trailing)
+                    .frame(minHeight: .iosMinimumTouchTarget)
+            } label: {
+                label.appTextStyle(.callout)
+            }
         }
         .frame(minHeight: SettingsMetrics.rowContentMinimumHeight)
         .listRowInsets(SettingsMetrics.rowInsets)
-        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
-    }
-}
-
-/// Shared segmented control treatment for settings pages that contain more
-/// than one independent form. The selected tab owns the trailing save action.
-struct SettingsTabPicker<SelectionValue: Hashable, Options: View>: View {
-    private let title: Text
-    @Binding private var selection: SelectionValue
-    private let options: Options
-
-    init(
-        _ titleKey: LocalizedStringKey,
-        selection: Binding<SelectionValue>,
-        @ViewBuilder options: () -> Options
-    ) {
-        title = Text(titleKey)
-        _selection = selection
-        self.options = options()
-    }
-
-    init(
-        verbatim title: String,
-        selection: Binding<SelectionValue>,
-        @ViewBuilder options: () -> Options
-    ) {
-        self.title = Text(verbatim: title)
-        _selection = selection
-        self.options = options()
-    }
-
-    var body: some View {
-        Picker(selection: $selection) {
-            options
-        } label: {
-            title
-        }
-        .appSegmentBar()
-        .accessibilityLabel(title)
+        .alignmentGuide(.listRowSeparatorLeading) { _ in systemImage == nil ? 0 : SettingsMetrics.separatorLeading }
     }
 }
 
 struct SettingsActionRow: View {
     let title: Text
+    let systemImage: String?
     let role: ButtonRole?
     let action: @MainActor () -> Void
 
-    init(_ titleKey: LocalizedStringKey, role: ButtonRole? = nil, action: @escaping @MainActor () -> Void) {
+    init(_ titleKey: LocalizedStringKey, systemImage: String? = nil, role: ButtonRole? = nil, action: @escaping @MainActor () -> Void) {
         title = Text(titleKey)
+        self.systemImage = systemImage
         self.role = role
         self.action = action
     }
 
-    init(verbatim title: String, role: ButtonRole? = nil, action: @escaping @MainActor () -> Void) {
+    init(verbatim title: String, systemImage: String? = nil, role: ButtonRole? = nil, action: @escaping @MainActor () -> Void) {
         self.title = Text(verbatim: title)
+        self.systemImage = systemImage
         self.role = role
         self.action = action
     }
 
     var body: some View {
         Button(role: role, action: action) {
-            title
-                .font(.body)
+            HStack(spacing: SettingsMetrics.iconTitleSpacing) {
+                if let systemImage {
+                    Image(systemName: systemImage).font(.system(size: SettingsMetrics.iconSize))
+                        .frame(width: SettingsMetrics.iconSlotSize).accessibilityHidden(true)
+                }
+                title.appTextStyle(.callout)
+            }
                 .frame(maxWidth: .infinity, minHeight: SettingsMetrics.rowContentMinimumHeight, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .listRowInsets(SettingsMetrics.rowInsets)
-        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+        .alignmentGuide(.listRowSeparatorLeading) { _ in systemImage == nil ? 0 : SettingsMetrics.separatorLeading }
     }
 }
 
@@ -598,13 +556,22 @@ struct SettingsBottomActionBar: View {
     var body: some View {
         Button(action: action) {
             ZStack {
-                title.font(.body.weight(.semibold)).opacity(working ? 0 : 1)
+                Label {
+                    title.appTextStyle(.callout)
+                } icon: {
+                    Image(systemName: destructive ? "trash" : "checkmark")
+                        .font(.system(size: CGFloat(PanelMetrics.settingIconSize)))
+                }
+                .opacity(working ? 0 : 1)
                 if working { ProgressView().tint(theme.onAction) }
             }
             .frame(maxWidth: .infinity, minHeight: SettingsMetrics.bottomActionHeight)
+            .foregroundStyle(theme.onAction)
+            .background(destructive ? theme.danger : theme.actionAccent,
+                        in: RoundedRectangle(cornerRadius: CGFloat(GeneratedDesignTokens.Radii.control)))
         }
-        .buttonStyle(.borderedProminent)
-        .tint(destructive ? .red : theme.actionAccent)
+        .buttonStyle(.plain)
+        .opacity(disabled && !working ? 0.48 : 1)
         .disabled(disabled || working)
         .padding(.horizontal, SettingsMetrics.horizontalInset)
         .padding(.vertical, .space1)
@@ -635,17 +602,18 @@ struct SettingsScreen<Content: View>: View {
 }
 
 private struct SettingsAlertModifier: ViewModifier {
+    @Environment(\.isCurrentSettingsLayer) private var active
     @ObservedObject var viewModel: SettingsViewModel
 
     func body(content: Content) -> some View {
-        content.alert(item: alertBinding) { alert in
-            Alert(
-                title: Text(LocalizedStringKey(alert.titleKey)),
-                message: alertMessage(alert),
-                dismissButton: .default(Text("common.ok")) {
-                    viewModel.dismissAlert()
+        content.sheet(item: alertBinding) { alert in
+            CompactActionSheet(title: Text(LocalizedStringKey(alert.titleKey))) {
+                alertMessage(alert).appTextStyle(.callout).frame(maxWidth: .infinity, alignment: .leading)
+                Button { viewModel.dismissAlert() } label: {
+                    Label("common.ok", systemImage: "checkmark")
                 }
-            )
+                .buttonStyle(PanelActionStyle())
+            }
         }
     }
 
@@ -657,9 +625,9 @@ private struct SettingsAlertModifier: ViewModifier {
 
     private var alertBinding: Binding<SettingsAlert?> {
         Binding(
-            get: { viewModel.alert },
+            get: { active ? viewModel.alert : nil },
             set: { value in
-                if value == nil { viewModel.dismissAlert() }
+                if active, value == nil { viewModel.dismissAlert() }
             }
         )
     }

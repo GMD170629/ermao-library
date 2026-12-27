@@ -46,6 +46,15 @@
         <activity
             android:name=".features.reader.presentation.ReaderActivity"
             android:exported="false" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.reader.quotes"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/reader_quote_paths" />
+        </provider>
         <service
             android:name=".features.audio.infrastructure.AndroidAudioPlaybackService"
             android:exported="true"

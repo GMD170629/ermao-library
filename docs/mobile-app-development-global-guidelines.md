@@ -24,6 +24,8 @@
 
 App Shell 使用 light-only 主题。全页唯一的实心主操作和交互文字使用 `actionAccent`。Android 主应用与「二毛样板」新版共用 `WarmPageTheme` 的配色、排版和组件度量，Android 专用色值和尺寸由视觉契约的 `androidApp` 提供。iOS 和 Web 沿用 `colors.app`。
 
+原生应用的设置行和选择控件复用视觉契约中的 `ReaderControls` 比例。图标、名称和当前值使用同一行，整行响应操作。需要换行的说明与名称对齐。首页主书名、分区标题、列表书名、网格书名、作者和进度使用各自的文字样式，随系统字号缩放。书籍封面保持原有比例和布局。
+
 Reader 另有 Day、Warm、Green、Night、Black 主题及 Reader System 模式。正文可读性、危险语义、封面宽高比、进度分离和布局度量从生成契约读取，避免在文档或代码中复制数值。
 
 Android 当前入口包括 `WarmPageTheme`、`WarmPageTokens`、`WarmPageScaffolds`、`WarmPageActions`、`WarmPageNavigation` 和 feature 内容组件；iOS 入口包括 `AppTheme`、`BrandedControls`、`ContentComponents` 和 feature views。Android `WarmPageNavigationSuite` 与 iOS 紧凑 `RootTabControls` 仍需保持系统 inset、返回、键盘和无障碍语义。
@@ -82,13 +84,14 @@ iOS 平台构建使用 `iphoneos`/`iosArm64` 工具链，设备测试和运行�
 ## 管理设置
 
 - Android 和 iOS 的「我的」页从 KMP `visibleSettingsGroups` 读取分组、顺序和可见项。手机端按 Web 设置的分组整理已有能力，下载中心和只读的当前服务器信息放在「本机」，「关于」单独收尾。
+- 从「我的」进入的个人和管理设置按已有导航栈分层展示。Android 使用 `meBackStack` 和 `WarmPageActionSheet`，iOS 使用 `RootTabPaths.me` 和 `AppActionSheet`。长表单保留可见的标题和保存入口，短选项按内容展开。返回、关闭和下滑只处理顶层，保留父层的输入、滚动位置和选择。未保存提醒、危险操作确认和各自的提交时机沿用原有规则。
 - Kindle 收件邮箱和发送队列属于用户设置。阅读服务（OPDS）与发件服务（SMTP）在系统设置中直接打开，系统日志归入系统维护。收件邮箱与 SMTP 分别加载和保存，个人「已配置」状态取自收件邮箱。
 - 用户列表、详情、新增、编辑继续复用 KMP `toManagedUser`；仅增加头像展示元数据的显式字段接纳及字符串校验，不放宽全局响应检查，也不改变 `avatarUrl` 语义。
 - `OpdsSettings.initialPublicBaseUrl` 统一管理默认地址规则，通过 `initialOpdsPublicBaseUrl` 公共接口供两端调用；已有公开地址优先，否则使用当前服务器地址并保留部署路径。后端是目录地址唯一生成者，不在 Swift 或 Android 另写规则。
 - 两端开关切换后立即提交，删除关闭确认弹窗、顶部保存按钮、未保存提示与运行状态展示。公开 URL 在键盘完成或失焦时提交，未修改的值不请求。
 - KMP `OpdsEditState` 是编辑、提交去重、提交期间锁定以及失败回退的唯一规则实现，两端通过公共接口复用。失焦提交短暂延后 150 ms，让同一次点击开关携带最新 URL 合并提交；键盘完成和开关直接提交并取消待执行的失焦任务。离开页面取消待执行任务，使用已有请求生命周期隔离过期结果。
 - 提交失败恢复已确认的开关状态并保留输入；成功采用后端返回的状态与目录地址。Android 的既有命令结果扩展为可携带已更新快照，OPDS 不再丢弃更新响应后额外 GET；其他命令保持原刷新流程。
-- “目录地址”行仅显示查看、复制图标，并提供中英文无障碍名称。查看使用系统居中弹窗展示完整地址，复制沿用系统剪贴板及已有反馈。关闭成功后隐藏此行，失败保留最近确认的地址。
+- “目录地址”行仅显示查看、复制图标，并提供中英文无障碍名称。查看时在下一层弹窗展示完整地址，复制沿用系统剪贴板及已有反馈。关闭成功后隐藏此行，失败保留最近确认的地址。
 - 系统日志、整理任务和分类每页最多 100，Kindle 保留 200；系统日志导出复用 `loadAllManagementEventsForExport` 逐页读取。
 
 ## 操作反馈
@@ -111,11 +114,17 @@ BookManagementSession 拥有结果及 notice revision，关闭元数据结果面
 
 ContentRepository 与 ContentModels 唯一拥有 Books/Series/Authors、LibrarySort/ViewMode/ReadingStatus、GroupingQuery/FacetQuery 和有界服务端分页。Books 提供搜索、排序、Grid/List、阅读状态、可移除筛选摘要；默认三列封面，窄屏或显式选择改 List。Series/Authors 为分组列表，系列 facet 按 SeriesIndex、作者按 RecentlyRead，返回保留查询上下文，不在 UI 推断身份或总数。
 
-Android 用页面搜索，iOS 用 searchable；状态筛选位于 overflow menu，关闭筛选面板后焦点返回菜单。首次／刷新失败清除旧 GET 结果并原位重试，下一页失败保留本轮页；取消或 generation 变化拒绝旧响应。授权变化先隔离旧标题、封面、进度与筛选，再按当前 namespace 请求。
+Android 用页面搜索，iOS 用 searchable。书库图书页与普通、智能书架图书页共用「显示」面板。视图即时切换，排序选中后返回面板。阅读状态点「应用」生效，关闭子层放弃未应用的选择。页首的阅读状态标签可以直接清除。进入图书详情再返回时保留筛选和浏览位置。
+
+KMP `BookDisplayPreferences` 统一生成存储键、编码和默认值。两端按服务器、账号和授权版本在设备上分别保存书库与每个书架的排序和视图。只在用户主动选择时写入，首页固定排序和窄屏自适应不改动偏好。阅读状态仅在本次浏览有效。视图切换保留已加载内容和在途请求，排序或筛选变化从第一页重新查询。
+
+首次／刷新失败清除旧 GET 结果并原位重试，下一页失败保留本轮页。取消或 generation 变化时拒绝旧响应。授权变化先隔离旧标题、封面、进度与筛选，再按当前 namespace 请求。
 
 ## 书架与合集
 
 - 根页有搜索与 All/Shelves/Collections，使用 GET /api/shelves 的完整授权摘要及服务端顺序。Shelves 包含 STATIC/SMART（含已有合集成员），Collections 仅 COLLECTION；每个 scope 独立搜索名称／描述，不搜索图书或只筛已加载页。
 - 连续行布局左侧名称／数量，右侧最多三张完整 2:3 封面和 chevron，细分隔线，无卡片／裁切；大字号减少封面以保留文字与触控目标。实际名称／封面来自服务器。
-- 合集二级显示成员书架，不直接显示图书；成员按 collectionIds 投影并重新验证详情身份。预览从成员书架取图按 bookId 去重，不逐封面请求详情。普通／智能书架用既有详情接口 pageSize=24、includeBookIds=false 顺序分页，点击图书进入来源 Tab 的既有 Book 页面。
+- 合集详情按 `collectionIds` 从完整授权摘要投影成员书架，先验证合集身份。预览取自成员书架，按 bookId 去重。搜索覆盖全部成员。
+- 普通和智能书架使用 `GET /api/shelves/{id}`，传 `pageSize=24`、`includeBookIds=false`。可选的 `sort` 与 `status` 沿用书库语义，省略排序保留书架默认顺序。服务端对授权可见成员筛选、计数和排序后分页，智能书架合并规则结果与手动成员并去重。显示选项不修改规则、书架首页或合集计数。点击图书进入来源 Tab 的既有 Book 页面。
+- 新建表单在书架与合集之间切换。「选择书架」打开下一层，可选择普通和智能书架。关闭或完成返回表单并保留名称、描述和已选成员。创建合集可以不选成员，创建普通书架时不提交合集成员，失败保留草稿。
 - 智能书架只读，未知规则引导 Web，不创建／编辑或转成普通书架；新建仅普通书架、合集及成员选择，POST 成功后刷新并进入对象。无自动创建或乐观假成功，不扩展批量整理、合集编辑／删除或离线目录缓存。空／错／无权限保留导航壳，错误原位重试。

@@ -191,7 +191,10 @@
       "required": [
         "homeHeight", "homeContentHeight", "tocPanelHeight", "notesPanelHeight",
         "appearancePanelHeight", "settingsPanelHeight", "navigationHeight", "contentInset",
-        "outerRadius", "topClearance", "compactControlHeight", "themeSwatchSize"
+        "outerRadius", "topClearance", "compactControlHeight", "themeSwatchSize",
+        "settingRowHeight", "settingIconSize", "settingLabelSize", "settingTitleSize",
+        "settingValueSize", "settingChevronSize", "settingCheckSize",
+        "settingSegmentHeight", "settingSwitchWidth", "settingSwitchHeight"
       ],
       "properties": {
         "homeHeight": { "type": "number", "exclusiveMinimum": 0 },
@@ -205,7 +208,17 @@
         "outerRadius": { "type": "number", "exclusiveMinimum": 0 },
         "topClearance": { "type": "number", "exclusiveMinimum": 0 },
         "compactControlHeight": { "type": "number", "minimum": 44 },
-        "themeSwatchSize": { "type": "number", "exclusiveMinimum": 0 }
+        "themeSwatchSize": { "type": "number", "exclusiveMinimum": 0 },
+        "settingRowHeight": { "type": "number", "exclusiveMinimum": 0 },
+        "settingIconSize": { "type": "number", "exclusiveMinimum": 0 },
+        "settingLabelSize": { "type": "number", "exclusiveMinimum": 0 },
+        "settingTitleSize": { "type": "number", "exclusiveMinimum": 0 },
+        "settingValueSize": { "type": "number", "exclusiveMinimum": 0 },
+        "settingChevronSize": { "type": "number", "exclusiveMinimum": 0 },
+        "settingCheckSize": { "type": "number", "exclusiveMinimum": 0 },
+        "settingSegmentHeight": { "type": "number", "exclusiveMinimum": 0 },
+        "settingSwitchWidth": { "type": "number", "exclusiveMinimum": 0 },
+        "settingSwitchHeight": { "type": "number", "exclusiveMinimum": 0 }
       }
     },
     "typographyRole": {

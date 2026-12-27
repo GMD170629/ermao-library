@@ -58,6 +58,7 @@ from app.modules.library.application.management_commands import (
 from app.modules.library.application.queries import (
     GetSmartShelfBookIds,
     GetSmartShelfBookPage,
+    ListShelfBooks,
     SmartShelfCriteria,
 )
 from app.modules.library.application.recognized_metadata import (
@@ -231,6 +232,12 @@ def delete_library_facet(db: Session) -> DeleteLibraryFacet:
 
 def undo_library_operation(db: Session) -> UndoLibraryOperation:
     return UndoLibraryOperation(SqlAlchemyLibraryOperationManagement(db), db)
+
+
+def shelf_books(db: Session) -> ListShelfBooks:
+    return ListShelfBooks(
+        SqlAlchemyLibraryQueries(db, reader_queries=reader_v5_library_queries(db))
+    )
 
 
 def smart_shelf_book_ids(
@@ -536,6 +543,7 @@ __all__ = [
     "resource_details",
     "resource_metadata",
     "resource_view",
+    "shelf_books",
     "smart_shelf_book_ids",
     "smart_shelf_book_page",
     "update_book",

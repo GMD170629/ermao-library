@@ -1,0 +1,13 @@
+{
+  "width": 1080,
+  "minHeight": 1350,
+  "artHeight": 504,
+  "inset": 104,
+  "sizes": [46, 56, 68],
+  "papers": [
+    { "id": "mist",  "paper": "#EFF2E9", "ink": "#183B36", "accent": "#447965" },
+    { "id": "dusk",  "paper": "#FFF2E6", "ink": "#512D36", "accent": "#B4563E" },
+    { "id": "night", "paper": "#172339", "ink": "#F7F3E5", "accent": "#EBCE99" },
+    { "id": "bough", "paper": "#FAF4E6", "ink": "#423727", "accent": "#96672D" }
+  ]
+}

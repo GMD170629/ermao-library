@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
+from app.core.authorization import AuthorizationContext
+from app.modules.library.application.book_list import ReadingState, ShelfBookSort
 from app.modules.library.application.filter_ast import (
     FilterExpression,
     parse_filter_expression,
@@ -53,6 +55,33 @@ class SmartShelfCriteria:
                 }
             ),
         )
+
+
+@dataclass(frozen=True)
+class ShelfBookQuery:
+    """An owned static shelf or its smart rules, with temporary display options."""
+
+    members: str | SmartShelfCriteria
+    page: int
+    page_size: int | None
+    sort: ShelfBookSort | None = None
+    status: ReadingState | None = None
+
+
+class ShelfBooksPort(Protocol):
+    def shelf_books(
+        self, context: AuthorizationContext, query: ShelfBookQuery,
+    ) -> tuple[list[str], int]: ...
+
+
+@dataclass(frozen=True)
+class ListShelfBooks:
+    books: ShelfBooksPort
+
+    def execute(
+        self, context: AuthorizationContext, query: ShelfBookQuery,
+    ) -> tuple[list[str], int]:
+        return self.books.shelf_books(context, query)
 
 
 class SmartShelfQueryPort(Protocol):

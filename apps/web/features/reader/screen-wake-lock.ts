@@ -1,4 +1,4 @@
-export type ScreenWakeLockSentinel = { release: () => Promise<void> };
+export type ScreenWakeLockSentinel = { release: () => Promise<void>; addEventListener?: (event: 'release', listener: () => void, options?: AddEventListenerOptions) => void };
 
 export type ScreenWakeLockPort = {
   request: (type: 'screen') => Promise<ScreenWakeLockSentinel>;
@@ -12,6 +12,7 @@ export function readerWakeLockPort(navigatorValue: Navigator): ScreenWakeLockPor
 export function createScreenWakeLockController(documentValue: Document, port: ScreenWakeLockPort) {
   let sentinel: ScreenWakeLockSentinel | null = null;
   let stopped = false;
+  let acquiring = false;
 
   const release = async () => {
     const active = sentinel;
@@ -19,8 +20,20 @@ export function createScreenWakeLockController(documentValue: Document, port: Sc
     if (active) await active.release().catch(() => undefined);
   };
   const acquire = async () => {
-    if (stopped || documentValue.visibilityState !== 'visible' || sentinel) return;
-    sentinel = await port.request('screen').catch(() => null);
+    if (stopped || documentValue.visibilityState !== 'visible' || sentinel || acquiring) return;
+    acquiring = true;
+    try {
+      const next = await port.request('screen').catch(() => null);
+      if (!next) return;
+      if (stopped || documentValue.visibilityState !== 'visible') {
+        await next.release().catch(() => undefined);
+        return;
+      }
+      sentinel = next;
+      next.addEventListener?.('release', () => {
+        if (sentinel === next) sentinel = null;
+      }, { once: true });
+    } finally { acquiring = false; }
   };
   const visibilityChanged = () => {
     if (documentValue.visibilityState === 'visible') void acquire();

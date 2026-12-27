@@ -99,6 +99,16 @@ tasks.withType<Test>().configureEach {
             "../../packages/reader-contracts/fixtures/comic-reader-semantics-v1.json",
         ).asFile.absolutePath,
     )
+    val preferencesFixture = rootProject.file("../../packages/reader-contracts/fixtures/reader-preference-layers-v1.json")
+    inputs.file(preferencesFixture)
+    inputs.file(preferencesFixture.resolveSibling("reader-device-names-v1.json"))
+    systemProperty("readerPreferenceFixturePath", preferencesFixture.absolutePath)
+    val notesFixture = rootProject.file("../../packages/reader-contracts/fixtures/reader-annotations-v1.json")
+    inputs.file(notesFixture)
+    systemProperty("readerNotesFixturePath", notesFixture.absolutePath)
+    val outlineFixture = rootProject.file("../../packages/reader-contracts/fixtures/reader-outline-v1.json")
+    inputs.file(outlineFixture)
+    systemProperty("readerOutlineFixturePath", outlineFixture.absolutePath)
     systemProperty(
         "readerV5FixtureRoot",
         rootProject.layout.projectDirectory.dir(

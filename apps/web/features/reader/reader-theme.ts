@@ -1,10 +1,12 @@
-import type { ReaderTheme } from '@shuku/reader-core';
+import { activeReaderTheme, rememberedReaderTheme, type ReaderPersonalization, type ReaderTheme } from '@shuku/reader-core';
 import { visualTokens } from '../../generated/visual-tokens';
 
 export const DEFAULT_READER_THEME: ReaderTheme = 'warm';
 
 type ReaderThemeSurface = {
   background: string;
+  panel: string;
+  panelText: string;
   color: string;
   link: string;
   accent: string;
@@ -25,6 +27,8 @@ function readerSurface(theme: ReaderTheme): ReaderThemeSurface {
   const palette = visualTokens.reader.themes[theme];
   return {
     background: palette.canvas,
+    panel: palette.surface,
+    panelText: palette.textPrimary,
     color: palette.textPrimary,
     link: palette.link,
     accent: palette.accent,
@@ -45,7 +49,17 @@ export function isDarkReaderTheme(theme: ReaderTheme) {
   return readerThemeSurfaces[theme].colorScheme === 'dark';
 }
 
-export function resolveReaderTheme(theme: ReaderTheme, mode: 'manual' | 'system', systemDark: boolean): ReaderTheme {
+export function readerTextSurface(theme: ReaderTheme, personal: ReaderPersonalization) {
+  const surface = readerThemeSurfaces[theme];
+  const active = activeReaderTheme(personal, theme);
+  return active ? {
+    ...surface, background: active.background, color: active.color, link: active.link,
+    panel: active.panel || surface.panel, panelText: active.panelText || surface.panelText,
+    accent: active.accent || surface.accent
+  } : surface;
+}
+
+export function resolveReaderTheme(theme: ReaderTheme, mode: 'manual' | 'system', systemDark: boolean, personal?: ReaderPersonalization): ReaderTheme {
   if (mode === 'manual') return theme;
-  return systemDark ? 'night' : 'day';
+  return personal ? rememberedReaderTheme(personal, systemDark) : systemDark ? 'night' : 'day';
 }

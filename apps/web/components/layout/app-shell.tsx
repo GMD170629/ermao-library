@@ -15,6 +15,7 @@ import {
   Grid2X2,
   Home,
   LibraryBig,
+  NotebookPen,
   Plus,
   Search,
   X
@@ -76,7 +77,8 @@ import { isAppLocale } from '@/i18n/config';
 import { I18nText, useI18n as useAttributeI18n, useSystemLocaleFallback } from '@/i18n/provider';
 
 const primaryNavItems = [
-  { href: '/', icon: Home, label: '首页' }
+  { href: '/', icon: Home, label: '首页' },
+  { href: '/notes', icon: NotebookPen, label: '阅读笔记' }
 ];
 
 const libraryNavItems = [

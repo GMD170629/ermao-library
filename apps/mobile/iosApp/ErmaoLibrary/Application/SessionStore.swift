@@ -19,6 +19,7 @@ final class SessionStore: ObservableObject {
     @Published var password = ""
     @Published private(set) var mobile = MobileAccessState()
 
+    @Published private(set) var networkRevision = 0
     private let pathMonitor = NWPathMonitor()
     private var preferLocal = true
     private var pendingAccess: MobileAccessRequest?
@@ -353,7 +354,10 @@ final class SessionStore: ObservableObject {
                 self.preferLocal = local
                 guard self.snapshot.phase == .authenticated, !self.isPerformingOperation,
                       self.pendingAccess == nil else { return }
-                self.perform { [runtime = self.runtime] in try await runtime.networkChanged(preferLocal: local) }
+                self.perform(
+                    { [runtime = self.runtime] in try await runtime.networkChanged(preferLocal: local) },
+                    onSuccess: { [weak self] _ in self?.networkRevision += 1 }
+                )
             }
         }
         pathMonitor.start(queue: DispatchQueue(label: "com.ermao.library.network"))

@@ -149,7 +149,7 @@ class ReaderLaunchCoordinator(
         ReaderFormatSupport.deliveryMode(readerType.name, format)
 }
 
-private fun AppErrorKind.allowsVerifiedOfflineReaderFallback(): Boolean = this in setOf(
+internal fun AppErrorKind.allowsVerifiedOfflineReaderFallback(): Boolean = this in setOf(
     AppErrorKind.NetworkUnavailable,
     AppErrorKind.Timeout,
     AppErrorKind.TlsFailure,

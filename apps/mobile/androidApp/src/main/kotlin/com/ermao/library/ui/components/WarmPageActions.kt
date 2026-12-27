@@ -107,6 +107,7 @@ fun WarmPageIconAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    tint: Color? = null,
 ) {
     val theme = WarmPageThemeValues
     IconButton(
@@ -117,7 +118,7 @@ fun WarmPageIconAction(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (enabled) theme.colors.textPrimary else theme.colors.textTertiary,
+            tint = if (enabled) tint ?: theme.colors.textPrimary else theme.colors.textTertiary,
             modifier = Modifier.size(theme.components.controls.iconSize),
         )
     }

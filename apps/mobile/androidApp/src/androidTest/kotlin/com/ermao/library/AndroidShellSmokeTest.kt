@@ -11,6 +11,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -81,7 +82,11 @@ import com.ermao.library.features.library.application.ScopeUiState
 import com.ermao.library.features.content.model.LibraryScope
 import com.ermao.library.features.content.model.BookCard
 import com.ermao.library.shared.modules.shelf.ShelfCatalogScope
-import com.ermao.library.features.content.model.WorksFilters
+import com.ermao.library.visual.saveFixtureDisplay
+import com.ermao.library.shared.modules.library.LibraryFilters
+import com.ermao.library.shared.modules.library.LibrarySort
+import com.ermao.library.shared.modules.library.LibraryViewMode
+import com.ermao.library.shared.modules.library.ReadingStatus
 import com.ermao.library.features.shelves.application.ShelfCatalogUiState
 import com.ermao.library.features.shelves.application.ShelfLoadState
 import com.ermao.library.shared.modules.shelf.ShelfCatalogEntry
@@ -170,73 +175,54 @@ class AndroidShellSmokeTest {
     }
 
     @Test
-    fun libraryFilterOpensOnlyFromOverflowAndPreservesDraftActions() {
+    fun libraryDisplayKeepsParentAndAppliesOnlyConfirmedFilters() {
         val application = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as ErmaoLibraryApplication
         val session = authenticatedSession()
-        val state = mutableStateOf(LibraryUiState())
-        val applied = mutableStateOf(WorksFilters())
+        val scope = mutableStateOf(ScopeUiState(isLoading = false))
         var applications = 0
-        var selectedSort: com.ermao.library.features.content.model.ContentSort? = null
-        var selectedView: com.ermao.library.features.content.model.ContentViewMode? = null
         composeRule.setContent {
-            WarmPageTheme(darkTheme = false) {
+            WarmPageTheme {
                 LibraryScreen(
-                    state = state.value,
-                    repository = application.contentRepository,
+                    state = LibraryUiState(scopes = mapOf(LibraryScope.Books to scope.value)),
+                    repository = CatalogNavigationRepository(application.contentRepository),
                     context = ContentRequestContext(session.profile, session.identity.namespace),
                     onSelectLibrary = {}, onQueryChanged = {}, onClearQuery = {},
-                    onSelectSort = { selectedSort = it }, onSelectViewMode = { selectedView = it },
-                    onOpenFilter = { state.value = state.value.copy(filterDraft = applied.value) },
-                    onUpdateFilterDraft = { state.value = state.value.copy(filterDraft = it) },
-                    onRemoveReadingFilter = {},
-                    onApplyFilter = {
-                        applied.value = requireNotNull(state.value.filterDraft)
-                        applications += 1
-                        state.value = state.value.copy(filterDraft = null)
-                    },
-                    onDismissFilter = { state.value = state.value.copy(filterDraft = null) },
+                    onSelectSort = { scope.value = scope.value.copy(sort = it) },
+                    onSelectViewMode = { scope.value = scope.value.copy(viewMode = it) },
+                    onApplyFilter = { scope.value = scope.value.copy(filters = LibraryFilters(it)); applications++ },
                     onOpenWork = {}, onOpenFacet = { _, _ -> }, onRetry = {}, onLoadNextPage = {},
                     onScrollAnchorChanged = { _, _ -> },
                 )
             }
         }
-        val filterLabel = application.getString(R.string.library_filter_action)
-        val unreadLabel = application.getString(R.string.reading_unread)
-        composeRule.onNodeWithTag("library-filter").assertDoesNotExist()
-        composeRule.onNodeWithText(filterLabel).assertDoesNotExist()
-        composeRule.onNodeWithTag("library-more").performClick()
-        composeRule.onNodeWithText(filterLabel).performClick()
+        composeRule.onNodeWithTag("book-display-filter").assertDoesNotExist()
+        composeRule.onNodeWithTag("book-display").performClick()
+        composeRule.onNodeWithTag("book-display-filter").performClick()
         composeRule.onNodeWithTag("library-filter-sheet").assertIsDisplayed()
-        composeRule.onNodeWithText(filterLabel).assertDoesNotExist()
-        composeRule.onNodeWithText(unreadLabel).performClick()
-        composeRule.onNodeWithTag("library-filter-cancel").assertDoesNotExist()
-        composeRule.onNodeWithTag("library-filter-clear").assertDoesNotExist()
+        composeRule.onNodeWithTag("book-filter-Unread").performClick().assertIsSelected()
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         composeRule.waitForIdle()
-        composeRule.runOnIdle { assertEquals(0, applications); assertEquals(WorksFilters(), applied.value) }
-        composeRule.onNodeWithTag("library-more").performClick()
-        composeRule.onNodeWithText(filterLabel).performClick()
-        composeRule.onNodeWithText(unreadLabel).performClick()
+        composeRule.onNodeWithTag("library-filter-sheet").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(0, applications); assertEquals(LibraryFilters(), scope.value.filters) }
+        composeRule.onNodeWithTag("book-display-filter").performClick()
+        composeRule.onNodeWithTag("book-filter-all").assertIsSelected()
+        composeRule.onNodeWithTag("book-filter-Unread").performClick()
         composeRule.onNodeWithTag("library-filter-apply").performClick()
         composeRule.runOnIdle {
             assertEquals(1, applications)
-            assertEquals(com.ermao.library.features.content.model.ReadingFilter.Unread, applied.value.reading)
+            assertEquals(ReadingStatus.Unread, scope.value.filters.readingStatus)
         }
-        composeRule.onNodeWithTag("library-more").performClick()
-        composeRule.onNodeWithText(filterLabel).performClick()
-        composeRule.onNodeWithText(unreadLabel).performClick()
-        composeRule.onNodeWithTag("library-filter-apply").performClick()
-        composeRule.runOnIdle { assertEquals(2, applications); assertEquals(WorksFilters(), applied.value) }
-        composeRule.onNodeWithTag("library-more").performClick()
-        composeRule.onNodeWithText(application.getString(R.string.library_sort_action)).performClick()
-        composeRule.onNodeWithText(application.getString(R.string.close_action)).assertDoesNotExist()
-        composeRule.onNodeWithText(application.getString(R.string.library_sort_title)).performClick()
-        composeRule.runOnIdle { assertEquals(com.ermao.library.features.content.model.ContentSort.Title, selectedSort) }
-        composeRule.onNodeWithTag("library-more").performClick()
-        composeRule.onNodeWithText(application.getString(R.string.library_view_action)).performClick()
-        composeRule.onNodeWithText(application.getString(R.string.close_action)).assertDoesNotExist()
-        composeRule.onNodeWithText(application.getString(R.string.library_view_list)).performClick()
-        composeRule.runOnIdle { assertEquals(com.ermao.library.features.content.model.ContentViewMode.List, selectedView) }
+        composeRule.onNodeWithTag("book-display-sort").performClick()
+        composeRule.onNodeWithTag("book-sort-default").assertDoesNotExist()
+        composeRule.onNodeWithTag("book-sort-Title").performClick()
+        composeRule.runOnIdle { assertEquals(LibrarySort.Title, scope.value.sort) }
+        composeRule.onNodeWithText(application.getString(R.string.library_view_list)).performClick().assertIsSelected()
+        composeRule.runOnIdle { assertEquals(LibraryViewMode.List, scope.value.viewMode) }
+        saveFixtureDisplay("shelf-catalog", "library-display")
+        composeRule.onNodeWithTag("book-display-close").performClick()
+        composeRule.onNodeWithTag("book-filter-clear").performClick()
+        composeRule.runOnIdle { assertEquals(2, applications); assertEquals(LibraryFilters(), scope.value.filters) }
+        composeRule.onNodeWithTag("book-filter-clear").assertDoesNotExist()
     }
 
     @Test
@@ -252,8 +238,7 @@ class AndroidShellSmokeTest {
                     repository = CatalogNavigationRepository(application.contentRepository),
                     context = ContentRequestContext(session.profile, session.identity.namespace),
                     onSelectLibrary = {}, onQueryChanged = {}, onClearQuery = {},
-                    onSelectSort = {}, onSelectViewMode = {}, onOpenFilter = {}, onUpdateFilterDraft = {},
-                    onRemoveReadingFilter = {}, onApplyFilter = {}, onDismissFilter = {},
+                    onSelectSort = {}, onSelectViewMode = {}, onApplyFilter = {},
                     onOpenWork = {}, onOpenFacet = { _, _ -> }, onRetry = {}, onLoadNextPage = {},
                     onScrollAnchorChanged = { _, _ -> },
                 )
@@ -300,12 +285,13 @@ class AndroidShellSmokeTest {
                     onSearch = {}, onScope = {}, onRefresh = {}, onLoadMore = {}, onBack = {},
                     onOpenShelf = {}, onOpenBook = {}, onCreate = { _, _ -> error("Cancellation must not create a shelf") },
                     onClearSaveError = {},
+                    onSelectSort = {}, onSelectViewMode = {}, onApplyFilter = {}, onScrollAnchorChanged = { _, _ -> },
                 )
             }
         }
         val prompt = composeRule.onNodeWithTag("shelves-first-create")
         prompt.assertIsDisplayed().performClick()
-        composeRule.onNodeWithText(application.getString(R.string.cancel_action)).performClick()
+        composeRule.onNodeWithTag("shelves-create-close").performClick()
         prompt.assertIsDisplayed()
         composeRule.runOnIdle { state.value = empty.copy(queries = mapOf(ShelfCatalogScope.All to "missing")) }
         prompt.assertDoesNotExist()
@@ -336,6 +322,7 @@ class AndroidShellSmokeTest {
                     context = ContentRequestContext(session.profile, session.identity.namespace),
                     onSearch = {}, onScope = {}, onRefresh = {}, onLoadMore = {}, onBack = {},
                     onOpenShelf = {}, onOpenBook = { opened.add(it) }, onCreate = { _, _ -> }, onClearSaveError = {},
+                    onSelectSort = {}, onSelectViewMode = {}, onApplyFilter = {}, onScrollAnchorChanged = { _, _ -> },
                 )
             }
         }

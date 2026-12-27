@@ -8,8 +8,25 @@
     <string name="shelves_search_collection">Search shelves in this collection</string>
     <string name="shelves_create">Create</string>
     <string name="shelves_name">Name</string>
-    <string name="shelves_description">Description (optional)</string>
-    <string name="shelves_choose_members">Include shelves</string>
+    <string name="shelves_description">Description</string>
+    <string name="shelves_required">Required</string>
+    <string name="shelves_optional">Optional</string>
+    <string name="shelves_choose_members">Choose shelves</string>
+    <string name="book_display">Display</string>
+    <string name="book_display_options">Display options</string>
+    <string name="book_display_default_order">Default order</string>
+    <string name="book_display_all">All</string>
+    <string name="book_display_none">No matching books</string>
+    <string name="book_display_none_hint">Choose another reading status or clear the filter.</string>
+    <string name="shelves_new_shelf">New shelf</string>
+    <string name="shelves_new_collection">New collection</string>
+    <string name="shelves_add_shelf">Create shelf</string>
+    <string name="shelves_add_collection">Create collection</string>
+    <string name="shelves_selected">%1$s selected</string>
+    <string name="shelves_search_members">Search shelves</string>
+    <string name="shelves_available">Available shelves</string>
+    <string name="shelves_no_members">You can create a collection without shelves.</string>
+    <string name="shelves_done">Done</string>
     <string name="shelves_create_failed">Couldn’t create. Check the name and connection before trying again.</string>
     <string name="shelves_count_books">Books: %1$s</string>
     <string name="shelves_count_smart">Smart shelf · Books: %1$s</string>
@@ -28,8 +45,6 @@
     <string name="shelves_error">Couldn’t load shelves</string>
     <string name="shelves_error_message">Check your connection and try again.</string>
     <string name="shelves_inaccessible">Shelf unavailable</string>
-    <string name="shelves_load_more">Load more books</string>
-    <string name="shelves_load_more_retry">Couldn’t load more. Retry</string>
     <string name="shelves_back">Back</string>
     <string name="shelves_refresh">Refresh</string>
     <string name="app_name">Ermao Library</string>
@@ -138,7 +153,6 @@
     <string name="home_browse_library">Browse library</string>
     <string name="home_partial_error_title">Some sections couldn’t refresh</string>
     <string name="home_partial_error_message">Available sections remain visible. Try the missing sections again.</string>
-    <string name="library_more_actions">Library display options</string>
     <string name="library_search_works_placeholder">Search title, author, or series</string>
     <string name="library_search_series_placeholder">Search series</string>
     <string name="library_search_authors_placeholder">Search authors</string>
@@ -160,7 +174,6 @@
         <item quantity="other">%1$d authors</item>
     </plurals>
     <string name="library_filter_action">Filter</string>
-    <string name="library_filter_count">Filter · %1$d</string>
     <string name="library_loading_message">Loading library results.</string>
     <string name="library_empty_works_title">No matching works</string>
     <string name="library_empty_series_title">No matching series</string>
@@ -177,7 +190,6 @@
     <string name="library_loading_more">Loading more</string>
     <string name="library_pagination_error_title">Couldn’t load more works</string>
     <string name="library_sort_heading">Sort</string>
-    <string name="library_sort_action">Sort order</string>
     <string name="library_sort_recent_added">Recently added</string>
     <string name="library_sort_recent_reading">Recently read</string>
     <string name="library_sort_title">Title</string>
@@ -185,9 +197,7 @@
     <string name="library_view_grid">Grid</string>
     <string name="library_view_list">List</string>
     <string name="library_view_heading">View</string>
-    <string name="library_view_action">View style</string>
     <string name="close_action">Close</string>
-    <string name="library_filter_title">Filter works</string>
     <string name="library_filter_reading">Reading status</string>
     <string name="library_permission_revalidating_title">Checking access</string>
     <string name="library_permission_revalidating_message">Private results are hidden while access is checked again.</string>
@@ -414,10 +424,6 @@
     <string name="reader_annotations_empty">No annotations yet.</string>
     <string name="reader_bookmarks_empty">No bookmarks yet.</string>
     <string name="reader_bookmarks_empty_hint">Save your current location to return here quickly.</string>
-    <plurals name="reader_bookmark_count">
-        <item quantity="one">%1$d bookmark</item>
-        <item quantity="other">%1$d bookmarks</item>
-    </plurals>
     <string name="reader_add_current_location">Add current location</string>
     <string name="reader_remove_current_location">Remove current location</string>
     <string name="reader_bookmarks_pending">Device first · Pending sync</string>
@@ -640,8 +646,8 @@
     <string name="reader_error_read">The reader could not read the requested book resource.</string>
     <string name="reader_preferences_save_failed">Could not save reading settings on this device. Try again.</string>
     <string name="reader_preferences_engine_failed">Unable to apply the reading settings. Try again.</string>
-    <string name="reader_advanced_collapsed">Collapsed</string>
-    <string name="reader_advanced_expanded">Expanded</string>
+    <string name="reader_setting_on">Enabled</string>
+    <string name="reader_setting_off">Disabled</string>
     <string name="audio_chapters_title">Chapters</string>
     <string name="audio_chapters_empty">No explicit chapters</string>
     <string name="audio_chapter_current">Current chapter</string>

@@ -130,6 +130,8 @@ enum class ReaderMorphology { Reflowable, Comic, Pdf }
 enum class ReaderTextAlignment(val wireValue: String) {
     @SerialName("publisher") PublisherDefault("publisher"),
     @SerialName("left") Start("left"),
+    @SerialName("center") Center("center"),
+    @SerialName("right") Right("right"),
     @SerialName("justify") Justify("justify"),
 }
 
@@ -183,6 +185,50 @@ data class ReaderOptimizationPreferences(
 )
 
 @Serializable
+enum class ReaderIllustrationFilter(val wireValue: String) {
+    @SerialName("original") Original("original"),
+    @SerialName("darken") Darken("darken"),
+    @SerialName("invert") Invert("invert"),
+}
+
+@Serializable
+data class ReaderTextDesign(
+    val wordSpacing: Double = 0.0,
+    val hyphens: Boolean = false,
+    val ligatures: Boolean = true,
+    val headingScale: Double = 1.2,
+    val ruby: Boolean = true,
+    val customMargins: Boolean = false,
+    val marginTop: Int = 16,
+    val marginBottom: Int = 16,
+    val marginLeft: Int = 16,
+    val marginRight: Int = 16,
+    val columnGap: Int = 0,
+    val optimalLineLength: Int = 0,
+    val imageFilter: ReaderIllustrationFilter = ReaderIllustrationFilter.Original,
+) {
+    init {
+        require(wordSpacing.isFinite() && wordSpacing >= 0)
+        require(headingScale.isFinite() && headingScale >= 0)
+        require(listOf(marginTop, marginRight, marginBottom, marginLeft, columnGap, optimalLineLength).all { it >= 0 })
+    }
+}
+
+@Serializable
+data class ReaderComfort(
+    val showTitle: Boolean = false,
+    val showChapter: Boolean = false,
+    val edgeLight: Boolean = false,
+    val zones: List<String> = emptyList(),
+    val keys: Map<String, String> = emptyMap(),
+) {
+    init {
+        require(zones.isEmpty() || zones.size == 9)
+        require((zones + keys.values).all { action -> ReaderPreferenceFields.actions.any { it.value == action } })
+    }
+}
+
+@Serializable
 data class ReaderEpubPreferences(
     val readingProgression: ReaderReadingProgression = ReaderReadingProgression.LeftToRight,
     val writingMode: ReaderWritingMode = ReaderWritingMode.Horizontal,
@@ -198,6 +244,15 @@ data class ReaderEpubPreferences(
     val flow: ReaderReadingMode = ReaderReadingMode.Paged,
     val typography: ReaderTypographyPreferences = ReaderTypographyPreferences(),
     val optimization: ReaderOptimizationPreferences = ReaderOptimizationPreferences(),
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val design: ReaderTextDesign = ReaderTextDesign(),
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val personal: ReaderPersonalization = ReaderPersonalization(),
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val comfort: ReaderComfort = ReaderComfort(),
 ) {
     init {
         require(fontSize in 14..30)

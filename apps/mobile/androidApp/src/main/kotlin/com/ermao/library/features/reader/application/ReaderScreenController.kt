@@ -48,7 +48,20 @@ internal data class ReaderTocNode(
 
 internal class ReaderPreferenceSaveFailure(cause: Throwable? = null) : RuntimeException("Reader preference persistence failed", cause)
 
+internal interface ReaderStyleAssets {
+    suspend fun read(id: String): ByteArray?
+    suspend fun typeface(id: String): android.graphics.Typeface?
+    suspend fun save(bytes: ByteArray): String
+    suspend fun remove(id: String)
+}
+
 internal interface ReaderScreenController {
+    val comfort: ReaderReadingComfort? get() = null
+    val textNavigation: ReaderTextNavigation? get() = null
+    val textTools: ReaderTextTools? get() = null
+    fun renameBookmark(id: String, label: String): Boolean = false
+    val styleAssets: ReaderStyleAssets? get() = null
+    suspend fun offlineReady(): Boolean = false
     val speech: com.ermao.library.features.reader.ReadAloud? get() = null
     val browsingWhileListening: StateFlow<Boolean>? get() = null
     fun playTts() = Unit
@@ -116,7 +129,7 @@ internal interface ReaderScreenController {
     }
 
     fun canApplyPreferences(updated: ReaderPreferences): Boolean {
-        if (updated == com.ermao.library.shared.modules.reader.resetReaderPreferences()) return true
+        if (updated == com.ermao.library.shared.modules.reader.ReaderStyleLibrary.reset(preferences.value)) return true
         return com.ermao.library.shared.modules.reader.changedReaderControls(preferences.value, updated).all { control ->
             com.ermao.library.shared.modules.reader.ReaderSettingsCatalog.resolveReaderControl(
                 control, morphology, capabilities, preferences.value, true, unavailableControls(preferences.value),

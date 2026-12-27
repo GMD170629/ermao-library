@@ -515,11 +515,30 @@ class ReaderTtsInstrumentedTest {
     }
 
     @Test
+    fun removedVoicesReturnToSystemDefaultWithoutChangingSpeed() {
+        val settings = com.ermao.library.features.reader.infrastructure.AndroidReaderPreferencesStore(context, "test", "removed-voices")
+        val original = settings.load()
+        try {
+            val expected = original.copy(speech = ReaderSpeechPreferences(speed = 1.25))
+            for (id in listOf("aishell3:4", "ermao:warm")) {
+                settings.save(expected.copy(speech = expected.speech.copy(voice = ReaderSpeechVoice(id, "zh-CN"))))
+                assertEquals(expected, settings.load())
+            }
+            val device = expected.copy(speech = expected.speech.copy(voice = ReaderSpeechVoice("system-voice", "zh-CN")))
+            settings.save(device)
+            assertEquals(device, settings.load())
+        } finally {
+            settings.save(original)
+        }
+    }
+
+    @Test
     fun settingsAdjustSpeedAndVoiceBeforePlaybackWithoutStartingMedia() = withReader { scenario, reader, _ ->
         val original = reader.preferences.value
         val page = reader.currentLocation.value
         scenario.onActivity { it.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE)) }
         composeRule.onNodeWithTag("reader-settings").performClick()
+        composeRule.onNodeWithTag("reader-setting-sheet-speech").performScrollTo().performClick()
         composeRule.onNodeWithTag("reader-tts-faster").performScrollTo().performClick()
         composeRule.waitUntil(10_000) { reader.preferences.value.speech.speed > original.speech.speed }
         composeRule.onNodeWithTag("reader-tts-voice").performScrollTo()
@@ -534,6 +553,8 @@ class ReaderTtsInstrumentedTest {
         assertNull(runtime.current.value)
         assertNull(runtime.candidate)
         assertEquals(page, reader.currentLocation.value)
+        composeRule.onNodeWithTag("reader-tts-voice").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader-action-back").performClick()
         composeRule.onNodeWithTag("reader-setting-control-reset").performScrollTo().performClick()
         composeRule.waitUntil(10_000) { reader.preferences.value.speech == ReaderSpeechPreferences() }
     }

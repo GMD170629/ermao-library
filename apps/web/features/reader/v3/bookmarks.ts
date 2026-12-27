@@ -1,4 +1,5 @@
 import type { ReaderPositionReport } from '@shuku/reader-core';
+import { samePublicationResource } from './adapters/readium-navigation';
 import { parseReaderV5PositionReport, readerPositionDigest } from '../../../lib/reader/v5-wire';
 
 export type ReaderBookmark = {
@@ -17,24 +18,26 @@ export function readerBookmarkId(position: ReaderPositionReport | null | undefin
   return parsed ? readerPositionDigest(parsed) : null;
 }
 
+export function parseReaderBookmarks(value: unknown): ReaderBookmark[] | null {
+  if (!Array.isArray(value)) return null;
+  const bookmarks: ReaderBookmark[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object' || !('position' in entry)
+        || !('id' in entry) || typeof entry.id !== 'string' || !entry.id.trim()
+        || entry.id.length > 5000 || !('createdAt' in entry) || typeof entry.createdAt !== 'string' || !Number.isFinite(Date.parse(entry.createdAt))
+        || !('label' in entry) || typeof entry.label !== 'string' || Array.from(entry.label).length > 500) continue;
+    const position = parseReaderV5PositionReport(entry.position);
+    if (!position) continue;
+    // Native bookmark IDs are opaque. The position digest is only our local ID generator.
+    bookmarks.push({ id: entry.id, position, label: entry.label, createdAt: entry.createdAt });
+  }
+  return bookmarks;
+}
+
 export function readReaderBookmarks(raw: string | null): ReaderBookmark[] {
   if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is ReaderBookmark => {
-      if (!item || typeof item !== 'object') return false;
-      const candidate = item as Partial<ReaderBookmark>;
-      const position = parseReaderV5PositionReport(candidate.position);
-      return typeof candidate.id === 'string'
-        && typeof candidate.label === 'string'
-        && typeof candidate.createdAt === 'string'
-        && position !== null
-        && readerBookmarkId(position) === candidate.id;
-    });
-  } catch {
-    return [];
-  }
+  try { return parseReaderBookmarks(JSON.parse(raw)) ?? []; }
+  catch { return []; }
 }
 
 export function mergeReaderBookmarks(...groups: ReaderBookmark[][]) {
@@ -52,17 +55,30 @@ export function mergeReaderBookmarks(...groups: ReaderBookmark[][]) {
 export function toggleReaderBookmark(bookmarks: ReaderBookmark[], next: Omit<ReaderBookmark, 'id'>) {
   const id = readerBookmarkId(next.position);
   if (!id) return bookmarks;
-  if (bookmarks.some((bookmark) => bookmark.id === id)) {
-    return bookmarks.filter((bookmark) => bookmark.id !== id);
+  const existing = bookmarks.find((bookmark) => readerBookmarkId(bookmark.position) === id);
+  if (existing) {
+    return removeReaderBookmark(bookmarks, existing.id);
   }
   return [...bookmarks, { ...next, id }];
 }
 
 export function hasReaderBookmark(bookmarks: ReaderBookmark[], position: ReaderPositionReport | null | undefined) {
   const id = readerBookmarkId(position);
-  return Boolean(id && bookmarks.some((bookmark) => bookmark.id === id));
+  return Boolean(id && bookmarks.some((bookmark) => readerBookmarkId(bookmark.position) === id));
 }
 
 export function removeReaderBookmark(bookmarks: ReaderBookmark[], id: string) {
   return bookmarks.filter((bookmark) => bookmark.id !== id);
+}
+
+export function bookmarkExcerpt(bookmark: ReaderBookmark) {
+  const text = bookmark.position.locator.text;
+  return text && typeof text === 'object' && 'highlight' in text && typeof text.highlight === 'string' ? text.highlight : '';
+}
+
+export function isTextBookmark(bookmark: ReaderBookmark) {
+  const { href, type } = bookmark.position.locator;
+  const current = bookmark.position.presentation.currentHref;
+  return typeof href === 'string' && !!href.trim() && typeof type === 'string' && !!type.trim()
+    && (!current || samePublicationResource(current, href));
 }

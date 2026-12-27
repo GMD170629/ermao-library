@@ -1,5 +1,7 @@
 package com.ermao.library.features.administrativesettings
 
+import androidx.compose.foundation.layout.size
+import com.ermao.library.ui.theme.WarmPageThemeValues
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,7 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CreateNewFolder
@@ -30,7 +31,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -434,11 +434,12 @@ internal fun StepperRow(
     range: IntRange,
     onChange: (Int) -> Unit,
 ) {
+    val settings = WarmPageThemeValues.components.settings
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 54.dp)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .heightIn(min = settings.rowMinimumHeight)
+            .padding(horizontal = settings.horizontalInset, vertical = WarmPageThemeValues.spacing.half),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
         Text(
@@ -449,7 +450,7 @@ internal fun StepperRow(
         )
         IconButton(onClick = { onChange(value - 1) }, enabled = value > range.first) {
             Icon(
-                Icons.Rounded.Remove,
+                Icons.Rounded.Remove, modifier = Modifier.size(settings.iconSize),
                 contentDescription = "${AdministrativeCopy.Decrease.text(locale)} $label",
             )
         }
@@ -461,7 +462,7 @@ internal fun StepperRow(
         )
         IconButton(onClick = { onChange(value + 1) }, enabled = value < range.last) {
             Icon(
-                Icons.Rounded.Add,
+                Icons.Rounded.Add, modifier = Modifier.size(settings.iconSize),
                 contentDescription = "${AdministrativeCopy.Increase.text(locale)} $label",
             )
         }

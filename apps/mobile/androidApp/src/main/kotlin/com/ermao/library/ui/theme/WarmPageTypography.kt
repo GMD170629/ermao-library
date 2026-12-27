@@ -108,7 +108,9 @@ val WarmPageTypographyTokens = with(SharedTypographyTokens) {
     copy(
         title = sectionTitle,
         sectionTitle = headline,
-        bookTitle = title,
+        bookTitle = sectionTitle,
+        headline = callout.copy(fontWeight = headline.fontWeight),
+        body = callout,
         gridTitle = label,
         button = callout.copy(fontWeight = headline.fontWeight),
     )

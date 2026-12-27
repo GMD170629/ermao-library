@@ -44,7 +44,7 @@ struct IosFb2PublicationFactory: Sendable {
                 positions: EPUBPositionsService.makeFactory(
                     reflowableStrategy: .archiveEntryLength(pageLength: 1024)
                 ),
-                search: ContentSearchService.makeFactory()
+                search: IosReaderLiteralSearch.factory()
             )
         )
     }

@@ -182,20 +182,22 @@ private struct ServerProfilesView: View {
             HStack {
                 VStack(alignment: .leading, spacing: .spaceHalf) {
                     Text(profile.displayName)
+                        .appTextStyle(.callout)
                         .foregroundStyle(theme.textPrimary)
                     Text(profile.baseURL)
-                        .font(.caption)
+                        .appTextStyle(.label)
                         .foregroundStyle(theme.textSecondary)
                         .lineLimit(1)
                 }
                 Spacer()
                 if profile.isActive {
                     Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: CGFloat(PanelMetrics.settingCheckSize)))
                         .foregroundStyle(.green)
                         .accessibilityLabel(Text("server.connection.active"))
                 }
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: CGFloat(PanelMetrics.settingChevronSize), weight: .medium))
                     .foregroundStyle(theme.textTertiary)
                     .accessibilityHidden(true)
             }

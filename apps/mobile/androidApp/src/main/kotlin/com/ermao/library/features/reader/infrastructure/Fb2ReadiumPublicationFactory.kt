@@ -58,6 +58,7 @@ internal class Fb2ReadiumPublicationFactory {
             ),
             container = CompositeContainer(containers),
             servicesBuilder = Publication.ServicesBuilder(
+                search = ::ReadiumTextSearch,
                 positions = EpubPositionsService.createFactory(),
                 content = DefaultContentService.createFactory(
                     resourceContentIteratorFactories = listOf(HtmlResourceContentIterator.Factory()),

@@ -12,6 +12,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ermao.library.ui.theme.WarmPageTheme
+import com.ermao.library.R
+import com.ermao.library.features.content.BookReadingFilterSheet
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.compose.ui.test.onNodeWithText
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,15 +37,16 @@ class LibraryFilterSheetHeaderTest {
             ) {
                 WarmPageTheme(darkTheme = false) {
                     Box(Modifier.width(320.dp)) {
-                        LibraryFilterSheetHeader(
-                            title = "Filter works",
-                        )
+                        BookReadingFilterSheet(null, {}, {})
                     }
                 }
             }
         }
 
-        compose.onNodeWithTag("library-filter-title").assertIsDisplayed()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        compose.onNodeWithText(context.getString(R.string.library_filter_reading)).assertIsDisplayed()
+        compose.onNodeWithTag("book-filter-back").assertIsDisplayed()
+        compose.onNodeWithTag("book-filter-close").assertIsDisplayed()
         compose.onNodeWithTag("library-filter-cancel").assertDoesNotExist()
         compose.onNodeWithTag("library-filter-clear").assertDoesNotExist()
     }

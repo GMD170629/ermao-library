@@ -8,7 +8,7 @@ data class ReaderBookmark(
     val createdAt: String,
 ) {
     init {
-        require(id.isNotBlank())
+        require(id.isNotBlank() && id.length <= 5000)
         require(label.length <= 500)
         require(createdAt.isNotBlank())
     }

@@ -324,6 +324,29 @@ class SettingsComponentsTest {
     }
 
     @Test
+    fun logLevelFiltersKeepEnoughRoomForTouchOnANarrowPhone() {
+        val selected = mutableStateOf("All")
+        val labels = listOf("All", "Debug", "Information", "Warning", "Failed")
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.3f)) {
+                WarmPageTheme {
+                    WarmSettingsFilterBar(
+                        labels.map { WarmSettingsFilterOption(it, it) }, selected.value,
+                        onSelect = { selected.value = it }, modifier = Modifier.width(232.dp),
+                    )
+                }
+            }
+        }
+        labels.forEach {
+            val bounds = compose.onNodeWithText(it).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue(bounds.right - bounds.left >= 48.dp && bounds.bottom - bounds.top >= 48.dp)
+        }
+        compose.onNodeWithText("Failed").performClick().assertIsSelected()
+        compose.onNodeWithText("All").assertIsNotSelected()
+    }
+
+    @Test
     fun choiceSheetExposesRadioOptionsSelectsAndDismisses() {
         val selected = mutableStateOf("one")
         val visible = mutableStateOf(true)

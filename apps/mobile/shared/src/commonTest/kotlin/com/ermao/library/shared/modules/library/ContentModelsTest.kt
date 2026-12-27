@@ -1,5 +1,11 @@
 package com.ermao.library.shared.modules.library
 
+import com.ermao.library.shared.core.network.AppError
+import com.ermao.library.shared.core.network.AppErrorKind
+import com.ermao.library.shared.modules.reader.ReaderVolumeDirectory
+import com.ermao.library.shared.modules.reader.ReaderVolumeChapter
+import com.ermao.library.shared.modules.reader.ReaderVolumeChapters
+import com.ermao.library.shared.modules.reader.ReaderNavigationTargetChapter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -271,6 +277,54 @@ class ContentModelsTest {
             assertEquals("resume", snapshot.book.continueResourceId)
             assertNull(snapshot.book.resources.firstOrNull { it.id == snapshot.book.continueResourceId })
         }
+    }
+
+    @Test fun readerVolumesArePagedAndOnlyReuseMatchingOfflineMetadata() = runBlocking {
+        val details = DetailRepository(emptyList(), node("FOLDER"))
+        var failure: AppErrorKind? = null
+        val pages = mutableListOf<Int>()
+        val repository = object : ContentRepository by details {
+            override suspend fun loadBookResources(context: ContentRequestContext, query: BookResourcePageQuery): ContentResult<BookResourcePage> {
+                failure?.let { return ContentResult.Failure(AppError(it, "TEST", "Test")) }
+                pages += query.page
+                val rows = if (query.page == 1) listOf(
+                    resource("v1").copy(completed = true),
+                    resource("hidden").copy(hidden = true),
+                    resource("other").copy(bookId = "other"),
+                ) else listOf(
+                    resource("pdf").copy(readerType = "pdf"),
+                    resource("pending").copy(readable = false),
+                    resource("v2").copy(progress = 15.0),
+                )
+                return ContentResult.Content(BookResourcePage("book", rows, query.page, 3, 6, 2))
+            }
+
+            override suspend fun loadResourceReadingUnits(context: ContentRequestContext, query: ResourceReadingUnitsQuery) =
+                ContentResult.Failure(AppError(checkNotNull(failure), "TEST", "Test"))
+        }
+        val directory = ReaderVolumeDirectory(repository, requestContext, "book")
+        val list = checkNotNull(directory.volumes(null))
+        assertEquals(listOf(1, 2), pages)
+        assertEquals(listOf("v1", "v2"), list.entries.map { it.id })
+        assertEquals(1, list.currentIndex("v2"))
+        assertEquals(70.0, list.percent("v2", 40.0))
+        assertEquals(15.0, list.entries.last().progressPercent)
+        val chapters = ReaderVolumeChapters("book", "v2", 1, 2, listOf(
+            ReaderVolumeChapter("group", "Part one", 0, null),
+            ReaderVolumeChapter("entry", "Chapter one", 1, "ch-1"),
+        ))
+        failure = AppErrorKind.NetworkUnavailable
+        assertEquals(list, directory.volumes(list.serialize()))
+        assertNull(directory.volumes(list.copy(bookId = "other").serialize()))
+        assertNull(directory.volumes("broken"))
+        val cached = checkNotNull(directory.chapters("v2", 1, chapters.serialize()))
+        assertNull(cached.entries[0].target())
+        assertEquals(ReaderNavigationTargetChapter("ch-1"), cached.entries[1].target())
+        assertNull(directory.chapters("v2", 2, chapters.serialize()))
+        assertNull(directory.chapters("v1", 1, chapters.serialize()))
+        failure = AppErrorKind.Forbidden
+        assertNull(directory.volumes(list.serialize()))
+        assertNull(directory.chapters("v2", 1, chapters.serialize()))
     }
 
     private val requestContext: ContentRequestContext

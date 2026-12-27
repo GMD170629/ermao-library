@@ -1,5 +1,6 @@
 package com.ermao.library.ui.components
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,44 +17,53 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ermao.library.R
+import com.ermao.library.design.GeneratedDesignTokens.ReaderControls as Metrics
 import com.ermao.library.ui.theme.WarmPageThemeValues
 
 /** The two stable layouts used by all mobile settings destinations. */
@@ -123,7 +133,76 @@ fun WarmSettingsScaffold(
     }
 }
 
-/** A section label and its flat group of rows. */
+/**
+ * A gesture that scrolls a form belongs to that form until release. Reaching the first
+ * field mid-drag must not turn the same gesture into a dismissal. A new pull from the
+ * top and a drag on the header still go directly to the sheet.
+ */
+private class SettingsFormScrollConnection : NestedScrollConnection {
+    private var scrolledForm = false
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (source == NestedScrollSource.UserInput && consumed.y != 0f) scrolledForm = true
+        return if (scrolledForm) Offset(0f, available.y) else Offset.Zero
+    }
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        val stopAtEdge = scrolledForm || available.y < 0f
+        scrolledForm = false
+        return if (stopAtEdge) Velocity(0f, available.y) else Velocity.Zero
+    }
+}
+
+/** Keep mode and commit actions outside the scrollable body, including when the IME is open. */
+@Composable
+fun WarmSettingsSheet(
+    title: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    parentLabel: String = stringResource(R.string.me_title),
+    expanded: Boolean = false,
+    canHide: () -> Boolean = { true },
+    dismissEnabled: Boolean = true,
+    scrollState: ScrollState = rememberScrollState(),
+    tabs: (@Composable () -> Unit)? = null,
+    actions: (@Composable RowScope.() -> Unit)? = null,
+    snackbarHost: @Composable () -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val theme = WarmPageThemeValues
+    WarmPageActionSheet(
+        title = title, onDismiss = onBack, parentLabel = parentLabel, modifier = modifier,
+        canHide = canHide, dismissEnabled = dismissEnabled, expanded = expanded, contentInset = theme.spacing.none,
+    ) {
+        Box(Modifier.fillMaxWidth().testTag("settings-page")) {
+            Column(Modifier.fillMaxWidth()) {
+                if (tabs != null) Box(Modifier.padding(horizontal = theme.components.settings.horizontalInset)) { tabs() }
+                val formGestures = if (expanded) {
+                    Modifier.nestedScroll(remember(scrollState) { SettingsFormScrollConnection() })
+                } else Modifier
+                Column(
+                    Modifier.weight(1f, fill = expanded).fillMaxWidth()
+                        .then(formGestures)
+                        .verticalScroll(scrollState)
+                        .testTag("settings-page-scroll")
+                        .padding(bottom = theme.spacing.one),
+                    content = content,
+                )
+                if (actions != null) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = theme.components.settings.horizontalInset),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = actions,
+                    )
+                }
+            }
+            Box(Modifier.align(Alignment.BottomCenter)) { snackbarHost() }
+        }
+    }
+}
+
+/** Related settings share a subtle rounded surface and fine inset dividers. */
 @Composable
 fun WarmSettingsSection(
     title: String?,
@@ -137,8 +216,8 @@ fun WarmSettingsSection(
         if (title != null) {
             Text(
                 text = title,
-                style = theme.typography.label,
-                color = theme.colors.textSecondary,
+                style = theme.typography.sectionTitle,
+                color = theme.colors.textPrimary,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
@@ -152,22 +231,31 @@ fun WarmSettingsSection(
         } else {
             Spacer(Modifier.heightIn(min = theme.components.settings.sectionSpacing))
         }
-        content()
+        WarmSettingsGroup(Modifier.padding(horizontal = theme.components.settings.horizontalInset), content)
     }
 }
+
 @Composable
-private fun SettingsLeadingIcon(icon: ImageVector, enabled: Boolean) {
+fun WarmSettingsGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val theme = WarmPageThemeValues
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(theme.radii.control))
+            .background(theme.colors.textPrimary.copy(alpha = 0.04f)),
+        content = content,
+    )
+}
+
+@Composable
+internal fun SettingsLeadingIcon(icon: ImageVector, enabled: Boolean, tint: Color? = null) {
     val theme = WarmPageThemeValues
     Box(
-        modifier = Modifier
-            .size(theme.components.settings.iconSlotSize)
-            .background(theme.colors.navigation, RoundedCornerShape(theme.radii.coverCompact)),
+        modifier = Modifier.size(theme.components.settings.iconSlotSize),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (enabled) theme.colors.textPrimary else theme.colors.textSecondary,
+            tint = if (enabled) tint ?: theme.colors.textPrimary else theme.colors.textSecondary,
             modifier = Modifier.size(theme.components.settings.iconSize),
         )
     }
@@ -184,6 +272,7 @@ fun WarmSettingsNavigationRow(
     status: String? = null,
     icon: ImageVector? = null,
     enabled: Boolean = true,
+    destructive: Boolean = false,
 ) {
     val theme = WarmPageThemeValues
     WarmSettingsRowContainer(
@@ -194,8 +283,9 @@ fun WarmSettingsNavigationRow(
         enabled = enabled,
         role = Role.Button,
     ) {
-        icon?.let { SettingsLeadingIcon(it, enabled) }
-        SettingsRowDetails(title, summary, status, enabled)
+        val tint = if (destructive && enabled) MaterialTheme.colorScheme.error else null
+        icon?.let { SettingsLeadingIcon(it, enabled, tint) }
+        SettingsRowDetails(title, summary, status, enabled, tint)
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
@@ -230,9 +320,11 @@ fun WarmSettingsValueRow(
 
 /** Let short statuses hug the trailing edge. Longer values use a full line instead of a narrow column. */
 @Composable
-private fun RowScope.SettingsRowDetails(title: String, summary: String?, value: String?, enabled: Boolean) {
+private fun RowScope.SettingsRowDetails(
+    title: String, summary: String?, value: String?, enabled: Boolean, tint: Color? = null,
+) {
     if (value.isNullOrBlank()) {
-        WarmSettingsRowText(title, summary, Modifier.weight(1f))
+        WarmSettingsRowText(title, summary, Modifier.weight(1f), titleColor = tint)
         return
     }
     val theme = WarmPageThemeValues
@@ -248,13 +340,13 @@ private fun RowScope.SettingsRowDetails(title: String, summary: String?, value: 
                 horizontalArrangement = Arrangement.spacedBy(gap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                WarmSettingsRowText(title, summary, Modifier.weight(1f))
-                Text(value, style = theme.typography.label, color = color, textAlign = TextAlign.End)
+                WarmSettingsRowText(title, summary, Modifier.weight(1f), titleColor = tint)
+                Text(value, style = theme.typography.label, fontSize = Metrics.SettingValueSize.sp, color = color, textAlign = TextAlign.End)
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(theme.spacing.half)) {
-                WarmSettingsRowText(title, summary, Modifier.fillMaxWidth())
-                Text(value, style = theme.typography.label, color = color)
+                WarmSettingsRowText(title, summary, Modifier.fillMaxWidth(), titleColor = tint)
+                Text(value, style = theme.typography.label, fontSize = Metrics.SettingValueSize.sp, color = color)
             }
         }
     }
@@ -269,6 +361,7 @@ fun WarmSettingsSwitchRow(
     modifier: Modifier = Modifier,
     supporting: String? = null,
     enabled: Boolean = true,
+    icon: ImageVector? = null,
 ) {
     val theme = WarmPageThemeValues
     WarmSettingsRowContainer(
@@ -279,15 +372,35 @@ fun WarmSettingsSwitchRow(
         role = Role.Switch,
         selectionState = checked,
     ) {
-        WarmSettingsRowText(label, supporting, Modifier.weight(1f))
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-            enabled = enabled,
-            modifier = Modifier
-                .sizeIn(minWidth = theme.components.controls.minimumTouchTarget)
-                .clearAndSetSemantics {},
-        )
+        icon?.let { SettingsLeadingIcon(it, enabled) }
+        WarmSettingsRowText(label, supporting, Modifier.weight(1f).padding(end = theme.spacing.one))
+        WarmSettingsSwitchMark(checked, enabled)
+    }
+}
+
+@Composable
+fun WarmSettingsCheckboxRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+) {
+    val theme = WarmPageThemeValues
+    WarmSettingsRowContainer(
+        modifier = modifier.heightIn(min = theme.components.settings.rowMinimumHeight),
+        onClick = { onCheckedChange(!checked) },
+        onToggle = onCheckedChange,
+        enabled = enabled,
+        role = Role.Checkbox,
+        selectionState = checked,
+    ) {
+        icon?.let { SettingsLeadingIcon(it, enabled) }
+        WarmSettingsRowText(label, supporting, Modifier.weight(1f).padding(end = theme.spacing.one),
+            titleColor = if (checked && enabled) theme.colors.actionAccent else null)
+        WarmSettingsCheckMark(checked, enabled)
     }
 }
 
@@ -300,6 +413,7 @@ fun WarmSettingsRadioRow(
     modifier: Modifier = Modifier,
     supporting: String? = null,
     enabled: Boolean = true,
+    icon: ImageVector? = null,
 ) {
     val theme = WarmPageThemeValues
     WarmSettingsRowContainer(
@@ -309,15 +423,12 @@ fun WarmSettingsRadioRow(
         role = Role.RadioButton,
         selectionState = selected,
     ) {
-        WarmSettingsRowText(label, supporting, Modifier.weight(1f))
-        RadioButton(
-            selected = selected,
-            onClick = null,
-            enabled = enabled,
-            modifier = Modifier
-                .size(theme.components.controls.minimumTouchTarget)
-                .clearAndSetSemantics {},
-        )
+        icon?.let { SettingsLeadingIcon(it, enabled) }
+        WarmSettingsRowText(label, supporting, Modifier.weight(1f).padding(end = theme.spacing.one),
+            titleColor = if (selected && enabled) theme.colors.actionAccent else null)
+        Box(Modifier.size(Metrics.SettingCheckSize.dp)) {
+            if (selected) Icon(Icons.Outlined.Check, null, tint = if (enabled) theme.colors.actionAccent else theme.colors.textSecondary)
+        }
     }
 }
 
@@ -335,9 +446,10 @@ data class WarmSettingsChoice<T>(
     val label: String,
     val supporting: String? = null,
     val enabled: Boolean = true,
+    val icon: ImageVector? = null,
 )
 
-/** Settings list filters use the same fixed, equal-width tabs as settings subpages. */
+/** Long filter sets, such as log levels, can wrap without shrinking tap targets. */
 @Composable
 fun <T> WarmSettingsFilterBar(
     options: List<WarmSettingsFilterOption<T>>,
@@ -347,18 +459,24 @@ fun <T> WarmSettingsFilterBar(
     enabled: Boolean = true,
 ) {
     if (options.isEmpty()) return
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("settings-filter-bar"),
-    ) {
-        SettingsTabRow(
-            selectedIndex = options.indexOfFirst { it.value == selected }.coerceAtLeast(0),
-            tabs = options.map { it.label },
-            onSelect = { onSelect(options[it].value) },
-            enabled = enabled,
-            enabledForTab = { options[it].enabled },
-        )
+    val theme = WarmPageThemeValues
+    val choices = options.map { WarmPageChoice(it.value, it.label, it.enabled) }
+    BoxWithConstraints(modifier.fillMaxWidth().testTag("settings-filter-bar")) {
+        val density = LocalDensity.current
+        val target = theme.components.controls.minimumTouchTarget
+        val measurer = rememberTextMeasurer()
+        val longest = options.maxOf { measurer.measure(it.label, theme.typography.label, softWrap = false).size.width }
+        val segmentWidth = maxOf(target, with(density) { longest.toDp() } + theme.spacing.one)
+        val perRow = if (choices.size > 3 && segmentWidth * choices.size > maxWidth) {
+            (choices.size + 1) / 2
+        } else choices.size
+        Column(Modifier.testTag("settings-tabs")) {
+            choices.chunked(perRow).forEach { row ->
+                WarmPageSegmentedControl(
+                    options = row, selected = selected, onSelect = onSelect, enabled = enabled, role = Role.Tab,
+                )
+            }
+        }
     }
 }
 
@@ -371,34 +489,30 @@ fun <T> WarmSettingsChoiceSheet(
     onSelect: (T) -> Unit,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    parentLabel: String? = LocalWarmPageSheetTitle.current,
 ) {
-    WarmPageModalBottomSheet(
-        onDismissRequest = onDismissRequest,
+    WarmPageActionSheet(
+        title = title, onDismiss = onDismissRequest, parentLabel = parentLabel,
         modifier = modifier.testTag("settings-choice-sheet"),
     ) {
-        Text(
-            text = title,
-            style = WarmPageThemeValues.typography.sectionTitle,
-            color = WarmPageThemeValues.colors.textPrimary,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(WarmPageThemeValues.components.settings.horizontalInset)
-                .semantics { heading() },
-        )
-        options.forEach { option ->
-            WarmSettingsRadioRow(
-                label = option.label,
-                supporting = option.supporting,
-                selected = option.value == selected,
-                enabled = option.enabled,
-                onClick = {
-                    onSelect(option.value)
-                    onDismissRequest()
-                },
-                modifier = Modifier.testTag("settings-choice-${option.id}"),
-            )
+        val close = LocalWarmPageModalSheetDismiss.current ?: onDismissRequest
+        WarmSettingsGroup(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
+            options.forEachIndexed { index, option ->
+                if (index > 0) WarmSettingsDivider(afterIcon = option.icon != null)
+                WarmSettingsRadioRow(
+                    label = option.label,
+                    supporting = option.supporting,
+                    selected = option.value == selected,
+                    enabled = option.enabled,
+                    icon = option.icon,
+                    onClick = {
+                        onSelect(option.value)
+                        close()
+                    },
+                    modifier = Modifier.testTag("settings-choice-${option.id}"),
+                )
+            }
         }
-        Spacer(Modifier.size(WarmPageThemeValues.spacing.two))
     }
 }
 
@@ -582,7 +696,7 @@ fun WarmSettingsInlineMessage(
     val resolvedColor = color ?: WarmPageThemeValues.colors.textSecondary
     Text(
         text = message,
-        style = WarmPageThemeValues.typography.callout,
+        style = WarmPageThemeValues.typography.label,
         color = resolvedColor,
         modifier = modifier
             .fillMaxWidth()
@@ -618,7 +732,7 @@ private fun WarmSettingsRowText(
     summary: String?,
     modifier: Modifier,
     titleColor: Color? = null,
-    titleStyle: TextStyle = WarmPageThemeValues.typography.body,
+    titleStyle: TextStyle = WarmPageThemeValues.typography.body.copy(fontSize = Metrics.SettingLabelSize.sp),
 ) {
     val theme = WarmPageThemeValues
     val resolvedTitleColor = titleColor ?: theme.colors.textPrimary
@@ -630,16 +744,12 @@ private fun WarmSettingsRowText(
             text = title,
             style = titleStyle,
             color = resolvedTitleColor,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
         )
         summary?.takeIf(String::isNotBlank)?.let {
             Text(
                 text = it,
-                style = theme.typography.callout,
+                style = theme.typography.label,
                 color = theme.colors.textSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -658,7 +768,7 @@ private fun WarmSettingsRowContainer(
     val theme = WarmPageThemeValues
     val interactionModifier = if (onClick == null) {
         Modifier
-    } else if (onToggle != null && selectionState != null && role == Role.Switch) {
+    } else if (onToggle != null && selectionState != null) {
         Modifier.toggleable(
             value = selectionState,
             enabled = enabled,

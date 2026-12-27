@@ -87,6 +87,7 @@ internal class TxtReadiumPublicationFactory {
             ),
             container = CompositeContainer(containers),
             servicesBuilder = Publication.ServicesBuilder(
+                search = ::ReadiumTextSearch,
                 positions = EpubPositionsService.createFactory(),
                 content = DefaultContentService.createFactory(
                     resourceContentIteratorFactories = listOf(TxtBlockIteratorFactory),

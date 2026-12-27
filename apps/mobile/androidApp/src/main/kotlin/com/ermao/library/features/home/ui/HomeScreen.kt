@@ -285,7 +285,7 @@ internal fun ContinueReadingTask(
             item.book.author.takeIf(String::isNotBlank)?.let { author ->
                 Text(
                     text = author,
-                    style = theme.typography.callout,
+                    style = theme.typography.label,
                     color = theme.colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -314,7 +314,7 @@ internal fun ContinueReadingTask(
                             if (start >= 0) addStyle(progressStyle, start, start + progressLabel.length)
                         }
                     },
-                    style = theme.typography.label,
+                    style = theme.typography.caption,
                     color = theme.colors.textSecondary,
                     modifier = Modifier.testTag("home-continue-progress-summary").then(
                         if (progress != null) Modifier.progressSemantics(normalizedProgress(progress)) else Modifier,
@@ -377,6 +377,8 @@ internal fun HomeShelf(
             )
             // Allow the first and last shadows to extend into the gutter, keeping adjacent books off screen.
             val shadowInset = gutter / 2
+            val compactTitleWidth = with(LocalDensity.current) { theme.typography.gridTitle.fontSize.toDp() * 6 }
+            val titleLines = if (columns < theme.components.grid.compactColumns || itemWidth < compactTitleWidth) 2 else 1
             LazyRow(
                 modifier = Modifier.padding(horizontal = gutter - shadowInset).testTag(listTag),
                 contentPadding = PaddingValues(horizontal = shadowInset, vertical = theme.components.covers.elevation),
@@ -387,7 +389,7 @@ internal fun HomeShelf(
                         book = book,
                         repository = repository,
                         context = context,
-                        titleLines = 1,
+                        titleLines = titleLines,
                         modifier = Modifier
                             .width(itemWidth)
                             .clickable { onOpenBook(book.id) },

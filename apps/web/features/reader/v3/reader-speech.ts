@@ -22,6 +22,22 @@ type Snapshot = Pick<SpeechSource, 'resourceId' | 'userId' | 'namespace' | 'titl
 // The active utterance is also its callback identity. Android browsers may implement
 // pause as cancel, so resume always replays the retained sentence.
 export class ReaderSpeech {
+  private launch?: { userId: string; resourceId: string; token: string };
+
+  // The URL alone is never an instruction to speak on reload or history restoration.
+  requestFromDetail(userId: string, resourceId: string) {
+    const token = Array.from(crypto.getRandomValues(new Uint32Array(3))).join('-');
+    this.launch = { userId, resourceId, token };
+    return '/reader/' + encodeURIComponent(resourceId) + '?readAloud=' + token;
+  }
+
+  consumeLaunch(userId: string, resourceId: string, token: string | null) {
+    if (!this.launch || this.launch.userId !== userId || this.launch.resourceId !== resourceId
+        || this.launch.token !== token) return false;
+    this.launch = undefined;
+    return true;
+  }
+
   private listeners = new Set<() => void>();
   private source?: SpeechSource;
   private preparing?: SpeechSource;
@@ -41,6 +57,7 @@ export class ReaderSpeech {
   }
 
   activate(namespace: string | null) {
+    if (!namespace) this.launch = undefined;
     if ((this.snapshot && this.snapshot.namespace !== namespace) || (this.request && this.request.namespace !== namespace)) {
       this.stop();
     }

@@ -13,6 +13,14 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
     @State private var wideViewport = false
     @State private var navigationFailed = false
     @State private var trigger: IosReaderPanel?
+    @State private var panelHeight: PresentationDetent = .medium
+
+    private func adjustHeight() {
+        if let reader = session as? IosReflowableReaderSession, reader.textTools != nil,
+           session.activeControlPanel == .search || session.activeControlPanel == .bookmarks {
+            panelHeight = .large
+        } else if session.activeControlPanel == nil { panelHeight = .medium }
+    }
     @AccessibilityFocusState private var focusedPanel: IosReaderPanel?
     @FocusState private var keyboardPanel: IosReaderPanel?
 
@@ -25,10 +33,14 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
     }
 
     private var activeTheme: IosReaderTheme {
-        editor.draft.resolvedTheme(for: systemColorScheme == .dark ? .dark : .light)
+        let style: UIUserInterfaceStyle = systemColorScheme == .dark ? .dark : .light
+        return session.controlMorphology == .reflowable ? editor.draft.textTheme(for: style) : editor.draft.resolvedTheme(for: style)
     }
 
-    private var palette: ReaderPalette { ReaderPalette(theme: activeTheme) }
+    private var palette: ReaderPalette {
+        ReaderPalette(theme: activeTheme, custom: session.controlMorphology == .reflowable
+            ? editor.draft.activeCustomTheme(for: activeTheme) : nil)
+    }
 
     private func physicalTurn(
         _ side: ErmaoShared.ReaderPhysicalHorizontalSide
@@ -66,8 +78,22 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
         return physicalTurn(side) == .previous ? "reader.previous.chapter" : "reader.next.chapter"
     }
 
+    private var panelTabs: some View {
+        HStack(spacing: 0) {
+            panelButton(.contents, title: "reader.toc", image: "list.bullet")
+            if session.controlCapabilities.supportsBookmarks {
+                if let reader = session as? IosReflowableReaderSession, reader.textTools != nil {
+                    panelButton(.bookmarks, title: "reader.notes.note", image: "square.and.pencil")
+                } else {
+                    panelButton(.bookmarks, title: "reader.bookmarks", image: "bookmark").disabled(!session.controlReady)
+                }
+            }
+            panelButton(.appearance, title: "reader.appearance", image: "textformat.size")
+            panelButton(.settings, title: "reader.settings", image: "gearshape")
+        }
+    }
+
     private var toolbar: some View {
-        let supportsBookmarks = session.controlCapabilities.supportsBookmarks
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Button {
@@ -83,14 +109,27 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                     Text(session.chapterTitle ?? session.displayTitle).font(.headline).lineLimit(1)
                     if session.chapterTitle != nil { Text(session.displayTitle).font(.caption).lineLimit(1) }
                 }.frame(maxWidth: .infinity)
+                if let owner = (session as? IosReflowableReaderSession)?.comfort {
+                    Button { owner.autoPanel = true } label: {
+                        Image(systemName: "timer").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel(Text("reader.comfort.auto"))
+                    .accessibilityIdentifier("reader.auto.open")
+                }
+                if let reader = session as? IosReflowableReaderSession, let tools = reader.textTools {
+                    Button {
+                        trigger = .search
+                        tools.openSearch()
+                    } label: {
+                        Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
+                    }.accessibilityLabel(Text("reader.notes.search"))
+                        .accessibilityIdentifier("reader.search")
+                        .accessibilityFocused($focusedPanel, equals: .search)
+                        .focused($keyboardPanel, equals: .search)
+                        .keyboardShortcut("f", modifiers: .command)
+                }
                 if let reader = session as? IosReflowableReaderSession, let speech = reader.speech {
                     ReaderSpeechButton(speech: speech, toggle: reader.toggleSpeech)
-                }
-                if supportsBookmarks {
-                    Button { Task { await session.toggleCurrentBookmark() } } label: {
-                        Image(systemName: session.currentBookmarkActive ? "bookmark.fill" : "bookmark").frame(width: 44, height: 44)
-                    }.accessibilityLabel(Text("reader.bookmark.quick"))
-                        .disabled(!session.controlReady)
                 }
                 if session.controlMorphology == .comic { Spacer().frame(width: .iosMinimumTouchTarget) }
                 if session.controlMorphology == .pdf {
@@ -108,9 +147,6 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                     Text("reader.navigation.failed")
                         .foregroundStyle(.red)
                         .accessibilityIdentifier("reader.navigation.failed")
-                }
-                if session.canUndoControlBookmark {
-                    Button("common.undo") { session.undoControlBookmark() }
                 }
                 HStack(spacing: 8) {
                     Button { Task { await activate(.left) } } label: {
@@ -139,21 +175,30 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                     .disabled(!session.canSeekControlProgress)
                     .accessibilityLabel(Text("reader.progress"))
                     .accessibilityIdentifier("reader.progress")
+                    .overlay {
+                        if sliderIsEditing {
+                            GeometryReader { bounds in
+                                let travel = max(0, bounds.size.width - 28)
+                                Text(sliderValue.formatted(.percent.precision(.fractionLength(0))))
+                                    .font(.subheadline.weight(.semibold)).monospacedDigit()
+                                    .foregroundStyle(palette.foreground)
+                                    .padding(.horizontal, 10).padding(.vertical, 4)
+                                    .background(palette.background, in: Capsule())
+                                    .overlay(Capsule().stroke(palette.divider))
+                                    .fixedSize()
+                                    .position(x: 14 + CGFloat(sliderValue) * travel, y: -18)
+                                    .transaction { $0.animation = nil }
+                            }
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
                     Button { Task { await activate(.right) } } label: {
                         Image(systemName: "chevron.right").frame(width: 44, height: 44)
                     }.accessibilityLabel(Text(LocalizedStringKey(progressControlLabel(.right))))
                         .accessibilityIdentifier(progressControlLabel(.right))
                         .disabled(session.controlMorphology == .reflowable && rightChapter == nil)
                 }
-                HStack(spacing: 0) {
-                    panelButton(.contents, title: "reader.toc", image: "list.bullet")
-                    if supportsBookmarks {
-                        panelButton(.bookmarks, title: "reader.bookmarks", image: "bookmark")
-                            .disabled(!session.controlReady)
-                    }
-                    panelButton(.appearance, title: "reader.appearance", image: "textformat.size")
-                    panelButton(.settings, title: "reader.settings", image: "gearshape")
-                }
+                panelTabs
             }.padding(.horizontal, 16).padding(.vertical, 8).background(palette.surface)
         }
         .foregroundStyle(palette.foreground)
@@ -166,6 +211,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
         }
         .onGeometryChange(for: Bool.self) { $0.size.width > 640 } action: { wideViewport = $0 }
         .onAppear { sliderValue = session.progress }
+        .onChange(of: session.preferences) { _, value in editor.refresh(value) }
         .task(id: scenePhase) { if scenePhase == .background { await editor.flush() } }
         .onChange(of: session.progress) { _, value in
             if !sliderIsEditing && progressSeek == nil { sliderValue = value }
@@ -175,18 +221,54 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
             progressSeek = nil
         }
         .onChange(of: editor.draft.keepScreenAwake) { _, value in UIApplication.shared.isIdleTimerDisabled = value }
-        .sheet(item: $session.activeControlPanel, onDismiss: {
+        .sheet(isPresented: Binding(
+            get: { session.activeControlPanel != nil },
+            set: { if !$0 { session.activeControlPanel = nil } }
+        ), onDismiss: {
             focusedPanel = trigger
             keyboardPanel = trigger
-        }) { panel in
+        }) {
             Group {
-                switch panel {
-                case .contents: ReaderTOCSheet(session: session, palette: palette)
-                case .bookmarks: ReaderNotesSheet(session: session, palette: palette)
+                switch session.activeControlPanel ?? trigger ?? .contents {
+                case .contents:
+                    if let text = session as? IosReflowableReaderSession, text.supportsTextDirectionPreferences {
+                        IosReaderTextContents(session: text, palette: palette)
+                    } else {
+                        ReaderTOCSheet(session: session, palette: palette)
+                    }
+                case .bookmarks:
+                    if let reader = session as? IosReflowableReaderSession, let tools = reader.textTools {
+                        IosReaderNotebookView(session: reader, tools: tools, palette: palette)
+                    } else {
+                        ReaderNotesSheet(session: session, palette: palette)
+                    }
+                case .search:
+                    if let tools = (session as? IosReflowableReaderSession)?.textTools {
+                        IosReaderSearchView(tools: tools, palette: palette)
+                    }
                 case .appearance: ReaderPreferenceSheet(session: session, editor: editor, palette: palette, panel: "appearance", wideViewport: wideViewport)
                 case .settings: ReaderPreferenceSheet(session: session, editor: editor, palette: palette, panel: "settings", wideViewport: wideViewport)
                 }
             }
+            .overlay(alignment: .bottom) {
+                if let reader = session as? IosReflowableReaderSession {
+                    OperationFeedbackOverlay(presenter: reader.quickActionFeedback, clearsOnDisappear: false)
+                }
+            }
+            .id(session.activeControlPanel)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if session.activeControlPanel != .search {
+                    VStack(spacing: 0) {
+                        Divider()
+                        panelTabs.padding(.horizontal, 16).padding(.vertical, 8)
+                    }.background(palette.surface)
+                }
+            }
+            .presentationDetents([.medium, .large], selection: $panelHeight)
+            .onAppear { adjustHeight() }
+            .onChange(of: session.activeControlPanel) { _, _ in adjustHeight() }
+            .presentationDragIndicator(.visible)
+            .presentationContentInteraction(.resizes)
             .foregroundStyle(palette.foreground, palette.secondary)
             .environment(\.colorScheme, activeTheme.preferredColorScheme)
             .preferredColorScheme(activeTheme.preferredColorScheme)
@@ -199,8 +281,10 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
     private func panelButton(_ panel: IosReaderPanel, title: LocalizedStringKey, image: String) -> some View {
         ReaderControlButton(title: title, systemImage: image) {
             trigger = panel
-            session.activeControlPanel = panel
+            session.activeControlPanel = session.activeControlPanel == panel ? nil : panel
         }
+        .foregroundStyle(session.activeControlPanel == panel ? palette.accent : palette.foreground)
+        .accessibilityAddTraits(session.activeControlPanel == panel ? .isSelected : [])
         .accessibilityIdentifier(panel == .contents ? "reader.toc" : "reader.\(panel.rawValue)")
         .accessibilityFocused($focusedPanel, equals: panel)
         .focused($keyboardPanel, equals: panel)
@@ -220,26 +304,34 @@ struct IosReaderContentStatusLayout<Session: IosReaderControlSession, Content: V
         }
     }
 
+    private var automatic: Bool {
+        if let owner = (session as? IosReflowableReaderSession)?.comfort { return owner.auto != .off && !owner.speaking }
+        return false
+    }
+
     var body: some View {
         // Keep the navigator mounted when switching modes. Only paginated
         // content needs a reserved footer so the last line stays visible.
         VStack(spacing: 0) {
             content().frame(maxHeight: .infinity)
-            if !scrollsContinuously { status }
+            if !scrollsContinuously || automatic { status }
         }
         // Extend the scroll surface only. Keep both labels above the rounded corners.
-        .ignoresSafeArea(.container, edges: scrollsContinuously ? .bottom : [])
+        .ignoresSafeArea(.container, edges: scrollsContinuously && !automatic ? .bottom : [])
         .overlay(alignment: .bottom) {
-            if scrollsContinuously { status }
+            if scrollsContinuously && !automatic { status }
         }
     }
 
     @ViewBuilder private var status: some View {
         if session.controlReady &&
-            (session.preferences.progressStyle != .hidden || session.preferences.showClock) {
+            (automatic || session.preferences.progressStyle != .hidden || session.preferences.showClock ||
+             ((session as? IosReflowableReaderSession)?.comfort != nil &&
+              (session.preferences.comfort.showTitle || session.preferences.comfort.showChapter))) {
             IosReaderPassiveStatus(session: session, floating: scrollsContinuously)
                 .opacity(session.controlsVisible ? 0 : 1)
                 .accessibilityHidden(session.controlsVisible)
+                .allowsHitTesting(automatic && !session.controlsVisible)
         }
     }
 }
@@ -249,7 +341,11 @@ private struct IosReaderPassiveStatus<Session: IosReaderControlSession>: View {
     @ObservedObject var session: Session
 
     private var palette: ReaderPalette {
-        ReaderPalette(theme: session.preferences.resolvedTheme(for: systemColorScheme == .dark ? .dark : .light))
+        let style: UIUserInterfaceStyle = systemColorScheme == .dark ? .dark : .light
+        let preferences = session.preferences
+        guard session.controlMorphology == .reflowable else { return ReaderPalette(theme: preferences.resolvedTheme(for: style)) }
+        let theme = preferences.textTheme(for: style)
+        return ReaderPalette(theme: theme, custom: preferences.activeCustomTheme(for: theme))
     }
 
     let floating: Bool
@@ -263,17 +359,26 @@ private struct IosReaderPassiveStatus<Session: IosReaderControlSession>: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            if session.preferences.progressStyle != .hidden { label(progressLabel) }
-            Spacer(minLength: 12)
-            if session.preferences.showClock { label(ReaderClockView()) }
+            if let owner = (session as? IosReflowableReaderSession)?.comfort, owner.auto != .off, !owner.speaking {
+                IosReaderAutoBar(owner: owner, palette: palette)
+            } else {
+                if session.preferences.progressStyle != .hidden { label(progressLabel).fixedSize() }
+                if (session as? IosReflowableReaderSession)?.comfort != nil {
+                    if session.preferences.comfort.showTitle { label(Text(verbatim: session.displayTitle).lineLimit(1)) }
+                    if session.preferences.comfort.showChapter, let title = session.chapterTitle {
+                        label(Text(verbatim: title).lineLimit(1))
+                    }
+                }
+                Spacer(minLength: 0)
+                if session.preferences.showClock { label(ReaderClockView()) }
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 20)
         .padding(.vertical, 6)
         .font(.caption.monospacedDigit())
         .foregroundStyle(palette.secondary)
-        .background(floating ? Color.clear : palette.background)
-        .allowsHitTesting(false)
+        .background(floating || session.controlMorphology == .reflowable ? Color.clear : palette.background)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reader.passive.status")
     }

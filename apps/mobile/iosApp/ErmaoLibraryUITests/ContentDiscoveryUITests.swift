@@ -18,25 +18,25 @@ final class ContentDiscoveryUITests: XCTestCase {
         XCTAssertTrue(users.waitForExistence(timeout: 10))
         if !users.isHittable { app.swipeUp() }
         users.tap()
-        let picker = app.segmentedControls.firstMatch
+        let picker = app.buttons["settings.users.filter.all"]
         XCTAssertTrue(picker.waitForExistence(timeout: 10))
         let initialY = picker.frame.minY
-        let add = app.navigationBars.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "新增", "New User")).firstMatch
+        let add = app.buttons["settings.users.new"]
         XCTAssertTrue(add.exists)
         attachScreenshot(named: "settings-users-plus", app: app)
-        for index in [1, 2, 0, 2, 1, 0] {
-            picker.buttons.element(boundBy: index).tap()
+        for filter in ["enabled", "disabled", "all", "disabled", "enabled", "all"] {
+            app.buttons["settings.users.filter.\(filter)"].tap()
             XCTAssertEqual(picker.frame.minY, initialY, accuracy: 1)
         }
         let loading = app.progressIndicators.matching(NSPredicate(format: "label == %@ OR label == %@", "正在加载…", "Loading…")).firstMatch
         XCTAssertTrue(loading.waitForNonExistence(timeout: 10))
         XCTAssertEqual(picker.frame.minY, initialY, accuracy: 1)
         attachScreenshot(named: "settings-users-after-switching", app: app)
-        // Check the native toolbar's actual hit target, beyond its visual AX frame.
+        // Check the complete hit area, beyond the visible add icon.
         for offset in [CGVector(dx: -21.5, dy: 0), CGVector(dx: 21.5, dy: 0), CGVector(dx: 0, dy: -21.5)] {
             app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: add.frame.midX + offset.dx, dy: add.frame.midY + offset.dy)).tap()
-            XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 10))
-            app.navigationBars.buttons.matching(NSPredicate(format: "identifier == %@", "BackButton")).firstMatch.tap()
+            XCTAssertTrue(app.textFields["settings.user.name"].waitForExistence(timeout: 10))
+            app.buttons["panel.back"].firstMatch.tap()
             XCTAssertTrue(picker.waitForExistence(timeout: 10))
         }
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: add.frame.midX, dy: add.frame.midY + 21.5)).tap()
@@ -50,19 +50,24 @@ final class ContentDiscoveryUITests: XCTestCase {
         manual.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         XCTAssertEqual(manual.value as? String, "1")
         attachScreenshot(named: "settings-user-form-permissions", app: app)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        let discard = app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "放弃修改", "Discard changes")).firstMatch
+        app.buttons["panel.back"].firstMatch.tap()
+        let discard = app.buttons["panel.confirm"].firstMatch
         XCTAssertTrue(discard.waitForExistence(timeout: 5))
         attachScreenshot(named: "settings-user-discard-confirmation", app: app)
+        app.buttons["panel.cancel"].firstMatch.tap()
+        XCTAssertTrue(manual.waitForExistence(timeout: 5))
+        XCTAssertEqual(manual.value as? String, "1")
+        app.buttons["panel.close"].firstMatch.tap()
+        XCTAssertTrue(discard.waitForExistence(timeout: 5))
         discard.tap()
         XCTAssertTrue(picker.waitForExistence(timeout: 10))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["panel.back"].firstMatch.tap()
 
         let queue = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "Kindle 发送队列", "Kindle Send Queue")).firstMatch
         XCTAssertTrue(queue.waitForExistence(timeout: 10))
         if !queue.isHittable { app.swipeDown() }
         queue.tap()
-        let refresh = app.navigationBars.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "刷新", "Refresh")).firstMatch
+        let refresh = app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "刷新", "Refresh")).firstMatch
         XCTAssertTrue(refresh.waitForExistence(timeout: 10))
         refresh.tap()
         XCTAssertTrue(loading.waitForNonExistence(timeout: 10))
@@ -228,16 +233,16 @@ final class ContentDiscoveryUITests: XCTestCase {
         let libraryTab = app.buttons["tab-select-library"]
         XCTAssertTrue(libraryTab.waitForExistence(timeout: 10))
         libraryTab.tap()
-        let sources = app.segmentedControls["library.sourcePicker"]
+        let sources = app.buttons["library.source.all"]
         XCTAssertTrue(sources.waitForExistence(timeout: 10))
         XCTAssertTrue(app.searchFields.firstMatch.exists)
         XCTAssertFalse(app.buttons["library.filter.action"].exists)
-        sources.buttons["Classics"].tap()
+        app.buttons["library.source.classics"].tap()
         let pride = app.buttons["work.pride-and-prejudice"]
         XCTAssertTrue(pride.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["work.the-left-hand-of-darkness"].exists)
-        XCTAssertTrue(sources.buttons["Classics"].isSelected)
-        sources.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons["library.source.classics"].isSelected)
+        sources.tap()
         let unreadBook = app.buttons["work.the-left-hand-of-darkness"]
         XCTAssertTrue(unreadBook.waitForExistence(timeout: 5))
         attachScreenshot(named: "library-native-root-\(chinese ? "zh" : "en")", app: app)
@@ -248,20 +253,30 @@ final class ContentDiscoveryUITests: XCTestCase {
         XCTAssertTrue(filter.waitForExistence(timeout: 3))
         attachScreenshot(named: "library-overflow-\(chinese ? "zh" : "en")", app: app)
         filter.tap()
-        let unread = app.buttons[chinese ? "未开始" : "Not Started"]
+        let unread = app.buttons["books.status.UNREAD"]
         XCTAssertTrue(unread.waitForExistence(timeout: 3))
+        XCTAssertEqual(unread.label, chinese ? "未读" : "Unread")
         unread.tap()
-        app.buttons[chinese ? "取消" : "Cancel"].tap()
-        XCTAssertTrue(pride.waitForExistence(timeout: 5))
-        more.tap(); filter.tap(); unread.tap()
-        app.buttons[chinese ? "应用" : "Apply"].tap()
+        app.buttons["panel.back"].firstMatch.tap()
+        XCTAssertTrue(filter.waitForExistence(timeout: 5))
+        filter.tap()
+        XCTAssertTrue(app.buttons["books.status.all"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["books.status.all"].isSelected)
+        unread.tap()
+        app.buttons["books.status.apply"].tap()
+        XCTAssertTrue(filter.waitForExistence(timeout: 5))
+        app.buttons["panel.close"].firstMatch.tap()
         XCTAssertTrue(unreadBook.waitForExistence(timeout: 5))
         XCTAssertFalse(pride.exists)
-        more.tap(); filter.tap()
+        more.tap()
+        XCTAssertTrue(filter.waitForExistence(timeout: 3))
+        filter.tap()
         XCTAssertTrue(unread.waitForExistence(timeout: 3))
         XCTAssertTrue(unread.isSelected)
-        app.buttons[chinese ? "清除全部" : "Clear All"].tap()
-        app.buttons[chinese ? "应用" : "Apply"].tap()
+        app.buttons["books.status.all"].tap()
+        app.buttons["books.status.apply"].tap()
+        XCTAssertTrue(filter.waitForExistence(timeout: 5))
+        app.buttons["panel.close"].firstMatch.tap()
         XCTAssertTrue(pride.waitForExistence(timeout: 5))
 
         let search = app.searchFields.firstMatch
@@ -775,25 +790,29 @@ final class ContentDiscoveryUITests: XCTestCase {
         XCTAssertTrue(done.waitForExistence(timeout: 5), "\(format) shared sheet")
         var savedFontSize: String?
         if expectsWebContent {
-            let fontSize = app.sliders["reader.setting.fontSize"]
+            let fontSize = app.staticTexts["reader.setting.fontSize"]
+            let less = app.buttons["reader.setting.fontSize.less"]
+            let more = app.buttons["reader.setting.fontSize.more"]
             XCTAssertTrue(fontSize.waitForExistence(timeout: 5), "\(format) native font control")
-            XCTAssertTrue(fontSize.isEnabled)
-            let fontControlFrame = fontSize.frame
-            // Exercise both directions so a preference left by a previous run cannot
-            // turn this regression into a no-op submission.
-            for position in [CGFloat(0.25), CGFloat(0.625)] {
-                fontSize.adjust(toNormalizedSliderPosition: position)
+            XCTAssertTrue(less.exists && more.exists)
+            let fontControlFrame = more.frame
+            let initial = fontSize.label
+            // Exercise both directions, ending one step away even at a limit.
+            for button in more.isEnabled ? [more, less, more] : [less, more, less] {
+                let previous = fontSize.label
+                button.tap()
+                XCTAssertNotEqual(fontSize.label, previous)
                 // The work detail behind the reader contains a determinate reading-progress
                 // bar. It is not a settings loading indicator; assert the visible surface.
                 XCTAssertFalse(app.progressIndicators.allElementsBoundByIndex.contains(where: \.isHittable), "Changing reading settings must not show a visible loading indicator")
                 XCTAssertFalse(app.progressIndicators["reader.opening"].exists, "Settings must not reopen the book")
-                XCTAssertEqual(fontSize.frame, fontControlFrame, "Changing the font size must not move the settings control")
+                XCTAssertEqual(more.frame, fontControlFrame, "Changing the font size must not move the settings control")
                 XCTAssertFalse(app.staticTexts["reader.preferences.failure"].exists, "Native preferences must apply and persist")
             }
-            savedFontSize = fontSize.value as? String
-            XCTAssertNotNil(savedFontSize)
+            savedFontSize = fontSize.label
+            XCTAssertNotEqual(fontSize.label, initial)
         } else {
-            XCTAssertFalse(app.sliders["reader.setting.fontSize"].exists, "Fixed layouts must not expose text typography")
+            XCTAssertFalse(app.buttons["reader.setting.fontSize.more"].exists, "Fixed layouts must not expose text typography")
         }
         attachScreenshot(named: "live-reader-\(format.lowercased())-appearance", app: app)
         dismissReaderNotificationBanner()
@@ -804,10 +823,22 @@ final class ContentDiscoveryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["reader.settings"].exists, "\(format) shared settings entry")
         app.buttons["reader.settings"].tap()
         XCTAssertTrue(done.waitForExistence(timeout: 5))
+        let progressStyle = app.buttons["reader.setting.progressStyle"]
+        XCTAssertTrue(progressStyle.waitForExistence(timeout: 5))
+        progressStyle.tap()
+        let back = app.buttons["reader.action.back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(back.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(progressStyle.waitForExistence(timeout: 5), "Back returns to reader settings")
         attachScreenshot(named: "live-reader-\(format.lowercased())-settings", app: app)
+        if format == "EPUB" { checkReaderSettingDetails(app) }
         dismissReaderNotificationBanner()
         done.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 5), "Shared panel must finish dismissing")
+        if ["EPUB", "PDF", "CBZ"].contains(format) {
+            checkReaderNavigationPanels(app, text: format == "EPUB")
+        }
 
         if format == "PDF" {
             let center = readerScreen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
@@ -882,9 +913,9 @@ final class ContentDiscoveryUITests: XCTestCase {
         if let savedFontSize {
             app.buttons["reader.appearance"].tap()
             XCTAssertTrue(done.waitForExistence(timeout: 5))
-            let restoredFontSize = app.sliders["reader.setting.fontSize"]
+            let restoredFontSize = app.staticTexts["reader.setting.fontSize"]
             XCTAssertTrue(restoredFontSize.waitForExistence(timeout: 5))
-            XCTAssertEqual(restoredFontSize.value as? String, savedFontSize, "The requested font size must survive closing and reopening Reader")
+            XCTAssertEqual(restoredFontSize.label, savedFontSize, "The requested font size must survive closing and reopening Reader")
             XCTAssertFalse(app.staticTexts["reader.preferences.failure"].exists)
             done.tap()
             XCTAssertTrue(done.waitForNonExistence(timeout: 5))
@@ -893,6 +924,79 @@ final class ContentDiscoveryUITests: XCTestCase {
         app.buttons["reader.close"].tap()
         XCTAssertTrue(restoredScreen.waitForNonExistence(timeout: 15), "\(format) restored Reader must finish closing")
         XCTAssertTrue(app.scrollViews["work.detail.screen"].waitForExistence(timeout: 10), "\(format) restored return")
+    }
+
+    private func checkReaderSettingDetails(_ app: XCUIApplication) {
+        let back = app.buttons["reader.action.back"]
+        let bindings = app.buttons["reader.setting.inputBindings"]
+        if !bindings.exists || !bindings.isHittable { app.buttons["reader.setting.progressStyle"].swipeUp() }
+        XCTAssertTrue(bindings.waitForExistence(timeout: 5))
+        bindings.tap()
+        let zone = app.buttons["reader.bindings.zone.0"]
+        XCTAssertTrue(zone.waitForExistence(timeout: 5))
+        zone.tap()
+        XCTAssertTrue(zone.isSelected)
+        back.tap()
+        XCTAssertTrue(bindings.waitForExistence(timeout: 5))
+
+        let sync = app.buttons["reader.setting.sync"]
+        if sync.exists {
+            sync.tap()
+            let refresh = app.buttons["reader.device.refresh"]
+            XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+            let source = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "reader.device.source.")).firstMatch
+            if source.waitForExistence(timeout: 3) {
+                source.tap()
+                let theme = app.buttons["reader.device.category.theme"]
+                XCTAssertTrue(theme.waitForExistence(timeout: 5))
+                theme.tap()
+                back.tap()
+                XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+                source.tap()
+                XCTAssertTrue(theme.waitForExistence(timeout: 5))
+                XCTAssertTrue(theme.isSelected, "Choosing a source again retains the local selection")
+                back.tap()
+                XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+            }
+            back.tap()
+            XCTAssertTrue(sync.waitForExistence(timeout: 5))
+        }
+    }
+
+    private func checkReaderNavigationPanels(_ app: XCUIApplication, text: Bool) {
+        let done = app.buttons["reader.panel.done"]
+        app.buttons["reader.toc"].tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        app.buttons["reader.bookmarks"].tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        if text {
+            app.buttons["reader.notes.marks"].tap()
+            let filters = app.buttons["reader.notes.filters"]
+            XCTAssertTrue(filters.waitForExistence(timeout: 5))
+            filters.tap()
+            XCTAssertTrue(filters.isSelected)
+            XCTAssertTrue(app.textFields["reader.notes.search.field"].exists, "Filters stay in the notebook")
+        }
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        guard text else { return }
+
+        let close = app.buttons["reader.action.close"]
+        app.buttons["reader.auto.open"].tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        app.buttons["reader.auto.scroll"].tap()
+        XCTAssertTrue(app.buttons["reader.auto.scroll"].isSelected)
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        app.buttons["reader.search"].tap()
+        XCTAssertTrue(app.textFields["reader.search.field"].waitForExistence(timeout: 5))
+        app.buttons["reader.search.chapter"].tap()
+        XCTAssertTrue(app.buttons["reader.search.chapter"].isSelected)
+        app.buttons["reader.search.whole"].tap()
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
     }
 
     private func dismissReaderNotificationBanner() {

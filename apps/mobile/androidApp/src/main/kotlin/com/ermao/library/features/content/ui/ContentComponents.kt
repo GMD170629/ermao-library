@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,16 +44,19 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ermao.library.R
+import com.ermao.library.design.GeneratedDesignTokens
 import com.ermao.library.features.content.model.BookCard
 import com.ermao.library.platform.persistence.AndroidCoverCache
 import com.ermao.library.shared.modules.library.ContentRepository
@@ -323,6 +327,14 @@ fun BookGridItem(
     titleLines: Int = 2,
 ) {
     val theme = WarmPageThemeValues
+    val titleStyle = theme.typography.gridTitle
+    val measurer = rememberTextMeasurer()
+    // Compose minLines measures Latin glyphs. A CJK fallback can extend the first
+    // and last lines, so reserve their measured height for every title in the grid.
+    val titleHeight = remember(measurer, titleStyle, titleLines) {
+        val sample = List(titleLines) { "Ag国" }.joinToString("\n")
+        measurer.measure(sample, titleStyle, softWrap = false).size.height
+    }
     Column(modifier = modifier.testTag("book-${book.id}")) {
         BookCover(
             book = book,
@@ -334,10 +346,11 @@ fun BookGridItem(
         )
         Text(
             text = book.title,
-            style = theme.typography.gridTitle,
+            style = titleStyle,
             maxLines = titleLines,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = theme.spacing.one),
+            modifier = Modifier.padding(top = theme.spacing.one)
+                .heightIn(min = with(LocalDensity.current) { titleHeight.toDp() }),
         )
         book.author.takeIf { it.isNotBlank() }?.let { author ->
             Text(
@@ -387,7 +400,7 @@ fun BookListItem(
                 Text(
                     text = author,
                     color = theme.colors.textSecondary,
-                    style = theme.typography.callout,
+                    style = theme.typography.label,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -422,7 +435,7 @@ fun CoverProgress(
                 imageVector = Icons.Filled.Check,
                 contentDescription = null,
                 tint = theme.colors.brandAccent,
-                modifier = Modifier.size(theme.spacing.two),
+                modifier = Modifier.size(GeneratedDesignTokens.ReaderControls.SettingCheckSize.dp),
             )
         } else {
             Box(

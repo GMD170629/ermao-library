@@ -9,6 +9,21 @@ private fun String.resourceKey(): String = substringBefore('#').removePrefix("./
 class ReaderNavigationIndex(entries: List<ReaderNavigationEntry>) {
     private val byResource = entries.filter { it.href.substringBefore('#').isNotBlank() }.groupBy { it.href.resourceKey() }
 
+    private val chapterOrder = entries.withIndex().associate { (index, entry) -> entry.id to index }
+
+    fun chapterJump(currentId: String?, targetId: String): ReaderJump {
+        val target = chapterOrder[targetId] ?: return ReaderJump.Direct
+        val current = chapterOrder[currentId] ?: return ReaderJump.Chapter
+        return when (kotlin.math.abs(target - current)) {
+            0 -> ReaderJump.Direct
+            1 -> ReaderJump.Chapter
+            else -> ReaderJump.Seek
+        }
+    }
+
+    internal fun anchorCandidates(href: String): List<ReaderNavigationEntry>? =
+        byResource[href.resourceKey()]?.takeIf { entries -> entries.size > 1 && entries.any { '#' in it.href } }
+
     fun currentId(currentHref: String, fragments: Set<String>, cssSelector: String?): String? {
         val candidates = byResource[currentHref.resourceKey()] ?: return null
         return resolveCurrentReaderNavigationEntryId(candidates, currentHref, fragments, cssSelector)

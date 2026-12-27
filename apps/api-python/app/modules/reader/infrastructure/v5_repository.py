@@ -7,12 +7,22 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Literal, cast
 
-from sqlalchemy import delete, select
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
+from app.core.authorization import AuthorizationContext, resource_visibility_predicate
+from app.core.exception_diagnostics import capture_exception
+from app.models import LibraryBookMetadata, LibraryReadableResource
 from app.models.common import cuid
+from app.models.settings import ReaderBookPreference, ReaderPreference
+from app.modules.reader.application.annotations import (
+    AnnotationContent,
+    AnnotationRecord,
+    LibraryAnnotation,
+)
 from app.modules.reader.application.dto import (
     ReaderAccessScope,
     ReaderAssetDto,
@@ -35,7 +45,9 @@ from app.modules.reader.application.v5_dto import (
 from app.modules.reader.application.v5_locator import OpaqueLocator
 from app.modules.reader.application.v5_position import ReaderV5StoredPosition
 from app.modules.reader.infrastructure.persistence.models import (
+    ReaderAnnotationV5,
     ReaderBookmarkV5,
+    ReaderPreferenceFileV6,
     ReaderProgressMutationV5,
     ReaderResourceProgressV5,
     ReaderResourceReadingStatusV5,
@@ -138,15 +150,25 @@ def _reading_status_dto(
     )
 
 
-def _bookmark_dto(bookmark: ReaderBookmarkV5) -> ReaderV5BookmarkDto:
-    return ReaderV5BookmarkDto(
-        bookmark_id=bookmark.bookmark_id,
-        position=_position_dto(
-            presentation_json=bookmark.presentation_json,
-            locator_json=bookmark.locator_json,
+def _annotation_record(
+    key: str, revision: int, mutation: str, note: str | None, anchor: str | None
+) -> AnnotationRecord:
+    if note is None:
+        return AnnotationRecord(key, revision, mutation, None)
+    if anchor is None:
+        raise ValueError("Missing annotation anchor")
+    fields = json.loads(anchor)
+    return AnnotationRecord(
+        key,
+        revision,
+        mutation,
+        AnnotationContent(
+            edition=fields["edition"],
+            spine=fields["spine"],
+            offset=fields["offset"],
+            locator=OpaqueLocator.from_serialized(fields["locator"]),
+            summary_json=note,
         ),
-        label=bookmark.label,
-        created_at=bookmark.bookmark_created_at,
     )
 
 
@@ -425,11 +447,308 @@ class SqlAlchemyReaderV5Repository:
             )
         )
 
+    def visible_reader_book(
+        self, actor: AuthorizationContext, resource_id: str
+    ) -> str | None:
+        return self._session.scalar(
+            select(LibraryReadableResource.book_id).where(
+                LibraryReadableResource.id == resource_id,
+                resource_visibility_predicate(actor),
+            )
+        )
+
+    _device_prefix = "device-v6:"
+
+    def preference_devices(self, user_id: str) -> list[tuple[str, str, datetime]]:
+        row = ReaderPreference
+        devices = self._session.execute(
+            select(
+                row.reader_type,
+                func.json_extract(row.settings, "$.name"),
+                row.updated_at,
+            )
+            .where(
+                row.user_id == user_id, row.reader_type.startswith(self._device_prefix)
+            )
+            .order_by(row.updated_at.desc())
+        )
+        return [
+            (key.removeprefix(self._device_prefix), name, updated)
+            for key, name, updated in devices
+        ]
+
+    def device_settings(self, user_id: str, device_id: str) -> str | None:
+        return self._session.scalar(
+            select(ReaderPreference.settings).where(
+                ReaderPreference.user_id == user_id,
+                ReaderPreference.reader_type == self._device_prefix + device_id,
+            )
+        )
+
+    def save_device_settings(
+        self,
+        user_id: str,
+        device_id: str,
+        payload: str,
+        assets: set[str],
+        now: datetime,
+    ) -> list[str]:
+        row = ReaderPreference
+        insert = sqlite_insert(row).values(
+            user_id=user_id,
+            reader_type=self._device_prefix + device_id,
+            settings=payload,
+            updated_at=now,
+        )
+        self._session.execute(
+            insert.on_conflict_do_update(
+                index_elements=[row.user_id, row.reader_type],
+                set_={row.settings: payload, row.updated_at: now},
+                where=row.settings != payload,
+            )
+        )
+        if not assets:
+            return []
+        entry = ReaderPreferenceFileV6
+        existing = self._session.scalars(
+            select(entry.asset_id).where(
+                entry.user_id == user_id, entry.asset_id.in_(assets)
+            )
+        )
+        return sorted(assets.difference(existing))
+
+    def reader_preferences(
+        self, user_id: str, book_id: str
+    ) -> tuple[str | None, str | None]:
+        account, book = ReaderPreference, ReaderBookPreference
+        defaults = (
+            select(account.settings)
+            .where(account.user_id == user_id, account.reader_type == "reflowable-v6")
+            .scalar_subquery()
+        )
+        overrides = (
+            select(book.preferences)
+            .where(
+                book.user_id == user_id,
+                book.book_id == book_id,
+                book.schema_version == 6,
+            )
+            .scalar_subquery()
+        )
+        row = self._session.execute(select(defaults, overrides)).one()
+        return row[0], row[1]
+
+    def patch_reader_preferences(
+        self,
+        user_id: str,
+        book_id: str,
+        defaults: str | None,
+        book: str | None,
+        updated_at: datetime,
+    ) -> None:
+        # Merge only edited paths, atomically. The shortcut map is a single field,
+        # so a removed key must not survive SQLite's recursive JSON merge.
+        def merged(previous: ColumnElement[str], patch: str) -> ColumnElement[str]:
+            if "epub.comfort.keys" in json.loads(patch):
+                previous = func.json_remove(previous, '$."epub.comfort.keys"')
+            return func.json_patch(previous, patch)
+
+        if defaults is not None:
+            account = ReaderPreference
+            insert = sqlite_insert(account).values(
+                user_id=user_id,
+                reader_type="reflowable-v6",
+                settings=func.json_patch("{}", defaults),
+                updated_at=updated_at,
+            )
+            self._session.execute(
+                insert.on_conflict_do_update(
+                    index_elements=[account.user_id, account.reader_type],
+                    set_={
+                        account.settings: merged(account.settings.expression, defaults),
+                        account.updated_at: updated_at,
+                    },
+                )
+            )
+        if book is not None:
+            entry = ReaderBookPreference
+            previous = case((entry.schema_version == 6, entry.preferences), else_="{}")
+            insert = sqlite_insert(entry).values(
+                user_id=user_id,
+                book_id=book_id,
+                schema_version=6,
+                preferences=func.json_patch("{}", book),
+                updated_at=updated_at,
+            )
+            self._session.execute(
+                insert.on_conflict_do_update(
+                    index_elements=[entry.user_id, entry.book_id],
+                    set_={
+                        entry.preferences: merged(previous, book),
+                        entry.schema_version: 6,
+                        entry.updated_at: updated_at,
+                    },
+                )
+            )
+
+    def reader_preference_file(self, user_id: str, asset_id: str) -> bytes | None:
+        entry = ReaderPreferenceFileV6
+        return self._session.scalar(
+            select(entry.payload).where(
+                entry.user_id == user_id,
+                entry.asset_id == asset_id,
+            )
+        )
+
+    def store_reader_preference_file(
+        self, user_id: str, asset_id: str, payload: bytes
+    ) -> None:
+        self._session.execute(
+            sqlite_insert(ReaderPreferenceFileV6)
+            .values(user_id=user_id, asset_id=asset_id, payload=payload)
+            .on_conflict_do_nothing()
+        )
+
+    def annotation_changes(
+        self, user_id: str, resource_id: str, after: int
+    ) -> list[AnnotationRecord]:
+        entry = ReaderAnnotationV5
+        rows = self._session.execute(
+            select(
+                entry.annotation_id,
+                entry.revision,
+                entry.mutation_id,
+                entry.note_json,
+                entry.locator_json,
+            )
+            .where(
+                entry.user_id == user_id,
+                entry.resource_id == resource_id,
+                entry.revision > after,
+            )
+            .order_by(entry.revision)
+        )
+        return [_annotation_record(*row) for row in rows]
+
+    def write_annotation(
+        self, user_id: str, resource_id: str, change: AnnotationRecord
+    ) -> AnnotationRecord | None:
+        entry = ReaderAnnotationV5
+        scope = (entry.user_id == user_id, entry.resource_id == resource_id)
+        key = (*scope, entry.annotation_id == change.id)
+        # Allocate in the write itself. Tombstones retain their revision and
+        # an obsolete mutation can neither recreate nor undelete this ID.
+        next_revision = (
+            select(func.coalesce(func.max(entry.revision), 0) + 1)
+            .where(*scope)
+            .correlate(None)
+            .scalar_subquery()
+        )
+        value = change.value
+        anchor = (
+            json.dumps(
+                {
+                    "edition": value.edition,
+                    "spine": value.spine,
+                    "offset": value.offset,
+                    "locator": value.locator.serialized,
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            if value
+            else None
+        )
+        columns = (
+            entry.annotation_id,
+            entry.revision,
+            entry.mutation_id,
+            entry.note_json,
+            entry.locator_json,
+        )
+        if change.revision == 0:
+            operation = (
+                sqlite_insert(entry)
+                .values(
+                    user_id=user_id,
+                    resource_id=resource_id,
+                    annotation_id=change.id,
+                    revision=next_revision,
+                    mutation_id=change.mutation_id,
+                    note_json=value.summary_json if value else None,
+                    locator_json=anchor,
+                )
+                .on_conflict_do_nothing(
+                    index_elements=[
+                        entry.user_id,
+                        entry.resource_id,
+                        entry.annotation_id,
+                    ]
+                )
+                .returning(*columns)
+            )
+            row = self._session.execute(operation).one_or_none()
+        else:
+            row = self._session.execute(
+                update(entry)
+                .where(
+                    *key,
+                    entry.revision == change.revision,
+                    entry.note_json.is_not(None),
+                    entry.mutation_id != change.mutation_id,
+                )
+                .values(
+                    revision=next_revision,
+                    mutation_id=change.mutation_id,
+                    note_json=value.summary_json if value else None,
+                    locator_json=anchor,
+                )
+                .returning(*columns)
+                .execution_options(synchronize_session=False)
+            ).one_or_none()
+        if row is None:
+            row = self._session.execute(select(*columns).where(*key)).one_or_none()
+        return _annotation_record(*row) if row is not None else None
+
+    def library_annotations(
+        self, actor: AuthorizationContext
+    ) -> list[LibraryAnnotation]:
+        entry, resource = ReaderAnnotationV5, LibraryReadableResource
+        rows = self._session.execute(
+            select(
+                entry.annotation_id,
+                resource.book_id,
+                entry.resource_id,
+                func.coalesce(LibraryBookMetadata.title, resource.book_id),
+                entry.note_json,
+            )
+            .join(resource, resource.id == entry.resource_id)
+            .outerjoin(
+                LibraryBookMetadata, LibraryBookMetadata.book_id == resource.book_id
+            )
+            .where(
+                entry.user_id == actor.user_id,
+                entry.note_json.is_not(None),
+                resource_visibility_predicate(actor),
+            )
+        )
+        return [
+            LibraryAnnotation(key, book, resource_id, title, note)
+            for key, book, resource_id, title, note in rows
+            if note is not None
+        ]
+
     def list_v5_bookmarks(
         self, user_id: str, resource_id: str
     ) -> list[ReaderV5BookmarkDto]:
-        bookmarks = self._session.scalars(
-            select(ReaderBookmarkV5)
+        rows = self._session.execute(
+            select(
+                ReaderBookmarkV5.bookmark_id,
+                ReaderBookmarkV5.presentation_json,
+                ReaderBookmarkV5.locator_json,
+                ReaderBookmarkV5.label,
+                ReaderBookmarkV5.bookmark_created_at,
+            )
             .where(
                 ReaderBookmarkV5.user_id == user_id,
                 ReaderBookmarkV5.resource_id == resource_id,
@@ -438,8 +757,25 @@ class SqlAlchemyReaderV5Repository:
                 ReaderBookmarkV5.bookmark_created_at,
                 ReaderBookmarkV5.bookmark_id,
             )
-        ).all()
-        return [_bookmark_dto(bookmark) for bookmark in bookmarks]
+        ).tuples()
+        bookmarks: list[ReaderV5BookmarkDto] = []
+        for key, presentation, locator, label, created in rows:
+            try:
+                bookmark = ReaderV5BookmarkDto(
+                    bookmark_id=key,
+                    position=_position_dto(
+                        presentation_json=presentation, locator_json=locator
+                    ),
+                    label=label,
+                    created_at=created,
+                )
+            except (KeyError, TypeError, ValueError) as error:
+                # Ignore a row with an incompatible stored projection. A read
+                # never repairs, converts or writes back a bookmark.
+                capture_exception(error, level="debug")
+                continue
+            bookmarks.append(bookmark)
+        return bookmarks
 
     def replace_v5_bookmarks(
         self,

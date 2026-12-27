@@ -74,6 +74,8 @@ from app.modules.library.application.book_list import (
     BookListProjection,
     BookListQuery,
     BookListResult,
+    ReadingState,
+    ShelfBookSort,
 )
 from app.modules.library.application.bookshelf import (
     BookshelfItemQueryPort,
@@ -136,6 +138,8 @@ from app.modules.library.application.groupings import (
 from app.modules.library.application.queries import (
     GetSmartShelfBookIds,
     GetSmartShelfBookPage,
+    ListShelfBooks,
+    ShelfBookQuery,
     SmartShelfCriteria,
     SmartShelfQueryPort,
 )
@@ -283,6 +287,7 @@ __all__ = [
     "ListCatalogBooks",
     "ListCatalogFacets",
     "ListLibraryGroupings",
+    "ListShelfBooks",
     "MetadataChange",
     "MetadataFileTarget",
     "MetadataFileTargetPort",
@@ -302,6 +307,7 @@ __all__ = [
     "ReadableResourceAnchorViolationCode",
     "ReadableResourceRecord",
     "ReadableResourceTopologyError",
+    "ReadingState",
     "ResolveBookCoverCandidates",
     "ResourceAssetMetadataInput",
     "ResourceCoverState",
@@ -311,6 +317,8 @@ __all__ = [
     "ResourceImportVersion",
     "ResourceNavigationUnitInput",
     "SearchLibraryFilterOptions",
+    "ShelfBookQuery",
+    "ShelfBookSort",
     "SmartShelfCriteria",
     "SmartShelfQueryPort",
     "SourceAccessError",

@@ -7,6 +7,20 @@ import kotlin.test.assertTrue
 
 class ReaderPreferencesTest {
     @Test
+    fun readerSheetsKeepQuickControlsAndDirectActionsOnTheParent() {
+        val rows = ReaderSettingsCatalog.androidSettings
+        assertEquals(listOf("brightness", "fontSize", "theme"), rows.filter { it.section == "top" }.map { it.id })
+        assertEquals(listOf("autoRead", "inputBindings"),
+            rows.filter { it.section == "turning" && it.sheet.isEmpty() }.map { it.id })
+        assertEquals("turning", rows.single { it.id == "epubAnimation" }.sheet)
+        assertEquals("textAppearance", rows.single { it.id == "quickFontSize" }.sheet)
+        assertEquals("", rows.single { it.id == "eInk" }.sheet)
+        val advanced = ReaderSettingsCatalog.androidSections.filter { it.advanced }.map { it.id }
+        assertEquals(setOf("advanced"), rows.filter { it.section in advanced }.map { it.sheet }.toSet())
+        assertEquals(ReaderSettingsCatalog.settings, rows.filterNot { it.id == "eInk" })
+    }
+
+    @Test
     fun speechIsOptionalSharedAndMergedWithoutLosingOtherEdits() {
         val sections = ReaderSettingsCatalog.androidSections.map { it.id }
         val index = sections.indexOf("layout")
@@ -100,7 +114,12 @@ class ReaderPreferencesTest {
             )
         assertEquals(ReaderControlAvailability.Available, state(ReaderControl.FontFamily))
         assertEquals(ReaderControlAvailability.NotImplemented, state(ReaderControl.VolumeKeys))
-        assertEquals(ReaderControlAvailability.NotImplemented, state(ReaderControl.NegativeLetterSpacing))
+        assertEquals(ReaderControlAvailability.Available, state(ReaderControl.NegativeLetterSpacing))
+        assertEquals(ReaderControlAvailability.Available, state(ReaderControl.DeduplicateIndent))
+        assertEquals(ReaderControlAvailability.NotImplemented, ReaderSettingsCatalog.resolveReaderControl(
+            ReaderControl.NegativeLetterSpacing, ReaderMorphology.Reflowable,
+            reflow.copy(supportsNegativeLetterSpacing = false), preferences, true,
+        ))
         assertEquals(ReaderControlAvailability.NotApplicable, state(ReaderControl.PdfFit))
         assertEquals(ReaderControlAvailability.TemporarilyUnavailable, state(ReaderControl.FontSize, ready = false))
         val scrolling = preferences.copy(epub = preferences.epub.copy(flow = ReaderReadingMode.ContinuousScroll))
@@ -261,7 +280,15 @@ class ReaderPreferencesTest {
         val catalogReset = ReaderSettingsCatalog.settings.first { it.id == "reset" }
         val changed = ReaderPreferences(epub = ReaderEpubPreferences(fontSize = 24), comic = ReaderComicPreferences(pageGap = 16), pdf = ReaderPdfPreferences(rotation = 90))
         assertEquals(defaults, catalogReset.change(changed, ""))
+        val font = ReaderLocalFont("test", "Local font")
+        val theme = ReaderCustomTheme("paper", "Paper", ReaderTheme.Day, "#fffaf5", "#332211", "#002244", "paper", "image")
+        val imported = ReaderStyleLibrary.selectFont(
+            ReaderStyleLibrary.saveFont(ReaderStyleLibrary.saveTheme(changed, theme), font), font.id, latin = false,
+        )
+        val library = defaults.epub.personal.copy(fonts = listOf(font), themes = listOf(theme))
+        assertEquals(defaults.copy(epub = defaults.epub.copy(personal = library)), catalogReset.change(imported, ""))
     }
+
     @Test
     fun defaultsMatchReaderContract() {
         val preferences = ReaderPreferences()

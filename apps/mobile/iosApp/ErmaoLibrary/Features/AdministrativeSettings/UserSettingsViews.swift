@@ -5,20 +5,44 @@ struct UsersSettingsView: View {
     enum Filter: Hashable { case all, enabled, disabled }
     @ObservedObject var store: AdministrativeSettingsStore
     @State private var state: AdministrativeLoadState<UserPage> = .idle
-    @State private var query = ""
-    @State private var filter: Filter = .all
+    @MainActor
+    final class Search: ObservableObject {
+        @Published var text = ""
+        @Published var filter: Filter = .all
+    }
+    @StateObject private var search: Search
     @State private var userToDelete: AdministrativeUser?
     @State private var loadTask: Task<Void, Never>?
     @Environment(\.administrativeCopy) private var copy
     @Environment(\.appTheme) private var theme
     @Environment(\.administrativeNavigate) private var navigate
+    @Environment(\.isCurrentSettingsLayer) private var active
+
+    init(store: AdministrativeSettingsStore, search: Search? = nil) {
+        self.store = store
+        _search = StateObject(wrappedValue: search ?? Search())
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker(copy[.accountStatus], selection: $filter) {
-                Text(copy[.all]).tag(Filter.all); Text(copy[.enabled]).tag(Filter.enabled); Text(copy[.disabled]).tag(Filter.disabled)
+            HStack(spacing: .space1) {
+                PanelSearchField(prompt: Text(verbatim: copy[.search]), text: $search.text, submit: load)
+                Button { navigate(.userEditor(userID: nil)) } label: {
+                    Label(copy[.newUser], systemImage: "plus")
+                        .labelStyle(.iconOnly)
+                        .font(.system(size: CGFloat(PanelMetrics.settingIconSize)))
+                        .frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("settings.users.new")
             }
-            .appSegmentBar()
+            .padding(.horizontal, .space2).padding(.top, .space1)
+            PanelSegments(palette: theme) {
+                filterTab(.all, copy[.all], "person.2").accessibilityIdentifier("settings.users.filter.all")
+                filterTab(.enabled, copy[.enabled], "checkmark.circle").accessibilityIdentifier("settings.users.filter.enabled")
+                filterTab(.disabled, copy[.disabled], "minus.circle").accessibilityIdentifier("settings.users.filter.disabled")
+            }
+            .padding(.horizontal, .space2).padding(.top, .spaceHalf)
             AppGroupedList {
                 if case let .loaded(page) = state {
                     ForEach(page.users) { user in
@@ -46,32 +70,27 @@ struct UsersSettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .appGroupedCanvas()
-        .navigationTitle(copy[.usersTitle])
-        .navigationBarTitleDisplayMode(.inline)
-        .appSearch(text: $query, prompt: Text(verbatim: copy[.search]))
-        .onSubmit(of: .search, load)
-        .onChange(of: filter) { _, _ in load() }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { navigate(.userEditor(userID: nil)) } label: {
-                    Label(copy[.newUser], systemImage: "plus")
-                        .labelStyle(.iconOnly)
-                        .frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget)
-                        .contentShape(Rectangle())
-                }
-                .tint(nil)
-            }
-        }
+        .onChange(of: search.filter) { _, _ in load() }
+        .onChange(of: store.userRevision) { _, _ in load() }
+        .administrativeNotice(store: store)
+        .environment(\.isCurrentSettingsLayer, active && userToDelete == nil)
         .sheet(item: $userToDelete) { user in
             UserDeletionSheet(store: store, user: user, onDeleted: load)
         }
-        .onAppear(perform: load)
+        .appActionSheet(Text(verbatim: copy[.usersTitle]), parent: Text("tab.me"))
+        .presentationDetents([.large])
+        .onAppear { if case .idle = state { load() } }
         .onDisappear {
+            guard active, userToDelete == nil else { return }
             loadTask?.cancel()
             loadTask = nil
             store.cancelPendingRequests()
         }
-        .administrativeNotice(store: store)
+    }
+
+    private func filterTab(_ value: Filter, _ title: String, _ symbol: String) -> some View {
+        PanelTab(title: LocalizedStringKey(title), symbol: symbol, selected: search.filter == value,
+                 palette: theme) { search.filter = value }
     }
 
     @ViewBuilder
@@ -92,15 +111,15 @@ struct UsersSettingsView: View {
         }
     }
 
-    private func enabledFilter() -> Bool? { switch filter { case .all: nil; case .enabled: true; case .disabled: false } }
+    private func enabledFilter() -> Bool? { switch search.filter { case .all: nil; case .enabled: true; case .disabled: false } }
     private func load() {
         loadTask?.cancel()
         // Keep the mounted list and its last rows while the next filter loads.
         if case .loaded = state {} else { state = .loading }
-        let search = query
+        let query = search.text
         let enabled = enabledFilter()
         loadTask = Task { @MainActor in
-            let result = await store.load(scope: "users") { try await store.client.loadUsers(query: search, enabled: enabled, page: 1) }
+            let result = await store.load(scope: "users") { try await store.client.loadUsers(query: query, enabled: enabled, page: 1) }
             // A cancelled request must not clear a newer request's result or loading indicator.
             guard !Task.isCancelled else { return }
             loadTask = nil
@@ -129,7 +148,11 @@ struct UserEditorView: View {
     @State private var resetPasswordShown = false
     @State private var newPassword = ""
     @State private var userToDelete: AdministrativeUser?
+    private enum Field: Hashable { case name, account, password }
+    @FocusState private var focusedField: Field?
+    @State private var restoreField: Field?
     @State private var discardShown = false
+    @State private var exitAfterConfirmation = false
     @State private var operationTask: Task<Void, Never>?
     @State private var reload = 0
     @Environment(\.dismiss) private var dismiss
@@ -142,19 +165,22 @@ struct UserEditorView: View {
         AdministrativeStateView(state: state, retry: { reload += 1 }) { snapshot in
             AppForm {
                 Section {
-                    SettingsTextInputRow(LocalizedStringKey(copy[.userName])) {
+                    SettingsTextInputRow(verbatim: copy[.userName], systemImage: "person") {
                         TextField(LocalizedStringKey(copy[.userName]), text: $draft.displayName, prompt: Text("common.required"))
+                            .focused($focusedField, equals: .name)
                             .textContentType(.name)
                             .accessibilityIdentifier("settings.user.name")
                     }
-                    SettingsTextInputRow(LocalizedStringKey(copy[.account])) {
+                    SettingsTextInputRow(verbatim: copy[.account], systemImage: "at") {
                         TextField(LocalizedStringKey(copy[.account]), text: $draft.account, prompt: Text("common.required"))
+                            .focused($focusedField, equals: .account)
                             .keyboardType(.default).textContentType(.username)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
                     if userID == nil {
-                        SettingsTextInputRow(LocalizedStringKey(copy[.initialPassword])) {
+                        SettingsTextInputRow(verbatim: copy[.initialPassword], systemImage: "key") {
                             SecureField(LocalizedStringKey(copy[.initialPassword]), text: $draft.initialPassword, prompt: Text("common.required"))
+                            .focused($focusedField, equals: .password)
                                 .textContentType(.newPassword)
                         }
                     }
@@ -162,42 +188,36 @@ struct UserEditorView: View {
                     if userID == nil { Text(copy[.initialPasswordHint]) }
                 }
                 Section {
-                    SettingsFieldRow(LocalizedStringKey(copy[.interfaceLanguage])) {
-                        Picker(copy[.interfaceLanguage], selection: $draft.locale) {
-                            Text("简体中文").tag(AdministrativeSettingsLocale.zhCN)
-                            Text("English").tag(AdministrativeSettingsLocale.enUS)
-                        }.labelsHidden()
-                    }
-                    SettingsFieldRow(LocalizedStringKey(copy[.role])) {
-                        Picker(copy[.role], selection: $draft.role) {
-                            Text(copy[.member]).tag(UserRole.member)
-                            Text(copy[.administrator]).tag(UserRole.administrator)
-                        }.labelsHidden()
-                    }
+                    SettingsChoiceRow(title: copy[.interfaceLanguage], systemImage: "globe",
+                                      options: AdministrativeSettingsLocale.allCases, selection: $draft.locale,
+                                      label: { $0 == .zhCN ? "简体中文" : "English" },
+                                      onOpen: pauseFocus, onReturn: resumeFocus)
+                    SettingsChoiceRow(title: copy[.role], systemImage: "person.badge.key",
+                                      options: UserRole.allCases, selection: $draft.role,
+                                      label: { $0 == .member ? copy[.member] : copy[.administrator] },
+                                      onOpen: pauseFocus, onReturn: resumeFocus)
                     if userID != nil {
-                        SettingsFieldRow(LocalizedStringKey(copy[.accountStatus])) {
-                            Picker(copy[.accountStatus], selection: $draft.enabled) {
-                                Text(copy[.userStatusActive]).tag(true)
-                                Text(copy[.userStatusDisabled]).tag(false)
-                            }.labelsHidden()
-                        }
+                        SettingsChoiceRow(title: copy[.accountStatus], systemImage: "person.crop.circle",
+                                          options: [true, false], selection: $draft.enabled,
+                                          label: { $0 ? copy[.userStatusActive] : copy[.userStatusDisabled] },
+                                          onOpen: pauseFocus, onReturn: resumeFocus)
                     }
                     if let created = snapshot.user?.createdAt {
-                        LabeledContent(copy[.createdAt], value: created.administrativeFormatted(locale: copy.locale))
+                        SettingsValueRow(verbatim: copy[.createdAt], value: created.administrativeFormatted(locale: copy.locale), systemImage: "calendar")
                     }
                 }
                 if draft.role == .administrator {
-                    Section { Text(copy[.adminPermissionsHint]).font(.callout) }
+                    Section { Text(copy[.adminPermissionsHint]).appTextStyle(.label) }
                 } else {
                     Section {
-                        SettingsToggleRow(LocalizedStringKey(copy[.manageSystemPermission]), isOn: $draft.canManageSystem)
+                        SettingsToggleRow(LocalizedStringKey(copy[.manageSystemPermission]), systemImage: "gearshape", isOn: $draft.canManageSystem)
                     } header: {
                         SettingsSectionHeader(verbatim: copy[.managementPermissions])
                     } footer: {
                         Text(copy[.managementPermissionsHint])
                     }
                     Section {
-                        SettingsToggleRow(LocalizedStringKey(copy[.manualImports]), isOn: $draft.canViewManualImports)
+                        SettingsToggleRow(LocalizedStringKey(copy[.manualImports]), systemImage: "square.and.arrow.down", isOn: $draft.canViewManualImports)
                     } header: {
                         SettingsSectionHeader(verbatim: copy[.libraryPermissions])
                     } footer: {
@@ -205,7 +225,7 @@ struct UserEditorView: View {
                     }
                     Section {
                         ForEach(snapshot.scopes) { scope in
-                            SettingsToggleRow(verbatim: scope.displayName, subtitle: scope.serverPath, isOn: Binding(
+                            SettingsToggleRow(verbatim: scope.displayName, subtitle: scope.serverPath, systemImage: "books.vertical", isOn: Binding(
                                 get: { draft.libraryIDs.contains(scope.id) },
                                 set: { if $0 { draft.libraryIDs.insert(scope.id) } else { draft.libraryIDs.remove(scope.id) } }
                             ))
@@ -216,11 +236,15 @@ struct UserEditorView: View {
                 }
                 if let user = snapshot.user {
                     Section {
-                        SettingsActionRow(LocalizedStringKey(copy[.resetPassword])) {
+                        SettingsActionRow(verbatim: copy[.resetPassword], systemImage: "key") {
+                            pauseFocus()
                             newPassword = ""
                             resetPasswordShown = true
                         }
-                        SettingsActionRow(LocalizedStringKey(copy[.deleteUser]), role: .destructive) { userToDelete = user }
+                        SettingsActionRow(verbatim: copy[.deleteUser], systemImage: "trash", role: .destructive) {
+                            pauseFocus()
+                            userToDelete = user
+                        }
                     }
                 }
             }
@@ -228,64 +252,74 @@ struct UserEditorView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .appGroupedCanvas()
-        .navigationTitle(userID == nil ? copy[.newUser] : copy[.editUser])
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(hasChanges || working)
-        .interactiveDismissDisabled(hasChanges || working)
-        .background(UserEditorBackGestureGuard(blocked: hasChanges || working) {
-            if !working { discardShown = true }
-        })
-        .toolbar {
-            if hasChanges || working {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { discardShown = true } label: { Label(copy[.back], systemImage: "chevron.backward") }
-                        .disabled(working).tint(nil)
-                }
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                AdministrativeToolbarAction(title: copy[.save], working: working,
-                    disabled: working || !hasChanges || !draft.shared.isValidForSave(creating: userID == nil, originalAccount: initialDraft.account) || !loaded,
-                    action: save)
-            }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            AdministrativeBottomAction(title: copy[.save], working: working,
+                disabled: working || !hasChanges || !draft.shared.isValidForSave(creating: userID == nil, originalAccount: initialDraft.account) || !loaded,
+                action: save)
         }
-        .confirmationDialog(copy[.discardUserChanges], isPresented: $discardShown, titleVisibility: .visible) {
-            Button(copy[.discardChanges], role: .destructive) { dismiss() }
-            Button(copy[.cancel], role: .cancel) {}
-        }
-        .sheet(isPresented: $resetPasswordShown) { resetPasswordSheet }
-        .sheet(item: $userToDelete) { user in
-            UserDeletionSheet(store: store, user: user) { dismiss() }
-        }
-        .task(id: reload) { await load() }
-        .onDisappear { operationTask?.cancel(); store.cancelPendingRequests() }
         .administrativeNotice(store: store)
+        .environment(\.isCurrentSettingsLayer, !resetPasswordShown && userToDelete == nil)
+        .interactiveDismissDisabled(hasChanges || working)
+        .background(PanelDismissGuard(blocked: hasChanges || working, onAttempt: requestClose))
+        .sheet(isPresented: $discardShown, onDismiss: finishConfirmation) {
+            AppConfirmationSheet(title: Text(verbatim: copy[.discardUserChanges]),
+                                 confirm: Text(verbatim: copy[.discardChanges])) { exitAfterConfirmation = true }
+        }
+        .sheet(isPresented: $resetPasswordShown, onDismiss: resumeFocus) { resetPasswordSheet }
+        .sheet(item: $userToDelete, onDismiss: finishConfirmation) { user in
+            UserDeletionSheet(store: store, user: user) {
+                store.userListChanged()
+                exitAfterConfirmation = true
+            }
+        }
+        .appActionSheet(Text(verbatim: userID == nil ? copy[.newUser] : copy[.editUser]),
+                        parent: Text(verbatim: copy[.usersTitle]), onClose: requestClose)
+        .presentationDetents([.large])
+        .task(id: reload) { if !loaded { await load() } }
+        .onDisappear { operationTask?.cancel() }
+    }
+
+    private func pauseFocus() {
+        restoreField = focusedField
+        focusedField = nil
+    }
+
+    private func resumeFocus() {
+        focusedField = restoreField
+        restoreField = nil
+    }
+
+    private func requestClose() {
+        guard !working else { return }
+        if hasChanges {
+            pauseFocus()
+            discardShown = true
+        } else { dismiss() }
+    }
+
+    private func finishConfirmation() {
+        if exitAfterConfirmation { dismiss() } else { resumeFocus() }
     }
 
     private var loaded: Bool { if case .loaded = state { true } else { false } }
     private var resetPasswordSheet: some View {
-        NavigationStack {
-            AppForm {
-                Section {
-                    Text(copy[.resetSessionsHint])
-                    SettingsTextInputRow(LocalizedStringKey(copy[.newPassword])) {
-                        SecureField(LocalizedStringKey(copy[.newPassword]), text: $newPassword).textContentType(.newPassword)
-                    }
+        AppForm {
+            Section {
+                SettingsTextInputRow(verbatim: copy[.newPassword], systemImage: "key") {
+                    SecureField(LocalizedStringKey(copy[.newPassword]), text: $newPassword).textContentType(.newPassword)
                 }
+            } footer: {
+                Text(copy[.resetSessionsHint]).appTextStyle(.label)
             }
-            .disabled(working)
-            .navigationTitle(copy[.resetPassword]).navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(copy[.cancel]) { newPassword = ""; resetPasswordShown = false }.disabled(working)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(copy[.resetAndRequireLogin], action: resetPassword)
-                        .disabled(working || !AdministrativeInputValidation.isValidPassword(newPassword))
-                }
-            }
-            .administrativeNotice(store: store)
         }
-        .environment(\.administrativeCopy, copy)
+        .disabled(working)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            AdministrativeBottomAction(title: copy[.resetAndRequireLogin], working: working,
+                disabled: working || !AdministrativeInputValidation.isValidPassword(newPassword), action: resetPassword)
+        }
+        .administrativeNotice(store: store)
+        .appActionSheet(Text(verbatim: copy[.resetPassword])) { if !working { resetPasswordShown = false } }
+        .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(working)
         .onDisappear { newPassword = "" }
     }
@@ -313,7 +347,12 @@ struct UserEditorView: View {
                 if let userID { return try await store.client.updateUser(id: userID, draft: input) }
                 return try await store.client.createUser(input)
             }
-            if case .success = result, !Task.isCancelled { draft.initialPassword = ""; initialDraft = draft; dismiss() }
+            if case .success = result, !Task.isCancelled {
+                draft.initialPassword = ""
+                initialDraft = draft
+                store.userListChanged()
+                dismiss()
+            }
         }
     }
     private func resetPassword() {
@@ -338,27 +377,24 @@ private struct UserDeletionSheet: View {
     @Environment(\.administrativeCopy) private var copy
 
     var body: some View {
-        NavigationStack {
-            AppForm {
-                Section {
-                    Text(copy[.permanentDeleteHint])
-                    Text(verbatim: user.account)
-                    TextField(copy[.deleteAccountConfirmation], text: $confirmation)
-                        .keyboardType(.default).textInputAutocapitalization(.never).autocorrectionDisabled()
-                }
+        AppForm {
+            Section {
+                Text(copy[.permanentDeleteHint]).appTextStyle(.label)
+                Text(verbatim: user.account).appTextStyle(.callout)
+                TextField(copy[.deleteAccountConfirmation], text: $confirmation)
+                    .keyboardType(.default).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .appTextStyle(.callout).frame(minHeight: .iosMinimumTouchTarget)
             }
-            .disabled(working)
-            .navigationTitle(copy[.deleteUserTitle]).navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(copy[.cancel]) { dismiss() }.disabled(working) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(copy[.deleteUser], role: .destructive, action: delete)
-                        .disabled(working || !AdministrativeInputValidation.validDeletion(account: user.account, confirmation: confirmation))
-                }
-            }
-            .administrativeNotice(store: store)
         }
-        .environment(\.administrativeCopy, copy)
+        .disabled(working)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            AdministrativeBottomAction(title: copy[.deleteUser], destructive: true, working: working,
+                disabled: working || !AdministrativeInputValidation.validDeletion(account: user.account, confirmation: confirmation),
+                action: delete)
+        }
+        .administrativeNotice(store: store)
+        .appActionSheet(Text(verbatim: copy[.deleteUserTitle])) { if !working { dismiss() } }
+        .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(working)
         .onDisappear { operationTask?.cancel() }
     }
@@ -371,55 +407,6 @@ private struct UserDeletionSheet: View {
             if await store.perform(id: "delete-user-\(user.id)", operation: { try await store.client.deleteUser(id: user.id, confirmation: input) }), !Task.isCancelled {
                 dismiss(); onDeleted()
             }
-        }
-    }
-}
-
-/// Intercepts the native back swipe only while this editor has protected changes.
-private struct UserEditorBackGestureGuard: UIViewControllerRepresentable {
-    let blocked: Bool
-    let onAttempt: () -> Void
-
-    func makeUIViewController(context: Context) -> Controller { Controller() }
-    func updateUIViewController(_ controller: Controller, context: Context) {
-        controller.blocked = blocked
-        controller.onAttempt = onAttempt
-        controller.updateGesture()
-    }
-    static func dismantleUIViewController(_ controller: Controller, coordinator: ()) { controller.restoreGesture() }
-
-    final class Controller: UIViewController, UIGestureRecognizerDelegate {
-        var blocked = false
-        var onAttempt: () -> Void = {}
-        private weak var gesture: UIGestureRecognizer?
-        private weak var previousDelegate: UIGestureRecognizerDelegate?
-
-        override func viewDidAppear(_ animated: Bool) {
-            super.viewDidAppear(animated)
-            updateGesture()
-        }
-        override func viewWillDisappear(_ animated: Bool) {
-            restoreGesture()
-            super.viewWillDisappear(animated)
-        }
-        func updateGesture() {
-            guard blocked else { restoreGesture(); return }
-            guard let current = navigationController?.interactivePopGestureRecognizer else { return }
-            if gesture !== current {
-                restoreGesture()
-                gesture = current
-                previousDelegate = current.delegate
-                current.delegate = self
-            }
-        }
-        func restoreGesture() {
-            if let gesture, gesture.delegate === self { gesture.delegate = previousDelegate }
-            gesture = nil
-            previousDelegate = nil
-        }
-        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            if blocked { onAttempt(); return false }
-            return previousDelegate?.gestureRecognizerShouldBegin?(gestureRecognizer) ?? true
         }
     }
 }

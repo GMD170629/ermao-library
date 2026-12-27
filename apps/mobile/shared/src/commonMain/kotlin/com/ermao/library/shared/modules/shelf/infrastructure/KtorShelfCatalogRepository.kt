@@ -5,6 +5,8 @@ import com.ermao.library.shared.core.network.ApiClientFactory
 import com.ermao.library.shared.core.network.ApiMethod
 import com.ermao.library.shared.core.network.ApiRequest
 import com.ermao.library.shared.core.network.ApiResult
+import com.ermao.library.shared.modules.library.LibrarySort
+import com.ermao.library.shared.modules.library.ReadingStatus
 import com.ermao.library.shared.modules.servers.domain.ServerProfile
 import com.ermao.library.shared.modules.shelf.application.ShelfCatalogRepository
 import com.ermao.library.shared.modules.shelf.domain.CreateShelfInput
@@ -37,11 +39,23 @@ class KtorShelfCatalogRepository(
             }
         }
 
-    override suspend fun loadPage(context: ShelfRequestContext, shelfId: String, page: Int): ShelfResult<ShelfCatalogPage> {
+    override suspend fun loadPage(
+        context: ShelfRequestContext,
+        shelfId: String,
+        page: Int,
+        sort: LibrarySort?,
+        status: ReadingStatus?,
+    ): ShelfResult<ShelfCatalogPage> {
         require(shelfId.isNotBlank() && page > 0)
         return when (val result = request(context, ApiRequest(
             ApiMethod.Get, "/api/shelves/${shelfId.encodeURLPathPart()}", JsonElement.serializer(),
-            queryParameters = mapOf("page" to listOf(page.toString()), "pageSize" to listOf("24"), "includeBookIds" to listOf("false")),
+            queryParameters = buildMap {
+                put("page", listOf(page.toString()))
+                put("pageSize", listOf("24"))
+                put("includeBookIds", listOf("false"))
+                sort?.let { put("sort", listOf(it.wireValue)) }
+                status?.let { put("status", listOf(it.wireValue)) }
+            },
         ))) {
             is ApiResult.Failure -> ShelfResult.Failure(result.error.toShelfError())
             is ApiResult.Success -> decode(result.value) { element ->

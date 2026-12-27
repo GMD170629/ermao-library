@@ -9,6 +9,8 @@ import { openMobiPublication } from '../original-publication/mobi-publication';
 import {
   createLocalPublication,
   type LocalPublicationTocEntry,
+  type PublicationDirectory,
+  type PublicationNavigationRole,
   type ReadiumPublication
 } from '../original-publication/local-publication';
 import {
@@ -64,6 +66,33 @@ function navigationHref(
   const path = trimmed.startsWith('#') ? sourcePath : resolveArchivePath(sourcePath, trimmed, true);
   if (!path || !knownManifestPaths.has(path)) return null;
   return `${path}${fragmentOf(trimmed)}`;
+}
+
+function appendDirectoryLink(
+  directory: PublicationDirectory, role: PublicationNavigationRole, sourcePath: string,
+  knownPaths: ReadonlySet<string>, raw: string | null, label: string | null | undefined
+) {
+  if (!raw || !label?.trim()) return;
+  const href = navigationHref(raw, sourcePath, knownPaths);
+  if (href) (directory[role] ??= []).push({ href, title: label.trim().replace(/\s+/gu, ' ') });
+}
+
+const epubDirectoryRoles = new Map<string, PublicationNavigationRole>([
+  ['page-list', 'pageList'], ['loi', 'loi'], ['lot', 'lot'],
+  ['loa', 'loa'], ['lov', 'lov'], ['list-of-illustrations', 'loi'], ['list-of-tables', 'lot'],
+  ['list-of-audio', 'loa'], ['list-of-videos', 'lov']
+]);
+
+function readEpubDirectory(document: Document, path: string, knownPaths: ReadonlySet<string>, directory: PublicationDirectory) {
+  for (const nav of document.querySelectorAll('nav')) {
+    const roles = (nav.getAttributeNS('http://www.idpf.org/2007/ops', 'type') ?? nav.getAttribute('type') ?? '').split(/\s+/u);
+    const role = roles.map((key) => epubDirectoryRoles.get(key)).find(Boolean);
+    if (!role) continue;
+    for (const link of nav.querySelectorAll('a[href]')) {
+      appendDirectoryLink(directory, role, path, knownPaths, link.getAttribute('href'),
+        link.textContent?.trim() || link.getAttribute('aria-label') || link.querySelector('img')?.getAttribute('alt'));
+    }
+  }
 }
 
 function chapterXmlEvents(
@@ -379,6 +408,7 @@ async function openEpub(
     }
     const knownManifestPaths = new Set([...manifestItems.values()].map((item) => item.path));
     const navItem = [...manifestItems.values()].find((item) => item.properties.split(/\s+/).includes('nav'));
+    const directory: PublicationDirectory = {};
     let epub3Toc: LocalPublicationTocEntry[] = [];
     if (navItem) {
       const navEntry = byPath.get(navItem.path);
@@ -389,6 +419,7 @@ async function openEpub(
             'PUBLICATION_STRUCTURE_INVALID',
             false
           );
+          readEpubDirectory(nav, navItem.path, knownManifestPaths, directory);
           epub3Toc = await parseEpubNavigationWithChapterCore(
             nav,
             navItem.path,
@@ -401,7 +432,7 @@ async function openEpub(
       }
     }
     let ncxToc: LocalPublicationTocEntry[] = [];
-    if (epub3Toc.length === 0) {
+    if (epub3Toc.length === 0 || !directory.pageList) {
       const spineTocId = opf.querySelector('spine')?.getAttribute('toc');
       const ncxItem = resolveEpub2NcxManifestItem(manifestItems, spineTocId);
       if (ncxItem) {
@@ -413,7 +444,14 @@ async function openEpub(
               'PUBLICATION_STRUCTURE_INVALID',
               false
             );
-            ncxToc = await parseEpubNavigationWithChapterCore(
+            if (!directory.pageList) {
+              for (const page of ncx.querySelectorAll('pageList pageTarget')) {
+                appendDirectoryLink(directory, 'pageList', ncxItem.path, knownManifestPaths,
+                  page.querySelector('content')?.getAttribute('src') ?? null,
+                  page.querySelector('navLabel text')?.textContent ?? page.getAttribute('value'));
+              }
+            }
+            if (!epub3Toc.length) ncxToc = await parseEpubNavigationWithChapterCore(
               ncx,
               ncxItem.path,
               knownManifestPaths,
@@ -473,6 +511,9 @@ async function openEpub(
         const bytes = await readZipEntry(required(path), signal, false);
         const nextAncestors = new Set(ancestors);
         nextAncestors.add(path);
+        if (item.type === 'application/xhtml+xml' || item.type === 'text/html') {
+          return (await sanitizeEpubDocument(bytes, path, (raw) => assetUrl(raw, nextAncestors))).bytes;
+        }
         if (item.type === 'text/css') {
           let source: string;
           try {
@@ -550,6 +591,7 @@ async function openEpub(
       layout: renditionLayout === 'pre-paginated' ? 'fixed' : 'reflowable',
       readingOrder,
       toc: authoredToc,
+      directory,
       extraResources,
       onClose: () => {
         for (const url of objectUrls) URL.revokeObjectURL(url);

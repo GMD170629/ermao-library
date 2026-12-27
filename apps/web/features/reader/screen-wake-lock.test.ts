@@ -48,3 +48,15 @@ test('wake lock request rejection never blocks the reader lifecycle', async () =
   await Promise.resolve();
   controller.stop();
 });
+
+test('a wake lock granted after close is immediately released', async () => {
+  const granted = Promise.withResolvers<{ release: () => Promise<void> }>();
+  let released = false;
+  const doc = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} } as unknown as Document;
+  const controller = createScreenWakeLockController(doc, { request: () => granted.promise });
+  controller.start();
+  controller.stop();
+  granted.resolve({ release: async () => { released = true; } });
+  await flushAsyncWork();
+  assert.equal(released, true);
+});

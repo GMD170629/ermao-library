@@ -1,16 +1,19 @@
 package com.ermao.library.features.administrativesettings
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ermao.library.ui.theme.WarmPageTheme
+import com.ermao.library.visual.saveFixtureDisplay
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -70,5 +73,36 @@ class LogsContractUiTest {
         compose.onNodeWithText("3").assertIsDisplayed()
         compose.onNodeWithText(AdministrativeCopy.SaveRetention.text(AdministrativeLocale.EnUs)).performClick()
         compose.runOnIdle { assertEquals(3, saved?.days) }
+    }
+
+    @Test
+    fun cancellingClearKeepsUnsavedRetentionDays() {
+        val commands = mutableListOf<AdministrativeCommand>()
+        val locale = AdministrativeLocale.EnUs
+        compose.setContent {
+            WarmPageTheme {
+                LogsScreen(
+                    state = AdministrativePageState(AdministrativePagePhase.Content,
+                        LogsSnapshot(LogQuery(), 1, 3, emptyList()), null, false),
+                    locale = locale, onCommand = { commands.add(it) }, onRetry = {}, onBack = {},
+                )
+            }
+        }
+        compose.onNodeWithContentDescription(AdministrativeCopy.ManageLogRetention.text(locale)).performClick()
+        val increase = AdministrativeCopy.Increase.text(locale) + " " + AdministrativeCopy.RetentionDays.text(locale)
+        compose.onNodeWithContentDescription(increase).performClick()
+        compose.onNodeWithText("4").assertIsDisplayed()
+        saveFixtureDisplay("settings-ui", "log-retention")
+        compose.onNodeWithText(AdministrativeCopy.ClearInformationAndWarnings.text(locale)).performClick()
+        compose.onNodeWithText(AdministrativeCopy.ConfirmClearLogsBody.text(locale)).assertIsDisplayed()
+        compose.onNodeWithText("Retention").assertIsDisplayed()
+        saveFixtureDisplay("settings-ui", "log-confirmation")
+        compose.onNode(hasText(AdministrativeCopy.Cancel.text(locale)) and
+            hasAnyAncestor(hasAnyDescendant(hasText(AdministrativeCopy.ConfirmClearLogsBody.text(locale))))).performClick()
+        compose.onNodeWithText(AdministrativeCopy.ConfirmClearLogsBody.text(locale)).assertDoesNotExist()
+        compose.onNodeWithText("4").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(emptyList<AdministrativeCommand>(), commands) }
+        compose.onNodeWithText(AdministrativeCopy.SaveRetention.text(locale)).performClick()
+        compose.runOnIdle { assertEquals(listOf(AdministrativeCommand.SaveLogRetention(4)), commands) }
     }
 }

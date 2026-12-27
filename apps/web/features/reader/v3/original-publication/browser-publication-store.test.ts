@@ -300,3 +300,59 @@ test('existing originals above the import ceiling reach transfer and still enfor
   assert.equal(requested, true);
   assert.deepEqual(await records(factory, 'chunks'), []);
 });
+
+test('a network interruption resumes the committed prefix after reopening, with exact version and offset', async () => {
+  let fail!: () => void;
+  const { store, storage, factory } = await setup(async () => new Response(new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array([1, 2]));
+      fail = () => controller.error(new TypeError('disconnected'));
+    }
+  }), { headers: { 'Content-Length': '4', 'X-Asset-Version': descriptor.assetVersion } }));
+  await assert.rejects(store.ensure(descriptor, {
+    ...options(), onProgress: ({ loadedBytes }) => { if (loadedBytes === 2) fail(); }
+  }), code('NETWORK_UNAVAILABLE'));
+  assert.equal(await storage.read(await storage.session(descriptor.namespace), descriptor), null);
+  assert.equal((await records(factory, 'chunks')).length, 1);
+  const reopened = new IndexedDbPublicationStorage(() => factory);
+  const resumed = new BrowserPublicationStore(reopened, async (requested, _signal, offset) => {
+    assert.equal(offset, 2);
+    return new Response(new Uint8Array([3, 4]), {
+      status: 206, headers: { 'Content-Range': 'bytes 2-3/4', 'Content-Length': '2', 'X-Asset-Version': requested.assetVersion }
+    });
+  }, 'http://reader.test');
+  const progress: number[] = [];
+  const result = await resumed.ensure(descriptor, { ...options(), onProgress: (p) => progress.push(p.loadedBytes) });
+  assert.deepEqual(progress, [2, 4]);
+  assert.deepEqual(new Uint8Array(await result.blob.arrayBuffer()), new Uint8Array([1, 2, 3, 4]));
+});
+
+test('resume rejects wrong Content-Range and old writer cannot discard the new prefix', async () => {
+  const { storage, store } = await setup(async () => new Response(new Uint8Array([3, 4]), {
+    status: 206, headers: { 'Content-Range': 'bytes 1-2/4', 'Content-Length': '2', 'X-Asset-Version': descriptor.assetVersion }
+  }));
+  const session = await storage.session(descriptor.namespace);
+  const partial = await storage.begin(session, descriptor);
+  await storage.append(partial, new Uint8Array([1, 2]).buffer);
+  const next = await storage.resume(session, descriptor);
+  assert.equal(next?.offset, 2);
+  await storage.discard(partial);
+  await assert.rejects(storage.append(partial, new Uint8Array([3]).buffer), { name: 'AbortError' });
+  await assert.rejects(store.ensure(descriptor, options()), code('ORIGINAL_RESPONSE_INVALID'));
+  assert.equal(await storage.read(session, descriptor), null);
+});
+
+test('offline openings are only published for the active verified version and never issue a request', async () => {
+  let requests = 0;
+  const { storage, store } = await setup(async () => { requests++; return response(); });
+  assert.equal(await storage.rememberOpening(descriptor, { resourceId: descriptor.resourceId }, options().signal), false);
+  await assert.rejects(store.ensure(descriptor, { ...options(), localOnly: true }), code('OFFLINE_UNAVAILABLE'));
+  assert.equal(requests, 0);
+  await store.ensure(descriptor, options());
+  assert.equal(await storage.rememberOpening(descriptor, { resourceId: descriptor.resourceId }, options().signal), true);
+  assert.equal((await storage.openings()).length, 1);
+  assert.equal((await store.ensure(descriptor, { ...options(), localOnly: true })).cacheHit, true);
+  assert.equal(requests, 1);
+  await storage.activate(null);
+  assert.deepEqual(await storage.openings(), []);
+});

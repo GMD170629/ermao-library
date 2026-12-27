@@ -3,12 +3,12 @@ import { requestReaderResource } from '../../../api/client';
 import { withBasePath } from '../../../../../lib/base-path';
 
 /** Shared authenticated transport for the complete original-file transfer. */
-export const requestOriginalDownload: OriginalDownloadTransport = (descriptor, signal) => requestReaderResource(
+export const requestOriginalDownload: OriginalDownloadTransport = (descriptor, signal, offset) => requestReaderResource(
   descriptor.downloadUrl,
   {
     method: 'GET',
     credentials: 'same-origin',
-    headers: { 'X-Asset-Version': descriptor.assetVersion },
+    headers: { 'X-Asset-Version': descriptor.assetVersion, ...(offset ? { Range: `bytes=${offset}-` } : {}) },
     signal
   }
 );
@@ -30,7 +30,7 @@ export function requestReaderArtifact(path: string, init?: RequestInit): Promise
     ...init,
     method: 'GET',
     credentials: 'same-origin',
-    cache: 'no-store',
+    cache: 'no-cache',
     redirect: 'error'
   });
 }

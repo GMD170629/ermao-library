@@ -17,9 +17,11 @@ actor SharedShelfCatalogClient: ShelfCatalogClient {
         }
     }
 
-    func detail(context: ContentRequestContext, shelfID: String, page: Int) async throws -> ShelfCatalogDetail {
+    func detail(context: ContentRequestContext, shelfID: String, page: Int,
+                sort: LibrarySort?, status: LibraryReadingStatus?) async throws -> ShelfCatalogDetail {
         guard let pageNumber = Int32(exactly: page), pageNumber > 0 else { throw ContentClientError.invalidResponse }
-        let result = try await repository.loadPage(context: sharedContext(context), shelfId: shelfID, page: pageNumber)
+        let result = try await repository.loadPage(context: sharedContext(context), shelfId: shelfID, page: pageNumber,
+                                                   sort: sort?.shared, status: status?.shared)
         guard let response = result as? ErmaoShared.ShelfResultContent<ErmaoShared.ShelfCatalogPage>, let value = response.value else {
             throw failure(result)
         }
@@ -32,7 +34,7 @@ actor SharedShelfCatalogClient: ShelfCatalogClient {
             name: draft.name.trimmingCharacters(in: .whitespacesAndNewlines),
             description: draft.description.trimmingCharacters(in: .whitespacesAndNewlines),
             kind: draft.isCollection ? .collection : .static_,
-            memberShelfIds: draft.isCollection ? draft.memberIDs.sorted() : []
+            memberShelfIds: draft.memberIDs.sorted()
         ))
         guard let response = result as? ErmaoShared.ShelfResultContent<NSString>, let id = response.value else { throw failure(result) }
         return id as String
@@ -104,9 +106,30 @@ private actor FixtureShelfCatalogClient: ShelfCatalogClient {
         ShelfPreview(id: "earthsea", title: "Earthsea", author: "Ursula K. Le Guin", cover: nil, progress: 0)
     ]
     func catalog(context: ContentRequestContext) -> [ShelfCatalogItem] { entries }
-    func detail(context: ContentRequestContext, shelfID: String, page: Int) throws -> ShelfCatalogDetail {
+    func detail(context: ContentRequestContext, shelfID: String, page: Int,
+                sort: LibrarySort?, status: LibraryReadingStatus?) throws -> ShelfCatalogDetail {
         guard let shelf = entries.first(where: { $0.id == shelfID }) else { throw ContentClientError.inaccessible }
-        return ShelfCatalogDetail(shelf: shelf, page: 1, totalPages: 1)
+        // This isolated server fixture contains every book. Production sorting/filtering is server-side.
+        let filtered = shelf.books.filter { book in
+            switch status {
+            case nil: true
+            case .unread: book.progress == 0
+            case .reading: book.progress > 0 && book.progress < 100
+            case .finished: book.progress >= 100
+            }
+        }
+        let books: [ShelfPreview]
+        switch sort {
+        case .title: books = filtered.sorted { $0.title < $1.title }
+        case .author: books = filtered.sorted { ($0.author ?? "") < ($1.author ?? "") }
+        case .recentRead: books = filtered.sorted { $0.progress > $1.progress }
+        case .recentAdded: books = Array(filtered.reversed())
+        case nil: books = filtered
+        }
+        let detail = ShelfCatalogItem(id: shelf.id, name: shelf.name, description: shelf.description, kind: shelf.kind,
+            count: shelf.kind == .collection ? shelf.count : books.count, books: books,
+            collectionIDs: shelf.collectionIDs, rulesSupported: shelf.rulesSupported)
+        return ShelfCatalogDetail(shelf: detail, page: 1, totalPages: 1)
     }
     func create(context: ContentRequestContext, draft: ShelfCreateDraft) -> String {
         let id = UUID().uuidString

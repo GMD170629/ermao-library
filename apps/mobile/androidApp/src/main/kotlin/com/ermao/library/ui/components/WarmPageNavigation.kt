@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -136,6 +137,7 @@ fun <T> WarmPageNavigationSuite(
                                     androidx.compose.material3.Icon(
                                         imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
                                         contentDescription = null,
+                                        modifier = Modifier.size(theme.components.controls.iconSize),
                                     )
                                 },
                                 label = {
@@ -242,6 +244,7 @@ private fun <T> WarmPageCompactNavigation(
                                 Icon(
                                     imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
                                     contentDescription = null,
+                                    modifier = Modifier.size(theme.components.controls.iconSize),
                                     tint = contentColor,
                                 )
                                 Text(

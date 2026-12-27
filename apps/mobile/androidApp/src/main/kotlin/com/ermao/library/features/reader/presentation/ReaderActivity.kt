@@ -9,6 +9,8 @@ import android.os.Bundle
 import android.net.ConnectivityManager
 import android.net.Network
 import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.InputDevice
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -105,11 +107,14 @@ enum class ReaderLaunchMode { Read, Listen }
 
 class ReaderActivity : AppCompatActivity() {
     private var listenRequested = false
+    private var volumes by mutableStateOf<ReaderVolumes?>(null)
+    private var previousVolume: android.os.ResultReceiver? = null
     private var controller by mutableStateOf<ReaderScreenController?>(null)
     private var opening by mutableStateOf(true)
     private var openError by mutableStateOf<ReaderError?>(null)
     private var readerTitle by mutableStateOf("")
     private var controlsVisible by mutableStateOf(false)
+    private var searchRequested by mutableStateOf(false)
     private var readerPanelVisible = false
     private var readerSelectionMode: android.view.ActionMode? = null
 
@@ -133,7 +138,11 @@ class ReaderActivity : AppCompatActivity() {
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             networkAvailable = true
-            lifecycleScope.launch { recoverPendingProgressAndCheckRemote() }
+            lifecycleScope.launch {
+                session?.comfort?.publishDevice()
+                session?.textTools?.synchronize()
+                recoverPendingProgressAndCheckRemote()
+            }
         }
 
         override fun onLost(network: Network) {
@@ -149,6 +158,9 @@ class ReaderActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // Sessions restore their exact locator; SDK navigator fragments must not be restored.
         super.onCreate(null)
+        previousVolume = androidx.core.content.IntentCompat.getParcelableExtra(
+            intent, EXTRA_PREVIOUS_VOLUME, android.os.ResultReceiver::class.java,
+        )
         listenRequested = savedInstanceState == null &&
             intent.getStringExtra(EXTRA_MODE) == ReaderLaunchMode.Listen.name
         // Reader return intents (including MediaSession) never carry an autoplay request.
@@ -168,6 +180,7 @@ class ReaderActivity : AppCompatActivity() {
             session = createSession(
                 source,
                 createLocalOnlyProgressStore(source),
+                preferencesStore = if (source.sourceFormat?.isReflowable == true) localReaderPreferences(applicationContext) else null,
                 startupPositionSource = ReaderStartupPositionSource.LocalOnly,
                 comicPages = intent.comicPagesOrEmpty(),
                 pdfPages = intent.pdfPagesOrEmpty(),
@@ -233,6 +246,11 @@ class ReaderActivity : AppCompatActivity() {
             } else {
             ReaderScreen(
                 title = readerTitle,
+                volumes = volumes,
+                searchRequested = searchRequested,
+                searchHandled = { searchRequested = false },
+                initialNoteId = intent.getStringExtra(EXTRA_NOTE_ID),
+                onNoteHandled = { intent.removeExtra(EXTRA_NOTE_ID) },
                 controller = controller,
                 opening = opening,
                 openError = openError,
@@ -273,12 +291,52 @@ class ReaderActivity : AppCompatActivity() {
 
     override fun onActionModeStarted(mode: android.view.ActionMode) {
         super.onActionModeStarted(mode)
+        controller?.comfort?.pause()
         readerSelectionMode = mode
     }
 
     override fun onActionModeFinished(mode: android.view.ActionMode) {
         super.onActionModeFinished(mode)
         if (readerSelectionMode == mode) readerSelectionMode = null
+    }
+
+    private val edgeLight by lazy { EdgeLightGesture(this) }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val reader = controller
+        val comfort = reader?.comfort
+        if (comfort != null && edgeLight.handle(
+                event, window.decorView.height, comfort,
+                !readerPanelVisible && !controlsVisible && readerSelectionMode == null && reader.preferences.value.epub.comfort.edgeLight,
+                { screenLight(this) }, { super.dispatchTouchEvent(it) },
+            )) return true
+        return super.dispatchTouchEvent(event)
+    }
+
+    private fun shortcut(name: String): Boolean {
+        val reader = controller ?: return false
+        val comfort = reader.comfort ?: return false
+        val action = reader.preferences.value.epub.comfort.keys[name] ?: return false
+        if (action != "auto") comfort.pause()
+        comfort.action(action)
+        return true
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (!readerPanelVisible && readerSelectionMode == null && controller?.comfort != null) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_SCROLL -> {
+                    val value = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+                    if (value != 0f && shortcut(if (value > 0) "wheelUp" else "wheelDown")) return true
+                    controller?.comfort?.pause()
+                }
+                MotionEvent.ACTION_BUTTON_PRESS -> when (event.actionButton) {
+                    MotionEvent.BUTTON_BACK -> if (shortcut("mouseBack")) return true
+                    MotionEvent.BUTTON_FORWARD -> if (shortcut("mouseForward")) return true
+                }
+            }
+        }
+        return super.dispatchGenericMotionEvent(event)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -289,8 +347,21 @@ class ReaderActivity : AppCompatActivity() {
             return super.dispatchKeyEvent(event)
         }
         val reader = controller ?: return super.dispatchKeyEvent(event)
+        if (reader.comfort != null) {
+            val name = if (event.isFromSource(InputDevice.SOURCE_MOUSE)) when (event.keyCode) {
+                KeyEvent.KEYCODE_BACK -> "mouseBack"
+                KeyEvent.KEYCODE_FORWARD -> "mouseForward"
+                else -> readerShortcut(event)
+            } else readerShortcut(event)
+            if (shortcut(name)) return true
+            reader.comfort?.pause()
+        }
         val interaction = reader.preferences.value.interaction
         val handled = when (event.keyCode) {
+            KeyEvent.KEYCODE_F -> if ((event.isCtrlPressed || event.isMetaPressed) && reader.textTools != null) {
+                searchRequested = true
+                true
+            } else false
             KeyEvent.KEYCODE_ESCAPE -> {
                 if (!controlsVisible) controlsVisible = true
                 true
@@ -311,6 +382,7 @@ class ReaderActivity : AppCompatActivity() {
     private fun routeReaderTap(horizontalFraction: Float) {
         if (readerPanelVisible || readerSelectionMode != null) return
         val reader = controller ?: return
+        reader.comfort?.pause()
         when (reader.preferences.value.interaction.tapZones) {
             ReaderTapZones.Disabled -> controlsVisible = true
             ReaderTapZones.Standard -> when {
@@ -355,6 +427,7 @@ class ReaderActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        controller?.comfort?.pause()
         if (networkCallbackRegistered) {
             runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback) }
             networkCallbackRegistered = false
@@ -570,8 +643,7 @@ class ReaderActivity : AppCompatActivity() {
                 var sessionCoordinator: ReaderPositionSyncCoordinator? = null
                 try {
                     val clientId = AndroidReaderDeviceIdentity(applicationContext).stableDeviceId()
-                    val database = AndroidReaderV5Database(
-                        applicationContext,
+                    val database = (application as ErmaoLibraryApplication).readerPositions.forIdentity(
                         ReaderLocalProgressIdentity(
                             namespace = namespace,
                             clientId = clientId,
@@ -798,6 +870,21 @@ class ReaderActivity : AppCompatActivity() {
             ),
             request.resourceId,
         )
+        if (source.format in setOf(ReaderFormat.Epub, ReaderFormat.Mobi, ReaderFormat.Text) && request.bookId.isNotBlank()) {
+            val namespace = ReaderSyncNamespace(readerNamespace.serverIdentity, readerNamespace.userId, readerNamespace.authorizationVersion)
+            volumes = ReaderVolumes(
+                request.resourceId,
+                launchDownloads ?: application.accountDownloads(checkNotNull(activeSession.authenticated)),
+                com.ermao.library.shared.modules.reader.ReaderVolumeDirectory(
+                    application.contentRepository,
+                    com.ermao.library.shared.modules.library.ContentRequestContext(activeSession.profile, readerNamespace),
+                    request.bookId,
+                ),
+                read = { navigationCache.volumeSnapshot(namespace, it) },
+                save = { key, snapshot -> navigationCache.saveVolumeSnapshot(namespace, key, snapshot) },
+                open = { id, target -> openVolume(request.profileId, id, target) },
+            )
+        }
         val comicPages: List<ReaderComicPage> = cachedNavigation?.comicPages.orEmpty()
         val pdfPages: List<ReaderPdfPage> = cachedNavigation?.pdfPages.orEmpty()
         val pageCount: Int? = cachedNavigation?.pageCount
@@ -831,6 +918,7 @@ class ReaderActivity : AppCompatActivity() {
             pdfPages = pdfPages,
             pageCount = pageCount,
             localPageSetDirectory = localFile.takeIf { isOriginalPageSet },
+            descriptor = artifact.descriptor,
             completedPublication = com.ermao.library.features.reader.infrastructure.AndroidCompletedPublication(source, localFile),
             namespace = ReaderSyncNamespace(
                 readerNamespace.serverIdentity,
@@ -839,6 +927,38 @@ class ReaderActivity : AppCompatActivity() {
             ),
         )
         prepareSession(checkNotNull(session))
+    }
+
+    // The current navigator stays alive until Readium confirms the other volume's first page.
+    private fun openVolume(profileId: String, resourceId: String, target: com.ermao.library.shared.modules.reader.ReaderNavigationTarget?) {
+        if (!isLaunchCurrent()) return
+        val owner = java.lang.ref.WeakReference(this)
+        val receiver = object : android.os.ResultReceiver(android.os.Handler(mainLooper)) {
+            override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
+                val reader = owner.get()?.takeIf { !it.isDestroyed && !it.isFinishing } ?: return
+                if (resultCode == RESULT_OK) reader.closeReader()
+                else reader.volumes?.stayed(resultCode == RESULT_FIRST_USER)
+            }
+        }
+        lifecycleScope.launch {
+            try {
+                session?.flush()
+                if (!isLaunchCurrent()) return@launch
+                startActivity(createServerIntent(this@ReaderActivity, profileId, resourceId, target)
+                    .putExtra(EXTRA_PREVIOUS_VOLUME, receiver))
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                LOGGER.log(Level.WARNING, "reader_volume_open_failed", failure)
+                volumes?.stayed(true)
+            }
+        }
+    }
+
+    private fun finishVolumeChange(result: Int) {
+        previousVolume?.send(result, null)
+        previousVolume = null
+        intent.removeExtra(EXTRA_PREVIOUS_VOLUME)
     }
 
     private suspend fun rebuildMissingManagedArtifact(request: ManagedDownloadReaderRequest): Boolean {
@@ -897,8 +1017,7 @@ class ReaderActivity : AppCompatActivity() {
             resourceId = source.resourceId,
             sourceFormat = sourceFormat.readerFormat,
         )
-        val database = AndroidReaderV5Database(
-            applicationContext,
+        val database = (application as ErmaoLibraryApplication).readerPositions.forIdentity(
             ReaderLocalProgressIdentity(namespace, clientId, request.bookId, source.resourceId),
         )
         val progressServer = createAndroidReaderPositionSyncPort(applicationContext, activeSession.profile)
@@ -1045,6 +1164,10 @@ class ReaderActivity : AppCompatActivity() {
     )
 
     private fun showOpenError(error: ReaderError) {
+        if (previousVolume != null) {
+            finishVolumeChange(RESULT_FIRST_USER)
+            closeReader()
+        }
         opening = false
         openError = error
         LOGGER.log(
@@ -1082,12 +1205,13 @@ class ReaderActivity : AppCompatActivity() {
         localPageSetDirectory: File? = null,
         completedPublication: com.ermao.library.features.reader.infrastructure.AndroidCompletedPublication? = null,
         namespace: ReaderSyncNamespace? = null,
+        descriptor: com.ermao.library.shared.modules.downloads.DownloadDescriptor? = null,
     ): AndroidReaderNavigatorSession {
         val sourceFormat = requireNotNull(source.sourceFormat) { "Reader source format is missing" }
         val playbackNamespace = namespace ?: ReaderSyncNamespace(LOCAL_READER_SERVER, LOCAL_READER_USER, 0)
         val playback = (application as ErmaoLibraryApplication).readerPlayback
-        val persist: (com.ermao.library.shared.modules.reader.ReaderPreferences) -> Unit = { updated ->
-            preferencesStore?.save(updated)
+        fun persist(updated: com.ermao.library.shared.modules.reader.ReaderPreferences, layers: String? = null) {
+            preferencesStore?.save(updated, layers)
             playback.preferencesChanged(playbackNamespace, updated.speech)
         }
         if (source is LocalReaderSource && !sourceFormat.isComic) {
@@ -1134,7 +1258,7 @@ class ReaderActivity : AppCompatActivity() {
                 progressCoordinator = progressCoordinator,
                 initialPreferences = runCatching { preferencesStore?.load() }.getOrNull()
                     ?: com.ermao.library.shared.modules.reader.ReaderPreferences(),
-                persistPreferences = persist,
+                persistPreferences = { persist(it) },
                 bookmarkStore = requireNotNull(bookmarkStore) {
                     "Reader bookmark store is missing for comic session"
                 },
@@ -1161,7 +1285,7 @@ class ReaderActivity : AppCompatActivity() {
                 progressCoordinator = progressCoordinator,
                 initialPreferences = runCatching { preferencesStore?.load() }.getOrNull()
                     ?: com.ermao.library.shared.modules.reader.ReaderPreferences(),
-                persistPreferences = persist,
+                persistPreferences = { persist(it) },
                 bookmarkStore = requireNotNull(bookmarkStore) {
                     "Reader bookmark store is missing for PDF session"
                 },
@@ -1175,9 +1299,11 @@ class ReaderActivity : AppCompatActivity() {
         val localSource = source as? LocalReaderSource
             ?: throw ReaderOpenFailure(ReaderError(ReaderErrorCode.UnsupportedFormat))
         return ReadiumEpubSession(
+            descriptor = descriptor,
             playbackNamespace = playbackNamespace,
             returnIntent = Intent(intent).apply {
                 removeExtra("reader.initialTarget")
+                removeExtra(EXTRA_NOTE_ID)
                 flags = Intent.FLAG_ACTIVITY_CLEAR_TOP
             },
             source = localSource,
@@ -1187,13 +1313,14 @@ class ReaderActivity : AppCompatActivity() {
             readium = AndroidReadiumRuntime(applicationContext),
             locatorMapper = ReadiumLocatorMapper(),
             preferencesMapper = ReadiumPreferencesMapper(resources),
+            styleAssets = preferencesStore?.styleAssets,
             remoteSnapshot = remoteSnapshot,
             initialTarget = initialTarget,
             startupPositionSource = startupPositionSource,
             progressCoordinator = progressCoordinator,
             initialPreferences = runCatching { preferencesStore?.load() }.getOrNull()
                 ?: com.ermao.library.shared.modules.reader.ReaderPreferences(),
-            persistPreferences = persist,
+            persistPreferences = ::persist,
             bookmarkStore = bookmarkStore,
             bookmarkSyncPort = bookmarkSyncPort,
             bookmarkSyncTarget = bookmarkSyncTarget,
@@ -1209,8 +1336,7 @@ class ReaderActivity : AppCompatActivity() {
         val namespace = ReaderSyncNamespace(LOCAL_READER_SERVER, LOCAL_READER_USER, 0)
         val clientId = AndroidReaderDeviceIdentity(applicationContext).stableDeviceId()
         return AndroidReaderV5LocalStore(
-            AndroidReaderV5Database(
-                applicationContext,
+            (application as ErmaoLibraryApplication).readerPositions.forIdentity(
                 ReaderLocalProgressIdentity(
                     namespace = namespace,
                     clientId = clientId,
@@ -1247,6 +1373,12 @@ class ReaderActivity : AppCompatActivity() {
         prepared.session.bind(lifecycleScope)
         navigatorAttachment.markBound(prepared)
         controller = prepared.session
+        if (previousVolume != null) lifecycleScope.launch {
+            if (prepared.session.textNavigation?.awaitFirstPage() == false) {
+                finishVolumeChange(RESULT_FIRST_USER)
+                closeReader()
+            } else if (isLaunchCurrent()) finishVolumeChange(RESULT_OK)
+        }
         if (listenRequested) {
             listenRequested = false
             controlsVisible = true
@@ -1260,6 +1392,7 @@ class ReaderActivity : AppCompatActivity() {
     private fun closeReader() {
         if (closing) return
         closing = true
+        if (previousVolume != null) finishVolumeChange(RESULT_CANCELED)
         cancelLaunchDownload()
         lifecycleScope.launch {
             openJob?.cancel()
@@ -1276,11 +1409,13 @@ class ReaderActivity : AppCompatActivity() {
         private val LOGGER = Logger.getLogger("MobileReader")
         private const val NAVIGATOR_FRAGMENT_TAG = "reader-epub-navigator"
         private const val EXTRA_MODE = "reader.launch-mode"
+        private const val EXTRA_PREVIOUS_VOLUME = "reader.previous-volume"
         private const val EXTRA_RESOURCE_ID = "reader.resource-id"
         private const val EXTRA_TITLE = "reader.title"
         private const val EXTRA_SOURCE_FORMAT = "reader.source-format"
         private const val EXTRA_BOOK_ID = "reader.book-id"
         private const val EXTRA_ASSET_ID = "reader.asset-id"
+        private const val EXTRA_NOTE_ID = "reader.note-id"
         private const val EXTRA_SERVER_PROFILE_ID = "reader.server-profile-id"
         private const val EXTRA_SERVER_RESOURCE_ID = "reader.server-resource-id"
         private const val EXTRA_MANAGED_LOCAL_REFERENCE = "reader.managed-local-reference"
@@ -1291,6 +1426,9 @@ class ReaderActivity : AppCompatActivity() {
         private const val LOCAL_READER_SERVER = "local-reader"
         private const val LOCAL_READER_USER = "local-user"
         private const val SYNC_FLUSH_TIMEOUT_MILLIS = 2_500L
+
+        internal fun localReaderPreferences(context: Context) =
+            AndroidReaderPreferencesStore(context, LOCAL_READER_SERVER, LOCAL_READER_USER)
 
         fun createIntent(
             context: Context,
@@ -1328,12 +1466,14 @@ class ReaderActivity : AppCompatActivity() {
 
         fun createServerIntent(context: Context, profileId: String, resourceId: String, initialTarget: com.ermao.library.shared.modules.reader.ReaderNavigationTarget? = null,
             mode: ReaderLaunchMode = ReaderLaunchMode.Read,
+            noteId: String? = null,
         ): Intent {
             require(profileId.isNotBlank() && resourceId.isNotBlank())
             return Intent(context, ReaderActivity::class.java)
                 .putExtra(EXTRA_SERVER_PROFILE_ID, profileId)
                 .putExtra(EXTRA_MODE, mode.name)
                 .putExtra(EXTRA_SERVER_RESOURCE_ID, resourceId)
+                .putExtra(EXTRA_NOTE_ID, noteId)
                 .putExtra("reader.initialTarget", initialTarget?.let { com.ermao.library.shared.modules.reader.encodeReaderLaunchTarget(it) })
                 .addFlags(if (context is android.app.Activity) 0 else Intent.FLAG_ACTIVITY_NEW_TASK)
         }

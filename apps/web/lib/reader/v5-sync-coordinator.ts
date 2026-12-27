@@ -183,6 +183,7 @@ export class ReaderV5ProgressSyncCoordinator {
   async resolveStartupProgress(input: {
     identity: Omit<ReaderV5ProgressIdentity, 'clientId'>;
     hasDirectTarget?: boolean;
+    offline?: boolean;
     directPosition: import('@shuku/reader-core').ReaderPositionReport | null;
     serverSnapshot: ReaderV5ProgressSnapshot | null;
     signal: AbortSignal;
@@ -198,7 +199,13 @@ export class ReaderV5ProgressSyncCoordinator {
     const pending = await this.storage.getV5PendingProgressForIdentity({ ...input.identity, clientId });
     signal.throwIfAborted();
     let serverSnapshot = input.serverSnapshot;
-    if (!pending) {
+    if (!pending && input.offline) {
+      const exact = await this.storage.getV5Progress({ ...input.identity, clientId });
+      signal.throwIfAborted();
+      if (exact && (!serverSnapshot || exact.revision >= serverSnapshot.revision)) {
+        return { position: exact.position, source: 'local-saved', serverSnapshot };
+      }
+    } else if (!pending) {
       if (!this.queryTransport) throw new Error('READER_PROGRESS_QUERY_UNAVAILABLE');
       const result = await this.queryTransport(
         input.identity.resourceId,

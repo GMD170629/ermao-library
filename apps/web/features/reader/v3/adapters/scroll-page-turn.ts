@@ -94,7 +94,9 @@ async function waitForScrollSettle(window: Window, root: Element, axis: 'vertica
   while (window.performance.now() - startedAt < 600) {
     await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
     const current = offset();
-    if (Math.abs(current - previous) <= READER_SCROLL_BOUNDARY_EPSILON_CSS_PIXELS) stableFrames += 1;
+    // A decelerating smooth scroll can still move one CSS pixel per frame.
+    // Treat only stationary frames as settled before starting a queued jump.
+    if (current === previous) stableFrames += 1;
     else stableFrames = 0;
     previous = current;
     if (window.performance.now() - startedAt >= 120 && stableFrames >= 3) return;

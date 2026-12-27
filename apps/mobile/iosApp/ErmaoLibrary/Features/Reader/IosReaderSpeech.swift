@@ -219,20 +219,42 @@ struct ReaderSpeechButton: View {
 
 struct ReaderSpeechVoicePicker: View {
     @Binding var selected: IosReaderPreferences.SpeechVoice?
+    let palette: ReaderPalette
+    let parent: LocalizedStringKey
     @State private var voices: [TTSVoice] = []
+    @State private var showing = false
+
+    private var voiceName: Text {
+        guard let selected else { return Text("reader.speech.defaultVoice") }
+        return Text(verbatim: voices.first { $0.identifier == selected.id }?.name ?? selected.id)
+    }
 
     var body: some View {
-        Picker("reader.catalog.speechVoice", selection: $selected) {
-            Text("reader.speech.defaultVoice").tag(nil as IosReaderPreferences.SpeechVoice?)
-            if let selected, !voices.contains(where: { $0.identifier == selected.id && $0.language.code.bcp47 == selected.language }) {
-                Text(verbatim: selected.id).tag(Optional(selected))
+        ReaderSettingLink(title: Text("reader.catalog.speechVoice"), symbol: "waveform", palette: palette,
+                          value: voiceName) { showing = true }
+            .sheet(isPresented: $showing) {
+                ReaderSettingList(palette: palette) {
+                    voiceOption(nil, name: Text("reader.speech.defaultVoice"))
+                    if let selected, !voices.contains(where: { $0.identifier == selected.id && $0.language.code.bcp47 == selected.language }) {
+                        voiceOption(selected, name: Text(verbatim: selected.id))
+                    }
+                    ForEach(voices, id: \.identifier) { voice in
+                        let code = voice.language.code.bcp47
+                        voiceOption(IosReaderPreferences.SpeechVoice(id: voice.identifier, language: code),
+                                    name: Text(verbatim: "\(voice.name) · \(code)"))
+                    }
+                }
+                .readerActionSheet("reader.catalog.speechVoice", parent: parent, palette: palette)
+                .presentationDetents([.medium, .large])
             }
-            ForEach(voices, id: \.identifier) { voice in
-                Text(verbatim: "\(voice.name) · \(voice.language.code.bcp47)")
-                    .tag(Optional(IosReaderPreferences.SpeechVoice(id: voice.identifier, language: voice.language.code.bcp47)))
-            }
+            .onAppear { voices = AVTTSEngine().availableVoices }
+    }
+
+    private func voiceOption(_ voice: IosReaderPreferences.SpeechVoice?, name: Text) -> some View {
+        ReaderSettingOptionButton(title: name, symbol: "waveform", palette: palette, selected: voice == selected) {
+            selected = voice
+            showing = false
         }
-        .onAppear { voices = AVTTSEngine().availableVoices }
     }
 }
 

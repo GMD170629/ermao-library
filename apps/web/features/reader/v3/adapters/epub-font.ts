@@ -1,9 +1,12 @@
-import type { ReaderFontFamily } from '@shuku/reader-core';
+import { type ReaderPreferences, type ReaderFontFamily } from '@shuku/reader-core';
+import { readerStyleAssets } from '../../../../lib/reader/v5-storage';
 import { withBasePath } from '../../../../lib/base-path';
 
 export type EpubFontResolution = {
   stack: string;
   source: 'system' | 'embedded' | 'fallback';
+  localFaces?: string;
+  release?: () => void;
   embedded?: { family: string; url: string; release?: () => void };
 };
 
@@ -119,4 +122,49 @@ export async function resolveEpubFont(family: ReaderFontFamily, options: Resolve
   } finally {
     clearTimeout(timeout);
   }
+}
+
+export function epubStyleKey(preferences: ReaderPreferences) {
+  const { personal, fontFamily } = preferences.epub;
+  return JSON.stringify([fontFamily, personal.chineseFont, personal.latinFont]);
+}
+
+export async function resolveEpubStyle(
+  preferences: ReaderPreferences, userId: string | undefined, options: ResolveEpubFontOptions
+): Promise<EpubFontResolution> {
+  const { personal, fontFamily } = preferences.epub;
+  const base = await resolveEpubFont(fontFamily, options);
+  const urls = new Map<string, string>();
+  const asset = async (id: string) => {
+    if (!userId || !id || options.signal.aborted) return undefined;
+    if (urls.has(id)) return urls.get(id);
+    const blob = await readerStyleAssets.read(userId, id).catch(() => null);
+    if (!blob || options.signal.aborted) return undefined;
+    const url = URL.createObjectURL(blob);
+    urls.set(id, url);
+    return url;
+  };
+  const faces: string[] = [];
+  const families: string[] = [];
+  for (const [id, name] of [[personal.latinFont, 'Latin'], [personal.chineseFont, 'Chinese']]) {
+    if (!id) continue;
+    const generic = ['sans-serif', 'serif', 'monospace'].includes(id);
+    const url = generic ? undefined : await asset(id);
+    if (!generic && !url) continue;
+    const family = '"Shuku Local ' + name + '"';
+    const range = name === 'Latin' ? 'unicode-range: U+0000-024F, U+1E00-1EFF, U+2000-206F;' : '';
+    const source = url ? 'url("' + url + '")' : 'local("' + ({ serif: 'Times New Roman', 'sans-serif': 'Arial', monospace: 'Courier New' }[id] ?? id) + '")';
+    faces.push('@font-face { font-family: ' + family + '; src: ' + source + '; font-display: swap; ' + range + ' }');
+    families.push(family);
+  }
+  return {
+    ...base,
+    stack: [...families, base.stack].join(', '),
+    localFaces: faces.join('\n'),
+    release() {
+      base.embedded?.release?.();
+      for (const url of urls.values()) URL.revokeObjectURL(url);
+      urls.clear();
+    }
+  };
 }

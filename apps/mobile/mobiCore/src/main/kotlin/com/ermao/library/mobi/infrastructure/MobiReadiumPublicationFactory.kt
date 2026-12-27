@@ -15,6 +15,8 @@ import java.io.IOException
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.services.content.DefaultContentService
+import org.readium.r2.shared.publication.services.search.SearchService
+import org.readium.r2.shared.publication.services.search.StringSearchService
 import org.readium.r2.shared.publication.services.content.iterators.HtmlResourceContentIterator
 import org.readium.r2.shared.publication.Contributor
 import org.readium.r2.shared.publication.Layout
@@ -45,7 +47,9 @@ const val MOBI_PUBLICATION_NORMALIZATION_IDENTIFIER =
  * adapter never creates an EPUB, an unpacked directory, or a second whole-publication byte cache.
  */
 @OptIn(InternalReadiumApi::class, ExperimentalReadiumApi::class)
-class MobiReadiumPublicationFactory {
+class MobiReadiumPublicationFactory(
+    private val search: (Publication.Service.Context) -> SearchService = StringSearchService.createDefaultFactory(),
+) {
     fun open(
         file: File,
         transformContainer: (Container<Resource>) -> Container<Resource> = { it },
@@ -114,6 +118,7 @@ class MobiReadiumPublicationFactory {
                 ),
                 container = transformContainer(container),
                 servicesBuilder = Publication.ServicesBuilder(
+                    search = search,
                     content = DefaultContentService.createFactory(
                         resourceContentIteratorFactories = listOf(HtmlResourceContentIterator.Factory()),
                     ),

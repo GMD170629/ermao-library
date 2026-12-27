@@ -1,5 +1,7 @@
 package com.ermao.library.ui.components
 
+import androidx.compose.ui.unit.dp
+import com.ermao.library.design.GeneratedDesignTokens
 import android.os.Build
 import android.view.WindowManager
 import androidx.compose.foundation.BorderStroke
@@ -51,7 +53,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -364,7 +365,8 @@ fun WarmPageMenuItem(
             {
                 Box(Modifier.size(theme.components.menu.iconSlotSize), contentAlignment = Alignment.Center) {
                     if (selected) {
-                        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.fillMaxSize())
+                        Icon(Icons.Filled.Check, contentDescription = null,
+                            modifier = Modifier.size(GeneratedDesignTokens.ReaderControls.SettingCheckSize.dp))
                     }
                 }
             }

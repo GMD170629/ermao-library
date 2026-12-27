@@ -19,6 +19,7 @@ import {
   positionReportsEqual,
   type ReaderV5RemoteProgressNotice
 } from '../../../lib/reader';
+import { DeviceContext, usePublishSettings } from '../ui/device-settings';
 import { currentReaderServerIdentity } from '../../../lib/reader/v5-storage';
 import {
   READER_DEVICE_PREFERENCES_KEY,
@@ -28,8 +29,10 @@ import {
 } from '../../../lib/reader-device-preferences';
 import { withBasePath } from '../../../lib/base-path';
 import { BEFORE_PWA_UPDATE_EVENT, type BeforePwaUpdateDetail } from '../../../lib/pwa/update-coordination';
-import { DEFAULT_READER_THEME, readerThemeSurfaces, resolveReaderTheme } from '../reader-theme';
-import { fetchReaderBootstrap, ReaderBootstrapError, type ReaderBootstrap } from './api';
+import { DEFAULT_READER_THEME, readerTextSurface, readerThemeSurfaces, resolveReaderTheme } from '../reader-theme';
+import { readerBootstrapForOpening } from './original-publication/offline-reading';
+import { setCurrentUserNamespace } from '../../../lib/user-preferences';
+import { ReaderBootstrapError, type ReaderBootstrap } from './api';
 import { requestedPdfPage } from './direct-page-target';
 import { ReaderEngineRuntime } from './reader-engine-runtime';
 import { useReaderPwaSurface } from './use-reader-pwa-surface';
@@ -224,6 +227,80 @@ function OpeningCover({ context, ready, background, color, indexProgress, origin
   );
 }
 
+async function prepareOpening(resourceId: string, signal: AbortSignal, requestedChapterKey: string | null, requestedPage: string | null) {
+  const runtime = getReaderRuntime();
+  let bootstrap = await readerBootstrapForOpening(resourceId, signal);
+  signal.throwIfAborted();
+  let hasDirectTarget = false;
+  if (bootstrap.readerType === 'reflowable' && requestedChapterKey) {
+    bootstrap = { ...bootstrap, requestedChapterKey, initialLocation: null, initialPosition: null };
+    hasDirectTarget = true;
+  } else if (bootstrap.readerType === 'comic' && requestedPage) {
+    const pageIndex = Number(requestedPage);
+    const pageExists = Number.isInteger(pageIndex) && bootstrap.pages.some((page) => page.pageIndex === pageIndex);
+    if (pageExists) {
+      const pageOrder = bootstrap.pages.findIndex((page) => page.pageIndex === pageIndex);
+      const progression = bootstrap.pages.length > 1 ? pageOrder / (bootstrap.pages.length - 1) : 0;
+      bootstrap = {
+        ...bootstrap,
+        initialLocation: { kind: 'comic', resourceId: bootstrap.resource.id, pageIndex },
+        initialPosition: null,
+        progressPercent: Math.round(progression * 100)
+      };
+      hasDirectTarget = true;
+    } else {
+        emitReaderDebug('warning', '已忽略不属于当前漫画资源的书签页码', { requestedPage });
+    }
+  } else if (bootstrap.readerType === 'pdf' && requestedPage) {
+    const pageNumber = requestedPdfPage(requestedPage, bootstrap.resource.pageCount);
+    if (pageNumber !== null) {
+      bootstrap = {
+        ...bootstrap,
+        initialLocation: { kind: 'pdf', pageIndex: pageNumber - 1, pageProgression: 0 },
+        initialPosition: null
+      };
+      hasDirectTarget = true;
+    } else {
+      emitReaderDebug('warning', '已忽略超出当前 PDF 范围的页码', { requestedPage });
+    }
+  }
+  const startupResume = await runtime.progress.resolveStartupProgress({
+    identity: {
+      serverIdentity: currentReaderServerIdentity(),
+      userId: bootstrap.userId,
+      bookId: bootstrap.book.id,
+      resourceId: bootstrap.resource.id
+    },
+    offline: bootstrap.offlineAuthorizationVersion !== undefined,
+    hasDirectTarget,
+    directPosition: hasDirectTarget ? bootstrap.initialPosition : null,
+    serverSnapshot: bootstrap.serverProgressSnapshot,
+    signal: signal
+  });
+  signal.throwIfAborted();
+  bootstrap = { ...bootstrap, serverProgressSnapshot: startupResume.serverSnapshot };
+  if (!hasDirectTarget) {
+    bootstrap = {
+      ...bootstrap,
+      initialLocation: null,
+      initialPosition: startupResume.position,
+      progressPercent: startupResume.position?.presentation.displayPercent ?? 0
+    };
+    if (startupResume.position) {
+      emitReaderDebug('info', startupResume.source === 'local-pending'
+        ? '启动时恢复尚未上传的本机阅读位置'
+        : '启动时恢复服务端阅读位置', {
+        resourceId: bootstrap.resource.id,
+        source: startupResume.source
+      });
+    }
+  }
+  return bootstrap;
+}
+
+type VolumeOpening = { id: string; bootstrap: ReaderBootstrap | null };
+const ignore = () => undefined;
+
 export function ReaderV5Page({ resourceId }: { resourceId: string }) {
   const { t: translate, formatDateTime, formatNumber } = useAttributeI18n();
   const router = useRouter();
@@ -231,12 +308,18 @@ export function ReaderV5Page({ resourceId }: { resourceId: string }) {
   const requestedChapterKey = searchParams.get('chapterKey');
   const requestedPage = searchParams.get('page');
   const [state, dispatch] = useReducer(pageReducer, initialPageState);
+  const [candidate, setCandidate] = useState<VolumeOpening | null>(null);
+  const [switchError, setSwitchError] = useState(false);
+  const [volumeProgress, setVolumeProgress] = useState<OriginalDownloadProgress | null>(null);
+  const switchRequest = useRef<AbortController | null>(null);
+  const switched = useRef<{ source: string; target: string } | null>(null);
   const [retry, setRetry] = useState(0);
   const [readerReady, setReaderReady] = useState(false);
   const [indexProgress, setIndexProgress] = useState<{ completed: number; total: number; percent: number } | null>(null);
   const [originalProgress, setOriginalProgress] = useState<OriginalDownloadProgress | null>(null);
   const [storageError, setStorageError] = useState('');
   const [remoteNotice, setRemoteNotice] = useState<ReaderV5RemoteProgressNotice | null>(null);
+  const [exploring, setExploring] = useState(false);
   const [externalNavigation, setExternalNavigation] = useState<{ id: number; position: ReaderPositionReport } | null>(null);
   const remoteNavigationInFlightRef = useRef(false);
   const [systemDark, setSystemDark] = useState(false);
@@ -253,16 +336,18 @@ export function ReaderV5Page({ resourceId }: { resourceId: string }) {
           theme: resolveReaderTheme(
             state.preferences.appearance.theme,
             state.preferences.appearance.themeMode,
-            systemDark
+            systemDark,
+            state.bootstrap?.readerType === 'reflowable' ? state.preferences.epub.personal : undefined
           )
         }
       }
-    : null, [state.preferences, systemDark]);
+    : null, [state.preferences, state.bootstrap?.readerType, systemDark]);
   const activeTheme = state.status === 'error'
     ? 'night'
     : effectivePreferences?.appearance.theme ?? DEFAULT_READER_THEME;
-  const activeSurface = readerThemeSurfaces[activeTheme];
-  useReaderPwaSurface(activeTheme);
+  const activeSurface = state.bootstrap?.readerType === 'reflowable' && effectivePreferences
+    ? readerTextSurface(activeTheme, effectivePreferences.epub.personal) : readerThemeSurfaces[activeTheme];
+  useReaderPwaSurface(activeSurface);
 
   useEffect(() => {
     const query = window.matchMedia('(prefers-color-scheme: dark)');
@@ -279,6 +364,10 @@ export function ReaderV5Page({ resourceId }: { resourceId: string }) {
   }, []);
 
   useEffect(() => {
+    // The App Router keeps this component mounted during an in-reader volume swap.
+    // A path-only replaceState must not start a second opening or reset the viewport.
+    if (switched.current?.source === resourceId && location.pathname.endsWith('/' + encodeURIComponent(switched.current.target))) return;
+    switched.current = null;
     const requestId = requestSequenceRef.current + 1;
     requestSequenceRef.current = requestId;
     const controller = new AbortController();
@@ -289,76 +378,14 @@ export function ReaderV5Page({ resourceId }: { resourceId: string }) {
     dispatch({ type: 'load', requestId });
 
     void (async () => {
-      let bootstrap = await fetchReaderBootstrap(resourceId, controller.signal);
-      if (controller.signal.aborted) return;
-      let hasDirectTarget = false;
-      if (bootstrap.readerType === 'reflowable' && requestedChapterKey) {
-        bootstrap = { ...bootstrap, requestedChapterKey, initialLocation: null, initialPosition: null };
-        hasDirectTarget = true;
-      } else if (bootstrap.readerType === 'comic' && requestedPage) {
-        const pageIndex = Number(requestedPage);
-        const pageExists = Number.isInteger(pageIndex) && bootstrap.pages.some((page) => page.pageIndex === pageIndex);
-        if (pageExists) {
-          const pageOrder = bootstrap.pages.findIndex((page) => page.pageIndex === pageIndex);
-          const progression = bootstrap.pages.length > 1 ? pageOrder / (bootstrap.pages.length - 1) : 0;
-          bootstrap = {
-            ...bootstrap,
-            initialLocation: { kind: 'comic', resourceId: bootstrap.resource.id, pageIndex },
-            initialPosition: null,
-            progressPercent: Math.round(progression * 100)
-          };
-          hasDirectTarget = true;
-        } else {
-            emitReaderDebug('warning', '已忽略不属于当前漫画资源的书签页码', { requestedPage });
-        }
-      } else if (bootstrap.readerType === 'pdf' && requestedPage) {
-        const pageNumber = requestedPdfPage(requestedPage, bootstrap.resource.pageCount);
-        if (pageNumber !== null) {
-          bootstrap = {
-            ...bootstrap,
-            initialLocation: { kind: 'pdf', pageIndex: pageNumber - 1, pageProgression: 0 },
-            initialPosition: null
-          };
-          hasDirectTarget = true;
-        } else {
-          emitReaderDebug('warning', '已忽略超出当前 PDF 范围的页码', { requestedPage });
-        }
-      }
-      const startupResume = await runtime.progress.resolveStartupProgress({
-        identity: {
-          serverIdentity: currentReaderServerIdentity(),
-          userId: bootstrap.userId,
-          bookId: bootstrap.book.id,
-          resourceId: bootstrap.resource.id
-        },
-        hasDirectTarget,
-        directPosition: hasDirectTarget ? bootstrap.initialPosition : null,
-        serverSnapshot: bootstrap.serverProgressSnapshot,
-        signal: controller.signal
-      });
+      const bootstrap = await prepareOpening(resourceId, controller.signal, requestedChapterKey, requestedPage);
       if (controller.signal.aborted || requestId !== requestSequenceRef.current) return;
-      bootstrap = { ...bootstrap, serverProgressSnapshot: startupResume.serverSnapshot };
-      if (!hasDirectTarget) {
-        bootstrap = {
-          ...bootstrap,
-          initialLocation: null,
-          initialPosition: startupResume.position,
-          progressPercent: startupResume.position?.presentation.displayPercent ?? 0
-        };
-        if (startupResume.position) {
-          emitReaderDebug('info', startupResume.source === 'local-pending'
-            ? '启动时恢复尚未上传的本机阅读位置'
-            : '启动时恢复服务端阅读位置', {
-            resourceId: bootstrap.resource.id,
-            source: startupResume.source
-          });
-        }
-      }
       const preferences = readDeviceReaderPreferences(
         bootstrap.userId,
         bootstrap.serverPreferences.settings
       );
       if (controller.signal.aborted) return;
+      if (bootstrap.offlineAuthorizationVersion !== undefined) setCurrentUserNamespace(bootstrap.userId, bootstrap.offlineAuthorizationVersion);
       activateReaderUser(bootstrap.userId);
       emitReaderDebug('info', 'Reader v5 启动完成', {
         resourceId: bootstrap.resource.id,
@@ -370,6 +397,7 @@ export function ReaderV5Page({ resourceId }: { resourceId: string }) {
       if (controller.signal.aborted) return;
       const bootstrapMessage = reason instanceof ReaderBootstrapError
         ? ({
+            OFFLINE_UNAVAILABLE: '本机没有完整的原文件，请联网后重新打开。',
             RESOURCE_FORMAT_UNSUPPORTED: '当前文件格式尚未开放阅读支持',
             READER_FORMAT_MORPHOLOGY_MISMATCH: '文件格式与阅读器类型不匹配',
             ORIGINAL_DESCRIPTOR_INVALID: '原文件下载信息无效。',
@@ -386,24 +414,79 @@ export function ReaderV5Page({ resourceId }: { resourceId: string }) {
     return () => controller.abort();
   }, [requestedChapterKey, requestedPage, retry, runtime.progress, runtime.storage, translate, resourceId]);
 
+  const cancelSwitch = useCallback(() => {
+    switchRequest.current?.abort();
+    switchRequest.current = null;
+    setCandidate(null);
+    setVolumeProgress(null);
+    setSwitchError(false);
+  }, []);
+  useEffect(() => {
+    window.addEventListener('shuku:private-data-clearing', cancelSwitch);
+    return () => { switchRequest.current?.abort(); window.removeEventListener('shuku:private-data-clearing', cancelSwitch); };
+  }, [cancelSwitch, resourceId]);
+
+  const selectResource = useCallback((nextId: string, pageIndex?: number, chapterKey?: string) => {
+    const current = state.bootstrap;
+    if (!current || current.resource.id === nextId) return;
+    const entry = current.availableResources.find((row) => row.id === nextId && row.bookId === current.book.id);
+    if (!entry) return;
+    if (current.readerType !== 'reflowable' || entry.readerType !== 'reflowable') {
+      router.push(readerHref(nextId, pageIndex));
+      return;
+    }
+    cancelSwitch();
+    const controller = new AbortController();
+    switchRequest.current = controller;
+    setCandidate({ id: nextId, bootstrap: null });
+    void prepareOpening(nextId, controller.signal, chapterKey ?? null, null).then((next) => {
+      if (controller.signal.aborted) return;
+      if (next.userId !== current.userId || next.book.id !== current.book.id || next.resource.id !== nextId || next.readerType !== 'reflowable') {
+        throw new Error('READER_BOOTSTRAP_IDENTITY_MISMATCH');
+      }
+      setCandidate({ id: nextId, bootstrap: next });
+    }).catch((error) => {
+      if (controller.signal.aborted) return;
+      emitReaderDebug('warning', 'READER_VOLUME_OPEN_FAILED', { cause: error instanceof Error ? error.message : 'invalid' });
+      setCandidate(null);
+      setSwitchError(true);
+    });
+  }, [cancelSwitch, readerHref, router, state.bootstrap]);
+
+  const finishSwitch = useCallback((next: ReaderBootstrap, success: boolean) => {
+    if (candidate?.bootstrap !== next || !switchRequest.current || switchRequest.current.signal.aborted) return;
+    cancelSwitch();
+    if (!success || !state.preferences) { setSwitchError(true); return; }
+    switched.current = { source: resourceId, target: next.resource.id };
+    window.history.replaceState(null, '', withBasePath('/reader/' + encodeURIComponent(next.resource.id)));
+    setRemoteNotice(null);
+    setExploring(false);
+    setExternalNavigation(null);
+    remoteNavigationInFlightRef.current = false;
+    setStorageError('');
+    dispatch({ type: 'ready', requestId: state.requestId, bootstrap: next, preferences: state.preferences });
+  }, [cancelSwitch, candidate, resourceId, state.preferences, state.requestId]);
+
   const savePreferences = useCallback((preferences: ReaderPreferences) => {
     const bootstrap = state.bootstrap;
-    if (!bootstrap) return;
-    dispatch({ type: 'preferences', preferences });
-    setStorageError('');
+    if (!bootstrap) return false;
     try {
       writeDeviceReaderPreferences(bootstrap.userId, preferences);
+      dispatch({ type: 'preferences', preferences });
+      setStorageError('');
+      return true;
     } catch (reason) {
       setStorageError(reason instanceof Error ? reason.message : '本机阅读设置保存失败');
+      return false;
     }
   }, [state.bootstrap]);
 
   useEffect(() => {
     const unsubscribe = runtime.progress.subscribeRemoteProgress((changedResourceId, notice) => {
-      if (changedResourceId === resourceId) setRemoteNotice(notice);
+      if (changedResourceId === state.bootstrap?.resource.id) setRemoteNotice(notice);
     });
     return () => { unsubscribe(); };
-  }, [runtime.progress, resourceId]);
+  }, [runtime.progress, state.bootstrap?.resource.id]);
 
   useEffect(() => {
     const bootstrap = state.bootstrap;
@@ -429,7 +512,7 @@ export function ReaderV5Page({ resourceId }: { resourceId: string }) {
     const bootstrap = state.bootstrap;
     if (!bootstrap || !readerReady) return undefined;
     const check = () => { void runtime.progress.checkRemoteProgress(bootstrap.resource.id).catch(() => undefined); };
-    check();
+    if (bootstrap.offlineAuthorizationVersion === undefined) check();
     const onVisibility = () => { if (document.visibilityState === 'visible') check(); };
     window.addEventListener('online', check);
     document.addEventListener('visibilitychange', onVisibility);
@@ -443,7 +526,7 @@ export function ReaderV5Page({ resourceId }: { resourceId: string }) {
     const bootstrap = state.bootstrap;
     if (!bootstrap) return;
     try {
-      clearDeviceReaderPreferences(bootstrap.userId);
+      clearDeviceReaderPreferences(bootstrap.userId, bootstrap.serverPreferences.settings);
       const preferences = readDeviceReaderPreferences(bootstrap.userId, bootstrap.serverPreferences.settings);
       dispatch({ type: 'preferences', preferences });
       setStorageError('');
@@ -529,6 +612,12 @@ export function ReaderV5Page({ resourceId }: { resourceId: string }) {
     return () => window.removeEventListener(BEFORE_PWA_UPDATE_EVENT, handleBeforePwaUpdate);
   }, [runtime.progress]);
 
+  const bootstrap = state.bootstrap;
+  const preferences = state.preferences;
+  const clientId = useCallback(() => runtime.storage.getClientId(), [runtime.storage]);
+  const device = bootstrap?.readerType === 'reflowable' && preferences
+    ? { clientId, userId: bootstrap.userId, preferences, save: savePreferences } : null;
+  usePublishSettings(device);
   if (state.status === 'error') {
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950 p-6 text-center text-white">
@@ -545,29 +634,36 @@ export function ReaderV5Page({ resourceId }: { resourceId: string }) {
     );
   }
 
-  const bootstrap = state.bootstrap;
-  const preferences = state.preferences;
   return (
     <>
       {bootstrap && preferences && effectivePreferences ? (
-        <ReaderEngineRuntime
-          key={`${bootstrap.resource.id}:${retry}`}
-          bootstrap={bootstrap}
-          preferences={preferences}
-          effectivePreferences={effectivePreferences}
-          onPreferencesChange={savePreferences}
-          onResetPreferences={resetPreferences}
-          onPositionChange={saveLocation}
-          onBack={() => router.push(`/books/${bootstrap.book.id}?resourceId=${encodeURIComponent(bootstrap.resource.id)}`)}
-          onRetry={() => setRetry((value) => value + 1)}
-          onSelectResource={(nextResourceId, pageIndex) => router.push(readerHref(nextResourceId, pageIndex))}
-          onIndexProgress={setIndexProgress}
-          onOriginalProgress={setOriginalProgress}
-          onReady={() => setReaderReady(true)}
-          onStorageWarning={setStorageError}
-          externalNavigation={externalNavigation}
-          onExternalNavigationResult={handleExternalNavigationResult}
-        />
+        [bootstrap, ...(candidate?.bootstrap ? [candidate.bootstrap] : [])].map((entry) => {
+          const preparing = entry !== bootstrap;
+          return <div key={entry.resource.id + '-' + retry} aria-hidden={preparing || undefined}
+            className={preparing ? 'pointer-events-none fixed inset-0 -z-10 opacity-0' : 'contents'}>
+            <DeviceContext.Provider value={device}>
+            <ReaderEngineRuntime
+              bootstrap={entry}
+              preferences={preferences}
+              effectivePreferences={effectivePreferences}
+              onPreferencesChange={preparing ? ignore : savePreferences}
+              onResetPreferences={resetPreferences}
+              onPositionChange={preparing ? ignore : saveLocation}
+              onBack={() => bootstrap.offlineAuthorizationVersion !== undefined && !navigator.onLine ? window.location.assign(withBasePath('/offline')) : router.push('/books/' + bootstrap.book.id + '?resourceId=' + encodeURIComponent(bootstrap.resource.id))}
+              onRetry={() => { switched.current = null; setRetry((value) => value + 1); }}
+              onSelectResource={selectResource}
+              onIndexProgress={setIndexProgress}
+              onOriginalProgress={entry.resource.id === resourceId && !switched.current ? setOriginalProgress : setVolumeProgress}
+              onExploring={preparing ? undefined : setExploring}
+              preparing={preparing}
+              onReady={(success) => { if (preparing) finishSwitch(entry, success); else setReaderReady(true); }}
+              onStorageWarning={preparing ? ignore : setStorageError}
+              externalNavigation={preparing ? null : externalNavigation}
+              onExternalNavigationResult={handleExternalNavigationResult}
+            />
+            </DeviceContext.Provider>
+          </div>;
+        })
       ) : (
         <div
           className="fixed inset-0 z-40 flex items-center justify-center"
@@ -576,12 +672,21 @@ export function ReaderV5Page({ resourceId }: { resourceId: string }) {
           <LoaderCircle className="animate-spin" size={30} />
         </div>
       )}
+      {candidate || switchError ? (
+        <div className="fixed inset-x-2 top-[calc(4rem+var(--shuku-safe-area-top))] z-[110] mx-auto flex w-fit max-w-[95vw] items-center gap-2 rounded-2xl bg-stone-900 px-4 text-sm text-white shadow-md" role="status">
+          {candidate ? <><LoaderCircle className="shrink-0 animate-spin" size={16} />
+            <span className="min-w-0 truncate">{translate('正在打开《{title}》', { title: bootstrap?.availableResources.find((row) => row.id === candidate.id)?.title ?? '' })}</span>
+            {volumeProgress && <span>{formatNumber(volumeProgress.percent, { maximumFractionDigits: 0 })}%</span>}
+          </> : translate('这卷暂时打不开，可继续阅读当前卷。')}
+          <button type="button" className="min-h-11 shrink-0 px-2 font-medium" onClick={cancelSwitch}>{candidate ? translate('取消') : translate('关闭')}</button>
+        </div>
+      ) : null}
       {storageError ? (
         <div className="fixed inset-x-3 top-[calc(1rem+var(--shuku-safe-area-top))] z-[110] mx-auto max-w-md rounded-xl border border-amber-300/30 bg-amber-950/95 px-4 py-3 text-sm text-amber-100 shadow-xl" role="alert">
           {storageError}
         </div>
       ) : null}
-      {remoteNotice && bootstrap ? (
+      {remoteNotice && bootstrap && !exploring ? (
         <div className="fixed inset-x-3 bottom-[calc(1rem+var(--shuku-safe-area-bottom))] z-[105] mx-auto flex max-w-xl items-center gap-3 rounded-2xl border border-black/10 bg-white/95 px-4 py-3 text-[#2D2926] shadow-xl backdrop-blur" aria-live="polite">
           <button type="button" className="min-w-0 flex-1 text-left" onClick={jumpToRemoteProgress}>
             <span className="block text-sm font-medium">

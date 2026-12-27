@@ -985,7 +985,14 @@ private struct NativeManagementSheet: View {
             Button("management.search") { store.run { try await session.search() } }.disabled(store.running || state.query.isEmpty || state.providerId.isEmpty)
             ForEach(state.candidates, id: \.id) { candidate in
                 Button { store.edit { session.selectCandidate(candidate: candidate) } } label: {
-                    HStack { Text(candidate.title ?? candidate.id); Spacer(); if candidate == state.selectedCandidate { Image(systemName: "checkmark") } }
+                    HStack {
+                        Text(candidate.title ?? candidate.id).appTextStyle(.callout)
+                        Spacer()
+                        if candidate == state.selectedCandidate {
+                            Image(systemName: "checkmark").font(.system(size: CGFloat(PanelMetrics.settingCheckSize)))
+                        }
+                    }
+                    .frame(minHeight: .iosMinimumTouchTarget)
                 }.disabled(store.running)
             }
             if state.candidates.isEmpty { Text("nativeManagement.noCandidates") }

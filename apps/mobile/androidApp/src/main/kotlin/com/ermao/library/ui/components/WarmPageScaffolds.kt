@@ -76,7 +76,7 @@ fun WarmPageScaffold(
                     titleMark?.invoke()
                     Text(
                         text = title,
-                        style = if (role == WarmPageTopBarRole.Root) theme.typography.title else theme.typography.headline,
+                        style = if (role == WarmPageTopBarRole.Root) theme.typography.title else theme.typography.sectionTitle,
                         color = theme.colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

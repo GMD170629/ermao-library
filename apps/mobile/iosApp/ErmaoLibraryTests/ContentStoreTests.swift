@@ -514,6 +514,25 @@ final class ContentStoreTests: XCTestCase {
         XCTAssertEqual(store.current.scrollAnchor, "group:middle")
     }
 
+    func testLibraryRestoresOnlyExplicitDisplayPreferencesAndHomeDoesNotOverwriteThem() throws {
+        let domain = "book-display-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let preferences = BookDisplayPreferences(context: contentContext, shelfID: nil, defaults: defaults)
+        let client = RacingContentClient()
+        let library = LibraryStore(context: contentContext, client: client, displayPreferences: preferences, onUnauthorized: {})
+        XCTAssertNil(defaults.persistentDomain(forName: domain)?.keys.first)
+        library.setSort(.author)
+        library.setViewMode(.list)
+        library.applyFilters(LibraryFilters(readingStatus: .reading))
+        let home = LibraryStore(context: contentContext, client: client, onUnauthorized: {})
+        home.setSort(.recentRead)
+        let reopened = LibraryStore(context: contentContext, client: client, displayPreferences: preferences, onUnauthorized: {})
+        XCTAssertEqual(reopened.current.sort, .author)
+        XCTAssertEqual(reopened.current.viewMode, .list)
+        XCTAssertNil(reopened.current.filters.readingStatus)
+    }
+
     func testReapplyingCurrentCollectionSortPreservesLoadedResultsAndScrollAnchor() async throws {
         let client = RacingContentClient()
         let store = LibraryStore(
@@ -651,6 +670,31 @@ final class ContentStoreTests: XCTestCase {
             if case .failure = store.current.results { return true }
             return false
         }
+    }
+
+    func testSwitchingBookLayoutsKeepsInitialAndNextPageRequests() async throws {
+        let client = RefreshContentClient()
+        let store = LibraryStore(context: contentContext, client: client, onUnauthorized: {})
+        store.reload()
+        try await waitUntil { await client.bookCount == 1 }
+        store.setViewMode(.list)
+        await client.finishBooks(0, id: "first", totalPages: 2)
+        try await waitUntil { store.current.loadedPage == 1 }
+        store.loadNextPageIfNeeded(visibleItemID: LibraryResultItem.bookRowID("first"))
+        try await waitUntil { await client.bookCount == 2 }
+        let pendingKey = store.current.paginationRequestKey
+        XCTAssertNotNil(pendingKey)
+        store.setViewMode(.grid)
+        XCTAssertTrue(store.current.isLoadingNextPage)
+        XCTAssertEqual(store.current.paginationRequestKey, pendingKey)
+        store.loadNextPageIfNeeded(visibleItemID: LibraryResultItem.bookRowID("first"))
+        await client.finishBooks(1, id: "second", totalPages: 2)
+        try await waitUntil { store.current.loadedPage == 2 }
+        let requests = await client.queries
+        XCTAssertEqual(requests.map(\.page), [1, 2])
+        guard case .ready(let items, _) = store.current.results else { return XCTFail("Expected both pages") }
+        XCTAssertEqual(items.map(\.id), ["book:first", "book:second"])
+        XCTAssertFalse(store.current.isLoadingNextPage)
     }
 
     func testPaginationFailureKeepsTheAcceptedFirstPage() async throws {
@@ -1498,10 +1542,11 @@ private actor RefreshContentClient: ContentClient {
         guard let continuation = optionContinuations.removeValue(forKey: index) else { return }
         if let error { continuation.resume(throwing: error) } else { continuation.resume(returning: options) }
     }
-    func finishBooks(_ index: Int, error: ContentClientError? = nil) {
+    func finishBooks(_ index: Int, error: ContentClientError? = nil, id: String = "fresh", totalPages: Int = 1) {
         guard let continuation = bookContinuations.removeValue(forKey: index) else { return }
         if let error { continuation.resume(throwing: error) } else {
-            continuation.resume(returning: BookPage(books: [work("fresh")], page: 1, pageSize: 24, total: 1, totalPages: 1))
+            continuation.resume(returning: BookPage(books: [work(id)], page: queries[index].page, pageSize: 24,
+                                                    total: totalPages, totalPages: totalPages))
         }
     }
     func fetchGroupings(context: ContentRequestContext, query: GroupingsQuery) async throws -> GroupingPage {

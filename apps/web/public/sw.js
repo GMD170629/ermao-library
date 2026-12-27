@@ -25,6 +25,13 @@ function withoutBasePath(pathname) {
 
 const SHELL_URLS = [
   '/offline',
+  '/images/reader-quote-art-v1.jpg',
+  '/vendor/chapter-core/artifact-manifest.json',
+  '/vendor/chapter-core/ermao-chapters.mjs',
+  '/vendor/chapter-core/ermao-chapters.wasm',
+  '/vendor/mobi-core/artifact-manifest.json',
+  '/vendor/mobi-core/ermao-mobi.mjs',
+  '/vendor/mobi-core/ermao-mobi.wasm',
   '/login',
   '/setup',
   '/favicon.ico',
@@ -159,7 +166,7 @@ async function cacheFirst(request, cacheName) {
   const response = await fetch(request);
   if (response.ok) {
     await cache.put(request, response.clone());
-    await trimCache(cacheName, 'static');
+    if (cacheName === STATIC_CACHE) await trimCache(cacheName, 'static');
   }
   return response;
 }
@@ -170,6 +177,15 @@ async function networkFirstPage(request) {
     return await fetch(request);
   } catch {
     const url = new URL(request.url);
+    const path = withoutBasePath(url.pathname);
+    if (request.mode === 'navigate' && path.startsWith('/reader/')) {
+      // Hydrate the public shell under its own pathname. AppShell renders a
+      // different login gate on protected reader URLs, even when offline.
+      const fallback = new URL(withBasePath('/offline'), url.origin);
+      fallback.search = url.search;
+      fallback.searchParams.set('reader', decodeURIComponent(path.slice('/reader/'.length)));
+      return Response.redirect(fallback.href);
+    }
     return (await cache.match(request)) || (await cache.match(url.pathname)) || (await cache.match(withBasePath('/offline'))) || Response.error();
   }
 }
@@ -237,6 +253,22 @@ async function clearObsoleteReaderBodies() {
   }
 }
 
+// The offline route is a public, data-free entry point. Hydration needs its
+// own hashed chunks even when the user reached Reader by client navigation.
+async function cacheShell(cache) {
+  await cache.addAll(SHELL_URLS);
+  const offline = await cache.match(withBasePath('/offline'));
+  if (!offline) return;
+  const html = await offline.text();
+  const assets = new Set();
+  for (const match of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
+    const url = new URL(match[1].replaceAll('&amp;', '&'), self.location.origin);
+    if (isSameOrigin(url) && withoutBasePath(url.pathname).startsWith('/_next/static/')
+        && /\.(css|js)$/.test(url.pathname)) assets.add(url.href);
+  }
+  await cache.addAll([...assets]);
+}
+
 self.addEventListener('install', (event) => {
   debugLog('info', 'install', VERSION);
   if (isLocalDevelopmentHost(self.location.hostname)) {
@@ -245,7 +277,7 @@ self.addEventListener('install', (event) => {
   }
   event.waitUntil(
     caches.open(SHELL_CACHE)
-      .then((cache) => cache.addAll(SHELL_URLS))
+      .then(cacheShell)
       .then(() => {
         debugLog('info', 'shell cached', SHELL_URLS.length);
       })
@@ -274,8 +306,14 @@ self.addEventListener('fetch', (event) => {
   if (shouldBypass(event.request)) return;
 
   const url = new URL(event.request.url);
+  if (SHELL_URLS.includes(url.pathname) && (withoutBasePath(url.pathname).startsWith('/vendor/') ||
+      withoutBasePath(url.pathname) === '/images/reader-quote-art-v1.jpg')) {
+    event.respondWith(cacheFirst(event.request, SHELL_CACHE));
+    return;
+  }
   if (isStaticAsset(url.pathname)) {
-    event.respondWith(cacheFirst(event.request, STATIC_CACHE));
+    event.respondWith(caches.open(SHELL_CACHE).then((shell) => shell.match(event.request))
+      .then((cached) => cached || cacheFirst(event.request, STATIC_CACHE)));
     return;
   }
   if (isCoverRequest(url.pathname)) {
@@ -291,7 +329,32 @@ self.addEventListener('fetch', (event) => {
   }
 });
 
+async function retainReaderAssets(paths) {
+  const shell = await caches.open(SHELL_CACHE);
+  const loaded = await caches.open(STATIC_CACHE);
+  const assets = new Set();
+  for (const value of paths) {
+    const url = new URL(value, self.location.origin);
+    if (isSameOrigin(url) && url.pathname.startsWith(withBasePath('/_next/static/'))
+        && /\.(css|js|wasm)$/.test(url.pathname)) assets.add(url.href);
+  }
+  await Promise.all([...assets].map(async (asset) => {
+    if (await shell.match(asset)) return;
+    const response = await loaded.match(asset);
+    if (response) await shell.put(asset, response);
+    else await shell.add(asset);
+  }));
+  return assets.size > 0 && Boolean(await shell.match(withBasePath('/offline')));
+}
+
 self.addEventListener('message', (event) => {
+  if (event.data?.type === 'RETAIN_READER_ASSETS' && Array.isArray(event.data.assets)) {
+    event.waitUntil(retainReaderAssets(event.data.assets).then(
+      (ok) => event.ports[0]?.postMessage({ ok }),
+      () => event.ports[0]?.postMessage({ ok: false })
+    ));
+    return;
+  }
   if (event.data?.type === 'GET_FRONTEND_RESOURCE_VERSION') {
     event.ports[0]?.postMessage({ version: FRONTEND_RESOURCE_VERSION });
   }

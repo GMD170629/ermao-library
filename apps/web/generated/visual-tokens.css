@@ -1,4 +1,4 @@
-/* Generated from packages/design-contracts/visual-tokens.json v1.3.0 sha256:14d2652e5117178607b7054011809e0f2121580ddc27ba9bbf3ea81ad6bd9452. Do not edit. */
+/* Generated from packages/design-contracts/visual-tokens.json v1.4.0 sha256:b343dd88f802fd8832bd34e2018061fea934bbd3cca3bae356a67ee4eb11f68c. Do not edit. */
 :root {
   --visual-color-app-accent-soft: #FCE6DF;
   --visual-color-app-accent-softer: #FFF3EE;
@@ -166,8 +166,18 @@
   --visual-component-reader-controls-navigation-height: 76px;
   --visual-component-reader-controls-notes-panel-height: 560px;
   --visual-component-reader-controls-outer-radius: 26.4px;
+  --visual-component-reader-controls-setting-check-size: 15px;
+  --visual-component-reader-controls-setting-chevron-size: 13px;
+  --visual-component-reader-controls-setting-icon-size: 18px;
+  --visual-component-reader-controls-setting-label-size: 15px;
+  --visual-component-reader-controls-setting-row-height: 52px;
+  --visual-component-reader-controls-setting-segment-height: 34px;
+  --visual-component-reader-controls-setting-switch-height: 21px;
+  --visual-component-reader-controls-setting-switch-width: 38px;
+  --visual-component-reader-controls-setting-title-size: 17px;
+  --visual-component-reader-controls-setting-value-size: 14px;
   --visual-component-reader-controls-settings-panel-height: 624px;
-  --visual-component-reader-controls-theme-swatch-size: 28px;
+  --visual-component-reader-controls-theme-swatch-size: 22px;
   --visual-component-reader-controls-toc-panel-height: 672px;
   --visual-component-reader-controls-top-clearance: 72px;
   --visual-component-settings-bottom-action-height: 50px;

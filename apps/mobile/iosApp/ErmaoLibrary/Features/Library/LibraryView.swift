@@ -12,9 +12,6 @@ struct LibraryView: View {
     @Environment(\.locale) private var locale
     @Environment(\.managementRevision) private var managementRevision
     @Environment(\.appTheme) private var theme
-    @State private var presentsFilter = false
-    @State private var pendingFilters: LibraryFilters?
-    @AccessibilityFocusState private var moreButtonFocused: Bool
 
     init(
         context: ContentRequestContext,
@@ -33,6 +30,7 @@ struct LibraryView: View {
             wrappedValue: LibraryStore(
                 context: context,
                 client: client,
+                displayPreferences: BookDisplayPreferences(context: context, shelfID: nil),
                 onUnauthorized: onUnauthorized
             )
         )
@@ -60,16 +58,6 @@ struct LibraryView: View {
             prompt: Text(searchPrompt)
         )
         .toolbar { libraryToolbar }
-        .sheet(isPresented: $presentsFilter, onDismiss: {
-            if let pendingFilters {
-                self.pendingFilters = nil
-                store.applyFilters(pendingFilters)
-            }
-            moreButtonFocused = true
-        }) {
-            LibraryFilterSheet(applied: store.current.filters) { pendingFilters = $0 }
-                .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-        }
         .appCanvas()
         .onChange(of: managementRevision, initial: true) { _, _ in guard managementRevision > 0 else { return }; store.refreshAfterManagement() }
         .task {
@@ -91,7 +79,18 @@ struct LibraryView: View {
     }
 
     private var scopePicker: some View {
-        libraryPicker.pickerStyle(.segmented)
+        PanelSegments(palette: theme) {
+            PanelSegment(selected: store.selectedLibraryID == nil, palette: theme, choose: {
+                store.selectLibrary(nil)
+            }) { Text("library.scope.works") }
+            .accessibilityIdentifier("library.source.all")
+            ForEach(store.libraryOptions) { option in
+                PanelSegment(selected: store.selectedLibraryID == option.id, palette: theme, choose: {
+                    store.selectLibrary(option.id)
+                }) { Text(verbatim: option.name) }
+                .accessibilityIdentifier("library.source.\(option.id)")
+            }
+        }
     }
 
     private var libraryPicker: some View {
@@ -128,16 +127,9 @@ struct LibraryView: View {
                 Spacer()
             }
 
-            if store.selectedScope == .books, !store.current.filters.isEmpty {
-                VStack(alignment: .leading, spacing: .spaceHalf) {
-                    ForEach(activeReadingFilters, id: \.self) { readingStatus in
-                        appliedFilterButton(readingStatus.localizedTitle) {
-                            store.removeReadingFilter(readingStatus)
-                        }
-                    }
-                }
+            if store.selectedScope == .books, let status = store.current.filters.readingStatus {
+                ReadingStatusFilter(status: status) { store.removeReadingFilter(status) }
             }
-
         }
     }
 
@@ -147,30 +139,6 @@ struct LibraryView: View {
         case .series: "library.results.series.format"
         case .authors: "library.results.authors.format"
         }
-    }
-
-    private var activeReadingFilters: [LibraryReadingStatus] {
-        [LibraryReadingStatus.unread, .reading, .finished].filter { store.current.filters.readingStatus == $0 }
-    }
-
-    private func appliedFilterButton(_ title: String, remove: @escaping () -> Void) -> some View {
-        Button(action: remove) {
-            HStack(spacing: .space1) {
-                Text(title)
-                    .appTextStyle(.label)
-                    .fixedSize(horizontal: false, vertical: true)
-                Image(systemName: "xmark")
-                    .font(.caption.weight(.semibold))
-                    .accessibilityHidden(true)
-            }
-            .foregroundStyle(theme.actionAccent)
-            .frame(minHeight: .iosMinimumTouchTarget)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(
-            Text(String(format: String(localized: "library.filter.remove.format"), locale: .current, title))
-        )
     }
 
     @ViewBuilder
@@ -256,7 +224,7 @@ struct LibraryView: View {
                 client: client,
                 cache: cache,
                 onSelect: openWork,
-                onAppearWork: appeared
+                onAppearWork: { appeared(LibraryResultItem.bookRowID($0)) }
             )
         } else {
             WorkGrid(
@@ -266,7 +234,7 @@ struct LibraryView: View {
                 cache: cache,
                 columns: dynamicTypeSize >= .xxLarge ? 2 : 3,
                 onSelect: openWork,
-                onAppearWork: { appeared("work:\($0)") }
+                onAppearWork: { appeared(LibraryResultItem.bookRowID($0)) }
             )
         }
     }
@@ -287,7 +255,7 @@ struct LibraryView: View {
                         )
                         VStack(alignment: .leading, spacing: .spaceHalf) {
                             Text(group.name)
-                                .appTextStyle(.headline)
+                                .appTextStyle(.callout)
                                 .foregroundStyle(theme.textPrimary)
                                 .lineLimit(2)
                             Text(groupSummary(group))
@@ -297,6 +265,7 @@ struct LibraryView: View {
                         }
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.forward")
+                            .font(.system(size: CGFloat(PanelMetrics.settingChevronSize)))
                             .foregroundStyle(theme.textTertiary)
                             .accessibilityHidden(true)
                     }
@@ -357,47 +326,15 @@ struct LibraryView: View {
         }
         if store.selectedScope == .books {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button {
-                        presentsFilter = true
-                    } label: {
-                        Label("library.filter.reading.section", systemImage: "line.3.horizontal.decrease")
+                BookDisplayButton(sort: store.current.sort, mode: store.current.viewMode,
+                                  status: store.current.filters.readingStatus,
+                                  chooseSort: { if let sort = $0 { store.setSort(sort) } },
+                                  chooseMode: store.setViewMode,
+                                  applyStatus: { status in
+                    if store.current.filters.readingStatus != status {
+                        store.applyFilters(LibraryFilters(readingStatus: status))
                     }
-                    .accessibilityIdentifier("library.filter.action")
-                    Section("library.sort.section") {
-                        ForEach(
-                            [LibrarySort.recentAdded, .recentRead, .title, .author],
-                            id: \.self
-                        ) { sort in
-                            Button {
-                                store.setSort(sort)
-                            } label: {
-                                if store.current.sort == sort {
-                                    Label(sort.title, systemImage: "checkmark")
-                                } else {
-                                    Text(sort.title)
-                                }
-                            }
-                        }
-                    }
-                    Section("library.view.section") {
-                        Button {
-                            store.setViewMode(.grid)
-                        } label: {
-                            Label("library.view.grid", systemImage: store.current.viewMode == .grid ? "checkmark" : "square.grid.3x2")
-                        }
-                        Button {
-                            store.setViewMode(.list)
-                        } label: {
-                            Label("library.view.list", systemImage: store.current.viewMode == .list ? "checkmark" : "list.bullet")
-                        }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                }
-                .accessibilityLabel(Text("common.more"))
-                .accessibilityIdentifier("library.more")
-                .accessibilityFocused($moreButtonFocused)
+                })
             }
         }
     }
@@ -485,7 +422,7 @@ struct WorkCollectionView: View {
                 cache: cache,
                 columns: dynamicTypeSize.isAccessibilitySize ? 2 : 3,
                 onSelect: openWork,
-                onAppearWork: { store.loadNextPageIfNeeded(visibleItemID: "work:\($0)") }
+                onAppearWork: { store.loadNextPageIfNeeded(visibleItemID: LibraryResultItem.bookRowID($0)) }
             )
         }
     }
@@ -500,17 +437,6 @@ private extension LibraryResultItem {
     var grouping: LibraryGrouping? {
         guard case .grouping(let value) = self else { return nil }
         return value
-    }
-}
-
-private extension LibrarySort {
-    var title: LocalizedStringKey {
-        switch self {
-        case .recentAdded: "library.sort.recentAdded"
-        case .recentRead: "library.sort.recentRead"
-        case .title: "library.sort.title"
-        case .author: "library.sort.author"
-        }
     }
 }
 
@@ -550,73 +476,5 @@ private struct GroupingCoverStackView: View {
         }
         .frame(width: previewWidth, height: previewHeight, alignment: .leading)
         .accessibilityHidden(true)
-    }
-}
-
-private struct LibraryFilterSheet: View {
-    let onApply: (LibraryFilters) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.appTheme) private var theme
-    @State private var draft: LibraryFilters
-
-    init(
-        applied: LibraryFilters,
-        onApply: @escaping (LibraryFilters) -> Void
-    ) {
-        self.onApply = onApply
-        _draft = State(initialValue: applied)
-    }
-
-    var body: some View {
-        NavigationStack {
-            AppGroupedList {
-                Section("library.filter.reading.section") {
-                    filterRow("library.reading.unread", value: .unread, selection: $draft.readingStatus)
-                    filterRow("library.reading.reading", value: .reading, selection: $draft.readingStatus)
-                    filterRow("library.reading.finished", value: .finished, selection: $draft.readingStatus)
-                }
-            }
-            .safeAreaInset(edge: .bottom) {
-                PrimaryActionButton("library.filter.apply") {
-                    onApply(draft)
-                    dismiss()
-                }
-                .padding(.horizontal, .space2)
-                .padding(.vertical, .space1)
-                .background(theme.navigation)
-            }
-            .navigationTitle("library.filter.title")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("common.cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("library.filter.clear") { draft = LibraryFilters() }
-                        .disabled(draft.isEmpty)
-                }
-            }
-            .tint(theme.actionAccent)
-        }
-    }
-
-    private func filterRow<Value: Hashable>(
-        _ title: LocalizedStringKey,
-        value: Value,
-        selection: Binding<Value?>
-    ) -> some View {
-        AppSelectionRow(Text(title), selected: selection.wrappedValue == value) {
-            selection.wrappedValue = selection.wrappedValue == value ? nil : value
-        }
-    }
-}
-
-private extension LibraryReadingStatus {
-    var localizedTitle: String {
-        switch self {
-        case .unread: String(localized: "library.reading.unread")
-        case .reading: String(localized: "library.reading.reading")
-        case .finished: String(localized: "library.reading.finished")
-        }
     }
 }

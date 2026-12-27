@@ -4,8 +4,9 @@ import com.ermao.library.features.content.model.BookCard
 import com.ermao.library.features.content.model.BookDetailContent
 import com.ermao.library.features.content.model.ResourceContent
 import com.ermao.library.features.content.model.ReadingUnitContent
-import com.ermao.library.features.content.model.ReadingFilter
-import com.ermao.library.features.content.model.WorksFilters
+import com.ermao.library.shared.modules.library.BooksQuery
+import com.ermao.library.shared.modules.library.LibraryFilters
+import com.ermao.library.shared.modules.library.ReadingStatus
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -29,12 +30,11 @@ class ContentModelsTest {
     }
 
     @Test
-    fun filterCountIncludesOnlySupportedPhaseSevenOptions() {
-        val filters = WorksFilters(
-            reading = ReadingFilter.Reading,
-        )
-
-        assertEquals(1, filters.count)
+    fun readingFilterHasOneStatusAndClearsWithoutChangingOtherBookOptions() {
+        val original = BooksQuery(query = "book", libraryId = "source")
+        val filtered = original.copy(filters = LibraryFilters(ReadingStatus.Reading))
+        assertEquals(ReadingStatus.Reading, filtered.filters.readingStatus)
+        assertEquals(original, filtered.copy(filters = LibraryFilters()))
     }
 
     @Test

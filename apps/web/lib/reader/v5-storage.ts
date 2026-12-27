@@ -69,7 +69,7 @@ export function currentReaderServerIdentity() {
   return 'same-origin';
 }
 
-function createId(prefix: string) {
+export function createId(prefix: string) {
   const suffix = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -225,6 +225,69 @@ async function withTransaction<T>(
     throw error;
   }
 }
+
+// The read and edit run in one transaction, including when two reader tabs are open.
+export const readerNotebooks = {
+  async access<T>(scope: string, resource: string, update?: (current: unknown) => T) {
+    return withTransaction(META_STORE, update ? 'readwrite' : 'readonly', async (store) => {
+      const key = ['reader-notes', scope, resource];
+      const record = await requestResult(store(META_STORE).get(key));
+      if (!update) return record?.book as unknown;
+      const book = update(record?.book);
+      if (book !== record?.book) await requestResult(store(META_STORE).put({ key, book }));
+      return book;
+    });
+  },
+  list(scope: string): Promise<unknown[]> {
+    return withTransaction(META_STORE, 'readonly', async (store) => {
+      const range = IDBKeyRange.bound(['reader-notes', scope, ''], ['reader-notes', scope, []], false, true);
+      const rows = await requestResult(store(META_STORE).getAll(range));
+      return rows.map((item) => item.book);
+    });
+  }
+};
+
+// One independent record per confirmed chapter, so readers in different tabs
+// cannot replace each other's visits with an older list.
+export const readerChapterVisits = {
+  list(scope: string) {
+    return withTransaction(META_STORE, 'readonly', async (store) => {
+      const range = IDBKeyRange.bound(['reader-visit', scope, ''], ['reader-visit', scope, []], false, true);
+      const rows = await requestResult(store(META_STORE).getAllKeys(range));
+      return rows.flatMap((key) => Array.isArray(key) && typeof key[2] === 'string' ? [key[2]] : []);
+    });
+  },
+  mark(scope: string, chapter: string) {
+    return withTransaction(META_STORE, 'readwrite', async (store) => {
+      await requestResult(store(META_STORE).put({ key: ['reader-visit', scope, chapter] }));
+    });
+  }
+};
+
+// Keep file bytes out of preferences and the publication download cache. The same
+// private-data transaction clears these records on account removal.
+export const readerStyleAssets = {
+  has(userId: string, id: string) {
+    return withTransaction(META_STORE, 'readonly', async (store) =>
+      (await requestResult(store(META_STORE).getKey(['reader-style', userId, id]))) !== undefined);
+  },
+  read(userId: string, id: string) {
+    return withTransaction(META_STORE, 'readonly', async (store) => {
+      const item = await requestResult(store(META_STORE).get(['reader-style', userId, id]));
+      return item?.blob instanceof Blob ? item.blob as Blob : null;
+    });
+  },
+  save(userId: string, id: string, blob: Blob) {
+    return withTransaction(META_STORE, 'readwrite', async (store) => {
+      await requestResult(store(META_STORE).put({ key: ['reader-style', userId, id], blob }));
+    });
+  },
+  remove(userId: string, id: string) {
+    return withTransaction(META_STORE, 'readwrite', async (store) => {
+      await requestResult(store(META_STORE).delete(['reader-style', userId, id]));
+    });
+  }
+};
 
 export interface ReaderV5Storage {
   getClientId(): Promise<string>;

@@ -1,26 +1,5 @@
 package com.ermao.library.features.administrativesettings
 
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import com.ermao.library.ui.components.SettingsTextField
-import com.ermao.library.shared.modules.administrativesettings.createOpdsEditState
-import com.ermao.library.shared.modules.administrativesettings.opdsFocusCommitDelayMilliseconds
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,44 +7,65 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.ermao.library.R
+import com.ermao.library.shared.modules.administrativesettings.createOpdsEditState
+import com.ermao.library.shared.modules.administrativesettings.opdsFocusCommitDelayMilliseconds
 import com.ermao.library.ui.components.SettingsTextField
+import com.ermao.library.ui.components.WarmPageActionSheet
+import com.ermao.library.ui.components.WarmPageConfirmationSheet
+import com.ermao.library.ui.components.WarmPageIconAction
 import com.ermao.library.ui.components.WarmSettingsEmptyState
 import com.ermao.library.ui.components.WarmSettingsFilterBar
 import com.ermao.library.ui.components.WarmSettingsFilterOption
+import com.ermao.library.ui.components.WarmSettingsGroup
+import com.ermao.library.ui.components.WarmSettingsIcons
 import com.ermao.library.ui.components.WarmSettingsInlineMessage
+import com.ermao.library.ui.components.WarmSettingsNavigationRow
 import com.ermao.library.ui.theme.WarmPageThemeValues
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun OpdsScreen(
@@ -125,6 +125,7 @@ fun OpdsScreen(
                     focusManager.clearFocus()
                 },
                 enabled = !busy,
+                icon = WarmSettingsIcons.Opds,
             )
             SettingsTextField(
                 value = editor.draft.publicBaseUrl,
@@ -143,30 +144,26 @@ fun OpdsScreen(
             )
             if (confirmed.catalogUrl.isNotBlank()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = settings.horizontalInset), verticalAlignment = Alignment.CenterVertically) {
-                    Text(AdministrativeCopy.CatalogAddress.text(locale), modifier = Modifier.weight(1f))
-                    IconButton(onClick = { addressShown = true }) {
-                        Icon(Icons.Outlined.Visibility, contentDescription = AdministrativeCopy.ViewCatalogAddress.text(locale))
-                    }
-                    IconButton(onClick = { onCopy(confirmed.catalogUrl) }) {
-                        Icon(Icons.Outlined.ContentCopy, contentDescription = AdministrativeCopy.CopyCatalogAddress.text(locale))
-                    }
+                    Icon(Icons.Outlined.Link, null, Modifier.size(settings.iconSize))
+                    Text(AdministrativeCopy.CatalogAddress.text(locale), modifier = Modifier.weight(1f).padding(start = settings.iconTitleSpacing))
+                    WarmPageIconAction(Icons.Outlined.Visibility, AdministrativeCopy.ViewCatalogAddress.text(locale),
+                        onClick = { addressShown = true })
+                    WarmPageIconAction(Icons.Outlined.ContentCopy, AdministrativeCopy.CopyCatalogAddress.text(locale),
+                        onClick = { onCopy(confirmed.catalogUrl) })
                 }
             }
             WarmSettingsInlineMessage(
                 (if (confirmed.catalogUrl.isNotBlank()) AdministrativeCopy.OpdsInstructions else AdministrativeCopy.OpdsEnableHint).text(locale),
             )
-            if (addressShown) AlertDialog(
-                onDismissRequest = { addressShown = false },
-                title = { Text(AdministrativeCopy.CatalogAddress.text(locale)) },
-                text = { SelectionContainer { Text(confirmed.catalogUrl) } },
-                confirmButton = {
-                    TextButton(onClick = { addressShown = false }) {
-                        Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                        Text(AdministrativeCopy.Close.text(locale))
-                    }
-                },
-            )
+            if (addressShown) WarmPageActionSheet(
+                title = AdministrativeCopy.CatalogAddress.text(locale),
+                parentLabel = "OPDS",
+                onDismiss = { addressShown = false },
+            ) {
+                SelectionContainer {
+                    Text(confirmed.catalogUrl, Modifier.verticalScroll(rememberScrollState()))
+                }
+            }
         }
     }
 }
@@ -283,8 +280,8 @@ fun LogsScreen(
                 Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                 Text(AdministrativeCopy.ExportFilteredLogs.text(locale)) }
         }
+        if (manageOpen) ManageLogsDialog(state, locale, onDismiss = { manageOpen = false }, onCommand = onCommand)
     }
-    if (manageOpen) ManageLogsDialog(state, locale, onDismiss = { manageOpen = false }, onCommand = onCommand)
 }
 
 private fun LogLevel.copy(): AdministrativeCopy = when (this) {
@@ -310,30 +307,28 @@ private fun ManageLogsDialog(
 ) {
     var capacity by remember(state.snapshot) { mutableIntStateOf(state.snapshot?.retentionDays ?: 3) }
     var clearConfirm by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(AdministrativeCopy.ManageLogRetention.text(locale)) },
-        text = {
-            Column {
-                StepperRow(AdministrativeCopy.RetentionDays.text(locale), locale, capacity, 1..365) { capacity = it }
-                OutlinedButton({ clearConfirm = true }) {
-                    Icon(Icons.Outlined.DeleteSweep, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                    Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                    Text(AdministrativeCopy.ClearInformationAndWarnings.text(locale), color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = { OutlinedButton({ onCommand(AdministrativeCommand.SaveLogRetention(capacity)); onDismiss() }) {
-            Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-            Text(AdministrativeCopy.SaveRetention.text(locale)) } },
-        dismissButton = { OutlinedButton(onClick = onDismiss) {
-            Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-            Text(AdministrativeCopy.Cancel.text(locale)) } },
-    )
+    WarmPageConfirmationSheet(
+        title = AdministrativeCopy.ManageLogRetention.text(locale),
+        parentLabel = AdministrativeCopy.SystemLogs.text(locale),
+        confirmLabel = AdministrativeCopy.SaveRetention.text(locale),
+        cancelLabel = AdministrativeCopy.Cancel.text(locale),
+        onConfirm = { onCommand(AdministrativeCommand.SaveLogRetention(capacity)); onDismiss() },
+        onDismiss = onDismiss,
+        destructive = false,
+    ) {
+        WarmSettingsGroup {
+            StepperRow(AdministrativeCopy.RetentionDays.text(locale), locale, capacity, 1..365) { capacity = it }
+            WarmSettingsNavigationRow(
+                title = AdministrativeCopy.ClearInformationAndWarnings.text(locale),
+                icon = Icons.Outlined.DeleteSweep, destructive = true,
+                onClick = { clearConfirm = true },
+            )
+        }
+    }
     if (clearConfirm) AdministrativeConfirmDialog(
         AdministrativeCopy.ConfirmClearLogs, AdministrativeCopy.ConfirmClearLogsBody, AdministrativeCopy.Delete, locale,
         onConfirm = { clearConfirm = false; onDismiss(); onCommand(AdministrativeCommand.ClearInformationalLogs) },
         onDismiss = { clearConfirm = false },
+        parent = stringResource(R.string.settings_log_manage_short),
     )
 }

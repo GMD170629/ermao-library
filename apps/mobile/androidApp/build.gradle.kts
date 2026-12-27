@@ -153,6 +153,10 @@ kotlin {
 val syncBrandAsset by tasks.registering(Sync::class) {
     val brandSource = rootProject.layout.projectDirectory.file("../web/public/brand/ermao-library-app-icon-v1.png")
     into(layout.buildDirectory.dir("generated/brand-res"))
+    from(rootProject.layout.projectDirectory.file("../web/public/images/reader-quote-art-v1.jpg")) {
+        into("drawable-nodpi")
+        rename { "reader_quote_art.jpg" }
+    }
     from(brandSource) {
         into("drawable-nodpi")
         rename { "ermao_library_brand.png" }

@@ -1,6 +1,8 @@
 package com.ermao.library.shared.modules.shelf
 
 import com.ermao.library.shared.core.network.ApiClient
+import com.ermao.library.shared.modules.library.LibrarySort
+import com.ermao.library.shared.modules.library.ReadingStatus
 import com.ermao.library.shared.modules.shelf.domain.ShelfResult
 import com.ermao.library.shared.modules.shelf.infrastructure.KtorShelfCatalogRepository
 import io.ktor.client.HttpClient
@@ -66,10 +68,24 @@ class ShelfCatalogTest {
             assertEquals("2", request.url.parameters["page"])
             assertEquals("24", request.url.parameters["pageSize"])
             assertEquals("false", request.url.parameters["includeBookIds"])
+            assertEquals(null, request.url.parameters["sort"])
+            assertEquals(null, request.url.parameters["status"])
         }
         val page = assertIs<ShelfResult.Content<ShelfCatalogPage>>(repository.loadPage(context(), "s1", 2)).value
         assertEquals(2, page.page)
         assertEquals(3, page.totalPages)
+    }
+
+    @Test fun displayChoicesAreSentToTheShelfBeforePagination() = runBlocking {
+        val body = """{"ok":true,"data":{"shelf":${STATIC.dropLast(1)},"page":1,"totalPages":1}}}"""
+        for (order in listOf(null, LibrarySort.RecentlyRead)) {
+            val repository = repository(body) { request ->
+                assertEquals(if (order == null) null else "recent_read", request.url.parameters["sort"])
+                assertEquals("READING", request.url.parameters["status"])
+            }
+            val result = repository.loadPage(context(), "s1", 1, order, ReadingStatus.Reading)
+            assertEquals(1, assertIs<ShelfResult.Content<ShelfCatalogPage>>(result).value.shelf.count)
+        }
     }
 
     @Test fun createCollectionSendsOnlyShelfMembershipNeverBookIds() = runBlocking {

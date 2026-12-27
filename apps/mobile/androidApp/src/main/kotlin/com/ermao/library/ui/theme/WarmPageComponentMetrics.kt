@@ -173,6 +173,8 @@ internal val SharedComponentMetrics = WarmPageComponentMetrics(
 
 val WarmPageComponentMetricTokens = with(SharedComponentMetrics) {
     val gutter = GeneratedDesignTokens.AndroidAppMetrics.HorizontalInset.dp
+    val metrics = GeneratedDesignTokens.ReaderControls
+    val icon = metrics.SettingIconSize.dp
     copy(
         page = page.copy(
             compactGutter = gutter,
@@ -185,8 +187,15 @@ val WarmPageComponentMetricTokens = with(SharedComponentMetrics) {
             elevation = GeneratedDesignTokens.AndroidAppMetrics.CoverElevation.dp,
             showSpine = false,
         ),
-        controls = controls.copy(iconSize = settings.iconSize, toolbarIconSize = settings.iconSize),
-        settings = settings.copy(horizontalInset = gutter),
+        controls = controls.copy(iconSize = icon, toolbarIconSize = icon, loadingIndicatorSize = icon),
+        menu = menu.copy(iconSlotSize = icon),
+        settings = settings.copy(
+            rowMinimumHeight = metrics.SettingRowHeight.dp,
+            horizontalInset = gutter,
+            iconSlotSize = icon,
+            iconSize = icon,
+            trailingSlotWidth = metrics.SettingChevronSize.dp,
+        ),
     )
 }
 

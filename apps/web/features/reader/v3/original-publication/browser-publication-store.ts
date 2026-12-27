@@ -44,7 +44,7 @@ function assertDescriptor(descriptor: OriginalPublicationDescriptor, origin: str
 }
 
 
-type DownloadOptions = Readonly<{ signal: AbortSignal; onProgress?: (progress: OriginalDownloadProgress) => void }>;
+type DownloadOptions = Readonly<{ signal: AbortSignal; retainOnClose?: boolean; localOnly?: boolean; onProgress?: (progress: OriginalDownloadProgress) => void }>;
 
 export class BrowserPublicationStore {
   constructor(
@@ -56,25 +56,46 @@ export class BrowserPublicationStore {
   private async download(session: OriginalStoreSession, descriptor: OriginalPublicationDescriptor, options: DownloadOptions): Promise<Blob> {
     const { signal } = options;
     signal.throwIfAborted();
-    options.onProgress?.({ loadedBytes: 0, totalBytes: descriptor.sizeBytes, percent: 0 });
-    const response = await this.transport(descriptor, signal).catch((cause: unknown) => networkError(cause, signal));
+    let artifact = await this.storage.resume(session, descriptor);
+    let loadedBytes = artifact?.offset ?? 0;
+    const reportProgress = () => options.onProgress?.({ loadedBytes, totalBytes: descriptor.sizeBytes,
+      percent: descriptor.sizeBytes ? loadedBytes / descriptor.sizeBytes * 100 : 0 });
+    reportProgress();
+    signal.throwIfAborted();
+    const response = await this.transport(descriptor, signal, loadedBytes).catch((cause: unknown) => networkError(cause, signal));
     let succeeded = false;
     let published = false;
     const reader = response.body?.getReader();
     if (!reader) throw new OriginalPublicationStoreError('ORIGINAL_RESPONSE_INVALID');
     const cancel = () => { void reader.cancel(signal.reason).catch(() => undefined); };
     signal.addEventListener('abort', cancel, { once: true });
-    let artifact: Awaited<ReturnType<OriginalStoragePort['begin']>> | null = null;
+    let interrupted = false;
     try {
       signal.throwIfAborted();
-      if (!response.ok || response.status !== 200) throw new OriginalPublicationStoreError('ORIGINAL_RESPONSE_INVALID');
-      if (response.headers.get('Content-Length') !== String(descriptor.sizeBytes)) throw new OriginalPublicationStoreError('ORIGINAL_LENGTH_INVALID');
+      if (response.status === 412) throw new OriginalPublicationStoreError('ORIGINAL_VERSION_CHANGED');
+      if (!response.ok || (response.status !== 200 && response.status !== 206)) {
+        interrupted = response.status >= 500;
+        throw new OriginalPublicationStoreError('ORIGINAL_RESPONSE_INVALID');
+      }
       if (response.headers.get('X-Asset-Version') !== descriptor.assetVersion) throw new OriginalPublicationStoreError('ORIGINAL_VERSION_CHANGED');
-      artifact = await this.storage.begin(session, descriptor);
-      let loadedBytes = 0;
+      if (response.status === 206) {
+        const expected = `bytes ${loadedBytes}-${descriptor.sizeBytes - 1}/${descriptor.sizeBytes}`;
+        if (!artifact || response.headers.get('Content-Range') !== expected) throw new OriginalPublicationStoreError('ORIGINAL_RESPONSE_INVALID');
+      } else if (artifact) {
+        // Range was ignored. Validate the full representation and replace the prefix, never concatenate.
+        await this.storage.discard(artifact);
+        artifact = null;
+        loadedBytes = 0;
+        reportProgress();
+      }
+      if (response.headers.get('Content-Length') !== String(descriptor.sizeBytes - loadedBytes)) throw new OriginalPublicationStoreError('ORIGINAL_LENGTH_INVALID');
+      artifact ??= await this.storage.begin(session, descriptor);
       for (;;) {
         signal.throwIfAborted();
-        const result = await reader.read().catch((cause: unknown) => networkError(cause, signal));
+        const result = await reader.read().catch((cause: unknown) => {
+          interrupted = !signal.aborted;
+          return networkError(cause, signal);
+        });
         signal.throwIfAborted();
         if (result.done) break;
         if (loadedBytes + result.value.byteLength > descriptor.sizeBytes) throw new OriginalPublicationStoreError('ORIGINAL_LENGTH_INVALID');
@@ -83,8 +104,7 @@ export class BrowserPublicationStore {
           const bytes = result.value.slice(offset, offset + ORIGINAL_CHUNK_BYTES);
           await this.storage.append(artifact, bytes.buffer);
           loadedBytes += bytes.byteLength;
-          options.onProgress?.({ loadedBytes, totalBytes: descriptor.sizeBytes,
-            percent: descriptor.sizeBytes === 0 ? 100 : Math.min(100, loadedBytes / descriptor.sizeBytes * 100) });
+          reportProgress();
         }
       }
       if (loadedBytes !== descriptor.sizeBytes) throw new OriginalPublicationStoreError('ORIGINAL_LENGTH_INVALID');
@@ -101,9 +121,11 @@ export class BrowserPublicationStore {
       signal.removeEventListener('abort', cancel);
       try {
         if (!succeeded) {
-          // Cancel failed transfers before retrying; release only this attempt's bytes.
+          // Keep only validated prefixes, never malformed responses or completed-but-unverified bytes.
           await reader.cancel().catch(() => undefined);
-          if (artifact && !published) await this.storage.discard(artifact);
+          const resumable = loadedBytes > 0 && loadedBytes < descriptor.sizeBytes
+            && (interrupted || (options.retainOnClose && signal.aborted));
+          if (artifact && !published && !resumable) await this.storage.discard(artifact);
         }
       } finally { reader.releaseLock(); }
     }
@@ -120,6 +142,7 @@ export class BrowserPublicationStore {
         options.onProgress?.({ loadedBytes: descriptor.sizeBytes, totalBytes: descriptor.sizeBytes, percent: 100 });
         return { blob: cached, cacheHit: true };
       }
+      if (options.localOnly) throw new OriginalPublicationStoreError('OFFLINE_UNAVAILABLE');
       try {
         return { blob: await this.download(session, descriptor, options), cacheHit: false };
       } catch (cause) {

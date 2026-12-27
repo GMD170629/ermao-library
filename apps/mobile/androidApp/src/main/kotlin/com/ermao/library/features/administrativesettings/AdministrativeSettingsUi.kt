@@ -1,64 +1,70 @@
 package com.ermao.library.features.administrativesettings
 
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import java.util.Locale
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import com.ermao.library.shared.core.feedback.OperationFeedbackKind
-import com.ermao.library.ui.components.rememberWarmPageFeedbackState
-import com.ermao.library.ui.components.showFeedback
-import com.ermao.library.ui.components.WarmPageSnackbarHost
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.ermao.library.R
+import com.ermao.library.shared.core.feedback.OperationFeedbackKind
+import com.ermao.library.ui.components.LocalWarmPageSheetTitle
 import com.ermao.library.ui.components.SettingsSaveAction
+import com.ermao.library.ui.components.WarmPageConfirmationSheet
 import com.ermao.library.ui.components.WarmPageErrorState
 import com.ermao.library.ui.components.WarmPageLoadingState
 import com.ermao.library.ui.components.WarmPagePermissionGate
 import com.ermao.library.ui.components.WarmPagePrimaryAction
+import com.ermao.library.ui.components.WarmPageSnackbarHost
 import com.ermao.library.ui.components.WarmSettingsDangerAction
 import com.ermao.library.ui.components.WarmSettingsDivider
 import com.ermao.library.ui.components.WarmSettingsInlineMessage
 import com.ermao.library.ui.components.WarmSettingsNavigationRow
-import com.ermao.library.ui.components.WarmSettingsScaffold
-import com.ermao.library.ui.components.WarmSettingsScaffoldRole
 import com.ermao.library.ui.components.WarmSettingsSection
+import com.ermao.library.ui.components.WarmSettingsSheet
 import com.ermao.library.ui.components.WarmSettingsSwitchRow
 import com.ermao.library.ui.components.WarmSettingsValueRow
+import com.ermao.library.ui.components.showFeedback
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 interface AdministrativeSettingsSystemActions {
     fun saveExport(file: AdministrativeExportFile)
@@ -68,7 +74,7 @@ interface AdministrativeSettingsSystemActions {
 
 @Composable
 fun AdministrativeSettingsDestination(
-    route: AdministrativeSettingsRoute,
+    routes: List<AdministrativeSettingsRoute>,
     viewModel: AdministrativeSettingsViewModel,
     locale: AdministrativeLocale,
     capabilities: Set<AdministrativeCapability>,
@@ -80,22 +86,16 @@ fun AdministrativeSettingsDestination(
     onEffect: (AdministrativeSettingsEffect) -> Unit = {},
     kindleCover: @Composable (KindleTask) -> Unit = { com.ermao.library.ui.components.ContentListCoverPlaceholder() },
 ) {
-    if (route.isRetiredMobileRoute()) return
+    val visible = routes.filterNot { it.isRetiredMobileRoute() }
+    val top = visible.lastOrNull() ?: return
     val states by viewModel.states.collectAsState()
-    val state = states[route] ?: AdministrativeScreenState()
-    LaunchedEffect(route, route is AdministrativeSettingsRoute.EmailKindle && state.phase == AdministrativePagePhase.Idle) {
-        viewModel.load(route)
-    }
-    LaunchedEffect(route, state.snapshot) {
-        if ((state.snapshot as? ImportScanJobSnapshot)?.job?.active == true) viewModel.poll(route)
-    }
-    var passwordResetRevision by remember(route) { mutableStateOf(0) }
-    val currentRoute by rememberUpdatedState(route)
+    var passwordResetRevision by remember { mutableStateOf(0) }
+    val currentRoute by rememberUpdatedState(top)
     val currentOnBack by rememberUpdatedState(onBack)
-    val feedbackHost = rememberWarmPageFeedbackState()
+    val feedbackHost = remember { SnackbarHostState() }
     val feedbackScope = rememberCoroutineScope()
     val feedbackLocale by rememberUpdatedState(locale)
-    LaunchedEffect(viewModel, route) {
+    LaunchedEffect(viewModel) {
         viewModel.effects.collectLatest { effect ->
             if (effect is AdministrativeSettingsEffect.ExportReady) systemActions.saveExport(effect.file)
             if (effect is AdministrativeSettingsEffect.OperationSucceeded) {
@@ -113,7 +113,52 @@ fun AdministrativeSettingsDestination(
             onEffect(effect)
         }
     }
-    Box(Modifier.fillMaxSize()) {
+    // Effects are collected once for this stack. Each layer keeps its own form
+    // and list position; only the top window receives input and presents feedback.
+    visible.forEachIndexed { index, route ->
+        key(route) {
+            val state = states[route] ?: AdministrativeScreenState()
+            val current = route == top
+            LaunchedEffect(current, state.phase == AdministrativePagePhase.Idle) {
+                if (current) viewModel.load(route)
+            }
+            val parent = when (val previous = visible.getOrNull(index - 1)) {
+                null -> null
+                AdministrativeSettingsRoute.Users -> AdministrativeCopy.Users.text(locale)
+                else -> previous.title().text(locale)
+            }
+            CompositionLocalProvider(
+                LocalAdministrativeParent provides parent,
+                LocalAdministrativeFeedback provides feedbackHost.takeIf { current },
+            ) {
+                AdministrativeLayer(
+                    route, state, viewModel, locale, capabilities, systemActions, onNavigate, onReplace,
+                    onBack = { if (current) onBack() },
+                    modifier, passwordResetRevision, kindleCover,
+                )
+            }
+        }
+    }
+}
+
+private val LocalAdministrativeParent = compositionLocalOf<String?> { null }
+private val LocalAdministrativeFeedback = compositionLocalOf<SnackbarHostState?> { null }
+
+@Composable
+private fun AdministrativeLayer(
+    route: AdministrativeSettingsRoute,
+    state: AdministrativeScreenState,
+    viewModel: AdministrativeSettingsViewModel,
+    locale: AdministrativeLocale,
+    capabilities: Set<AdministrativeCapability>,
+    systemActions: AdministrativeSettingsSystemActions,
+    onNavigate: (AdministrativeSettingsRoute) -> Unit,
+    onReplace: (AdministrativeSettingsRoute) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier,
+    passwordResetRevision: Int,
+    kindleCover: @Composable (KindleTask) -> Unit,
+) {
     when (route) {
         AdministrativeSettingsRoute.Root -> ManagementIndexScreen(
             state.typed(), locale, capabilities, onNavigate, { viewModel.load(route, true) }, onBack, modifier,
@@ -207,8 +252,6 @@ fun AdministrativeSettingsDestination(
             state.typed(), locale, viewModel::execute, { viewModel.load(route, true) }, onBack, modifier,
         )
     }
-    WarmPageSnackbarHost(feedbackHost, Modifier.align(Alignment.BottomCenter))
-    }
 }
 
 /** Diagnostic results stay in their existing persistent result rows. */
@@ -237,23 +280,51 @@ internal fun AdministrativePage(
     locale: AdministrativeLocale,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    toolbarActions: @Composable RowScope.() -> Unit = {},
+    toolbarActions: (@Composable RowScope.() -> Unit)? = null,
     tabs: (@Composable () -> Unit)? = null,
+    canHide: () -> Boolean = { true },
+    dismissEnabled: Boolean = true,
+    scrollState: ScrollState = rememberScrollState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val theme = WarmPageThemeValues
-    WarmSettingsScaffold(
-        role = WarmSettingsScaffoldRole.Detail,
-        title = title.text(locale),
-        modifier = modifier.testTag("administrative-page-${title.name}"),
-        onBack = onBack,
-        navigationContentDescription = AdministrativeCopy.NavigateBack.text(locale),
-        actions = toolbarActions,
-        tabs = tabs,
-    ) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
-                .padding(bottom = theme.components.page.contentBottomInset),
+    val feedback = LocalAdministrativeFeedback.current
+    val hasTools = tabs != null && toolbarActions != null
+    // Administrative copy follows the signed-in account, which can differ from
+    // the Activity while the app locale is being applied. Keep shared controls,
+    // accessibility labels and every nested prompt on that same locale.
+    val language = when (locale) {
+        AdministrativeLocale.ZhCn -> Locale.SIMPLIFIED_CHINESE
+        AdministrativeLocale.EnUs -> Locale.US
+    }
+    val context = LocalContext.current
+    val base = LocalConfiguration.current
+    val resources = if (base.locales[0] == language) LocalResources.current else remember(context, base, language) {
+        context.createConfigurationContext(Configuration(base).apply { setLocale(language) }).resources
+    }
+    CompositionLocalProvider(LocalResources provides resources, LocalConfiguration provides resources.configuration) {
+        WarmSettingsSheet(
+            title = title.text(locale),
+            parentLabel = LocalAdministrativeParent.current ?: stringResource(R.string.me_title),
+            onBack = onBack,
+            expanded = when (title) {
+                AdministrativeCopy.OutgoingMail, AdministrativeCopy.NewUser, AdministrativeCopy.EditUser,
+                AdministrativeCopy.UsersAndPermissions, AdministrativeCopy.KindleQueue, AdministrativeCopy.SystemLogs -> true
+                else -> false
+            },
+            modifier = modifier.testTag("administrative-page-${title.name}"),
+            canHide = canHide,
+            dismissEnabled = dismissEnabled,
+            scrollState = scrollState,
+            actions = if (hasTools) null else toolbarActions,
+            tabs = if (hasTools) {
+                {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { tabs() }
+                        toolbarActions()
+                    }
+                }
+            } else tabs,
+            snackbarHost = { feedback?.let { WarmPageSnackbarHost(it) } },
             content = content,
         )
     }
@@ -370,14 +441,16 @@ internal fun AdministrativeValueRow(
     value: String,
     supporting: String? = null,
     onClick: (() -> Unit)? = null,
+    icon: ImageVector? = null,
 ) {
     WarmSettingsValueRow(
+        icon = icon,
         label = label,
         value = value,
         supporting = supporting,
         onClick = onClick,
     )
-    AdministrativeDivider()
+    AdministrativeDivider(afterIcon = icon != null)
 }
 
 @Composable
@@ -387,15 +460,17 @@ internal fun AdministrativeSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     supporting: String? = null,
     enabled: Boolean = true,
+    icon: ImageVector? = null,
 ) {
     WarmSettingsSwitchRow(
+        icon = icon,
         label = label,
         checked = checked,
         onCheckedChange = onCheckedChange,
         supporting = supporting,
         enabled = enabled,
     )
-    AdministrativeDivider()
+    AdministrativeDivider(afterIcon = icon != null)
 }
 
 @Composable
@@ -416,7 +491,7 @@ internal fun AdministrativeSaveAction(
         enabled = enabled,
         working = working,
         onClick = onClick,
-        modifier = Modifier.testTag("administrative-save-${label.name}"),
+        modifier = Modifier.fillMaxWidth().testTag("administrative-save-${label.name}"),
         label = AdministrativeCopy.Save.text(locale),
     )
 }
@@ -460,64 +535,13 @@ internal fun AdministrativeConfirmDialog(
     locale: AdministrativeLocale,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    parent: String? = LocalWarmPageSheetTitle.current,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title.text(locale)) },
-        text = { Text(body.text(locale)) },
-        confirmButton = {
-            OutlinedButton(onClick = onConfirm) {
-                Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                Text(confirm.text(locale), color = MaterialTheme.colorScheme.error) }
-        },
-        dismissButton = { OutlinedButton(onClick = onDismiss) {
-            Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-            Text(AdministrativeCopy.Cancel.text(locale)) } },
-    )
+    WarmPageConfirmationSheet(
+        title = title.text(locale),
+        parentLabel = parent,
+        confirmLabel = confirm.text(locale),
+        cancelLabel = AdministrativeCopy.Cancel.text(locale),
+        onConfirm = onConfirm, onDismiss = onDismiss,
+    ) { Text(body.text(locale)) }
 }
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun AdministrativeActionSheet(
-    title: String,
-    locale: AdministrativeLocale,
-    actions: List<AdministrativeSheetAction>,
-    onDismiss: () -> Unit,
-) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
-        )
-        actions.forEach { action ->
-            OutlinedButton(
-                onClick = {
-                    onDismiss()
-                    action.onSelect()
-                },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Icon(Icons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                Text(
-                    action.label.text(locale),
-                    color = if (action.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
-        OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
-            Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-            Text(AdministrativeCopy.Cancel.text(locale))
-        }
-    }
-}
-
-internal data class AdministrativeSheetAction(
-    val label: AdministrativeCopy,
-    val destructive: Boolean = false,
-    val onSelect: () -> Unit,
-)

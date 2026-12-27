@@ -1,6 +1,5 @@
 package com.ermao.library.ui.components
 
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
@@ -9,15 +8,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +29,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.ermao.library.R
 import com.ermao.library.ui.theme.WarmPageThemeValues
 
@@ -128,7 +121,6 @@ fun SettingsSaveAction(
     working: Boolean = false,
     label: String = contentDescription,
 ) {
-    val theme = WarmPageThemeValues
     val accessibilityModifier = if (working || label != contentDescription) {
         Modifier.semantics {
             this.contentDescription = contentDescription
@@ -137,29 +129,11 @@ fun SettingsSaveAction(
     } else {
         Modifier
     }
-    TextButton(
-        onClick = onClick,
-        enabled = enabled && !working,
-        modifier = modifier
-            .heightIn(min = theme.components.controls.minimumTouchTarget)
-            .then(accessibilityModifier)
-            .testTag("settings-save"),
-    ) {
-        if (working) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(theme.components.controls.loadingIndicatorSize),
-                strokeWidth = 2.dp,
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Outlined.Check,
-                contentDescription = null,
-                modifier = Modifier.size(theme.components.settings.iconSize),
-            )
-            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-            Text(label, style = theme.typography.label, maxLines = 1)
-        }
-    }
+    WarmPagePrimaryAction(
+        label = label, onClick = onClick, enabled = enabled,
+        loading = working, leadingIcon = Icons.Outlined.Check,
+        modifier = modifier.then(accessibilityModifier).testTag("settings-save"),
+    )
 }
 
 /** Material tabs shared by settings screens with a small, fixed set of modes. */
@@ -172,36 +146,14 @@ fun SettingsTabRow(
     enabled: Boolean = true,
     enabledForTab: (Int) -> Boolean = { true },
 ) {
-    val theme = WarmPageThemeValues
     if (tabs.isEmpty()) return
     val safeSelectedIndex = selectedIndex.coerceIn(0, tabs.lastIndex)
-    PrimaryTabRow(
-        selectedTabIndex = safeSelectedIndex,
-        modifier = modifier.fillMaxWidth().testTag("settings-tabs"),
-        containerColor = theme.colors.canvas,
-        contentColor = theme.colors.textPrimary,
-        divider = {
-            androidx.compose.material3.HorizontalDivider(color = theme.colors.divider)
-        },
-    ) {
-        tabs.forEachIndexed { index, label ->
-            val tabEnabled = enabled && enabledForTab(index)
-            Tab(
-                selected = safeSelectedIndex == index,
-                onClick = { if (tabEnabled) onSelect(index) },
-                enabled = tabEnabled,
-                selectedContentColor = theme.colors.brandAccent,
-                unselectedContentColor = theme.colors.textSecondary,
-                modifier = Modifier
-                    .heightIn(min = theme.components.controls.minimumTouchTarget),
-                text = {
-                    Text(
-                        text = label,
-                        style = theme.typography.label,
-                        maxLines = 1,
-                    )
-                },
-            )
-        }
-    }
+    WarmPageSegmentedControl(
+        options = tabs.mapIndexed { index, label -> WarmPageChoice(index, label, enabledForTab(index)) },
+        selected = safeSelectedIndex,
+        onSelect = onSelect,
+        modifier = modifier.testTag("settings-tabs"),
+        enabled = enabled,
+        role = Role.Tab,
+    )
 }

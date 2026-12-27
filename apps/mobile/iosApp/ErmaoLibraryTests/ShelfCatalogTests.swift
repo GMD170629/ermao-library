@@ -67,6 +67,80 @@ final class ShelfCatalogTests: XCTestCase {
         XCTAssertEqual(store.creation, .failed)
     }
 
+    func testShelfServerQueriesStartAtPageOneAndKeepFilterOnLoadMore() async {
+        let client = FakeShelfCatalogClient()
+        let store = makeStore(client, id: "s")
+        await store.refresh()
+        await store.loadMore()
+        await store.chooseSort(.author)
+        await store.applyStatus(.unread)
+        XCTAssertEqual(store.detail?.shelf.count, 1)
+        XCTAssertEqual(store.detail?.shelf.books.first?.id, "book-40")
+        await store.loadIfNeeded()
+        XCTAssertEqual(store.status, .unread)
+        await store.applyStatus(nil)
+        await store.loadMore()
+        let calls = await client.requests
+        XCTAssertEqual(calls.map(\.page), [1, 2, 1, 1, 1, 2])
+        XCTAssertEqual(calls.map(\.sort), [nil, nil, .author, .author, .author, .author])
+        XCTAssertEqual(calls.map(\.status), [nil, nil, nil, .unread, nil, nil])
+        let catalogs = await client.catalogCalls
+        XCTAssertEqual(catalogs, 0)
+    }
+
+    func testCollectionUsesFullCatalogForSearch() async {
+        let client = FakeShelfCatalogClient()
+        let store = makeStore(client, id: "collection")
+        await store.refresh()
+        store.query = "Member 30"
+        XCTAssertEqual(store.visibleShelves.map(\.id), ["member-30"])
+        let calls = await client.catalogCalls
+        XCTAssertEqual(calls, 1)
+    }
+
+    func testShelfDisplayIsScopedAndFilterExpiresOnReopen() async throws {
+        let domain = "shelf-display-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let client = FakeShelfCatalogClient()
+        let preferences = BookDisplayPreferences(context: context, shelfID: "s", defaults: defaults)
+        let current = ShelfCatalogStore(context: context, client: client, shelfID: "s", preferences: preferences) {}
+        current.chooseViewMode(.list)
+        await current.chooseSort(.recentRead)
+        await current.applyStatus(.reading)
+        let reopened = ShelfCatalogStore(context: context, client: client, shelfID: "s", preferences: preferences) {}
+        XCTAssertEqual(reopened.sort, .recentRead)
+        XCTAssertEqual(reopened.viewMode, .list)
+        XCTAssertNil(reopened.status)
+        XCTAssertEqual(BookDisplayPreferences(context: context, shelfID: nil, defaults: defaults).read().sort, .recentAdded)
+        XCTAssertNil(BookDisplayPreferences(context: context, shelfID: "other", defaults: defaults).read().sort)
+        let other = ContentRequestContext(profileID: "p", profileDisplayName: "Books", serverIdentity: context.serverIdentity,
+            userID: context.userID, authorizationVersion: 2, baseURL: context.baseURL, acceptsInsecureTLS: false)
+        XCTAssertEqual(BookDisplayPreferences(context: other, shelfID: "s", defaults: defaults).read().viewMode, .grid)
+        await reopened.chooseSort(nil)
+        XCTAssertNil(preferences.read().sort)
+        XCTAssertEqual(preferences.read().viewMode, .list)
+    }
+
+    func testSwitchingCreateKindSubmitsOnlyActiveFieldsAndSupportsRetry() async {
+        let client = FakeShelfCatalogClient()
+        let store = makeStore(client)
+        var draft = ShelfCreateDraft(name: "Weekend", description: "Reading", isCollection: true, memberIDs: ["s"])
+        await client.setFailure(.transport)
+        let failed = await store.create(draft)
+        XCTAssertNil(failed)
+        XCTAssertEqual(store.creation, .failed)
+        await client.setFailure(nil)
+        let created = await store.create(draft)
+        XCTAssertEqual(created, "created")
+        draft.isCollection = false
+        _ = await store.create(draft)
+        XCTAssertEqual(draft.memberIDs, ["s"])
+        let submitted = await client.created
+        XCTAssertEqual(submitted.map(\.memberIDs), [["s"], []])
+        XCTAssertTrue(ShelfCreateDraft(name: "Empty", isCollection: true).isValid)
+    }
+
     private func makeStore(_ client: FakeShelfCatalogClient, id: String? = nil) -> ShelfCatalogStore {
         ShelfCatalogStore(context: context, client: client, shelfID: id, onUnauthorized: {})
     }
@@ -81,18 +155,46 @@ final class ShelfCatalogTests: XCTestCase {
 }
 
 private actor FakeShelfCatalogClient: ShelfCatalogClient {
+    struct Request: Sendable {
+        let page: Int
+        let sort: LibrarySort?
+        let status: LibraryReadingStatus?
+    }
+    private(set) var requests: [Request] = []
+    private(set) var catalogCalls = 0
+    private(set) var created: [ShelfCreateDraft] = []
     private var failure: ContentClientError?
     func setFailure(_ value: ContentClientError?) { failure = value }
     func catalog(context: ContentRequestContext) throws -> [ShelfCatalogItem] {
         if let failure { throw failure }
-        return [ShelfCatalogItem(id: "s", name: "s", description: nil, kind: .standard, count: 2,
-            books: [ShelfPreview(id: "b", title: "Book", author: nil, cover: nil, progress: 0)], collectionIDs: [], rulesSupported: true)]
+        catalogCalls += 1
+        return [entry()] + (1...30).map { number in
+            ShelfCatalogItem(id: "member-\(number)", name: "Member \(number)", description: nil, kind: .smart, count: 0,
+                             books: [], collectionIDs: ["collection"], rulesSupported: true)
+        }
     }
-    func detail(context: ContentRequestContext, shelfID: String, page: Int) throws -> ShelfCatalogDetail {
-        ShelfCatalogDetail(shelf: try catalog(context: context)[0], page: page, totalPages: 2)
+    private func entry() -> ShelfCatalogItem {
+        ShelfCatalogItem(id: "s", name: "s", description: nil, kind: .standard, count: 2,
+            books: [ShelfPreview(id: "b", title: "Book", author: nil, cover: nil, progress: 0)], collectionIDs: [], rulesSupported: true)
+    }
+    func detail(context: ContentRequestContext, shelfID: String, page: Int,
+                sort: LibrarySort?, status: LibraryReadingStatus?) throws -> ShelfCatalogDetail {
+        if let failure { throw failure }
+        requests.append(Request(page: page, sort: sort, status: status))
+        if shelfID == "collection" {
+            return ShelfCatalogDetail(shelf: ShelfCatalogItem(id: shelfID, name: "Plan", description: nil,
+                kind: .collection, count: 30, books: [], collectionIDs: [], rulesSupported: true), page: 1, totalPages: 2)
+        }
+        if status == .unread {
+            let book = ShelfPreview(id: "book-40", title: "Unread", author: nil, cover: nil, progress: 0)
+            return ShelfCatalogDetail(shelf: ShelfCatalogItem(id: shelfID, name: "s", description: nil,
+                kind: .standard, count: 1, books: [book], collectionIDs: [], rulesSupported: true), page: 1, totalPages: 1)
+        }
+        return ShelfCatalogDetail(shelf: entry(), page: page, totalPages: 2)
     }
     func create(context: ContentRequestContext, draft: ShelfCreateDraft) throws -> String {
         if let failure { throw failure }
+        created.append(draft)
         return "created"
     }
 }

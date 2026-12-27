@@ -82,16 +82,72 @@ def _compact_json(value: object) -> bytes:
     ).encode("utf-8")
 
 
-class ReaderV5Position(ReaderV5WireModel):
+class ReaderV5Locator(ReaderV5WireModel):
     locator: OpaqueLocator
-    presentation: ReaderV5Presentation
 
     @model_validator(mode="after")
-    def require_bounded_locator(self) -> ReaderV5Position:
+    def require_bounded_locator(self) -> ReaderV5Locator:
         encoded = _compact_json(self.locator)
         if len(encoded) > _MAX_LOCATOR_BYTES:
             raise ValueError("Reader v5 Locator exceeds 64 KiB")
         return self
+
+
+class ReaderV5Position(ReaderV5Locator):
+    presentation: ReaderV5Presentation
+
+
+class AnnotationSummary(ReaderV5WireModel):
+    quote: str = Field(min_length=1)
+    chapter: str
+    color: Literal["yellow", "green", "blue", "pink", "purple"]
+    style: Literal["highlight", "underline", "wavy", "strike"]
+    body: str
+    tags: list[str]
+    created_at: StrictInt = Field(alias="createdAt")
+    updated_at: StrictInt = Field(alias="updatedAt")
+
+
+class AnnotationAnchor(ReaderV5Locator):
+    edition: str = Field(min_length=1)
+    spine: StrictInt = Field(ge=0)
+    offset: StrictInt | None = Field(ge=0)
+
+
+class AnnotationValue(AnnotationSummary):
+    anchor: AnnotationAnchor
+
+
+class AnnotationMutation(ReaderV5WireModel):
+    id: str = Field(min_length=1)
+    revision: StrictInt = Field(ge=0)
+    mutation_id: str = Field(alias="mutationId", min_length=1)
+    value: AnnotationValue | None
+
+
+class AnnotationChanges(ReaderV5WireModel):
+    items: list[AnnotationMutation]
+
+
+class AnnotationResponse(ReaderV5WireModel):
+    ok: Literal[True]
+    data: AnnotationChanges
+
+
+class LibraryAnnotationSummary(AnnotationSummary):
+    id: str
+    book_id: str = Field(alias="bookId")
+    resource_id: str = Field(alias="resourceId")
+    title: str
+
+
+class LibraryAnnotations(ReaderV5WireModel):
+    items: list[LibraryAnnotationSummary]
+
+
+class LibraryAnnotationsResponse(ReaderV5WireModel):
+    ok: Literal[True]
+    data: LibraryAnnotations
 
 
 class ReaderV5ProgressPut(ReaderV5WireModel):

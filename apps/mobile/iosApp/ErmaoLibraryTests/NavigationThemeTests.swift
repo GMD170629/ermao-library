@@ -25,6 +25,38 @@ final class NavigationThemeTests: XCTestCase {
         XCTAssertEqual(paths.path(for: .me).count, 1)
     }
 
+    func testSettingsSheetsKeepTheExistingMePathAndDismissOneLayerAtATime() {
+        var paths = RootTabPaths()
+        paths.open(.downloads, in: .me)
+        paths.open(.administrative(.users), in: .me)
+        paths.open(.administrative(.userEditor(userID: "reader")), in: .me)
+        paths.open(.administrative(.userEditor(userID: "reader")), in: .me)
+        XCTAssertEqual(paths.navigationPath(for: .me), [.downloads])
+        XCTAssertEqual(paths.settingsLayers.count, 2)
+        paths.settingsLayers.removeLast()
+        XCTAssertEqual(paths.settingsLayers, [.administrative(.users)])
+        paths.settingsLayers.removeLast()
+        XCTAssertEqual(paths.path(for: .me), [.downloads])
+        paths.open(.administrative(.kindleQueue), in: .me)
+        XCTAssertEqual(paths.settingsLayers, [.administrative(.kindleQueue)])
+        paths.popToRoot(.me)
+        XCTAssertTrue(paths.settingsLayers.isEmpty)
+    }
+
+    func testAppUsesTheReaderControlScaleAndContentHierarchy() {
+        XCTAssertEqual(PanelMetrics.settingTitleSize, 17)
+        XCTAssertEqual(PanelMetrics.settingIconSize, 18)
+        XCTAssertEqual(PanelMetrics.settingCheckSize, 15)
+        XCTAssertEqual(PanelMetrics.settingSegmentHeight, 34)
+        XCTAssertEqual(PanelMetrics.settingSwitchWidth, 38)
+        XCTAssertEqual(PanelMetrics.settingSwitchHeight, 21)
+        XCTAssertEqual(AppTextRole.sectionTitle.metrics.size, 20)
+        XCTAssertEqual(AppTextRole.headline.metrics.size, 17)
+        XCTAssertEqual(AppTextRole.callout.metrics.size, 15)
+        XCTAssertEqual(AppTextRole.label.metrics.size, 14)
+        XCTAssertEqual(AppTextRole.caption.metrics.size, 12)
+    }
+
     func testThemeUsesGeneratedLightOnlyAndTypographyTokens() {
         let theme = AppTheme.app
 

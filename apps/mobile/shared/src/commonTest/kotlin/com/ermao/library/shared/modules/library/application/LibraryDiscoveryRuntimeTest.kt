@@ -1,6 +1,8 @@
 package com.ermao.library.shared.modules.library.application
 
 import com.ermao.library.shared.modules.library.LibraryScope
+import com.ermao.library.shared.modules.library.LibrarySort
+import com.ermao.library.shared.modules.library.LibraryViewMode
 import com.ermao.library.shared.modules.library.domain.FacetKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -10,6 +12,20 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LibraryDiscoveryRuntimeTest {
+    @Test
+    fun switchingLayoutKeepsPendingPagesButChangingSortInvalidatesThem() {
+        val runtime = LibraryDiscoveryRuntime()
+        val first = runtime.beginInitialRequest(LibraryScope.Books)
+        runtime.updateViewMode(LibraryScope.Books, LibraryViewMode.List)
+        assertTrue(runtime.acceptPage(first, isEmpty = false))
+        val next = requireNotNull(runtime.beginNextPage(LibraryScope.Books, 2))
+        runtime.updateViewMode(LibraryScope.Books, LibraryViewMode.Grid)
+        assertTrue(runtime.acceptPage(next, isEmpty = false))
+        val stale = requireNotNull(runtime.beginNextPage(LibraryScope.Books, 3))
+        runtime.updateSort(LibraryScope.Books, LibrarySort.Author)
+        assertFalse(runtime.acceptPage(stale, isEmpty = false))
+    }
+
     @Test
     fun scopeSelectionPreservesIndependentQueriesAndAnchors() {
         val runtime = LibraryDiscoveryRuntime()

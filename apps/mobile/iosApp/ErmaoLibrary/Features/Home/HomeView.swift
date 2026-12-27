@@ -152,12 +152,12 @@ struct HomeView: View {
 
     private func continueInformation(_ item: ContinueReadingItem) -> some View {
         VStack(alignment: .leading, spacing: .spaceHalf) {
-            BookIdentityTitle(title: item.book.title, role: .title, lines: 2)
+            BookIdentityTitle(title: item.book.title, role: .sectionTitle, lines: 3)
                 .foregroundStyle(theme.textPrimary)
             if !item.book.displayAuthor.isEmpty {
                 Text(verbatim: item.book.displayAuthor)
-                    .appTextStyle(.callout)
-                    .lineLimit(1)
+                    .appTextStyle(.label)
+                    .lineLimit(2)
             }
             if let position = item.position {
                 Text(verbatim: position)
@@ -204,14 +204,14 @@ struct HomeView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: .spaceHalf) {
             HStack {
-                Text(title).appTextStyle(.sectionTitle)
+                Text(title).appTextStyle(.headline)
                 Spacer()
                 Button { openCollection(collection) } label: {
                     HStack(spacing: .spaceHalf) {
                         Text("home.viewAll")
                             .appTextStyle(.label)
                         Image(systemName: "chevron.forward")
-                            .font(.caption.weight(.semibold))
+                            .font(.system(size: CGFloat(PanelMetrics.settingChevronSize), weight: .medium))
                             .accessibilityHidden(true)
                     }
                     .foregroundStyle(theme.textSecondary)

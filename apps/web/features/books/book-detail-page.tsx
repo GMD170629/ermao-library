@@ -1,5 +1,7 @@
 'use client';
 
+import { ReadAloudButton } from './ui/read-aloud-button';
+
 import { authorDisplayLabel } from '@/types/book';
 
 import { chapterPresentationSortOrder } from './chapter-reading-state';
@@ -694,7 +696,10 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
           {error ? <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p> : null}
         </div>
         <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-end lg:col-start-2 xl:col-start-3 xl:flex-col xl:justify-end">
+          <div className="flex w-full min-w-0 items-center gap-2">
           {bookCopy ? <Button disabled={!bookResumeResource} loading={bookResumeResource?.readerType === 'audio' && audioPlayback.pendingResourceId === bookResumeResource.id && !audioPlayback.loadError} loadingText="正在准备有声书…" icon={bookResumeResource?.readerType === 'audio' ? Headphones : bookResumeResource?.readerType === 'comic' ? Images : BookOpen} onClick={consumeBook} className="!h-12 !min-h-12 w-full !rounded-xl !px-8 !text-base">{t(bookProgress > 0 ? bookCopy.resume : bookCopy.start)}</Button> : null}
+          {bookResumeResource?.readerType === 'reflowable' && bookResumeResource.readable && !requestedResource ? <ReadAloudButton resourceId={bookResumeResource.id} /> : null}
+          </div>
           <div className="flex w-full gap-2">
             {bookCopy ? <Select value={bookStatus} options={[{ value: 'READING', label: '在读', disabled: bookStatus !== 'READING' }, { value: 'UNREAD', label: '未读' }, { value: 'FINISHED', label: '已读' }]} onChange={(status) => void changeReadingStatus(status)} ariaLabel={t('图书阅读状态')} disabled={readingStatusBusy} className="min-w-0 flex-1" /> : null}
             <button type="button" onClick={(event) => openBookMenu(event.currentTarget)} onContextMenu={(event) => { event.preventDefault(); openBookMenu(event.currentTarget); }} className="ml-auto flex h-11 w-12 shrink-0 items-center justify-center rounded-xl border border-[var(--visual-color-app-divider)] bg-[color:color-mix(in_srgb,var(--visual-color-app-surface-raised)_80%,transparent)] text-[var(--visual-color-app-text-secondary)] transition hover:bg-[var(--visual-color-app-surface-raised)] hover:text-[var(--visual-color-app-text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--visual-color-app-focus-ring)]" aria-label={t('管理图书 {value0}', { value0: book.title })} aria-haspopup="menu"><Ellipsis size={20} /></button>

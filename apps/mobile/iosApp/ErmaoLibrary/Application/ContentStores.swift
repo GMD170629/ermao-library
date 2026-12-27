@@ -141,9 +141,11 @@ enum LibraryResultItem: Identifiable, Sendable {
     case book(BookCard)
     case grouping(LibraryGrouping)
 
+    static func bookRowID(_ bookID: String) -> String { "book:\(bookID)" }
+
     var id: String {
         switch self {
-        case .book(let value): "book:\(value.id)"
+        case .book(let value): Self.bookRowID(value.id)
         case .grouping(let value): "group:\(value.id)"
         }
     }
@@ -187,6 +189,7 @@ final class LibraryStore: ObservableObject {
     private let context: ContentRequestContext
     private let client: any ContentClient
     private let onUnauthorized: @MainActor () -> Void
+    private let displayPreferences: BookDisplayPreferences?
     private let discoveryRuntime = ErmaoShared.LibraryDiscoveryRuntime()
     private var searchTask: Task<Void, Never>?
     private var libraryOptionsGeneration = UUID()
@@ -194,11 +197,21 @@ final class LibraryStore: ObservableObject {
     init(
         context: ContentRequestContext,
         client: any ContentClient,
+        displayPreferences: BookDisplayPreferences? = nil,
         onUnauthorized: @escaping @MainActor () -> Void
     ) {
         self.context = context
         self.client = client
         self.onUnauthorized = onUnauthorized
+        self.displayPreferences = displayPreferences
+        if let saved = displayPreferences?.read() {
+            if let sort = saved.sort {
+                scopeStates[.books]?.sort = sort
+                discoveryRuntime.updateSort(scope: .books, sort: sort.shared)
+            }
+            scopeStates[.books]?.viewMode = saved.viewMode
+            discoveryRuntime.updateViewMode(scope: .books, viewMode: saved.viewMode.shared)
+        }
     }
 
     deinit {
@@ -256,8 +269,9 @@ final class LibraryStore: ObservableObject {
     func setSort(_ sort: LibrarySort) {
         guard selectedScope == .books else { return }
         guard current.sort != sort else { return }
-        discoveryRuntime.updateSort(scope: .books, sort: sharedSort(sort))
+        discoveryRuntime.updateSort(scope: .books, sort: sort.shared)
         updateCurrent { $0.sort = sort }
+        displayPreferences?.save(sort: sort, viewMode: current.viewMode)
         reload()
     }
 
@@ -267,15 +281,14 @@ final class LibraryStore: ObservableObject {
     }
 
     func setViewMode(_ viewMode: LibraryViewMode) {
+        guard current.viewMode != viewMode else { return }
+        if selectedScope == .books { displayPreferences?.save(sort: current.sort, viewMode: viewMode) }
         discoveryRuntime.updateViewMode(
             scope: sharedScope(selectedScope),
-            viewMode: viewMode == .grid ? .grid : .list
+            viewMode: viewMode.shared
         )
-        updateCurrent {
-            $0.viewMode = viewMode
-            $0.isLoadingNextPage = false
-            $0.paginationRequestKey = nil
-        }
+        // The same book IDs and pending pages belong to either layout.
+        updateCurrent { $0.viewMode = viewMode }
     }
 
     func applyFilters(_ filters: LibraryFilters) {
@@ -551,13 +564,9 @@ final class LibraryStore: ObservableObject {
         return items.filter { identifiers.insert($0.id).inserted }
     }
 
-    private func queryRequestKey(scope: LibraryScope, state: LibraryScopeState, page: Int) -> String {
-        let reading = state.filters.readingStatus?.rawValue ?? ""
-        return "library|\(scope.rawValue)|\(selectedLibraryID ?? "all")|\(state.query)|\(state.sort.rawValue)|\(state.viewMode.rawValue)|\(reading)|\(page)"
-    }
-
     private func paginationRequestKey(scope: LibraryScope, state: LibraryScopeState, page: Int) -> String {
-        queryRequestKey(scope: scope, state: state, page: page)
+        let reading = state.filters.readingStatus?.rawValue ?? ""
+        return "library|\(scope.rawValue)|\(selectedLibraryID ?? "all")|\(state.query)|\(state.sort.rawValue)|\(reading)|\(page)"
     }
 
     private func updateCurrent(_ update: (inout LibraryScopeState) -> Void) {
@@ -578,25 +587,8 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    private func sharedSort(_ sort: LibrarySort) -> ErmaoShared.LibrarySort {
-        switch sort {
-        case .recentAdded: .recentlyadded
-        case .recentRead: .recentlyread
-        case .title: .title
-        case .author: .author
-        }
-    }
-
     private func sharedFilters(_ filters: LibraryFilters) -> ErmaoShared.LibraryFilters {
-        ErmaoShared.PublicKt.createLibraryFilters(
-            readingStatus: filters.readingStatus.map { status in
-                switch status {
-                case .unread: ErmaoShared.ReadingStatus.unread
-                case .reading: ErmaoShared.ReadingStatus.reading
-                case .finished: ErmaoShared.ReadingStatus.finished
-                }
-            }
-        )
+        ErmaoShared.PublicKt.createLibraryFilters(readingStatus: filters.readingStatus?.shared)
     }
 }
 

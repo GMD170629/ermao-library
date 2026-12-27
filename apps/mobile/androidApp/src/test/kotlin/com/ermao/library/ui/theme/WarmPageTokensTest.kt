@@ -27,8 +27,11 @@ class WarmPageTokensTest {
     @Test
     fun bookTitlesKeepTheirOwnHierarchyAndReaderRolesRemainIndependent() {
         val type = WarmPageTypographyTokens
-        assertEquals(24.sp, type.bookTitle.fontSize)
-        assertEquals(FontWeight.Bold, type.bookTitle.fontWeight)
+        assertEquals(20.sp, type.bookTitle.fontSize)
+        assertEquals(FontWeight.SemiBold, type.bookTitle.fontWeight)
+        assertEquals(15.sp, type.headline.fontSize)
+        assertEquals(15.sp, type.body.fontSize)
+        assertEquals(14.sp, type.label.fontSize)
         assertEquals(20.sp, type.title.fontSize)
         assertEquals(17.sp, type.sectionTitle.fontSize)
         assertEquals(14.sp, type.gridTitle.fontSize)

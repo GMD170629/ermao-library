@@ -100,6 +100,58 @@ export type ReaderNavigationEntry = {
   children?: ReaderNavigationEntry[];
 };
 
+export type ReaderLocalFont = { id: string; name: string };
+export type ReaderCustomTheme = {
+  id: string;
+  name: string;
+  base: ReaderTheme;
+  background: string;
+  color: string;
+  link: string;
+  panel?: string;
+  panelText?: string;
+  accent?: string;
+  texture: 'none' | 'paper' | 'linen' | 'grid' | 'lines' | 'dots' | 'mist' | 'dusk' | 'aurora';
+  backgroundId: string;
+};
+
+export type ReaderPersonalization = {
+  paper?: 'theme' | 'image' | ReaderCustomTheme['texture'];
+  paperImage?: string;
+  chineseFont: string;
+  latinFont: string;
+  fonts: readonly ReaderLocalFont[];
+  themes: readonly ReaderCustomTheme[];
+  day: string;
+  night: string;
+};
+
+export type ReaderTextDesign = {
+  wordSpacing: number;
+  hyphens: boolean;
+  ligatures: boolean;
+  headingScale: number;
+  ruby: boolean;
+  customMargins: boolean;
+  marginTop: number;
+  marginBottom: number;
+  marginLeft: number;
+  marginRight: number;
+  columnGap: number;
+  optimalLineLength: number;
+  imageFilter: 'original' | 'darken' | 'invert';
+};
+
+export type ReaderInputAction = typeof import('./reader-input-actions.generated').READER_INPUT_ACTIONS[number];
+
+export type ReaderComfort = {
+  showTitle: boolean;
+  showChapter: boolean;
+  edgeLight: boolean;
+  zones: ReaderInputAction[];
+  keys: Record<string, ReaderInputAction>;
+};
+
 export type ReaderPreferences = {
   speech: { speed: number; voice: { id: string; language: string } | null };
   schemaVersion: typeof READER_PREFERENCES_VERSION;
@@ -131,10 +183,13 @@ export type ReaderPreferences = {
     spreadMode: 'auto' | 'single' | 'double';
     pageTurnAnimation: 'slide' | 'off';
     flow: 'paginated' | 'scrolled';
+    design: ReaderTextDesign;
+    personal: ReaderPersonalization;
+    comfort: ReaderComfort;
     typography: {
       paragraphIndent: number;
       paragraphSpacing: number;
-      textAlign: 'publisher' | 'left' | 'justify';
+      textAlign: 'publisher' | 'left' | 'center' | 'right' | 'justify';
       preservePublisherStyles: boolean;
     };
     optimization: {

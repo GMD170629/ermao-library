@@ -1,6 +1,6 @@
 import type { IEpubPreferences, TextAlignment } from '@readium/navigator';
-import type { ReaderPreferences } from '@shuku/reader-core';
-import { readerThemeSurfaces } from '../../reader-theme';
+import { readerPaper, readerTextStyle, type ReaderPreferences } from '@shuku/reader-core';
+import { readerTextSurface } from '../../reader-theme';
 import {
   applyEpubSmartTypography,
   epubPageWidth,
@@ -14,9 +14,10 @@ const BASE_EPUB_FONT_SIZE = 18;
 const READIUM_PRESENTATION_STYLE = 'data-shuku-readium-presentation';
 // Readium publishes TextAlignment as a runtime string enum, but importing the
 // package at test time also evaluates its browser-only navigator entrypoint.
-// These are the two exact public enum wire values supported by Reader Core.
+// Centering is provided by our presentation stylesheet.
 const READIUM_TEXT_ALIGNMENT = {
   left: 'left' as TextAlignment,
+  right: 'right' as TextAlignment,
   justify: 'justify' as TextAlignment
 } as const;
 
@@ -57,7 +58,7 @@ export function resolveReadiumViewportPresentation(
     columnCount,
     constraint: Math.max(0, normalizedWidth - pageWidth),
     compact: viewportLayout.compact,
-    pageGutter: viewportLayout.compact
+    pageGutter: preferences.epub.design.customMargins ? 0 : viewportLayout.compact
       ? { narrow: 8, standard: 16, wide: 24 }[preferences.epub.pageMargin]
       : { narrow: 16, standard: 24, wide: 40 }[preferences.epub.pageMargin]
   };
@@ -70,9 +71,12 @@ export function createReadiumEpubPreferences(
 ): IEpubPreferences {
   const effective = projectReadiumEffectivePreferences(preferences);
   const layout = resolveReadiumViewportPresentation(effective, viewportWidth);
-  const colors = readerThemeSurfaces[effective.appearance.theme];
+  const colors = readerTextSurface(effective.appearance.theme, effective.epub.personal);
   const publisherStyles = effective.epub.typography.preservePublisherStyles;
   const vertical = effective.epub.writingMode === 'vertical';
+  const { design, typography } = effective.epub;
+  const filter = colors.colorScheme === 'dark' ? design.imageFilter : 'original';
+  const padding = design.customMargins ? design : null;
 
   return {
     backgroundColor: colors.background,
@@ -89,24 +93,26 @@ export function createReadiumEpubPreferences(
     letterSpacing: publisherStyles || effective.epub.letterSpacing < 0
       ? null
       : effective.epub.letterSpacing,
+    wordSpacing: publisherStyles ? null : design.wordSpacing,
+    hyphens: publisherStyles ? null : design.hyphens,
+    ligatures: publisherStyles ? null : design.ligatures,
+    noRuby: !design.ruby,
+    darkenFilter: filter === 'darken',
+    invertFilter: filter === 'invert',
     lineHeight: publisherStyles ? null : effective.epub.lineHeight,
     pageGutter: layout.pageGutter,
     // Vertical lines run from top to bottom and the page scrolls horizontally.
-    scrollPaddingTop: vertical ? layout.pageGutter : null,
-    scrollPaddingBottom: vertical ? layout.pageGutter : null,
-    scrollPaddingLeft: layout.pageGutter,
-    scrollPaddingRight: layout.pageGutter,
+    scrollPaddingTop: padding?.marginTop ?? (vertical ? layout.pageGutter : null),
+    scrollPaddingBottom: padding?.marginBottom ?? (vertical ? layout.pageGutter : null),
+    scrollPaddingLeft: padding?.marginLeft ?? layout.pageGutter,
+    scrollPaddingRight: padding?.marginRight ?? layout.pageGutter,
     paragraphIndent: publisherStyles ? null : effective.epub.typography.paragraphIndent,
     paragraphSpacing: publisherStyles ? null : effective.epub.typography.paragraphSpacing,
-    textAlign: publisherStyles || effective.epub.typography.textAlign === 'publisher'
+    textAlign: publisherStyles || typography.textAlign === 'publisher' || typography.textAlign === 'center'
       ? null
-      : effective.epub.typography.textAlign === 'justify'
-        ? READIUM_TEXT_ALIGNMENT.justify
-        : READIUM_TEXT_ALIGNMENT.left,
-    // Shuku's page-width control is the page measure itself. Readium's
-    // built-in maximal line length would otherwise shrink a requested 1350px
-    // page to its typography heuristic (about 1050px for the default font).
-    maximalLineLength: null,
+      : READIUM_TEXT_ALIGNMENT[typography.textAlign],
+    optimalLineLength: design.optimalLineLength || null,
+    maximalLineLength: design.optimalLineLength || null,
     minimalLineLength: null,
     columnCount: effective.epub.spreadMode === 'auto' ? null : layout.columnCount,
     constraint: layout.constraint,
@@ -123,40 +129,35 @@ export function createReadiumResidualStyle(
   resolvedFont: EpubFontResolution = fallbackEpubFont(preferences.epub.fontFamily)
 ): string {
   const effective = projectReadiumEffectivePreferences(preferences);
-  const colors = readerThemeSurfaces[effective.appearance.theme];
+  const colors = readerTextSurface(effective.appearance.theme, effective.epub.personal);
   const publisherStyles = effective.epub.typography.preservePublisherStyles;
   const protectedBody = 'body:is(#shuku-readium-guard#shuku-readium-guard#shuku-readium-guard, *)';
   const fontFace = !publisherStyles && resolvedFont.embedded
     ? `@font-face { font-family: "${resolvedFont.embedded.family}"; src: url("${resolvedFont.embedded.url}") format("woff2"); font-display: swap; font-style: normal; font-weight: 400; }`
     : '';
+  const paper = readerPaper(effective.epub.personal, effective.appearance.theme);
   const colorOverride = `
-      html, ${protectedBody} { background: ${colors.background} !important; color: ${colors.color} !important; }
+      html:is(#shuku-readium-guard#shuku-readium-guard#shuku-readium-guard, *), ${protectedBody} { background: ${paper.active ? 'transparent' : colors.background} !important; color: ${colors.color} !important; }
       ${protectedBody} * { background-color: transparent !important; color: inherit !important; }
       ${protectedBody} a, ${protectedBody} a * { color: ${colors.link} !important; }
     `;
   const fontOverride = publisherStyles ? '' : `${protectedBody}, ${protectedBody} * { font-family: ${resolvedFont.stack} !important; }`;
   const lineHeightOverride = publisherStyles ? '' : `${protectedBody} { line-height: ${effective.epub.lineHeight} !important; } ${protectedBody} * { line-height: inherit !important; }`;
-  const negativeLetterSpacing = !publisherStyles && effective.epub.letterSpacing < 0
-    ? `${protectedBody}, ${protectedBody} * { letter-spacing: ${effective.epub.letterSpacing}em !important; }`
+  const { design } = effective.epub;
+  const textStyle = readerTextStyle(effective.epub, {});
+  const pageInsets = design.customMargins && effective.epub.flow === 'paginated' && effective.epub.writingMode === 'horizontal'
+    ? `${protectedBody} { padding: ${design.marginTop}px ${design.marginRight}px ${design.marginBottom}px ${design.marginLeft}px !important; box-sizing: border-box !important; }`
     : '';
-  const paragraphAlignment = publisherStyles || effective.epub.typography.textAlign === 'publisher'
-    ? ''
-    : `text-align: ${effective.epub.typography.textAlign} !important;`;
   return `
     ${fontFace}
+    ${publisherStyles ? '' : resolvedFont.localFaces ?? ''}
     :root { color-scheme: ${colors.colorScheme} !important; font-size: ${BASE_EPUB_FONT_SIZE}px !important; }
     ${protectedBody} { font-size: 1rem !important; }
     ${colorOverride}
     ${fontOverride}
     ${lineHeightOverride}
-    ${negativeLetterSpacing}
-    ${publisherStyles ? '' : `[data-shuku-smart-paragraph="true"] {
-      ${paragraphAlignment}
-      margin-block-start: ${effective.epub.typography.paragraphSpacing}em !important;
-      margin-block-end: ${effective.epub.typography.paragraphSpacing}em !important;
-    }
-    ${protectedBody} .shuku-smart-no-indent { text-indent: 0 !important; }
-    .shuku-smart-auto-indent { text-indent: ${effective.epub.typography.paragraphIndent}em !important; }`}
+    ${textStyle}
+    ${pageInsets}
   `.trim();
 }
 

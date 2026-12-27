@@ -13,6 +13,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonElement
+import io.ktor.http.encodeURLPathPart
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -21,6 +23,12 @@ class KtorReaderBookmarkSyncPort internal constructor(
     private val createClient: (ServerProfile) -> com.ermao.library.shared.core.network.ApiClient,
 ) : ReaderBookmarkSyncPort {
     constructor(clients: ApiClientFactory, profile: ServerProfile) : this(profile, clients::create)
+
+    override val preferences: com.ermao.library.shared.modules.reader.application.ReaderPreferenceSyncPort =
+        KtorReaderPreferenceSyncPort(profile, createClient)
+
+    override val notes: com.ermao.library.shared.modules.reader.application.ReaderNoteSyncPort =
+        KtorReaderNoteSyncPort(profile, createClient)
 
     override suspend fun load(target: ReaderBookmarkSyncTarget): ReaderBookmarkSyncResponse =
         execute(target, ApiMethod.Get, null)
@@ -51,7 +59,7 @@ class KtorReaderBookmarkSyncPort internal constructor(
             when (val result = client.execute(
                 ApiRequest(
                     method = method,
-                    apiPath = "/api/reader/v5/resources/${encodePathSegment(target.resourceId)}/bookmarks",
+                    apiPath = "/api/reader/v5/resources/${target.resourceId.encodeURLPathPart()}/bookmarks",
                     queryParameters = emptyMap(),
                     responseDeserializer = ReaderBookmarksDataWire.serializer(),
                     requestBody = requestBody,
@@ -60,7 +68,11 @@ class KtorReaderBookmarkSyncPort internal constructor(
                 is ApiResult.Success -> runCatching {
                     ReaderBookmarkSyncResponse(
                         succeeded = true,
-                        bookmarks = result.value.bookmarks.map(ReaderBookmarkWire::toDomain),
+                        bookmarks = result.value.bookmarks.mapNotNull { item ->
+                            runCatching {
+                                readerV5ServerWireJson.decodeFromJsonElement(ReaderBookmarkWire.serializer(), item).toDomain()
+                            }.getOrNull()
+                        },
                     )
                 }.getOrElse {
                     ReaderBookmarkSyncResponse(
@@ -80,22 +92,6 @@ class KtorReaderBookmarkSyncPort internal constructor(
         }
     }
 
-    private fun encodePathSegment(value: String): String = buildString {
-        value.encodeToByteArray().forEach { byte ->
-            val unsigned = byte.toInt() and 0xff
-            val character = unsigned.toChar()
-            if (character.isLetterOrDigit() || character in setOf('-', '_', '.', '~')) append(character)
-            else {
-                append('%')
-                append(HEX[unsigned ushr 4])
-                append(HEX[unsigned and 0x0f])
-            }
-        }
-    }
-
-    private companion object {
-        const val HEX = "0123456789ABCDEF"
-    }
 }
 
 @Serializable
@@ -107,7 +103,7 @@ private data class ReaderBookmarkWire(
 )
 
 @Serializable
-private data class ReaderBookmarksDataWire(val bookmarks: List<ReaderBookmarkWire>)
+private data class ReaderBookmarksDataWire(val bookmarks: List<JsonElement>)
 
 @Serializable
 private data class ReaderBookmarksReplaceWire(

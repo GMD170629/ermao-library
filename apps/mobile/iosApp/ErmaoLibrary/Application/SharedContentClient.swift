@@ -2,7 +2,7 @@ import Foundation
 @preconcurrency import ErmaoShared
 
 /// iOS adapter for the resource-first shared library contract.
-actor SharedContentClient: ContentClient {
+actor SharedContentClient: ContentClient, ReaderVolumeProviding {
     private let repository: any ErmaoShared.ContentRepository
 
     init(repository: any ErmaoShared.ContentRepository) {
@@ -150,6 +150,17 @@ actor SharedContentClient: ContentClient {
             failedResourceImportCount: Int(value.failedResourceImportCount),
             failedFileImportCount: Int(value.failedFileImportCount)
         )
+    }
+
+    func readerVolumes(context: ContentRequestContext, bookID: String, cached: String?) async throws -> ErmaoShared.ReaderVolumeList? {
+        let directory = ErmaoShared.ReaderVolumeDirectory(repository: repository, context: sharedContext(context), bookId: bookID)
+        return try await directory.volumes(cached: cached)
+    }
+
+    func readerVolumeChapters(context: ContentRequestContext, bookID: String, resourceID: String,
+                              page: Int, cached: String?) async throws -> ErmaoShared.ReaderVolumeChapters? {
+        let directory = ErmaoShared.ReaderVolumeDirectory(repository: repository, context: sharedContext(context), bookId: bookID)
+        return try await directory.chapters(resourceId: resourceID, page: Int32(page), cached: cached)
     }
 
     func fetchBookResources(context: ContentRequestContext, bookID: String, page: Int, pageSize: Int) async throws -> BookResourcePage {
@@ -336,9 +347,9 @@ actor SharedContentClient: ContentClient {
 
     private func sharedBooksQuery(_ query: BooksQuery) -> ErmaoShared.BooksQuery {
         ErmaoShared.BooksQuery(
-            query: query.query, libraryId: query.libraryID, sort: sharedSort(query.sort), viewMode: .grid,
+            query: query.query, libraryId: query.libraryID, sort: query.sort.shared, viewMode: .grid,
             filters: ErmaoShared.PublicKt.createLibraryFilters(
-                readingStatus: query.filters.readingStatus.map(sharedReadingStatus)
+                readingStatus: query.filters.readingStatus?.shared
             ), page: Int32(query.page), pageSize: Int32(query.pageSize)
         )
     }
@@ -441,17 +452,10 @@ actor SharedContentClient: ContentClient {
         FacetIdentity(id: value.id, kind: value.kind.name == "Series" ? .series : .author, name: value.name)
     }
 
-    private func sharedSort(_ value: LibrarySort) -> ErmaoShared.LibrarySort {
-        switch value { case .recentAdded: .recentlyadded; case .recentRead: .recentlyread; case .title: .title; case .author: .author }
-    }
-
     private func sharedFacetKind(_ value: FacetKind) -> ErmaoShared.FacetKind { value == .series ? .series : .author }
 
     private func sharedFacetSort(_ value: LibraryFacetSort) -> ErmaoShared.FacetSort {
         switch value { case .seriesIndex: .seriesindex; case .recentRead: .recentlyread }
     }
 
-    private func sharedReadingStatus(_ value: LibraryReadingStatus) -> ErmaoShared.ReadingStatus {
-        switch value { case .unread: .unread; case .reading: .reading; case .finished: .finished }
-    }
 }

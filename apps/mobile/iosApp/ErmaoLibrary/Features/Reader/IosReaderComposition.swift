@@ -13,6 +13,7 @@ struct IosReaderLaunchRequest: Identifiable, Equatable, Sendable {
     let managedDownloadRecordID: String?
     let initialTargetPayload: String?
     var startSpeech: Bool
+    var noteID: String?
 
     init(
         context: ContentRequestContext,
@@ -21,7 +22,8 @@ struct IosReaderLaunchRequest: Identifiable, Equatable, Sendable {
         displayTitle: String,
         managedDownloadRecordID: String? = nil,
         initialTargetPayload: String? = nil,
-        startSpeech: Bool = false
+        startSpeech: Bool = false,
+        noteID: String? = nil
     ) {
         self.context = context
         self.bookID = bookID
@@ -30,6 +32,7 @@ struct IosReaderLaunchRequest: Identifiable, Equatable, Sendable {
         self.managedDownloadRecordID = managedDownloadRecordID
         self.initialTargetPayload = initialTargetPayload
         self.startSpeech = startSpeech
+        self.noteID = noteID
     }
 
     var id: String { "\(context.namespaceKey)|\(resourceID)" }
@@ -115,6 +118,16 @@ final class IosReaderNavigationCache {
         }
     }
 
+    func volumeSnapshot(_ context: ContentRequestContext, key id: String) -> String? {
+        defaults.string(forKey: key(serverIdentity: context.serverIdentity, userID: context.userID,
+                                    resourceID: context.namespaceKey + "\0volumes\0" + id))
+    }
+
+    func saveVolumeSnapshot(_ value: String?, context: ContentRequestContext, key id: String) {
+        defaults.set(value, forKey: key(serverIdentity: context.serverIdentity, userID: context.userID,
+                                       resourceID: context.namespaceKey + "\0volumes\0" + id))
+    }
+
     private func key(serverIdentity: String, userID: String, resourceID: String) -> String {
         return "reader.navigation.v2.\(accountDigest(serverIdentity: serverIdentity, userID: userID)).\(resourceDigest(resourceID))"
     }
@@ -137,7 +150,7 @@ final class IosReaderComposition: ObservableObject {
     private let managedStore: IosManagedPublicationStore
     private let deviceIdentity: IosReaderDeviceIdentity
     private let completedDownloads: any CompletedDownloadProviding
-    private let navigationCache = IosReaderNavigationCache()
+    fileprivate let navigationCache = IosReaderNavigationCache()
     fileprivate let downloads: DownloadCenterStore?
     fileprivate let contentClient: (any ContentClient)?
     fileprivate let coverCache: AuthenticatedCoverCache?
@@ -173,6 +186,7 @@ final class IosReaderComposition: ObservableObject {
             if listening !== reader { listening?.speech?.stop() }
             var returnRequest = request
             returnRequest.startSpeech = false
+            returnRequest.noteID = nil
             listeningRequest = returnRequest
             listening = reader
             audio?.presentSpeech(speech, title: reader.displayTitle)
@@ -194,7 +208,7 @@ final class IosReaderComposition: ObservableObject {
     fileprivate func reattach(_ request: IosReaderLaunchRequest) -> IosReflowableReaderSession? {
         guard let listening, listening.detached, listeningRequest?.id == request.id,
               request.initialTargetPayload == nil, downloads?.isCurrent(request.context) != false else { return nil }
-        listening.reattach(startSpeech: request.startSpeech)
+        listening.reattach(startSpeech: request.startSpeech, noteID: request.noteID)
         return listening
     }
 
@@ -216,6 +230,34 @@ final class IosReaderComposition: ObservableObject {
         if activeHost === host { activeHost = nil }
     }
 
+    private func readerProfile(_ context: ContentRequestContext) -> ErmaoShared.ServerProfile {
+        ErmaoShared.PublicKt.createReaderServerProfile(
+            id: context.profileID,
+            displayName: context.profileDisplayName,
+            baseUrl: context.baseURL,
+            serverIdentity: context.serverIdentity,
+            isActive: true,
+            acceptsInsecureTls: context.acceptsInsecureTLS
+        )
+    }
+
+    func noteShelf(context: ContentRequestContext) -> ErmaoShared.ReaderNoteShelf {
+        let storage = IosReaderNoteStorage(serverIdentity: context.serverIdentity, userID: context.userID,
+                                           authorizationVersion: context.authorizationVersion)
+        let sync = IosCompositionKt.createIosReaderBookmarkSyncPort(cookieStore: cookieStore, profile: readerProfile(context))
+        return ErmaoShared.ReaderNoteShelf(storage: storage, port: sync.notes)
+    }
+
+    func flushNotes(context: ContentRequestContext) async {
+        let retained = listeningRequest?.context.namespaceKey == context.namespaceKey ? listening : nil
+        retained?.textTools?.retryIfNeeded()
+        do {
+            try await noteShelf(context: context).flush(excluding: retained?.resourceID)
+        } catch {
+            if !Task.isCancelled { Self.logger.error("Note sync failed: \(error, privacy: .private)") }
+        }
+    }
+
     fileprivate func bootstrap(
         _ request: IosReaderLaunchRequest,
         streamDescriptor: DownloadDescriptor? = nil
@@ -225,14 +267,7 @@ final class IosReaderComposition: ObservableObject {
             userId: request.context.userID,
             authorizationVersion: request.context.authorizationVersion
         )
-        let profile = ErmaoShared.PublicKt.createReaderServerProfile(
-            id: request.context.profileID,
-            displayName: request.context.profileDisplayName,
-            baseUrl: request.context.baseURL,
-            serverIdentity: request.context.serverIdentity,
-            isActive: true,
-            acceptsInsecureTls: request.context.acceptsInsecureTLS
-        )
+        let profile = readerProfile(request.context)
         let gateway = IosCompositionKt.createIosReaderBootstrapGateway(cookieStore: cookieStore)
         var launchArtifact: CompletedDownloadFile?
         if let recordID = request.managedDownloadRecordID {
@@ -425,7 +460,8 @@ final class IosReaderComposition: ObservableObject {
         let bookmarkStore = IosReaderBookmarkStore(
             serverIdentity: request.context.serverIdentity,
             userID: request.context.userID,
-            resourceID: source.resourceId
+            resourceID: source.resourceId,
+            authorizationVersion: request.context.authorizationVersion
         )
         let bookmarkSyncPort = IosCompositionKt.createIosReaderBookmarkSyncPort(
             cookieStore: cookieStore,
@@ -557,6 +593,8 @@ final class IosReaderComposition: ObservableObject {
             speechSession: TtsSession(readerSessionId: UUID().uuidString, namespace: namespace,
                                       bookId: request.bookID, resourceId: source.resourceId),
             startSpeech: request.startSpeech,
+            noteSource: launchArtifact,
+            initialNoteID: request.noteID,
             namespaceKey: request.context.namespaceKey,
             bookID: request.bookID,
             publishProgressUpdate: { ReaderProgressPresentationCenter.shared.publish($0) },
@@ -698,7 +736,9 @@ final class IosReaderBootstrapHost: ObservableObject {
     }
 
     @Published private(set) var state: State = .loading
-    private let request: IosReaderLaunchRequest
+    private var request: IosReaderLaunchRequest
+    private var volumeTask: Task<Void, Never>?
+    private var preparingVolume = false
     private unowned let composition: IosReaderComposition
     private var started = false
     private static let logger = Logger(subsystem: "com.ermao.library", category: "MobileReader")
@@ -729,6 +769,7 @@ final class IosReaderBootstrapHost: ObservableObject {
         started = true
         composition.didStart(self)
         if let retained = composition.reattach(request) {
+            attachVolumes(to: retained)
             state = .ready(.reflowable(retained))
             return
         }
@@ -813,7 +854,66 @@ final class IosReaderBootstrapHost: ObservableObject {
             }
             if case .failed(let code) = phase { throw IosReaderFailure(code: code) }
         }
+        if !preparingVolume, case .reflowable(let reader) = session { attachVolumes(to: reader) }
         state = .ready(session)
+    }
+
+    private func attachVolumes(to reader: IosReflowableReaderSession) {
+        guard reader.supportsTextDirectionPreferences, !request.bookID.isEmpty,
+              let client = composition.contentClient as? any ReaderVolumeProviding,
+              let downloads = composition.downloads else { return }
+        reader.volumes = IosReaderVolumes(request: request, client: client, downloads: downloads,
+            cache: composition.navigationCache, open: { [weak self] target in self?.changeVolume(to: target) },
+            cancel: { [weak self] in self?.volumeTask?.cancel() })
+    }
+
+    private func changeVolume(to target: IosReaderLaunchRequest) {
+        guard !closed, volumeTask == nil, target.context.namespaceKey == request.context.namespaceKey,
+              target.bookID == request.bookID || target.noteID != nil, case .ready(.reflowable(let current)) = state,
+              current.volumes != nil || target.noteID != nil else { return }
+        let volumes = current.volumes
+        volumes?.switching = target.resourceID
+        volumes?.switchFailed = false
+        let candidate = composition.makeHost(request: target)
+        candidate.preparingVolume = true
+        volumeTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                volumes?.switching = nil
+                volumeTask = nil
+            }
+            do {
+                try await candidate.prepareReaderLaunch()
+                await withTaskCancellationHandler {
+                    await candidate.transitionTask?.value
+                } onCancel: {
+                    Task { @MainActor in candidate.transitionTask?.cancel() }
+                }
+                try Task.checkCancellation()
+                guard !closed, composition.downloads?.isCurrent(target.context) == true,
+                      case .ready(.reflowable(let ready)) = candidate.state, ready.phase == .reading
+                else { throw IosReaderFailure(code: .readFailed) }
+                current.speech?.stop()
+                await current.flushProgress()
+                try Task.checkCancellation()
+                guard !closed, composition.downloads?.isCurrent(target.context) == true else { throw CancellationError() }
+                request = target
+                localRequest = candidate.localRequest
+                missingArtifactRebuildAttempted = candidate.missingArtifactRebuildAttempted
+                streamDescriptor = nil
+                candidate.state = .loading
+                candidate.closed = true
+                attachVolumes(to: ready)
+                state = .ready(.reflowable(ready))
+                await close(.reflowable(current))
+            } catch {
+                await candidate.shutdown()
+                if !Task.isCancelled, !closed {
+                    if target.noteID != nil { current.textTools?.feedback(String(localized: "reader.notes.unknown_note")) }
+                    else { volumes?.switchFailed = true }
+                }
+            }
+        }
     }
 
     private func close(_ session: IosReaderSession) async {
@@ -842,6 +942,10 @@ final class IosReaderBootstrapHost: ObservableObject {
                 downloadRecord = record
                 downloadFailureCode = failures[request.resourceID] ?? record?.stableErrorCode
                 downloadFailed = failures[request.resourceID] != nil || record?.state == .failedRetryable || record?.state == .failedTerminal
+                if preparingVolume && (downloadFailed || record?.state == .paused) {
+                    state = .failure(.resourceMissing)
+                    return
+                }
                 guard let record, record.isVerifiedOfflineCopy else { continue }
                 ownsDownload = false
                 preparingDownload = true
@@ -882,7 +986,7 @@ final class IosReaderBootstrapHost: ObservableObject {
     private func managedRequest(_ record: ManagedDownloadRecord) -> IosReaderLaunchRequest {
         IosReaderLaunchRequest(context: request.context, bookID: request.bookID, resourceID: request.resourceID,
                               displayTitle: request.displayTitle, managedDownloadRecordID: record.id,
-                              initialTargetPayload: request.initialTargetPayload, startSpeech: request.startSpeech)
+                              initialTargetPayload: request.initialTargetPayload, startSpeech: request.startSpeech, noteID: request.noteID)
     }
 
     func retryDownload() {
@@ -910,6 +1014,9 @@ final class IosReaderBootstrapHost: ObservableObject {
     private func performShutdown() async {
         guard !closed else { return }
         closed = true
+        volumeTask?.cancel()
+        await volumeTask?.value
+        volumeTask = nil
         transitionTask?.cancel()
         await transitionTask?.value
         transitionTask = nil
@@ -1012,6 +1119,7 @@ struct IosReaderBootstrapView: View {
                 switch session {
                 case .reflowable(let value):
                     IosReflowableReaderView(session: value, onRetry: { Task { await host.retry() } })
+                        .id(value.resourceID)
                 case .comic(let value):
                     IosComicReaderView(session: value, onRetry: { Task { await host.retry() } })
                 case .pdf(let value):

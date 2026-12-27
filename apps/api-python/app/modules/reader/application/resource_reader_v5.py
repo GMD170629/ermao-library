@@ -9,7 +9,12 @@ from typing import Literal
 from uuid import UUID
 
 from app.contracts.diagnostics import FailureDiagnostics
+from app.core.authorization import AuthorizationContext
 from app.core.exception_diagnostics import capture_exception
+from app.modules.reader.application.annotations import (
+    AnnotationRecord,
+    LibraryAnnotation,
+)
 from app.modules.reader.application.dto import (
     ReaderAccessScope,
     ReaderResourceContextDto,
@@ -356,6 +361,99 @@ class ResourceReaderV5Service:
             self._unit_of_work.rollback()
             raise
         return status
+
+    def _visible_reader_book(
+        self, actor: AuthorizationContext, resource_id: str
+    ) -> str:
+        book_id = self._repository.visible_reader_book(actor, resource_id)
+        if book_id is None:
+            raise ReaderV5ResourceNotFound
+        return book_id
+
+    def preference_devices(self, user_id: str) -> list[tuple[str, str, int]]:
+        return [
+            (key, name, int(_aware_utc(time).timestamp() * 1000))
+            for key, name, time in self._repository.preference_devices(user_id)
+        ]
+
+    def device_settings(self, user_id: str, device_id: str) -> str | None:
+        return self._repository.device_settings(user_id, device_id)
+
+    def save_device_settings(
+        self, user_id: str, device_id: str, payload: str, assets: set[str]
+    ) -> list[str]:
+        try:
+            missing = self._repository.save_device_settings(
+                user_id, device_id, payload, assets, _aware_utc(self._clock.now())
+            )
+            self._unit_of_work.commit()
+            return missing
+        except Exception as error:
+            capture_exception(error)
+            self._unit_of_work.rollback()
+            raise
+
+    def reader_preferences(
+        self,
+        actor: AuthorizationContext,
+        resource_id: str,
+        defaults: str | None = None,
+        book: str | None = None,
+    ) -> tuple[str | None, str | None]:
+        book_id = self._visible_reader_book(actor, resource_id)
+        if defaults is None and book is None:
+            return self._repository.reader_preferences(actor.user_id, book_id)
+        try:
+            self._repository.patch_reader_preferences(
+                actor.user_id, book_id, defaults, book, _aware_utc(self._clock.now())
+            )
+            result = self._repository.reader_preferences(actor.user_id, book_id)
+            self._unit_of_work.commit()
+            return result
+        except Exception as error:
+            capture_exception(error)
+            self._unit_of_work.rollback()
+            raise
+
+    def reader_preference_file(self, user_id: str, asset_id: str) -> bytes | None:
+        return self._repository.reader_preference_file(user_id, asset_id)
+
+    def store_reader_preference_file(
+        self, user_id: str, asset_id: str, payload: bytes
+    ) -> None:
+        try:
+            self._repository.store_reader_preference_file(user_id, asset_id, payload)
+            self._unit_of_work.commit()
+        except Exception as error:
+            capture_exception(error)
+            self._unit_of_work.rollback()
+            raise
+
+    def list_annotations(
+        self, actor: AuthorizationContext, resource_id: str, after: int
+    ) -> list[AnnotationRecord]:
+        self._visible_reader_book(actor, resource_id)
+        return self._repository.annotation_changes(actor.user_id, resource_id, after)
+
+    def save_annotation(
+        self, actor: AuthorizationContext, resource_id: str, change: AnnotationRecord
+    ) -> AnnotationRecord | None:
+        self._visible_reader_book(actor, resource_id)
+        try:
+            current = self._repository.write_annotation(
+                actor.user_id, resource_id, change
+            )
+            self._unit_of_work.commit()
+        except Exception as error:
+            capture_exception(error)
+            self._unit_of_work.rollback()
+            raise
+        return current
+
+    def library_annotations(
+        self, actor: AuthorizationContext
+    ) -> list[LibraryAnnotation]:
+        return self._repository.library_annotations(actor)
 
     def load_bookmarks(
         self,

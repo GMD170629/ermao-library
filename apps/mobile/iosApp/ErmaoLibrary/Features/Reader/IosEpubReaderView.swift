@@ -1,5 +1,6 @@
 import Foundation
 import ReadiumNavigator
+@preconcurrency import ErmaoShared
 import SwiftUI
 
 struct IosReflowableReaderView: View {
@@ -8,25 +9,63 @@ struct IosReflowableReaderView: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var session: IosReflowableReaderSession
     var onRetry: () -> Void = {}
+    @State private var paperPhoto: (id: String, image: CGImage)?
 
     var body: some View {
+        let paper = IosReaderPagePaper(
+            preferences: session.preferences, theme: effectiveTheme,
+            enabled: session.supportsTextDirectionPreferences, photo: paperPhoto
+        )
         GeometryReader { geometry in
             ZStack {
-                palette.background.ignoresSafeArea()
+                paper.backdrop.ignoresSafeArea()
                 IosReaderContentStatusLayout(session: session) {
                     content
-                        .frame(width: readerContentWidth(available: geometry.size.width, preferred: session.preferences.pageWidth))
+                        .frame(width: measure(geometry.size.width))
+                        .padding(insets)
                         .onGeometryChange(for: Bool.self) { $0.size.width > 640 } action: { session.refreshViewport(wide: $0) }
                 }
                 if session.phase == .reading || session.phase == .background {
                     IosReaderControls(session: session, onClose: close)
+                    if let owner = session.comfort {
+                        IosReaderComfortOverlay(owner: owner, session: session, palette: palette)
+                    }
                 }
-                if session.resumePrompt != nil {
+                if let volumes = session.volumes {
+                    IosReaderVolumePrompts(volumes: volumes, atEnd: session.endReached && !session.visit.consulting,
+                        palette: palette)
+                }
+                if session.activeControlPanel == nil {
+                    VStack(spacing: 0) {
+                        if let tools = session.textTools {
+                            IosReaderExcerptOverlay(tools: tools, palette: palette)
+                        }
+                        OperationFeedbackOverlay(presenter: session.quickActionFeedback, clearsOnDisappear: false)
+                    }
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, session.controlsVisible ? 178 : (session.visit.consulting ? 138 : 16))
+                    .zIndex(3)
+                }
+                if session.visit.consulting {
+                    IosReaderVisitBar(session: session, palette: palette)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                        .padding(.bottom, session.controlsVisible ? 178 : 8)
+                        .zIndex(2)
+                }
+                if session.resumePrompt != nil && !session.visit.consulting {
                     resumeNotice
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                         .zIndex(2)
                 }
             }
+        }
+        .environment(\.readerPagePaper, paper)
+        .task(id: "\(session.assetRevision):\(paper.imageID)") {
+            let id = paper.imageID
+            paperPhoto = nil
+            guard !id.isEmpty, let bytes = await session.styleFiles?.background(id),
+                  let image = await ReaderPaperSample.thumbnail(bytes), !Task.isCancelled else { return }
+            paperPhoto = (id, image)
         }
         .environment(\.colorScheme, effectiveTheme.preferredColorScheme)
         .preferredColorScheme(effectiveTheme.preferredColorScheme)
@@ -40,7 +79,14 @@ struct IosReflowableReaderView: View {
             await session.open()
             updateIdleTimer()
         }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .sheet(item: $session.footnote) { note in
+            IosReaderNoteSheet(session: session, note: note, palette: palette)
+        }
+        .onAppear { session.comfort?.restoreReadingBrightness() }
+        .onDisappear {
+            session.comfort?.suspend()
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
         .onChange(of: systemColorScheme) { _, _ in
             session.refreshSystemAppearance(systemColorScheme == .dark ? .dark : .light)
         }
@@ -144,17 +190,34 @@ struct IosReflowableReaderView: View {
             .foregroundStyle(palette.foreground)
         default:
             if let navigator = session.navigator {
-                ReadiumNavigatorHost(navigator: navigator).ignoresSafeArea()
+                ReadiumNavigatorHost(navigator: navigator, reflowable: session.supportsTextDirectionPreferences).ignoresSafeArea()
             }
         }
     }
 
+    private var insets: EdgeInsets {
+        let p = session.preferences
+        guard session.supportsTextDirectionPreferences, p.customMargins else { return EdgeInsets() }
+        return EdgeInsets(top: CGFloat(p.marginTop), leading: CGFloat(p.marginLeft), bottom: CGFloat(p.marginBottom), trailing: CGFloat(p.marginRight))
+    }
+
+    private func measure(_ available: CGFloat) -> CGFloat {
+        let p = session.preferences
+        let width = readerContentWidth(available: max(0, available - insets.leading - insets.trailing), preferred: p.pageWidth)
+        guard session.supportsTextDirectionPreferences else { return width }
+        return CGFloat(ReaderStyleLibrary.shared.lineMeasure(
+            available: Double(width), fontSize: Int32(p.fontSize), characters: Int32(p.optimalLineLength),
+            doubleColumn: p.readingMode == .paged && (p.spreadMode == .double || p.spreadMode == .auto && available > 640),
+            gap: Int32(p.columnGap)
+        ))
+    }
+
     private var palette: ReaderPalette {
-        ReaderPalette(theme: effectiveTheme)
+        ReaderPalette(theme: effectiveTheme, custom: session.preferences.activeCustomTheme(for: effectiveTheme))
     }
 
     private var effectiveTheme: IosReaderTheme {
-        session.preferences.resolvedTheme(for: systemColorScheme == .dark ? .dark : .light)
+        session.preferences.textTheme(for: systemColorScheme == .dark ? .dark : .light)
     }
 
     private func updateIdleTimer() {
@@ -184,20 +247,27 @@ struct ReaderPalette {
     let divider: SwiftUI.Color
     let accent: SwiftUI.Color
 
-    init(theme: IosReaderTheme) {
+    init(theme: IosReaderTheme, custom: IosReaderPersonalization.Theme? = nil) {
         self.theme = theme
         let colors = theme.colors
-        background = SwiftUI.Color(hex: colors.background)
-        surface = SwiftUI.Color(hex: colors.surface)
-        foreground = SwiftUI.Color(hex: colors.foreground)
-        secondary = SwiftUI.Color(hex: colors.secondary)
-        divider = SwiftUI.Color(hex: colors.divider)
-        accent = SwiftUI.Color(hex: colors.accent)
+        background = SwiftUI.Color(hex: custom?.background ?? colors.background)
+        surface = SwiftUI.Color(hex: custom?.panelColor ?? colors.surface)
+        let text = SwiftUI.Color(hex: custom?.labelColor ?? colors.foreground)
+        foreground = text
+        secondary = custom == nil ? SwiftUI.Color(hex: colors.secondary) : text.opacity(0.75)
+        divider = custom == nil ? SwiftUI.Color(hex: colors.divider) : text.opacity(0.17)
+        accent = SwiftUI.Color(hex: custom?.accentColor ?? colors.accent)
     }
 }
 
 private struct ReadiumNavigatorHost: UIViewControllerRepresentable {
     let navigator: EPUBNavigatorViewController
-    func makeUIViewController(context: Context) -> EPUBNavigatorViewController { navigator }
-    func updateUIViewController(_ uiViewController: EPUBNavigatorViewController, context: Context) {}
+    let reflowable: Bool
+    func makeUIViewController(context: Context) -> EPUBNavigatorViewController {
+        if reflowable { navigator.view.backgroundColor = .clear }
+        return navigator
+    }
+    func updateUIViewController(_ uiViewController: EPUBNavigatorViewController, context: Context) {
+        if reflowable { uiViewController.viewIfLoaded?.backgroundColor = .clear }
+    }
 }

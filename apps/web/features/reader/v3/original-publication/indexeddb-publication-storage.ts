@@ -24,9 +24,11 @@ type ArtifactRecord = {
   length: number;
   count: number;
   complete: boolean;
+  writer?: string;
+  opening?: unknown;
 };
 
-function identity(descriptor: OriginalPublicationDescriptor): string {
+export function originalIdentity(descriptor: OriginalPublicationDescriptor): string {
   return JSON.stringify([descriptor.namespace, descriptor.resourceId, descriptor.assetId,
     descriptor.assetVersion, descriptor.sourceFormat, descriptor.mimeType, descriptor.sizeBytes]);
 }
@@ -50,7 +52,7 @@ function artifactRecord(value: unknown): ArtifactRecord {
   }
   return { key: item.key, namespace: item.namespace, epoch: item.epoch, identity: item.identity,
     resource: item.resource, mime: item.mime, complete: item.complete, size: item.size,
-    length: item.length, count: item.count };
+    length: item.length, count: item.count, writer: typeof item.writer === 'string' ? item.writer : undefined, opening: item.opening };
 }
 function uniqueId(): string {
   return [...crypto.getRandomValues(new Uint32Array(4))].map((part) => part.toString(16).padStart(8, '0')).join('');
@@ -168,7 +170,7 @@ export class IndexedDbPublicationStorage implements OriginalStoragePort {
   async read(session: OriginalStoreSession, descriptor: OriginalPublicationDescriptor): Promise<Blob | null> {
     return this.transaction('readwrite', async (tx) => {
       await this.authorize(tx, session);
-      const values: unknown[] = await request(tx.objectStore(METADATA).index('identity').getAll(identity(descriptor)));
+      const values: unknown[] = await request(tx.objectStore(METADATA).index('identity').getAll(originalIdentity(descriptor)));
       for (const value of values) {
         const item = object(value);
         if (typeof item.key !== 'string' || !item.key.startsWith('artifact:')) {
@@ -180,23 +182,7 @@ export class IndexedDbPublicationStorage implements OriginalStoragePort {
           if (record.length !== descriptor.sizeBytes || record.size !== descriptor.sizeBytes
             || record.namespace !== session.namespace || record.resource !== resource(descriptor)
             || record.mime !== descriptor.mimeType) throw new OriginalPublicationStoreError('ORIGINAL_CACHE_IO');
-          const parts: Blob[] = [];
-          let length = 0;
-          for (let index = 0; index < record.count; index += 1) {
-            const chunk = object(await request(tx.objectStore(CHUNKS).get([record.key, index])));
-            // Some WebKit stores reject Blob writes. Older cached books keep
-            // their Blob parts until normal eviction or replacement.
-            const part = chunk.bytes instanceof ArrayBuffer ? new Blob([chunk.bytes]) : chunk.blob;
-            if (chunk.artifact !== record.key || chunk.index !== index || !(part instanceof Blob)
-              || part.size === 0 || part.size > ORIGINAL_CHUNK_BYTES) {
-              throw new OriginalPublicationStoreError('ORIGINAL_CACHE_IO');
-            }
-            length += part.size;
-            if (length > record.size) throw new OriginalPublicationStoreError('ORIGINAL_CACHE_IO');
-            parts.push(part);
-          }
-          if (length !== record.size) throw new OriginalPublicationStoreError('ORIGINAL_CACHE_IO');
-          return new Blob(parts, { type: record.mime });
+          return await this.readChunks(tx, record);
         } catch (cause) {
           if (!(cause instanceof OriginalPublicationStoreError)) throw cause;
           // Invalid cached metadata/bytes are disposable; an actual IDB failure still propagates.
@@ -207,15 +193,96 @@ export class IndexedDbPublicationStorage implements OriginalStoragePort {
     });
   }
 
+  private async readChunks(tx: IDBTransaction, record: ArtifactRecord, verifyOnly = false): Promise<Blob> {
+    const parts: Blob[] = [];
+    let length = 0;
+    for (let index = 0; index < record.count; index += 1) {
+      const chunk = object(await request(tx.objectStore(CHUNKS).get([record.key, index])));
+      // Some WebKit stores reject Blob writes. Older cached books keep
+      // their Blob parts until normal eviction or replacement.
+      const part = chunk.bytes instanceof ArrayBuffer ? new Blob([chunk.bytes]) : chunk.blob;
+      if (chunk.artifact !== record.key || chunk.index !== index || !(part instanceof Blob)
+        || part.size === 0 || part.size > ORIGINAL_CHUNK_BYTES) {
+        throw new OriginalPublicationStoreError('ORIGINAL_CACHE_IO');
+      }
+      length += part.size;
+      if (length > record.size) throw new OriginalPublicationStoreError('ORIGINAL_CACHE_IO');
+      if (!verifyOnly) parts.push(part);
+    }
+    if (length !== record.length) throw new OriginalPublicationStoreError('ORIGINAL_CACHE_IO');
+    return new Blob(parts, { type: record.mime });
+  }
+
+  async rememberOpening(descriptor: OriginalPublicationDescriptor, opening: unknown, signal: AbortSignal) {
+    const session = await this.session(descriptor.namespace);
+    return this.transaction('readwrite', async (tx) => {
+      await this.authorize(tx, session);
+      const metadata = tx.objectStore(METADATA);
+      const matches: unknown[] = await request(metadata.index('identity').getAll(originalIdentity(descriptor)));
+      const match = matches.map(artifactRecord).find((r) => r.complete && r.epoch === session.epoch && r.length === descriptor.sizeBytes);
+      if (!match) return false;
+      await request(metadata.put({ ...match, opening }));
+      return true;
+    }, signal);
+  }
+
+  /** Cold PWA launches have no sessionStorage. Only the active IDB session may enumerate its own originals. */
+  async openings() {
+    await this.transition;
+    return this.transaction('readonly', async (tx) => {
+      const metadata = tx.objectStore(METADATA);
+      const value: unknown = await request(metadata.get(SESSION_KEY));
+      if (!value) return [];
+      const { namespace, epoch } = object(value);
+      if (typeof namespace !== 'string' || typeof epoch !== 'string') return [];
+      const rows: unknown[] = await request(metadata.index('namespace').getAll(namespace));
+      return rows.flatMap((row) => {
+        const item = object(row);
+        if (item.key === SESSION_KEY || item.epoch !== epoch || !item.opening) return [];
+        const record = artifactRecord(item);
+        return record.complete && record.length === record.size
+          ? [{ namespace, opening: record.opening, identity: record.identity }] : [];
+      });
+    });
+  }
+
+  async resume(session: OriginalStoreSession, descriptor: OriginalPublicationDescriptor): Promise<OriginalArtifact | null> {
+    return this.transaction('readwrite', async (tx) => {
+      await this.authorize(tx, session);
+      const metadata = tx.objectStore(METADATA);
+      const candidates: unknown[] = await request(metadata.index('identity').getAll(originalIdentity(descriptor)));
+      const partials = candidates.map(artifactRecord).filter((item) => !item.complete && item.epoch === session.epoch
+        && item.namespace === session.namespace && item.resource === resource(descriptor) && item.size === descriptor.sizeBytes);
+      for (const record of partials.sort((a, b) => b.length - a.length)) {
+        if (record.length === 0) continue;
+        // A crash after the last chunk but before EOF is not a verified publication.
+        if (record.length === record.size) { await this.remove(tx, record.key); continue; }
+        try { await this.readChunks(tx, record, true); }
+        catch (error) {
+          if (!(error instanceof OriginalPublicationStoreError)) throw error;
+          await this.remove(tx, record.key);
+          continue;
+        }
+        // Claim the prefix atomically. A late callback from the old writer can
+        // neither append to it nor discard a newer writer's bytes.
+        const writer = uniqueId();
+        await request(metadata.put({ ...record, writer }));
+        return { id: record.key, session, writer, offset: record.length };
+      }
+      return null;
+    });
+  }
+
   async begin(session: OriginalStoreSession, descriptor: OriginalPublicationDescriptor): Promise<OriginalArtifact> {
     const id = `artifact:${uniqueId()}`;
+    const writer = uniqueId();
     await this.transaction('readwrite', async (tx) => {
       await this.authorize(tx, session);
       await request(tx.objectStore(METADATA).put({ key: id, namespace: session.namespace, epoch: session.epoch,
-        identity: identity(descriptor), resource: resource(descriptor), mime: descriptor.mimeType,
-        size: descriptor.sizeBytes, length: 0, count: 0, complete: false } satisfies ArtifactRecord));
+        identity: originalIdentity(descriptor), resource: resource(descriptor), mime: descriptor.mimeType,
+        size: descriptor.sizeBytes, length: 0, count: 0, complete: false, writer } satisfies ArtifactRecord));
     });
-    return { id, session };
+    return { id, session, writer, offset: 0 };
   }
 
   async append(artifact: OriginalArtifact, bytes: ArrayBuffer): Promise<void> {
@@ -224,7 +291,7 @@ export class IndexedDbPublicationStorage implements OriginalStoragePort {
       await this.authorize(tx, artifact.session);
       const metadata = tx.objectStore(METADATA);
       const record = artifactRecord(await request(metadata.get(artifact.id)));
-      if (record.complete || record.epoch !== artifact.session.epoch) throw aborted();
+      if (record.complete || record.epoch !== artifact.session.epoch || record.writer !== artifact.writer) throw aborted();
       if (record.length + bytes.byteLength > record.size) throw new OriginalPublicationStoreError('ORIGINAL_LENGTH_INVALID');
       await request(tx.objectStore(CHUNKS).put({ artifact: artifact.id, index: record.count, bytes }));
       await request(metadata.put({ ...record, length: record.length + bytes.byteLength, count: record.count + 1 }));
@@ -236,6 +303,7 @@ export class IndexedDbPublicationStorage implements OriginalStoragePort {
       await this.authorize(tx, artifact.session);
       const metadata = tx.objectStore(METADATA);
       const record = artifactRecord(await request(metadata.get(artifact.id)));
+      if (record.complete || record.epoch !== artifact.session.epoch || record.writer !== artifact.writer) throw aborted();
       if (record.length !== record.size) throw new OriginalPublicationStoreError('ORIGINAL_LENGTH_INVALID');
       await request(metadata.put({ ...record, complete: true }));
       const values: unknown[] = await request(metadata.index('namespace').getAll(artifact.session.namespace));
@@ -243,13 +311,16 @@ export class IndexedDbPublicationStorage implements OriginalStoragePort {
         const item = object(value);
         if (item.key === SESSION_KEY) continue;
         const old = artifactRecord(value);
-        if (old.key !== artifact.id && old.complete && old.resource === record.resource) await this.remove(tx, old.key);
+        if (old.key !== artifact.id && old.resource === record.resource && (old.complete || old.identity !== record.identity)) await this.remove(tx, old.key);
       }
     }, signal);
   }
 
   async discard(artifact: OriginalArtifact): Promise<void> {
-    await this.transaction('readwrite', (tx) => this.remove(tx, artifact.id));
+    await this.transaction('readwrite', async (tx) => {
+      const value: unknown = await request(tx.objectStore(METADATA).get(artifact.id));
+      if (value && !object(value).complete && object(value).writer === artifact.writer) await this.remove(tx, artifact.id);
+    });
   }
 
   async reclaim(session: OriginalStoreSession, descriptor: OriginalPublicationDescriptor): Promise<number> {
@@ -260,7 +331,7 @@ export class IndexedDbPublicationStorage implements OriginalStoragePort {
       for (const value of values) {
         if (object(value).key === SESSION_KEY) continue;
         const record = artifactRecord(value);
-        if (record.complete && record.identity !== identity(descriptor)) {
+        if (record.complete && record.identity !== originalIdentity(descriptor)) {
           await this.remove(tx, record.key);
           deleted += 1;
         }

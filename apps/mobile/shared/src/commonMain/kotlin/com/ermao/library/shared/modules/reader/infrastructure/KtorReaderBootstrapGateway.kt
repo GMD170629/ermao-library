@@ -268,6 +268,7 @@ class KtorReaderBootstrapGateway internal constructor(
                     durationMillis = resource.durationMs,
                     trackCount = resource.trackCount,
                     chapterCount = resource.chapterCount,
+                    progressPercent = if (resource.resourceCompleted) 100.0 else resource.progress,
                 ),
                 book = ReaderBootstrapBook(
                     bookId = book.id,
@@ -289,6 +290,7 @@ class KtorReaderBootstrapGateway internal constructor(
                             durationMillis = available.durationMs,
                             trackCount = available.trackCount,
                             chapterCount = available.chapterCount,
+                            progressPercent = if (available.resourceCompleted) 100.0 else available.progress,
                         )
                     },
                 assets = orderedAssets.map { asset ->

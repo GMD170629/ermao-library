@@ -16,7 +16,9 @@ from app.core.sql_batches import sqlite_parameter_chunks
 from app.models import (
     BookDetailPreference,
     LibraryOperation,
+    ReaderAnnotationV5,
     ReaderBookmarkV5,
+    ReaderPreferenceFileV6,
     ReaderProgressMutationV5,
     ReaderResourceProgress,
     ReaderResourceProgressV5,
@@ -66,7 +68,10 @@ class PreparedPersonalUserDeletion:
 def list_library_ids(db: Session, user_id: str) -> list[str]:
     rows = db.execute(
         select(UserLibraryAccess.library_id)
-        .where(UserLibraryAccess.user_id == user_id, active_library(UserLibraryAccess.library_id))
+        .where(
+            UserLibraryAccess.user_id == user_id,
+            active_library(UserLibraryAccess.library_id),
+        )
         .order_by(UserLibraryAccess.library_id)
     ).scalars()
     return [str(item) for item in rows]
@@ -80,7 +85,9 @@ def validate_library_ids(db: Session, folder_ids: list[str]) -> list[str]:
     existing = {
         str(item)
         for item in db.execute(
-            select(Library.id).where(Library.id.in_(folder_ids), Library.deletion_requested_at.is_(None))
+            select(Library.id).where(
+                Library.id.in_(folder_ids), Library.deletion_requested_at.is_(None)
+            )
         ).scalars()
     }
     missing = [folder_id for folder_id in folder_ids if folder_id not in existing]
@@ -234,6 +241,8 @@ def prepare_personal_user_deletion(
         ReaderResourceProgressV5,
         ReaderProgressMutationV5,
         ReaderResourceReadingStatusV5,
+        ReaderAnnotationV5,
+        ReaderPreferenceFileV6,
         ReaderBookmarkV5,
         ReaderProgressCursor,
         ReaderBookPreference,

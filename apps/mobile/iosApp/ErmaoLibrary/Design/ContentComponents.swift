@@ -135,7 +135,7 @@ struct CoverProgressView: View {
     var body: some View {
         if progress >= 100 {
             Image(systemName: "checkmark.circle.fill")
-                .font(.caption)
+                .font(.system(size: CGFloat(PanelMetrics.settingCheckSize)))
                 .foregroundStyle(theme.brandAccent)
                 .accessibilityLabel(Text("library.progress.finished"))
         } else if progress > 0 {
@@ -151,7 +151,7 @@ struct CoverProgressView: View {
 /// Prefer the catalog subtitle boundary only if both lines fit the available width.
 struct BookIdentityTitle: View {
     let title: String
-    var role: AppTextRole = .headline
+    var role: AppTextRole = .callout
     var lines: Int? = nil
 
     var body: some View {
@@ -257,6 +257,9 @@ struct WorkList: View {
     let cache: AuthenticatedCoverCache
     let onSelect: (String) -> Void
     var onAppearWork: ((String) -> Void)?
+    var coverWidth: CGFloat = 56
+    var titleLines = 2
+    var rowSpacing: CGFloat = .space1
 
     @Environment(\.appTheme) private var theme
 
@@ -274,20 +277,23 @@ struct WorkList: View {
                             managementTarget: .book(work.id, work.title, completed: work.completed),
                             progress: work.progress
                         )
-                        .frame(width: 56)
+                        .frame(width: coverWidth)
                         VStack(alignment: .leading, spacing: .spaceHalf) {
-                            BookIdentityTitle(title: work.title, lines: 2)
-                            Text(work.displayAuthor)
-                                .appTextStyle(.label)
-                                .foregroundStyle(theme.textSecondary)
-                                .lineLimit(1)
+                            BookIdentityTitle(title: work.title, lines: titleLines)
+                            if !work.displayAuthor.isEmpty {
+                                Text(work.displayAuthor)
+                                    .appTextStyle(.label)
+                                    .foregroundStyle(theme.textSecondary)
+                                    .lineLimit(2)
+                            }
                         }
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.forward")
+                            .font(.system(size: CGFloat(PanelMetrics.settingChevronSize)))
                             .foregroundStyle(theme.textTertiary)
                             .accessibilityHidden(true)
                     }
-                    .padding(.vertical, .space1)
+                    .padding(.vertical, rowSpacing)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
@@ -345,7 +351,7 @@ struct PaginationStatusView: View {
             } else if hasError {
                 HStack(spacing: .space1Half) {
                     Image(systemName: "wifi.exclamationmark")
-                        .font(.title3)
+                        .font(.system(size: CGFloat(PanelMetrics.settingIconSize)))
                         .foregroundStyle(theme.textTertiary)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: .spaceHalf) {
@@ -387,8 +393,8 @@ struct ContentListRow<Cover: View, Actions: View, Description: View>: View {
         .aspectRatio(BookCoverLayout.aspectRatio, contentMode: .fit)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: .spaceHalf) {
-                Text(title).appTextStyle(.headline).foregroundStyle(theme.textPrimary)
-                    .lineLimit(1).truncationMode(.tail)
+                Text(title).appTextStyle(.callout).foregroundStyle(theme.textPrimary)
+                    .lineLimit(2).truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: .spaceHalf) { description() }
                     .appTextStyle(.caption).foregroundStyle(theme.textSecondary)

@@ -12,9 +12,9 @@ export async function visibleReaderFrame(page: Page) {
   return frame;
 }
 
-export async function revealReaderControls(page: Page): Promise<void> {
+export async function revealReaderControls(page: Page, appearanceLabel = '外观'): Promise<void> {
   const frame = await visibleReaderFrame(page);
-  const appearance = page.getByRole('button', { name: '外观', exact: true });
+  const appearance = page.getByRole('button', { name: appearanceLabel, exact: true });
   if (await appearance.isVisible()) return;
   const bounds = await frame.boundingBox();
   if (!bounds) throw new Error('READIUM_FRAME_BOUNDS_MISSING');

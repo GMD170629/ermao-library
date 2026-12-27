@@ -8,6 +8,61 @@ import XCTest
 final class ReaderPersistenceTests: XCTestCase {
     private var temporaryRoot: URL!
 
+    func testSearchOptionsMatchReaderExamples() async throws {
+        struct Example: Decodable {
+            let source: String
+            let keyword: String
+            let caseSensitive: Bool?
+            let exact: Bool?
+            let hits: [String]
+        }
+        let url = try XCTUnwrap(Bundle(for: ReaderPersistenceTests.self)
+            .url(forResource: "reader-text-search-v1", withExtension: "json"))
+        let examples = try JSONDecoder().decode([Example].self, from: Data(contentsOf: url))
+        let search = IosReaderLiteralSearch()
+        for example in examples {
+            let options = SearchOptions(caseSensitive: example.caseSensitive ?? false, exact: example.exact ?? false)
+            let matches = await search.findRanges(of: example.keyword, options: options, in: example.source, language: nil)
+            XCTAssertEqual(matches.map { String(example.source[$0]) }, example.hits, example.source)
+        }
+    }
+
+    func testSharedAnnotationKeepsItsReadiumLocatorAndCommentOnReopen() throws {
+        let fixture = try XCTUnwrap(Bundle(for: ReaderPersistenceTests.self)
+            .url(forResource: "reader-annotations-v1", withExtension: "json"))
+        let sample = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fixture)) as? [String: Any])
+        let id = try XCTUnwrap(sample["id"] as? String)
+        let value = try XCTUnwrap(sample["value"] as? [String: Any])
+        let anchor = try XCTUnwrap(value["anchor"] as? [String: Any])
+        let locatorData = try JSONSerialization.data(withJSONObject: XCTUnwrap(anchor["locator"]))
+        let locator = try Locator(jsonString: String(decoding: locatorData, as: UTF8.self))
+        let quote = try XCTUnwrap(value["quote"] as? String)
+        XCTAssertEqual(locator.text.highlight, quote)
+        let initial = try XCTUnwrap(ReaderMarks.shared.draft(
+            edition: try XCTUnwrap(anchor["edition"] as? String),
+            spine: try XCTUnwrap(anchor["spine"] as? NSNumber).int32Value,
+            offset: try XCTUnwrap(anchor["offset"] as? NSNumber).int32Value,
+            locatorJson: try locator.jsonString(), quote: quote,
+            chapter: try XCTUnwrap(value["chapter"] as? String), now: 1
+        ))
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func notebook() -> ErmaoShared.ReaderNotebook {
+            let storage = IosReaderNoteStorage(serverIdentity: "server", userID: "user", authorizationVersion: 1, defaults: defaults)
+            return ErmaoShared.ReaderNotebook(storage: storage, port: nil, resourceId: "book-text", bookId: "book", title: "Book")
+        }
+        let comment = try XCTUnwrap(value["body"] as? String)
+        let edited = initial.edited(color: "green", style: "underline", body: comment, tags: "夏天", now: 2)
+        XCTAssertTrue(notebook().save(id: id, value: edited))
+        let saved = try XCTUnwrap(notebook().state.notes.first)
+        XCTAssertEqual(saved.value.body, comment)
+        XCTAssertEqual(saved.value.color, "green")
+        let restored = try Locator(jsonString: saved.value.anchor.locatorJson)
+        XCTAssertEqual(restored.locations.cssSelector, locator.locations.cssSelector)
+        XCTAssertEqual(restored.text, locator.text)
+    }
+
     func testComicViewportChoosesLargestVisiblePageAndStableTie() {
         let frames = (0 ..< 1000).map { CGRect(x: 0, y: $0 * 100, width: 80, height: 100) }
         let tie = IosComicNavigatorViewController.visiblePages(in: frames, viewport: CGRect(x: 0, y: 9050, width: 80, height: 100))
@@ -273,10 +328,29 @@ final class ReaderPersistenceTests: XCTestCase {
         let compact = try rows(wide: false, unavailable: [.paragraphindent])
         let ids = Set(compact.map(\.definition.id))
         XCTAssertTrue(ids.isSuperset(of: ["textFlow", "textSpread", "fontSize", "keyboardPageTurn"]))
+        XCTAssertTrue(ids.isSuperset(of: [
+            "brightness", "autoRead", "inputBindings", "statusItems"
+        ]))
         XCTAssertTrue(ids.isDisjoint(with: [
+            "appearanceScope", "preferenceScope",
             "swipePageTurn", "volumeKeyPageTurn", "textPageWidth", "comicSpread", "pdfFit",
             "paragraphIndent", "optimization", "deduplicateIndent", "indentUnindented",
         ]))
+        func panel(_ id: String, sheet: String = "") -> [IosReaderSettingRow] {
+            let sections = ReaderSettingsCatalog.shared.sections.filter { $0.panel == id }
+            return IosReaderSettingGroup.groups(sections: sections, rows: compact, sheet: sheet).flatMap(\.rows)
+        }
+        let appearance = panel("appearance")
+        XCTAssertEqual(appearance.prefix(3).map(\.definition.id), ["brightness", "fontSize", "theme"])
+        XCTAssertEqual(appearance.filter { $0.definition.sheet == "textAppearance" }.count, 1)
+        XCTAssertTrue(panel("appearance", sheet: "textAppearance").contains { $0.definition.id == "quickFontSize" })
+        let root = panel("settings")
+        XCTAssertEqual(root.filter { $0.definition.sheet == "advanced" }.count, 1)
+        XCTAssertEqual(root.filter { $0.definition.sheet == "layout" }.count, 1)
+        XCTAssertTrue(root.contains { $0.definition.id == "inputBindings" && $0.definition.sheet.isEmpty })
+        XCTAssertFalse(root.contains { $0.definition.sheet == "optimization" })
+        XCTAssertTrue(panel("settings", sheet: "advanced").contains { $0.definition.id == "keyboardPageTurn" })
+        XCTAssertEqual(panel("settings", sheet: "layout").map(\.definition.id), ["textFlow", "textSpread"])
         let spacing = try XCTUnwrap(compact.first { $0.definition.id == "letterSpacing" })
         XCTAssertTrue(spacing.options.allSatisfy { (Double($0.value) ?? -1) >= 0 })
         XCTAssertEqual(Double(spacing.value), 0)
@@ -286,6 +360,38 @@ final class ReaderPersistenceTests: XCTestCase {
         let scrolled = Set(try rows(wide: true).map(\.definition.id))
         XCTAssertTrue(scrolled.isSuperset(of: ["textPageWidth", "textFlow", "preservePublisherStyles"]))
         XCTAssertTrue(scrolled.isDisjoint(with: ["textSpread", "letterSpacing", "fontFamily", "lineHeight"]))
+    }
+
+    func testReaderComfortKeepsBookOverridesAndDropsTemporaryEdits() throws {
+        let suite = "reader-layers-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = IosReaderPreferencesStore(serverIdentity: "server", userID: "reader", defaults: defaults)
+        func open() throws -> ReaderPreferenceLayers {
+            ReaderPreferenceLayers(
+                initial: try XCTUnwrap(store.load().sharedPreferences), saved: store.loadLayers(),
+                bookId: "book", screen: "phone"
+            )
+        }
+        let layers = try open()
+        var next = IosReaderPreferences()
+        next.comfort.showTitle = true
+        next.comfort.keys = ["j": "next"]
+        next.comfort.zones = ReaderComfortPolicy.shared.preset(reversed: false, disabled: false, rtl: false)
+        next.fontSize = 21
+        layers.select(value: "book")
+        layers.edit(next: try XCTUnwrap(next.sharedPreferences))
+        layers.select(value: "session")
+        var temporary = next
+        temporary.fontSize = 25
+        layers.edit(next: try XCTUnwrap(temporary.sharedPreferences))
+        XCTAssertTrue(store.saveLayers(layers))
+        XCTAssertEqual(store.load().fontSize, 18)
+        let reopened = try open()
+        let encoded = ReaderPreferencesJson.shared.encode(preferences: reopened.effective)
+        XCTAssertEqual(try IosReaderPreferences(canonicalJSON: encoded), next)
+        IosReaderPreferencesStore.clearNamespace(serverIdentity: "server", userID: "reader", defaults: defaults)
+        XCTAssertNil(store.loadLayers())
     }
 
     func testReaderPreferencesMatchWebDefaultsAndPersistPerServerUser() {

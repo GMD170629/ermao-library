@@ -67,6 +67,15 @@ test('local preferences and global-format reset are account-isolated and make no
     assert.equal(records.get(key), '{invalid');
     assert.equal(writes, writesBeforeFailure);
     assert.equal(events.length, 3);
+    const fonts = [{ id: 'font1', name: 'Imported' }];
+    writeDeviceReaderPreferences('alice', normalizeReaderPreferences({ epub: {
+      fontSize: 24, personal: { fonts, chineseFont: 'font1' }
+    } }));
+    clearDeviceReaderPreferences('alice');
+    const reset = readDeviceReaderPreferences('alice', {});
+    assert.deepEqual(reset.epub.personal.fonts, fonts);
+    assert.equal(reset.epub.personal.chineseFont, '');
+    assert.equal(reset.epub.fontSize, DEFAULT_READER_PREFERENCES.epub.fontSize);
   } finally {
     globalThis.fetch = originalFetch;
     if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);

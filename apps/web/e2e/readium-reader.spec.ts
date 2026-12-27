@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { chromium, expect, test, type BrowserContext, type Page, type Route, type TestInfo } from '@playwright/test';
 import { TextReader, Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js';
 import type { Locator } from '@readium/shared';
 import type { ReaderPreferences } from '@shuku/reader-core';
@@ -24,14 +24,14 @@ type EpubFixtureItem = Readonly<{ href: string; archiveName?: string; title: str
 async function createEpub(items: readonly EpubFixtureItem[] = [
   { href: 'chapter1.xhtml', title: '第一章', body: chapterOne },
   { href: 'chapter2.xhtml', title: '第二章', body: chapterTwo }
-], language: string | null = 'zh-CN', includeToc = true, paddingBytes = 0, includeMimeType = true): Promise<Uint8Array> {
+], language: string | null = 'zh-CN', includeToc = true, paddingBytes = 0, includeMimeType = true, navigation?: string, fixed = false): Promise<Uint8Array> {
   const writer = new ZipWriter(new Uint8ArrayWriter());
   if (includeMimeType) await writer.add('mimetype', new TextReader('application/epub+zip'), { level: 0 });
   await writer.add('META-INF/container.xml', new TextReader('<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'));
   const manifest = items.map((item, index) => `<item id="item-${index}" href="${item.href}" media-type="application/xhtml+xml"/>`).join('');
   const spine = items.map((_item, index) => `<itemref idref="item-${index}"/>`).join('');
-  await writer.add('content.opf', new TextReader(`<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Readium E2E</dc:title>${language ? `<dc:language>${language}</dc:language>` : ''}</metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>${manifest}</manifest><spine>${spine}</spine></package>`));
-  await writer.add('nav.xhtml', new TextReader(`<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>目录</title></head><body><nav epub:type="toc"><ol>${includeToc ? items.map((item) => `<li><a href="${item.href}">${item.title}</a></li>`).join('') : ''}</ol></nav></body></html>`));
+  await writer.add('content.opf', new TextReader(`<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Readium E2E</dc:title>${fixed ? '<meta property="rendition:layout">pre-paginated</meta>' : ''}${language ? `<dc:language>${language}</dc:language>` : ''}</metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>${manifest}</manifest><spine>${spine}</spine></package>`));
+  await writer.add('nav.xhtml', new TextReader(`<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>目录</title></head><body>${navigation ?? `<nav epub:type="toc"><ol>${includeToc ? items.map((item) => `<li><a href="${item.href}">${item.title}</a></li>`).join('') : ''}</ol></nav>`}</body></html>`));
   for (const item of items) await writer.add(item.archiveName ?? item.href, new TextReader(item.body));
   if (paddingBytes > 0) await writer.add('padding.bin', new Uint8ArrayReader(new Uint8Array(paddingBytes)), { level: 0 });
   return writer.close();
@@ -130,9 +130,10 @@ async function setReaderLayout(
   epub: Partial<ReaderPreferences['epub']>,
   display?: Partial<ReaderPreferences['display']>
 ) {
-  await page.addInitScript(settings => localStorage.setItem(
-    'shuku:reader:device-defaults:user-e2e', JSON.stringify(settings)
-  ), { schemaVersion: 6, epub, display });
+  await page.addInitScript(settings => {
+    // A newly loaded Readium chapter must not overwrite settings changed in the reader.
+    if (window === window.top) localStorage.setItem('shuku:reader:device-defaults:user-e2e', JSON.stringify(settings));
+  }, { schemaVersion: 6, epub, display });
 }
 
 async function installReaderRoutes(
@@ -220,6 +221,27 @@ test('empty authored TOC preserves readable body without synthesizing chapters',
   const panel = page.locator('[data-reader-panel-surface="true"]');
   await expect(panel.getByText('暂无可跳转章节')).toBeVisible();
   await expect(panel.getByRole('button', { name: '第一章', exact: true })).toHaveCount(0);
+});
+
+test('desktop reader panels share dimensions and keep the bottom bar in place', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.use.isMobile === true);
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await installReaderRoutes(page);
+  await page.goto('/reader/epub-resource');
+  await visibleReadiumFrame(page);
+  await revealReaderControls(page);
+  const panel = page.locator('[data-reader-panel-surface]');
+  const bar = page.locator('[data-reader-console-controls]');
+  let firstPosition: number | undefined;
+  for (const name of ['目录', '笔记', '外观', '阅读设置']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await expect(panel).toHaveCSS('width', '576px');
+    await expect(panel).toHaveCSS('height', '728px');
+    const position = (await bar.boundingBox())!.y;
+    firstPosition ??= position;
+    expect(position).toBeCloseTo(firstPosition, 0);
+    await expect(panel.locator('select')).toHaveCount(0);
+  }
 });
 
 test('captures the 411x914 Web mobile Reader parity states with a populated EPUB directory', async ({ page }, testInfo) => {
@@ -316,6 +338,27 @@ test('Readium sanitizes active EPUB content and never lets authored content init
   await expect.poll(() => authoredNetworkRequests).toBe(0);
   expect(requests.filter((path) => path === '/api/assets/epub-asset')).toHaveLength(1);
   expect(requests.filter((path) => /\/publication\/(?:manifest|positions|chapter)/.test(path))).toEqual([]);
+});
+
+test('dragging the progress slider shows a percentage until release', async ({ page }) => {
+  await installReaderRoutes(page);
+  await page.goto('/reader/epub-resource');
+  await visibleReadiumFrame(page);
+  await revealReaderControls(page);
+  const slider = page.getByRole('slider', { name: '阅读进度' });
+  await expect(slider).toBeVisible();
+  await slider.hover();
+  const box = (await slider.boundingBox())!;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width * 0.25, y);
+  await page.mouse.down();
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toHaveText(/^2[0-9]%$/);
+  await page.mouse.move(box.x + box.width * 0.75, y, { steps: 5 });
+  await expect(tip).toHaveText(/^7[0-9]%$/);
+  await page.mouse.up();
+  await expect(tip).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '返回原位置' })).toBeVisible();
 });
 
 test('Readium progress advances while paging inside the same chapter', async ({ page }) => {
@@ -560,6 +603,13 @@ for (const direction of ['next', 'previous'] as const) {
   });
 }
 
+async function changeReaderFlow(page: Page, name: string) {
+  await page.getByRole('button', { name: '排版', exact: true }).click();
+  const group = page.getByRole('group', { name: '阅读方式' });
+  await group.getByRole('button', { name, exact: true }).click();
+  await page.getByRole('button', { name: '返回阅读设置' }).click();
+}
+
 test('Readium keeps the same body gutters when switching between paginated and scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await installReaderRoutes(page);
@@ -574,7 +624,7 @@ test('Readium keeps the same body gutters when switching between paginated and s
   expect(paginated.right).toBeCloseTo(paginated.left, 0);
   await revealReaderControls(page);
   await page.getByRole('button', { name: '阅读设置', exact: true }).click();
-  await page.getByRole('group', { name: '阅读方式' }).getByRole('button', { name: '滚动', exact: true }).click();
+  await changeReaderFlow(page, '滚动');
   await page.getByRole('button', { name: '关闭面板', exact: true }).click();
   frame = await visibleReadiumFrame(page);
   await expect.poll(() => frame.contentFrame().locator('html').evaluate(root => root.style.getPropertyValue('--USER__view'))).toBe('readium-scroll-on');
@@ -655,8 +705,15 @@ test('Readium iframe routes center and jittered edge mouse taps without leaving 
   await expect(frame.contentFrame().locator('#short-title')).toBeVisible();
   await expect(page.getByRole('button', { name: '外观' })).toBeHidden();
 
-  const textBounds = await frame.contentFrame().locator('#short-opening').boundingBox();
-  if (!textBounds) throw new Error('READIUM_TEXT_BOUNDS_MISSING');
+  // The paragraph wraps on phones. Its midpoint can fall between two lines
+  // or in the indentation, so start a real drag on the first row of glyphs.
+  const textBounds = await frame.contentFrame().locator('#short-opening').evaluate((element, frameBounds) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const rect = range.getClientRects()[0];
+    if (!rect) throw new Error('READIUM_TEXT_BOUNDS_MISSING');
+    return { x: frameBounds.x + rect.left, y: frameBounds.y + rect.top, width: rect.width, height: rect.height };
+  }, bounds);
   await page.mouse.move(textBounds.x + 6, textBounds.y + textBounds.height / 2);
   await page.mouse.down();
   await page.mouse.move(textBounds.x + Math.min(180, textBounds.width - 6), textBounds.y + textBounds.height / 2);
@@ -786,6 +843,7 @@ test.describe('Readium native touch input', () => {
     const rtl = page.getByRole('group', { name: '阅读方向' }).getByRole('button', { name: '右至左', exact: true });
     await rtl.click();
     await expect(rtl).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: '返回阅读设置' }).click();
     await page.getByRole('button', { name: '关闭面板', exact: true }).click();
     await drag(0.2, 0.8, 0);
     await expect.poll(async () => Math.abs((await position()).x)).toBe(width);
@@ -813,7 +871,7 @@ test.describe('Readium native touch input', () => {
       await expect.poll(() => page.getByRole('dialog').evaluate((dialog) => dialog.contains(document.activeElement))).toBe(true);
       await page.keyboard.press('Tab');
       await expect(closePanel).toBeFocused();
-      await page.getByRole('group', { name: '阅读方式' }).getByRole('button', { name: '滚动', exact: true }).click();
+      await changeReaderFlow(page, '滚动');
       await page.evaluate(() => {
         const consolePanel = document.querySelector('[data-reader-controller="bottom-console"]')!;
         const observer = new MutationObserver(() => {
@@ -859,7 +917,7 @@ test.describe('Readium native touch input', () => {
       await expect(page.locator('html')).toHaveAttribute('data-test-scroll-boundary-events', '0');
       await revealReaderControls(page);
       await page.getByRole('button', { name: '阅读设置', exact: true }).click();
-      await page.getByRole('group', { name: '阅读方式' }).getByRole('button', { name: '分页', exact: true }).click();
+      await changeReaderFlow(page, '分页');
       await page.getByRole('button', { name: '关闭面板', exact: true }).click();
       const paginated = await visibleReadiumFrame(page);
       await expect.poll(() => paginated.contentFrame().locator('html').evaluate((root) => root.style.getPropertyValue('--USER__view'))).toBe('readium-paged-on');
@@ -948,6 +1006,7 @@ test('Readium centers a constrained paginated surface instead of pinning it to t
     clientY: 420
   });
   await page.getByRole('button', { name: '外观' }).click();
+  await page.getByRole('button', { name: '文字外观' }).click();
   await page.getByRole('slider', { name: '页宽' }).fill('600');
 
   await expect.poll(async () => page.locator('[aria-label="Readium E2E 阅读内容"]').evaluate((container) => {
@@ -1040,6 +1099,7 @@ test('reader keeps scrolling and paging across logout and login on this device',
     await visibleReadiumFrame(page);
     await revealReaderControls(page);
     await page.getByRole('button', { name: '阅读设置', exact: true }).click();
+    await page.getByRole('button', { name: '排版', exact: true }).click();
     const option = page.getByRole('group', { name: '阅读方式' }).getByRole('button', { name: choice, exact: true });
     await option.click();
     await expect(option).toHaveAttribute('aria-pressed', 'true');
@@ -1063,6 +1123,46 @@ test('reader keeps scrolling and paging across logout and login on this device',
   await expect(page.getByRole('button', { name: '退出登录' })).toBeVisible();
 });
 
+test('reader settings and appearance group quick controls and stack their details', async ({ page }, testInfo) => {
+  await installReaderRoutes(page);
+  await page.goto('/reader/epub-resource');
+  await visibleReadiumFrame(page);
+  await revealReaderControls(page);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const capture = (name: string) => page.screenshot({ path: testInfo.outputPath(name + '.png'), scale: 'css', animations: 'disabled' });
+  await button('外观').click();
+  const brightness = page.getByRole('slider', { name: '阅读亮度' });
+  await brightness.fill('68');
+  await expect(brightness).toHaveValue('68');
+  await button('暖色').click();
+  await button('字号增加').click();
+  await expect(page.getByText('19px', { exact: true })).toBeVisible();
+  await capture('reader-appearance');
+  await button('文字外观').click();
+  const typography = page.getByRole('dialog', { name: '文字外观', exact: true });
+  await typography.getByRole('button', { name: '快捷字号 大' }).click();
+  await capture('reader-typography');
+  await page.keyboard.press('Escape');
+  await expect(button('文字外观')).toBeFocused();
+  await expect(page.getByText('22px', { exact: true })).toBeVisible();
+  await button('阅读设置').click();
+  await expect(button('排版')).toHaveCount(1);
+  await expect(page.getByRole('checkbox', { name: '常显时钟' })).toBeEnabled();
+  await expect(page.getByRole('checkbox', { name: '保持屏幕唤醒' })).toBeVisible();
+  await capture('reader-settings');
+  const settings = page.locator('[data-reader-settings]');
+  const target = button('排版');
+  await target.scrollIntoViewIfNeeded();
+  const scrollTop = await settings.evaluate((node) => node.scrollTop);
+  await target.click();
+  const layout = page.getByRole('dialog', { name: '排版', exact: true });
+  await expect(layout.getByRole('group', { name: '阅读方式' })).toBeVisible();
+  await capture('reader-layout');
+  await layout.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(target).toBeFocused();
+  await expect(settings).toHaveJSProperty('scrollTop', scrollTop);
+});
+
 test('narrow reader settings keep option labels and buttons inside the panel', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await installReaderRoutes(page);
@@ -1070,6 +1170,8 @@ test('narrow reader settings keep option labels and buttons inside the panel', a
   await visibleReadiumFrame(page);
   await revealReaderControls(page);
   await page.getByRole('button', { name: '阅读设置' }).click();
+  const trigger = page.getByRole('button', { name: '进度显示', exact: true });
+  await trigger.click();
   const progress = page.getByRole('group', { name: '进度显示' });
   await expect(progress.getByRole('button', { name: '当前位置' })).toBeVisible();
   await expect.poll(() => progress.evaluate(group => {
@@ -1079,6 +1181,9 @@ test('narrow reader settings keep option labels and buttons inside the panel', a
       return label.scrollWidth > label.clientWidth || rect.left < bounds.left || rect.right > bounds.right;
     }).map(label => label.textContent);
   })).toEqual([]);
+  await progress.getByRole('button', { name: '当前位置' }).click();
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAccessibleDescription('当前位置');
 });
 
 test('Readium settings expose scrolling, auto spread and publisher styles with truthful context states', async ({ page }) => {
@@ -1101,6 +1206,8 @@ test('Readium settings expose scrolling, auto spread and publisher styles with t
   await revealReaderControls(page);
   await page.getByRole('button', { name: '阅读设置' }).click();
 
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('排版').click();
   const flow = page.getByRole('group', { name: '阅读方式' });
   await expect(flow.getByRole('button', { name: '分页' })).toHaveAttribute('aria-pressed', 'true');
   await flow.getByRole('button', { name: '滚动' }).click();
@@ -1115,13 +1222,17 @@ test('Readium settings expose scrolling, auto spread and publisher styles with t
   await spread.getByRole('button', { name: '双页' }).click();
   await expect(spread.getByRole('button', { name: '双页' })).toHaveAttribute('aria-pressed', 'true');
 
+  await button('返回阅读设置').click();
+  await button('翻页设置').click();
   const animation = page.getByRole('group', { name: '动画' });
-  await expect(animation.getByRole('button', { name: '平移' })).toBeDisabled();
-  await expect(animation.getByRole('button', { name: '关闭' })).toBeDisabled();
+  await expect(animation.getByRole('button', { name: '平移' })).toBeEnabled();
+  await animation.getByRole('button', { name: '动画 关闭', exact: true }).click();
+  await expect(animation.getByRole('button', { name: '动画 关闭', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
   const swipe = page.getByRole('checkbox', { name: /滑动翻页/ });
   await expect(swipe).toBeChecked();
   await expect(swipe).toBeDisabled();
+  await button('返回阅读设置').click();
 
   await page.getByRole('button', { name: '高级设置', exact: true }).click();
   const readingProgression = page.getByRole('group', { name: '阅读方向' });
@@ -1132,6 +1243,8 @@ test('Readium settings expose scrolling, auto spread and publisher styles with t
   await expect(writingMode.getByRole('button', { name: '横排' })).toHaveAttribute('aria-pressed', 'true');
   await writingMode.getByRole('button', { name: '竖排' }).click();
   await expect(writingMode.getByRole('button', { name: '竖排' })).toHaveAttribute('aria-pressed', 'true');
+  await button('返回阅读设置').click();
+  await button('排版').click();
   await expect(flow.getByRole('button', { name: '分页' })).toBeDisabled();
   await expect(spread.getByRole('button', { name: '单页' })).toBeDisabled();
   const verticalModeHints = page.getByText('竖排模式使用滚动阅读');
@@ -1141,6 +1254,8 @@ test('Readium settings expose scrolling, auto spread and publisher styles with t
   await expect.poll(() => verticalFrame.contentFrame().locator('html').evaluate(
     (root) => getComputedStyle(root).writingMode
   )).toContain('vertical');
+  await button('返回阅读设置').click();
+  await button('高级设置').click();
   await readingProgression.getByRole('button', { name: '左至右', exact: true }).click();
   await expect(readingProgression.getByRole('button', { name: '左至右', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const verticalLtrFrame = await visibleReadiumFrame(page);
@@ -1149,8 +1264,12 @@ test('Readium settings expose scrolling, auto spread and publisher styles with t
   )).toContain('vertical');
   await writingMode.getByRole('button', { name: '横排' }).click();
   await expect(writingMode.getByRole('button', { name: '横排' })).toHaveAttribute('aria-pressed', 'true');
+  await button('返回阅读设置').click();
+  await button('排版').click();
   await expect(flow.getByRole('button', { name: '分页' })).toBeEnabled();
   await expect(spread.getByRole('button', { name: '双页' })).toBeEnabled();
+  await button('返回阅读设置').click();
+  await button('高级设置').click();
   const publisher = page.getByRole('checkbox', { name: /出版方样式/ });
   await expect(publisher).toBeEnabled();
   await expect(publisher).not.toBeChecked();
@@ -1159,7 +1278,7 @@ test('Readium settings expose scrolling, auto spread and publisher styles with t
   await expect(page.getByText('保留出版方行高', { exact: true })).toHaveCount(0);
   await expect(page.getByText('允许出版方颜色', { exact: true })).toHaveCount(0);
   await expect(page.getByText('允许出版方字体', { exact: true })).toHaveCount(0);
-  await expect(page.locator('#reader-advanced-settings')).toHaveCSS('opacity', '1');
+  await expect(page.getByRole('dialog', { name: '高级设置' })).toBeVisible();
   const publisherLabel = page.getByText('出版方样式', { exact: true });
   await publisherLabel.scrollIntoViewIfNeeded();
   await expect(publisherLabel).toBeInViewport();
@@ -1170,7 +1289,7 @@ test('Readium settings expose scrolling, auto spread and publisher styles with t
   await page.screenshot({ path: 'test-results/reader-settings-publisher-master.png' });
 });
 
-test('reader night and black palettes reach the toolbar, panel and publication', async ({ page }, testInfo) => {
+test('reader day and night palettes remember the last selection for each appearance', async ({ page }, testInfo) => {
   await installReaderRoutes(page);
   await page.goto('/reader/epub-resource');
   const frame = await visibleReadiumFrame(page);
@@ -1199,7 +1318,7 @@ test('reader night and black palettes reach the toolbar, panel and publication',
   await page.getByRole('button', { name: '外观' }).click();
   await page.getByText('跟随系统明暗', { exact: true }).click();
   await page.emulateMedia({ colorScheme: 'dark' });
-  await expect(shell).toHaveAttribute('data-reader-theme', 'night');
+  await expect(shell).toHaveAttribute('data-reader-theme', 'black');
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(shell).toHaveAttribute('data-reader-theme', 'day');
   await expect(shell).toHaveCSS('color-scheme', 'light');
@@ -1269,7 +1388,7 @@ test('Reader deletes a failed original transfer and retries it from zero', async
   expect(originalRequests).toHaveLength(2);
 });
 
-test('HTTP original download commits bounded chunks before EOF and a closed page restarts from zero', async ({ page, context, baseURL }) => {
+test('HTTP original download commits bounded chunks before EOF and resumes the same version after closing', async ({ page, context, baseURL }) => {
   const epub = await createEpub(undefined, 'zh-CN', true, 4 * 1024 * 1024);
   const firstBytes = 2 * 1024 * 1024;
   let transfers = 0;
@@ -1331,7 +1450,13 @@ test('HTTP original download commits bounded chunks before EOF and a closed page
     await reopened.route('**/api/**', async (route) => {
       if (new URL(route.request().url()).pathname === '/api/assets/epub-asset') {
         restarted += 1;
-        expect(route.request().headers().range).toBeUndefined();
+        expect(route.request().headers().range).toBe('bytes=' + firstBytes + '-');
+        expect(route.request().headers()['x-asset-version']).toBe(epub.byteLength + ':1234');
+        return route.fulfill({ status: 206, contentType: 'application/epub+zip', headers: {
+          'Content-Length': String(epub.byteLength - firstBytes),
+          'X-Asset-Version': epub.byteLength + ':1234',
+          'Content-Range': 'bytes ' + firstBytes + '-' + (epub.byteLength - 1) + '/' + epub.byteLength
+        }, body: Buffer.from(epub.subarray(firstBytes)) });
       }
       return fulfillApi(route, null, 0, [], epub);
     });
@@ -1402,9 +1527,17 @@ test('Readium speech retains the selected speed and continues in the mini player
   await expect(frame.contentFrame().getByText('第二章正文。')).toBeVisible();
   await revealReaderControls(page);
   await page.getByRole('button', { name: '阅读设置', exact: true }).click();
+  await page.getByRole('button', { name: '听书', exact: true }).click();
   await page.getByRole('button', { name: '语速增加' }).click();
-  await expect(page.getByText('1.1×', { exact: true })).toBeVisible();
-  await expect(page.getByRole('combobox', { name: '音色' })).toBeVisible();
+  const listening = page.getByRole('dialog', { name: '听书', exact: true });
+  await expect(listening.getByText('1.1×', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '音色', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '音色' }).getByRole('button', { name: '默认音色' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '返回听书' })).toBeVisible();
+  await page.getByRole('dialog', { name: '音色' }).getByRole('button', { name: '默认音色' }).click();
+  await expect(listening.getByRole('button', { name: '音色', exact: true })).toBeFocused();
+  await listening.getByRole('button', { name: '返回阅读设置' }).click();
+  await expect(page.getByRole('button', { name: '听书', exact: true })).toHaveAccessibleDescription('1.1×');
   await page.getByRole('button', { name: '关闭面板', exact: true }).click();
   await page.getByRole('button', { name: '开始朗读' }).click();
   const body = page.locator('body');
@@ -1459,7 +1592,7 @@ test('Readium speech reports an image-only page without silently skipping ahead'
   await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
 });
 
-test('Readium speech is only started inside the reader', async ({ page }) => {
+test('Readium speech starts once from book details and never replays on refresh', async ({ page }) => {
   await installSpeechEngine(page);
   await installReaderRoutes(page);
   const { book, resource } = readerBootstrap(null).data;
@@ -1471,11 +1604,1567 @@ test('Readium speech is only started inside the reader', async ({ page }) => {
   await page.goto('/books/book-epub');
   const read = page.getByRole('button', { name: /开始阅读|继续阅读/ }).first();
   await expect(read).toBeVisible();
-  await expect(page.getByRole('button', { name: '听书', exact: true })).toHaveCount(0);
-  await read.click();
+  await page.getByRole('button', { name: '朗读', exact: true }).first().click();
+  await visibleReadiumFrame(page);
+  await expect(page.locator('body')).toHaveAttribute('data-spoken', '第一章 Readium 验收');
+  await page.reload();
   await visibleReadiumFrame(page);
   await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
+});
+
+test('fixed EPUB keeps its authored pages and ignores reflow-only settings', async ({ page }) => {
+  const { DEFAULT_READER_PREFERENCES } = await import('@shuku/reader-core');
+  await setReaderLayout(page, { design: {
+    ...DEFAULT_READER_PREFERENCES.epub.design, ruby: false, customMargins: true, marginTop: 48, wordSpacing: 0.25
+  } });
+  const body = chapterTwo.replace('<head>', '<head><meta name="viewport" content="width=600,height=800"/>')
+    .replace('</p>', '<ruby>中<rt>zhong</rt></ruby></p>');
+  const epub = await createEpub([{ href: 'chapter2.xhtml', title: '第二章', body }], 'zh-CN', true, 0, true, undefined, true);
+  await page.route('**/api/**', (route) => fulfillApi(route, null, 0, [], epub));
+  await page.goto('/reader/epub-resource');
+  const frame = (await visibleReadiumFrame(page)).contentFrame();
+  await expect(frame.locator('#chapter-two')).toBeVisible();
+  await expect(frame.locator('rt')).not.toHaveCSS('display', 'none');
+  await expect(frame.locator('body')).not.toHaveCSS('padding-top', '48px');
+  // The first fixed page can occupy just the right half of a spread.
+  const viewport = page.viewportSize()!;
+  const bounds = (await (await visibleReadiumFrame(page)).boundingBox())!;
+  const left = Math.max(viewport.width / 3, bounds.x);
+  const right = Math.min(viewport.width * 2 / 3, bounds.x + bounds.width);
+  await page.mouse.click((left + right) / 2, viewport.height / 2);
+  await expect(page.getByRole('button', { name: '外观', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '阅读设置', exact: true }).click();
+  await page.getByRole('button', { name: '高级设置', exact: true }).click();
+  await expect(page.getByText('显示注音', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('分开调整四边', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '单词间距增加' })).toHaveCount(0);
+});
+
+test('typography changes render on the same page without moving the bookmark', async ({ page }, testInfo) => {
+  const body = chapterOne.replace('<p id="opening">', '<p id="leading" style="text-indent:2em">　　有空格的段落。</p><p id="opening" style="text-indent:0">')
+    .replace('</body>', '<p id="mix">Hello Readium 书页</p><ruby>中<rt>zhong</rt></ruby><blockquote><p id="quoted">引文</p></blockquote></body>');
+  const writes = await installReaderRoutes(page, null, 0, [{ href: 'chapter.xhtml', title: '第一章', body }]);
+  await page.goto('/reader/epub-resource');
+  const frame = (await visibleReadiumFrame(page)).contentFrame();
+  await expect.poll(() => writes.length).toBeGreaterThan(0);
+  const initial = writes.length;
+  const opening = frame.locator('#opening');
+  await expect(frame.locator('#leading')).toHaveCSS('text-indent', '0px');
+  await expect(frame.locator('#leading')).toHaveText('有空格的段落。');
+  await expect(frame.locator('#quoted')).not.toHaveAttribute('data-shuku-smart-paragraph');
+  await expect.poll(() => opening.evaluate((p) => parseFloat(getComputedStyle(p).textIndent))).toBeGreaterThan(0);
   await revealReaderControls(page);
-  await page.getByRole('button', { name: '开始朗读' }).click();
-  await expect(page.locator('body')).toHaveAttribute('data-spoken', '第一章 Readium 验收');
+  await page.getByRole('button', { name: '阅读设置', exact: true }).click();
+  await page.getByRole('button', { name: '高级设置', exact: true }).click();
+  await page.getByRole('group', { name: '文本对齐' }).getByRole('button', { name: '居中' }).click();
+  await expect(opening).toHaveCSS('text-align', 'center');
+  await page.getByText('显示注音', { exact: true }).click();
+  await expect(frame.locator('rt')).toHaveCSS('display', 'none');
+  await expect(page.getByRole('button', { name: /调整前|调整后|撤销调整/ })).toHaveCount(0);
+  const keyboard = page.getByRole('checkbox', { name: '键盘翻页' });
+  await expect(keyboard).toBeChecked();
+  await page.getByText('键盘翻页', { exact: true }).click();
+  await expect(keyboard).not.toBeChecked();
+  await page.getByRole('group', { name: '文本对齐' }).getByRole('button', { name: '右对齐' }).click();
+  await page.getByRole('button', { name: '单词间距增加' }).click();
+  await page.getByText('分开调整四边', { exact: true }).click();
+  await page.getByRole('button', { name: '右边距增加' }).click();
+  await expect(frame.locator('rt')).toHaveCSS('display', 'none');
+  await expect(opening).toHaveCSS('text-align', 'right');
+  await expect(frame.locator('body')).toHaveCSS('padding-right', '18px');
+  await expect.poll(() => opening.evaluate((p) => parseFloat(getComputedStyle(p).wordSpacing))).toBeGreaterThan(0);
+  const advanced = page.getByRole('dialog', { name: '高级设置' });
+  await expect(advanced.getByRole('heading', { name: '高级设置' })).toBeInViewport({ ratio: 1 });
+  await expect(advanced.locator('header').getByRole('button', { name: '关闭', exact: true })).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath('type-settings.png'), animations: 'disabled' });
+  await advanced.getByRole('button', { name: '返回阅读设置' }).click();
+  await expect(page.locator('#reader-panel-title')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: '关闭面板' })).toBeInViewport({ ratio: 1 });
+  expect(writes).toHaveLength(initial);
+  await page.reload();
+  const reopened = (await visibleReadiumFrame(page)).contentFrame();
+  await expect(reopened.locator('#opening')).toHaveCSS('text-align', 'right');
+  await expect(reopened.locator('rt')).toHaveCSS('display', 'none');
+});
+
+test('touch reader expands before scrolling and keeps full-screen paper in standalone mode', async ({ context, baseURL }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile-chrome');
+  await withStandaloneReader(context, baseURL, (app, page) =>
+    verifyStandaloneReader(app, page, testInfo));
+});
+
+test('standalone reader shows the annotation actions and opens the passage', async ({ context, baseURL }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile-chrome');
+  await withStandaloneReader(context, baseURL, async (_, page) => {
+    const { frame, notes } = await openAnnotatedReader(page);
+    const toolbar = await selectReaderPassage(page, '#opening');
+    await toolbar.getByText('划线', { exact: true }).tap();
+    await expect.poll(() => notes.length).toBe(1);
+    await frame.locator('#opening').tap({ position: { x: 72, y: 15 } });
+    const editor = page.getByRole('dialog', { name: '编辑标注' });
+    await expect(editor.locator('.reader-action-row > button')).toHaveText(['删除', '查看原文', '保存']);
+    await page.screenshot({ path: testInfo.outputPath('pwa-editor.png'), animations: 'disabled' });
+    await editor.getByRole('button', { name: '查看原文' }).tap();
+    await expect(editor).toHaveCount(0);
+    await expectReaderTarget(frame, '#opening');
+    expect(notes).toHaveLength(1);
+  });
+});
+
+async function withStandaloneReader(context: BrowserContext, baseURL: string | undefined,
+  run: (app: BrowserContext, page: Page) => Promise<void>) {
+  const app = await chromium.launchPersistentContext('', {
+    channel: 'chrome', headless: true, baseURL, viewport: null, deviceScaleFactor: undefined, isMobile: false, hasTouch: true,
+    ignoreDefaultArgs: ['about:blank'], args: ['--window-size=390,844', '--app=' + new URL('/manifest.webmanifest', baseURL).href]
+  });
+  try {
+    await app.addCookies(await context.cookies());
+    const page = app.pages()[0]!;
+    expect(await page.evaluate(() => matchMedia('(display-mode: standalone)').matches)).toBe(true);
+    await run(app, page);
+  } finally {
+    await app.close();
+  }
+}
+
+async function verifyStandaloneReader(context: BrowserContext, page: Page, testInfo: TestInfo) {
+  const input = await context.newCDPSession(page);
+  await installReaderRoutes(page);
+  await page.goto('/reader/epub-resource');
+  await visibleReadiumFrame(page);
+  await revealReaderControls(page);
+  await page.getByRole('button', { name: '搜索本书' }).tap();
+  const search = page.getByRole('dialog', { name: '搜索本书' });
+  await expect(search.getByRole('textbox')).toBeFocused();
+  await search.getByRole('button', { name: '关闭面板' }).tap();
+  await expect(page.getByRole('button', { name: '搜索本书' })).toBeFocused();
+  await page.getByRole('button', { name: '外观', exact: true }).click();
+  const panel = page.locator('[data-reader-panel-surface]');
+  const footer = page.locator('[data-reader-console-nav]:visible');
+  const box = async (target: typeof panel) => (await target.boundingBox())!;
+  const swipe = async (target: typeof panel, delta: number) => {
+    const bounds = await box(target);
+    const x = bounds.x + bounds.width / 2;
+    const y = bounds.y + bounds.height * (delta < 0 ? 0.7 : 0.5);
+    await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (let step = 1; step <= 6; step++) {
+      await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + delta * step / 6 }] });
+    }
+    await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  await expect(panel).toBeVisible();
+  await panel.evaluate((el) => Promise.all(el.closest('[data-reader-controller]')!.getAnimations().map(a => a.finished)));
+  const top = (await box(panel)).y;
+  const bottom = (await box(footer)).y;
+  await swipe(panel, -140);
+  await expect.poll(async () => (await box(panel)).y).toBeLessThan(40);
+  expect(Math.abs((await box(footer)).y - bottom)).toBeLessThan(2);
+  await expect(page.getByRole('button', { name: '新建主题', exact: true })).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath('pwa-appearance.png'), scale: 'css', animations: 'disabled' });
+  const choices = page.getByRole('button', { name: '纸张与背景', exact: true });
+  await choices.click();
+  await page.screenshot({ path: testInfo.outputPath('paper-choices.png'), scale: 'css', animations: 'disabled' });
+  await page.getByRole('button', { name: '晚霞', exact: true }).click();
+  const layer = page.locator('[data-reader-shell] > [data-reader-paper]');
+  await expect(layer).toHaveAttribute('data-reader-paper', 'dusk');
+  expect(await box(layer)).toEqual(await box(page.locator('[data-reader-shell]')));
+  await choices.click();
+  const picker = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: '从相册选择' }).click();
+  await (await picker).setFiles({ name: 'paper.png', mimeType: 'image/png', buffer: await page.screenshot() });
+  await expect(layer).toHaveAttribute('data-reader-paper', 'image');
+  await expect(layer).toHaveCSS('opacity', '0.24');
+  await page.getByRole('button', { name: '阅读设置', exact: true }).tap();
+  await page.screenshot({ path: testInfo.outputPath('pwa-settings.png'), scale: 'css', animations: 'disabled' });
+  const trigger = page.getByRole('button', { name: '高级设置', exact: true });
+  await trigger.tap();
+  const advanced = page.getByRole('dialog', { name: '高级设置', exact: true });
+  const list = advanced.locator('[data-pwa-scroll]');
+  await expect.poll(() => list.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeGreaterThan(0);
+  // Chromium consumes a tap during momentum scrolling to stop the scroll.
+  const settled = list.evaluate((node) => new Promise<void>((resolve) => {
+    node.addEventListener('scrollend', () => resolve(), { once: true });
+  }));
+  await swipe(list, -180);
+  await settled;
+  await expect.poll(() => list.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+  await advanced.getByRole('button', { name: '返回阅读设置' }).tap();
+  await expect(advanced).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  expect(Math.abs((await box(footer)).y - bottom)).toBeLessThan(2);
+  await page.getByRole('button', { name: '目录', exact: true }).click();
+  await expect(page.locator('[data-reader-panel="toc"]')).toBeVisible();
+  expect((await box(panel)).y).toBeLessThan(40);
+  await swipe(page.locator('[data-reader-handle]'), 140);
+  await expect.poll(async () => Math.abs((await box(panel)).y - top)).toBeLessThan(2);
+  await page.reload();
+  await visibleReadiumFrame(page);
+  await expect(layer).toHaveAttribute('data-reader-paper', 'image');
+  await input.detach();
+}
+
+test('local fonts, custom theme copies and night illustration filters survive reopening', async ({ page }, testInfo) => {
+  await installReaderRoutes(page, null, 0, [{ href: 'one.xhtml', title: '插图', body: chapterOne.replace(
+    '<p id="opening">', '<img id="art" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=" /><a href="#opening">链接</a><p id="opening">'
+  ) }]);
+  await page.goto('/reader/epub-resource');
+  const frame = (await visibleReadiumFrame(page)).contentFrame();
+  await revealReaderControls(page);
+  await page.getByRole('button', { name: '外观', exact: true }).click();
+  await expect(page.getByRole('button', { name: '中英文字体' })).toHaveCount(0);
+  await page.getByRole('button', { name: '字体', exact: true }).click();
+  const bodyFont = page.getByRole('button', { name: '正文字体', exact: true });
+  const latinFont = page.getByRole('button', { name: '英文字体', exact: true });
+  async function pickFont(trigger: typeof bodyFont, name: string) {
+    await trigger.click();
+    await page.getByRole('option', { name, exact: true }).click();
+  }
+  await pickFont(bodyFont, '宋体');
+  await expect(bodyFont).toHaveText('宋体');
+  await expect(latinFont).toHaveText('跟随正文');
+  await expect(page.getByRole('button', { name: '导入本地字体' })).toHaveCount(0);
+  const fileChooser = page.waitForEvent('filechooser');
+  await pickFont(bodyFont, '导入本地字体');
+  await (await fileChooser).setFiles(resolve('public/fonts/reader/kaiti.woff2'));
+  await expect(frame.locator('#opening')).toHaveCSS('font-family', /Shuku Local Chinese/);
+  await expect(bodyFont).toHaveText('kaiti');
+  await pickFont(bodyFont, '楷体');
+  await expect(frame.locator('#opening')).not.toHaveCSS('font-family', /Shuku Local Chinese/);
+  await pickFont(bodyFont, 'kaiti');
+  await expect(frame.locator('#opening')).toHaveCSS('font-family', /Shuku Local Chinese/);
+  await pickFont(latinFont, '衬线体');
+  await page.getByRole('dialog', { name: '字体' }).getByRole('button', { name: '返回外观' }).click();
+  await expect(frame.locator('#opening')).toHaveCSS('font-family', /Shuku Local Latin/);
+  await page.getByRole('button', { name: '夜间', exact: true }).click();
+  await page.getByRole('button', { name: '夜间插图', exact: true }).click();
+  await page.getByRole('button', { name: '压暗', exact: true }).click();
+  await expect(frame.locator('#art')).not.toHaveCSS('filter', 'none');
+  await expect(frame.locator('#opening')).toHaveCSS('filter', 'none');
+  await page.getByRole('button', { name: '夜间插图', exact: true }).click();
+  await page.getByRole('button', { name: '反色', exact: true }).click();
+  await expect(frame.locator('#art')).toHaveCSS('filter', /invert/);
+  await page.getByRole('button', { name: '夜间插图', exact: true }).click();
+  await page.getByRole('button', { name: '原色', exact: true }).click();
+  await expect(frame.locator('#art')).toHaveCSS('filter', 'none');
+  await expect(page.getByRole('button', { name: '自定义主题' })).toHaveCount(0);
+  await page.getByRole('button', { name: '夜间', exact: true }).click({ button: 'right' });
+  await expect(page.getByRole('button', { name: '复制主题' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '删除主题' })).toHaveCount(0);
+  await page.getByRole('button', { name: '取消', exact: true }).click();
+  const paper = page.getByRole('button', { name: '纸张与背景', exact: true });
+  const backdrop = page.locator('[data-reader-shell] > [data-reader-paper]');
+  await paper.click();
+  await page.getByRole('button', { name: '方格', exact: true }).click();
+  await expect(backdrop).toHaveCSS('background-image', /linear-gradient/);
+  await expect(frame.locator('html')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(frame.locator('body')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await paper.click();
+  await page.getByRole('button', { name: '跟随主题', exact: true }).click();
+  await expect(backdrop).toHaveCSS('background-image', 'none');
+  await page.getByRole('button', { name: '新建主题' }).click();
+  await page.getByLabel('主题名称', { exact: true }).fill('星夜');
+  async function chooseColor(label: string, x: number, y: number) {
+    const button = page.getByRole('button', { name: label, exact: true });
+    await button.click();
+    await page.getByRole('slider', { name: '色相' }).click({ position: { x, y } });
+    const color = await button.locator('span').evaluate((node) => getComputedStyle(node).backgroundColor);
+    await button.click();
+    return color;
+  }
+  const background = await chooseColor('背景', 130, 70);
+  const linkColor = await chooseColor('链接', 50, 130);
+  const panelColor = await chooseColor('面板', 115, 98);
+  await page.getByRole('dialog', { name: '新建主题' }).getByRole('button', { name: '纸张与背景' }).click();
+  await page.getByRole('button', { name: '纸纹', exact: true }).click();
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.locator('[data-reader-shell]')).toHaveCSS('background-color', background);
+  await expect(page.locator('html')).toHaveCSS('background-color', background);
+  await expect(backdrop).toHaveCSS('background-image', /radial-gradient/);
+  await expect(frame.locator('a')).toHaveCSS('color', linkColor);
+  const panel = page.locator(await page.evaluate(() => matchMedia('(min-width: 900px)').matches)
+    ? '[data-reader-panel-surface]' : '[data-reader-console-surface]');
+  await expect(panel).toHaveCSS('background-color', panelColor);
+  await expect(page.locator('[data-reader-top-bar]')).toHaveCSS('background-color', panelColor);
+  await expect(page.getByRole('button', { name: '星夜', exact: true })).toHaveText('星');
+  await page.getByRole('button', { name: '星夜', exact: true }).click({ delay: 650 });
+  await page.getByRole('button', { name: '复制主题' }).click();
+  await page.getByLabel('主题名称', { exact: true }).fill('夜读');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('button', { name: '夜读', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.screenshot({ path: testInfo.outputPath('library.png'), animations: 'disabled' });
+  await page.reload();
+  const reopened = (await visibleReadiumFrame(page)).contentFrame();
+  await expect(page.locator('[data-reader-shell]')).toHaveCSS('background-color', background);
+  await expect(page.locator('html')).toHaveCSS('background-color', background);
+  await expect(backdrop).toHaveCSS('background-image', /radial-gradient/);
+  await expect(reopened.locator('#opening')).toHaveCSS('font-family', /Shuku Local Chinese/);
+});
+
+async function openContents(page: Page) {
+  await revealReaderControls(page);
+  await page.getByRole('button', { name: '目录', exact: true }).click();
+  const panel = page.locator('[data-reader-panel="toc"]');
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+// Chromium's IntersectionObserver can return 0 for visible multicolumn
+// fragments. Use the frame's actual painted rects and viewport (no scrolling).
+async function expectReaderTarget(frame: import('@playwright/test').FrameLocator, selector: string, visible = true) {
+  await expect.poll(() => frame.locator(selector).evaluate((node) => [...node.getClientRects()].some((rect) =>
+    rect.width > 0 && rect.height > 0 && rect.left < innerWidth && rect.right > 0 &&
+    rect.top < innerHeight && rect.bottom > 0 && getComputedStyle(node).visibility === 'visible'
+  ))).toBe(visible);
+}
+
+async function openReferenceBook(page: Page, saved = readiumLocator('#a', '第一百二十章 初见')) {
+  const lines = Array.from({ length: 70 }, (_value, i) => '<p>通往雨夜的路 ' + i + '。很长很长。</p>').join('');
+  const one = chapterOne.replace('<body>', '<body xmlns:epub="http://www.idpf.org/2007/ops">')
+    .replace('<h1 id="chapter-title">第一章 Readium 验收</h1>', '<h1 id="a">第一百二十章 初见</h1><p><a epub:type="noteref" id="ref" href="chapter2.xhtml#note">注一</a></p>')
+    .replace('</body>', lines + '<h2 id="middle">第四百章 途中</h2>' + lines + '<h2 id="b">第八百章 雨夜</h2>' + lines + '</body>');
+  const two = chapterTwo.replace('</body>', '<aside role="doc-footnote" id="note"><p>这里是长脚注，<a href="chapter1.xhtml#b">相关章节</a>。</p>' + lines + '</aside></body>');
+  const semantic = ['page-list', 'landmarks', 'loi', 'lot', 'loa', 'lov'].map((role) =>
+    '<nav epub:type="' + role + '"><ol><li><a href="chapter1.xhtml#b">' + (role === 'page-list' ? '399' : role) + '</a></li></ol></nav>').join('');
+  const epub = await createEpub([
+    { href: 'chapter1.xhtml', title: '前卷', body: one }, { href: 'chapter2.xhtml', title: '后卷', body: two }
+  ], 'zh-CN', true, 0, true, '<nav epub:type="toc"><ol><li><span>人物篇</span><ol>' +
+    '<li><a href="chapter1.xhtml#a">第一百二十章 初见</a></li><li><a href="chapter1.xhtml#middle">第四百章 途中</a></li><li><a href="chapter1.xhtml#b">第八百章 雨夜</a></li></ol></li>' +
+    '<li><a href="chapter2.xhtml">注释</a></li></ol></nav>' + semantic);
+  const writes: unknown[] = [];
+  await page.context().route('**/api/**', (route) => fulfillApi(route, progressSnapshot(saved, 12, 'android-e2e', 3), 12, writes, epub));
+  await page.goto('/reader/epub-resource');
+  const frame = (await visibleReadiumFrame(page)).contentFrame();
+  return { writes, frame };
+}
+
+test('long chapter lists center once, virtualize, follow the keyboard and find written chapter numbers', async ({ page }, testInfo) => {
+  const count = 2048;
+  const headings = Array.from({ length: count }, (_, index) => {
+    const number = index + 1;
+    return { id: 'section-' + number, title: '第' + number + '章 山间来信' };
+  });
+  const body = '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>山间来信</title></head><body>'
+    + headings.map(({ id, title }) => '<h2 id="' + id + '">' + title + '</h2><p>清晨过溪，树梢上还有几滴昨夜的雨。</p>').join('')
+    + '</body></html>';
+  const nav = '<nav epub:type="toc"><ol><li><span>正文</span><ol>'
+    + headings.map(({ id, title }) => '<li><a href="long.xhtml#' + id + '">' + title + '</a></li>').join('')
+    + '</ol></li></ol></nav>';
+  const epub = await createEpub([{ href: 'long.xhtml', title: '山间来信', body }], 'zh-CN', true, 0, true, nav);
+  const writes: unknown[] = [];
+  const saved = readiumLocator('#section-800', '第800章 山间来信', 0.39, 'long.xhtml', 120);
+  await page.route('**/api/**', (route) => fulfillApi(route, progressSnapshot(saved, 39, 'ios', 1), 39, writes, epub));
+  await page.goto('/reader/epub-resource');
+  const frame = (await visibleReadiumFrame(page)).contentFrame();
+  await expectReaderTarget(frame, '#section-800');
+  const panel = await openContents(page);
+  const list = panel.locator('[data-reader-contents-list]');
+  const current = list.locator('[aria-current="location"]');
+  await expect(current).toContainText('第800章');
+  await expect.poll(() => current.evaluate((element) => {
+    const viewport = element.closest('[data-reader-contents-list]')!.getBoundingClientRect();
+    const row = element.getBoundingClientRect();
+    return Math.abs(row.top + row.height / 2 - viewport.top - viewport.height / 2);
+  })).toBeLessThan(28);
+  expect(await list.getByRole('listitem').count()).toBeLessThan(40);
+  await expect(current.locator('svg').first()).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('long-chapters.png'), animations: 'disabled', scale: 'css' });
+  await current.focus();
+  await page.keyboard.press('End');
+  await expect(list.getByRole('button', { name: /第2048章/ })).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(list.getByRole('button', { name: /第2047章/ })).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(list.getByRole('button', { name: '正文', exact: true })).toBeFocused();
+  await list.getByRole('button', { name: '折叠 正文', exact: true }).click();
+  await expect(list.getByRole('listitem')).toHaveCount(1);
+  await expect(list.getByRole('button', { name: '展开 正文', exact: true })).toHaveAttribute('aria-expanded', 'false');
+  await panel.getByRole('button', { name: '当前章' }).click();
+  await expect(current).toBeInViewport();
+  await panel.getByLabel('搜索章节名或章号').fill('第一百二十章');
+  await expect(list.getByRole('listitem')).toHaveCount(1);
+  await expect(panel.getByRole('button', { name: /临时查阅|快速翻阅/ })).toHaveCount(0);
+  await panel.getByLabel('搜索章节名或章号').press('Enter');
+  await expectReaderTarget(frame, '#section-120');
+  await expect(page.getByRole('button', { name: '返回原位置' })).toBeVisible();
+  await expect.poll(() => writes.length).toBeGreaterThan(0);
+});
+
+test('rapid chapter jumps offer a single timed return and save the final location', async ({ page }, testInfo) => {
+  const { writes, frame } = await openReferenceBook(page);
+  await expectReaderTarget(frame, '#a');
+  const panel = await openContents(page);
+  await panel.getByRole('button', { name: '折叠全部' }).click();
+  await expect(panel.getByRole('button', { name: /第八百章 雨夜/ })).toHaveCount(0);
+  await panel.getByRole('button', { name: '当前章' }).click();
+  await expect(panel.getByRole('button', { name: /第一百二十章 初见/ })).toBeVisible();
+  await panel.getByRole('button', { name: /第四百章 途中/ }).click();
+  await expectReaderTarget(frame, '#middle');
+  await expect.poll(async () => writes.length ? (await emittedReadiumLocator(writes)).locations.progression ?? 0 : 0).toBeGreaterThan(0);
+  await expect(page.getByRole('button', { name: '返回原位置' })).toHaveCount(0);
+  await openContents(page);
+  await panel.getByLabel('搜索章节名或章号').fill('八百');
+  await panel.getByRole('button', { name: /第八百章 雨夜/ }).click();
+  await expectReaderTarget(frame, '#b');
+  const quickReturn = page.getByRole('button', { name: '返回原位置' });
+  await expect(quickReturn.locator('svg')).toBeVisible();
+  await expect(quickReturn.locator('..').getByRole('button')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: '从这里继续读' })).toHaveCount(0);
+  await expect(page.locator('[data-reader-controller="bottom-console"]')).toHaveCSS('opacity', '0');
+  await page.screenshot({ path: testInfo.outputPath('quick-return.png'), animations: 'disabled' });
+  await expect(page.getByRole('button', { name: '查阅下一页' })).toHaveCount(0);
+  await page.getByRole('button', { name: '返回原位置' }).click();
+  await expectReaderTarget(frame, '#a');
+  await expect(page.getByRole('button', { name: '从这里继续读' })).toHaveCount(0);
+  await expect.poll(async () => (await emittedReadiumLocator(writes)).serialize()).toEqual(readiumLocator('#a', '第一百二十章 初见'));
+  await openContents(page);
+  await panel.getByRole('button', { name: /第四百章 途中/ }).click();
+  await expectReaderTarget(frame, '#middle');
+  await expect(page.getByRole('button', { name: '返回原位置' })).toHaveCount(0);
+  await openContents(page);
+  await panel.getByRole('button', { name: /第八百章 雨夜/ }).click();
+  await expectReaderTarget(frame, '#b');
+  await expect(quickReturn).toBeVisible();
+  await expect(quickReturn).toHaveCount(0, { timeout: 3200 });
+  await expect.poll(async () => (await emittedReadiumLocator(writes)).locations.progression ?? 0).toBeGreaterThan(0.5);
+  await openContents(page);
+  await expect(panel.getByRole('button', { name: /第八百章/ })).toHaveAttribute('aria-current', 'location');
+  await page.getByRole('button', { name: '关闭面板' }).click();
+  await expect(page.getByRole('button', { name: /跳转后退|跳转前进/ })).toHaveCount(0);
+  await expectReaderTarget(frame, '#b');
+});
+
+test('EPUB navigation keeps authored pages and omits landmarks and manual position jumps', async ({ page }) => {
+  const { frame } = await openReferenceBook(page);
+  const panel = await openContents(page);
+  const menu = panel.getByLabel('导航类型');
+  await menu.click();
+  await expect(page.getByRole('option')).toHaveText(['章节', '纸书页码', '插图', '表格', '音频', '视频']);
+  await page.getByRole('option', { name: '纸书页码' }).click();
+  await panel.getByRole('button', { name: '399' }).click();
+  await expectReaderTarget(frame, '#b');
+  await page.getByRole('button', { name: '返回原位置' }).click();
+  await expectReaderTarget(frame, '#a');
+});
+
+test('semantic footnotes open in place, scroll and follow links without writing progress', async ({ page }, testInfo) => {
+  const { frame, writes } = await openReferenceBook(page);
+  await frame.locator('#ref').click();
+  const note = page.getByRole('dialog', { name: '脚注', exact: true });
+  await expect(note.getByText(/这里是长脚注/)).toBeVisible();
+  await note.getByRole('button', { name: '展开脚注' }).click();
+  const scroll = note.locator('[data-pwa-scroll]');
+  expect(await scroll.evaluate((node) => { node.scrollTop = 100; return node.scrollTop; })).toBeGreaterThan(0);
+  await page.screenshot({ path: testInfo.outputPath('footnote.png'), animations: 'disabled' });
+  await note.getByRole('button', { name: '关闭脚注' }).click();
+  await expectReaderTarget(frame, '#a');
+  await frame.locator('#ref').click();
+  await note.getByText('相关章节').click();
+  await expectReaderTarget(frame, '#b');
+  await page.getByRole('button', { name: '返回原位置' }).click();
+  await expectReaderTarget(frame, '#a');
+  await frame.locator('#ref').click();
+  await note.getByRole('button', { name: '查看脚注原文' }).click();
+  await expectReaderTarget(frame, '#note');
+  await page.reload();
+  await visibleReadiumFrame(page);
+  await expectReaderTarget(frame, '#a');
+  expect(writes).toHaveLength(0);
+});
+
+for (const href of ['missing.xhtml', 'chapter1.xhtml']) {
+  test('a stale saved locator preserves context until manual relocation is explicitly confirmed in ' + href, async ({ page }) => {
+    const { writes } = await openReferenceBook(page, readiumLocator('#lost', '原来的段落', 0.1, href));
+    await expect(page.getByText(/原来的段落/)).toBeVisible();
+    await page.getByRole('button', { name: '手动定位' }).click();
+    await page.getByText('第八百章 雨夜', { exact: true }).click();
+    await expect(page.getByRole('button', { name: '从这里继续读' })).toBeVisible();
+    expect(writes).toHaveLength(0);
+    await page.getByRole('button', { name: '从这里继续读' }).click();
+    await expect.poll(() => writes.length).toBe(1);
+  });
+}
+
+test('volumes expand on demand, prepare offline and keep the current book readable on a failed switch', async ({ page }, testInfo) => {
+  const first = await createEpub();
+  const second = await createEpub([
+    { href: 'chapter1.xhtml', title: '回家', body: chapterOne.replace('第一章 Readium 验收', '风雪归人') },
+    { href: 'chapter2.xhtml', title: '后记', body: chapterTwo.replace('第二章正文。', '归家的后记。') }
+  ]);
+  const broken = new TextEncoder().encode('invalid ZIP');
+  const samples = [first, second, broken];
+  const chapters = [readiumLocator('#target', '跨端恢复目标正文。', 0.8), readiumLocator('#chapter-two', '第二章', 0, 'chapter2.xhtml', 2), null];
+  const entries = samples.map((_, index) => ({
+    ...readerBootstrap(null).data.resource, title: ['上卷', '中卷', '下卷'][index]!, id: 'volume-' + index,
+    resourceIndex: index + 1, sortOrder: index, progress: [40, 70, 0][index]!
+  }));
+  const transfers: number[] = [];
+  const writes: unknown[] = [];
+  const previews: number[] = [];
+  let disconnected = false;
+  await page.route('**/api/**', async (route) => {
+    if (disconnected) return route.abort('internetdisconnected');
+    const path = new URL(route.request().url()).pathname;
+    const index = Number(/volume-(\d)/.exec(path)?.[1]);
+    const entry = entries[index];
+    const epub = samples[index];
+    if (!entry || !epub) return fulfillApi(route, null, 0, writes, first);
+    const target = chapters[index];
+    const snapshot = target && progressSnapshot(target, entry.progress, 'ios-e2e', 1);
+    const assetId = entry.id + '-asset';
+    const url = '/api/assets/' + assetId;
+    const asset = { id: assetId, resourceId: entry.id, title: 'Original', sourceNodeId: 'source-' + assetId, role: 'PRIMARY',
+      mimeType: 'application/epub+zip', sourceFormat: 'EPUB', sizeBytes: epub.length, size: epub.length + ' B', mtimeMs: 1234,
+      sortOrder: 0, url, downloadUrl: url + '?download=true' };
+    if (path.endsWith('/bootstrap')) return route.fulfill({ json: { ok: true, data: { ...readerBootstrap(snapshot ?? null).data,
+      resource: entry, resourceUrl: '/api/reader/v5/resources/' + entry.id + '/publication', assets: [asset], availableResources: entries } } });
+    if (path === '/api/resources/' + entry.id) return route.fulfill({ json: { ok: true, data: { resource: { ...entry,
+      importStatus: 'READY', sourceNodeId: 'source-' + entry.id, sizeBytes: epub.length, readable: true, assets: [asset] } } } });
+    if (path.endsWith('/reading-units')) {
+      previews.push(index);
+      return route.fulfill({ json: { ok: true, data: { bookId: entry.bookId, resourceId: entry.id,
+        page: { page: 1, total: 1, pageSize: 50, totalPages: 1 },
+        units: [{ unitType: 'chapter', id: 'chapter-0', title: '回家', navigationKey: 'chapter-0', href: 'chapter1.xhtml', level: 0, sortOrder: 0 }] } } });
+    }
+    if (path === url) {
+      transfers.push(index);
+      return route.fulfill({ status: 200, headers: { 'Content-Length': String(epub.length), 'X-Asset-Version': epub.length + ':1234' },
+        contentType: 'application/epub+zip', body: Buffer.from(epub) });
+    }
+    return fulfillApi(route, snapshot ?? null, entry.progress, writes, epub);
+  });
+  await page.goto('/reader/volume-0');
+  const firstFrame = (await visibleReadiumFrame(page)).contentFrame();
+  await expectReaderTarget(firstFrame, '#target');
+  const panel = await openContents(page);
+  await panel.getByRole('button', { name: '卷册', exact: true }).click();
+  expect(previews).toEqual([]);
+  await expect(panel.getByText('当前卷 · 40%')).toBeVisible();
+  await expect(panel.getByText('整部作品 36.7%')).toBeVisible();
+  await panel.getByLabel('《中卷》的章节').click();
+  await expect(panel.getByText('回家')).toBeVisible();
+  expect(previews).toEqual([1]);
+  expect(transfers).toEqual([0]);
+  await panel.getByRole('button', { name: '下载《中卷》供离线阅读' }).click();
+  await expect(panel.getByText('已离线')).toHaveCount(2);
+  await page.screenshot({ path: testInfo.outputPath('volumes.png'), animations: 'disabled' });
+  await panel.getByRole('button', { name: '下一卷' }).click();
+  await expect(page).toHaveURL(/\/reader\/volume-1$/);
+  await expect(firstFrame.getByText('归家的后记。')).toBeVisible();
+  expect(transfers).toEqual([0, 1]);
+  await openContents(page);
+  await panel.getByRole('button', { name: '卷册', exact: true }).click();
+  await panel.getByRole('button', { name: '下一卷' }).click();
+  await expect(page.getByText('这卷暂时打不开，可继续阅读当前卷。')).toBeVisible();
+  await expect(page).toHaveURL(/\/reader\/volume-1$/);
+  await expect(firstFrame.getByText('归家的后记。')).toBeVisible();
+  await page.getByRole('button', { name: '关闭', exact: true }).click();
+  await panel.getByRole('button', { name: '上一卷' }).click();
+  await expect(page).toHaveURL(/\/reader\/volume-0$/);
+  await expectReaderTarget(firstFrame, '#target');
+  expect(writes).toHaveLength(0);
+
+  disconnected = true;
+  await page.context().setOffline(true);
+  await revealReaderControls(page);
+  await expect(page.getByRole('img', { name: '当前网络不可用' })).toBeVisible();
+  await openContents(page);
+  await panel.getByRole('button', { name: '卷册', exact: true }).click();
+  await expect(panel.getByText('已离线')).toHaveCount(2);
+  await panel.getByLabel('《中卷》的章节').click();
+  await expect(panel.getByText('后记', { exact: true })).toBeVisible();
+  await panel.getByRole('button', { name: '下一卷' }).click();
+  await expect(page).toHaveURL(/\/reader\/volume-1$/);
+  await expect(firstFrame.getByText('归家的后记。')).toBeVisible();
+  await openContents(page);
+  await panel.getByRole('button', { name: '卷册', exact: true }).click();
+  await panel.getByRole('button', { name: '上一卷' }).click();
+  await expect(page).toHaveURL(/\/reader\/volume-0$/);
+  await expectReaderTarget(firstFrame, '#target');
+  expect(writes).toHaveLength(0);
+  expect(transfers).toEqual([0, 1, 2]);
+
+  disconnected = false;
+  await page.context().setOffline(false);
+  await openContents(page);
+  await panel.getByRole('button', { name: '卷册', exact: true }).click();
+  await panel.getByLabel('《中卷》的章节').click();
+  await panel.getByText('回家').click();
+  await expect(page).toHaveURL(/\/reader\/volume-1$/);
+  await expect(firstFrame.getByText('风雪归人')).toBeVisible();
+  await expect.poll(() => writes.length).toBeGreaterThan(0);
+});
+
+test('reconnect outside the reader drains pending bookmark deletions once, without downloading the book', async ({ context, page }) => {
+  const epub = await createEpub();
+  const updates: unknown[][] = [];
+  let remote: unknown[] = [];
+  let downloads = 0;
+  await context.route('**/api/**', (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/bookmarks')) {
+      if (request.method() === 'PUT') {
+        remote = request.postDataJSON().bookmarks;
+        updates.push(remote);
+      }
+      return route.fulfill({ json: { ok: true, data: { bookmarks: remote } } });
+    }
+    if (path === '/api/assets/epub-asset') downloads++;
+    return fulfillApi(route, null, 0, [], epub);
+  });
+  const shelf = await context.newPage();
+  await shelf.goto('/settings');
+  await expect.poll(() => shelf.evaluate(() => sessionStorage.getItem('shuku:session:user-id'))).toBe('user-e2e');
+  await page.goto('/reader/epub-resource');
+  await visibleReadiumFrame(page);
+  await revealReaderControls(page);
+  await expect(page.getByRole('button', { name: '快速添加书签' })).toHaveCount(0);
+  await page.getByRole('button', { name: '笔记', exact: true }).click();
+  await page.getByRole('button', { name: '添加当前位置书签' }).click();
+  await expect.poll(() => remote.length).toBe(1);
+  await context.setOffline(true);
+  await page.getByRole('button', { name: '移除当前位置书签' }).click();
+  await expect(page.getByRole('button', { name: '添加当前位置书签' })).toBeVisible();
+  await page.close();
+  await shelf.bringToFront();
+  await context.setOffline(false);
+  await expect.poll(() => remote.length).toBe(0);
+  expect(updates.map((entries) => entries.length)).toEqual([1, 0]);
+  expect(downloads).toBe(1);
+});
+
+// Opt-in production SW acceptance. Localhost deliberately bypasses the service worker.
+// Use the production server's port for PLAYWRIGHT_BASE_URL and a mapped test origin.
+const pwaOrigin = process.env.READER_PWA_ORIGIN;
+if (pwaOrigin) {
+  test('production reader service worker offline cold start keeps a deleted bookmark through close, reopen and reconnect', async ({ context, page }) => {
+    const publication = await createEpub();
+    let server: unknown[] = [];
+    let offline = false;
+    let transfers = 0;
+    const updates: unknown[][] = [];
+    await context.route('**/api/**', async (route) => {
+      if (offline) return route.abort('internetdisconnected');
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith('/bookmarks')) {
+        if (request.method() === 'PUT') {
+          server = request.postDataJSON().bookmarks;
+          updates.push(server);
+        }
+        return route.fulfill({ json: { ok: true, data: { bookmarks: server } } });
+      }
+      if (path === '/api/assets/epub-asset') transfers++;
+      return fulfillApi(route, null, 0, [], publication);
+    });
+    const path = '/reader/epub-resource';
+    await page.goto(path);
+    await visibleReadiumFrame(page);
+    await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+    // First visit can precede service worker activation. No second online visit is required.
+    await revealReaderControls(page);
+    await expect(page.getByRole('button', { name: '快速添加书签' })).toHaveCount(0);
+    await page.getByRole('button', { name: '笔记', exact: true }).click();
+    await page.getByRole('button', { name: '添加当前位置书签' }).click();
+    await expect.poll(() => server.length).toBe(1);
+    await expect(page.getByRole('button', { name: '移除当前位置书签' })).toBeVisible();
+    offline = true;
+    await context.setOffline(true);
+    await page.getByRole('button', { name: '移除当前位置书签' }).click();
+    await page.getByRole('button', { name: '撤销', exact: true }).click();
+    await page.getByRole('button', { name: '移除当前位置书签' }).click();
+    await expect(page.getByRole('button', { name: '添加当前位置书签' })).toBeVisible();
+    await page.close();
+    const cold = await context.newPage();
+    const errors: string[] = [];
+    cold.on('pageerror', (error) => errors.push(error.message));
+    cold.on('requestfailed', (request) => {
+      if (/\/_next\/static\/|\/vendor\//.test(request.url())) errors.push(request.url());
+    });
+    await cold.goto('/offline', { waitUntil: 'domcontentloaded' });
+    await cold.getByRole('link', { name: /Readium E2E/ }).click();
+    await expect(cold).toHaveURL(/\/offline\?reader=epub-resource$/);
+    const frame = await visibleReadiumFrame(cold);
+    await expect(frame.contentFrame().locator('#opening')).toHaveText('天地玄黄，宇宙洪荒。');
+    await revealReaderControls(cold);
+    await cold.getByRole('button', { name: '笔记', exact: true }).click();
+    await expect(cold.getByRole('button', { name: '添加当前位置书签' })).toBeVisible();
+    expect(server).toHaveLength(1);
+    offline = false;
+    await context.setOffline(false);
+    await expect.poll(() => server.length).toBe(0);
+    expect(updates.map((entries) => entries.length)).toEqual([1, 0]);
+    await cold.reload();
+    await revealReaderControls(cold);
+    await cold.getByRole('button', { name: '笔记', exact: true }).click();
+    await expect(cold.getByRole('button', { name: '添加当前位置书签' })).toBeVisible();
+    expect(transfers).toBe(1);
+    expect(errors).toEqual([]);
+  });
+}
+
+async function openAnnotatedReader(page: Page) {
+  const epub = await createEpub([
+    { href: 'chapter1.xhtml', title: '第一章', body: chapterOne.replace('跨端恢复目标正文', '跨端恢复目标正文。山间来信') },
+    { href: 'chapter2.xhtml', title: '第二章', body: chapterTwo.replace('第二章正文', '第二章正文。山间来信') }
+  ]);
+  const writes: unknown[] = [];
+  const notes: import('../features/reader/v3/notebook').NoteChange[] = [];
+  let bookmarks: import('../features/reader/v3/bookmarks').ReaderBookmark[] = [];
+  // Playwright route handlers can fulfill a request even while Chromium is offline.
+  const context = page.context();
+  let disconnected = false;
+  const setOffline = (offline: boolean) => {
+    disconnected = offline;
+    return context.setOffline(offline);
+  };
+  await context.route('**/api/**', (route) => {
+    if (disconnected) return route.abort('internetdisconnected');
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname === '/api/reader/v5/annotations') {
+      const latest = new Map(notes.map((item) => [item.id, item]));
+      return route.fulfill({ json: { ok: true, data: {
+        items: Array.from(latest.values()).flatMap(({ id, value }) => !value ? [] : [{
+          id, ...value, anchor: undefined, resourceId: 'epub-resource', bookId: 'book-epub', title: 'Readium E2E'
+        }])
+      } } });
+    }
+    if (url.pathname.endsWith('/annotations')) {
+      if (request.method() === 'PUT') {
+        const saved = { ...request.postDataJSON(), revision: notes.length + 1 };
+        notes.push(saved);
+        return route.fulfill({ json: { ok: true, data: { items: [saved] } } });
+      }
+      return route.fulfill({ json: { ok: true, data: {
+        items: notes.filter((item) => item.revision > Number(url.searchParams.get('after')))
+      } } });
+    }
+    if (url.pathname.endsWith('/bookmarks')) {
+      if (request.method() === 'PUT') bookmarks = request.postDataJSON().bookmarks;
+      return route.fulfill({ json: { ok: true, data: { bookmarks } } });
+    }
+    return fulfillApi(route, null, 0, writes, epub);
+  });
+  await page.goto('/reader/epub-resource');
+  const frame = (await visibleReadiumFrame(page)).contentFrame();
+  await expectReaderTarget(frame, '#opening');
+  return { frame, notes, writes, setOffline, bookmarks: () => bookmarks };
+}
+
+test('reader search switches scopes, previews matches and returns without saving a different position', async ({ page }, testInfo) => {
+  const { frame, writes } = await openAnnotatedReader(page);
+  await revealReaderControls(page);
+  await page.getByRole('button', { name: '搜索本书' }).click();
+  const input = page.getByPlaceholder('搜索书中内容');
+  await input.fill('定位');
+  await input.fill('山间来信');
+  const results = page.locator('[data-reader-result]');
+  await expect(results).toHaveCount(2);
+  await page.getByRole('button', { name: '本章', exact: true }).click();
+  await expect(results).toHaveCount(1);
+  await page.getByRole('button', { name: '全书', exact: true }).click();
+  await expect(results).toHaveCount(2);
+  const matchCase = page.getByRole('button', { name: '区分大小写' });
+  const exactMatch = page.getByRole('button', { name: '精确匹配' });
+  await matchCase.click();
+  await expect(matchCase).toHaveAttribute('aria-pressed', 'true');
+  await expect(exactMatch).toHaveAttribute('aria-pressed', 'false');
+  await expect(results).toHaveCount(2);
+  await page.screenshot({ path: testInfo.outputPath('search.png'), animations: 'disabled', scale: 'css' });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: '搜索本书' })).toBeFocused();
+  await page.getByRole('button', { name: '阅读设置' }).click();
+  await page.keyboard.press('Control+f');
+  const search = page.getByRole('dialog', { name: '搜索本书' });
+  await expect(input).toHaveValue('山间来信');
+  await page.screenshot({ path: testInfo.outputPath('stacked-search.png'), animations: 'disabled', scale: 'css' });
+  await search.getByRole('button', { name: '返回阅读设置' }).click();
+  await expect(page.locator('[data-reader-settings]')).toBeVisible();
+  await page.keyboard.press('Control+f');
+  const before = writes.length;
+  await results.first().click();
+  await expectReaderTarget(frame, '#target');
+  await expect(page.getByRole('button', { name: '下一个结果' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('search-preview.png'), animations: 'disabled' });
+  await page.getByRole('button', { name: '下一个结果' }).click();
+  await expectReaderTarget((await visibleReadiumFrame(page)).contentFrame(), '#second-opening');
+  await page.getByRole('button', { name: '返回原位置' }).click();
+  await expectReaderTarget((await visibleReadiumFrame(page)).contentFrame(), '#opening');
+  await expect(page.getByRole('button', { name: '下一个结果' })).toHaveCount(0);
+  expect(writes).toHaveLength(before);
+  await revealReaderControls(page);
+  await page.getByRole('button', { name: '搜索本书' }).click();
+  await page.getByRole('button', { name: '清空搜索' }).click();
+  await expect(page.getByRole('button', { name: '山间来信', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '定位', exact: true })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('search-history.png'), animations: 'disabled', scale: 'css' });
+  await page.getByRole('button', { name: '清除记录' }).click();
+  await expect(page.getByRole('button', { name: '山间来信', exact: true })).toHaveCount(0);
+});
+
+test('reader selection creates a note, opens the mark, saves offline edits and exports the quote', async ({ page }, testInfo) => {
+  const { frame, notes, setOffline } = await openAnnotatedReader(page);
+  const toolbar = await selectReaderPassage(page, '#opening');
+  await page.screenshot({ path: testInfo.outputPath('selection.png'), animations: 'disabled' });
+  await toolbar.getByText('笔记', { exact: true }).click();
+  const editor = page.locator('dialog[open]');
+  await editor.getByLabel('批注', { exact: true }).fill('一段值得重读的文字');
+  await editor.getByLabel('标签', { exact: true }).fill('文学，开篇');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: '放弃', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(editor.getByLabel('标签', { exact: true })).toHaveValue('文学，开篇');
+  await editor.getByRole('button', { name: '书摘图片' }).click();
+  const card = page.getByRole('dialog', { name: '书摘图片' });
+  await expect(card.getByRole('button', { name: '保存图片' })).toBeEnabled();
+  await card.getByRole('button', { name: '返回写笔记' }).click();
+  await expect(editor.getByLabel('批注', { exact: true })).toHaveValue('一段值得重读的文字');
+  await editor.getByRole('button', { name: '绿色' }).click();
+  await page.screenshot({ path: testInfo.outputPath('note-editor.png'), animations: 'disabled' });
+  await editor.getByText('保存', { exact: true }).click();
+  await expect.poll(() => notes.length).toBe(1);
+  expect(notes[0]?.value).toMatchObject({ quote: '天地玄黄，宇宙洪荒。', tags: ['文学', '开篇'], color: 'green' });
+  await expect.poll(() => frame.locator('html').evaluate(() => (CSS.highlights?.size ?? 0) +
+    document.querySelectorAll('[data-readium="true"]').length)).toBeGreaterThan(0);
+  await page.screenshot({ path: testInfo.outputPath('mark.png'), animations: 'disabled' });
+  await frame.locator('#opening').click({ position: { x: 72, y: 15 } });
+  await expect(editor).toBeVisible();
+  const footer = editor.locator('.reader-action-row > button');
+  await expect(footer).toHaveText(['删除', '查看原文', '保存']);
+  await expect(footer.locator('svg')).toHaveCount(3);
+  await page.mouse.move(0, 0);
+  const styles = await footer.evaluateAll((buttons) => buttons.map((button) => {
+    const { backgroundColor, borderRadius, fontSize, fontWeight } = getComputedStyle(button);
+    return [button.clientWidth, button.clientHeight, backgroundColor, borderRadius, fontSize, fontWeight];
+  }));
+  expect(styles[1]).toEqual(styles[0]);
+  expect(styles[2]).toEqual(styles[0]);
+  await page.screenshot({ path: testInfo.outputPath('editor-actions.png'), animations: 'disabled' });
+  await editor.getByRole('button', { name: '删除标注' }).click();
+  await page.getByRole('dialog', { name: '删除标注' }).getByRole('button', { name: '取消' }).click();
+  await expect(editor.getByLabel('批注', { exact: true })).toHaveValue('一段值得重读的文字');
+  await setOffline(true);
+  await editor.getByText('波浪线', { exact: true }).click();
+  await editor.getByLabel('批注', { exact: true }).fill('离线编辑');
+  await editor.getByText('保存', { exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  expect(notes).toHaveLength(1);
+  await revealReaderControls(page);
+  await page.getByRole('button', { name: '笔记', exact: true }).click();
+  await expect(page.locator('[data-reader-panel="notes"]').getByRole('tab')).toHaveText(['书签', '标注']);
+  await page.getByRole('tab', { name: '标注' }).click();
+  await expect(page.locator('[data-reader-note]')).toContainText('离线编辑');
+  await page.getByRole('button', { name: '筛选', exact: true }).click();
+  await page.getByRole('button', { name: '蓝色', exact: true }).click();
+  await expect(page.locator('[data-reader-note]')).toHaveCount(0);
+  await page.getByRole('button', { name: '重置筛选' }).click();
+  await page.getByRole('button', { name: '波浪线', exact: true }).click();
+  await expect(page.locator('[data-reader-note]')).toHaveCount(1);
+  await page.screenshot({ path: testInfo.outputPath('notes.png'), animations: 'disabled', scale: 'css' });
+  await page.getByRole('button', { name: /筛选 · 1/ }).click();
+  await expect(page.locator('[data-reader-note]')).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath('reader-notes.png'), animations: 'disabled', scale: 'css' });
+  await setOffline(false);
+  await expect.poll(() => notes.at(-1)?.value?.style).toBe('wavy');
+  if (testInfo.project.use.isMobile) {
+    await page.locator('[data-reader-note] button').first().click({ delay: 650 });
+    await expect(page.getByRole('menuitem', { name: '编辑标注' })).toBeVisible();
+    await page.getByRole('menuitem', { name: '多选' }).click();
+    await expect(page.getByText('已选 1 条')).toBeVisible();
+  } else {
+    await page.locator('[data-reader-note] button').first().click({ button: 'right' });
+    await expect(page.getByRole('menuitem', { name: '编辑标注' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: '管理', exact: true }).click();
+    await page.getByText('全选', { exact: false }).first().click();
+  }
+  await page.screenshot({ path: testInfo.outputPath('batch.png'), animations: 'disabled', scale: 'css' });
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: '导出 Markdown' }).click();
+  expect((await download).suggestedFilename()).toMatch(/\.md$/);
+  await page.getByRole('button', { name: '删除选中标注' }).click();
+  await page.getByRole('button', { name: '确认删除' }).click();
+  await expect.poll(() => notes.at(-1)?.value).toBeNull();
+});
+
+test('reader bookmark remembers a sentence, supports rename and filters by quote', async ({ page }, testInfo) => {
+  const { bookmarks } = await openAnnotatedReader(page);
+  await revealReaderControls(page);
+  await expect(page.getByRole('button', { name: '快速添加书签' })).toHaveCount(0);
+  await page.getByRole('button', { name: '笔记', exact: true }).click();
+  await page.getByRole('button', { name: '添加当前位置书签' }).click();
+  const undo = page.getByRole('button', { name: '撤销', exact: true });
+  await expect(undo.locator('svg')).toBeVisible();
+  await expect(undo).toHaveText('');
+  await expect(undo).toHaveCount(0, { timeout: 3200 });
+  await expect.poll(() => JSON.stringify(bookmarks()[0]?.position.locator.text)).toContain('Readium');
+  await expect(page.locator('#reader-panel-title').locator('..')).not.toContainText('个书签');
+  await page.getByRole('button', { name: '重命名书签' }).click();
+  await page.getByLabel('书签名称').fill('开篇');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect.poll(() => bookmarks()[0]?.label).toBe('开篇');
+  await page.getByPlaceholder('搜索书签、章节或原文').fill('Readium');
+  await expect(page.getByRole('button', { name: '跳转到书签：开篇' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('reader-bookmarks.png'), animations: 'disabled', scale: 'css' });
+  await page.getByRole('tab', { name: '书签', exact: true }).press('ArrowRight');
+  await expect(page.getByRole('tab', { name: '标注', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('tab', { name: '书签', exact: true })).toBeFocused();
+
+  const item = bookmarks()[0]!;
+  const other = { ...item, id: 'other-device' };
+  const incompatible = { ...item, id: 'unavailable', label: '旧章节',
+    position: { ...item.position, locator: { ...item.position.locator, href: 'no-such-chapter.xhtml' } } };
+  bookmarks().splice(0, 1, incompatible, other);
+  await page.reload();
+  await revealReaderControls(page);
+  await page.getByRole('button', { name: '笔记', exact: true }).click();
+  await expect(page.getByRole('button', { name: '跳转到书签：开篇' })).toBeVisible();
+  await expect(page.getByText('旧章节')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '重命名书签' })).toHaveCount(1);
+  expect(bookmarks()).toHaveLength(2);
+});
+
+async function selectReaderPassage(page: Page, selector: string) {
+  const frame = (await visibleReadiumFrame(page)).contentFrame();
+  await frame.locator(selector).evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+  });
+  const toolbar = page.getByRole('toolbar', { name: '选中文字' });
+  await expect(toolbar).toBeVisible();
+  return toolbar;
+}
+
+test('reader library notes open the passage as a temporary visit', async ({ page }, testInfo) => {
+  const { notes, writes } = await openAnnotatedReader(page);
+  await revealReaderControls(page);
+  await page.getByRole('button', { name: '搜索本书' }).click();
+  await page.getByPlaceholder('搜索书中内容').fill('山间来信');
+  const hits = page.locator('[data-reader-result]');
+  await expect(hits).toHaveCount(2);
+  await hits.last().click();
+  await expectReaderTarget((await visibleReadiumFrame(page)).contentFrame(), '#second-opening');
+  const toolbar = await selectReaderPassage(page, '#second-opening');
+  await toolbar.getByText('划线', { exact: true }).click();
+  await expect.poll(() => notes.length).toBe(1);
+  await page.goto('/notes');
+  await page.getByPlaceholder('搜索书名、书摘、批注或标签').fill('Readium E2E');
+  const link = page.getByRole('link', { name: /第二章正文/ });
+  await expect(link).toBeVisible();
+  await page.getByRole('button', { name: '按时间' }).click();
+  await page.getByRole('menuitem', { name: '按标签' }).click();
+  await expect(page.getByRole('heading', { name: /未加标签/ })).toBeVisible();
+  await page.getByRole('button', { name: '按标签' }).click();
+  await page.getByRole('menuitem', { name: '按图书' }).click();
+  await expect(page.getByRole('heading', { name: /Readium E2E/ })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('library-notes.png'), animations: 'disabled' });
+  await page.getByRole('button', { name: '导出', exact: true }).click();
+  const exportFile = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name: '导出纯文本' }).click();
+  expect((await exportFile).suggestedFilename()).toMatch(/\.txt$/);
+  const before = writes.length;
+  await link.click();
+  await expect(page).toHaveURL(/epub-resource\?note=/);
+  await expect(page.getByRole('button', { name: '返回原位置' })).toBeVisible();
+  await expectReaderTarget((await visibleReadiumFrame(page)).contentFrame(), '#second-opening');
+  await page.getByRole('button', { name: '返回原位置' }).click();
+  await expectReaderTarget((await visibleReadiumFrame(page)).contentFrame(), '#opening');
+  expect(writes).toHaveLength(before);
+});
+
+if (pwaOrigin) {
+  test('production reader service worker keeps a new offline note across a cold start and reconnect', async ({ context, page }) => {
+    const { notes, setOffline } = await openAnnotatedReader(page);
+    await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+    await setOffline(true);
+    const toolbar = await selectReaderPassage(page, '#opening');
+    await toolbar.getByText('笔记', { exact: true }).click();
+    const editor = page.locator('dialog[open]');
+    await editor.getByLabel('批注', { exact: true }).fill('通勤时记下的批注');
+    await editor.getByRole('button', { name: '书摘图片' }).click();
+    const designer = page.getByRole('dialog', { name: '书摘图片' });
+    await expect(designer.getByRole('button', { name: '保存图片' })).toBeEnabled();
+    await designer.getByRole('button', { name: '关闭' }).click();
+    await editor.getByText('波浪线', { exact: true }).click();
+    await editor.getByText('保存', { exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    expect(notes).toHaveLength(0);
+    await page.close();
+    const cold = await context.newPage();
+    await cold.goto('/offline', { waitUntil: 'domcontentloaded' });
+    await cold.getByRole('link', { name: /Readium E2E/ }).click();
+    const frame = (await visibleReadiumFrame(cold)).contentFrame();
+    await expectReaderTarget(frame, '#opening');
+    await revealReaderControls(cold);
+    await cold.getByRole('button', { name: '笔记', exact: true }).click();
+    await cold.getByRole('tab', { name: '标注' }).click();
+    await expect(cold.locator('[data-reader-note]')).toContainText('通勤时记下的批注');
+    await setOffline(false);
+    await expect.poll(() => notes.length).toBe(1);
+    expect(notes[0]?.value).toMatchObject({ body: '通勤时记下的批注', style: 'wavy', quote: '天地玄黄，宇宙洪荒。' });
+  });
+}
+
+test('reader selection searches the selected phrase and exports a quote image', async ({ page }, testInfo) => {
+  await openAnnotatedReader(page);
+  if (!testInfo.project.use.isMobile) {
+    await revealReaderControls(page);
+    await page.getByRole('button', { name: '外观', exact: true }).click();
+    await page.getByRole('button', { name: '夜间', exact: true }).click();
+    await page.getByRole('button', { name: '纸张与背景', exact: true }).click();
+    await page.getByRole('button', { name: '方格', exact: true }).click();
+    await expect(page.locator('[data-reader-shell] > [data-reader-paper]')).toHaveAttribute('data-reader-paper', 'grid');
+    await page.getByRole('button', { name: '关闭面板', exact: true }).click();
+  }
+  let toolbar = await selectReaderPassage(page, '#opening');
+  await toolbar.getByText('搜索', { exact: true }).click();
+  await expect(page.getByPlaceholder('搜索书中内容')).toHaveValue('天地玄黄，宇宙洪荒。');
+  await expect(page.locator('[data-reader-result]')).toHaveCount(1);
+  await page.getByRole('button', { name: '关闭面板', exact: true }).click();
+  toolbar = await selectReaderPassage(page, '#opening');
+  await expect(toolbar.getByRole('button', { name: /带出处复制|分享文字/ })).toHaveCount(0);
+  const openCard = toolbar.getByRole('button', { name: '书摘图片' });
+  await page.evaluate(() => {
+    const draw = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (...args) {
+      if (this.canvas.closest('dialog')) {
+        this.canvas.dataset.drawn = (this.canvas.dataset.drawn ?? '') + args[0] + '\n';
+      }
+      draw.apply(this, args);
+    };
+  });
+  // Keep the native share sheet out of the test process and inspect the file handed to it.
+  await page.evaluate((mobile) => {
+    Object.defineProperty(navigator, 'canShare', { value: () => mobile, configurable: true });
+    if (mobile) Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: async ({ files }: ShareData) => {
+        const file = files![0]!;
+        const bitmap = await createImageBitmap(file);
+        document.body.dataset.sharedImage = [file.type, bitmap.width, bitmap.height].join(',');
+        bitmap.close();
+      }
+    });
+  }, !!testInfo.project.use.isMobile);
+  await openCard.click();
+  const dialog = page.getByRole('dialog', { name: '书摘图片' });
+  const preview = dialog.getByRole('img', { name: /书摘预览/ });
+  const save = dialog.getByRole('button', { name: '保存图片' });
+  await expect(save).toBeEnabled();
+  const current = dialog.getByRole('button', { name: '当前', exact: true });
+  await expect(current).toHaveAttribute('aria-pressed', 'true');
+  const paper = await page.locator('[data-reader-shell="v3"]').evaluate((node) => getComputedStyle(node).backgroundColor);
+  expect(await preview.evaluate((node) => {
+    const ctx = (node as HTMLCanvasElement).getContext('2d')!;
+    return 'rgb(' + Array.from(ctx.getImageData(6, 6, 1, 1).data.slice(0, 3)).join(', ') + ')';
+  })).toBe(paper);
+  if (!testInfo.project.use.isMobile) {
+    expect(await preview.evaluate((node) => {
+      const ctx = (node as HTMLCanvasElement).getContext('2d')!;
+      return ctx.getImageData(1, 6, 1, 1).data[0] > ctx.getImageData(6, 6, 1, 1).data[0];
+    })).toBe(true);
+  }
+  const drawn = await preview.getAttribute('data-drawn');
+  expect(drawn).toContain('《Readium E2E》\nTest\n');
+  expect(drawn).not.toContain('第一章');
+  const original = await preview.evaluate((node) => (node as HTMLCanvasElement).toDataURL());
+  await page.screenshot({ path: testInfo.outputPath('quote-designer.png') });
+  await dialog.getByRole('button', { name: '山岚' }).click();
+  await expect(save).toBeEnabled();
+  expect(await preview.evaluate((node) => (node as HTMLCanvasElement).toDataURL()) === original).toBeFalsy();
+  await current.click();
+  await expect(save).toBeEnabled();
+  expect(await preview.evaluate((node) => (node as HTMLCanvasElement).toDataURL()) === original).toBeTruthy();
+  await dialog.getByRole('button', { name: '星夜' }).click();
+  await dialog.getByRole('button', { name: '大', exact: true }).click();
+  await dialog.getByRole('button', { name: '居中' }).click();
+  await dialog.getByLabel('显示出处').uncheck();
+  await expect(save).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: '星夜' })).toHaveAttribute('aria-pressed', 'true');
+  const updated = await preview.evaluate((node) => (node as HTMLCanvasElement).toDataURL());
+  expect(updated !== original).toBeTruthy();
+  if (testInfo.project.use.isMobile) {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(preview).toBeInViewport();
+    await expect(save).toBeInViewport();
+    await page.screenshot({ path: testInfo.outputPath('quote-landscape.png') });
+    await dialog.getByRole('button', { name: '分享图片' }).click();
+    await expect(page.locator('body')).toHaveAttribute('data-shared-image', 'image/png,1080,1350');
+    return;
+  }
+  const download = page.waitForEvent('download');
+  await save.click();
+  const image = await download;
+  expect(image.suggestedFilename()).toBe('书摘图片.png');
+  await image.saveAs(testInfo.outputPath('quote.png'));
+});
+
+test('reading comfort copies selected device categories and uploads local changes', async ({ page }, testInfo) => {
+  let empty = true;
+  await installReaderRoutes(page);
+  const uploads: Record<string, unknown>[] = [];
+  let finishDownload!: () => void;
+  const downloading = new Promise<void>((resolve) => { finishDownload = resolve; });
+  await page.route('**/api/reader/v5/device-settings**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'PUT') {
+      uploads.push(req.postDataJSON().values);
+      return route.fulfill({ json: { ok: true, data: [] } });
+    }
+    if (req.url().endsWith('/abc123abc')) await downloading;
+    const data = req.url().endsWith('/abc123abc') ? {
+      name: 'Phone', values: { 'epub.fontSize': 24, 'epub.pageMargin': 'wide', 'epub.personal.paperImage': 'paper-id' }
+    } : empty ? [] : [
+      { id: 'abc123abc', name: 'Google Pixel 8 · Phone', updated: Date.now() },
+      { id: 'pc456def', name: 'Win32 · 456def', updated: Date.now() }
+    ];
+    return route.fulfill({ json: { ok: true, data } });
+  });
+  await page.goto('/reader/epub-resource');
+  if (pwaOrigin) await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  await revealReaderControls(page);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await expect.poll(() => uploads.at(-1)?.['epub.fontSize']).toBe(18);
+  const original = uploads.at(-1)!;
+  await button('阅读设置').click();
+  await button('同步阅读设置').click();
+  await expect(page.getByText('暂无其他设备的阅读设置')).toBeVisible();
+  await page.getByRole('dialog', { name: '同步阅读设置' }).getByRole('button', { name: '返回阅读设置' }).click();
+  await expect(button('同步阅读设置')).toBeFocused();
+  await button('同步阅读设置').click();
+  await expect(page.getByText('暂无其他设备的阅读设置')).toBeVisible();
+  empty = false;
+  await button('刷新').click();
+  await expect(page.getByRole('button', { name: /Windows/ })).toBeVisible();
+  await expect(page.locator('[data-reader-detail="devices"]')).not.toContainText(/123abc|456def/);
+  const phone = page.locator('[data-reader-source-list]').getByRole('button', { name: /Google Pixel 8/ });
+  const scope = page.getByRole('dialog', { name: '选择同步内容', exact: true });
+  await expect(phone).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('source.png'), animations: 'disabled', scale: 'css' });
+  await phone.click();
+  await expect(scope).toBeVisible();
+  await button('全选').click();
+  await expect(page.getByText('已选 7 项')).toBeVisible();
+  const rows = page.locator('[data-reader-detail="devices"] label');
+  const first = await rows.nth(0).boundingBox();
+  const second = await rows.nth(1).boundingBox();
+  expect(second!.y - first!.y - first!.height).toBeGreaterThan(0);
+  await page.screenshot({ path: testInfo.outputPath('all.png'), animations: 'disabled', scale: 'css' });
+  await button('取消全选').click();
+  const text = page.getByRole('checkbox', { name: '字号与排版' });
+  await expect(button('应用到本机')).toBeDisabled();
+  await text.check();
+  await scope.getByRole('button', { name: /更换设备/ }).click();
+  await expect(phone).toBeFocused();
+  await phone.click();
+  await expect(text).toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(scope).toHaveCount(0);
+  await expect(phone).toBeFocused();
+  await phone.click();
+  await expect(text).toBeChecked();
+  await expect(button('应用到本机')).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath('choice.png'), animations: 'disabled', scale: 'css' });
+  await button('应用到本机').click();
+  try {
+    await expect(button('正在应用…')).toBeDisabled();
+    await expect(text).toBeDisabled();
+  } finally {
+    finishDownload();
+  }
+  await expect(page.getByText('阅读设置已应用', { exact: true })).toBeVisible();
+  await expect.poll(() => uploads.at(-1)).toEqual({ ...original, 'epub.fontSize': 24 });
+  await button('外观').click();
+  await expect(page.getByText('24px', { exact: true })).toBeVisible();
+});
+
+test('reading comfort saves and resets device settings without pulling other devices', async ({ page }) => {
+  await installReaderRoutes(page);
+  const remote: string[] = [];
+  page.on('request', (request) => {
+    if (/[/]api[/]reader[/]v5[/].*(preferences|preference-files)/.test(request.url())) remote.push(request.url());
+  });
+  await page.goto('/reader/epub-resource');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await revealReaderControls(page);
+  await button('外观').click();
+  await expect(button('应用范围')).toHaveCount(0);
+  await button('字号增加').click();
+  await expect(page.getByText('19px', { exact: true })).toBeVisible();
+  await page.reload();
+  await revealReaderControls(page);
+  await button('外观').click();
+  await expect(page.getByText('19px', { exact: true })).toBeVisible();
+  await button('阅读设置').click();
+  await expect(button('应用范围')).toHaveCount(0);
+  await button('恢复阅读默认设置').click();
+  await button('外观').click();
+  await expect(page.getByText('18px', { exact: true })).toBeVisible();
+  expect(remote).toEqual([]);
+});
+
+test('reading comfort routes a grid tap and a keyboard shortcut to the chosen panels', async ({ page }, testInfo) => {
+  await page.addInitScript(() => {
+    if (window === window.top) localStorage.setItem('shuku:reader:device-defaults:user-e2e',
+      JSON.stringify({ schemaVersion: 6, appearance: { theme: 'green' } }));
+  });
+  await installReaderRoutes(page);
+  await page.goto('/reader/epub-resource');
+  const frame = await visibleReadiumFrame(page);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await revealReaderControls(page);
+  await button('阅读设置').click();
+  await button('状态栏信息').click();
+  await page.getByText('显示章节', { exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: '显示章节' })).toBeChecked();
+  await button('返回阅读设置').click();
+  await expect(button('状态栏信息')).toBeFocused();
+  if (pwaOrigin) await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  const settings = page.locator('[data-reader-settings]').first();
+  const trigger = button('自定义操作');
+  await trigger.scrollIntoViewIfNeeded();
+  const scrollTop = await settings.evaluate(el => el.scrollTop);
+  await trigger.click();
+  const dialog = page.getByRole('dialog', { name: '自定义操作' });
+  await expect(dialog).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('controls.png'), animations: 'disabled', scale: 'css' });
+  await page.getByRole('button', { name: /^第 1 行，第 1 列/ }).click();
+  const bindings = page.locator('[data-reader-bindings]');
+  const action = (name: string) => bindings.locator('[data-reader-actions]').getByRole('button', { name, exact: true });
+  await action('目录').click();
+  await expect(action('目录')).toHaveAttribute('aria-pressed', 'true');
+  await expect(action('目录').locator('svg')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^第 1 行，第 1 列.*目录/ })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('zones.png'), animations: 'disabled', scale: 'css' });
+  await button('恢复预设').click();
+  await expect(page.getByRole('button', { name: /^第 1 行，第 1 列.*上一页/ })).toBeVisible();
+  await action('目录').click();
+  await button('鼠标').click();
+  await bindings.getByText('滚轮向下').click();
+  await action('下一页').click();
+  await expect(action('下一页')).toHaveAttribute('aria-pressed', 'true');
+  await action('默认操作').click();
+  await expect(action('默认操作')).toHaveAttribute('aria-pressed', 'true');
+  await button('键盘').click();
+  await button('添加快捷键').click();
+  await page.keyboard.press('j');
+  await action('外观').click();
+  await expect(action('外观')).toHaveAttribute('aria-pressed', 'true');
+  await page.screenshot({ path: testInfo.outputPath('comfort-input.png'), animations: 'disabled', scale: 'css' });
+  await dialog.getByRole('button', { name: '返回阅读设置' }).click();
+  await expect(trigger).toBeFocused();
+  await expect(settings).toHaveJSProperty('scrollTop', scrollTop);
+  await trigger.click();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(trigger).toBeFocused();
+  await button('关闭面板').click();
+  await page.keyboard.press('Escape');
+  await expect(button('外观')).toBeHidden();
+  await frame.click({ position: { x: 53, y: 70 } });
+  await expect(page.locator('[data-reader-panel="toc"]')).toBeVisible();
+  await button('关闭面板').click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('j');
+  await expect(page.locator('[data-reader-panel="appearance"]')).toBeVisible();
+});
+
+test('reading comfort scrolls, pauses on input and continues into the next chapter', async ({ page }, testInfo) => {
+  await setReaderLayout(page, { flow: 'scrolled' });
+  const writes = await installReaderRoutes(page, null, 0, [
+    { href: 'chapter1.xhtml', title: '第一章', body: chapterOne },
+    { href: 'chapter2.xhtml', title: '第二章', body: chapterOne.replace('第一章 Readium 验收', '第二章正文') }
+  ]);
+  await page.goto('/reader/epub-resource');
+  const frame = (await visibleReadiumFrame(page)).contentFrame();
+  const offset = () => frame.locator('body').evaluate((el) => el.ownerDocument.scrollingElement!.scrollTop);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await revealReaderControls(page);
+  await button('外观').click();
+  await button('字号增加').click();
+  await button('关闭面板').click();
+  await button('自动阅读').click();
+  await page.getByRole('slider', { name: '滚屏速度' }).press('End');
+  await expect(button('开始滚屏')).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath('comfort-scroll.png'), animations: 'disabled', scale: 'css' });
+  await button('开始滚屏').click();
+  await expect.poll(offset).toBeGreaterThan(70);
+  await button('暂停自动阅读').click();
+  await expect.poll(async () => writes.length ? (await emittedReadiumLocator(writes)).locations.progression : 0)
+    .toBeGreaterThan(0);
+  await button('继续自动阅读').click();
+  await expect(button('暂停自动阅读')).toBeVisible();
+  await frame.locator('body').dispatchEvent('wheel', { deltaY: 20 });
+  await expect(button('继续自动阅读')).toBeVisible();
+  await frame.locator('body').evaluate((el) => {
+    const root = el.ownerDocument.scrollingElement!;
+    root.scrollTop = root.scrollHeight - root.clientHeight - 32;
+  });
+  await button('继续自动阅读').click();
+  await expect(page.locator('iframe:visible').first().contentFrame().getByText('第二章正文')).toBeVisible();
+  await expect.poll(() => page.locator('iframe:visible').first().contentFrame().locator('body')
+    .evaluate((el) => el.ownerDocument.scrollingElement!.scrollTop)).toBeGreaterThan(10);
+  await button('结束自动阅读').click();
+  await expect(page.locator('[data-reader-auto]')).toHaveCount(0);
+});
+
+test('reading comfort opens an illustration, zooms and saves without a page turn', async ({ page }) => {
+  await installReaderRoutes(page, null, 0, [{ href: 'one.xhtml', title: '插图', body: chapterOne.replace(
+    '<p id="opening">', '<img id="art" style="width:112px;height:112px" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="/><p id="opening">'
+  ) }]);
+  await page.goto('/reader/epub-resource');
+  const frame = (await visibleReadiumFrame(page)).contentFrame();
+  await frame.locator('#art').click();
+  const viewer = page.getByRole('dialog', { name: '查看插图' });
+  await viewer.getByRole('button', { name: '放大' }).click();
+  await expect(viewer.getByText('125%')).toBeVisible();
+  const photo = viewer.getByRole('img', { name: '书中插图' });
+  const center = await photo.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  });
+  await page.mouse.move(center.x, center.y);
+  await page.mouse.down();
+  await page.mouse.move(center.x + 60, center.y + 60);
+  await page.mouse.up();
+  // The square image can only pan along the dimension it overflows.
+  await expect.poll(() => photo.evaluate((el) => {
+    const box = el.parentElement!.getBoundingClientRect();
+    const { e, f } = new DOMMatrix(getComputedStyle(el).transform);
+    return box.width > box.height ? e === 0 && f > 0 : f === 0 && e > 0;
+  })).toBe(true);
+  await viewer.getByRole('button', { name: '还原大小' }).click();
+  await expect(viewer.getByText('100%')).toBeVisible();
+  const downloaded = page.waitForEvent('download');
+  await viewer.getByRole('button', { name: '保存图片' }).click();
+  expect((await downloaded).suggestedFilename()).toBe('illustration.png');
+  await page.keyboard.press('Escape');
+  await expect(viewer).toHaveCount(0);
+  await expect(frame.locator('#art')).toBeInViewport();
+});
+
+test('reading comfort turns a timed page and keeps its controls below the text', async ({ page }, testInfo) => {
+  await installReaderRoutes(page, null, 0, [
+    { href: 'chapter1.xhtml', title: '第一章', body: chapterOne.replace(
+      '</body>', '<p>山间日暮，归鸟投林。</p>'.repeat(80) + '</body>'
+    ) }
+  ]);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.goto('/reader/epub-resource');
+  const frame = await visibleReadiumFrame(page);
+  if (pwaOrigin) await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  await revealReaderControls(page);
+  await button('自动阅读').click();
+  await button('5 秒').click();
+  await button('减少').click();
+  await expect(button('开始翻页')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('status', { name: '翻页间隔' })).toContainText('4');
+  await page.screenshot({ path: testInfo.outputPath('auto-sheet.png'), animations: 'disabled', scale: 'css' });
+  await button('开始翻页').click();
+  const runningBar = page.locator('[data-reader-auto="running"]');
+  await expect(runningBar.getByRole('button')).toHaveText(['暂停', '调速', '结束']);
+  await expect(runningBar.locator('button svg')).toHaveCount(3);
+  await expect(runningBar).not.toContainText('秒后翻页');
+  await expect.poll(() => frame.contentFrame().locator('#chapter-title').evaluate((element) =>
+    element.getBoundingClientRect().right)).toBeLessThan(1);
+  await frame.click({ position: { x: 150, y: 140 } });
+  const bar = page.locator('[data-reader-auto="paused"]');
+  await expect(bar).toBeVisible();
+  const content = await frame.boundingBox();
+  expect((await bar.boundingBox())!.y).toBeGreaterThanOrEqual(content!.y + content!.height - 1);
+  await page.screenshot({ path: testInfo.outputPath('comfort-time.png'), animations: 'disabled' });
+  await bar.getByText('调速').click();
+  await button('匀速滚屏').click();
+  await expect(page.getByRole('slider', { name: '滚屏速度' })).toBeVisible();
+  await button('关闭面板').click();
+  await expect(bar.getByRole('button')).toHaveText(['继续', '调速', '结束']);
+  await bar.getByText('调速').click();
+  await expect(page.getByRole('status', { name: '翻页间隔' })).toContainText('4');
+  await button('10 秒').click();
+  await button('继续阅读').click();
+  await expect(runningBar.getByRole('button')).toHaveText(['暂停', '调速', '结束']);
+  await page.locator('[data-reader-auto]').getByText('调速').click();
+  await button('匀速滚屏').click();
+  await button('继续阅读').click();
+  await expect(runningBar.getByRole('button')).toHaveText(['暂停', '调速', '结束']);
+  await expect.poll(() => page.locator('iframe:visible').first().contentFrame().locator('body')
+    .evaluate((el) => el.ownerDocument.scrollingElement!.scrollTop)).toBeGreaterThan(10);
+  await button('结束自动阅读').click();
+});
+
+test('reading comfort toggles automatic reading from the same zone and shortcut', async ({ page }) => {
+  await setReaderLayout(page, { comfort: {
+    showTitle: false, showChapter: false, edgeLight: false,
+    zones: ['auto', 'menu', 'next', 'previous', 'menu', 'next', 'previous', 'menu', 'next'],
+    keys: { j: 'auto' }
+  } });
+  await installReaderRoutes(page);
+  await page.goto('/reader/epub-resource');
+  const frame = await visibleReadiumFrame(page);
+  const zone = () => frame.click({ position: { x: 56, y: 72 } });
+  const bar = page.locator('[data-reader-auto]');
+  await zone();
+  await expect(bar).toHaveAttribute('data-reader-auto', 'running');
+  await zone();
+  await expect(bar).toHaveAttribute('data-reader-auto', 'paused');
+  await page.keyboard.press('j');
+  await expect(bar).toHaveAttribute('data-reader-auto', 'running');
+  await page.keyboard.press('j');
+  await expect(bar).toHaveAttribute('data-reader-auto', 'paused');
+});
+
+if (pwaOrigin) {
+  test('production reader service worker keeps device settings offline after reconnect', async ({ context, page }) => {
+    const { setOffline } = await openAnnotatedReader(page);
+    const uploads: number[] = [];
+    await context.route('**/api/reader/v5/device-settings/*', async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      uploads.push(route.request().postDataJSON().values['epub.fontSize']);
+      return route.fulfill({ json: { ok: true, data: [] } });
+    });
+    await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    await revealReaderControls(page);
+    await button('外观').click();
+    await setOffline(true);
+    await button('字号增加').click();
+    await expect(page.getByText('19px', { exact: true })).toBeVisible();
+    await page.close();
+    const cold = await context.newPage();
+    await cold.goto('/offline', { waitUntil: 'domcontentloaded' });
+    await cold.getByRole('link', { name: /Readium E2E/ }).click();
+    await revealReaderControls(cold);
+    await cold.getByRole('button', { name: '外观', exact: true }).click();
+    await expect(cold.getByText('19px', { exact: true })).toBeVisible();
+    expect(uploads).not.toContain(19);
+    await setOffline(false);
+    await expect.poll(() => uploads.at(-1)).toBe(19);
+    await expect(cold.getByText('19px', { exact: true })).toBeVisible();
+  });
+}
+
+test('English reading settings fit a narrow screen and return focus after a dark theme change', async ({ page, baseURL }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile-chrome');
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.context().addCookies([{ name: 'shuku_locale', value: 'en-US', url: baseURL! }]);
+  await installReaderRoutes(page);
+  await page.goto('/reader/epub-resource');
+  await revealReaderControls(page, 'Appearance');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const list = page.locator('[data-reader-settings]');
+  const fits = () => list.evaluate(node => node.scrollWidth <= node.clientWidth);
+  await button('Appearance').tap();
+  await button('Dark').tap();
+  await expect(button('Dark')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button('Paper and background')).toBeVisible();
+  expect(await fits()).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('appearance-en-night.png'), scale: 'css', animations: 'disabled' });
+
+  await button('Reading Settings').tap();
+  const turning = button('Page Turning');
+  await expect(turning).toBeVisible();
+  expect(await fits()).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('settings-en-night.png'), scale: 'css', animations: 'disabled' });
+  await turning.tap();
+  const sheet = page.getByRole('dialog', { name: 'Page Turning', exact: true });
+  await expect(sheet.getByText('Tap Zones', { exact: true })).toBeVisible();
+  await expect(sheet.getByText('Off', { exact: true }).first()).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('turning-en-night.png'), scale: 'css', animations: 'disabled' });
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(turning).toBeFocused();
+});
+
+test('English reader panels fit a phone and return one level at a time', async ({ context, baseURL }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile-chrome');
+  await withStandaloneReader(context, baseURL, async (app, page) => {
+    await page.setViewportSize({ width: 360, height: 760 });
+    await app.addCookies([{ name: 'shuku_locale', value: 'en-US', url: baseURL! }]);
+    await page.route('**/api/reader/v5/device-settings**', (route) => route.fulfill({ json: { ok: true,
+      data: route.request().method() === 'GET' ? [{ id: 'abc123abc', name: 'Google Pixel 8 · Phone', updated: Date.now() }] : []
+    } }));
+    await openAnnotatedReader(page);
+    expect(await page.evaluate(() => matchMedia('(display-mode: standalone)').matches)).toBe(true);
+    await revealReaderControls(page, 'Appearance');
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const dialog = (name: string) => page.getByRole('dialog', { name, exact: true });
+    const capture = async (panel: ReturnType<Page['locator']>, name: string) => {
+      await expect(panel).toBeVisible();
+      const overflow = await panel.evaluate(root => [root, ...root.querySelectorAll('[data-pwa-scroll], [role="group"], button')]
+        .filter(el => el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1)
+        .map(el => el.getAttribute('aria-label') || el.textContent?.trim().slice(0, 60)));
+      expect(overflow).toEqual([]);
+      if (await panel.evaluate(node => node.matches('dialog'))) {
+        const header = panel.locator('header').first();
+        const title = await header.getByRole('heading').boundingBox();
+        const back = await header.getByRole('button').first().boundingBox();
+        expect(back!.x + back!.width).toBeLessThanOrEqual(title!.x);
+      }
+      await page.screenshot({ path: testInfo.outputPath(name + '-en.png'), scale: 'css', animations: 'disabled' });
+    };
+
+    await button('Reading Settings').tap();
+    const settings = page.locator('[data-reader-settings]');
+    await settings.getByRole('button', { name: 'Auto-read', exact: true }).tap();
+    await button('Auto-scroll').tap();
+    await expect(button('Start scrolling')).toBeInViewport({ ratio: 1 });
+    await capture(dialog('Auto-read'), 'auto');
+    await page.keyboard.press('Escape');
+    await expect(settings.getByRole('button', { name: 'Auto-read', exact: true })).toBeFocused();
+
+    await button('Custom controls').tap();
+    await capture(dialog('Custom controls'), 'controls');
+    await button('Keyboard').tap();
+    await expect(button('Add shortcut')).toBeVisible();
+    await capture(dialog('Custom controls'), 'keyboard');
+    await page.keyboard.press('Escape');
+    await expect(button('Custom controls')).toBeFocused();
+
+    await button('Sync reading settings').tap();
+    const device = page.getByRole('button', { name: /Google Pixel 8/ });
+    await device.tap();
+    const layout = page.getByRole('checkbox', { name: 'Margins and page layout' });
+    await layout.check();
+    await capture(dialog('What to sync'), 'sync-choice');
+    await expect(dialog('What to sync').getByRole('button', { name: 'Back to Sync reading settings' }).getByText('Back', { exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(device).toBeFocused();
+    await capture(dialog('Sync reading settings'), 'sync-source');
+    await device.tap();
+    await expect(layout).toBeChecked();
+    await page.keyboard.press('Escape');
+    await expect(device).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(button('Sync reading settings')).toBeFocused();
+
+    await button('Table of Contents').tap();
+    const contents = page.locator('[data-reader-panel="toc"]');
+    await contents.getByPlaceholder('Find chapter or number').fill('第二章');
+    await expect(contents.getByRole('listitem')).toHaveCount(1);
+    await capture(contents, 'contents');
+    await button('Notes').tap();
+    const notes = page.locator('[data-reader-panel="notes"]');
+    await notes.getByRole('tab', { name: 'Annotations' }).tap();
+    await button('Filter').tap();
+    await button('Blue').tap();
+    await expect(button('Reset filters')).toBeVisible();
+    await capture(notes, 'filters');
+
+    await page.keyboard.press('Control+f');
+    await page.getByPlaceholder('Find text in this book').fill('山间来信');
+    const results = page.locator('[data-reader-result]');
+    await expect(results).toHaveCount(2);
+    await button('Chapter').tap();
+    await expect(results).toHaveCount(1);
+    await capture(dialog('Search this book'), 'search');
+    await page.keyboard.press('Escape');
+    await expect(notes.getByRole('tab', { name: 'Annotations' })).toHaveAttribute('aria-selected', 'true');
+    await expect(button('Reset filters')).toBeVisible();
+  });
 });

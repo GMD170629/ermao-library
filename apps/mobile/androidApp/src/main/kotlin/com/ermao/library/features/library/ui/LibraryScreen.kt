@@ -3,112 +3,60 @@ package com.ermao.library.features.library.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.Sort
-import androidx.compose.material.icons.automirrored.outlined.ViewList
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.ermao.library.R
+import com.ermao.library.features.content.AppliedReadingFilter
+import com.ermao.library.features.content.BookDisplayAction
+import com.ermao.library.features.content.CatalogBookResults
+import com.ermao.library.features.content.ObserveListState
 import com.ermao.library.features.content.model.BookCard
-import com.ermao.library.features.content.model.ContentSort
-import com.ermao.library.features.content.model.ContentViewMode
 import com.ermao.library.features.content.model.GroupingCard
 import com.ermao.library.features.content.model.LibraryScope
-import com.ermao.library.features.content.model.ReadingFilter
-import com.ermao.library.features.content.model.WorksFilters
+import com.ermao.library.features.content.paginationFooter
 import com.ermao.library.features.content.ui.BookCover
-import com.ermao.library.features.content.ui.BookGridColumns
-import com.ermao.library.features.content.ui.BookGridItem
-import com.ermao.library.features.content.ui.BookListItem
 import com.ermao.library.features.content.ui.CoverRole
-import com.ermao.library.features.content.ui.responsiveCoverColumnCount
 import com.ermao.library.features.library.application.LibraryUiState
-import com.ermao.library.features.library.application.ScrollAnchor
 import com.ermao.library.shared.modules.library.ContentRepository
 import com.ermao.library.shared.modules.library.ContentRequestContext
-import com.ermao.library.ui.components.WarmPageActionMenu
+import com.ermao.library.shared.modules.library.LibrarySort
+import com.ermao.library.shared.modules.library.LibraryViewMode
+import com.ermao.library.shared.modules.library.ReadingStatus
+import com.ermao.library.shared.modules.library.application.LibraryScrollAnchor
 import com.ermao.library.ui.components.WarmPageCatalogHeader
 import com.ermao.library.ui.components.WarmPageCatalogTab
 import com.ermao.library.ui.components.WarmPageEmptyState
 import com.ermao.library.ui.components.WarmPageErrorState
-import com.ermao.library.ui.components.WarmPageIconAction
-import com.ermao.library.ui.components.WarmPageInlineFilter
 import com.ermao.library.ui.components.WarmPageLoadingState
-import com.ermao.library.ui.components.WarmPageMenuAction
-import com.ermao.library.ui.components.WarmPageMenuOption
-import com.ermao.library.ui.components.LocalWarmPageModalSheetDismiss
-import com.ermao.library.ui.components.WarmPageModalBottomSheet
-import com.ermao.library.ui.components.WarmPagePaginationError
-import com.ermao.library.ui.components.WarmPagePaginationLoading
 import com.ermao.library.ui.components.WarmPagePermissionGate
-import com.ermao.library.ui.components.WarmPagePrimaryAction
 import com.ermao.library.ui.components.WarmPageScaffold
-import com.ermao.library.ui.components.WarmPageSingleChoiceMenu
 import com.ermao.library.ui.components.WarmPageTopBarRole
 import com.ermao.library.ui.theme.WarmPageThemeValues
-import kotlinx.coroutines.flow.distinctUntilChanged
 
-private enum class LibraryMenuState {
-    Root,
-    Filter,
-    Sort,
-    View,
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     state: LibraryUiState,
@@ -117,13 +65,9 @@ fun LibraryScreen(
     onSelectLibrary: (String?) -> Unit,
     onQueryChanged: (String) -> Unit,
     onClearQuery: () -> Unit,
-    onSelectSort: (ContentSort) -> Unit,
-    onSelectViewMode: (ContentViewMode) -> Unit,
-    onOpenFilter: () -> Unit,
-    onUpdateFilterDraft: (WorksFilters) -> Unit,
-    onRemoveReadingFilter: (ReadingFilter) -> Unit,
-    onApplyFilter: () -> Unit,
-    onDismissFilter: () -> Unit,
+    onSelectSort: (LibrarySort) -> Unit,
+    onSelectViewMode: (LibraryViewMode) -> Unit,
+    onApplyFilter: (ReadingStatus?) -> Unit,
     onOpenWork: (String) -> Unit,
     onOpenFacet: (LibraryScope, String) -> Unit,
     onRetry: () -> Unit,
@@ -131,18 +75,6 @@ fun LibraryScreen(
     onScrollAnchorChanged: (String?, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val filterSheetCopy = resolveLibraryFilterSheetCopy()
-    var menuState by rememberSaveable { mutableStateOf<LibraryMenuState?>(null) }
-    val moreFocusRequester = remember { FocusRequester() }
-    var filterWasPresented by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(state.filterDraft) {
-        if (state.filterDraft != null) {
-            filterWasPresented = true
-        } else if (filterWasPresented) {
-            filterWasPresented = false
-            moreFocusRequester.requestFocus()
-        }
-    }
     val interactionsEnabled = state.current.errorCode != "PERMISSION_REVALIDATING"
     WarmPageScaffold(
         role = WarmPageTopBarRole.Root,
@@ -155,30 +87,13 @@ fun LibraryScreen(
         modifier = modifier.testTag("tab-library"),
         actionContent = {
             if (state.selectedScope == LibraryScope.Books) {
-                Box {
-                    WarmPageIconAction(
-                        icon = Icons.Outlined.MoreVert,
-                        label = stringResource(R.string.library_more_actions),
-                        enabled = interactionsEnabled,
-                        onClick = { menuState = LibraryMenuState.Root },
-                        modifier = Modifier.focusRequester(moreFocusRequester).testTag("library-more"),
-                    )
-                    LibraryOverflowMenus(
-                        menuState = menuState,
-                        state = state,
-                        onDismiss = { menuState = null },
-                        onOpenMenu = { menuState = it },
-                        onOpenFilter = onOpenFilter,
-                        onSelectSort = {
-                            menuState = null
-                            onSelectSort(it)
-                        },
-                        onSelectViewMode = {
-                            menuState = null
-                            onSelectViewMode(it)
-                        },
-                    )
-                }
+                BookDisplayAction(
+                    sort = state.current.sort, viewMode = state.current.viewMode,
+                    status = state.current.filters.readingStatus,
+                    onSelectSort = { sort -> sort?.let(onSelectSort) },
+                    onSelectViewMode = onSelectViewMode, onApplyFilter = onApplyFilter,
+                    shelf = false, enabled = interactionsEnabled,
+                )
             }
         },
     ) { padding ->
@@ -198,16 +113,12 @@ fun LibraryScreen(
                 onSelectTab = onSelectLibrary,
             )
             if (state.selectedScope == LibraryScope.Books) {
-                state.current.filters.reading?.let { filter ->
-                    LazyRow(contentPadding = PaddingValues(horizontal = WarmPageThemeValues.components.page.compactGutter)) {
-                        item(key = filter.name) {
-                            AppliedFilterChip(stringResource(filter.labelResource)) { onRemoveReadingFilter(filter) }
-                        }
-                    }
+                state.current.filters.readingStatus?.let { status ->
+                    AppliedReadingFilter(status) { onApplyFilter(null) }
                 }
             }
             Box(Modifier.fillMaxSize()) {
-                key(state.selectedScope) {
+                key(state.selectedScope, state.selectedLibraryId, state.current.sort, state.current.filters) {
                     LibraryResults(
                         state = state,
                         repository = repository,
@@ -223,49 +134,6 @@ fun LibraryScreen(
             }
         }
     }
-    state.filterDraft?.let { draft ->
-        FilterSheet(
-            filters = draft,
-            copy = filterSheetCopy,
-            onChange = onUpdateFilterDraft,
-            onApply = onApplyFilter,
-            onDismiss = onDismissFilter,
-        )
-    }
-}
-
-internal data class LibraryFilterSheetCopy(
-    val title: String,
-    val readingHeading: String,
-    val unread: String,
-    val reading: String,
-    val finished: String,
-    val applyAction: String,
-) {
-    fun readingLabel(value: ReadingFilter): String = when (value) {
-        ReadingFilter.Unread -> unread
-        ReadingFilter.Reading -> reading
-        ReadingFilter.Finished -> finished
-    }
-}
-
-@Composable
-internal fun resolveLibraryFilterSheetCopy(): LibraryFilterSheetCopy = LibraryFilterSheetCopy(
-    title = stringResource(R.string.library_filter_title),
-    readingHeading = stringResource(R.string.library_filter_reading),
-    unread = stringResource(R.string.reading_unread),
-    reading = stringResource(R.string.reading_reading),
-    finished = stringResource(R.string.reading_finished),
-    applyAction = stringResource(R.string.apply_action),
-)
-
-@Composable
-private fun AppliedFilterChip(label: String, onRemove: () -> Unit) {
-    WarmPageInlineFilter(
-        label = label,
-        removeLabel = stringResource(R.string.library_remove_filter),
-        onRemove = onRemove,
-    )
 }
 
 @Composable
@@ -314,7 +182,7 @@ private fun LibraryResults(
             actionLabel = stringResource(R.string.clear_search_action).takeIf { current.query.isNotBlank() },
             onAction = onClearQuery.takeIf { current.query.isNotBlank() },
         )
-        state.selectedScope == LibraryScope.Books -> WorksResults(
+        state.selectedScope == LibraryScope.Books -> CatalogBookResults(
             current.works,
             current.viewMode,
             repository,
@@ -342,80 +210,6 @@ private fun LibraryResults(
 }
 
 @Composable
-private fun WorksResults(
-    works: List<BookCard>,
-    viewMode: ContentViewMode,
-    repository: ContentRepository,
-    context: ContentRequestContext,
-    onOpenWork: (String) -> Unit,
-    isLoadingMore: Boolean,
-    paginationError: String?,
-    scrollAnchor: ScrollAnchor,
-    onLoadNextPage: () -> Unit,
-    onScrollAnchorChanged: (String?, Int) -> Unit,
-) {
-    if (viewMode == ContentViewMode.List) {
-        val initialIndex = works.indexOfFirst { it.id == scrollAnchor.itemId }.coerceAtLeast(0)
-        val listState = rememberLazyListState(initialIndex, scrollAnchor.offset)
-        ObserveListState(listState, works, onScrollAnchorChanged, onLoadNextPage)
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.testTag("library-works-list"),
-            contentPadding = PaddingValues(bottom = WarmPageThemeValues.components.page.contentBottomInset),
-        ) {
-            items(works, key = BookCard::id) { work ->
-                BookListItem(
-                    book = work,
-                    repository = repository,
-                    context = context,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpenWork(work.id) }
-                        .padding(
-                            horizontal = WarmPageThemeValues.components.page.compactGutter,
-                            vertical = WarmPageThemeValues.spacing.one,
-                        ),
-                )
-            }
-            paginationFooter(isLoadingMore, paginationError, onLoadNextPage)
-        }
-    } else {
-        BoxWithConstraints {
-            val fontScale = LocalDensity.current.fontScale
-            val columns = responsiveCoverColumnCount(maxWidth, fontScale)
-            val initialIndex = works.indexOfFirst { it.id == scrollAnchor.itemId }.coerceAtLeast(0)
-            val gridState = rememberLazyGridState(initialIndex, scrollAnchor.offset)
-            ObserveGridState(gridState, works, onScrollAnchorChanged, onLoadNextPage)
-            LazyVerticalGrid(
-                columns = BookGridColumns(columns),
-                state = gridState,
-                modifier = Modifier.testTag("library-works-grid"),
-                contentPadding = PaddingValues(
-                    top = WarmPageThemeValues.spacing.two,
-                    start = WarmPageThemeValues.components.page.compactGutter,
-                    end = WarmPageThemeValues.components.page.compactGutter,
-                    bottom = WarmPageThemeValues.components.page.contentBottomInset,
-                ),
-                horizontalArrangement = Arrangement.spacedBy(WarmPageThemeValues.components.grid.horizontalGap),
-                verticalArrangement = Arrangement.spacedBy(WarmPageThemeValues.spacing.two),
-            ) {
-                items(works, key = BookCard::id) { work ->
-                    BookGridItem(
-                        work,
-                        repository,
-                        context,
-                        Modifier.clickable { onOpenWork(work.id) },
-                    )
-                }
-                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                    PaginationFooter(isLoadingMore, paginationError, onLoadNextPage)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun GroupingResults(
     groups: List<GroupingCard>,
     scope: LibraryScope,
@@ -424,12 +218,12 @@ private fun GroupingResults(
     onOpenFacet: (LibraryScope, String) -> Unit,
     isLoadingMore: Boolean,
     paginationError: String?,
-    scrollAnchor: ScrollAnchor,
+    scrollAnchor: LibraryScrollAnchor?,
     onLoadNextPage: () -> Unit,
     onScrollAnchorChanged: (String?, Int) -> Unit,
 ) {
-    val initialIndex = groups.indexOfFirst { it.id == scrollAnchor.itemId }.coerceAtLeast(0)
-    val listState = rememberLazyListState(initialIndex, scrollAnchor.offset)
+    val initialIndex = groups.indexOfFirst { it.id == scrollAnchor?.itemId }.coerceAtLeast(0)
+    val listState = rememberLazyListState(initialIndex, scrollAnchor?.offset ?: 0)
     ObserveListState(listState, groups, onScrollAnchorChanged, onLoadNextPage) { it.id }
     LazyColumn(
         state = listState,
@@ -480,9 +274,10 @@ private fun GroupingRow(
             } else {
                 pluralStringResource(R.plurals.library_group_work_count, group.bookCount, group.bookCount)
             }
-            Text(summary, style = theme.typography.callout, color = theme.colors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(summary, style = theme.typography.label, color = theme.colors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = theme.colors.textTertiary)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = theme.colors.textTertiary,
+            modifier = Modifier.size(theme.components.settings.trailingSlotWidth))
     }
 }
 
@@ -494,7 +289,7 @@ private fun GroupingCoverStack(
 ) {
     val theme = WarmPageThemeValues
     Row(horizontalArrangement = Arrangement.spacedBy(theme.spacing.half)) {
-        works.take(3).forEach { work ->
+        works.take(if (LocalDensity.current.fontScale > 1.3f) 1 else 3).forEach { work ->
             BookCover(
                 work,
                 repository,
@@ -506,293 +301,6 @@ private fun GroupingCoverStack(
         }
     }
 }
-
-@Composable
-private fun ObserveListState(
-    state: LazyListState,
-    works: List<BookCard>,
-    onScrollAnchorChanged: (String?, Int) -> Unit,
-    onLoadNextPage: () -> Unit,
-) = ObserveListState(state, works, onScrollAnchorChanged, onLoadNextPage, BookCard::id)
-
-@Composable
-private fun <T> ObserveListState(
-    state: LazyListState,
-    items: List<T>,
-    onScrollAnchorChanged: (String?, Int) -> Unit,
-    onLoadNextPage: () -> Unit,
-    id: (T) -> String,
-) {
-    LaunchedEffect(state, items) {
-        snapshotFlow { state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset }
-            .distinctUntilChanged()
-            .collect { (index, offset) -> onScrollAnchorChanged(items.getOrNull(index)?.let(id), offset) }
-    }
-    LaunchedEffect(state, items.size) {
-        snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
-            .distinctUntilChanged()
-            .collect { if (items.isNotEmpty() && it >= items.lastIndex - 3) onLoadNextPage() }
-    }
-}
-
-@Composable
-private fun ObserveGridState(
-    state: LazyGridState,
-    works: List<BookCard>,
-    onScrollAnchorChanged: (String?, Int) -> Unit,
-    onLoadNextPage: () -> Unit,
-) {
-    LaunchedEffect(state, works) {
-        snapshotFlow { state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset }
-            .distinctUntilChanged()
-            .collect { (index, offset) -> onScrollAnchorChanged(works.getOrNull(index)?.id, offset) }
-    }
-    LaunchedEffect(state, works.size) {
-        snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
-            .distinctUntilChanged()
-            .collect { if (works.isNotEmpty() && it >= works.lastIndex - 4) onLoadNextPage() }
-    }
-}
-
-private fun androidx.compose.foundation.lazy.LazyListScope.paginationFooter(
-    loading: Boolean,
-    error: String?,
-    onRetry: () -> Unit,
-) = item { PaginationFooter(loading, error, onRetry) }
-
-@Composable
-private fun PaginationFooter(loading: Boolean, error: String?, onRetry: () -> Unit) {
-    if (!loading && error == null) return
-    if (loading) {
-        WarmPagePaginationLoading(
-            message = stringResource(R.string.library_loading_more),
-            modifier = Modifier.testTag("library-pagination"),
-        )
-    } else {
-        WarmPagePaginationError(
-            message = stringResource(R.string.library_pagination_error_title),
-            retryLabel = stringResource(R.string.retry_action),
-            onRetry = onRetry,
-            modifier = Modifier.testTag("library-pagination"),
-        )
-    }
-}
-
-@Composable
-private fun LibraryOverflowMenus(
-    menuState: LibraryMenuState?,
-    state: LibraryUiState,
-    onDismiss: () -> Unit,
-    onOpenMenu: (LibraryMenuState) -> Unit,
-    onOpenFilter: () -> Unit,
-    onSelectSort: (ContentSort) -> Unit,
-    onSelectViewMode: (ContentViewMode) -> Unit,
-) {
-    WarmPageActionMenu(
-        title = stringResource(R.string.library_more_actions),
-        expanded = menuState == LibraryMenuState.Root,
-        actions = listOf(
-            WarmPageMenuAction(
-                LibraryMenuState.Filter,
-                if (state.current.filters.count == 0) {
-                    stringResource(R.string.library_filter_action)
-                } else {
-                    stringResource(R.string.library_filter_count, state.current.filters.count)
-                },
-                Icons.Outlined.FilterList,
-            ),
-            WarmPageMenuAction(
-                LibraryMenuState.Sort,
-                stringResource(R.string.library_sort_action),
-                Icons.AutoMirrored.Outlined.Sort,
-            ),
-            WarmPageMenuAction(
-                LibraryMenuState.View,
-                stringResource(R.string.library_view_action),
-                if (state.current.viewMode == ContentViewMode.Grid) {
-                    Icons.Outlined.GridView
-                } else {
-                    Icons.AutoMirrored.Outlined.ViewList
-                },
-            ),
-        ),
-        onSelect = { action ->
-            if (action == LibraryMenuState.Filter) {
-                onDismiss()
-                onOpenFilter()
-            } else {
-                onOpenMenu(action)
-            }
-        },
-        onDismiss = onDismiss,
-    )
-    WarmPageSingleChoiceMenu(
-        title = stringResource(R.string.library_sort_heading),
-        expanded = menuState == LibraryMenuState.Sort,
-        options = ContentSort.entries.map { sort ->
-            WarmPageMenuOption(sort, stringResource(sort.labelResource))
-        },
-        selected = state.current.sort,
-        onSelect = onSelectSort,
-        onDismiss = onDismiss,
-    )
-    WarmPageSingleChoiceMenu(
-        title = stringResource(R.string.library_view_heading),
-        expanded = menuState == LibraryMenuState.View,
-        options = ContentViewMode.entries.map { mode ->
-            WarmPageMenuOption(
-                mode,
-                stringResource(mode.labelResource),
-                if (mode == ContentViewMode.Grid) Icons.Outlined.GridView else Icons.AutoMirrored.Outlined.ViewList,
-            )
-        },
-        selected = state.current.viewMode,
-        onSelect = onSelectViewMode,
-        onDismiss = onDismiss,
-    )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun FilterSheet(
-    filters: WorksFilters,
-    copy: LibraryFilterSheetCopy,
-    onChange: (WorksFilters) -> Unit,
-    onApply: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var applyRequested by remember { mutableStateOf(false) }
-    WarmPageModalBottomSheet(
-        onDismissRequest = { if (applyRequested) onApply() else onDismiss() },
-        modifier = Modifier.testTag("library-filter-sheet"),
-        skipPartiallyExpanded = true,
-    ) {
-        val close = checkNotNull(LocalWarmPageModalSheetDismiss.current)
-        LibraryFilterSheetContent(
-            filters = filters,
-            copy = copy,
-            onChange = { if (!applyRequested) onChange(it) },
-            onApply = {
-                applyRequested = true
-                close()
-            },
-        )
-    }
-}
-
-@Composable
-internal fun LibraryFilterSheetContent(
-    filters: WorksFilters,
-    copy: LibraryFilterSheetCopy,
-    onChange: (WorksFilters) -> Unit,
-    onApply: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val theme = WarmPageThemeValues
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(max = 640.dp),
-    ) {
-        LibraryFilterSheetHeader(
-            title = copy.title,
-            modifier = Modifier.padding(horizontal = theme.components.page.compactGutter),
-        )
-        Column(
-            modifier = Modifier
-                .weight(1f, fill = false)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = theme.components.page.compactGutter)
-                .testTag("library-filter-scroll"),
-            verticalArrangement = Arrangement.spacedBy(theme.spacing.one),
-        ) {
-            Text(
-                text = copy.readingHeading,
-                style = theme.typography.headline,
-                modifier = Modifier.padding(top = theme.spacing.two),
-            )
-            ReadingFilter.entries.forEach { value ->
-                FilterRow(copy.readingLabel(value), filters.reading == value) { checked ->
-                    onChange(filters.copy(reading = if (checked) value else null))
-                }
-            }
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(
-                    start = theme.components.page.compactGutter,
-                    top = theme.spacing.one,
-                    end = theme.components.page.compactGutter,
-                    bottom = theme.spacing.two,
-                ),
-        ) {
-            WarmPagePrimaryAction(
-                label = copy.applyAction,
-                leadingIcon = Icons.Outlined.Check,
-                onClick = onApply,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("library-filter-apply"),
-            )
-        }
-    }
-}
-
-@Composable
-internal fun LibraryFilterSheetHeader(
-    title: String,
-    modifier: Modifier = Modifier,
-) {
-    val theme = WarmPageThemeValues
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(theme.spacing.half),
-    ) {
-        Text(
-            text = title,
-            style = theme.typography.headline,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { heading() }
-                .testTag("library-filter-title"),
-        )
-    }
-}
-
-@Composable
-private fun FilterRow(
-    label: String,
-    checked: Boolean,
-    modifier: Modifier = Modifier,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    val theme = WarmPageThemeValues
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = theme.metrics.androidMinimumTouchTarget)
-            .toggleable(
-                value = checked,
-                role = Role.Checkbox,
-                onValueChange = onCheckedChange,
-            )
-            .padding(vertical = theme.spacing.half),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(checked = checked, onCheckedChange = null)
-        Text(
-            text = label,
-            style = theme.typography.body,
-            modifier = Modifier.padding(start = theme.spacing.one),
-        )
-    }
-}
-
-private fun <T> Set<T>.toggle(value: T, enabled: Boolean): Set<T> = if (enabled) this + value else this - value
 
 private val LibraryScope.searchPlaceholderResource: Int
     get() = when (this) {
@@ -806,22 +314,4 @@ private val LibraryScope.resultCountResource: Int
         LibraryScope.Books -> R.plurals.library_result_count_works
         LibraryScope.Series -> R.plurals.library_result_count_series
         LibraryScope.Authors -> R.plurals.library_result_count_authors
-    }
-
-private val ContentSort.labelResource: Int
-    get() = when (this) {
-        ContentSort.RecentAdded -> R.string.library_sort_recent_added
-        ContentSort.RecentReading -> R.string.library_sort_recent_reading
-        ContentSort.Title -> R.string.library_sort_title
-        ContentSort.Author -> R.string.library_sort_author
-    }
-
-private val ContentViewMode.labelResource: Int
-    get() = if (this == ContentViewMode.Grid) R.string.library_view_grid else R.string.library_view_list
-
-private val ReadingFilter.labelResource: Int
-    get() = when (this) {
-        ReadingFilter.Unread -> R.string.reading_unread
-        ReadingFilter.Reading -> R.string.reading_reading
-        ReadingFilter.Finished -> R.string.reading_finished
     }

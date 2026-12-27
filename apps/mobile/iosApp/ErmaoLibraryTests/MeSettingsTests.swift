@@ -6,14 +6,14 @@ import XCTest
 
 final class SettingsMetricsTests: XCTestCase {
     func testSettingsRowsShareTheApprovedGeometry() {
-        XCTAssertEqual(SettingsMetrics.rowMinimumHeight, 54)
+        XCTAssertEqual(SettingsMetrics.rowMinimumHeight, 52)
         XCTAssertEqual(SettingsMetrics.horizontalInset, 16)
-        XCTAssertEqual(SettingsMetrics.verticalInset, 8)
-        XCTAssertEqual(SettingsMetrics.rowContentMinimumHeight, 38)
-        XCTAssertEqual(SettingsMetrics.iconSlotSize, 28)
-        XCTAssertEqual(SettingsMetrics.iconSize, 20)
+        XCTAssertEqual(SettingsMetrics.verticalInset, 4)
+        XCTAssertEqual(SettingsMetrics.rowContentMinimumHeight, 44)
+        XCTAssertEqual(SettingsMetrics.iconSlotSize, 18)
+        XCTAssertEqual(SettingsMetrics.iconSize, 18)
         XCTAssertEqual(SettingsMetrics.iconTitleSpacing, 12)
-        XCTAssertEqual(SettingsMetrics.separatorLeading, 40)
+        XCTAssertEqual(SettingsMetrics.separatorLeading, 30)
         XCTAssertEqual(SettingsMetrics.trailingSlotWidth, 18)
         XCTAssertEqual(SettingsMetrics.sectionSpacing, 20)
         XCTAssertEqual(SettingsMetrics.sectionHeaderBottomSpacing, 8)
@@ -23,7 +23,7 @@ final class SettingsMetricsTests: XCTestCase {
     func testIdentityGeometryUsesTheCompactApprovedMeasurements() {
         XCTAssertEqual(SettingsMetrics.identityAvatarSize, 52)
         XCTAssertEqual(SettingsMetrics.identityMinimumHeight, 76)
-        XCTAssertEqual(SettingsMetrics.identityContentMinimumHeight, 60)
+        XCTAssertEqual(SettingsMetrics.identityContentMinimumHeight, 68)
     }
 }
 

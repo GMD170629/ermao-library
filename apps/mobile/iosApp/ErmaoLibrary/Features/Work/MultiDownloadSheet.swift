@@ -509,7 +509,7 @@ struct MultiDownloadSheet: View {
         Section {
             VStack(alignment: .leading, spacing: .spaceHalf) {
                 Text(detail.book.title)
-                    .appTextStyle(.headline)
+                    .appTextStyle(.callout)
                     .foregroundStyle(theme.textPrimary)
                     .lineLimit(bookTitleExpanded ? nil : 2)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -517,7 +517,7 @@ struct MultiDownloadSheet: View {
                     }
                     .background(alignment: .topLeading) {
                         Text(detail.book.title)
-                            .appTextStyle(.headline)
+                            .appTextStyle(.callout)
                             .fixedSize(horizontal: false, vertical: true)
                             .hidden()
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullBookTitleHeight = $0 }
@@ -561,7 +561,7 @@ struct MultiDownloadSheet: View {
         HStack {
             Spacer(minLength: 0)
             Text("work.downloadManagement.empty")
-                .appTextStyle(.body)
+                .appTextStyle(.callout)
                 .foregroundStyle(theme.textSecondary)
                 .multilineTextAlignment(.center)
             Spacer(minLength: 0)
@@ -618,6 +618,7 @@ struct MultiDownloadSheet: View {
         return HStack(spacing: .space1) {
             Button { tree.toggleExpanded(entry) } label: {
                 Image(systemName: tree.expandedNodeIDs.contains(entry.sourceNodeID) ? "chevron.down" : "chevron.right")
+                    .font(.system(size: CGFloat(PanelMetrics.settingChevronSize)))
                     .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
             }
             .buttonStyle(.plain)
@@ -631,6 +632,7 @@ struct MultiDownloadSheet: View {
                         ProgressView().controlSize(.small).frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
                     } else {
                         Image(systemName: selectionImage(mark))
+                            .font(.system(size: CGFloat(PanelMetrics.settingCheckSize)))
                             .foregroundStyle(mark == .unselected ? theme.textSecondary : theme.actionAccent)
                             .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
                     }
@@ -644,7 +646,7 @@ struct MultiDownloadSheet: View {
 
             Button { tree.toggleExpanded(entry) } label: {
                 VStack(alignment: .leading, spacing: .spaceHalf) {
-                    Text(entry.title).appTextStyle(.body)
+                    Text(entry.title).appTextStyle(.callout)
                     if let descendantCount {
                         Text(String(format: String(localized: "work.downloadManagement.volumeCount"), descendantCount))
                             .appTextStyle(.caption)
@@ -671,6 +673,7 @@ struct MultiDownloadSheet: View {
             if mode == .selection {
                 Button { toggleResource(resource.id) } label: {
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: CGFloat(PanelMetrics.settingCheckSize)))
                         .foregroundStyle(selected ? theme.actionAccent : theme.textSecondary)
                         .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
                 }
@@ -703,6 +706,7 @@ struct MultiDownloadSheet: View {
                             perform(action: action, resourceIDs: [resource.id])
                         } label: {
                             Image(systemName: actionImage(action))
+                                .font(.system(size: CGFloat(PanelMetrics.settingIconSize)))
                                 .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
                         }
                         .buttonStyle(.borderless)
@@ -715,6 +719,7 @@ struct MultiDownloadSheet: View {
                             pendingRemoval = PendingRemoval(ids: [resource.id])
                         } label: {
                             Image(systemName: "trash")
+                                .font(.system(size: CGFloat(PanelMetrics.settingIconSize)))
                                 .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
                         }
                         .buttonStyle(.borderless)

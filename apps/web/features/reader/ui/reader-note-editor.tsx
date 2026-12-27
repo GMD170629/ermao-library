@@ -1,0 +1,185 @@
+import { BookOpen, Check, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { ReaderActionSheet, ReaderConfirmation } from './reader-action-sheet';
+import { useState, type CSSProperties } from 'react';
+import { useI18n } from '@/i18n/provider';
+import { createId } from '../../../lib/reader/v5-storage';
+import { markColors, markStyles, markTint, noteTags, sameAnnotation, type MarkColor, type MarkStyle } from '../v3/notebook';
+import { copyText } from '../v3/note-sharing';
+import type { NoteDraft, TextActions, TextTools } from '../v3/use-text-tools';
+import { readerAction, readerField } from './reader-lookup';
+
+export function useMarkLabels() {
+  const { t } = useI18n();
+  return {
+    yellow: t('黄色'), green: t('绿色'), blue: t('蓝色'), pink: t('粉色'), purple: t('紫色'),
+    highlight: t('高亮'), underline: t('下划线'), wavy: t('波浪线'), strike: t('删除线')
+  };
+}
+
+export function markPreview(style: MarkStyle, tint: string): CSSProperties {
+  return style === 'highlight' ? { backgroundColor: tint + '55' } : {
+    textDecorationLine: style === 'strike' ? 'line-through' : 'underline', textDecorationColor: tint,
+    textUnderlineOffset: '0.22em', textDecorationThickness: '0.11em', textDecorationStyle: style === 'wavy' ? 'wavy' : 'solid'
+  };
+}
+
+type Props = { tools: TextTools; actions: TextActions };
+const surface = 'shuku-reader-control-border pointer-events-auto fixed z-[60] rounded-2xl border bg-[var(--shuku-reading-paper)] text-inherit shadow-xl';
+
+function useQuoteActions({ tools, actions }: Props, quote: string) {
+  const { t } = useI18n();
+  const [error, setError] = useState('');
+  function image() {
+    actions.setPicture({
+      quote, title: t('《{title}》', { title: tools.title }), filename: tools.title,
+      author: tools.author?.trim() ?? ''
+    });
+    tools.reader.clearSelection();
+  }
+  async function copy() {
+    setError('');
+    try {
+      await copyText(quote);
+      tools.reader.clearSelection();
+      actions.tell({ message: t('已复制') });
+    } catch { setError(t('操作未完成，请重试')); }
+  }
+  return { copy, image, error };
+}
+
+export function SelectionToolbar(props: Props) {
+  const { tools, actions } = props;
+  const selection = actions.selection!;
+  const { t } = useI18n();
+  const { error, copy, image } = useQuoteActions(props, selection.quote);
+  const { top, left, right, bottom } = selection.rect;
+  const width = Math.min(window.innerWidth - 20, 336);
+  const placeAbove = top >= 95 || bottom + 80 > window.innerHeight;
+  const y = Math.max(12, Math.min(window.innerHeight - 72, placeAbove ? top - 72 : bottom + 16));
+  const x = Math.max(10, Math.min(window.innerWidth - width - 10, (left + right - width) / 2));
+  const button = readerAction + ' flex-1 !px-1';
+  return <div role="toolbar" data-reader-control="true" aria-label={t('选中文字')} className={surface + ' p-1'}
+    style={{ left: x, width, top: 'max(calc(var(--shuku-safe-area-top, 0px) + 4px), ' + y + 'px)' }}
+    onMouseDown={(event) => event.preventDefault()} onClick={(event) => event.stopPropagation()}>
+    <div className="flex justify-around">
+      <button type="button" className={button} onClick={() => void copy()}>{t('复制')}</button>
+      <button type="button" className={button} onClick={() => void actions.create(selection, false)}>{t('划线')}</button>
+      <button type="button" className={button} onClick={() => void actions.create(selection, true)}>{t('笔记')}</button>
+      <button type="button" className={button} onClick={() => actions.find(selection.quote)}>{t('搜索')}</button>
+      <button type="button" aria-label={t('书摘图片')} className={button} onClick={image}>{t('图片')}</button>
+    </div>
+    {error && <div role="status" className="p-1 text-center text-xs">{error}</div>}
+    <button type="button" className="sr-only focus:not-sr-only" onClick={() => tools.reader.clearSelection()}>{t('取消选择')}</button>
+  </div>;
+}
+
+export function MarkChoices({ value, pickColor, pickStyle, filter }: {
+  value: { color: MarkColor | ''; style: MarkStyle | '' };
+} & ({ filter: true; pickColor: (color: MarkColor | '') => void; pickStyle: (style: MarkStyle | '') => void } |
+     { filter?: false; pickColor: (color: MarkColor) => void; pickStyle: (style: MarkStyle) => void })) {
+  const { t } = useI18n();
+  const labels = useMarkLabels();
+  return <div className="my-1">
+      <div role="group" aria-label={t('标记颜色')} className="flex items-center justify-around">
+        {markColors.map((color) => <button key={color} type="button" aria-label={labels[color]} aria-pressed={color === value.color}
+          className={readerAction} onClick={() => filter && color === value.color ? pickColor('') : pickColor(color)}>
+          <span className="flex size-6 items-center justify-center rounded-full" style={{ background: markTint[color], outline: value.color === color ? '2px solid currentColor' : '', outlineOffset: 3 }}>
+            {value.color === color && <Check size={16} className="text-black"/>}
+          </span>
+        </button>)}
+        {filter && <button type="button" className={readerAction + ' opacity-70'} disabled={!value.color && !value.style}
+          aria-label={t('重置筛选')} title={t('重置筛选')} onClick={() => { pickColor(''); pickStyle(''); }}><RotateCcw size={18}/></button>}
+      </div>
+      <div role="group" aria-label={t('标记样式')} className="mb-1 mt-1 flex flex-wrap justify-between gap-1">
+        {markStyles.map((style) => <button key={style} type="button" aria-pressed={value.style === style}
+          className={readerAction + ' !px-1.5 flex-1 ' + (style === value.style ? 'bg-current/10 ring-1 ring-inset ring-current' : '')}
+          onClick={() => filter && style === value.style ? pickStyle('') : pickStyle(style)}><span style={markPreview(style, markTint[value.color || 'yellow'])}>{labels[style]}</span></button>)}
+      </div>
+  </div>;
+}
+
+export function NoteEditor({ draft, parent, ...props }: Props & { draft: NoteDraft; parent?: string }) {
+  const { tools, actions } = props;
+  const { t } = useI18n();
+  const [value, setValue] = useState(draft.value);
+  const [tags, setTags] = useState(value.tags.join(', '));
+  const [confirm, setConfirm] = useState<'discard' | 'delete' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [missing, setMissing] = useState(false);
+  const previous = draft.value.anchor.edition !== tools.reader.marks.edition;
+  const { error, copy, image } = useQuoteActions(props, value.quote);
+  const conflict = tools.notebook.conflicts.some((entry) => entry.id === draft.id);
+  const changed = !!draft.id && (conflict || !sameAnnotation(tools.notebook.notes.find((item) => item.id === draft.id), draft.value));
+  const dirty = value !== draft.value || tags !== draft.value.tags.join(', ');
+  function close() {
+    if (busy) return;
+    if (confirm) setConfirm(null);
+    else if (dirty) setConfirm('discard');
+    else actions.edit(null);
+  }
+  async function save(deleting = false) {
+    if (busy || (changed && deleting)) return;
+    setBusy(true);
+    const id = changed ? undefined : draft.id;
+    const ok = deleting && id ? await tools.notebook.remove([id], draft.value)
+      : await tools.notebook.save(id ?? createId('note'), { ...value, tags: noteTags(tags), updatedAt: Date.now() }, id ? draft.value : undefined);
+    setBusy(false);
+    if (ok) {
+      actions.edit(null);
+      actions.tell({ message: deleting ? t('已删除标注') : t('已保存') });
+    }
+  }
+  async function viewPassage() {
+    if (previous || missing) {
+      actions.find(value.quote);
+      return;
+    }
+    setBusy(true);
+    const moved = await actions.preview(value.anchor, true);
+    setBusy(false);
+    if (moved) actions.edit(null);
+    else setMissing(true);
+  }
+  return <ReaderActionSheet kind="note" parent={parent} title={draft.id ? t('编辑标注') : t('写笔记')} close={close}>
+    <form className="flex min-h-0 flex-col" onSubmit={(event) => { event.preventDefault(); if (!confirm) void save(); }}>
+      <div data-pwa-scroll="true" className="min-h-0 overflow-auto overscroll-contain px-4 pb-4 pt-1 sm:px-5">
+        <div className="flex items-center gap-1">
+          <span className="min-w-0 flex-1 truncate text-xs opacity-70">{value.chapter}</span>
+          <button type="button" className={readerAction} onClick={() => void copy()}>{t('复制')}</button>
+          <button type="button" className={readerAction} onClick={image}>{t('书摘图片')}</button>
+        </div>
+        <blockquote className="mb-3 max-h-32 overflow-auto whitespace-pre-wrap break-words border-l-2 pl-3 text-[15px] leading-7"
+          style={{ borderColor: markTint[value.color] }} data-pwa-scroll="true">
+          <span style={markPreview(value.style, markTint[value.color])}>{value.quote}</span>
+        </blockquote>
+        {draft.id && !changed && !dirty && (previous || missing) && <p className="text-xs opacity-75">
+          {previous ? t('原书版本已变，已保留书摘') : t('找不到原文，书摘仍保留在笔记里')}
+        </p>}
+        <MarkChoices value={value} pickColor={(color) => setValue({ ...value, color })}
+          pickStyle={(style) => setValue({ ...value, style })} />
+        <textarea data-reader-focus={draft.writing || undefined} className={readerField + ' w-full resize-y'} rows={3} value={value.body}
+          onChange={(event) => setValue({ ...value, body: event.target.value })} placeholder={t('记下你的想法')} aria-label={t('批注')} />
+        <input type="text" className={readerField + ' mt-1 w-full'} value={tags}
+          onChange={(event) => setTags(event.target.value)} placeholder={t('标签，用逗号分隔')} aria-label={t('标签')} />
+        {(error || changed || tools.notebook.localFailed) && <p role="alert" className="mt-2 text-sm">
+          {error || (tools.notebook.localFailed ? t('未能保存，请检查本机可用空间') : conflict
+            ? t('这条笔记有多个版本，请在标注列表中选择') : t('这条笔记已被修改，请查看最新内容'))}
+        </p>}
+      </div>
+      <div className="reader-action-row shuku-reader-control-border shrink-0 border-t p-4 sm:px-5">
+        {draft.id && !changed && <button type="button" data-destructive disabled={busy} aria-label={t('删除标注')}
+          onClick={() => setConfirm('delete')}><Trash2/>{t('删除')}</button>}
+        {draft.id && !changed && !dirty && <button type="button" disabled={busy} onClick={() => void viewPassage()}>
+          {previous || missing ? <><Search/>{t('查找原文')}</> : <><BookOpen/>{t('查看原文')}</>}
+        </button>}
+        <button type="submit" disabled={busy}><Check/>{changed ? t('另存为新笔记') : t('保存')}</button>
+      </div>
+    </form>
+    {confirm && <ReaderConfirmation title={confirm === 'delete' ? t('删除标注') : t('放弃')}
+      message={confirm === 'delete' ? t('删除这条划线和批注？') : t('放弃未保存的修改？')}
+      parent={draft.id ? t('编辑标注') : t('写笔记')} label={confirm === 'delete' ? t('删除') : t('放弃')}
+      close={() => setConfirm(null)} confirm={() => {
+        if (confirm === 'delete') { setConfirm(null); void save(true); } else actions.edit(null);
+      }}/>}
+  </ReaderActionSheet>;
+}

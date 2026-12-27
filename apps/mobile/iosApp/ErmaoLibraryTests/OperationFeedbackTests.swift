@@ -29,6 +29,20 @@ final class OperationFeedbackTests: XCTestCase {
         XCTAssertNil(presenter.current)
     }
 
+    func testQuickActionOffersOnlyUndoForTwoSeconds() throws {
+        let presenter = OperationFeedbackPresenter(voiceOverRunning: { false })
+        var undone = false
+        presenter.presentQuickAction(
+            message: "Bookmark added", id: "undo", title: "common.undo", systemImage: "arrow.uturn.backward"
+        ) { undone = true }
+        let actions = try XCTUnwrap(presenter.current?.actions)
+        XCTAssertEqual(actions.count, 1)
+        XCTAssertEqual(actions.first?.systemImage, "arrow.uturn.backward")
+        XCTAssertEqual(presenter.lastScheduledTimeoutMillis, 2_000)
+        actions.first?.perform()
+        XCTAssertTrue(undone)
+    }
+
     func testStaleDismissCannotClearTheReplacement() throws {
         let presenter = OperationFeedbackPresenter(
             sleep: { _ in try await Task.sleep(for: .seconds(3600)) },

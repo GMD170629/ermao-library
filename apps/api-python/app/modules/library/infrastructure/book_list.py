@@ -182,10 +182,9 @@ def _title_order(
     ]
 
 
-def _order(
+def book_list_order(
     query: BookListQuery,
     *,
-    user: User,
     context: AuthorizationContext,
     reader_queries: ReaderV5LibraryPresentationQueryPort,
     reverse: bool = False,
@@ -229,7 +228,7 @@ def _order(
     if query.sort == "recent_read":
         latest_read_at = reader_queries.latest_read_at_expression(
             context=context,
-            user_id=user.id,
+            user_id=context.user_id,
             book_id_expression=LibraryBook.id,
         )
         return [
@@ -651,13 +650,13 @@ def list_books(
             total_pages=max(1, (total + page_size - 1) // page_size),
             progress_sort=query.sort == "progress",
         )
-    order = _order(query, user=user, context=context, reader_queries=reader_queries)
+    order = book_list_order(query, context=context, reader_queries=reader_queries)
     # The exact count is already needed for the response. Traverse from the
     # nearer end so a final page never scans every preceding book identity.
     page_limit = min(page_size, total - offset)
     reverse = offset > total // 2
     page_order = (
-        _order(query, user=user, context=context, reader_queries=reader_queries, reverse=True)
+        book_list_order(query, context=context, reader_queries=reader_queries, reverse=True)
         if reverse else order
     )
     page_offset = total - offset - page_limit if reverse else offset

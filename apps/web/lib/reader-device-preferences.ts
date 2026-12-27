@@ -1,5 +1,6 @@
 import {
   inheritReaderPreferences,
+  resetReaderPreferences,
   normalizeReaderPreferences,
   READER_PREFERENCES_VERSION,
   type ReaderPreferences
@@ -39,8 +40,13 @@ export function writeDeviceReaderPreferences(userId: string, preferences: Reader
   }));
 }
 
-export function clearDeviceReaderPreferences(userId: string) {
+export function clearDeviceReaderPreferences(userId: string, fallback: unknown = {}) {
   if (typeof window === 'undefined' || !userId) return;
+  const current = readDeviceReaderPreferences(userId, fallback);
+  if (current.epub.personal.themes.length || current.epub.personal.fonts.length) {
+    writeDeviceReaderPreferences(userId, resetReaderPreferences(current, fallback));
+    return;
+  }
   window.localStorage.removeItem(userDevicePreferenceKey(READER_DEVICE_PREFERENCES_KEY, userId));
   window.dispatchEvent(new CustomEvent('shuku:reader-device-preferences-changed', {
     detail: { userId, preferences: null }

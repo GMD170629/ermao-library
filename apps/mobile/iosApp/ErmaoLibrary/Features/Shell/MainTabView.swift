@@ -64,15 +64,25 @@ enum RootTabContract {
     }
 }
 
-enum AppRoute: Hashable, Sendable {
+enum AppRoute: Hashable, Sendable, Identifiable {
     case work(bookID: String)
     case bookContent(bookID: String, destination: BookContentDestination)
     case downloads
+    case readingNotes
     case facet(kind: FacetKind, facetID: String)
     case collection(HomeCollectionKind)
     case shelf(shelfID: String)
     case settings(SettingsRoute)
     case administrative(AdministrativeSettingsRoute)
+
+    var id: String { identityKey }
+
+    var presentsSettings: Bool {
+        switch self {
+        case .settings, .administrative: true
+        default: false
+        }
+    }
 
     var contentDestination: BookContentDestination {
         if case .bookContent(_, let destination) = self { return destination }
@@ -84,6 +94,7 @@ enum AppRoute: Hashable, Sendable {
         case .work(let bookID): "work:\(bookID)"
         case .bookContent(let bookID, let destination): "book-content:\(bookID):\(destination)"
         case .downloads: "downloads"
+        case .readingNotes: "readingNotes"
         case .facet(let kind, let facetID): "facet:\(kind.rawValue):\(facetID)"
         case .collection(let kind): "collection:\(kind.rawValue)"
         case .shelf(let shelfID): "shelf:\(shelfID)"
@@ -117,6 +128,16 @@ struct RootTabPaths: Equatable {
         }
     }
 
+    // Settings remain part of the existing Me path. Only its prefix is pushed onto the navigation stack.
+    func navigationPath(for tab: TabPresentation) -> [AppRoute] {
+        tab == .me ? Array(me.prefix { !$0.presentsSettings }) : path(for: tab)
+    }
+
+    var settingsLayers: [AppRoute] {
+        get { Array(me.drop { !$0.presentsSettings }) }
+        set { me = navigationPath(for: .me) + newValue }
+    }
+
     mutating func popToRoot(_ tab: TabPresentation) {
         setPath([], for: tab)
     }
@@ -129,6 +150,39 @@ struct RootTabPaths: Equatable {
             path.append(route)
         }
         setPath(path, for: tab)
+    }
+}
+
+/// A sheet presents its own successor so the previous view and its @State stay mounted.
+private struct SettingsLayerStack<Destination: View>: View {
+    @Binding var routes: [AppRoute]
+    let depth: Int
+    let destination: (AppRoute) -> Destination
+    @EnvironmentObject private var feedbackPresenter: OperationFeedbackPresenter
+
+    var body: some View {
+        let current = routes.indices.contains(depth) ? routes[depth] : nil
+        Color.clear.frame(width: 0, height: 0)
+            .sheet(item: Binding(
+                get: { routes.indices.contains(depth) ? routes[depth] : nil },
+                set: { item in
+                    // A delayed UIKit dismissal must not pop a newly opened replacement.
+                    if item == nil, routes.indices.contains(depth), routes[depth].id == current?.id {
+                        routes.removeSubrange(depth...)
+                    }
+                }
+            )) { item in
+                destination(item)
+                    .environment(\.isCurrentSettingsLayer, routes.count == depth + 1)
+                    .overlay(alignment: .bottom) {
+                        if routes.count == depth + 1 {
+                            OperationFeedbackOverlay(presenter: feedbackPresenter, clearsOnDisappear: false)
+                        }
+                    }
+                    .background {
+                        SettingsLayerStack(routes: $routes, depth: depth + 1, destination: destination)
+                    }
+            }
     }
 }
 
@@ -162,6 +216,7 @@ struct MainTabView: View {
     @State private var didOpenUITestRoute = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.locale) private var locale
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.audioPlaybackRuntime) private var audioPlaybackRuntime
     @Environment(\.appTheme) private var theme
@@ -357,6 +412,10 @@ struct MainTabView: View {
             guard let namespace = restoredNavigationNamespace else { return }
             persistContentPaths(value, namespace: namespace)
         }
+        .task(id: noteSyncKey) {
+            guard noteSyncKey != nil, let contentContext else { return }
+            await readerComposition?.flushNotes(context: contentContext)
+        }
         .task(id: contentContext?.namespaceKey) {
             if let contentContext {
                 downloads.activate(context: contentContext)
@@ -377,6 +436,11 @@ struct MainTabView: View {
             compactBottomChromeHeight = height
         }
         .onDisappear { feedbackPresenter.clear() }
+    }
+
+    private var noteSyncKey: String? {
+        guard scenePhase == .active, readerLaunch == nil, let contentContext else { return nil }
+        return "\(contentContext.namespaceKey)|\(store.networkRevision)"
     }
 
     private var contentContext: ContentRequestContext? {
@@ -458,6 +522,7 @@ struct MainTabView: View {
                                 viewModel: settingsViewModel,
                                 administrativeStore: administrativeSettingsStore,
                                 onOpenRoute: { open(.settings($0), in: .me) },
+                                onOpenNotes: { open(.readingNotes, in: .me) },
                                 onOpenDownloads: openDownloadsCenter,
                                 downloadStatus: downloads.records.isEmpty ? nil : String(
                                     format: localizedAppString("downloads.resourceCount", locale: locale),
@@ -474,6 +539,7 @@ struct MainTabView: View {
                                     open(.administrative($0), in: .me)
                                 }
                             )
+                            .environment(\.isCurrentSettingsLayer, paths.settingsLayers.isEmpty)
                         } else {
                             Color.clear
                                 .navigationTitle("tab.me")
@@ -501,6 +567,13 @@ struct MainTabView: View {
                         locale: settingsViewModel?.snapshot.locale == .zhCN ? .zhCN : .enUS
                     )
                 )
+            }
+            .background {
+                if presentation == .me {
+                    SettingsLayerStack(routes: $paths.settingsLayers, depth: 0) { route in
+                        destination(route, presentation: .me, context: context)
+                    }
+                }
             }
         }
     }
@@ -553,6 +626,17 @@ struct MainTabView: View {
                 openDownloads: openDownloadsCenter,
                 openReader: { openReader($0, context: context) }
             )
+        case .readingNotes:
+            if let readerComposition {
+                IosReaderLibraryCenter(
+                    load: { try await readerComposition.noteShelf(context: context).library() },
+                    open: { row in
+                        readerLaunch = IosReaderLaunchRequest(context: context, bookID: row.bookId, resourceID: row.resourceId,
+                                                              displayTitle: row.title, noteID: row.id)
+                    }
+                )
+                .id(context.namespaceKey)
+            }
         case .downloads:
             DownloadCenterView(
                 cover: { path, title in AnyView(BookCoverView(reference: path.map { CoverReference(path: $0) },
@@ -617,8 +701,10 @@ struct MainTabView: View {
 
     private func path(for presentation: TabPresentation) -> Binding<[AppRoute]> {
         Binding(
-            get: { paths.path(for: presentation) },
-            set: { paths.setPath($0, for: presentation) }
+            get: { paths.navigationPath(for: presentation) },
+            set: { newValue in
+                if paths.navigationPath(for: presentation) != newValue { paths.setPath(newValue, for: presentation) }
+            }
         )
     }
 
@@ -762,7 +848,7 @@ private struct RootTabControls: View {
                 } label: {
                     VStack(spacing: .spaceHalf) {
                         Image(systemName: tab.presentation.systemImage(isSelected: isSelected))
-                            .font(.title3.weight(isSelected ? .semibold : .regular))
+                            .font(.system(size: CGFloat(PanelMetrics.settingIconSize), weight: isSelected ? .semibold : .regular))
                             .symbolRenderingMode(.monochrome)
                             .frame(minHeight: .space3)
                         Text(tab.presentation.title)

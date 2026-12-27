@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_user
 from app.api.typed_route import TypedContractRoute
 from app.bootstrap.library import bookshelf_items as get_bookshelf_items
-from app.bootstrap.library import get_book, smart_shelf_book_ids, smart_shelf_book_page
+from app.bootstrap.library import get_book, shelf_books, smart_shelf_book_ids
 from app.bootstrap.shelf import shelf_navigation, shelf_store
 from app.core.authorization import (
     AuthorizationContext,
@@ -26,6 +26,12 @@ from app.core.config import Settings, get_settings
 from app.core.exception_diagnostics import capture_exception, record_exception
 from app.db.session import get_db
 from app.models.auth import User
+from app.modules.library.public import (
+    ReadingState,
+    ShelfBookQuery,
+    ShelfBookSort,
+    SmartShelfCriteria,
+)
 from app.modules.shelf.application import (
     ShelfReference,
     validate_collection_replacement,
@@ -208,13 +214,26 @@ def _shelf_book_ids(
     return shelf_store.filter_visible_book_ids(db, book_ids, visibility)
 
 
-def _smart_shelf_book_page(
-    db: Session, shelf: dict[str, Any], user: User, *, page: int, page_size: int,
+def _shelf_book_page(
+    db: Session,
+    shelf: dict[str, Any],
+    context: AuthorizationContext,
+    *,
+    page: int,
+    page_size: int | None,
+    sort: ShelfBookSort | None = None,
+    status: ReadingState | None = None,
 ) -> tuple[list[str], int]:
-    rules = _parse_json(shelf.get("rulesJson"), {})
-    if _unsupported_rule_fields(rules):
-        return [], 0
-    return smart_shelf_book_page(db, rules, user_id=user.id, page=page, page_size=page_size)
+    members: str | SmartShelfCriteria = str(shelf["id"])
+    if str(shelf.get("kind")).upper() == ShelfKind.SMART:
+        rules = _parse_json(shelf.get("rulesJson"), {})
+        if _unsupported_rule_fields(rules):
+            return [], 0
+        members = SmartShelfCriteria.from_external(rules)
+    return shelf_books(db).execute(
+        context,
+        ShelfBookQuery(members, page=page, page_size=page_size, sort=sort, status=status),
+    )
 
 
 def _shelf_book_views(
@@ -269,23 +288,15 @@ def _shelf_summary_view(
             else len(shelf_store.list_member_shelf_ids(db, str(shelf["id"]))),
             "shelves": [],
         }
-    if kind == "STATIC":
-        book_ids, total = shelf_store.list_static_shelf_book_page(
-            db,
-            str(shelf["id"]),
-            context or authorization_context(db, user),
-            page=1,
-            page_size=3,
-        )
-    else:
-        book_ids, total = _smart_shelf_book_page(db, shelf, user, page=1, page_size=3)
+    context = context or authorization_context(db, user)
+    book_ids, total = _shelf_book_page(db, shelf, context, page=1, page_size=3)
     return {
         **_shelf_base_view(shelf),
         "bookCount": total,
         "books": _shelf_book_views(
             db,
             book_ids,
-            context or authorization_context(db, user),
+            context,
         ),
         "collectionIds": collection_ids
         if collection_ids is not None
@@ -336,6 +347,8 @@ def _shelf_detail_view(
     page: int = 1,
     page_size: int = 24,
     include_book_ids: bool = True,
+    sort: ShelfBookSort | None = None,
+    status: ReadingState | None = None,
 ) -> dict[str, Any]:
     if str(shelf.get("kind") or "STATIC").upper() == ShelfKind.COLLECTION:
         return _collection_detail_view(
@@ -349,24 +362,20 @@ def _shelf_detail_view(
     page = max(1, page)
     page_size = min(100, max(1, page_size))
     context = authorization_context(db, user)
-    kind = str(shelf.get("kind") or "STATIC").upper()
-    if kind == "STATIC" and not include_book_ids:
-        page_ids, total = shelf_store.list_static_shelf_book_page(
-            db,
-            str(shelf["id"]),
-            context,
-            page=page,
-            page_size=page_size,
-        )
-        book_ids: list[str] = []
-    elif kind == "SMART" and not include_book_ids:
-        page_ids, total = _smart_shelf_book_page(db, shelf, user, page=page, page_size=page_size)
-        book_ids = []
-    else:
+    if include_book_ids and sort is None and status is None:
         book_ids = _shelf_book_ids(db, shelf, user, context=context)
         total = len(book_ids)
+    else:
+        book_ids, total = _shelf_book_page(
+            db, shelf, context, page=page,
+            page_size=None if include_book_ids else page_size,
+            sort=sort, status=status,
+        )
+    if include_book_ids:
         start = (page - 1) * page_size
         page_ids = book_ids[start : start + page_size]
+    else:
+        page_ids = book_ids
     total_pages = max(1, (total + page_size - 1) // page_size)
     result = {
         **_shelf_base_view(shelf),
@@ -582,6 +591,8 @@ def get_shelf(
     page: int = 1,
     pageSize: int = 24,
     includeBookIds: bool = True,
+    sort: ShelfBookSort | None = None,
+    status: ReadingState | None = None,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> ShelfResponse | Response:
@@ -600,6 +611,8 @@ def get_shelf(
                 page=page,
                 page_size=pageSize,
                 include_book_ids=includeBookIds,
+                sort=sort,
+                status=status,
             )
         }
     )

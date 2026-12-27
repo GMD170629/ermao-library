@@ -319,6 +319,16 @@ html[data-audio-mini-player='reader'] .shuku-pwa-bottom-overlay {
   }
 }
 
+/* Keep the live announcement. A floating network banner would cover the
+   chapter and jump controls, particularly on small offline screens. */
+body:has([data-reader-kind='reflowable']) [data-pwa-connection] {
+  clip-path: inset(50%);
+}
+
+body:has([data-pwa-connection='offline']) [data-reader-network] {
+  display: inline-flex;
+}
+
 /* Keep the canvas full-height. Only the controls and the actual page geometry
    consume insets. In particular, a scrolling comic must pass behind the status
    bar without a stationary strip of paper above it. */
@@ -398,6 +408,45 @@ body:has([data-reader-shell='v3']) {
   border-color: var(--shuku-reader-control-border);
 }
 
+.shuku-reader-slider {
+  appearance: none;
+  background: transparent;
+  --reader-track: var(--reader-slider-track, linear-gradient(to right,
+    var(--shuku-reader-accent) var(--reader-slider-fill),
+    var(--shuku-reader-control-border) var(--reader-slider-fill)));
+}
+
+.shuku-reader-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--reader-track);
+}
+
+.shuku-reader-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--reader-track);
+}
+
+.shuku-reader-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  border: 2px solid var(--visual-reader-surface);
+  border-radius: 50%;
+  background: var(--shuku-reader-accent);
+}
+
+.shuku-reader-slider::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--visual-reader-surface);
+  border-radius: 50%;
+  background: var(--shuku-reader-accent);
+}
+
 .shuku-reader-accent-text {
   color: var(--shuku-reader-accent);
 }
@@ -422,32 +471,14 @@ body:has([data-reader-shell='v3']) {
   border-color: var(--shuku-reader-accent);
 }
 
-.shuku-reader-bottom-console[data-reader-panel-state='notes'] {
-  height: min(
-    calc(var(--visual-component-reader-controls-notes-panel-height) + var(--shuku-safe-area-bottom)),
-    calc(100dvh - var(--visual-component-reader-controls-top-clearance) - var(--shuku-safe-area-top))
-  );
+.shuku-reader-bottom-console[data-reader-expanded] {
+  height: calc(50dvh + 1.5rem + var(--shuku-safe-area-bottom));
 }
 
-.shuku-reader-bottom-console[data-reader-panel-state='appearance'] {
-  height: min(
-    calc(var(--visual-component-reader-controls-appearance-panel-height) + var(--shuku-safe-area-bottom)),
-    calc(100dvh - var(--visual-component-reader-controls-top-clearance) - var(--shuku-safe-area-top))
-  );
-}
-
-.shuku-reader-bottom-console[data-reader-panel-state='settings'] {
-  height: min(
-    calc(var(--visual-component-reader-controls-settings-panel-height) + var(--shuku-safe-area-bottom)),
-    calc(100dvh - var(--visual-component-reader-controls-top-clearance) - var(--shuku-safe-area-top))
-  );
-}
-
-.shuku-reader-bottom-console[data-reader-panel-state='toc'] {
-  height: min(
-    calc(var(--visual-component-reader-controls-toc-panel-height) + var(--shuku-safe-area-bottom)),
-    calc(100dvh - var(--visual-component-reader-controls-top-clearance) - var(--shuku-safe-area-top))
-  );
+.shuku-reader-bottom-console[data-reader-expanded='false'] .shuku-reader-control-workspace,
+.shuku-reader-bottom-console[data-reader-expanded='false'] .shuku-reader-control-workspace
+  :is([data-pwa-scroll='true'], .overflow-y-auto):not(.reader-action-sheet *) {
+  touch-action: pan-x pinch-zoom;
 }
 
 .shuku-reader-control-workspace {
@@ -468,18 +499,260 @@ body:has([data-reader-shell='v3']) {
   height: 0;
 }
 
-.shuku-reader-advanced-settings {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition:
-    grid-template-rows 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 180ms ease;
+.reader-setting-group {
+  border-radius: .9rem;
+  background: rgb(255 255 255 / 55%);
 }
 
-.shuku-reader-advanced-settings[data-expanded='true'] {
-  grid-template-rows: 1fr;
-  opacity: 1;
+[data-reader-theme='night'] .reader-setting-group,
+[data-reader-theme='black'] .reader-setting-group {
+  background: rgb(255 255 255 / 6%);
+}
+
+.reader-setting-group:empty {
+  display: none;
+}
+
+.reader-setting-row {
+  display: flex;
+  position: relative;
+  align-items: center;
+  gap: .625rem;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--visual-component-reader-controls-setting-row-height);
+  padding: .25rem .875rem;
+  border-radius: inherit;
+  text-align: start;
+  font-size: var(--visual-component-reader-controls-setting-label-size);
+  line-height: 1.4;
+  font-weight: 400;
+}
+
+.reader-setting-group > .reader-setting-row ~ .reader-setting-row::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto .875rem;
+  height: 1px;
+  background: var(--shuku-reader-control-border);
+  opacity: .7;
+}
+
+.reader-setting-label {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.reader-setting-label > svg,
+.reader-list-icon {
+  flex-shrink: 0;
+  width: var(--visual-component-reader-controls-setting-icon-size);
+  height: var(--visual-component-reader-controls-setting-icon-size);
+  stroke-width: 1.75;
+  opacity: .78;
+}
+
+.reader-list-title {
+  font-size: var(--visual-component-reader-controls-setting-label-size);
+}
+
+.reader-list-meta {
+  font-size: var(--visual-component-reader-controls-setting-value-size);
+  line-height: 1.4;
+  opacity: .7;
+}
+
+.reader-list-search {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: .5rem;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  border-radius: .75rem;
+  padding-inline-start: .75rem;
+  font-size: var(--visual-component-reader-controls-setting-label-size);
+}
+
+.reader-list-search:focus-within {
+  box-shadow: inset 0 0 0 1px var(--shuku-reader-accent);
+}
+
+/* Native iOS text fields zoom the viewport below 16px. */
+@supports (-webkit-touch-callout: none) {
+  .reader-list-search input {
+    font-size: 1rem;
+  }
+}
+
+.reader-list-row.reader-setting-row {
+  padding: 0;
+  gap: 0;
+}
+
+.reader-list-row > button {
+  min-height: var(--visual-component-reader-controls-compact-control-height);
+  border-radius: inherit;
+}
+
+.reader-list-check {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: var(--visual-component-reader-controls-setting-check-size);
+  height: var(--visual-component-reader-controls-setting-check-size);
+  align-items: center;
+  justify-content: center;
+  border: 1px solid currentColor;
+  border-radius: .25rem;
+}
+
+[aria-pressed='true'] .reader-list-check {
+  background-color: var(--shuku-reader-accent);
+  color: var(--visual-reader-on-accent);
+  border-color: var(--shuku-reader-accent);
+}
+
+.reader-note-filters [role='group'] button[aria-pressed='true'] {
+  color: var(--shuku-reader-accent);
+}
+
+.reader-note-filters [role='group'] + [role='group'] button[aria-pressed='true'] {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+.reader-note-filters [role='group'] {
+  flex-wrap: wrap;
+}
+
+.reader-note-filters [role='group'] button[aria-pressed] > span.rounded-full {
+  width: var(--visual-component-reader-controls-theme-swatch-size);
+  height: var(--visual-component-reader-controls-theme-swatch-size);
+}
+
+.reader-note-filters [role='group'] button[aria-pressed='true'] > span > svg {
+  width: var(--visual-component-reader-controls-setting-check-size);
+  height: var(--visual-component-reader-controls-setting-check-size);
+}
+
+.reader-list-action {
+  display: inline-flex;
+  min-height: var(--visual-component-reader-controls-compact-control-height);
+  min-width: var(--visual-component-reader-controls-compact-control-height);
+  align-items: center;
+  justify-content: center;
+  gap: .375rem;
+  padding-inline: .375rem;
+  border-radius: .625rem;
+  font-size: var(--visual-component-reader-controls-setting-value-size);
+  color: var(--shuku-reader-accent);
+}
+
+.reader-list-action > svg {
+  width: var(--visual-component-reader-controls-setting-check-size);
+  height: var(--visual-component-reader-controls-setting-check-size);
+  flex-shrink: 0;
+}
+
+.reader-list-action:enabled:hover,
+.reader-list-action:enabled:active {
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+.reader-list-action:disabled {
+  opacity: .45;
+}
+
+.reader-theme-swatches {
+  /* The fade ends inside the tap padding of a fully visible swatch. */
+  mask-image: linear-gradient(to right, transparent, black 10px, black calc(100% - 10px), transparent);
+}
+
+.reader-setting-value {
+  font-size: var(--visual-component-reader-controls-setting-value-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.reader-setting-switch {
+  --switch-height: var(--visual-component-reader-controls-setting-switch-height);
+  --switch-width: var(--visual-component-reader-controls-setting-switch-width);
+  width: var(--switch-width);
+  height: var(--switch-height);
+  position: relative;
+  flex-shrink: 0;
+  border-radius: 999px;
+}
+
+.reader-setting-switch:not(.shuku-reader-accent-toggle) {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.reader-setting-switch > span {
+  position: absolute;
+  inset: 2px auto 2px 2px;
+  width: calc(var(--switch-height) - 4px);
+}
+
+.shuku-reader-accent-toggle.reader-setting-switch > span {
+  transform: translateX(calc(var(--switch-width) - var(--switch-height)));
+}
+
+/* Keep the whole option tappable while the visible track is more compact. */
+.reader-setting-segments {
+  --segment-inset: calc((var(--visual-component-reader-controls-compact-control-height) - var(--visual-component-reader-controls-setting-segment-height)) / 2);
+  display: flex;
+  flex-wrap: wrap;
+  position: relative;
+  isolation: isolate;
+  gap: 0 .125rem;
+  min-width: 0;
+  padding-inline: 3px;
+}
+
+.reader-setting-segments::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: var(--segment-inset) 0;
+  border-radius: .625rem;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+.reader-setting-segments > button {
+  display: flex;
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: var(--visual-component-reader-controls-compact-control-height);
+  min-height: var(--visual-component-reader-controls-compact-control-height);
+  padding-block: calc(var(--segment-inset) + 3px);
+}
+
+.reader-setting-segments > button > span {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  padding: .125rem .375rem;
+  font-size: .8125rem;
+  border-radius: .4375rem;
+  overflow-wrap: anywhere;
+}
+
+.reader-setting-segments:has(> :nth-child(5)) > button > span {
+  padding-inline: .125rem;
+}
+
+.reader-setting-row:has(> .reader-setting-segments.w-full) {
+  padding-top: .75rem;
+  row-gap: .25rem;
+}
+
+.reader-setting-header #reader-panel-title,
+.reader-action-sheet:is([data-reader-detail='preferences'], [data-reader-detail='voice'], [data-reader-detail='paper'], [data-reader-detail='font'], [data-reader-detail='theme'], [data-reader-detail='auto'], [data-reader-detail='devices'], [data-reader-detail='bindings'], [data-reader-detail='search'], [data-reader-detail='rename']) h2 {
+  font-size: var(--visual-component-reader-controls-setting-title-size);
 }
 
 .shuku-reader-console-home {
@@ -568,9 +841,9 @@ body:has([data-reader-shell='v3']) {
     .shuku-reader-control-workspace {
     position: relative;
     inset: auto;
-    width: min(25rem, 100%);
+    width: min(36rem, 100%);
     height: min(
-      31.25rem,
+      45.5rem,
       calc(100dvh - 7.25rem - var(--shuku-safe-area-top) - var(--shuku-safe-area-bottom))
     );
     flex: 0 1 auto;
@@ -611,14 +884,140 @@ body:has([data-reader-shell='v3']) {
   }
 }
 
+@media (max-width: 899px) {
+  .shuku-reader-bottom-console[data-reader-expanded='true'] {
+    height: calc(100dvh - var(--shuku-safe-area-top));
+  }
+}
+
+@media (min-width: 900px) {
+  .shuku-reader-bottom-console[data-reader-expanded='true'] {
+    max-height: calc(100dvh - var(--shuku-safe-area-top));
+  }
+
+  .shuku-reader-bottom-console[data-reader-expanded='true'] > [data-reader-console-surface='true'] {
+    max-height: calc(100dvh - 1.5rem - var(--shuku-safe-area-top) - var(--shuku-safe-area-bottom));
+  }
+
+  .shuku-reader-bottom-console[data-reader-expanded='true'] .shuku-reader-control-workspace {
+    height: calc(100dvh - 7rem - var(--shuku-safe-area-top) - var(--shuku-safe-area-bottom));
+  }
+}
+
+/* Equal-width peers share a surface. Destructive actions use a different foreground. */
+.reader-action-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.reader-action-row > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-height: 2.75rem;
+  border-radius: 0.75rem;
+  padding: 0.5rem 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+  color: var(--shuku-reader-accent);
+  background: color-mix(in srgb, var(--visual-reader-text-primary) 6%, transparent);
+}
+
+.reader-action-row > button > svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+
+.reader-action-row > button[data-destructive] {
+  color: light-dark(var(--visual-color-app-danger), var(--visual-color-app-danger-container));
+}
+
+.reader-action-row > button:enabled:is(:hover, :active) {
+  background: color-mix(in srgb, var(--visual-reader-text-primary) 11%, transparent);
+}
+
+.reader-action-row > button:disabled {
+  opacity: 0.45;
+}
+
+/* Reader actions stack above the current panel without changing its dimensions. */
+.reader-action-sheet {
+  inset: 0;
+  margin: auto;
+  width: min(30rem, calc(100% - 2rem));
+  max-width: none;
+  max-height: calc(100dvh - 3rem);
+  border-radius: 1.5rem;
+  background: var(--reader-action-surface);
+  box-shadow: 0 24px 72px rgb(0 0 0 / 18%), 0 4px 12px rgb(0 0 0 / 6%);
+}
+
+.reader-action-sheet::backdrop {
+  background: rgb(12 17 15 / 26%);
+  backdrop-filter: blur(2px);
+}
+
+.reader-binding-zone {
+  background: var(--reader-action-surface);
+}
+
+.reader-binding-zone:hover {
+  background: color-mix(in srgb, var(--shuku-reader-accent) 6%, var(--reader-action-surface));
+}
+
+.reader-binding-zone[aria-pressed='true'],
+.reader-binding-action[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--shuku-reader-accent) 12%, var(--reader-action-surface));
+  color: var(--shuku-reader-accent);
+  box-shadow: inset 0 0 0 1px currentColor;
+  border-radius: .625rem;
+}
+
+@media (max-width: 639px) {
+  .reader-action-sheet {
+    top: auto;
+    bottom: 0;
+    width: 100%;
+    max-height: calc(100dvh - var(--shuku-safe-area-top) - 1rem);
+    padding-bottom: var(--shuku-safe-area-bottom);
+    border-radius: 1.5rem 1.5rem 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .reader-action-sheet[open] {
+    animation: shuku-reader-workspace-enter 180ms ease-out;
+  }
+}
+
+.reader-action-sheet:is([data-reader-detail="bindings"], [data-reader-detail="search"]) {
+  height: calc(39.5rem + var(--shuku-safe-area-bottom));
+}
+
+.reader-action-sheet[data-reader-detail="devices"]:not(:has([data-reader-source-list])) {
+  height: calc(42.5rem + var(--shuku-safe-area-bottom));
+}
+
+@media (min-width: 640px) and (orientation: landscape) {
+  .reader-action-sheet[data-reader-detail="quote"] {
+    width: min(47.5rem, calc(100% - 2rem));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .shuku-reader-bottom-console {
     transition: none;
   }
 
   .shuku-reader-control-workspace,
-  .shuku-reader-console-home,
-  .shuku-reader-advanced-settings {
+  .shuku-reader-console-home {
     animation: none;
     transition: none;
   }

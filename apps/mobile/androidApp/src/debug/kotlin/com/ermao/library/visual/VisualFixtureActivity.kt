@@ -31,8 +31,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.ermao.library.features.content.model.ChapterReadingState
-import com.ermao.library.features.content.model.ContentSort
-import com.ermao.library.features.content.model.ContentViewMode
 import com.ermao.library.features.content.model.ContinueReadingCard
 import com.ermao.library.features.content.model.HomeContent
 import com.ermao.library.features.content.model.LibraryScope
@@ -40,9 +38,7 @@ import com.ermao.library.features.content.model.BookCard
 import com.ermao.library.features.content.model.BookDetailContent
 import com.ermao.library.features.content.model.ResourceContent
 import com.ermao.library.features.content.model.AssetContent
-import com.ermao.library.features.content.model.ReadingFilter
 import com.ermao.library.features.content.model.ReadingUnitContent
-import com.ermao.library.features.content.model.WorksFilters
 import com.ermao.library.features.home.application.HomeUiState
 import com.ermao.library.features.home.ui.HomeScreen
 import com.ermao.library.features.downloads.DownloadRecord as AndroidDownloadRecord
@@ -51,6 +47,11 @@ import com.ermao.library.features.downloads.model.AndroidDownloadNamespace
 import com.ermao.library.features.library.application.LibraryUiState
 import com.ermao.library.features.library.application.ScopeUiState
 import com.ermao.library.features.library.application.WorkDetailUiState
+import com.ermao.library.features.content.BookReadingFilterSheet
+import com.ermao.library.shared.modules.library.LibraryFilters
+import com.ermao.library.shared.modules.library.LibrarySort
+import com.ermao.library.shared.modules.library.LibraryViewMode
+import com.ermao.library.shared.modules.library.ReadingStatus
 import com.ermao.library.features.library.ui.LibraryScreen
 import com.ermao.library.features.library.ui.WorkDetailScreen
 import com.ermao.library.features.workmanagement.BookManagementHost
@@ -377,11 +378,9 @@ private val VisualFixtureClock: Clock = Clock.fixed(
 private fun FixtureLibrary(showFilter: Boolean) {
     val booksState = ScopeUiState(
         query = "",
-        sort = ContentSort.RecentAdded,
-        viewMode = ContentViewMode.Grid,
-        filters = WorksFilters(
-            reading = ReadingFilter.Unread,
-        ),
+        sort = LibrarySort.RecentlyAdded,
+        viewMode = LibraryViewMode.Grid,
+        filters = LibraryFilters(ReadingStatus.Unread),
         works = fixtureBooks,
         total = 128,
         loadedPage = 1,
@@ -398,9 +397,6 @@ private fun FixtureLibrary(showFilter: Boolean) {
             scopes = LibraryScope.entries.associateWith { scope ->
                 if (scope == LibraryScope.Books) booksState else ScopeUiState(isLoading = false)
             },
-            filterDraft = WorksFilters(
-                reading = ReadingFilter.Unread,
-            ).takeIf { showFilter },
         ),
         repository = fixtureRepository,
         context = fixtureRequestContext,
@@ -409,17 +405,14 @@ private fun FixtureLibrary(showFilter: Boolean) {
         onClearQuery = {},
         onSelectSort = {},
         onSelectViewMode = {},
-        onOpenFilter = {},
-        onUpdateFilterDraft = {},
-        onRemoveReadingFilter = {},
         onApplyFilter = {},
-        onDismissFilter = {},
         onOpenWork = {},
         onOpenFacet = { _, _ -> },
         onRetry = {},
         onLoadNextPage = {},
         onScrollAnchorChanged = { _, _ -> },
     )
+    if (showFilter) BookReadingFilterSheet(booksState.filters.readingStatus, {}, {})
 }
 
 @androidx.compose.runtime.Composable

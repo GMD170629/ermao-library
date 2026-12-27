@@ -37,18 +37,17 @@ protocol IosReaderControlSession: ObservableObject {
     func toggleCurrentBookmark() async
     func removeBookmark(id: String)
     func goToBookmark(id: String) async -> Bool
-    func undoControlBookmark()
-    var canUndoControlBookmark: Bool { get }
     func zoomControl(_ direction: Int)
 }
 
 enum IosReaderPanel: String, Identifiable {
-    case contents, bookmarks, appearance, settings
+    case contents, bookmarks, appearance, settings, search
     var id: String { rawValue }
     var shared: ErmaoShared.ReaderPanel {
         switch self {
         case .contents: .contents
         case .bookmarks: .bookmarks
+        case .search: .search
         case .appearance: .appearance
         case .settings: .settings
         }
@@ -63,8 +62,6 @@ extension IosReaderControlSession {
     var controlAdjacentChapters: IosReaderAdjacentChapters { IosReaderAdjacentChapters() }
     var bookmarkSyncPending: Bool { false }
     var currentBookmarkActive: Bool { false }
-    var canUndoControlBookmark: Bool { false }
-    func undoControlBookmark() {}
     func toggleCurrentBookmark() async {}
     func removeBookmark(id: String) {}
     func goToBookmark(id: String) async -> Bool { false }
@@ -107,7 +104,7 @@ extension IosReaderControlSession {
     }
 
     func canApplyControlPreferences(_ updated: IosReaderPreferences) -> Bool {
-        if updated == IosReaderPreferences() { return true }
+        if updated == preferences.resettingReadingSettings() { return true }
         return updated.changedControls(from: preferences).allSatisfy(isEnabled)
     }
 
@@ -160,7 +157,7 @@ struct IosChapterIndex {
     private let indices: [String: Int]
     private let targets: [IosReaderTocEntry]
     private let targetIndices: [String: Int]
-    private let navigation: ErmaoShared.ReaderNavigationIndex
+    let navigation: ErmaoShared.ReaderNavigationIndex
 
     init(_ entries: [IosReaderTocEntry]) {
         self.entries = entries
@@ -195,6 +192,14 @@ struct IosChapterIndex {
 final class IosReaderPreferenceEditor: ObservableObject {
     @Published private(set) var draft: IosReaderPreferences
     @Published private(set) var applyFailed = false
+    func changeLibrary(_ edit: (ErmaoShared.ReaderPreferences) -> ErmaoShared.ReaderPreferences) {
+        guard let p = draft.sharedPreferences,
+              let updated = try? IosReaderPreferences(canonicalJSON: ReaderPreferencesJson.shared.encode(preferences: edit(p))) else {
+            applyFailed = true
+            return
+        }
+        change { $0 = updated }
+    }
     private var committed: IosReaderPreferences
     private var pending: IosReaderPreferences?
     private var writer: Task<Void, Never>?
@@ -231,6 +236,12 @@ final class IosReaderPreferenceEditor: ObservableObject {
         }
     }
 
+    func refresh(_ preferences: IosReaderPreferences) {
+        guard writer == nil, preferences != committed else { return }
+        draft = preferences
+        committed = preferences
+    }
+
     func flush() async { await writer?.value }
 
     func changeSetting(_ setting: ReaderSettingDefinition, value: String) {
@@ -240,7 +251,7 @@ final class IosReaderPreferenceEditor: ObservableObject {
         } catch { applyFailed = true }
     }
 
-    func reset() { change { $0 = IosReaderPreferences() } }
+    func reset() { change { $0 = $0.resettingReadingSettings() } }
 }
 
 extension IosReaderPreferences {
@@ -251,12 +262,29 @@ extension IosReaderPreferences {
             (progressStyle != previous.progressStyle, .progressstyle),
             (showClock != previous.showClock, .clock),
             (tapZones != previous.tapZones, .tapzones),
+            (comfort != previous.comfort, .writingmode),
             (swipePageTurn != previous.swipePageTurn, .swipe),
             (keyboardPageTurn != previous.keyboardPageTurn, .keyboard),
             (volumeKeyPageTurn != previous.volumeKeyPageTurn, .volumekeys),
             (keepScreenAwake != previous.keepScreenAwake, .keepawake),
             (readingProgression != previous.readingProgression, .readingprogression),
             (writingMode != previous.writingMode, .writingmode),
+            (wordSpacing != previous.wordSpacing, .textdesign),
+            (hyphens != previous.hyphens, .textdesign),
+            (ligatures != previous.ligatures, .textdesign),
+            (headingScale != previous.headingScale, .textdesign),
+            (ruby != previous.ruby, .textdesign),
+            (customMargins != previous.customMargins, .pagemargins),
+            (marginTop != previous.marginTop, .pagemargins),
+            (marginBottom != previous.marginBottom, .pagemargins),
+            (marginLeft != previous.marginLeft, .pagemargins),
+            (marginRight != previous.marginRight, .pagemargins),
+            (columnGap != previous.columnGap, .pagemargins),
+            (optimalLineLength != previous.optimalLineLength, .pagemargins),
+            (imageFilter != previous.imageFilter, .theme),
+            (personal.fonts != previous.personal.fonts || personal.chineseFont != previous.personal.chineseFont || personal.latinFont != previous.personal.latinFont, .fontfamily),
+            (personal.paper != previous.personal.paper || personal.paperImage != previous.personal.paperImage ||
+             personal.themes != previous.personal.themes || personal.day != previous.personal.day || personal.night != previous.personal.night, .theme),
             (fontSize != previous.fontSize, .fontsize),
             (lineHeight != previous.lineHeight, .lineheight),
             (pageWidth != previous.pageWidth, .pagewidth),
@@ -314,6 +342,21 @@ extension IosReaderPreferences {
         "epub.readingProgression": "readingProgression",
         "epub.writingMode": "writingMode",
         "epub.fontFamily": "fontFamily",
+        "epub.design.wordSpacing": "wordSpacing",
+        "epub.design.hyphens": "hyphens",
+        "epub.design.ligatures": "ligatures",
+        "epub.design.headingScale": "headingScale",
+        "epub.design.ruby": "ruby",
+        "epub.design.customMargins": "customMargins",
+        "epub.design.marginTop": "marginTop",
+        "epub.design.marginBottom": "marginBottom",
+        "epub.design.marginLeft": "marginLeft",
+        "epub.design.marginRight": "marginRight",
+        "epub.design.columnGap": "columnGap",
+        "epub.design.optimalLineLength": "optimalLineLength",
+        "epub.design.imageFilter": "imageFilter",
+        "epub.personal": "personal",
+        "epub.comfort": "comfort",
         "epub.fontSize": "fontSize",
         "epub.fontWeight": "fontWeight",
         "epub.letterSpacing": "letterSpacing",
@@ -379,11 +422,22 @@ extension IosReaderPreferences {
         root[first] = nested
     }
 
+    func resettingReadingSettings() -> Self {
+        guard let sharedPreferences else { return self }
+        let defaults = ReaderStyleLibrary.shared.reset(preferences: sharedPreferences)
+        return (try? Self(canonicalJSON: ReaderPreferencesJson.shared.encode(preferences: defaults))) ?? self
+    }
+
     func changing(_ setting: ReaderSettingDefinition, value: String) throws -> Self {
         let preferences = try ReaderPreferencesJson.shared.decode(payload: canonicalJSON())
         let changed = try setting.change(preferences: preferences, value: value)
         var result = try Self(canonicalJSON: ReaderPreferencesJson.shared.encode(preferences: changed))
-        if setting.id == "theme" { result.themeMode = .manual }
+        if setting.id == "theme" {
+            let selected = ReaderStyleLibrary.shared.selectTheme(preferences: changed, id: value)
+            result = try Self(canonicalJSON: ReaderPreferencesJson.shared.encode(preferences: selected))
+        }
+        if setting.id == "fontFamily" { result.personal.chineseFont = "" }
+        if setting.id == "pageMargin" { result.customMargins = false }
         return result
     }
 }

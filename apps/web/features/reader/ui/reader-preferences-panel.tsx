@@ -1,0 +1,343 @@
+'use client';
+
+import {
+  READER_SETTINGS_CATALOG, changeReaderSetting, readerSettingAvailability, readerSettingValue, selectReaderTheme,
+  type ReaderKind, type ReaderSettingId
+} from '@shuku/reader-core';
+import {
+  AlignHorizontalSpaceAround, AlignLeft, ArrowLeftRight, Bold, BookOpen, Check, Clock, Columns2, Crop,
+  FileImage, Gauge, Grid3X3, Hand, Headphones, Image as ImageIcon, IndentIncrease, Keyboard, LayoutPanelTop,
+  LetterText, Maximize, Mic, Minus, MonitorSmartphone, MoonStar, MousePointerClick, MoveHorizontal, Plus,
+  RectangleHorizontal, RotateCcw, Scan, ScrollText, SlidersHorizontal, Sparkles, SunMoon, TextCursorInput,
+  Timer, Type, Volume2, WrapText, ZoomIn, type LucideIcon
+} from 'lucide-react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import { cn } from '@/components/ui/cn';
+import { useI18n } from '@/i18n/provider';
+import type { ReaderSettings } from '../reader-shell';
+import { preferencesToReaderSettings, readerSettingsToPreferences } from '../v3/presentation';
+import type { ReadingComfort } from '../v3/use-reading-comfort';
+import { ReaderActionSheet } from './reader-action-sheet';
+import { InputBindings, ReaderBrightness, ReaderBrightnessGesture, ReaderStatusItems, type ComfortPage } from './reader-comfort';
+import { DetailLink, ReaderSegmentedControl, ReaderSettingLabel, ReaderSlider, ReaderToggleRow } from './reader-control-primitives';
+import { ReaderPaperSelector, ReaderStyleLibrary, ThemeEditor } from './reader-style-library';
+
+type Setting = typeof READER_SETTINGS_CATALOG.settings[number];
+type Sheet = Exclude<Setting['sheet'], ''>;
+
+const sheetIcons: Record<Sheet, LucideIcon> = {
+  textAppearance: LetterText, comicAppearance: ImageIcon, pdfAppearance: FileImage,
+  turning: BookOpen, layout: LayoutPanelTop, speech: Headphones, optimization: Sparkles, advanced: SlidersHorizontal
+};
+
+const settingIcons: Partial<Record<ReaderSettingId, LucideIcon>> = {
+  themeMode: SunMoon, fontSize: Type, progressStyle: Gauge, showClock: Clock, keepScreenAwake: MonitorSmartphone,
+  imageFilter: MoonStar, quickFontSize: Type, lineHeight: AlignHorizontalSpaceAround, fontWeight: Bold,
+  letterSpacing: MoveHorizontal, pageMargin: Scan, textPageWidth: MoveHorizontal,
+  comicPageWidth: MoveHorizontal, pdfPageWidth: MoveHorizontal, comicZoom: ZoomIn, pdfZoom: ZoomIn,
+  epubAnimation: BookOpen, comicAnimation: BookOpen, tapZones: Grid3X3, swipePageTurn: Hand,
+  textFlow: ScrollText, comicFlow: ScrollText, textSpread: Columns2, comicSpread: Columns2, comicDirection: ArrowLeftRight,
+  comicFit: Maximize, pdfFit: Maximize, pdfCrop: Crop, pdfRotation: RotateCcw, comicCoverSingle: BookOpen,
+  comicPageGap: MoveHorizontal, optimization: Sparkles, deduplicateIndent: IndentIncrease, indentUnindented: IndentIncrease,
+  textReadingProgression: ArrowLeftRight, textWritingMode: LetterText, fineLineHeight: AlignHorizontalSpaceAround,
+  paragraphIndent: IndentIncrease, fineIndent: IndentIncrease, paragraphSpacing: AlignHorizontalSpaceAround,
+  fineSpacing: AlignHorizontalSpaceAround, textAlign: AlignLeft, headingScale: Type, ruby: TextCursorInput,
+  preservePublisherStyles: BookOpen, wordSpacing: MoveHorizontal, hyphens: WrapText, ligatures: LetterText,
+  customMargins: Scan, marginTop: RectangleHorizontal, marginBottom: RectangleHorizontal, marginLeft: RectangleHorizontal,
+  marginRight: RectangleHorizontal, columnGap: Columns2, optimalLineLength: MoveHorizontal, comicQuality: ImageIcon,
+  keyboardPageTurn: Keyboard, volumeKeyPageTurn: Volume2
+};
+
+function CompactSettingOptions({ icon, label, value, options, onChange, dark, disabled, description }: {
+  icon: LucideIcon; label: string; value: string;
+  options: ReadonlyArray<{ value: string; label: string; ariaLabel?: string }>;
+  onChange: (value: string) => void; dark: boolean; disabled: boolean; description?: string;
+}) {
+  const descriptionId = useId();
+  return <div className="reader-setting-row flex-wrap gap-y-0">
+    <ReaderSettingLabel icon={icon}>{label}</ReaderSettingLabel>
+    <ReaderSegmentedControl ariaLabel={label} ariaDescribedBy={description ? descriptionId : undefined}
+      value={value} options={options} onChange={onChange} dark={dark} disabled={disabled}
+      className={cn('ml-auto', options.length > 3 || options.some((option) => option.label.length > 6) ? 'w-full' : 'w-[56%] min-w-[min(100%,10rem)]')}/>
+    {!options.some((option) => option.value === value) && <span className="reader-setting-value ml-auto">{value}</span>}
+    {description && <p id={descriptionId} className="w-full pb-1 text-xs opacity-75">{description}</p>}
+  </div>;
+}
+
+function CompactStepper({ icon, label, value, onMinus, onPlus, disabled, description }: {
+  icon: LucideIcon; label: string; value: string; onMinus: () => void; onPlus: () => void;
+  disabled?: boolean; description?: string;
+}) {
+  const { t } = useI18n();
+  const button = 'grid size-11 shrink-0 place-items-center rounded-full hover:bg-current/5 active:bg-current/10';
+  return <div className={cn('reader-setting-row', disabled && 'opacity-50')}>
+    <ReaderSettingLabel icon={icon} className="flex-1">{label}
+      {description && <span className="mt-0.5 block text-xs opacity-75">{description}</span>}
+    </ReaderSettingLabel>
+    <div className="-mr-2 flex items-center">
+      <button type="button" disabled={disabled} onClick={onMinus} className={button} aria-label={t('{value0}减少', { value0: label })}>
+        <Minus size={15}/>
+      </button>
+      <span className="reader-setting-value min-w-11 text-center">{value}</span>
+      <button type="button" disabled={disabled} onClick={onPlus} className={button} aria-label={t('{value0}增加', { value0: label })}>
+        <Plus size={15}/>
+      </button>
+    </div>
+  </div>;
+}
+
+function ReaderChoiceLink({ icon, title, parent, backLabel, options, disabled, kind = 'preferences' }: {
+  icon: LucideIcon; title: string; parent: string; backLabel?: string; disabled?: boolean; kind?: 'preferences' | 'voice';
+  options: ReadonlyArray<{ label: string; active: boolean; disabled?: boolean; choose: () => void }>;
+}) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <DetailLink icon={icon} title={title} summary={options.find((option) => option.active)?.label}
+      disabled={disabled} open={() => setOpen(true)}/>
+    {open && <ReaderActionSheet kind={kind} title={title} parent={parent} backLabel={backLabel} close={() => setOpen(false)}>
+      <div className="min-h-0 overflow-auto overscroll-contain p-4" data-pwa-scroll="true">
+        <div className="reader-setting-group" role="group" aria-label={title}>
+          {options.map((option, index) => <button type="button" key={index}
+            aria-pressed={option.active} disabled={option.disabled} data-reader-focus={option.active && !option.disabled || undefined}
+            className="reader-setting-row hover:bg-current/5 disabled:opacity-50"
+            onClick={() => { option.choose(); setOpen(false); }}>
+            <ReaderSettingLabel icon={icon} className="flex-1"><span data-i18n-skip>{option.label}</span></ReaderSettingLabel>
+            {option.active && <Check className="shuku-reader-accent-text size-[var(--visual-component-reader-controls-setting-check-size)] shrink-0"/>}
+          </button>)}
+        </div>
+      </div>
+    </ReaderActionSheet>}
+  </>;
+}
+
+function ReaderVoiceSelect({ value, change }: {
+  value: ReaderSettings['speech']['voice'];
+  change: (voice: ReaderSettings['speech']['voice']) => void;
+}) {
+  const { t } = useI18n();
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  useEffect(() => {
+    const engine = window.speechSynthesis;
+    if (!engine) return;
+    const refresh = () => setVoices(engine.getVoices());
+    refresh();
+    engine.addEventListener('voiceschanged', refresh);
+    return () => engine.removeEventListener('voiceschanged', refresh);
+  }, []);
+  const selected = voices.findIndex((voice) => voice.voiceURI === value?.id && voice.lang === value.language);
+  const options = [
+    { label: t('默认音色'), voice: null, active: !value, unavailable: false },
+    ...(value && selected < 0 ? [{ label: value.id + ' · ' + t('不可用'), voice: value, active: true, unavailable: true }] : []),
+    ...voices.map((voice, index) => ({
+      label: voice.name + ' · ' + voice.lang + (voice.localService ? '' : ' · ' + t('需联网')),
+      voice: { id: voice.voiceURI, language: voice.lang }, active: index === selected, unavailable: false
+    }))
+  ];
+  return <ReaderChoiceLink icon={Mic} title={t('音色')} parent={t('听书')} kind="voice"
+    options={options.map(({ label, voice, active, unavailable }) => ({
+      label, active, disabled: unavailable, choose: () => change(voice)
+    }))}/>;
+}
+
+export function ReaderPreferencesPanel({ comfort, open, userId, speechAvailable, panel, settings, readerType, dark, updateSettings, onResetSettings, keepControlsOpen, pageWidthMaximum, mobilePageWidth, wakeLockSupported, canZoom, supportedControls: adapterSupportedControls }: {
+  userId: string;
+  comfort: ReadingComfort; open: (page: ComfortPage) => void;
+  speechAvailable: boolean; panel: 'appearance' | 'settings'; settings: ReaderSettings; readerType: ReaderKind; dark: boolean;
+  updateSettings: (value: Partial<ReaderSettings>) => void;
+  onResetSettings?: () => void | Promise<void>; keepControlsOpen: () => void;
+  pageWidthMaximum: number; mobilePageWidth: boolean; wakeLockSupported: boolean; canZoom: boolean; supportedControls?: readonly string[];
+}) {
+  const { t, locale } = useI18n();
+  const [sheet, setSheet] = useState<Sheet>();
+  const [bindings, setBindings] = useState(false);
+  const text = readerType === 'reflowable' && adapterSupportedControls?.includes('WritingMode') !== false;
+  const preferences = readerSettingsToPreferences(settings);
+  const parent = panel === 'settings' ? t('设置') : t('外观');
+  const backLabel = panel === 'settings' ? t('返回阅读设置') : undefined;
+  const supportedControls = new Set<string>(adapterSupportedControls ?? READER_SETTINGS_CATALOG.settings.flatMap((candidate) => candidate.control ? [candidate.control] : []));
+  supportedControls.delete('VolumeKeys');
+
+  const sections = READER_SETTINGS_CATALOG.sections
+    .filter((section) => section.panel === panel && (section.id !== 'speech' || speechAvailable))
+    .map((section) => ({
+      ...section,
+      entries: READER_SETTINGS_CATALOG.settings.filter((setting) =>
+        setting.section === section.id && setting.formats.some((format) => format === readerType)
+        && (text || !READER_SETTINGS_CATALOG.availabilityRules.textLayout.some((rule) => rule === setting.id))
+        && (setting.id !== 'imageFilter' || dark))
+    }))
+    .filter(({ entries }) => entries.length);
+
+  function title(id: Sheet) {
+    return id === 'advanced' ? t('高级设置') : sections.find((section) => section.id === id)?.label[locale] ?? parent;
+  }
+
+  function optionName(entry: Setting) {
+    const value = readerSettingValue(preferences, entry.id);
+    return entry.options && READER_SETTINGS_CATALOG.optionGroups[entry.options].find((item) => item.value === value)?.label[locale];
+  }
+
+  const speed = settings.speech.speed;
+  const speedLabel = speed.toLocaleString(locale, { minimumFractionDigits: 1 }) + '×';
+  function summary(id: Sheet, entries: Setting[]) {
+    if (id === 'advanced') return;
+    if (id === 'speech') return speedLabel;
+    if (id === 'optimization') return settings.smartOptimization ? t('已启用') : t('已停用');
+    if (id === 'textAppearance') {
+      const line = entries.find((entry) => entry.id === 'lineHeight');
+      if (line) return line.label[locale] + ' · ' + (optionName(line) || settings.lineHeight.toLocaleString(locale));
+    }
+    if (id === 'comicAppearance' || id === 'pdfAppearance') {
+      return (id === 'comicAppearance' ? settings.comicZoom : settings.pdfZoom).toLocaleString(locale, { style: 'percent' });
+    }
+    const first = entries.find((entry) => entry.sheet === id && entry.options);
+    if (!first) return;
+    if (first.id === 'tapZones' && settings.comfort.zones.length) return t('自定义');
+    return optionName(first) || undefined;
+  }
+
+  function update(id: ReaderSettingId, value: string) {
+    if (id === 'theme') {
+      const next = changeReaderSetting(preferences, id, value);
+      updateSettings({ theme: next.appearance.theme, themeMode: 'manual',
+        personal: text ? selectReaderTheme(settings.personal, next.appearance.theme) : settings.personal });
+    } else if (id === 'themeMode') {
+      updateSettings({ themeMode: value === 'system' ? 'system' : 'manual', theme: value === 'system' ? settings.theme : settings.manualTheme });
+    } else {
+      const next = preferencesToReaderSettings(changeReaderSetting(preferences, id, value));
+      if (id === 'tapZones') next.comfort = { ...next.comfort, zones: [] };
+      if (id === 'pageMargin') next.design = { ...next.design, customMargins: false };
+      if (id === 'fontFamily') next.personal = { ...next.personal, chineseFont: '' };
+      updateSettings(next);
+    }
+  }
+  function control(setting: Setting) {
+    const id = setting.id;
+    const label = setting.label[locale];
+    const icon = settingIcons[id] ?? SlidersHorizontal;
+    const saved = readerSettingValue(preferences, id);
+    const state = readerSettingAvailability(id, {
+      morphology: readerType, ready: true, supportedControls, wideViewport: !mobilePageWidth, wakeLockSupported, canZoom, preferences
+    });
+    const disabled = state.availability !== 'available';
+    const actionableReasons = ['scrollingMode', 'requiresDoubleSpread', 'optimizationDisabled', 'publisherStylesActive', 'verticalWritingMode'];
+    const description = state.reason && actionableReasons.includes(state.reason)
+      ? READER_SETTINGS_CATALOG.availabilityReasons[state.reason][locale]
+      : undefined;
+    if (['marginTop', 'marginBottom', 'marginLeft', 'marginRight'].includes(id) && !settings.design.customMargins) return null;
+    if (id === 'columnGap' && (settings.ebookSpreadMode === 'single' || settings.ebookFlow === 'scrolled' || settings.writingMode === 'vertical')) return null;
+    if (id === 'localFonts') return null;
+    if (id === 'autoRead') return text && comfort.input
+      ? <DetailLink key={id} icon={Timer} title={label} summary={comfort.continuous ? t('匀速滚屏') : t('定时翻页')} open={() => open('auto')}/> : null;
+    if (id === 'inputBindings') return text && comfort.input
+      ? <DetailLink key={id} icon={MousePointerClick} title={label} open={() => setBindings(true)}/> : null;
+    if (id === 'brightness') return text && comfort.input ? <ReaderBrightness key={id} comfort={comfort} label={label}/> : null;
+    if (id === 'statusItems') return text && comfort.input
+      ? <ReaderStatusItems key={id} title={label} settings={settings} update={updateSettings}/> : null;
+    if (id === 'fontFamily') return <ReaderStyleLibrary key={id} userId={userId} settings={settings}
+      title={label} change={updateSettings} disabled={disabled} description={description}/>;
+    if (id === 'speechVoice') return <ReaderVoiceSelect key={id} value={settings.speech.voice}
+      change={(voice) => updateSettings({ speech: { ...settings.speech, voice } })}/>;
+    if (id === 'speechSpeed') {
+      const step = (delta: number) => update(id, String(Math.min(10, Math.max(0.1, Math.round((speed + delta) * 10) / 10))));
+      return <CompactStepper key={id} icon={Gauge} label={label} value={speedLabel} onMinus={() => step(-0.1)} onPlus={() => step(0.1)}/>;
+    }
+    if (id === 'theme') return <ThemeEditor key={id} userId={userId} settings={settings} change={updateSettings}
+      customizable={text} chooseDefault={(value) => update(id, value)}/>;
+    if (id === 'customThemes') return text ? <ReaderPaperSelector key={id} userId={userId} settings={settings} change={updateSettings}/> : null;
+    if (id === 'reset') return onResetSettings ? <button key={id} type="button" onClick={() => { void onResetSettings(); keepControlsOpen(); }}
+      className="reader-setting-row hover:bg-current/5 active:bg-current/10" aria-label={label}>
+      <ReaderSettingLabel icon={RotateCcw}>{label}</ReaderSettingLabel>
+    </button> : null;
+    if (setting.kind === 'toggle') {
+      const fixedSwipe = id === 'swipePageTurn' && readerType === 'reflowable';
+      const checked = fixedSwipe || saved === 'true' || saved === 'system';
+      return <ReaderToggleRow key={id} icon={icon} label={label} description={description} checked={checked} disabled={disabled}
+        onChange={(value) => update(id, id === 'themeMode' ? value ? 'system' : 'manual' : String(value))}/>;
+    }
+    if (setting.kind === 'number' && setting.limits) {
+      const [minimum, maximum, step] = setting.limits;
+      const number = Number(saved);
+      if (id === 'textPageWidth' || id === 'comicPageWidth' || id === 'pdfPageWidth') {
+        const value = Math.min(number, pageWidthMaximum);
+        return <div key={id} className={cn('reader-setting-row flex-wrap gap-y-0', disabled && 'opacity-55')}>
+          <ReaderSettingLabel icon={icon}>{label}</ReaderSettingLabel>
+          <ReaderSlider aria-label={label} min={minimum} max={pageWidthMaximum} step={10} value={value}
+            disabled={disabled} onChange={(event) => update(id, event.target.value)} className="ml-auto h-11 w-[42%] min-w-16"/>
+          <span className="reader-setting-value">{value}px</span>
+          {description && <p className="w-full pb-1 text-xs opacity-75">{description}</p>}
+        </div>;
+      }
+      const zoom = id === 'comicZoom' || id === 'pdfZoom';
+      const automatic = (id === 'columnGap' || id === 'optimalLineLength' || id === 'headingScale') && !number;
+      const suffix = 'unit' in setting ? setting.unit : 'px';
+      const formatted = automatic ? t('自动') : zoom ? number.toLocaleString(locale, { style: 'percent' }) : number.toLocaleString(locale) + suffix;
+      const next = automatic ? (id === 'columnGap' ? 24 : id === 'optimalLineLength' ? 32 : 1.2) : number + step;
+      return <CompactStepper key={id} icon={icon} label={label} value={formatted} disabled={disabled} description={description}
+        onMinus={() => update(id, String(Math.max(minimum, Number((number - step).toFixed(2)))))}
+        onPlus={() => update(id, String(Math.min(maximum ?? Infinity, Number(next.toFixed(2)))))}/>;
+    }
+    if (!setting.options) return null;
+    if (text && id === 'tapZones' && settings.comfort.zones.length) return <DetailLink key={id} icon={icon} title={label}
+      summary={t('自定义')} open={() => setBindings(true)}/>;
+    const options = READER_SETTINGS_CATALOG.optionGroups[setting.options];
+    const contextualLabel = ['lineHeight', 'quickFontSize', 'epubAnimation', 'comicAnimation', 'tapZones', 'pdfCrop', 'paragraphIndent'].includes(id);
+    if (id === 'progressStyle' || id === 'imageFilter') return <ReaderChoiceLink key={id} icon={icon}
+      title={label} parent={parent} backLabel={backLabel} disabled={disabled} options={options.map((option) => ({
+        label: option.label[locale], active: option.value === saved, choose: () => update(id, option.value)
+      }))}/>;
+    return <CompactSettingOptions key={id} icon={icon} label={label} value={saved} disabled={disabled} description={description}
+      options={options.map((option) => ({
+        value: option.value, label: option.label[locale],
+        ariaLabel: contextualLabel ? label + ' ' + option.label[locale] : undefined
+      }))}
+      onChange={(value) => update(id, value)} dark={dark}/>;
+  }
+
+  // A sheet occupies the first visible entry's slot, even when it spans multiple catalog sections.
+  const groups = new Map<string, ReactNode[]>();
+  const linked = new Set<Sheet>();
+  function append(group: string, node: ReactNode) {
+    if (!node) return;
+    const rows = groups.get(group) ?? [];
+    rows.push(node);
+    groups.set(group, rows);
+  }
+  for (const section of sections) {
+    if (section.id === 'reset' && text) {
+      append('reset', <DetailLink key="devices" icon={MonitorSmartphone} title={t('同步阅读设置')} open={() => open('devices')}/>);
+    }
+    for (const entry of section.entries) {
+      const target = entry.sheet;
+      if (!target) {
+        append(section.id, control(entry));
+      } else if (!linked.has(target)) {
+        linked.add(target);
+        append(section.id === 'turning' ? 'turning' : 'details', <DetailLink key={target} title={title(target)}
+          icon={sheetIcons[target]} summary={summary(target, section.entries)} open={() => setSheet(target)}/>);
+      }
+    }
+  }
+  if (panel === 'appearance' && text && comfort.input) {
+    append('details', <ReaderBrightnessGesture key="edgeLight" settings={settings} update={updateSettings}/>);
+  }
+
+  return <>
+    <div data-reader-settings={readerType} data-pwa-scroll="true" className="mt-2 min-h-0 flex-1 space-y-3 overflow-auto overscroll-contain">
+      {Array.from(groups, ([id, rows]) => <div key={id} className="reader-setting-group">{rows}</div>)}
+    </div>
+    {sheet && <ReaderActionSheet kind="preferences" title={title(sheet)} parent={parent} backLabel={backLabel} close={() => setSheet(undefined)}>
+      <div className="min-h-0 space-y-4 overflow-auto overscroll-contain p-4" data-pwa-scroll="true">
+        {sections.map((section) => {
+          const controls = section.entries.filter((entry) => entry.sheet === sheet).map(control).filter(Boolean);
+          if (!controls.length) return null;
+          return <section key={section.id}>
+            {section.advanced && <h3 className="mb-1.5 px-2 text-sm font-medium opacity-75">{section.label[locale]}</h3>}
+            <div className="reader-setting-group">{controls}</div>
+          </section>;
+        })}
+      </div>
+    </ReaderActionSheet>}
+    {bindings && <InputBindings dark={dark} parent={sheet && title(sheet)} settings={settings} update={updateSettings} close={() => setBindings(false)}/>}
+  </>;
+}

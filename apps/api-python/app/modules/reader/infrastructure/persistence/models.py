@@ -4,7 +4,16 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    LargeBinary,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.time import ExactTimestampMilliseconds
@@ -252,8 +261,59 @@ class ReaderBookmarkV5(Base):
     )
 
 
+class ReaderPreferenceFileV6(Base):
+    """Original font and paper bytes. The settings envelope contains only references."""
+
+    __tablename__ = "ReaderPreferenceFileV6"
+
+    user_id: Mapped[str] = mapped_column(
+        "userId",
+        String(191),
+        ForeignKey("User.id", ondelete="CASCADE", onupdate="CASCADE"),
+        primary_key=True,
+    )
+    asset_id: Mapped[str] = mapped_column("assetId", Text, primary_key=True)
+    payload: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+
+
+class ReaderAnnotationV5(Base):
+    __tablename__ = "ReaderAnnotationV5"
+    __table_args__ = (
+        Index(
+            "ReaderAnnotationV5_owner_revision",
+            "userId",
+            "resourceId",
+            "revision",
+            unique=True,
+        ),
+        Index("ReaderAnnotationV5_resource", "resourceId"),
+    )
+
+    user_id: Mapped[str] = mapped_column(
+        "userId",
+        String(191),
+        ForeignKey("User.id", ondelete="CASCADE", onupdate="CASCADE"),
+        primary_key=True,
+    )
+    resource_id: Mapped[str] = mapped_column(
+        "resourceId",
+        String(191),
+        ForeignKey(
+            "LibraryReadableResource.id", ondelete="CASCADE", onupdate="CASCADE"
+        ),
+        primary_key=True,
+    )
+    annotation_id: Mapped[str] = mapped_column("annotationId", Text, primary_key=True)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    mutation_id: Mapped[str] = mapped_column("mutationId", Text, nullable=False)
+    note_json: Mapped[str | None] = mapped_column("noteJson", Text)
+    locator_json: Mapped[str | None] = mapped_column("locatorJson", Text)
+
+
 __all__ = [
+    "ReaderAnnotationV5",
     "ReaderBookmarkV5",
+    "ReaderPreferenceFileV6",
     "ReaderProgressMutationV5",
     "ReaderResourceProgressV5",
     "ReaderResourceReadingStatusV5",

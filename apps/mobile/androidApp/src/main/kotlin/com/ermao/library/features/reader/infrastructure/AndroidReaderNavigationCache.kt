@@ -16,7 +16,7 @@ data class AndroidReaderNavigationSnapshot(
     val pageCount: Int?,
 )
 
-/** Best-effort fixed-layout metadata. Reflowable publications never read this cache. */
+/** Account-scoped navigation snapshots, separate from verified publication files and reading positions. */
 class AndroidReaderNavigationCache(context: Context) {
     private val appContext = context.applicationContext
 
@@ -77,6 +77,13 @@ class AndroidReaderNavigationCache(context: Context) {
                 pageCount = root.optInt("pageCount").takeIf { it > 0 },
             )
         }.getOrNull()
+
+    internal fun volumeSnapshot(namespace: ReaderSyncNamespace, id: String): String? =
+        preferences(namespace).getString("volumes-" + key(namespace, id), null)
+
+    internal fun saveVolumeSnapshot(namespace: ReaderSyncNamespace, id: String, snapshot: String?) {
+        preferences(namespace).edit { putString("volumes-" + key(namespace, id), snapshot) }
+    }
 
     private fun preferences(namespace: ReaderSyncNamespace) = appContext.getSharedPreferences(
         "reader-navigation-v3-${sha256(readerAccountStorageKey(namespace))}",

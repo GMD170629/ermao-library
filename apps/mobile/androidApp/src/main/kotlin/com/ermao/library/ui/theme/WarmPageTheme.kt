@@ -1,5 +1,8 @@
 package com.ermao.library.ui.theme
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -126,10 +129,27 @@ internal val LocalReaderEInk = compositionLocalOf { false }
 fun ReaderWarmPageTheme(
     effectiveTheme: ReaderTheme,
     eInk: Boolean,
+    custom: com.ermao.library.shared.modules.reader.ReaderCustomTheme? = null,
     content: @Composable () -> Unit,
 ) {
     val usesNightPalette = !eInk && (effectiveTheme == ReaderTheme.Night || effectiveTheme == ReaderTheme.Black)
-    val colors = if (eInk) ReaderEInkColors else readerColors(effectiveTheme)
+    val base = readerColors(effectiveTheme)
+    val colors = when {
+        eInk -> ReaderEInkColors
+        custom == null -> base
+        else -> {
+            fun parse(hex: String, fallback: Color) = if (hex.isEmpty()) fallback else Color(android.graphics.Color.parseColor(hex))
+            val panel = parse(custom.panel, base.surface)
+            val text = parse(custom.panelText, base.textPrimary)
+            val accent = parse(custom.accent, base.actionAccent)
+            base.copy(
+                canvas = parse(custom.background, base.canvas), surface = panel, surfaceRaised = panel, navigation = panel,
+                textPrimary = text, textSecondary = lerp(panel, text, .75f), textTertiary = lerp(panel, text, .6f),
+                divider = lerp(panel, text, .17f), actionAccent = accent, brandAccent = accent,
+                accentSoft = lerp(panel, accent, .15f), onAction = if (accent.luminance() > .179f) Color.Black else Color.White,
+            )
+        }
+    }
     val materialColors = readerMaterialColorScheme(colors, usesNightPalette)
 
     CompositionLocalProvider(LocalReaderEInk provides eInk) {

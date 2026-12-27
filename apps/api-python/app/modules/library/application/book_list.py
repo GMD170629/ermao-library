@@ -8,6 +8,8 @@ from typing import Any, Literal
 from app.modules.library.application.filter_ast import FilterExpression
 
 MAX_LIBRARY_PAGE_SIZE = 500
+ReadingState = Literal["UNREAD", "READING", "FINISHED"]
+ShelfBookSort = Literal["recent_import", "recent_read", "title", "author"]
 BookListProjection = Literal[
     "full", "bookshelf", "management", "admin", "search", "import-status"
 ]

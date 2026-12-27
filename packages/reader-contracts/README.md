@@ -18,11 +18,22 @@ href, chapter, page and playback facts. Library surfaces use these fields
 directly. Only `locator` is passed back to a Reader for restoration;
 presentation values are never navigation candidates.
 
-Reader v5 writes are arrival-ordered and idempotent. The server assigns a
+Reader v5 progress writes are arrival-ordered and idempotent. The server assigns a
 monotonic revision in transaction commit order. `capturedAtEpochMillis` is
 metadata, not an ordering input. Reusing a mutation id with identical content
 returns its accepted revision without another write; reusing it with different
 content is an error. There is no `baseRevision` or Locator conflict resolver.
+
+The same schema defines `annotationMutation` and `libraryAnnotation`.
+`fixtures/reader-annotations-v1.json` is the common creation example. An edit
+carries the last observed revision of one note and a new mutation ID. A null
+value denotes a deletion. The library summary omits the anchor. Each resource
+has a revision cursor per user, advanced on incremental reads.
+
+`fixtures/reader-text-search-v1.json` covers literal substring matching and the
+independent case and diacritic options. The shared `reader-text-quote.js`
+captures selection and bookmark context. Regenerate the mobile binding with
+`generate-reader-settings.py` after changing it.
 
 Reader v4 is immutable historical documentation. v5 does not read, migrate,
 rewrite or delete v4 server rows, client progress, pending mutations or conflict
@@ -158,6 +169,14 @@ fixtures and must not be committed as expected output.
 `reader-settings.json` owns ordered panels/sections, stable setting/control IDs,
 bilingual labels, options, numeric constraints, availability rules, bilingual
 disabled reasons and the current preference version.
+
+For a grouped section, render one entry at its first visible member. The
+generated setting's `sheet` holds the section ID, or `advanced` for sections
+sharing the advanced sheet. A setting with `direct: true` in a grouped section
+stays on the parent, alongside ordinary ungrouped settings. Both have an empty
+`sheet` and may use an inline control or open their own action sheet. Apply the
+existing availability rules before deciding whether to show a group.
+
 `generate-reader-settings.py` generates the typed Web catalog, KMP access/edit
 metadata, shared navigation policy bindings and iOS native localization keys.
 Do not edit generated files or add platform-owned setting lists. Run the generator

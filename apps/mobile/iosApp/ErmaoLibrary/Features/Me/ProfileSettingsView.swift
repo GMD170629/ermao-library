@@ -31,7 +31,7 @@ struct ProfileSettingsView: View {
             }
 
             SettingsSection("settings.profile.name.section") {
-                SettingsTextInputRow("me.name") {
+                SettingsTextInputRow("me.name", systemImage: "person") {
                     TextField("me.name", text: $displayName)
                         .labelsHidden()
                         .textContentType(.name)
@@ -42,7 +42,7 @@ struct ProfileSettingsView: View {
                         }
                         .accessibilityHint(Text("settings.profile.name.hint"))
                 }
-                SettingsValueRow("me.account", value: viewModel.snapshot.account.account)
+                SettingsValueRow("me.account", value: viewModel.snapshot.account.account, systemImage: "at")
             }
 
         }
@@ -51,16 +51,19 @@ struct ProfileSettingsView: View {
             guard let item else { return }
             loadPhoto(item)
         }
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                SettingsToolbarAction(
-                    "settings.profile.name.save",
-                    working: viewModel.isWorking(.savingName),
-                    disabled: nameSaveIsDisabled,
-                    action: saveName
-                )
+        .safeAreaInset(edge: .bottom) {
+            SettingsBottomActionBar("settings.profile.name.save", working: viewModel.isWorking(.savingName),
+                                    disabled: nameSaveIsDisabled, action: saveName)
+        }
+        .sheet(isPresented: $confirmsAvatarRemoval) {
+            AppConfirmationSheet(title: Text("settings.avatar.remove.confirm.title"),
+                                 message: Text("settings.avatar.remove.confirm.message"),
+                                 confirm: Text("settings.avatar.remove.action")) {
+                Task { await viewModel.deleteAvatar() }
             }
         }
+        .appActionSheet(Text("settings.profile.title"), parent: Text("tab.me"))
+        .presentationDetents([.large])
     }
 
     @ViewBuilder
@@ -75,6 +78,8 @@ struct ProfileSettingsView: View {
                 if viewModel.snapshot.account.avatarURL != nil { removeAvatarButton }
             }
         }
+        .buttonStyle(PanelActionStyle())
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var photoPicker: some View {
@@ -94,19 +99,6 @@ struct ProfileSettingsView: View {
                 .frame(minHeight: .iosMinimumTouchTarget)
         }
         .disabled(viewModel.isBusy)
-        .confirmationDialog(
-            "settings.avatar.remove.confirm.title",
-            isPresented: $confirmsAvatarRemoval,
-            titleVisibility: .visible
-        ) {
-            Button("settings.avatar.remove.action", role: .destructive) {
-                Task { await viewModel.deleteAvatar() }
-            }
-            .disabled(viewModel.isBusy)
-            Button("common.cancel", role: .cancel) {}
-        } message: {
-            Text("settings.avatar.remove.confirm.message")
-        }
     }
 
     private var nameSaveIsDisabled: Bool {

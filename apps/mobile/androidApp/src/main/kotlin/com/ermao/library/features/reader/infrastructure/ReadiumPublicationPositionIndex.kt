@@ -16,7 +16,6 @@ internal class ReadiumPublicationPositionIndex private constructor(
     private val orderedResourceKeys: List<String>,
 ) {
     private val points = entries.map(Entry::point)
-
     fun totalProgression(locator: Locator): Double? {
         resolveReflowableTotalProgression(
             resourceKey = locator.href.toString(),

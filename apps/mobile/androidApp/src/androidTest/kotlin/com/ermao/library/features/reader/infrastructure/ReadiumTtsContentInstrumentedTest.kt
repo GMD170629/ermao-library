@@ -5,6 +5,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.ermao.library.mobi.infrastructure.MobiReadiumPublicationFactory
 import java.io.File
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
+import com.ermao.library.features.reader.application.ReaderSearchQuery
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -170,6 +172,39 @@ class ReadiumTtsContentInstrumentedTest {
 
         companion object {
             const val CANARY = "TTS_FINAL_CONTAINER_CANARY"
+        }
+    }
+
+    @Test
+    fun generatedPublicationsSearchTheirFinalReadingOrder() = runBlocking {
+        suspend fun checkSearch(publication: Publication, format: String) {
+            try {
+                val element = textElements(publication).first { it.text.trim().length >= 3 }
+                val query = element.text.trim().split(Regex("\\s+")).first().take(12)
+                val matches = publication.findText(ReaderSearchQuery(query), 0, null, emptyList(), { href ->
+                    publication.readingOrder.indexOfFirst { it.href.toString() == href }.takeIf { it >= 0 }
+                }, { "Section $it" }).first()
+                assertTrue("$format: $query", matches.any { it.quote.equals(query, ignoreCase = true) })
+                assertTrue(matches.all { textLocator(it.locatorJson) != null })
+            } finally {
+                publication.close()
+            }
+        }
+        withOriginal("txt", "山色空蒙雨亦奇。".encodeToByteArray()) {
+            checkSearch(TxtReadiumPublicationFactory().open(it, "诗"), "txt")
+        }
+        val fb2 = """<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"><description><title-info>
+            <book-title>诗</book-title><lang>zh</lang></title-info></description><body>
+            <section><p>山色空蒙雨亦奇。</p></section></body></FictionBook>"""
+        withOriginal("fb2", fb2.encodeToByteArray()) {
+            checkSearch(Fb2ReadiumPublicationFactory().open(it, "诗"), "fb2")
+        }
+        listOf("01-basic-mobi6.mobi", "13-basic.azw", "test.azw3", "12-basic.prc").forEach { fixture ->
+            val bytes = instrumentation.context.assets.open(fixture).use { it.readBytes() }
+            withOriginal(fixture.substringAfterLast('.'), bytes) { file ->
+                val opened = MobiReadiumPublicationFactory(::ReadiumTextSearch).open(file, EpubContentSecurityPolicy::applyMobi)
+                checkSearch(opened.publication, fixture)
+            }
         }
     }
 

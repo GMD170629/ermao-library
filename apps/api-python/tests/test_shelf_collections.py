@@ -85,6 +85,11 @@ def test_collection_membership_is_many_to_many_and_exposed_in_views(
     assert collection["totalPages"] == 2
     assert len(collection["shelves"]) == 1
     assert "books" not in collection
+    with_book_options = client.get(
+        f"/api/shelves/{first_collection['id']}",
+        params={"pageSize": 1, "sort": "title", "status": "READING"},
+    )
+    assert with_book_options.json()["data"]["shelf"] == collection
 
     updated = client.patch(
         f"/api/shelves/{static_shelf['id']}",

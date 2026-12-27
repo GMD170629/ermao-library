@@ -16,13 +16,15 @@ export class OriginalPublicationStoreError extends Error {
 }
 export type OriginalDownloadTransport = (
   descriptor: OriginalPublicationDescriptor,
-  signal: AbortSignal
+  signal: AbortSignal,
+  offset: number
 ) => Promise<Response>;
 export type OriginalStoreSession = Readonly<{ namespace: string; epoch: string }>;
-export type OriginalArtifact = Readonly<{ id: string; session: OriginalStoreSession }>;
+export type OriginalArtifact = Readonly<{ id: string; session: OriginalStoreSession; writer: string; offset: number }>;
 export interface OriginalStoragePort {
   session(namespace: string): Promise<OriginalStoreSession>;
   read(session: OriginalStoreSession, descriptor: OriginalPublicationDescriptor): Promise<Blob | null>;
+  resume(session: OriginalStoreSession, descriptor: OriginalPublicationDescriptor): Promise<OriginalArtifact | null>;
   begin(session: OriginalStoreSession, descriptor: OriginalPublicationDescriptor): Promise<OriginalArtifact>;
   append(artifact: OriginalArtifact, chunk: ArrayBuffer): Promise<void>;
   complete(artifact: OriginalArtifact, signal: AbortSignal): Promise<void>;

@@ -6,7 +6,6 @@ import com.ermao.library.shared.modules.reader.ReaderBookmarkSyncPort
 import com.ermao.library.shared.modules.reader.ReaderBookmarkSyncTarget
 import com.ermao.library.shared.modules.reader.ReaderPositionReport
 import com.ermao.library.shared.modules.reader.ReaderPositionReportJson
-import com.ermao.library.shared.modules.reader.domain.mergeReaderBookmarks
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -33,6 +32,7 @@ internal class AndroidReaderBookmarkCoordinator(
     private val bookmarkId: (ReaderPositionReport) -> String,
     private val navigateToPosition: (ReaderPositionReport) -> Boolean,
     private val nowEpochMillis: () -> Long = System::currentTimeMillis,
+    private val supported: (ReaderBookmark) -> Boolean = { true },
 ) {
     private val positionJson = ReaderPositionReportJson()
     private val bookmarkSyncMutex = Mutex()
@@ -50,9 +50,9 @@ internal class AndroidReaderBookmarkCoordinator(
     /** Loads the durable local snapshot before the navigator is shown. */
     fun load() {
         val state = runCatching { bookmarkStore?.load() }.getOrNull() ?: return
-        bookmarkRecords = state.bookmarks
-        _bookmarks.value = state.bookmarks.mapNotNull(AndroidReaderBookmarkRecord::shared)
-        _bookmarkSyncPending.value = state.pending != null
+        _bookmarks.value = state.bookmarks.mapNotNull(AndroidReaderBookmarkRecord::shared).filter(supported)
+        bookmarkRecords = _bookmarks.value.map { it.record() }
+        _bookmarkSyncPending.value = state.pending?.all { record -> record.shared()?.let(supported) == true } == true
     }
 
     /** Starts the existing refresh/outbox lifecycle on the session scope. */
@@ -61,8 +61,8 @@ internal class AndroidReaderBookmarkCoordinator(
         if (bookmarkStore == null || bookmarkSyncPort == null || bookmarkSyncTarget == null) return
         syncJob?.cancel()
         syncJob = scope.launch {
-            launch { refreshBookmarksFromServer() }
-            launch { flushBookmarkOutbox() }
+            if (!_bookmarkSyncPending.value) refreshBookmarksFromServer()
+            flushBookmarkOutbox()
         }
     }
 
@@ -75,7 +75,11 @@ internal class AndroidReaderBookmarkCoordinator(
     fun toggleCurrentBookmark(): ReaderBookmarkChange? {
         if (bookmarkStore == null) return null
         val position = currentPosition() ?: return null
-        val id = bookmarkId(position).takeIf(String::isNotBlank) ?: return null
+        val target = position.presentation
+        val existingTextMark = target.currentHref?.let { href ->
+            _bookmarks.value.firstOrNull { it.position.presentation.isTextBookmarkAt(href, target.totalProgression) }
+        }
+        val id = existingTextMark?.id ?: bookmarkId(position).takeIf(String::isNotBlank) ?: return null
         val existing = bookmarkRecords.firstOrNull { it.id == id }
         val added = existing == null
         val next = if (existing != null) {
@@ -118,6 +122,12 @@ internal class AndroidReaderBookmarkCoordinator(
         return true
     }
 
+    fun rename(id: String, label: String): Boolean {
+        if (label.isBlank() || label.length > MAXIMUM_BOOKMARK_LABEL_LENGTH || bookmarkRecords.none { it.id == id }) return false
+        commitBookmarkMutation(bookmarkRecords.map { if (it.id == id) it.copy(label = label.trim()) else it })
+        return true
+    }
+
     fun goToBookmark(id: String): Boolean {
         val record = bookmarkRecords.firstOrNull { it.id == id } ?: return false
         val position = runCatching { positionJson.decode(record.positionJson) }.getOrNull() ?: return false
@@ -150,16 +160,9 @@ internal class AndroidReaderBookmarkCoordinator(
         val response = port.load(target)
         if (!response.succeeded) return
         val state = store.load()
-        val merged = mergeReaderBookmarks(
-            local = state.bookmarks.mapNotNull(AndroidReaderBookmarkRecord::shared),
-            remote = response.bookmarks,
-            hasPendingLocalSnapshot = state.pending != null,
-        )
-        if (state.pending != null) return
-        val localById = state.bookmarks.associateBy(AndroidReaderBookmarkRecord::id)
-        val records = merged.map { bookmark ->
-            localById[bookmark.id] ?: bookmark.record()
-        }
+        if (state.pending?.all { it.shared()?.let(supported) == true } == true) return
+        val merged = response.bookmarks.filter(supported)
+        val records = merged.map { it.record() }
         store.save(AndroidReaderBookmarkState(records, null))
         bookmarkRecords = records
         _bookmarks.value = merged
@@ -173,15 +176,17 @@ internal class AndroidReaderBookmarkCoordinator(
         while (true) {
             val before = store.load()
             val pending = before.pending ?: break
-            val response = port.replace(target, pending.mapNotNull(AndroidReaderBookmarkRecord::shared))
+            val decoded = pending.mapNotNull(AndroidReaderBookmarkRecord::shared).filter(supported)
+            if (decoded.size != pending.size) break
+            val response = port.replace(target, decoded)
             if (!response.succeeded) break
             val latest = store.load()
             if (latest.pending != pending) continue
-            val localById = latest.bookmarks.associateBy(AndroidReaderBookmarkRecord::id)
-            val acknowledged = response.bookmarks.map { localById[it.id] ?: it.record() }
+            val accepted = response.bookmarks.filter(supported)
+            val acknowledged = accepted.map { it.record() }
             store.save(AndroidReaderBookmarkState(acknowledged, null))
             bookmarkRecords = acknowledged
-            _bookmarks.value = response.bookmarks
+            _bookmarks.value = accepted
             _bookmarkSyncPending.value = false
             break
         }
@@ -195,6 +200,7 @@ internal class AndroidReaderBookmarkCoordinator(
 private val bookmarkPositionJson = ReaderPositionReportJson()
 
 private fun AndroidReaderBookmarkRecord.shared(): ReaderBookmark? = runCatching {
+    Instant.parse(createdAt)
     ReaderBookmark(
         id = id,
         position = bookmarkPositionJson.decode(positionJson),

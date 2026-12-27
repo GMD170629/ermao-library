@@ -313,7 +313,7 @@ class MeSettingsScreensTest {
     }
 
     @Test
-    fun languageUsesImmediateSegmentedSelectionWithoutSaveAction() {
+    fun languageUsesImmediateCheckedRowsWithoutSaveAction() {
         val selected = mutableStateOf(PersonalSettingsLocale.EnUs)
         lateinit var context: Context
 
@@ -330,12 +330,13 @@ class MeSettingsScreensTest {
 
         compose.onNodeWithTag("me-language").assertIsDisplayed()
         compose.onAllNodesWithText(context.getString(R.string.me_language_title)).assertCountEquals(1)
-        compose.onNodeWithTag("settings-language-segmented").assertIsDisplayed()
+        compose.onNodeWithTag("settings-language-options").assertIsDisplayed()
         compose.onAllNodesWithTag("settings-save").assertCountEquals(0)
+        saveFixtureDisplay("settings-ui", "language")
 
         val radioRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
         compose.onAllNodes(
-            radioRole and hasAnyAncestor(hasTestTag("settings-language-segmented")),
+            radioRole and hasAnyAncestor(hasTestTag("settings-language-options")),
             useUnmergedTree = true,
         ).assertCountEquals(2)
         compose.onNodeWithText(context.getString(R.string.me_language_zh_cn)).performClick()

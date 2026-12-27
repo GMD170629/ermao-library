@@ -1,27 +1,39 @@
 'use client';
 
 import {
-  READER_SETTINGS_CATALOG,
-  changeReaderSetting,
   readerPhysicalHorizontalPageTurn,
-  readerSettingAvailability,
-  readerSettingValue,
   type ReaderCapabilities,
   type ReaderKind,
-  type ReaderPreferences,
-  type ReaderSettingId
+  type ReaderPreferences
 } from '@shuku/reader-core';
-import { preferencesToReaderSettings, readerSettingsToPreferences } from './v3/presentation';
+import { ReaderPreferencesPanel } from './ui/reader-preferences-panel';
 
 import type { SpeechStatus } from './v3/reader-speech';
-import { Headphones, Pause, BookOpen, Bookmark, Check, ChevronDown, ChevronLeft, ChevronRight, Highlighter, ListTree, Minus, NotebookPen, Palette, Plus, Settings, SlidersHorizontal, Trash2, Type, X, type LucideIcon } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type SyntheticEvent } from 'react';
+import { Timer, Menu, Headphones, Pause, WifiOff, BookOpen, BookImage, Bookmark, FileText, Highlighter, ChevronLeft, ChevronRight, Pencil, Search, ListTree, NotebookPen, Palette, Settings, Trash2, Undo2, X } from 'lucide-react';
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type SyntheticEvent } from 'react';
 import { cn } from '../../components/ui/cn';
-import { Select } from '../../components/ui/select';
 import { ResourceSelect } from '../../components/ui/resource-select';
 import { useI18n } from '../../i18n/provider';
-import { isDarkReaderTheme, readerThemeSurfaces } from './reader-theme';
-import type { ReaderBookmark } from './v3/bookmarks';
+import { ReaderActionSheet } from './ui/reader-action-sheet';
+import { DevicePanel } from './ui/device-settings';
+import { AutoReadBar, AutoReadPanel, type ComfortPage } from './ui/reader-comfort';
+import { ReaderIllustration } from './ui/reader-illustration';
+import { useReadingComfort } from './v3/use-reading-comfort';
+import { contentTap } from './v3/comfort-input';
+import { NextVolume } from './ui/reader-volumes';
+import type { ReaderVolumes } from './v3/use-reader-volumes';
+import { ReaderContents } from './ui/reader-contents';
+import { ReaderFootnoteSheet, VisitBar } from './ui/reader-journey-controls';
+import type { ReaderJourneyControls } from './v3/use-reader-journey';
+import { PaperLayer, useReaderPaperBackdrop } from './ui/reader-style-library';
+import { isDarkReaderTheme, readerTextSurface, readerThemeSurfaces } from './reader-theme';
+import type { BookmarkSyncStatus } from './v3/bookmark-sync';
+import { readerQuickActionMillis, useTextTools, type TextTools } from './v3/use-text-tools';
+import { LookupField, MatchStepper, SearchResults } from './ui/reader-lookup';
+import { QuoteDesigner } from './ui/reader-quote-designer';
+import { NoteEditor, SelectionToolbar } from './ui/reader-note-editor';
+import { ReaderNotes } from './ui/reader-notes';
+import { bookmarkExcerpt, type ReaderBookmark } from './v3/bookmarks';
 import type { ReaderInteractionPolicy } from './v3/adapters/reader-interaction';
 import { hasActiveTextSelection, isReaderControlTarget, isReaderKeyboardControlTarget, ReaderKeyboardNavigationController, readerKeyIntent, readerPinchZoom, readerPointerIntentInViewport, readerSwipeIntent, type ReaderInputIntent } from './v3/input-router';
 import {
@@ -30,7 +42,7 @@ import {
 } from './v3/page-width';
 import { I18nText } from '@/i18n/provider';
 import { useI18n as useAttributeI18n } from '@/i18n/provider';
-import { ReaderControlNavButton, ReaderSegmentedControl } from './ui/reader-control-primitives';
+import { ReaderControlNavButton, ReaderSegmentedControl, ReaderSlider } from './ui/reader-control-primitives';
 import { createScreenWakeLockController, readerWakeLockPort } from './screen-wake-lock';
 
 type ComicDirection = ReaderPreferences['comic']['direction'];
@@ -62,6 +74,9 @@ export type ReaderControls = {
 };
 
 export type ReaderSettings = {
+  design: ReaderPreferences['epub']['design'];
+  personal: ReaderPreferences['epub']['personal'];
+  comfort: ReaderPreferences['epub']['comfort'];
   speech: ReaderPreferences['speech'];
   theme: ReaderTheme;
   manualTheme: ReaderTheme;
@@ -119,6 +134,8 @@ export type ReaderShellEvents = {
 };
 
 type ReaderShellProps = {
+  userId: string;
+  offlineReady?: boolean;
   speechNotice?: string;
   speech?: { status?: SpeechStatus; toggle: () => void };
   readerType: ReaderKind;
@@ -135,9 +152,15 @@ type ReaderShellProps = {
   horizontalPaging?: ReaderInteractionPolicy['horizontalPaging'];
   navigationItems?: ReaderNavigationItem[];
   resourceNavigation?: ReaderResourceNavigation;
+  journey?: ReaderJourneyControls;
+  textTools?: TextTools;
+  onRenameBookmark?: (id: string, label: string) => void;
   bookmarkActive?: boolean;
   currentBookmarkId?: string | null;
   bookmarks?: ReaderBookmark[];
+  bookmarkStatus?: BookmarkSyncStatus;
+  onUndoBookmark?: () => void;
+  onRetryBookmarks?: () => void;
   canBookmark?: boolean;
   onToggleBookmark?: () => void;
   onJumpBookmark?: (bookmark: ReaderBookmark) => void | Promise<void>;
@@ -155,6 +178,7 @@ export type ReaderNavigationItem = {
 };
 
 export type ReaderResourceNavigation = {
+  volumes?: ReaderVolumes;
   resourceSections: Array<{ id: string; title: string; pageCount: number }>;
   pages: ReaderNavigationItem[];
   currentResourceId: string;
@@ -165,7 +189,8 @@ export type ReaderResourceNavigation = {
 
 const readerBottomControlsMaxWidth = 'max-w-5xl';
 const progressJumpDebounceMs = 160;
-type ReaderPanel = 'toc' | 'bookmarks' | 'notes' | 'appearance' | 'settings' | 'annotations';
+const noticeActionClass = 'pointer-events-auto shuku-reader-accent-text -mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-current/5';
+type ReaderPanel = 'toc' | 'bookmarks' | 'notes' | 'appearance' | 'settings';
 
 function clampPercent(value: number) {
   return Math.max(0, Math.min(100, Math.round(value)));
@@ -178,7 +203,7 @@ function progressPageLabel(progress: ReaderProgress) {
 function bookmarkDateLabel(createdAt: string, locale: string) {
   const date = new Date(createdAt);
   if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat(locale, { month: 'numeric', day: 'numeric' }).format(date);
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' }).format(date);
 }
 
 function numberFromExtra(value: unknown) {
@@ -251,7 +276,7 @@ function remainingTimeLabel(seconds: number, locale: string) {
     : `${hours} hr${remainder ? ` ${remainder} min` : ''} left`;
 }
 
-export function ReaderShell({ speechNotice, speech, readerType, progress, progressExtra = {}, controls, settings, capabilities = null, readingDirection, onBack, onSettingsChange, onResetSettings, interactionBlocked = false, horizontalPaging = 'shell-discrete', navigationItems, resourceNavigation, bookmarkActive = false, currentBookmarkId = null, bookmarks = [], canBookmark = false, onToggleBookmark, onJumpBookmark, onRemoveBookmark, children }: ReaderShellProps) {
+export function ReaderShell({ userId, offlineReady, speechNotice, speech, readerType, progress, progressExtra = {}, controls, settings, capabilities = null, readingDirection, onBack, onSettingsChange, onResetSettings, interactionBlocked = false, horizontalPaging = 'shell-discrete', navigationItems, resourceNavigation, journey, textTools, onRenameBookmark, bookmarkActive = false, currentBookmarkId = null, bookmarks = [], bookmarkStatus = 'saved', onUndoBookmark, onRetryBookmarks, canBookmark = false, onToggleBookmark, onJumpBookmark, onRemoveBookmark, children }: ReaderShellProps) {
   const { t: i18nAttribute } = useAttributeI18n();
   const { locale } = useI18n();
   const controlsVisibleRef = useRef(false);
@@ -273,10 +298,30 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
   const panelElementRef = useRef<HTMLDivElement | null>(null);
   const panelReturnFocusRef = useRef<HTMLElement | null>(null);
   const [controlsVisible, setControlsVisible] = useState(false);
-  const [panel, setPanel] = useState<ReaderPanel | null>(null);
-  const [annotationTab, setAnnotationTab] = useState<'book' | 'mine'>('book');
+  const [panel, selectPanel] = useState<ReaderPanel | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [detail, setDetail] = useState<ComfortPage | 'search'>();
+  const panelTitle = panel === 'toc' ? i18nAttribute('目录') : panel === 'notes' ? i18nAttribute('笔记')
+    : panel === 'bookmarks' ? i18nAttribute('书签') : panel === 'appearance' ? i18nAttribute('外观')
+    : panel === 'settings' ? i18nAttribute('设置') : undefined;
+  const backLabel = panel === 'settings' ? i18nAttribute('返回阅读设置') : undefined;
+  const closeDetail = () => setDetail(undefined);
+  const panelSwipe = useRef<{ x: number; y: number; handle: boolean } | null>(null);
+  function setPanel(next: ReaderPanel | null) {
+    panelSwipe.current = null;
+    setDetail(undefined);
+    setRename(null);
+    if (!next) setExpanded(false);
+    selectPanel(next);
+  }
   const [notesTab, setNotesTab] = useState<'bookmarks' | 'annotations'>('bookmarks');
-  const [bookmarkNotice, setBookmarkNotice] = useState('');
+  const [bookmarkSearch, setBookmarkSearch] = useState('');
+  const [rename, setRename] = useState<{ id: string; label: string } | null>(null);
+  function openSearch() {
+    setDetail('search');
+  }
+  const actions = useTextTools(textTools, journey, detail === 'search', openSearch, enterImmersive);
+  const [bookmarkNotice, setBookmarkNotice] = useState<{ text: string } | null>(null);
   const [clockTime, setClockTime] = useState(() => new Date());
   const [readerViewportWidth, setReaderViewportWidth] = useState(1350);
   const wakeLockPort = typeof navigator === 'undefined' ? null : readerWakeLockPort(navigator);
@@ -286,9 +331,14 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
     left.position.presentation.displayPercent - right.position.presentation.displayPercent
     || left.createdAt.localeCompare(right.createdAt)
   ));
+  const [scrubTip, setScrubTip] = useState<{ left: number; top: number; value: number } | null>(null);
   const [progressScrubPercent, setProgressScrubPercent] = useState<number | null>(null);
+  const visibleBookmarks = bookmarkSearch && textTools ? orderedBookmarks.filter((bookmark) =>
+    [bookmark.label, bookmarkExcerpt(bookmark), bookmark.position.presentation.chapter?.title].some((part) =>
+      part?.toLocaleLowerCase().includes(bookmarkSearch.trim().toLocaleLowerCase()))) : orderedBookmarks;
   const dark = isDarkReaderTheme(settings.theme);
-  const themeSurface = readerThemeSurfaces[settings.theme];
+  const themeSurface = readerType === 'reflowable' ? readerTextSurface(settings.theme, settings.personal) : readerThemeSurfaces[settings.theme];
+  const pagePaper = useReaderPaperBackdrop(readerType === 'reflowable' ? settings : null, userId, themeSurface);
   const availableNavigationItems = navItems.length > 0 ? navItems : resourceNavigation?.pages ?? [];
   const chapterNavigationItems = readerType === 'reflowable'
     ? availableNavigationItems.filter((item) => Boolean(item.href))
@@ -345,9 +395,29 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
   const scrolled = readerType === 'reflowable'
     ? settings.ebookFlow === 'scrolled' || settings.writingMode === 'vertical'
     : readerType === 'comic' && settings.comicFlow === 'scrolled';
-  const showStatus = settings.progressStyle !== 'hidden' || settings.showClock;
-  const supportsTextAnnotations = readerType !== 'comic';
-  const accentColor = themeSurface.accent;
+  const showStatus = settings.progressStyle !== 'hidden' || settings.showClock
+    || Boolean(textTools && (settings.comfort.showTitle || settings.comfort.showChapter));
+  const comfort = useReadingComfort({
+    adapter: textTools?.reader, controls, settings, dismiss: enterImmersive,
+    speaking: speech?.status === 'playing' || speech?.status === 'starting',
+    blocked: Boolean(panel || detail || interactionBlocked || actions.selection || actions.draft || actions.picture || journey?.footnote),
+    action: (action) => {
+      if (isInteractionBlocked() || action === 'none') return;
+      if (action === 'next' || action === 'previous') { void goByIntent(action); return; }
+      if (action === 'menu') { toggleControls(); return; }
+      if (action === 'bookmark') { toggleBookmark(); return; }
+      if (action === 'auto') { setDetail('auto'); return; }
+      if (action === 'search') { openSearch(); return; }
+      keepControlsOpen();
+      if (action === 'notes') setNotesTab('annotations');
+      setPanel(action === 'contents' ? 'toc' : action);
+    }
+  });
+  const autoBar = Boolean(textTools && comfort.auto !== 'off' && !comfort.speaking && !comfort.image
+    && !actions.picture && !actions.selection && !actions.draft && !journey?.footnote);
+  const supportsTextAnnotations = Boolean(textTools);
+  const customPanel = readerType === 'reflowable' && themeSurface !== readerThemeSurfaces[settings.theme];
+  const panelBackground = customPanel ? themeSurface.panel : themeSurface.background;
   const pageWidth = readerType === 'reflowable'
     ? settings.pageWidth
     : readerType === 'comic'
@@ -356,7 +426,7 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
   const pageWidthMaximum = readerPageWidthSliderMaximum(readerViewportWidth);
   const mobilePageWidth = readerViewportWidth <= MOBILE_READER_VIEWPORT_MAXIMUM;
   panelRef.current = panel;
-  interactionBlockedRef.current = interactionBlocked;
+  interactionBlockedRef.current = interactionBlocked || Boolean(comfort.image || detail);
   capabilitiesRef.current = capabilities;
   settingsRef.current = settings;
 
@@ -444,13 +514,14 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
     if (!canBookmark || !onToggleBookmark) return;
     if (dismissPanel) dismissPanelWithoutFocusRestore();
     onToggleBookmark();
-    setBookmarkNotice(bookmarkActive ? '已移除当前书签' : '已添加当前书签');
+    setBookmarkNotice({ text: bookmarkActive ? i18nAttribute('已移除当前书签') : i18nAttribute('已添加当前书签') });
     keepControlsOpen();
   }
 
   async function jumpToBookmark(bookmark: ReaderBookmark) {
     if (!onJumpBookmark) return;
     await onJumpBookmark(bookmark);
+    if (textTools) { actions.endMatch(); enterImmersive(); return; }
     closePanel();
     keepControlsOpen();
   }
@@ -461,8 +532,13 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
   }
 
   function closePanelOrImmersive() {
+    if (detail) { setDetail(undefined); return; }
     if (panelRef.current) {
       closePanel();
+      return;
+    }
+    if (!controlsVisibleRef.current && journey?.state.origin && !journey.state.recovery && !journey.footnote) {
+      void journey.move('return');
       return;
     }
     enterImmersive();
@@ -520,8 +596,7 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
   function handleInputIntent(intent: ReaderInputIntent | null) {
     if (!intent) return;
     if (intent === 'escape') {
-      if (panelRef.current) closePanelOrImmersive();
-      else if (!interactionBlockedRef.current) enterImmersive();
+      if (panelRef.current || !interactionBlockedRef.current) closePanelOrImmersive();
     }
     else if (isInteractionBlocked()) return;
     else if (intent === 'toggle-controls') toggleControls();
@@ -534,6 +609,7 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
   function handleReaderTap(clientX: number, clientY: number) {
     const bounds = readerViewportRef.current?.getBoundingClientRect();
     if (!bounds) return;
+    if (contentTap(comfort.input, null, (clientX - bounds.left) / bounds.width, (clientY - bounds.top) / bounds.height)) return;
     void handleInputIntent(readerPointerIntentInViewport(clientX, clientY, bounds, readerDirectionRef.current, settingsRef.current.tapZones));
   }
 
@@ -567,6 +643,7 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
   useEffect(() => {
     const keyboardNavigation = keyboardNavigationRef.current;
     function onKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || document.querySelector('dialog[data-reader-control][open]')) return;
       const intent = readerKeyIntent(event, readerDirectionRef.current, {
         keyboardPageTurn: settingsRef.current.keyboardPageTurn,
         volumeKeyPageTurn: settingsRef.current.volumeKeyPageTurn
@@ -604,11 +681,20 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
     setControlsVisibility(true);
   }, [panel]);
 
+  const quickReturn = journey?.state.quickReturn;
+  const dismissReturn = journey?.dismissReturn;
+  useEffect(() => {
+    if (!quickReturn || !dismissReturn) return;
+    const timer = window.setTimeout(() => dismissReturn(quickReturn), readerQuickActionMillis);
+    return () => window.clearTimeout(timer);
+  }, [quickReturn, dismissReturn]);
+  const bookmarkSaveFailed = bookmarkStatus === 'storage-error';
   useEffect(() => {
     if (!bookmarkNotice) return undefined;
-    const timer = window.setTimeout(() => setBookmarkNotice(''), 1800);
+    const timeout = bookmarkSaveFailed ? 5000 : readerQuickActionMillis;
+    const timer = window.setTimeout(() => setBookmarkNotice(null), timeout);
     return () => window.clearTimeout(timer);
-  }, [bookmarkNotice]);
+  }, [bookmarkNotice, bookmarkSaveFailed]);
 
   useEffect(() => {
     const dialog = panelElementRef.current;
@@ -616,9 +702,9 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
     const focusableSelector = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
     const focusables = () => Array.from(dialog.querySelectorAll<HTMLElement>(focusableSelector))
       .filter((element) => !element.hidden && element.getClientRects().length > 0);
-    window.requestAnimationFrame(() => focusables()[0]?.focus());
+    window.requestAnimationFrame(() => (dialog.querySelector<HTMLElement>('[data-reader-focus]') ?? focusables()[0])?.focus());
     const trapFocus = (event: KeyboardEvent) => {
-      if (event.key !== 'Tab') return;
+      if (event.key !== 'Tab' || (event.target instanceof Element && event.target.closest('dialog'))) return;
       const items = focusables();
       if (!items.length) {
         event.preventDefault();
@@ -695,6 +781,45 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
     if (chapter) await navigateToItem(chapter, false);
   }
 
+  function progressSlider(layout: string) {
+    function preview(input: HTMLInputElement) {
+      const { left, width, top } = input.getBoundingClientRect();
+      const value = input.valueAsNumber;
+      setScrubTip({ left: left + 8 + (width - 16) * value / 100, top, value });
+    }
+    function finish() {
+      setScrubTip(null);
+      flushPendingProgressJump();
+    }
+    return <ReaderSlider
+      aria-label={i18nAttribute("阅读进度")}
+      min={0} max={100} step={0.1}
+      value={scrubTip?.value ?? progressScrubPercent ?? clampPercent(progress.percent)}
+      disabled={!controls || capabilities?.canJumpToProgress === false}
+      onPointerDown={(event) => {
+        if (!event.isPrimary || event.button !== 0) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        preview(event.currentTarget);
+        keepControlsOpen();
+      }}
+      onChange={(event) => {
+        if (scrubTip) {
+          preview(event.currentTarget);
+          clearPendingProgressJump();
+          pendingProgressJumpRef.current = event.currentTarget.valueAsNumber;
+        } else {
+          void jumpToPercent(event.currentTarget.valueAsNumber, true);
+        }
+        keepControlsOpen();
+      }}
+      onPointerUp={finish}
+      onPointerCancel={() => { setScrubTip(null); clearPendingProgressJump(); }}
+      onLostPointerCapture={finish}
+      onBlur={finish}
+      className={layout}
+    />;
+  }
+
   function updateSettings(next: Partial<ReaderSettings>) {
     onSettingsChange({ ...settings, ...next });
     keepControlsOpen();
@@ -704,19 +829,38 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
     <div
       className={cn('fixed inset-0 z-50 min-h-0 overflow-clip transition-colors', themeSurface.textClass)}
       data-reader-shell="v3"
+      data-select-portal=""
       data-reader-theme={settings.theme}
       data-reader-kind={readerType}
       data-reader-flow={scrolled ? 'scrolled' : 'paginated'}
-      data-reader-status={showStatus}
+      data-reader-status={showStatus || autoBar}
       data-reader-horizontal-paging={horizontalPaging}
       style={{
-        backgroundColor: themeSurface.background
-      }}
+        backgroundColor: themeSurface.background,
+        ...(autoBar ? { '--reader-footer-height': '3.25rem' } : {}),
+        '--reader-action-surface': panelBackground,
+        '--shuku-reading-paper': themeSurface.background,
+        '--shuku-paper-text': themeSurface.color,
+        ...(customPanel ? {
+          color: themeSurface.panelText,
+          '--visual-reader-canvas': themeSurface.background,
+          '--visual-reader-text-primary': themeSurface.panelText,
+          '--visual-reader-surface': themeSurface.panel,
+          '--visual-reader-surface-raised': themeSurface.panel,
+          '--visual-reader-accent': themeSurface.accent,
+          '--visual-reader-divider': 'color-mix(in srgb, ' + themeSurface.panelText + ' 17%, ' + themeSurface.panel + ')'
+        } : {})
+      } as CSSProperties}
     >
+      {readerType === 'reflowable' && <PaperLayer {...pagePaper} />}
+      {scrubTip && <span role="tooltip"
+        className="shuku-reader-control-border pointer-events-none absolute z-50 -translate-x-1/2 -translate-y-full rounded-lg border px-2.5 py-1 text-sm font-semibold tabular-nums"
+        style={{ left: scrubTip.left, top: scrubTip.top - 8, background: 'var(--visual-reader-canvas)', color: 'var(--visual-reader-text-primary)' }}>
+        {Math.round(scrubTip.value).toLocaleString(locale)}%
+      </span>}
       <div
         className="relative flex h-full min-h-0 flex-col overflow-clip"
         style={{
-          backgroundColor: themeSurface.background,
           paddingLeft: 'var(--shuku-safe-area-left)',
           paddingRight: 'var(--shuku-safe-area-right)'
         }}
@@ -810,6 +954,83 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
         {typeof children === 'function' ? children({ enterImmersive, toggleControls, escape: closePanelOrImmersive, shouldIgnoreInteraction: shouldIgnoreReaderInteraction, isInteractionBlocked }) : children}
       </main>
 
+      {textTools && comfort.brightness < 1 && <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[9] bg-black"
+        style={{ opacity: 1 - comfort.brightness }} />}
+      {rename && <ReaderActionSheet kind="rename" title={i18nAttribute('重命名书签')} parent={panelTitle} close={() => setRename(null)}>
+        <form className="flex flex-col gap-4 overflow-auto p-4 sm:p-5" data-pwa-scroll="true" onSubmit={(event) => {
+          event.preventDefault();
+          if (!rename.label.trim()) return;
+          onRenameBookmark?.(rename.id, rename.label.trim());
+          setRename(null);
+        }}>
+          <input data-reader-focus type="text" className="shuku-reader-control-border h-11 shrink-0 rounded-xl border bg-transparent px-3"
+            aria-label={i18nAttribute('书签名称')} value={rename.label} onChange={(event) => setRename({ ...rename, label: event.target.value })}/>
+          <button type="submit" disabled={!rename.label.trim()} className="shuku-reader-accent-solid min-h-11 rounded-xl text-sm disabled:opacity-50">{i18nAttribute('保存')}</button>
+        </form>
+      </ReaderActionSheet>}
+      {detail === 'devices' && <ReaderActionSheet kind="devices" title={i18nAttribute('同步阅读设置')} parent={panelTitle} backLabel={backLabel}
+        close={closeDetail} closeLabel={i18nAttribute('关闭面板')}>
+        <DevicePanel done={closeDetail}/>
+      </ReaderActionSheet>}
+      {detail === 'auto' && <ReaderActionSheet kind="auto" title={i18nAttribute('自动阅读')} parent={panelTitle} backLabel={backLabel}
+        close={closeDetail} closeLabel={i18nAttribute('关闭面板')}>
+        <div data-pwa-scroll="true" className="min-h-0 overflow-auto overscroll-contain p-4 text-sm sm:p-5">
+          <AutoReadPanel comfort={comfort} dark={dark} onStart={(scrolling, seconds, speed) => {
+            const ebookFlow = scrolling ? 'scrolled' : 'paginated';
+            if (settings.ebookFlow !== ebookFlow) updateSettings({ ebookFlow });
+            comfort.start(scrolling, seconds, speed);
+          }}/>
+        </div>
+      </ReaderActionSheet>}
+      {detail === 'search' && textTools && <ReaderActionSheet kind="search" title={i18nAttribute('搜索本书')}
+        parent={actions.draft ? i18nAttribute('编辑标注') : panelTitle} backLabel={backLabel}
+        close={closeDetail} closeLabel={i18nAttribute('关闭面板')}>
+        <SearchResults tools={textTools} actions={actions} dark={dark}/>
+      </ReaderActionSheet>}
+      {comfort.image && <ReaderIllustration src={comfort.image} close={comfort.closeImage}/>}
+      {textTools && !controlsVisible && !comfort.image && !actions.selection && !actions.draft && !journey?.footnote && <>
+        {settings.comfort.zones.length > 0 && !settings.comfort.zones.includes('menu') &&
+          <button type="button" data-reader-control="true" aria-label={i18nAttribute('打开阅读菜单')} onClick={keepControlsOpen}
+            className="absolute right-2 top-[calc(0.5rem+var(--shuku-safe-area-top))] z-20 flex size-11 items-center justify-center rounded-full bg-[var(--visual-reader-surface)] opacity-80 shadow-sm"><Menu size={18}/></button>}
+      </>}
+      {textTools && !panel && !actions.draft && actions.selection && <SelectionToolbar tools={textTools} actions={actions}/>}
+      {textTools && actions.draft && <NoteEditor parent={panelTitle} draft={actions.draft} tools={textTools} actions={actions}/>}
+      {textTools && actions.picture && <QuoteDesigner parent={actions.draft ? (actions.draft.id ? i18nAttribute('编辑标注') : i18nAttribute('写笔记')) : panelTitle} page={pagePaper} text={actions.picture} close={() => actions.setPicture(null)}/>}
+      {actions.notice && !actions.draft && !panel && <div role="status" data-reader-control="true" onClick={stopControlEvent}
+        className="shuku-reader-control-border pointer-events-none absolute inset-x-0 bottom-[calc(2.5rem+var(--shuku-safe-area-bottom))] z-[65] mx-auto flex min-h-11 w-fit max-w-[92%] items-center gap-2 rounded-2xl border bg-[var(--shuku-reading-paper)] px-4 text-sm shadow-lg">
+        {actions.notice.message}
+        {actions.notice.noteId && <button type="button" className={noticeActionClass}
+          aria-label={i18nAttribute('编辑')} title={i18nAttribute('编辑')} onClick={() => {
+          const note = textTools?.notebook.notes.find((row) => row.id === actions.notice?.noteId);
+          if (note) actions.openEditor(note);
+        }}><Pencil size={19} aria-hidden="true" /></button>}
+      </div>}
+      {resourceNavigation?.volumes && !panel && !journey?.state.origin && <NextVolume volumes={resourceNavigation.volumes} />}
+      {journey && !panel && <VisitBar results={actions.active === null ? undefined : <MatchStepper actions={actions} showList={openSearch} />} journey={journey} visible={controlsVisible} prev={goPrev} next={goNext}
+        locate={() => { keepControlsOpen(); setPanel('toc'); }} />}
+      {journey?.footnote && <ReaderFootnoteSheet journey={journey} />}
+      {speechNotice || bookmarkNotice || (quickReturn && !panel) ? (
+        <div role="status" data-reader-control="true" onClick={stopControlEvent}
+          className="shuku-reader-control-border pointer-events-auto absolute inset-x-0 z-50 mx-auto flex min-h-11 w-fit max-w-[92%] items-center gap-2 rounded-full border bg-[var(--shuku-reading-paper)] px-4 text-sm shadow-lg"
+          style={{ bottom: 'calc(6rem + var(--shuku-safe-area-bottom))' }}>
+          {speechNotice || (bookmarkNotice
+            ? (bookmarkSaveFailed ? i18nAttribute('书签没有保存到本机') : bookmarkNotice.text)
+            : i18nAttribute('返回原位置'))}
+          {!speechNotice && bookmarkNotice && onUndoBookmark ? (
+            <button type="button" className={noticeActionClass}
+              aria-label={i18nAttribute('撤销')} title={i18nAttribute('撤销')}
+              onClick={() => { onUndoBookmark(); setBookmarkNotice(null); }}><Undo2 size={19} aria-hidden="true" /></button>
+          ) : !speechNotice && !bookmarkNotice && journey && quickReturn ? (
+            <button type="button" className={noticeActionClass} disabled={journey.state.pending}
+              aria-label={i18nAttribute('返回原位置')} title={i18nAttribute('返回原位置')}
+              onClick={() => {
+                journey.dismissReturn(quickReturn);
+                void journey.move('jump', { type: 'go-to-position', position: quickReturn.position });
+              }}><Undo2 size={19} aria-hidden="true" /></button>
+          ) : null}
+        </div>
+      ) : null}
+
       {panel ? (
         <div
           aria-hidden="true"
@@ -841,6 +1062,7 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
         <div
           className={cn('shuku-reader-control-border pointer-events-auto relative mx-auto flex h-12 w-full max-w-5xl items-center justify-between rounded-full border px-1 shadow-sm backdrop-blur-xl', dark ? 'bg-[var(--visual-reader-surface)]' : 'bg-white/80')}
           data-reader-top-bar="true"
+          style={customPanel ? { backgroundColor: panelBackground } : undefined}
         >
           <button
             type="button"
@@ -851,24 +1073,25 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
           >
             <ChevronLeft size={22} />
           </button>
-          <span className={cn("pointer-events-none absolute truncate px-2 text-center text-sm font-medium md:hidden", speech ? "inset-x-24" : "inset-x-12")}>
+          {readerType === 'reflowable' && <span data-reader-network className="hidden px-1" role="img" aria-label={i18nAttribute('当前网络不可用')} title={i18nAttribute('当前网络不可用')}>
+            <WifiOff size={16} aria-hidden />
+          </span>}
+          <span className="pointer-events-none min-w-0 flex-1 truncate px-1 text-center text-sm font-medium md:invisible">
             {currentNavigationLabel ?? progressPageLabel(progress)}
           </span>
+          {textTools && <button type="button" className="flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-current/5"
+            data-reader-panel-trigger="search" aria-label={i18nAttribute('搜索本书')} onClick={(event) => {
+              event.currentTarget.focus({ preventScroll: true });
+              openSearch();
+            }}><Search size={19}/></button>}
+          {textTools && <button type="button" className="flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-current/5"
+            aria-label={i18nAttribute('自动阅读')} onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setDetail('auto'); }}>
+            <Timer size={19}/></button>}
           {speech ? <button type="button" onClick={speech.toggle}
             className="ml-auto flex size-11 shrink-0 items-center justify-center rounded-full transition active:scale-[0.97]"
             aria-label={speech.status === 'starting' ? i18nAttribute('取消朗读') : speech.status === 'playing' ? i18nAttribute('结束朗读') : speech.status === 'paused' ? i18nAttribute('继续朗读') : i18nAttribute('开始朗读')}>
             {speech.status === 'starting' ? <X size={20} /> : speech.status === 'playing' ? <Pause size={20} /> : <Headphones size={20} />}
           </button> : null}
-          <button
-            type="button"
-            disabled={!canBookmark || !onToggleBookmark}
-            onClick={() => toggleBookmark()}
-            className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition active:scale-[0.97] disabled:opacity-40', dark ? 'hover:bg-white/10' : 'hover:bg-stone-900/5', bookmarkActive ? 'shuku-reader-accent-text' : '')}
-            aria-label={bookmarkActive ? i18nAttribute("快速移除当前书签") : i18nAttribute("快速添加书签")}
-            aria-pressed={bookmarkActive}
-          >
-            <Bookmark size={19} fill={bookmarkActive ? 'currentColor' : 'none'} />
-          </button>
         </div>
       </div>
 
@@ -880,9 +1103,14 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
         }}
         aria-hidden={controlsVisible}
       >
-        <div className={cn('mx-auto flex h-full items-center gap-3 text-[11px] leading-4 md:text-xs', readerBottomControlsMaxWidth)}>
+        <div className={cn('mx-auto flex h-full items-center gap-3 text-[11px] leading-4 md:text-xs', readerBottomControlsMaxWidth)}
+          style={autoBar ? { opacity: 1 } : undefined}>
+          {autoBar && !controlsVisible ? <AutoReadBar comfort={comfort} adjust={() => setDetail('auto')}/> : <>
+          {textTools && settings.comfort.showTitle && <span className="min-w-0 flex-1 truncate">{textTools.title}</span>}
+          {textTools && settings.comfort.showChapter && currentNavigationLabel && <span className="min-w-0 flex-1 truncate">{currentNavigationLabel}</span>}
           {selectedProgressLabel ? <span className="truncate">{selectedProgressLabel}</span> : null}
           {settings.showClock ? <time className="ml-auto shrink-0 tabular-nums">{clockLabel}</time> : null}
+          </>}
         </div>
       </div>
 
@@ -900,7 +1128,8 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
         data-reader-control="true"
         data-reader-controller="bottom-console"
         data-reader-panel-state={panel ?? 'home'}
-        aria-hidden={!controlsVisible}
+        data-reader-expanded={panel ? String(expanded) : undefined}
+        aria-hidden={!controlsVisible || Boolean(detail || rename || actions.draft || actions.picture)}
         {...inertWhen(!controlsVisible)}
         onClick={stopControlEvent}
       >
@@ -910,8 +1139,8 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
           aria-modal={panel ? 'true' : undefined}
           aria-labelledby={panel ? 'reader-panel-title' : undefined}
           tabIndex={panel ? -1 : undefined}
-          className={cn('shuku-reader-console-surface shuku-reader-control-border relative mx-auto flex h-full flex-col overflow-hidden rounded-[var(--visual-component-reader-controls-outer-radius)] border shadow-[0_8px_28px_rgba(75,54,31,0.10)] md:rounded-[1.35rem]', readerBottomControlsMaxWidth, panel && 'pointer-events-auto')}
-          style={{ '--shuku-reader-surface': themeSurface.background, backgroundColor: themeSurface.background } as CSSProperties}
+          className={cn('shuku-reader-console-surface shuku-reader-control-border relative mx-auto flex h-full flex-col overflow-clip rounded-[var(--visual-component-reader-controls-outer-radius)] border shadow-[0_8px_28px_rgba(75,54,31,0.10)] md:rounded-[1.35rem]', readerBottomControlsMaxWidth, panel && 'pointer-events-auto')}
+          style={{ '--shuku-reader-surface': panelBackground, backgroundColor: panelBackground } as CSSProperties}
           data-reader-console-surface="true"
           data-reader-panel={panel ?? undefined}
           data-reader-workspace={panel ? 'true' : undefined}
@@ -920,37 +1149,57 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
           {panel ? (
             <div
               key={panel}
-              className="shuku-reader-control-workspace shuku-reader-panel-surface flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden overscroll-contain p-[var(--visual-component-reader-controls-content-inset)] md:p-5"
+              className="shuku-reader-control-workspace shuku-reader-panel-surface flex min-h-0 min-w-0 flex-1 flex-col overflow-clip overscroll-contain p-[var(--visual-component-reader-controls-content-inset)] md:p-5"
               data-reader-panel-surface="true"
               onClick={stopControlEvent}
+              onPointerDownCapture={(event) => {
+                panelSwipe.current = null;
+                if (!event.isPrimary || event.button !== 0 || !(event.target instanceof Element)) return;
+                if (event.target.closest('dialog')) return;
+                const handle = Boolean(event.target.closest('[data-reader-handle]'));
+                if (!handle && (expanded || event.pointerType === 'mouse' ||
+                    event.target.closest('input, textarea, select, [role="slider"], canvas'))) return;
+                panelSwipe.current = { x: event.clientX, y: event.clientY, handle };
+              }}
+              onPointerMoveCapture={(event) => {
+                const start = panelSwipe.current;
+                if (!start) return;
+                const dx = event.clientX - start.x;
+                const dy = event.clientY - start.y;
+                if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return;
+                panelSwipe.current = null;
+                if (Math.abs(dx) >= Math.abs(dy) || (dy > 0 && !start.handle)) return;
+                event.currentTarget.setPointerCapture(event.pointerId);
+                setExpanded(dy < 0);
+              }}
+              onPointerCancel={() => { panelSwipe.current = null; }}
+              onPointerUp={() => { panelSwipe.current = null; }}
             >
-              <div className="flex items-center justify-between gap-3">
-                <div>
+              <div aria-hidden="true" data-reader-handle className="flex h-6 shrink-0 touch-none items-center justify-center -mt-2 cursor-ns-resize">
+                <span className="h-1 w-8 rounded-full bg-current opacity-60" />
+              </div>
+              <div className="reader-setting-header grid shrink-0 grid-cols-[2.75rem_1fr_2.75rem] items-center text-center">
+                <div className="col-start-2 min-w-0">
                   <div id="reader-panel-title" className="text-sm font-semibold">
-                    {panel === 'toc'
-                      ? i18nAttribute("目录")
-                      : panel === 'notes'
-                        ? i18nAttribute("笔记")
-                        : panel === 'bookmarks'
-                          ? i18nAttribute("书签")
-                          : panel === 'appearance'
-                            ? i18nAttribute("外观")
-                            : panel === 'settings'
-                              ? i18nAttribute("设置")
-                              : i18nAttribute("标注与批注")}
+                    {panelTitle}
                   </div>
-                  {panel === 'settings' || panel === 'appearance' ? null : (
-                    <div className="mt-0.5 text-xs opacity-60">
-                      {panel === 'bookmarks' || panel === 'notes' ? i18nAttribute("{value0} 个书签", { value0: orderedBookmarks.length }) : progressDetail}
+                  {panel === 'settings' && offlineReady === false && (
+                    <div role="status" className="mt-1 text-xs opacity-75">
+                      {i18nAttribute('本机暂时无法离线打开此书')}
                     </div>
                   )}
+                  {panel === 'toc' && <div className="reader-list-meta mt-0.5 truncate">{progressDetail}</div>}
                 </div>
-                <button type="button" onClick={() => { closePanel(); keepControlsOpen(); }} className="flex h-11 w-11 items-center justify-center rounded-full transition active:scale-[0.98] hover:bg-white/10" aria-label={i18nAttribute("关闭面板")}>
+                <button type="button" onClick={() => { closePanel(); keepControlsOpen(); }} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition active:scale-[0.98] hover:bg-white/10" aria-label={i18nAttribute("关闭面板")}>
                   <X size={18} />
                 </button>
               </div>
 
-              {panel === 'toc' && resourceNavigation ? (
+              {panel === 'toc' && resourceNavigation && journey ? (
+                <ReaderContents bookmarks={bookmarks} notes={textTools?.notebook.notes} navigation={resourceNavigation} journey={journey} activeId={currentNavigationItem?.navigationKey}
+                  close={(immersive) => { if (immersive) enterImmersive(); else { closePanel(); keepControlsOpen(); } }} />
+              ) : null}
+              {panel === 'toc' && resourceNavigation && !journey ? (
                 <ResourceNavigationPanel
                   navigation={resourceNavigation}
                   readerType={readerType}
@@ -963,20 +1212,20 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
               ) : null}
 
               {panel === 'toc' && !resourceNavigation ? (
-                <div data-pwa-scroll="true" className="mt-5 min-h-0 flex-1 overflow-auto overscroll-contain pr-1">
+                <div data-pwa-scroll="true" className="mt-2 min-h-0 flex-1 overflow-auto overscroll-contain">
                   {navItems.length === 0 ? <div className="py-6 text-sm opacity-60"><I18nText>暂无可跳转条目</I18nText></div> : null}
-                  <div className="space-y-1">
-                    {navItems.map((item, itemIndex) => (
+                  <div className="reader-setting-group">
+                    {navItems.map((item) => (
                       <button
                         key={`${item.index}-${item.title}`}
                         type="button"
                         aria-current={currentNavigationItem && navigationItemKey(item) === navigationItemKey(currentNavigationItem) ? 'location' : undefined}
                         onClick={() => { void jumpToItem(item); }}
-                        className={cn('flex min-h-11 w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left text-sm transition active:scale-[0.99]', currentNavigationItem && navigationItemKey(item) === navigationItemKey(currentNavigationItem) ? 'shuku-reader-accent-solid' : dark ? 'shuku-reader-control-border bg-white/[0.04] hover:bg-white/10' : 'shuku-reader-control-border bg-white/55 hover:bg-white/80')}
+                        className={cn('reader-setting-row', currentNavigationItem && navigationItemKey(item) === navigationItemKey(currentNavigationItem) ? 'shuku-reader-accent-selected' : 'hover:bg-current/5')}
                         style={{ paddingInlineStart: `${0.75 + Math.min(6, item.level ?? 0) * 0.75}rem` }}
                         data-reader-navigation-level={item.level ?? 0}
                       >
-                        <span className="w-9 shrink-0 tabular-nums opacity-60">{itemIndex + 1}</span>
+                        <FileText aria-hidden className="reader-list-icon"/>
                         <span className="line-clamp-2">{item.title}</span>
                       </button>
                     ))}
@@ -989,65 +1238,83 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
                   ariaLabel={i18nAttribute("笔记")}
                   value={notesTab}
                   options={[
-                    { value: 'bookmarks', label: i18nAttribute("书签") },
-                    { value: 'annotations', label: i18nAttribute("标注") }
+                    { value: 'bookmarks', icon: Bookmark, label: i18nAttribute("书签") },
+                    { value: 'annotations', icon: Highlighter, label: i18nAttribute("标注") }
                   ]}
-                  onChange={setNotesTab}
+                  onChange={(tab) => { setNotesTab(tab); setExpanded(true); }}
                   dark={dark}
                   behavior="tabs"
-                  className="mt-4"
+                  className="mt-1 shrink-0"
                 />
               ) : null}
 
               {panel === 'bookmarks' || (panel === 'notes' && notesTab === 'bookmarks') ? (
-                <div className="mt-3 flex min-h-0 flex-1 flex-col">
+                <div role={panel === 'notes' ? 'tabpanel' : undefined} aria-label={i18nAttribute("书签")} className="mt-2 flex min-h-0 flex-1 flex-col">
+                  {textTools && orderedBookmarks.length > 0 &&
+                    <LookupField value={bookmarkSearch} update={setBookmarkSearch} label={i18nAttribute('搜索书签、章节或原文')}/>}
+                  {bookmarkStatus !== 'saved' ? (
+                    <div role="status" className="flex min-h-11 items-center justify-between gap-2 text-xs">
+                      {bookmarkStatus === 'pending' ? i18nAttribute('正在同步书签…')
+                        : bookmarkStatus === 'offline' ? i18nAttribute('书签已保存在本机，联网后同步')
+                        : bookmarkStatus === 'storage-error' ? i18nAttribute('书签未能保存到本机，请检查可用空间后重试')
+                        : i18nAttribute('书签同步失败，请重试')}
+                      {bookmarkStatus === 'failed' || bookmarkStatus === 'storage-error'
+                        ? <button type="button" className="shuku-reader-accent-text min-h-11 shrink-0 px-3" onClick={onRetryBookmarks}>{i18nAttribute('重试')}</button> : null}
+                    </div>
+                  ) : null}
                   <button
                     type="button"
                     disabled={!canBookmark || !onToggleBookmark}
                     onClick={() => toggleBookmark(false)}
-                    className={cn(
-                      'flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border px-3 text-sm font-medium transition active:scale-[0.98] disabled:opacity-40',
-                      bookmarkActive
-                        ? 'shuku-reader-accent-selected border-current/20'
-                        : dark ? 'shuku-reader-control-border hover:bg-white/10' : 'shuku-reader-control-border hover:bg-stone-900/5'
-                    )}
+                    className="reader-list-action shrink-0 self-center"
                     aria-label={bookmarkActive ? i18nAttribute("移除当前位置书签") : i18nAttribute("添加当前位置书签")}
                   >
                     <Bookmark size={16} fill={bookmarkActive ? 'currentColor' : 'none'} />
                     {bookmarkActive ? i18nAttribute("移除当前位置") : i18nAttribute("添加当前位置")}
                   </button>
-                  <div data-pwa-scroll="true" className="mt-3 min-h-0 flex-1 overflow-auto overscroll-contain pr-1">
+                  <div data-pwa-scroll="true" className="min-h-0 flex-1 overflow-auto overscroll-contain">
                     {orderedBookmarks.length === 0 ? (
-                      <div className={cn('shuku-reader-control-border flex h-full min-h-40 flex-col items-center justify-center rounded-2xl border px-5 text-center', dark ? 'bg-white/[0.035]' : 'bg-white/45')}>
+                      <div className="flex h-full min-h-40 flex-col items-center justify-center px-5 text-center">
                         <Bookmark size={22} className="opacity-35" />
-                        <div className="mt-2 text-sm font-medium"><I18nText>还没有书签</I18nText></div>
-                        <div className="mt-1 text-xs opacity-55"><I18nText>保存当前位置后，可从这里快速返回</I18nText></div>
+                        <div className="reader-list-title mt-2"><I18nText>还没有书签</I18nText></div>
+                        <div className="reader-list-meta mt-1"><I18nText>保存当前位置后，可从这里快速返回</I18nText></div>
                       </div>
                     ) : (
-                      <div className="space-y-1.5">
-                        {orderedBookmarks.map((bookmark) => {
+                      <div className="reader-setting-group">
+                        {!visibleBookmarks.length && <p className="p-4 text-center text-sm opacity-70">{i18nAttribute('没有匹配的书签')}</p>}
+                        {visibleBookmarks.map((bookmark) => {
                           const active = bookmark.id === currentBookmarkId;
                           const dateLabel = bookmarkDateLabel(bookmark.createdAt, locale);
+                          const excerpt = textTools ? bookmarkExcerpt(bookmark).trim() : '';
                           return (
-                            <div key={bookmark.id} className={cn('flex min-h-12 items-stretch rounded-xl transition', active ? 'shuku-reader-accent-selected' : dark ? 'bg-white/[0.06]' : 'bg-stone-900/[0.04]')}>
+                            <div key={bookmark.id} className={cn('reader-setting-row reader-list-row', active && 'bg-[color-mix(in_srgb,var(--shuku-reader-accent)_8%,transparent)]')}>
                               <button
                                 type="button"
                                 onClick={() => { void jumpToBookmark(bookmark); }}
-                                className="min-w-0 flex-1 px-3 py-2.5 text-left active:scale-[0.99]"
+                                aria-current={active ? 'location' : undefined}
+                                className="flex min-w-0 flex-1 items-start gap-2.5 py-2.5 pl-3.5 text-left hover:bg-current/5"
                                 aria-label={i18nAttribute("跳转到书签：{value0}", { value0: bookmark.label })}
                               >
-                                <span className="block truncate text-sm font-medium">{i18nAttribute(bookmark.label)}</span>
-                                <span className="mt-0.5 flex items-center gap-2 text-[11px] opacity-55">
-                                  <span className="tabular-nums">{clampPercent(bookmark.position.presentation.displayPercent)}%</span>
-                                  {dateLabel ? <span>{dateLabel}</span> : null}
-                                  {active ? <span><I18nText>当前位置</I18nText></span> : null}
+                                <Bookmark aria-hidden className={cn('reader-list-icon mt-0.5', active && 'shuku-reader-accent-text')}/>
+                                <span className="min-w-0 flex-1">
+                                  <span className={cn('block truncate', active && 'shuku-reader-accent-text')}>{bookmark.label}</span>
+                                  {excerpt && excerpt !== bookmark.label.trim() && <span className="line-clamp-2 text-sm leading-6 opacity-80">{excerpt}</span>}
+                                  <span className="reader-list-meta mt-1 flex flex-wrap items-center gap-x-2">
+                                    {textTools && bookmark.position.presentation.chapter?.title && !bookmark.label.includes(bookmark.position.presentation.chapter.title)
+                                      && <span className="truncate">{bookmark.position.presentation.chapter.title}</span>}
+                                    <span className="tabular-nums">{clampPercent(bookmark.position.presentation.displayPercent)}%</span>
+                                    {dateLabel ? <span>{dateLabel}</span> : null}
+                                    {active ? <span><I18nText>当前位置</I18nText></span> : null}
+                                  </span>
                                 </span>
                               </button>
+                              {textTools && onRenameBookmark && <button type="button" className="flex w-11 shrink-0 items-center justify-center rounded-xl hover:bg-current/5"
+                                aria-label={i18nAttribute('重命名书签')} onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setRename({ id: bookmark.id, label: bookmark.label }); }}><Pencil size={15}/></button>}
                               {onRemoveBookmark ? (
                                 <button
                                   type="button"
-                                  onClick={() => onRemoveBookmark(bookmark.id)}
-                                  className={cn('flex w-11 shrink-0 items-center justify-center rounded-xl transition active:scale-[0.96]', dark ? 'hover:bg-white/10' : 'hover:bg-stone-900/5')}
+                                  onClick={() => { onRemoveBookmark(bookmark.id); setBookmarkNotice({ text: i18nAttribute('已删除书签') }); }}
+                                  className="flex w-11 shrink-0 items-center justify-center rounded-xl hover:bg-current/5"
                                   aria-label={i18nAttribute("删除书签：{value0}", { value0: bookmark.label })}
                                 >
                                   <Trash2 size={15} />
@@ -1062,28 +1329,10 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
                 </div>
               ) : null}
 
-              {panel === 'annotations' || (panel === 'notes' && notesTab === 'annotations') ? (
-                <div className="mt-5 min-h-0 flex-1">
-                  <ReaderSegmentedControl
-                    ariaLabel={i18nAttribute("标注分类")}
-                    value={annotationTab}
-                    options={[
-                      { value: 'book', label: i18nAttribute("书内注释") },
-                      { value: 'mine', label: i18nAttribute("我的标注") }
-                    ]}
-                    onChange={setAnnotationTab}
-                    dark={dark}
-                    behavior="tabs"
-                  />
-                  <div role="tabpanel" data-pwa-scroll="true" className="shuku-reader-control-border mt-4 min-h-0 overflow-auto rounded-2xl border p-5 text-center">
-                    <Highlighter className="mx-auto opacity-45" size={24} />
-                    <div className="mt-3 text-sm font-medium">{annotationTab === 'book' ? i18nAttribute("暂无可展示的书内注释") : i18nAttribute("还没有划线或批注")}</div>
-                  </div>
-                </div>
-              ) : null}
+              {textTools && panel === 'notes' && notesTab === 'annotations' && <ReaderNotes tools={textTools} actions={actions}/>}
 
               {panel === 'appearance' || panel === 'settings' ? (
-                <ReaderPreferencesPanel speechAvailable={Boolean(speech)} panel={panel} settings={settings} readerType={readerType} dark={dark}
+                <ReaderPreferencesPanel key={panel} comfort={comfort} open={setDetail} userId={userId} speechAvailable={Boolean(speech)} panel={panel} settings={settings} readerType={readerType} dark={dark}
                   updateSettings={updateSettings} onResetSettings={onResetSettings} keepControlsOpen={keepControlsOpen}
                   pageWidthMaximum={pageWidthMaximum} mobilePageWidth={mobilePageWidth} wakeLockSupported={wakeLockSupported}
                   canZoom={capabilities?.canZoom !== false} supportedControls={capabilities?.supportedControls} />
@@ -1107,22 +1356,7 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
                 >
                   <ChevronLeft size={20} />
                 </button>
-              <input
-                aria-label={i18nAttribute("阅读进度")}
-                type="range"
-                min={0}
-                max={100}
-                step={0.1}
-                value={progressScrubPercent ?? clampPercent(progress.percent)}
-                disabled={!controls || capabilities?.canJumpToProgress === false}
-                onChange={(event) => {
-                  void jumpToPercent(Number(event.target.value), true);
-                  keepControlsOpen();
-                }}
-                onBlur={flushPendingProgressJump}
-                className="h-7 min-w-0 flex-1 cursor-pointer disabled:cursor-not-allowed"
-                style={{ accentColor }}
-              />
+              {progressSlider('h-7 min-w-0 flex-1')}
                 <button
                   type="button"
                   aria-label={i18nAttribute(rightChapterLabel)}
@@ -1170,22 +1404,7 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
                 <span className="truncate">{currentNavigationLabel ?? locationLabel ?? progressPageLabel(progress)}</span>
                 <span className="shrink-0 tabular-nums">{precisePercent(progress.percent, readerType, locale)}%</span>
               </div>
-              <input
-                aria-label={i18nAttribute("阅读进度")}
-                type="range"
-                min={0}
-                max={100}
-                step={0.1}
-                value={progressScrubPercent ?? clampPercent(progress.percent)}
-                disabled={!controls || capabilities?.canJumpToProgress === false}
-                onChange={(event) => {
-                  void jumpToPercent(Number(event.target.value), true);
-                  keepControlsOpen();
-                }}
-                onBlur={flushPendingProgressJump}
-                className="h-6 w-full min-w-0 cursor-pointer disabled:cursor-not-allowed"
-                style={{ accentColor }}
-              />
+              {progressSlider('h-6 w-full min-w-0')}
             </div>
             <button type="button" aria-label={i18nAttribute(rightChapterLabel)} data-reader-chapter-target={rightChapter?.href ?? rightChapter?.index} disabled={!canNavigateFromConsole(rightDirection, rightChapter)} onClick={() => { void navigateFromConsole(rightDirection, rightChapter); }} className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition active:scale-[0.97] disabled:opacity-35', dark ? 'hover:bg-white/10' : 'hover:bg-stone-900/5')}>
               <ChevronRight size={20} />
@@ -1196,178 +1415,11 @@ export function ReaderShell({ speechNotice, speech, readerType, progress, progre
           </div>
             </div>
 
-      {speechNotice || bookmarkNotice ? (
-        <div role="status" className={cn('shuku-reader-control-border pointer-events-none absolute inset-x-0 z-30 mx-auto w-fit rounded-full border px-4 py-2 text-xs font-medium shadow-lg backdrop-blur-xl', dark ? 'bg-[var(--visual-reader-surface)]' : 'bg-white/90')} style={{ bottom: 'calc(6rem + var(--shuku-safe-area-bottom))' }}>
-          {speechNotice || bookmarkNotice}
-        </div>
-      ) : null}
 
         </div>
       </div>
       </div>
     </div>
-  );
-}
-
-function ThemeSwatches({ value, onChange, dark }: { value: ReaderTheme; onChange: (value: ReaderTheme) => void; dark: boolean }) {
-  const { t: i18nAttribute } = useAttributeI18n();
-  return (
-    <div role="group" aria-label={i18nAttribute("主题")} className={cn('shuku-reader-control-border flex items-center justify-center gap-3 rounded-2xl border p-1.5', dark ? 'bg-white/[0.06]' : 'bg-stone-900/[0.055]')}>
-      {READER_SETTINGS_CATALOG.optionGroups.READER_THEME_OPTIONS.map((option) => {
-        const selected = value === option.value;
-        const surface = readerThemeSurfaces[option.value];
-        return (
-          <button
-            key={option.value}
-            type="button"
-            aria-label={i18nAttribute(option.label['zh-CN'])}
-            aria-pressed={selected}
-            onClick={() => onChange(option.value)}
-            className={cn('flex h-11 w-11 items-center justify-center rounded-full border-2 border-transparent p-1 transition active:scale-[0.96]', selected ? '' : 'hover:border-[var(--shuku-reader-control-border)]')}
-            style={selected ? { borderColor: surface.accent } : undefined}
-          >
-            <span className="flex h-[var(--visual-component-reader-controls-theme-swatch-size)] w-[var(--visual-component-reader-controls-theme-swatch-size)] items-center justify-center rounded-full border border-black/10 shadow-sm" style={{ backgroundColor: surface.background, color: surface.color }}>
-              {selected ? <Check size={14} strokeWidth={2.5} /> : null}
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function CompactSettingOptions({ label, value, options, onChange, dark, disabled = false, disambiguateLabels = false, description }: {
-  label: string;
-  value: string;
-  options: ReadonlyArray<{ value: string; label: string; icon?: LucideIcon; disabled?: boolean }>;
-  onChange: (value: string) => void;
-  dark: boolean;
-  disabled?: boolean;
-  disambiguateLabels?: boolean;
-  description?: string;
-}) {
-  const { t: i18nAttribute } = useAttributeI18n();
-  const descriptionId = useId();
-  return (
-    <div className="space-y-1">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <span className="min-w-12 text-xs font-medium opacity-55">{i18nAttribute(label)}</span>
-        <ReaderSegmentedControl
-          ariaLabel={i18nAttribute(label)}
-          ariaDescribedBy={description ? descriptionId : undefined}
-          value={value}
-          options={options.map((option) => ({
-            ...option,
-            label: i18nAttribute(option.label),
-            ariaLabel: i18nAttribute(disambiguateLabels ? `${label}${option.label}` : option.label)
-          }))}
-          onChange={onChange}
-          dark={dark}
-          disabled={disabled}
-          className={cn('flex-auto', options.length <= 3 && 'min-[900px]:max-w-[32rem]')}
-        />
-      </div>
-      {!options.some((option) => option.value === value) ? <p className="text-xs">{value}</p> : null}
-      {description ? <p id={descriptionId} className="text-[11px] leading-4 opacity-55">{description}</p> : null}
-    </div>
-  );
-}
-
-function CompactStepper({ label, value, onMinus, onPlus, dark, disabled = false }: { label: string; value: string; onMinus: () => void; onPlus: () => void; dark: boolean; disabled?: boolean }) {
-  const { t: i18nAttribute } = useAttributeI18n();
-  return (
-    <div className="flex items-center gap-3 min-[900px]:max-w-[32rem]">
-      <span className="min-w-12 shrink-0 text-xs font-medium opacity-55">{i18nAttribute(label)}</span>
-      <div className={cn('shuku-reader-control-border flex min-w-0 flex-1 items-center rounded-xl border p-1', dark ? 'bg-white/[0.07]' : 'bg-stone-900/[0.055]')}>
-        <button type="button" disabled={disabled} onClick={onMinus} className={cn('flex h-9 w-9 items-center justify-center rounded-lg transition active:scale-[0.97]', dark ? 'hover:bg-white/10' : 'hover:bg-white/60')} aria-label={i18nAttribute("{value0}减少", { value0: label })}>
-          <Minus size={14} />
-        </button>
-        <span className="min-w-14 flex-1 text-center text-xs tabular-nums">{value}</span>
-        <button type="button" disabled={disabled} onClick={onPlus} className={cn('flex h-9 w-9 items-center justify-center rounded-lg transition active:scale-[0.97]', dark ? 'hover:bg-white/10' : 'hover:bg-white/60')} aria-label={i18nAttribute("{value0}增加", { value0: label })}>
-          <Plus size={14} />
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function CompactRangeSetting({ label, value, minimum, maximum, step, suffix, disabled, description, onChange, dark }: {
-  label: string;
-  value: number;
-  minimum: number;
-  maximum: number;
-  step: number;
-  suffix: string;
-  disabled: boolean;
-  description?: string;
-  onChange: (value: number) => void;
-  dark: boolean;
-}) {
-  return (
-    <div className={cn('min-[900px]:max-w-[32rem]', disabled && 'opacity-55')}>
-      <div className="flex items-center gap-3">
-        <span className="min-w-12 shrink-0 text-xs font-medium opacity-55">{label}</span>
-        <label className={cn('shuku-reader-control-border flex min-w-0 flex-1 items-center gap-3 rounded-xl border px-3', dark ? 'bg-white/[0.07]' : 'bg-stone-900/[0.055]')}>
-          <input
-            aria-label={label}
-            type="range"
-            min={minimum}
-            max={maximum}
-            step={step}
-            value={value}
-            disabled={disabled}
-            onChange={(event) => onChange(Number(event.target.value))}
-            className="h-11 min-w-0 flex-1 cursor-pointer disabled:cursor-not-allowed"
-          />
-          <span className="w-14 shrink-0 text-right text-xs tabular-nums">{value}{suffix}</span>
-        </label>
-      </div>
-      {description ? <p className="mt-1 text-[11px] leading-4 opacity-55">{description}</p> : null}
-    </div>
-  );
-}
-
-function ReaderSettingsSection({ icon: Icon, title, dark, nested = false, children }: {
-  icon: LucideIcon;
-  title: string;
-  dark: boolean;
-  nested?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <section className={cn(
-      'shuku-reader-control-border rounded-2xl border p-3',
-      nested ? 'bg-transparent' : dark ? 'bg-white/[0.035]' : 'bg-white/45'
-    )}>
-      <div className="mb-3 flex items-center gap-2 px-1 text-xs font-semibold">
-        <Icon size={16} className="opacity-65" />
-        <span>{title}</span>
-      </div>
-      <div className="space-y-2.5">{children}</div>
-    </section>
-  );
-}
-
-function ReaderToggleRow({ label, description, checked, disabled = false, onChange, dark }: {
-  label: string;
-  description?: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (checked: boolean) => void;
-  dark: boolean;
-}) {
-  const descriptionId = useId();
-  return (
-    <label className={cn('shuku-reader-control-border flex min-h-11 items-center gap-3 rounded-xl border px-3 py-2', disabled && 'opacity-45', dark ? 'bg-white/[0.045]' : 'bg-white/55')}>
-      <span className="min-w-0 flex-1">
-        <span className="block text-xs font-medium">{label}</span>
-        {description ? <span id={descriptionId} className="mt-0.5 block text-[11px] leading-4 opacity-55">{description}</span> : null}
-      </span>
-      <input type="checkbox" className="peer sr-only" checked={checked} disabled={disabled} aria-describedby={description ? descriptionId : undefined} onChange={(event) => onChange(event.target.checked)} />
-      <span data-reader-toggle-control="true" aria-hidden="true" className={cn('relative h-6 w-11 shrink-0 rounded-full border transition-colors peer-focus-visible:ring-2', checked ? 'shuku-reader-accent-toggle' : dark ? 'shuku-reader-control-border bg-white/10' : 'shuku-reader-control-border bg-stone-900/10')}>
-        <span data-reader-toggle-knob="true" className={cn('absolute left-0.5 top-1/2 h-5 w-5 -translate-y-1/2 rounded-full bg-white shadow-sm transition-transform', checked && 'translate-x-5')} />
-      </span>
-    </label>
   );
 }
 
@@ -1379,8 +1431,8 @@ function ResourceNavigationPanel({ navigation, readerType, activeItemKey, dark, 
   const isComic = readerType === 'comic';
 
   return (
-    <div data-pwa-scroll="true" className="mt-5 min-h-0 flex-1 overflow-auto overscroll-contain pr-1">
-      {idleText ? <div className="mb-3 rounded-xl bg-white/10 px-3 py-2 text-xs opacity-70">{idleText}</div> : null}
+    <div data-pwa-scroll="true" className="mt-2 min-h-0 flex-1 overflow-auto overscroll-contain">
+      {idleText ? <div className="reader-list-meta mb-2 px-1">{idleText}</div> : null}
       {showResources && !isComic ? (
         <ResourceNavigationGroup title={i18nAttribute("资源")}>
           <ResourceSelect
@@ -1401,46 +1453,48 @@ function ResourceNavigationPanel({ navigation, readerType, activeItemKey, dark, 
 
       {showResources && isComic ? (
         <ResourceNavigationGroup title={isComic ? i18nAttribute("资源/话") : i18nAttribute("资源")}>
-          {navigation.resourceSections.map((resource, index) => (
+          <div className="reader-setting-group">{navigation.resourceSections.map((resource, index) => (
             <button
               key={resource.id}
               type="button"
               disabled={navigation.loading}
               onClick={() => navigation.onSelectResource(resource.id)}
-              className={comicNavButtonClass(resource.id === navigation.currentResourceId, dark)}
+              aria-pressed={resource.id === navigation.currentResourceId}
+              className={cn('reader-setting-row disabled:opacity-60', resource.id === navigation.currentResourceId ? 'shuku-reader-accent-selected' : 'hover:bg-current/5')}
             >
-              <span className="w-8 shrink-0 tabular-nums opacity-60">{index + 1}</span>
+              <BookImage aria-hidden className="reader-list-icon"/>
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium">{resource.title || (isComic
+                <span className="block truncate">{resource.title || (isComic
                   ? i18nAttribute("第 {value0} 话", { value0: index + 1 })
                   : i18nAttribute("第 {value0} 资源", { value0: index + 1 }))}</span>
-                <span className="mt-0.5 block truncate text-xs opacity-65">{resource.pageCount || 0} {isComic ? i18nAttribute("页") : i18nAttribute("章")}</span>
+                <span className="reader-list-meta mt-0.5 block truncate">{resource.pageCount || 0} {isComic ? i18nAttribute("页") : i18nAttribute("章")}</span>
               </span>
             </button>
-          ))}
+          ))}</div>
         </ResourceNavigationGroup>
       ) : null}
 
       <ResourceNavigationGroup title={isComic ? (showResources ? i18nAttribute("当前资源页码") : i18nAttribute("页码")) : (showResources ? i18nAttribute("当前资源章节") : i18nAttribute("章节"))}>
         {navigation.pages.length === 0 ? <div className="py-6 text-sm opacity-60">{isComic ? i18nAttribute("暂无可跳转页码") : i18nAttribute("暂无可跳转章节")}</div> : null}
-        <div className={isComic ? 'grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-3' : 'space-y-1'}>
-          {navigation.pages.map((item, itemIndex) => (
+        <div className={isComic ? 'grid grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-3' : 'reader-setting-group'}>
+          {navigation.pages.map((item) => (
             <button
-              key={`${item.index}-${item.title}`}
+              key={item.navigationKey ?? navigationItemKey(item)}
               type="button"
               aria-current={activeItemKey && navigationItemKey(item) === activeItemKey ? 'location' : undefined}
               disabled={navigation.loading || (!isComic && !item.href)}
               onClick={() => onJumpItem(item)}
               className={cn(
-                isComic ? 'min-h-11 rounded-xl px-2 text-sm tabular-nums transition active:scale-[0.98] disabled:cursor-wait disabled:opacity-60' : 'flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition active:scale-[0.99] disabled:cursor-wait disabled:opacity-60',
-                activeItemKey && navigationItemKey(item) === activeItemKey ? 'shuku-reader-accent-solid' : dark ? 'shuku-reader-control-border border bg-white/[0.05] hover:bg-white/10' : 'shuku-reader-control-border border bg-white/55 hover:bg-white/80'
+                'disabled:cursor-wait disabled:opacity-60',
+                isComic ? 'reader-list-title min-h-11 rounded-xl px-2 tabular-nums' : 'reader-setting-row',
+                activeItemKey && navigationItemKey(item) === activeItemKey ? 'shuku-reader-accent-selected' : isComic ? 'reader-setting-group hover:bg-current/10' : 'hover:bg-current/5'
               )}
               style={isComic ? undefined : { paddingInlineStart: `${0.75 + Math.min(6, item.level ?? 0) * 0.75}rem` }}
               data-reader-navigation-level={item.level ?? 0}
             >
               {isComic ? new Intl.NumberFormat(locale).format(item.index + 1) : (
                 <>
-                  <span className="w-9 shrink-0 tabular-nums opacity-60">{itemIndex + 1}</span>
+                  <FileText aria-hidden className="reader-list-icon"/>
                   <span className="line-clamp-2">{item.title}</span>
                 </>
               )}
@@ -1454,135 +1508,9 @@ function ResourceNavigationPanel({ navigation, readerType, activeItemKey, dark, 
 
 function ResourceNavigationGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="mb-5">
-      <div className="mb-2 text-xs font-semibold uppercase opacity-50">{title}</div>
-      <div className="space-y-1">{children}</div>
+    <section className="mb-3">
+      <h3 className="reader-list-meta mb-1.5 px-1">{title}</h3>
+      {children}
     </section>
   );
-}
-
-function comicNavButtonClass(selected: boolean, dark: boolean) {
-  return cn(
-    'flex min-h-12 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition active:scale-[0.99] disabled:cursor-wait disabled:opacity-60',
-    selected ? 'shuku-reader-accent-solid' : dark ? 'hover:bg-white/10' : 'hover:bg-stone-100'
-  );
-}
-
-function ReaderVoiceSelect({ value, change, dark }: {
-  dark: boolean;
-  value: ReaderSettings['speech']['voice'];
-  change: (voice: ReaderSettings['speech']['voice']) => void;
-}) {
-  const { t } = useAttributeI18n();
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
-  useEffect(() => {
-    const engine = window.speechSynthesis;
-    if (!engine) return;
-    const refresh = () => setVoices(engine.getVoices());
-    refresh();
-    engine.addEventListener('voiceschanged', refresh);
-    return () => engine.removeEventListener('voiceschanged', refresh);
-  }, []);
-  const selected = voices.findIndex((voice) => voice.voiceURI === value?.id && voice.lang === value.language);
-  return <div className="flex min-h-11 items-center justify-between gap-4">
-    <span className="shrink-0">{t('音色')}</span>
-    <Select ariaLabel="音色" className="min-w-0" triggerClassName="min-h-11"
-      tone={dark ? 'dark' : 'light'} align="right"
-      value={String(value && selected < 0 ? -2 : selected)}
-      options={[
-        { value: '-1', label: t('默认音色'), translate: false },
-        ...(value && selected < 0 ? [{ value: '-2', disabled: true, label: value.id + ' · ' + t('不可用'), translate: false }] : []),
-        ...voices.map((voice, index) => ({
-          value: String(index),
-          label: voice.name + ' · ' + voice.lang + (voice.localService ? '' : ' · ' + t('需联网')),
-          translate: false
-        }))
-      ]}
-      onChange={(index) => {
-        const voice = voices[Number(index)];
-        change(voice ? { id: voice.voiceURI, language: voice.lang } : null);
-      }} />
-  </div>;
-}
-
-function ReaderPreferencesPanel({ speechAvailable, panel, settings, readerType, dark, updateSettings, onResetSettings, keepControlsOpen, pageWidthMaximum, mobilePageWidth, wakeLockSupported, canZoom, supportedControls: adapterSupportedControls }: {
-  speechAvailable: boolean; panel: 'appearance' | 'settings'; settings: ReaderSettings; readerType: ReaderKind; dark: boolean;
-  updateSettings: (value: Partial<ReaderSettings>) => void;
-  onResetSettings?: () => void | Promise<void>; keepControlsOpen: () => void;
-  pageWidthMaximum: number; mobilePageWidth: boolean; wakeLockSupported: boolean; canZoom: boolean; supportedControls?: readonly string[];
-}) {
-  const { t, locale } = useAttributeI18n();
-  const [advanced, setAdvanced] = useState(false);
-  const preferences = readerSettingsToPreferences(settings);
-  const sections = READER_SETTINGS_CATALOG.sections.filter((section) => section.panel === panel && (section.id !== 'speech' || speechAvailable));
-  function update(id: ReaderSettingId, value: string) {
-    if (id === 'theme') {
-      const next = changeReaderSetting(preferences, id, value);
-      updateSettings({ theme: next.appearance.theme, themeMode: 'manual' });
-    } else if (id === 'themeMode') {
-      updateSettings({ themeMode: value === 'system' ? 'system' : 'manual', theme: value === 'system' ? settings.theme : settings.manualTheme });
-    } else {
-      updateSettings(preferencesToReaderSettings(changeReaderSetting(preferences, id, value)));
-    }
-  }
-  function control(setting: typeof READER_SETTINGS_CATALOG.settings[number]) {
-    const id = setting.id;
-    const label = t(setting.label['zh-CN']);
-    const saved = readerSettingValue(preferences, id);
-    const pageWidth = id === 'textPageWidth' || id === 'comicPageWidth' || id === 'pdfPageWidth';
-    const zoom = id === 'comicZoom' || id === 'pdfZoom';
-    const supportedControls = new Set<string>(adapterSupportedControls ?? READER_SETTINGS_CATALOG.settings.flatMap((candidate) => candidate.control ? [candidate.control] : []));
-    supportedControls.delete('VolumeKeys');
-    const state = readerSettingAvailability(id, {
-      morphology: readerType,
-      ready: true,
-      supportedControls,
-      wideViewport: !mobilePageWidth,
-      wakeLockSupported,
-      canZoom,
-      preferences
-    });
-    const disabled = state.availability !== 'available';
-    const actionableReasons = ['scrollingMode', 'requiresDoubleSpread', 'optimizationDisabled', 'publisherStylesActive', 'verticalWritingMode'];
-    const description = state.reason && actionableReasons.includes(state.reason)
-      ? t(READER_SETTINGS_CATALOG.availabilityReasons[state.reason]['zh-CN'])
-      : undefined;
-    if (id === 'speechVoice') return <ReaderVoiceSelect key={id} dark={dark} value={settings.speech.voice}
-      change={(voice) => updateSettings({ speech: { ...settings.speech, voice } })} />;
-    if (id === 'speechSpeed') {
-      const speed = settings.speech.speed;
-      const step = (delta: number) => update(id, String(Math.min(10, Math.max(0.1, Math.round((speed + delta) * 10) / 10))));
-      return <CompactStepper key={id} label={label} value={speed.toLocaleString(locale, { minimumFractionDigits: 1 }) + '×'}
-        onMinus={() => step(-0.1)} onPlus={() => step(0.1)} dark={dark} />;
-    }
-    if (id === 'theme') return <ThemeSwatches key={id} value={settings.theme} onChange={(value) => update(id, value)} dark={dark} />;
-    if (setting.kind === 'action') return onResetSettings ? <button key={id} type="button" onClick={() => { void onResetSettings(); keepControlsOpen(); }} className="min-h-11 w-full" aria-label={label}>{label}</button> : null;
-    if (setting.kind === 'toggle') {
-      const fixedSwipe = id === 'swipePageTurn' && readerType === 'reflowable';
-      const checked = fixedSwipe || saved === 'true' || saved === 'system';
-      return <ReaderToggleRow key={id} label={label} description={description} checked={checked} disabled={disabled} onChange={(value) => update(id, id === 'themeMode' ? value ? 'system' : 'manual' : String(value))} dark={dark} />;
-    }
-    if (setting.kind === 'number' && setting.limits) {
-      const [minimum, maximum, step] = setting.limits;
-      if (pageWidth) return <CompactRangeSetting key={id} label={label} value={Math.min(Number(saved), pageWidthMaximum)} minimum={minimum} maximum={pageWidthMaximum} step={10} suffix="px" disabled={disabled} description={description} onChange={(value) => update(id, String(value))} dark={dark} />;
-      return <CompactStepper key={id} label={label} value={zoom ? `${Math.round(Number(saved) * 100)}%` : `${saved}px`} disabled={disabled} onMinus={() => update(id, String(Math.max(minimum, Number((Number(saved) - step).toFixed(2)))))} onPlus={() => update(id, String(Math.min(maximum, Number((Number(saved) + step).toFixed(2)))))} dark={dark} />;
-    }
-    if (!setting.options) return null;
-    const options = READER_SETTINGS_CATALOG.optionGroups[setting.options].map((option) => ({ value: option.value, label: option.label['zh-CN'] }));
-    return <CompactSettingOptions key={id} label={label} value={saved} options={options} disabled={disabled} description={description} disambiguateLabels={id === 'quickFontSize' || id === 'lineHeight'} onChange={(value) => update(id, value)} dark={dark} />;
-  }
-  function sectionView(section: typeof sections[number]) {
-    const entries = READER_SETTINGS_CATALOG.settings.filter((setting) => setting.section === section.id && setting.formats.some((format) => format === readerType));
-    if (!entries.length) return null;
-    if (section.id === 'top' || section.id === 'reset') return <div key={section.id} className="space-y-3">{entries.map(control)}</div>;
-    return <ReaderSettingsSection key={section.id} title={t(section.label['zh-CN'])} icon={section.id === 'textAppearance' || section.id === 'paragraph' ? Type : SlidersHorizontal} dark={dark} nested={section.advanced}>{entries.map(control)}</ReaderSettingsSection>;
-  }
-  return <div data-pwa-scroll="true" className="mt-3 min-h-0 flex-1 space-y-3 overflow-auto overscroll-contain pr-1 text-sm">
-    {sections.filter((section) => !section.advanced && section.id !== 'reset').map(sectionView)}
-    {panel === 'settings' ? <section className="shuku-reader-control-border overflow-hidden rounded-2xl border">
-      <button type="button" className="flex min-h-14 w-full items-center gap-3 px-4" aria-expanded={advanced} aria-controls="reader-advanced-settings" onClick={() => setAdvanced(!advanced)}><SlidersHorizontal size={18} /><span className="flex-1 text-left">{t('高级设置')}</span><ChevronDown size={18} /></button>
-      <div id="reader-advanced-settings" className="shuku-reader-advanced-settings" data-expanded={advanced ? 'true' : 'false'}><div className="min-h-0 overflow-hidden space-y-3 p-3">{sections.filter((section) => section.advanced).map(sectionView)}</div></div>
-    </section> : null}
-    {sections.filter((section) => section.id === 'reset').map(sectionView)}
-  </div>;
 }

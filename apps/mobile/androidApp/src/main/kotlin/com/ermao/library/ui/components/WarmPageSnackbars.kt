@@ -28,6 +28,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -48,6 +49,7 @@ private data class OperationSnackbarVisuals(
     override val actionLabel: String?,
     override val withDismissAction: Boolean,
     override val duration: SnackbarDuration,
+    val actionIcon: ImageVector?,
     val id: UUID = UUID.randomUUID(),
 ) : SnackbarVisuals
 
@@ -64,7 +66,9 @@ suspend fun SnackbarHostState.showFeedback(
     actionLabel: String? = null,
     withDismissAction: Boolean = false,
     duration: SnackbarDuration = SnackbarDuration.Short,
+    actionIcon: ImageVector? = null,
 ): SnackbarResult {
+    require(actionIcon == null || !actionLabel.isNullOrBlank())
     val resolvedKind = if (actionLabel != null) OperationFeedbackKind.Action else kind
     val previous = currentSnackbarData
     if (previous != null) {
@@ -76,7 +80,7 @@ suspend fun SnackbarHostState.showFeedback(
     }
     return showSnackbar(OperationSnackbarVisuals(
         message, resolvedKind, actionLabel,
-        withDismissAction && resolvedKind != OperationFeedbackKind.Success, duration,
+        withDismissAction && resolvedKind != OperationFeedbackKind.Success && actionIcon == null, duration, actionIcon,
     ))
 }
 
@@ -104,12 +108,14 @@ private fun FeedbackHost(hostState: SnackbarHostState, modifier: Modifier) {
     ) { snackbar ->
         if (snackbar != null) {
             val visuals = snackbar.visuals
-            val kind = (visuals as? OperationSnackbarVisuals)?.kind ?: OperationFeedbackKind.Action
+            val feedback = visuals as? OperationSnackbarVisuals
+            val kind = feedback?.kind ?: OperationFeedbackKind.Action
+            val actionIcon = feedback?.actionIcon
             LaunchedEffect(snackbar, accessibility) {
                 // Start the dwell only after the actual enter transition completes, including
                 // platform animation-scale changes. A stale event cannot dismiss its replacement.
                 snapshotFlow { transition.currentState === snackbar && !transition.isRunning }.first { it }
-                val retained = when (visuals.duration) {
+                val retained = if (actionIcon != null) OperationFeedbackPolicy.quickActionMillis else when (visuals.duration) {
                     SnackbarDuration.Short -> 4_000L
                     SnackbarDuration.Long -> 10_000L
                     SnackbarDuration.Indefinite -> Long.MAX_VALUE
@@ -136,6 +142,23 @@ private fun FeedbackHost(hostState: SnackbarHostState, modifier: Modifier) {
                             tint = theme.colors.brandAccent, modifier = Modifier.size(22.dp))
                         Text(visuals.message, style = theme.typography.callout)
                     }
+                }
+            } else if (actionIcon != null) {
+                Snackbar(
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = theme.colors.surfaceRaised,
+                    contentColor = theme.colors.textPrimary,
+                    action = {
+                        WarmPageIconAction(
+                            icon = actionIcon,
+                            label = requireNotNull(visuals.actionLabel),
+                            onClick = snackbar::performAction,
+                            tint = theme.colors.actionAccent,
+                        )
+                    },
+                ) {
+                    Text(visuals.message, style = theme.typography.callout)
                 }
             } else {
                 Snackbar(

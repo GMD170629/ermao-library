@@ -411,10 +411,12 @@ def test_alembic_script_directory_has_one_linear_head() -> None:
     config = alembic_config_for_engine(create_engine("sqlite+pysqlite:///:memory:"))
     script = ScriptDirectory.from_config(config)
     revisions = list(script.walk_revisions())
-    assert len(revisions) == 67
-    assert script.get_heads() == ["0067_library_custom_fields"]
-    assert head_revision() == "0067_library_custom_fields"
+    assert len(revisions) == 69
+    assert script.get_heads() == ["0069_reader_preference_files"]
+    assert head_revision() == "0069_reader_preference_files"
     assert [revision.revision for revision in revisions] == [
+        "0069_reader_preference_files",
+        "0068_reader_annotations",
         "0067_library_custom_fields",
         "0066_mobile_login",
         "0065_wifi_session",
@@ -516,10 +518,24 @@ def test_fresh_baseline_contains_source_node_writeback_schema(tmp_path) -> None:
 
 
 @pytest.mark.parametrize(
-    "interrupted_after", [None, "LibraryCustomField", "LibraryBookFieldValue"]
+    ("previous_head", "table", "interrupted_after"),
+    [
+        ("0066_mobile_login", "LibraryCustomField", None),
+        ("0066_mobile_login", "LibraryCustomField", "LibraryCustomField"),
+        ("0066_mobile_login", "LibraryCustomField", "LibraryBookFieldValue"),
+        ("0068_reader_annotations", "ReaderPreferenceFileV6", None),
+        ("0068_reader_annotations", "ReaderPreferenceFileV6", "ReaderPreferenceFileV6"),
+        ("0067_library_custom_fields", "ReaderAnnotationV5", None),
+        ("0067_library_custom_fields", "ReaderAnnotationV5", "ReaderAnnotationV5"),
+        (
+            "0067_library_custom_fields",
+            "ReaderAnnotationV5",
+            "ReaderAnnotationV5_owner_revision",
+        ),
+    ],
 )
 def test_custom_field_upgrade_can_resume(
-    tmp_path, interrupted_after: str | None
+    tmp_path, previous_head: str, table: str, interrupted_after: str | None
 ) -> None:
     from alembic import command
     from sqlalchemy import event
@@ -529,8 +545,8 @@ def test_custom_field_upgrade_can_resume(
         config = runner_module.alembic_config_for_engine(engine)
         with engine.connect() as connection:
             config.attributes["connection"] = connection
-            command.upgrade(config, "0066_mobile_login")
-        assert not inspect(engine).has_table("LibraryCustomField")
+            command.upgrade(config, previous_head)
+        assert not inspect(engine).has_table(table)
         if interrupted_after:
 
             def interrupt(conn, cursor, statement, parameters, context, executemany):

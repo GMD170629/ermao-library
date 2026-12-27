@@ -149,6 +149,18 @@ class ReaderControlsVisualInstrumentedTest {
     }
 
     @Test
+    fun reflowableReadingControls() {
+        val output = checkNotNull(context.getExternalFilesDir("reader-controls"))
+        val requests = listOf(
+            CaptureRequest("epub-contents.png", ReaderPanelCapture.Contents, ReaderTheme.Warm),
+            CaptureRequest("epub-appearance.png", ReaderPanelCapture.Appearance, ReaderTheme.Warm),
+            CaptureRequest("epub-settings.png", ReaderPanelCapture.Settings, ReaderTheme.Warm),
+            CaptureRequest("epub-appearance-eink.png", ReaderPanelCapture.Appearance, ReaderTheme.Black, eInk = true),
+        )
+        assertTrue(captureSource(epubSource, requests, output).all { it.length() > 0 })
+    }
+
+    @Test
     fun comicAndPdfControlsCaptureFromOriginalLocalPublications() {
         val outputDirectory = checkNotNull(context.getExternalFilesDir("reader-controls"))
         val comicRequests = listOf(
@@ -761,21 +773,33 @@ class ReaderControlsVisualInstrumentedTest {
                     ReaderPanelCapture.Notes -> openPanel("reader-notes")
                     ReaderPanelCapture.AppearancePageWidth -> {
                         openPanel("reader-appearance")
-                        composeRule.onNodeWithTag("reader-setting-textPageWidth")
-                            .performScrollTo()
+                        composeRule.onNodeWithTag("reader-setting-sheet-textAppearance").performScrollTo().performClick()
+                        composeRule.onNodeWithTag("reader-setting-textPageWidth").performScrollTo().assertIsDisplayed()
                         composeRule.waitForIdle()
                     }
                     ReaderPanelCapture.Settings -> openPanel(READER_SETTINGS_TEST_TAG)
                     ReaderPanelCapture.AdvancedSettings -> {
                         openPanel(READER_SETTINGS_TEST_TAG)
-                        composeRule.onNodeWithTag("reader-advanced-settings")
-                            .performScrollTo()
-                            .performClick()
+                        composeRule.onNodeWithTag("reader-advanced-settings").performScrollTo().performClick()
+                        composeRule.onNodeWithTag("reader-preference-detail-advanced").assertIsDisplayed()
                         composeRule.waitForIdle()
                     }
                     ReaderPanelCapture.Contents -> openPanel(READER_CONTENTS_TEST_TAG)
                 }
                 val destination = captureCurrent(request, outputDirectory)
+                if (request.panel == ReaderPanelCapture.AppearancePageWidth ||
+                    request.panel == ReaderPanelCapture.AdvancedSettings
+                ) {
+                    if (request.panel == ReaderPanelCapture.AppearancePageWidth) {
+                        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                    } else {
+                        composeRule.onNodeWithTag("reader-action-back").performClick()
+                    }
+                    composeRule.waitUntil(READER_READY_TIMEOUT_MILLIS) {
+                        composeRule.onAllNodesWithTag("reader-action-back").fetchSemanticsNodes().isEmpty()
+                    }
+                    composeRule.onNodeWithTag(READER_PANEL_WORKSPACE_TEST_TAG).assertIsDisplayed()
+                }
                 if (
                     request.panel != ReaderPanelCapture.Controls &&
                     request.panel != ReaderPanelCapture.PassiveStatus

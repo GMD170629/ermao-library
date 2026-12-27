@@ -4,6 +4,8 @@ package com.ermao.library.shared.core.feedback
 enum class OperationFeedbackKind { Success, PartialSuccess, Failure, Action }
 
 object OperationFeedbackPolicy {
+    val quickActionMillis: Long = 2_000L
+
     fun timeoutMillis(kind: OperationFeedbackKind, retainedTimeoutMillis: Long): Long =
         if (kind == OperationFeedbackKind.Success) 1_000L else retainedTimeoutMillis
 

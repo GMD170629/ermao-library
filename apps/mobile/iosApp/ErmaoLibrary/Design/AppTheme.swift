@@ -119,6 +119,8 @@ private struct AppGroupedCanvas: ViewModifier {
 extension View {
     func appGroupedLayout() -> some View {
         listStyle(.insetGrouped)
+            .environment(\.defaultMinListRowHeight, CGFloat(PanelMetrics.settingRowHeight))
+            .scrollDismissesKeyboard(.interactively)
             .listSectionSpacing(.custom(CGFloat(GeneratedDesignTokens.Settings.sectionSpacing)))
             .contentMargins(.horizontal, .space2, for: .scrollContent)
             .contentMargins(.top, .space1Half, for: .scrollContent)

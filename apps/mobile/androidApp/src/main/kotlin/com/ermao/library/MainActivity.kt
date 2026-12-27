@@ -11,6 +11,11 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.ermao.library.features.reader.infrastructure.androidReaderNoteShelf
+import com.ermao.library.shared.modules.auth.domain.AppSession
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -22,6 +27,7 @@ import com.ermao.library.features.me.platform.AndroidXAppLocaleController
 
 class MainActivity : AppCompatActivity() {
     private var previousNetwork: Network? = null
+    private var noteNetwork by mutableStateOf<Network?>(null)
     private var previousLocal: Boolean? = null
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
@@ -33,6 +39,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 previousLocal = local
                 previousNetwork = network
+                noteNetwork = network
             }
         }
     }
@@ -65,6 +72,14 @@ class MainActivity : AppCompatActivity() {
         setContent {
             WarmPageTheme {
                 val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
+                val account = uiState.session as? AppSession.Authenticated
+                LaunchedEffect(account, noteNetwork) {
+                    if (account == null) return@LaunchedEffect
+                    // The open Reader owns its resource while the shelf is in the background.
+                    repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                        androidReaderNoteShelf(applicationContext, account).flush()
+                    }
+                }
                 ErmaoLibraryRoot(
                     state = uiState,
                     contentRepository = (application as ErmaoLibraryApplication).contentRepository,

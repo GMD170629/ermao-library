@@ -137,6 +137,7 @@ class HomeScreenTest {
         val layouts = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText(title).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
+        assertEquals(20.sp, layout.layoutInput.style.fontSize)
         assertEquals(2, layout.lineCount)
         assertEquals(5, layout.getLineStart(1))
         assertTrue(!layout.hasVisualOverflow)
@@ -172,7 +173,7 @@ class HomeScreenTest {
     }
 
     @Test
-    fun gridAuthorsFollowTheActualTitleHeightWithoutAnEmptyLine() {
+    fun gridAuthorsAlignUnderShortAndWrappedTitles() {
         val short = book("short", "三体", null).copy(author = "刘慈欣")
         val wrapped = book("long", "在山丘上看海的日子", null).copy(author = "林野")
         compose.setContent {
@@ -185,17 +186,18 @@ class HomeScreenTest {
                 }
             }
         }
-        fun titleHeight(item: BookCard, lines: Int): androidx.compose.ui.unit.Dp {
+        fun authorTop(item: BookCard, lines: Int): androidx.compose.ui.unit.Dp {
             val node = compose.onNodeWithText(item.title, useUnmergedTree = true)
             val layouts = mutableListOf<TextLayoutResult>()
             node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             assertEquals(lines, layouts.single().lineCount)
+            assertEquals(14.sp, layouts.single().layoutInput.style.fontSize)
             val author = compose.onNodeWithText(item.author, useUnmergedTree = true).getUnclippedBoundsInRoot()
             val title = node.getUnclippedBoundsInRoot()
             assertEquals(title.bottom, author.top)
-            return author.top - title.top
+            return author.top
         }
-        assertTrue(titleHeight(short, 1) < titleHeight(wrapped, 2))
+        assertEquals(authorTop(short, 1), authorTop(wrapped, 2))
     }
 
     @Test

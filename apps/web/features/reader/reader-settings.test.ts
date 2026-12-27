@@ -9,6 +9,21 @@ import {
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+test('the Reader catalog groups details without burying direct controls or actions', () => {
+  const { settings, sections } = READER_SETTINGS_CATALOG;
+  const top = settings.filter(({ section, sheet }) => section === 'top' && !sheet);
+  assert.deepEqual(top.map(({ id }) => id), ['brightness', 'fontSize', 'theme']);
+  const turning = settings.filter(({ section }) => section === 'turning');
+  assert.deepEqual(turning.filter(({ sheet }) => !sheet).map(({ id }) => id), ['autoRead', 'inputBindings']);
+  assert.deepEqual(turning.filter(({ sheet }) => sheet === 'turning').map(({ id }) => id),
+    ['epubAnimation', 'comicAnimation', 'tapZones', 'swipePageTurn']);
+  for (const { id, advanced } of sections) {
+    const rows = settings.filter(({ section }) => section === id);
+    if (advanced) assert.ok(rows.every(({ sheet }) => sheet === 'advanced'));
+    else assert.ok(rows.every(({ sheet }) => !sheet || sheet === id));
+  }
+});
+
 test('settings edits preserve non-preset values and reset every format', () => {
   const preferences = normalizeReaderPreferences({ epub: { fontSize: 20, lineHeight: 1.85, letterSpacing: 0.03 }, comic: { zoom: 1.7 }, pdf: { rotation: 90 } });
   assert.equal(readerSettingValue(preferences, 'quickFontSize'), '20');

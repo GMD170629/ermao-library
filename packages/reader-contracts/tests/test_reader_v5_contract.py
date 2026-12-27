@@ -81,6 +81,9 @@ def _validate_json_schema(
     if "const" in schema and value != schema["const"]:
         raise SchemaValidationError(f"{path}: expected constant {schema['const']!r}")
 
+    if "enum" in schema and value not in schema["enum"]:
+        raise SchemaValidationError(f"{path}: unknown enum member")
+
     expected_type = schema.get("type")
     if isinstance(expected_type, str):
         expected_types = (expected_type,)
@@ -99,6 +102,10 @@ def _validate_json_schema(
         _matches_json_type(value, candidate) for candidate in expected_types
     ):
         raise SchemaValidationError(f"{path}: expected one of {expected_types!r}")
+
+    if "array" in expected_types and isinstance(value, list) and "items" in schema:
+        for index, item in enumerate(value):
+            _validate_json_schema(item, schema["items"], root, f"{path}[{index}]")
 
     if "object" in expected_types and isinstance(value, dict):
         required = schema.get("required", [])
@@ -172,6 +179,17 @@ class ReaderV5ContractTest(unittest.TestCase):
         self.assertNotIn("baseRevision", request["properties"])
         self.assertTrue(locator["additionalProperties"])
         self.assertEqual(65536, locator["x-maxSerializedUtf8Bytes"])
+
+    def test_annotation_fixture_and_tombstone(self) -> None:
+        sample = json.loads(
+            (FIXTURE_ROOT.parent / "reader-annotations-v1.json").read_text(encoding="utf-8")
+        )
+        _validate_json_schema(sample, self.schema, self.schema)
+        removed = {**sample, "revision": 2, "mutationId": "remove", "value": None}
+        _validate_json_schema(removed, self.schema, self.schema)
+        sample["value"]["style"] = "unknown"
+        with self.assertRaises(SchemaValidationError):
+            _validate_json_schema(sample, self.schema, self.schema)
 
     def test_all_position_fixtures_have_the_complete_presentation(self) -> None:
         expected_fields = {

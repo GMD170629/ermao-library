@@ -14,16 +14,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -65,19 +65,21 @@ import com.ermao.library.ui.components.BrandImage
 import com.ermao.library.ui.components.SettingsSaveAction
 import com.ermao.library.ui.components.SettingsTabRow
 import com.ermao.library.ui.components.SettingsTextField
-import com.ermao.library.ui.components.WarmPageChoice
+import com.ermao.library.ui.components.WarmPageConfirmationSheet
 import com.ermao.library.ui.components.WarmPageIconAction
-import com.ermao.library.ui.components.WarmPageSegmentedControl
 import com.ermao.library.ui.components.WarmSettingsContentState
 import com.ermao.library.ui.components.WarmSettingsContentStateKind
 import com.ermao.library.ui.components.WarmSettingsDivider
+import com.ermao.library.ui.components.WarmSettingsGroup
 import com.ermao.library.ui.components.WarmSettingsIcons
 import com.ermao.library.ui.components.WarmSettingsIdentityHeader
 import com.ermao.library.ui.components.WarmSettingsInlineMessage
 import com.ermao.library.ui.components.WarmSettingsNavigationRow
+import com.ermao.library.ui.components.WarmSettingsRadioRow
 import com.ermao.library.ui.components.WarmSettingsScaffold
 import com.ermao.library.ui.components.WarmSettingsScaffoldRole
 import com.ermao.library.ui.components.WarmSettingsSection
+import com.ermao.library.ui.components.WarmSettingsSheet
 import com.ermao.library.ui.components.WarmSettingsValueRow
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import kotlinx.coroutines.launch
@@ -95,6 +97,7 @@ fun MeRootScreen(
     modifier: Modifier = Modifier,
     isLoggingOut: Boolean = false,
     downloadStatus: String? = null,
+    onOpenNotes: () -> Unit = {},
     appVersion: String? = null,
     kindleConfigured: Boolean = false,
     failedKindleTaskCount: Int = 0,
@@ -161,6 +164,7 @@ fun MeRootScreen(
                             onOpenProfile = onOpenProfile,
                             onOpenSecurity = onOpenSecurity,
                             onOpenDownloads = onOpenDownloads,
+                            onOpenNotes = onOpenNotes,
                             onOpenEmailAndKindle = onOpenEmailAndKindle,
                             onOpenKindleQueue = onOpenKindleQueue,
                             onOpenUsers = onOpenUsers,
@@ -176,28 +180,15 @@ fun MeRootScreen(
             }
         }
     }
-    if (confirmLogout) AlertDialog(
-        onDismissRequest = { confirmLogout = false },
-        title = { Text(stringResource(R.string.logout_confirm_title)) },
-        text = { Text(stringResource(R.string.logout_confirm_message)) },
-        confirmButton = {
-            TextButton(
-                onClick = { confirmLogout = false; onLogout() },
-                enabled = !isLoggingOut,
-            ) {
-                Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                Text(stringResource(R.string.logout_confirm_action))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = { confirmLogout = false }) {
-                Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                Text(stringResource(R.string.cancel))
-            }
-        },
-    )
+    if (confirmLogout) WarmPageConfirmationSheet(
+        title = stringResource(R.string.logout_confirm_title),
+        parentLabel = stringResource(R.string.me_title),
+        confirmLabel = stringResource(R.string.logout_confirm_action),
+        confirmIcon = Icons.AutoMirrored.Outlined.Logout,
+        confirmEnabled = !isLoggingOut,
+        onConfirm = { confirmLogout = false; onLogout() },
+        onDismiss = { confirmLogout = false },
+    ) { Text(stringResource(R.string.logout_confirm_message)) }
 }
 
 @Composable
@@ -220,6 +211,7 @@ private fun MeSettingsRow(
     onOpenProfile: () -> Unit,
     onOpenSecurity: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onOpenNotes: () -> Unit,
     onOpenEmailAndKindle: () -> Unit,
     onOpenKindleQueue: () -> Unit,
     onOpenUsers: () -> Unit,
@@ -248,6 +240,13 @@ private fun MeSettingsRow(
             icon = WarmSettingsIcons.Security
             tag = "settings-row-security"
             onClick = onOpenSecurity
+        }
+        SettingsItemId.READING_NOTES -> {
+            title = stringResource(R.string.reader_notes_title)
+            status = null
+            icon = Icons.Outlined.EditNote
+            tag = "settings-row-notes"
+            onClick = onOpenNotes
         }
         SettingsItemId.DOWNLOADS -> {
             title = stringResource(R.string.me_downloads_title)
@@ -364,11 +363,9 @@ fun ProfileScreen(
             }
         }
     }
-    WarmSettingsScaffold(
-        role = WarmSettingsScaffoldRole.Detail,
+    WarmSettingsSheet(
         title = stringResource(R.string.me_profile_title),
         onBack = onBack,
-        navigationContentDescription = stringResource(R.string.navigate_back),
         modifier = modifier.testTag("me-profile"),
         actions = {
             SettingsSaveAction(
@@ -378,17 +375,12 @@ fun ProfileScreen(
                     state.displayName.trim() != state.savedDisplayName.trim(),
                 working = state.isSaving,
                 onClick = onSaveName,
-                modifier = Modifier.testTag("settings-save"),
+                modifier = Modifier.fillMaxWidth().testTag("settings-save"),
             )
         },
-    ) { padding ->
+    ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = theme.components.page.compactGutter)
-                .testTag("settings-page-scroll"),
+            modifier = Modifier.fillMaxWidth().padding(theme.components.page.compactGutter),
             verticalArrangement = Arrangement.spacedBy(theme.spacing.two),
         ) {
             WarmSettingsIdentityHeader(
@@ -443,6 +435,7 @@ fun ProfileScreen(
     }
     if (confirmDelete) {
         ConfirmationDialog(
+            parent = R.string.me_profile_title,
             title = R.string.me_avatar_delete_confirm_title,
             message = R.string.me_avatar_delete_confirm_message,
             action = R.string.me_avatar_delete,
@@ -478,11 +471,10 @@ fun SecurityScreen(
     val canSavePassword = !state.isSaving && state.currentPassword.isNotBlank() && state.newPassword.isNotBlank() &&
         state.confirmPassword.isNotBlank() && state.newPassword == state.confirmPassword
     val tabLabels = listOf(stringResource(R.string.me_account_section), stringResource(R.string.me_password_section))
-    WarmSettingsScaffold(
-        role = WarmSettingsScaffoldRole.Detail,
+    WarmSettingsSheet(
         title = stringResource(R.string.me_security_title),
         onBack = onBack,
-        navigationContentDescription = stringResource(R.string.navigate_back),
+        expanded = true,
         modifier = modifier.testTag("me-security"),
         actions = {
             SettingsSaveAction(
@@ -491,7 +483,7 @@ fun SecurityScreen(
                 enabled = if (isAccountTab) canSaveAccount else canSavePassword,
                 working = state.isSaving,
                 onClick = { if (isAccountTab) confirmAccount = true else confirmPassword = true },
-                modifier = Modifier.testTag("settings-save"),
+                modifier = Modifier.fillMaxWidth().testTag("settings-save"),
             )
         },
         tabs = {
@@ -503,14 +495,9 @@ fun SecurityScreen(
                 modifier = Modifier.testTag("settings-tabs"),
             )
         },
-    ) { padding ->
+    ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(theme.components.page.compactGutter)
-                .testTag("settings-page-scroll"),
+            modifier = Modifier.fillMaxWidth().padding(theme.components.page.compactGutter),
             verticalArrangement = Arrangement.spacedBy(theme.spacing.two),
         ) {
             if (isAccountTab) {
@@ -555,27 +542,22 @@ fun LanguageScreen(
     onSelect: (PersonalSettingsLocale) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val theme = WarmPageThemeValues
-    WarmSettingsScaffold(
-        role = WarmSettingsScaffoldRole.Detail,
+    WarmSettingsSheet(
         title = stringResource(R.string.me_language_title),
         onBack = onBack,
-        navigationContentDescription = stringResource(R.string.navigate_back),
         modifier = modifier.testTag("me-language"),
-    ) { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(theme.components.page.compactGutter).testTag("settings-page-scroll"),
-        ) {
-            WarmPageSegmentedControl(
-                options = listOf(
-                    WarmPageChoice(PersonalSettingsLocale.ZhCn, stringResource(R.string.me_language_zh_cn)),
-                    WarmPageChoice(PersonalSettingsLocale.EnUs, stringResource(R.string.me_language_en_us)),
-                ),
-                selected = selected,
-                onSelect = onSelect,
-                showSelectionIcon = true,
-                modifier = Modifier.testTag("settings-language-segmented"),
-            )
+    ) {
+        WarmSettingsGroup(Modifier.padding(horizontal = WarmPageThemeValues.components.settings.horizontalInset)
+            .testTag("settings-language-options").selectableGroup()) {
+            PersonalSettingsLocale.entries.forEachIndexed { index, language ->
+                if (index > 0) WarmSettingsDivider(afterIcon = true)
+                WarmSettingsRadioRow(
+                    label = stringResource(if (language == PersonalSettingsLocale.ZhCn) R.string.me_language_zh_cn else R.string.me_language_en_us),
+                    selected = language == selected,
+                    onClick = { onSelect(language) },
+                    icon = WarmSettingsIcons.Language,
+                )
+            }
         }
     }
 }
@@ -588,16 +570,12 @@ fun AboutScreen(
     modifier: Modifier = Modifier,
 ) {
     LaunchedEffect(Unit) { onRetry() }
-    WarmSettingsScaffold(
-        role = WarmSettingsScaffoldRole.Detail,
+    WarmSettingsSheet(
         title = stringResource(R.string.me_about_title),
         onBack = onBack,
-        navigationContentDescription = stringResource(R.string.navigate_back),
         modifier = modifier.testTag("me-about"),
-    ) { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).testTag("settings-page-scroll"),
-        ) {
+    ) {
+        Column(Modifier.fillMaxWidth()) {
             val theme = WarmPageThemeValues
             Column(
                 modifier = Modifier.fillMaxWidth().padding(vertical = theme.spacing.three),
@@ -610,12 +588,14 @@ fun AboutScreen(
             WarmSettingsSection(stringResource(R.string.me_about_versions)) {
                 WarmSettingsValueRow(
                     label = stringResource(R.string.me_app_version),
+                    icon = WarmSettingsIcons.About,
                     value = state.appVersion,
                     modifier = Modifier.testTag("settings-row-value-app-version"),
                 )
-                WarmSettingsDivider()
+                WarmSettingsDivider(afterIcon = true)
                 WarmSettingsValueRow(
                     label = stringResource(R.string.me_server_version),
+                    icon = WarmSettingsIcons.Server,
                     value = state.serverVersion ?: stringResource(if (state.isLoading) R.string.me_loading else R.string.me_not_available),
                     modifier = Modifier.testTag("settings-row-value-server-version"),
                 )
@@ -687,20 +667,16 @@ private fun ConfirmationDialog(
     action: Int,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    parent: Int = R.string.me_security_title,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(title)) },
-        text = { Text(stringResource(message)) },
-        confirmButton = { OutlinedButton(onClick = onConfirm) {
-            Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-            Text(stringResource(action)) } },
-        dismissButton = { OutlinedButton(onClick = onDismiss) {
-            Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-            Text(stringResource(R.string.cancel)) } },
-    )
+    WarmPageConfirmationSheet(
+        title = stringResource(title),
+        parentLabel = stringResource(parent),
+        confirmLabel = stringResource(action),
+        destructive = action == R.string.me_avatar_delete,
+        confirmIcon = if (action == R.string.me_avatar_delete) Icons.Outlined.Delete else Icons.Outlined.Check,
+        onConfirm = onConfirm, onDismiss = onDismiss,
+    ) { Text(stringResource(message)) }
 }
 
 @Composable

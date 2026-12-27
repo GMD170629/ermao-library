@@ -1,0 +1,56 @@
+[
+  {
+    "id": "abc123abc",
+    "name": "AB-123 · 123abc",
+    "displayName": "AB-123",
+    "kind": "unknown"
+  },
+  {
+    "id": "pc456def",
+    "name": "Win32 · 456def",
+    "displayName": "Windows",
+    "kind": "desktop"
+  },
+  {
+    "id": "mac987654",
+    "name": "MacIntel · 987654",
+    "displayName": "Mac",
+    "kind": "desktop"
+  },
+  {
+    "id": "ipad",
+    "name": "Apple iPad",
+    "displayName": "Apple iPad",
+    "kind": "tablet"
+  },
+  {
+    "id": "android",
+    "name": "Samsung Galaxy Tab · Tablet",
+    "displayName": "Samsung Galaxy Tab",
+    "kind": "tablet"
+  },
+  {
+    "id": "abc",
+    "name": "Google Pixel 8 · Phone",
+    "displayName": "Google Pixel 8",
+    "kind": "phone"
+  },
+  {
+    "id": "iOS",
+    "name": "Apple iPhone",
+    "displayName": "Apple iPhone",
+    "kind": "phone"
+  },
+  {
+    "id": "mach",
+    "name": "Windows · Chrome",
+    "displayName": "Windows · Chrome",
+    "kind": "desktop"
+  },
+  {
+    "id": "legacy",
+    "name": "Linux armv8l · legacy",
+    "displayName": "Linux",
+    "kind": "unknown"
+  }
+]

@@ -283,7 +283,7 @@ export function useReaderSession({
   useEffect(() => {
     if (!adapter || openedAdapterRef.current !== adapter || appliedPreferencesRef.current === preferences) return;
     const requestedPreferences = preferences;
-    void preferenceQueueRef.current.enqueue(async () => {
+    const apply = async () => {
       if (!adapter || openedAdapterRef.current !== adapter) return false;
       const context = beginOperation('preferences');
       dispatch({
@@ -322,8 +322,13 @@ export function useReaderSession({
       } finally {
         finishOperation('preferences', context.controller);
       }
-    });
-  }, [adapter, beginOperation, finishOperation, preferences]);
+    };
+    // Readium can drop the chapter activation callback if CSS is submitted
+    // while it is hiding a frame. Keep slider coalescing, but serialize the
+    // actual submission with page turns, including incoming synced settings.
+    const navigation = navigationQueueRef.current;
+    void preferenceQueueRef.current.enqueue(source.kind === 'reflowable' ? () => navigation.enqueue(apply) : apply);
+  }, [adapter, beginOperation, finishOperation, preferences, source.kind]);
 
   const executeNow = useCallback(async (command: ReaderCommand, kind: 'navigation' | 'render') => {
     if (!adapter || openedAdapterRef.current !== adapter) return false;
@@ -335,6 +340,10 @@ export function useReaderSession({
       return acknowledgement.accepted;
     } catch (reason) {
       if (context.signal.aborted) return false;
+      if (command.type === 'go-to-position' && reason instanceof Error && reason.message === 'LOCATION_RESTORE_FAILED') {
+        dispatch({ type: 'operation/complete', operation: context.operation });
+        return false;
+      }
       dispatch({
         type: 'session/fail',
         operation: context.operation,
@@ -352,6 +361,9 @@ export function useReaderSession({
     }
   }, [adapter, beginOperation, finishOperation]);
 
+  const navigate = useCallback((run: (execute: (command: ReaderCommand) => Promise<boolean>) => Promise<boolean>) =>
+    navigationQueueRef.current.enqueue(() => run((command) => executeNow(command, 'navigation'))), [executeNow]);
+
   const execute = useCallback((command: ReaderCommand) => {
     if (command.type === 'retry') return executeNow(command, 'render');
     return navigationQueueRef.current.enqueue(() => executeNow(command, 'navigation'));
@@ -368,5 +380,5 @@ export function useReaderSession({
     retry: () => execute({ type: 'retry' })
   }), [execute]);
 
-  return { state, controls, execute };
+  return { state, controls, execute, navigate };
 }

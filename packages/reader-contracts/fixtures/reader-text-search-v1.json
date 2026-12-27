@@ -1,0 +1,68 @@
+[
+  {
+    "source": "清晨过溪，昨夜的雨还在。昨夜的雨",
+    "keyword": "昨夜的雨",
+    "hits": [
+      "昨夜的雨",
+      "昨夜的雨"
+    ]
+  },
+  {
+    "source": "Tea, teal, TEA.",
+    "keyword": "Tea",
+    "hits": [
+      "Tea",
+      "tea",
+      "TEA"
+    ]
+  },
+  {
+    "source": "Tea, teal, TEA.",
+    "keyword": "Tea",
+    "caseSensitive": true,
+    "hits": [
+      "Tea"
+    ]
+  },
+  {
+    "source": "Café cafe CAFé",
+    "keyword": "cafe",
+    "hits": [
+      "Café",
+      "cafe",
+      "CAFé"
+    ]
+  },
+  {
+    "source": "Café cafe CAFé",
+    "keyword": "café",
+    "exact": true,
+    "hits": [
+      "Café",
+      "CAFé"
+    ]
+  },
+  {
+    "source": "Café cafe CAFé",
+    "keyword": "Café",
+    "exact": true,
+    "caseSensitive": true,
+    "hits": [
+      "Café"
+    ]
+  },
+  {
+    "source": "东 风，东风；东，风。",
+    "keyword": "东风",
+    "hits": [
+      "东风"
+    ]
+  },
+  {
+    "source": "A.B AAB",
+    "keyword": "A.B",
+    "hits": [
+      "A.B"
+    ]
+  }
+]

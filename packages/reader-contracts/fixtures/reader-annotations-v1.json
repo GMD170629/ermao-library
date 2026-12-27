@@ -1,0 +1,36 @@
+{
+  "id": "local-mark-1",
+  "revision": 0,
+  "mutationId": "first-edit",
+  "value": {
+    "anchor": {
+      "edition": "version-a",
+      "spine": 0,
+      "offset": 9,
+      "locator": {
+        "href": "OEBPS/Text/chapter.xhtml",
+        "type": "application/xhtml+xml",
+        "locations": {
+          "progression": 0.23,
+          "cssSelector": "#path p"
+        },
+        "text": {
+          "before": "楼下是",
+          "highlight": "昨夜的雨",
+          "after": "，清晨过溪。"
+        }
+      }
+    },
+    "quote": "昨夜的雨",
+    "chapter": "第一章 山间来信",
+    "color": "yellow",
+    "style": "highlight",
+    "body": "读到这里想起了故乡。",
+    "tags": [
+      "乡愁",
+      "夏天"
+    ],
+    "createdAt": 1800010000000,
+    "updatedAt": 1800010010000
+  }
+}

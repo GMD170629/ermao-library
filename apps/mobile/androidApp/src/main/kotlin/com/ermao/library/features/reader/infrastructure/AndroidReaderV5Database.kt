@@ -32,14 +32,26 @@ import kotlinx.coroutines.withContext
  * This is the only production Reader position database.  It has no predecessor
  * and is never opened through an older Reader database/helper.
  */
-internal class AndroidReaderV5Database(
-    context: Context,
+internal class AndroidReaderV5Database private constructor(
     private val identity: ReaderLocalProgressIdentity,
-    databaseName: String = DATABASE_NAME,
+    private val database: ReaderV5DatabaseHelper,
 ) : ReaderPositionSyncStateStore {
+    constructor(
+        context: Context,
+        identity: ReaderLocalProgressIdentity,
+        databaseName: String = DATABASE_NAME,
+    ) : this(identity, ReaderV5DatabaseHelper(context.applicationContext, databaseName))
+
+    // Overlapping volume launches and background speech can outlive a reader activity.
+    // Share the connection, while keeping every store bound to its exact owner.
+    class SessionStores(context: Context) {
+        private val database = ReaderV5DatabaseHelper(context.applicationContext, DATABASE_NAME)
+
+        fun forIdentity(identity: ReaderLocalProgressIdentity) = AndroidReaderV5Database(identity, database)
+    }
+
     private val positionCodec = ReaderPositionJson()
     private val syncCodec = ReaderPositionSyncStateJson()
-    private val database = ReaderV5DatabaseHelper(context.applicationContext, databaseName)
     private val mutex = Mutex()
 
     override suspend fun loadPosition(resourceId: String): ReaderPositionLocalState? {

@@ -6,6 +6,7 @@ import SwiftUI
 @preconcurrency import ReadiumNavigator
 @preconcurrency import ReadiumShared
 import UIKit
+import WebKit
 
 enum IosReaderTheme: String, CaseIterable, Codable, Identifiable, Sendable {
     case day, warm, green, night, black
@@ -71,7 +72,7 @@ enum IosReaderReadingProgression: String, CaseIterable, Codable, Identifiable, S
 }
 
 enum IosReaderTextAlignment: String, CaseIterable, Codable, Identifiable, Sendable {
-    case publisher, left, justify
+    case publisher, left, center, right, justify
     var id: Self { self }
 }
 
@@ -80,6 +81,38 @@ enum IosComicSpread: String, CaseIterable, Codable, Identifiable, Sendable { cas
 enum IosComicFlow: String, CaseIterable, Codable, Identifiable, Sendable { case paginated, scrolled; var id: Self { self } }
 enum IosPdfFit: String, CaseIterable, Codable, Identifiable, Sendable { case width, page; var id: Self { self } }
 enum IosPdfCropMargins: String, CaseIterable, Codable, Identifiable, Sendable { case off, auto; var id: Self { self } }
+
+struct IosReaderPersonalization: Codable, Equatable, Sendable {
+    struct Font: Codable, Equatable, Identifiable, Sendable {
+        var id: String
+        var name: String
+    }
+    struct Theme: Codable, Equatable, Identifiable, Sendable {
+        var id: String
+        var name: String
+        var base: IosReaderTheme
+        var background: String
+        var color: String
+        var link: String
+        var texture: String
+        var backgroundId: String
+        var panel: String?
+        var panelText: String?
+        var accent: String?
+
+        var panelColor: String { panel.flatMap { $0.isEmpty ? nil : $0 } ?? base.colors.surface }
+        var labelColor: String { panelText.flatMap { $0.isEmpty ? nil : $0 } ?? base.colors.foreground }
+        var accentColor: String { accent.flatMap { $0.isEmpty ? nil : $0 } ?? base.colors.accent }
+    }
+    var paper: String?
+    var paperImage: String?
+    var chineseFont = ""
+    var latinFont = ""
+    var fonts: [Font] = []
+    var themes: [Theme] = []
+    var day = "day"
+    var night = "night"
+}
 
 struct IosReaderPreferences: Codable, Equatable, Sendable {
     var theme = IosReaderTheme.warm
@@ -103,6 +136,28 @@ struct IosReaderPreferences: Codable, Equatable, Sendable {
     var spreadMode = IosReaderSpreadMode.single
     var pageTurnAnimation = "slide"
     var readingMode = IosReaderReadingMode.paged
+    var wordSpacing = 0.0
+    var hyphens = false
+    var ligatures = true
+    var headingScale = 1.2
+    var ruby = true
+    var customMargins = false
+    var marginTop = 16
+    var marginBottom = 16
+    var marginLeft = 16
+    var marginRight = 16
+    var columnGap = 0
+    var optimalLineLength = 0
+    var imageFilter = "original"
+    struct Comfort: Codable, Equatable, Sendable {
+        var showTitle = false
+        var showChapter = false
+        var edgeLight = false
+        var zones: [String] = []
+        var keys: [String: String] = [:]
+    }
+    var comfort = Comfort()
+    var personal = IosReaderPersonalization()
     var paragraphIndent = 2.0
     var paragraphSpacing = 0.0
     var textAlignment = IosReaderTextAlignment.publisher
@@ -138,7 +193,8 @@ struct IosReaderPreferences: Codable, Equatable, Sendable {
         for colorScheme: UIUserInterfaceStyle,
         appliesTextDirectionPreferences: Bool = true
     ) -> EPUBPreferences {
-        let effectiveTheme = resolvedTheme(for: colorScheme)
+        let effectiveTheme = appliesTextDirectionPreferences ? textTheme(for: colorScheme) : resolvedTheme(for: colorScheme)
+        let custom = appliesTextDirectionPreferences ? activeCustomTheme(for: effectiveTheme) : nil
         let colors = effectiveTheme.colors
         let columnCount: ColumnCount = switch spreadMode {
         case .auto: .auto
@@ -153,6 +209,8 @@ struct IosReaderPreferences: Codable, Equatable, Sendable {
         let textAlign: ReadiumNavigator.TextAlignment? = switch textAlignment {
         case .publisher: nil
         case .left: .start
+        case .right: .right
+        case .center: .center
         case .justify: .justify
         }
         let readiumTheme: Theme = switch effectiveTheme {
@@ -161,24 +219,45 @@ struct IosReaderPreferences: Codable, Equatable, Sendable {
         case .day, .green: .light
         }
         return EPUBPreferences(
-            backgroundColor: ReadiumNavigator.Color(hex: colors.background),
+            backgroundColor: ReadiumNavigator.Color(hex: custom?.background ?? colors.background),
             columnCount: columnCount,
             fontFamily: fontFamily.readium,
             fontSize: Double(fontSize) / 16.0,
             fontWeight: Double(fontWeight) / 400.0,
+            hyphens: appliesTextDirectionPreferences ? hyphens : nil,
+            imageFilter: appliesTextDirectionPreferences && (effectiveTheme == .night || effectiveTheme == .black)
+                ? ImageFilter(rawValue: imageFilter) : nil,
             letterSpacing: max(0, letterSpacing),
+            ligatures: appliesTextDirectionPreferences ? ligatures : nil,
             lineHeight: lineHeight,
-            pageMargins: pageMargins,
+            pageMargins: appliesTextDirectionPreferences && customMargins ? 0 : pageMargins,
             paragraphIndent: paragraphIndent,
             paragraphSpacing: paragraphSpacing,
             publisherStyles: preservePublisherStyles,
             readingProgression: appliesTextDirectionPreferences ? (readingProgression == .rtl ? .rtl : .ltr) : nil,
             scroll: appliesTextDirectionPreferences && writingMode == .vertical || readingMode == .continuousScroll,
             textAlign: textAlign,
-            textColor: ReadiumNavigator.Color(hex: colors.foreground),
+            textColor: ReadiumNavigator.Color(hex: custom?.color ?? colors.foreground),
             theme: readiumTheme,
-            verticalText: appliesTextDirectionPreferences ? writingMode == .vertical : nil
+            typeScale: appliesTextDirectionPreferences && headingScale > 0 ? headingScale : nil,
+            verticalText: appliesTextDirectionPreferences ? writingMode == .vertical : nil,
+            wordSpacing: appliesTextDirectionPreferences ? wordSpacing : nil
         )
+    }
+
+    var sharedPreferences: ErmaoShared.ReaderPreferences? {
+        try? ReaderPreferencesJson.shared.decode(payload: canonicalJSON())
+    }
+
+    func textTheme(for colorScheme: UIUserInterfaceStyle) -> IosReaderTheme {
+        guard themeMode == .system, let p = sharedPreferences else { return theme }
+        let selected = ReaderStyleLibrary.shared.theme(preferences: p, systemDark: colorScheme == .dark)
+        return IosReaderTheme(rawValue: selected.wireValue) ?? resolvedTheme(for: colorScheme)
+    }
+
+    func activeCustomTheme(for theme: IosReaderTheme) -> IosReaderPersonalization.Theme? {
+        let id = theme == .night || theme == .black ? personal.night : personal.day
+        return personal.themes.first { $0.id == id && $0.base == theme }
     }
 
     func resolvedTheme(for colorScheme: UIUserInterfaceStyle) -> IosReaderTheme {
@@ -255,6 +334,7 @@ struct IosReaderThemeColors {
 final class IosReaderPreferencesStore: @unchecked Sendable {
     private let defaults: UserDefaults
     private let key: String
+    var styleFiles: IosReaderStyleFiles { IosReaderStyleFiles(namespace: key) }
 
     init(serverIdentity: String, userID: String, defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -281,6 +361,18 @@ final class IosReaderPreferencesStore: @unchecked Sendable {
         return defaults.data(forKey: key) == data
     }
 
+    func loadLayers() -> String? { defaults.string(forKey: key + ".layers") }
+
+    func saveLayers(_ layers: ReaderPreferenceLayers) -> Bool {
+        guard let value = try? IosReaderPreferences(canonicalJSON: ReaderPreferencesJson.shared.encode(preferences: layers.defaults)),
+              save(value) else { return false }
+        let state = layers.encode()
+        defaults.set(state, forKey: key + ".layers")
+        guard loadLayers() == state else { return false }
+        layers.saved(encoded: state)
+        return true
+    }
+
     func reset() -> IosReaderPreferences {
         let preferences = IosReaderPreferences()
         save(preferences)
@@ -292,7 +384,10 @@ final class IosReaderPreferencesStore: @unchecked Sendable {
         userID: String,
         defaults: UserDefaults = .standard
     ) {
-        defaults.removeObject(forKey: key(serverIdentity: serverIdentity, userID: userID))
+        let key = key(serverIdentity: serverIdentity, userID: userID)
+        defaults.removeObject(forKey: key)
+        defaults.removeObject(forKey: key + ".layers")
+        IosReaderStyleFiles(namespace: key).clear()
     }
 
     private static func key(serverIdentity: String, userID: String) -> String {
@@ -308,33 +403,76 @@ struct IosReaderBookmarkRecord: Codable, Equatable, Identifiable, Sendable {
     let label: String
     let createdAt: String
 
-    var percent: Double {
-        (try? ErmaoShared.PublicKt.createReaderPositionReportJson()
-            .decode(payload: positionDocument))?.presentation.displayPercent ?? 0
+    var position: ErmaoShared.ReaderPositionReport? {
+        try? ErmaoShared.PublicKt.createReaderPositionReportJson().decode(payload: positionDocument)
+    }
+    var percent: Double { position?.presentation.displayPercent ?? 0 }
+    var chapter: String? { position?.presentation.chapter?.title }
+    var excerpt: String? {
+        guard let raw = position?.locator.canonicalJson, let locator = try? Locator(jsonString: raw) else { return nil }
+        return locator.text.highlight
+    }
+
+    var date: Date? {
+        let format = ISO8601DateFormatter()
+        if let value = format.date(from: createdAt) { return value }
+        format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return format.date(from: createdAt)
     }
 }
 
 private struct IosReaderBookmarkState: Codable, Equatable {
     var bookmarks: [IosReaderBookmarkRecord] = []
     var pending: [IosReaderBookmarkRecord]?
+
+    private struct Item: Decodable {
+        var record: IosReaderBookmarkRecord?
+        init(from decoder: Decoder) throws { record = try? IosReaderBookmarkRecord(from: decoder) }
+    }
+
+    init(bookmarks: [IosReaderBookmarkRecord] = [], pending: [IosReaderBookmarkRecord]? = nil) {
+        self.bookmarks = bookmarks
+        self.pending = pending
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        bookmarks = (try? values.decode([Item].self, forKey: .bookmarks))?.compactMap(\.record) ?? []
+        // A partial replacement must never be uploaded as a complete set.
+        pending = try? values.decode([IosReaderBookmarkRecord].self, forKey: .pending)
+    }
 }
 
 final class IosReaderBookmarkStore: @unchecked Sendable {
     private let defaults: UserDefaults
     private let key: String
+    let notes: IosReaderNoteStorage
+
+    static func accountPrefix(_ server: String, _ user: String) -> String {
+        let digest = SHA256.hash(data: Data("\(server)\0\(user)".utf8)).map { String(format: "%02x", $0) }.joined()
+        return "reader.bookmarks.v5.\(digest)."
+    }
 
     init(
         serverIdentity: String,
         userID: String,
         resourceID: String,
+        authorizationVersion: Int64 = 0,
         defaults: UserDefaults = .standard
     ) {
         self.defaults = defaults
-        let accountDigest = SHA256.hash(data: Data("\(serverIdentity)\0\(userID)".utf8))
-            .map { String(format: "%02x", $0) }.joined()
-        let resourceDigest = SHA256.hash(data: Data(resourceID.utf8))
-            .map { String(format: "%02x", $0) }.joined()
-        key = "reader.bookmarks.v5.\(accountDigest).\(resourceDigest)"
+        let resourceDigest = SHA256.hash(data: Data(resourceID.utf8)).map { String(format: "%02x", $0) }.joined()
+        key = Self.accountPrefix(serverIdentity, userID) + resourceDigest
+        notes = IosReaderNoteStorage(serverIdentity: serverIdentity, userID: userID,
+                                     authorizationVersion: authorizationVersion, defaults: defaults)
+    }
+
+    func visited(edition: String) -> Set<String> {
+        Set(defaults.stringArray(forKey: key + ".visits." + edition) ?? [])
+    }
+
+    func saveVisited(_ ids: Set<String>, edition: String) {
+        defaults.set(Array(ids), forKey: key + ".visits." + edition)
     }
 
     fileprivate func load() -> IosReaderBookmarkState {
@@ -356,9 +494,7 @@ final class IosReaderBookmarkStore: @unchecked Sendable {
         userID: String,
         defaults: UserDefaults = .standard
     ) {
-        let accountDigest = SHA256.hash(data: Data("\(serverIdentity)\0\(userID)".utf8))
-            .map { String(format: "%02x", $0) }.joined()
-        let prefix = "reader.bookmarks.v5.\(accountDigest)."
+        let prefix = accountPrefix(serverIdentity, userID)
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
             defaults.removeObject(forKey: key)
         }
@@ -446,6 +582,14 @@ enum IosReaderSessionPhase: Equatable, Sendable {
 final class IosReflowableReaderSession: NSObject, ObservableObject {
     @Published private(set) var phase: IosReaderSessionPhase = .opening
     @Published private(set) var navigator: EPUBNavigatorViewController?
+    @Published private(set) var comfort: IosReaderComfort?
+    @Published private(set) var assetRevision = 0
+    @Published private(set) var textTools: IosReaderTextTools?
+    private let noteSource: CompletedDownloadFile?
+    private let preferencePort: ErmaoShared.ReaderPreferenceSyncPort?
+    private let notePort: ErmaoShared.ReaderNoteSyncPort?
+    private var initialNoteID: String?
+    private var noteLaunch: Task<Void, Never>?
     @Published private(set) var progress = 0.0
     @Published private(set) var chapterTitle: String?
     @Published private(set) var resumePrompt: IosReaderResumePrompt?
@@ -453,11 +597,40 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     @Published private(set) var presentationError: IosReaderFailureCode?
     private(set) var chapterIndex = IosChapterIndex([])
     @Published private(set) var tableOfContents: [IosReaderTocEntry] = []
+    @Published private(set) var directories: [IosReaderDirectory: [IosReaderTocEntry]] = [:]
+    @Published private(set) var visited: Set<String> = []
+    @Published private(set) var visit: ErmaoShared.ReaderVisitState
+    @Published private(set) var selectedAnchorID: String?
+    @Published var footnote: IosReaderFootnote?
+    @Published var endReached = false
+    @Published var volumes: IosReaderVolumes?
+
+    func loadVolumes() async {
+        guard let volumes, volumes.list == nil else { return }
+        await volumes.load()
+        objectWillChange.send()
+    }
+    private let journey: ErmaoShared.ReaderJourney
+    private var edition = ""
+    private var heldLocator: Locator?
+    private var anchorVerification: Task<Void, Never>?
+    private var initialAnchor: ErmaoShared.ReaderPositionReport?
     @Published private(set) var bookmarks: [IosReaderBookmarkRecord] = []
     @Published private(set) var bookmarkSyncPending = false
-    @Published var controlsVisible = false
-    @Published var activeControlPanel: IosReaderPanel?
+    @Published var controlsVisible = false {
+        didSet { if controlsVisible { comfort?.pause() } }
+    }
+    @Published var activeControlPanel: IosReaderPanel? {
+        didSet { if activeControlPanel != nil { comfort?.pause() } }
+    }
     @Published private(set) var preferences: IosReaderPreferences
+    var styleFiles: IosReaderStyleFiles? { preferencesStore?.styleFiles }
+    private var openedFile: IosManagedPublication?
+    private var declaredFonts: [String: URL] = [:]
+    private var documentScript: String?
+    private var styledResource: String?
+    private var styleUpdate: Task<Void, Never>?
+    private var chapterProbe: Task<Void, Never>?
 
     let resourceID: String
     let displayTitle: String
@@ -516,6 +689,8 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         initialTarget: (any ErmaoShared.ReaderNavigationTarget)? = nil,
         speechSession: TtsSession? = nil,
         startSpeech: Bool = false,
+        noteSource: CompletedDownloadFile? = nil,
+        initialNoteID: String? = nil,
         namespaceKey: String = "local",
         bookID: String = "local",
         publishProgressUpdate: @escaping @MainActor (ErmaoShared.ReaderProgressPresentationUpdate) -> Void = { _ in },
@@ -523,6 +698,9 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         mapper: ReadiumSwiftLocatorMapper = ReadiumSwiftLocatorMapper(),
         deviceIdentity: IosReaderDeviceIdentity = IosReaderDeviceIdentity()
     ) {
+        let journey = ErmaoShared.ReaderJourney()
+        self.journey = journey
+        visit = journey.state
         self.resourceID = resourceID
         self.displayTitle = displayTitle
         self.sourceFormat = sourceFormat
@@ -532,6 +710,10 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         self.progressCoordination = progressCoordination
         self.preferencesStore = preferencesStore
         self.bookmarkStore = bookmarkStore
+        self.preferencePort = bookmarkSyncPort?.preferences
+        self.notePort = bookmarkSyncPort?.notes
+        self.noteSource = noteSource
+        self.initialNoteID = initialNoteID
         bookmarkRemote = if let bookmarkSyncPort, let bookmarkSyncTarget {
             IosReaderBookmarkRemote(port: bookmarkSyncPort, target: bookmarkSyncTarget)
         } else {
@@ -548,9 +730,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         self.runtime = runtime
         self.mapper = mapper
         self.deviceIdentity = deviceIdentity
-        let bookmarkState = bookmarkStore?.load() ?? IosReaderBookmarkState()
-        bookmarks = bookmarkState.bookmarks
-        bookmarkSyncPending = bookmarkState.pending != nil
+        // Validate each bookmark against this publication after the SDK opens it.
     }
 
     deinit {
@@ -563,10 +743,12 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         phase = .opening
         do {
             let managed = try await managedStore.resolve(resourceID: resourceID, namespace: namespaceKey)
+            openedFile = managed
             guard managed.sourceFormat == sourceFormat else { throw IosReaderFailure(code: .corruptFile) }
             let openedPublication = try await runtime.open(managed)
             let publication = openedPublication.publication
             supportsTextDirectionPreferences = publication.metadata.layout != .fixed
+            prepareComfort()
             self.openedPublication = openedPublication
             let navigation = try mergedNavigation()
             try openedPublication.checkForSafetyFailure()
@@ -597,21 +779,49 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
                     initial = locator
                 }
             } else {
-                initial = await restore(local: saved, remote: remoteSnapshot)
+                initial = await restore(local: saved, remote: remoteSnapshot, in: publication)
+                if supportsTextDirectionPreferences { heldLocator = initial }
             }
             // Readium may have lazily consumed OPF, navigation, or the first reading-order
             // resource while locating the launch position. Recover the typed safety result before
             // an SDK error is flattened into a generic navigation failure.
             try openedPublication.checkForSafetyFailure()
+            if supportsTextDirectionPreferences {
+                if let file = styleFiles?.file(preferences.personal.chineseFont), FileManager.default.fileExists(atPath: file.path) {
+                    declaredFonts = [preferences.personal.chineseFont: file]
+                }
+                documentScript = await makeDocumentStyle(preferences)
+            }
             let native = nativePreferences(preferences)
             let navigator = try makeIosReflowableNavigator(
                 publication: publication,
                 preferences: native,
-                location: initial
+                location: initial,
+                fonts: declaredFonts
             )
             // Navigator construction can perform the first content read on a background queue.
             try openedPublication.checkForSafetyFailure()
             self.publication = publication
+            if let local = bookmarkStore?.load() {
+                bookmarks = local.bookmarks.filter(supportsBookmark)
+                bookmarkSyncPending = local.pending?.allSatisfy(supportsBookmark) == true
+            }
+            if supportsTextDirectionPreferences {
+                let modified = try? managed.fileURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+                edition = [managed.assetID ?? resourceID, String(managed.byteCount),
+                           String(modified?.timeIntervalSince1970 ?? 0)].joined(separator: "-")
+                visited = bookmarkStore?.visited(edition: edition) ?? []
+                directories = IosReaderDirectory.authored(in: publication)
+                let identity = noteSource.flatMap { source in source.sourceModifiedAtMillis.map {
+                    ReaderMarks.shared.edition(assetId: source.assetID, size: source.byteCount, modifiedMillis: $0)
+                } } ?? edition
+                textTools = IosReaderTextTools(
+                    reader: self, edition: identity, title: noteSource?.bookTitle ?? publication.metadata.title ?? displayTitle,
+                    bookID: bookID, author: noteSource?.bookAuthor ?? publication.metadata.authors.map(\.name).joined(separator: ", "),
+                    storage: bookmarkStore?.notes ?? IosReaderNoteStorage(serverIdentity: namespaceKey, userID: "local", authorizationVersion: 0),
+                    port: notePort
+                )
+            }
             if let speechSession, supportsTextDirectionPreferences, PublicationSpeechSynthesizer.canSpeak(publication: publication) {
                 let speech = IosReaderSpeech(session: speechSession, publication: publication, fileURL: managed.fileURL, preferences: preferences)
                 speech.onPlayback = { [weak self] in self?.playbackChanged() }
@@ -626,6 +836,10 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
             }
             installControlNavigator(navigator)
             submittedControlPreferences = native
+            progressCoordination?.onConnection = { [weak self] in
+                self?.comfort?.publishDevice()
+                self?.textTools?.retryIfNeeded()
+            }
             progressCoordination?.noticeHandler = { [weak self] snapshot in
                 self?.setRemoteProgress(snapshot)
             }
@@ -636,6 +850,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
             trackingUserMovement = initialTarget != nil
             pendingLaunchTargetPayload = nil
             startBookmarkSynchronization()
+            textTools?.bind()
             if let initial { reflectLocation(initial) }
             progressCoordination?.beginDeferredSynchronization()
         } catch let failure as IosReaderFailure {
@@ -698,8 +913,9 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         await turnPage(preferences.physicalPageTurn(side, for: controlMorphology))
     }
 
-    private func turnPage(_ direction: ErmaoShared.ReaderPageTurnDirection) async {
-        _ = await navigationQueue.enqueue { [weak self] in
+    @discardableResult
+    func turnPage(_ direction: ErmaoShared.ReaderPageTurnDirection) async -> Bool {
+        await navigationQueue.enqueue { [weak self] in
             guard let self, self.controlReady, let navigator = self.navigator else { return false }
             self.beginUserNavigation()
             if navigator.presentation.scroll {
@@ -710,7 +926,10 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
             }
             switch direction {
             case .previous: return await navigator.goBackward(options: self.navigationOptions)
-            case .next: return await navigator.goForward(options: self.navigationOptions)
+            case .next:
+                let moved = await navigator.goForward(options: self.navigationOptions)
+                if !moved && !self.visit.consulting { self.endReached = true }
+                return moved
             default: return false
             }
         }
@@ -788,6 +1007,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         guard let href = navigator.currentLocation?.href,
               let currentIndex = readingOrder.firstIndexWithHREF(href) else { return false }
         let targetIndex = currentIndex + (direction == .next ? 1 : -1)
+        if targetIndex >= readingOrder.count && !visit.consulting { endReached = true }
         guard readingOrder.indices.contains(targetIndex),
               let base = await navigator.publication.locate(readingOrder[targetIndex]) else { return false }
         let progression = ErmaoShared.ReaderNavigationPolicy.shared.adjacentResourceProgression(direction: direction)
@@ -865,11 +1085,116 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     }
 
     func goToTOCEntry(_ entry: IosReaderTocEntry) async -> Bool {
+        await selectEntry(entry)
+    }
+
+    func selectEntry(_ entry: IosReaderTocEntry, jump: ErmaoShared.ReaderJump? = nil) async -> Bool {
         guard let href = entry.href else { return false }
         return await navigationQueue.enqueue { [weak self] in
             guard let self else { return false }
-            return await self.executeLinkNavigation(ReadiumShared.Link(href: href, title: entry.title))
+            let kind = jump ?? self.chapterIndex.navigation.chapterJump(currentId: self.currentNavigationEntryID, targetId: entry.id)
+            return await self.performJump(kind) {
+                let moved = await self.executeLinkNavigation(ReadiumShared.Link(href: href, title: entry.title))
+                if moved && href.contains("#") && self.chapterIndex.entry(entry.id) != nil {
+                    self.selectedAnchorID = entry.id
+                    self.chapterTitle = entry.title
+                }
+                return moved
+            }
         }
+    }
+
+    private func performJump(_ kind: ErmaoShared.ReaderJump, _ action: @MainActor () async -> Bool) async -> Bool {
+        guard supportsTextDirectionPreferences else { return await action() }
+        guard controlReady, let navigator, let from = heldLocator ?? navigator.currentLocation ?? latestLocationChange,
+              let raw = try? mapper.opaqueLocator(from: from).canonicalJson,
+              journey.begin(kind: kind, from: raw) else { return false }
+        visit = journey.state
+        if speech?.active == true { speech?.stop() }
+        beginUserNavigation()
+        let moved = await action()
+        let returnPosition = journey.finish(accepted: moved)
+        visit = journey.state
+        if let returnPosition {
+            quickActionFeedback.presentQuickAction(
+                message: String(localized: "reader.toc.restore"), id: "return",
+                title: "reader.toc.restore", systemImage: "arrow.uturn.backward"
+            ) { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self, !self.visit.consulting else { return }
+                    if !(await self.travel(.direct, returnPosition: returnPosition)) {
+                        self.quickActionFeedback.present(message: String(localized: "reader.toc.failed"), kind: .failure)
+                    }
+                }
+            }
+        } else if quickActionFeedback.current?.actions.first?.id == "return" {
+            quickActionFeedback.clear()
+        }
+        if moved, !visit.consulting { textTools?.endPreview() }
+        if moved, let current = heldLocator ?? navigator.currentLocation {
+            if heldLocator != nil { trackingUserMovement = false }
+            latestLocationChange = current
+            reflectLocation(current)
+            if journey.writable { recordPosition(current) }
+        }
+        return moved
+    }
+
+    func previewText(_ target: Locator) async -> Bool {
+        await navigationQueue.enqueue { [weak self] in
+            guard let self, let navigator = self.navigator,
+                  navigator.publication.readingOrder.firstIndexWithHREF(target.href.removingFragment()) != nil else { return false }
+            return await self.performJump(.consult) {
+                guard await navigator.go(to: target, options: self.navigationOptions) else { return false }
+                return navigator.currentLocation?.href.removingFragment().isEquivalentTo(target.href.removingFragment()) == true
+            }
+        }
+    }
+
+    func travel(_ kind: ErmaoShared.ReaderJump, returnPosition: String? = nil) async -> Bool {
+        await navigationQueue.enqueue { [weak self] in
+            guard let self, let navigator = self.navigator else { return false }
+            if kind == .consult {
+                return await self.performJump(kind) { true }
+            }
+            guard let raw = returnPosition ?? self.journey.destination(kind: kind),
+                  let target = try? Locator(jsonString: raw) else { return false }
+            return await self.performJump(kind) {
+                guard navigator.publication.readingOrder.firstIndexWithHREF(target.href.removingFragment()) != nil,
+                      await navigator.go(to: target, options: .none),
+                      await self.verifyNavigation(to: target, in: navigator) else { return false }
+                self.heldLocator = target
+                return true
+            }
+        }
+    }
+
+    func continueHere() async -> Bool {
+        await navigationQueue.enqueue { [weak self] in
+            guard let self, let current = self.navigator?.currentLocation, !(await self.isUnreadablePage(current)),
+                  self.journey.commit() else { return false }
+            self.visit = self.journey.state
+            self.textTools?.endPreview()
+            self.trackingUserMovement = true
+            self.heldLocator = nil
+            self.latestLocationChange = current
+            self.recordPosition(current)
+            await self.progressCapture.flush(waitForSynchronization: false)
+            return true
+        }
+    }
+
+    func followFootnote(_ href: String) async -> Bool {
+        guard ErmaoShared.PublicKt.readerAllowsAuthoredUserNavigation(value: href) else { return false }
+        if let url = URL(string: href), url.scheme != nil {
+            return await UIApplication.shared.open(url)
+        }
+        guard let url = AnyURL(string: href), publication?.readingOrder.firstIndexWithHREF(url.removingFragment()) != nil,
+              await selectEntry(IosReaderTocEntry(id: href, title: "", href: href, depth: 0), jump: .consult)
+        else { return false }
+        footnote = nil
+        controlsVisible = false
+        return true
     }
 
     private func executeLinkNavigation(_ link: ReadiumShared.Link) async -> Bool {
@@ -904,29 +1229,28 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
 
     func goToProgression(_ progression: Double) async -> Bool {
         await navigationQueue.enqueue { [weak self] in
-            guard let self, let publication = self.publication, let navigator = self.navigator else {
-                return false
-            }
-            guard let locator = await publication.locate(progression: progression) else {
+            guard let self, let publication = self.publication, let navigator = self.navigator else { return false }
+            guard (0 ... 1).contains(progression),
+                  let locator = await publication.locate(progression: progression) else {
                 _ = self.consumeSafetyFailure(defaultCode: .readFailed)
                 return false
             }
             if self.consumeSafetyFailure(defaultCode: .readFailed) { return false }
-            // Readium returns from go() before its idle-state location update.
-            // A target already on this page may legitimately have no callback.
             let previous = navigator.currentLocation
             let alreadyVisible = navigator.viewport?.resources.contains { resource in
                 resource.href.isEquivalentTo(locator.href) &&
                     resource.progression.contains(locator.locations.progression ?? 0)
             } == true
-            self.beginUserNavigation()
-            guard await navigator.go(to: locator, options: self.navigationOptions) else {
-                _ = self.consumeSafetyFailure(defaultCode: .readFailed)
-                return false
+            return await self.performJump(.seek) {
+                self.beginUserNavigation()
+                guard await navigator.go(to: locator, options: self.navigationOptions) else {
+                    _ = self.consumeSafetyFailure(defaultCode: .readFailed)
+                    return false
+                }
+                return await self.waitForLocation(
+                    of: locator, in: navigator, differentFrom: alreadyVisible ? nil : previous
+                )
             }
-            return await self.waitForLocation(
-                of: locator, in: navigator, differentFrom: alreadyVisible ? nil : previous
-            )
         }
     }
 
@@ -949,10 +1273,14 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
             guard !Task.isCancelled else { return false }
             if let visible = await navigator.firstVisibleElementLocator(),
                visible.href.isEquivalentTo(target.href) {
-                if let position = target.locations.position, navigator.viewport?.positions?.contains(position) == true { return true }
-                if let progression = target.locations.progression,
-                   navigator.viewport?.resources.first(where: { $0.href.isEquivalentTo(target.href) })?.progression.contains(progression) == true { return true }
-                return true
+                if let fragment = target.locations.fragments.first {
+                    if await navigationHrefMatches(target.href.removingFragment().string + "#" + fragment) { return true }
+                } else if let progression = target.locations.progression, let range = navigator.viewport?.resources
+                    .first(where: { $0.href.isEquivalentTo(target.href) })?.progression {
+                    if range.contains(progression) { return true }
+                } else if let position = target.locations.position, let range = navigator.viewport?.positions {
+                    if range.contains(position) { return true }
+                } else { return true }
             }
             do { try await Task.sleep(for: .milliseconds(75)) } catch { return false }
         }
@@ -960,14 +1288,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     }
 
     private var controlInputToken: InputObservableToken?
-    private var undoBookmarks: [IosReaderBookmarkRecord]?
-
-    var canUndoControlBookmark: Bool { undoBookmarks != nil }
-    func undoControlBookmark() {
-        guard let previous = undoBookmarks else { return }
-        commitBookmarkMutation(previous)
-        undoBookmarks = nil
-    }
+    let quickActionFeedback = OperationFeedbackPresenter()
 
     private var navigationOptions: NavigatorGoOptions {
         preferences.pageTurnAnimation == "slide" && !UIAccessibility.isReduceMotionEnabled ? .animated : .none
@@ -1002,14 +1323,27 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         submitPreferences(preferences, to: navigator)
     }
 
+    private func prepareComfort() {
+        guard supportsTextDirectionPreferences, let initial = preferences.sharedPreferences else { return }
+        let owner = IosReaderComfort(
+            reader: self, initial: initial, store: preferencesStore, port: preferencePort, clientId: deviceIdentity.stableDeviceId(),
+            bookID: bookID == "local" || bookID.isEmpty ? resourceID : bookID
+        )
+        comfort = owner
+        if let effective = owner.effective { preferences = effective }
+        owner.publishDevice()
+    }
+
     private func installControlNavigator(_ navigator: EPUBNavigatorViewController) {
         navigator.delegate = self
         controlInputToken = navigator.addObserver(.drag(onStart: { [weak self] _ in
             guard let self, self.activeControlPanel == nil, self.navigator?.currentSelection == nil else { return false }
+            self.comfort?.pause()
             self.beginUserNavigation()
             return false
         }))
         self.navigator = navigator
+        comfort?.attach(to: navigator)
     }
 
     func applyControlPreferences(_ updated: IosReaderPreferences) async -> Bool {
@@ -1017,40 +1351,93 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     }
 
     private func executeControlPreferences(_ updated: IosReaderPreferences) -> Bool {
-        guard let navigator, controlReady, canApplyControlPreferences(updated),
-              preferencesStore?.save(updated) != false else { return false }
+        guard navigator != nil, controlReady, canApplyControlPreferences(updated) else { return false }
+        if preferencesStore?.save(updated) == false { return false }
+        if preferences.personal != updated.personal {
+            styleFiles?.removeUnused(previous: preferences.personal, next: updated.personal)
+        }
+        presentComfort(updated)
+        comfort?.publishDevice()
+        return true
+    }
+
+    func presentComfort(_ updated: IosReaderPreferences, refreshFiles: Bool = false) {
+        guard let navigator, preferences != updated || refreshFiles else { return }
+        if refreshFiles { assetRevision += 1 }
+        if comfort?.auto == .running { comfort?.pause() }
         submitPreferences(updated, to: navigator)
         preferences = updated
         speech?.configure(updated)
         speechPreferencesChanged?(updated)
-        return true
+    }
+
+    func offlineReady() async -> Bool {
+        guard let openedFile, let local = try? await managedStore.resolve(resourceID: resourceID, namespace: namespaceKey) else { return false }
+        return local == openedFile
+    }
+
+    private func makeDocumentStyle(_ updated: IosReaderPreferences) async -> String? {
+        guard supportsTextDirectionPreferences, let shared = updated.sharedPreferences else { return nil }
+        let declared = Set(declaredFonts.keys)
+        let fonts = await styleFiles?.fontSources(updated.personal, declared: declared)
+        guard !Task.isCancelled else { return nil }
+        return ReaderDocumentPresentation.shared.script(
+            preferences: shared, systemDark: systemAppearance == .dark, fontSources: fonts ?? [:],
+            declaredFonts: declared
+        )
+    }
+
+    private func refreshDocumentStyle(_ updated: IosReaderPreferences, in navigator: EPUBNavigatorViewController) {
+        guard supportsTextDirectionPreferences else { return }
+        styleUpdate?.cancel()
+        styleUpdate = Task { [weak self, weak navigator] in
+            guard let self, let navigator, let script = await self.makeDocumentStyle(updated),
+                  !Task.isCancelled, self.navigator === navigator else { return }
+            self.documentScript = script
+            navigator.viewIfLoaded?.backgroundColor = .clear
+            _ = await navigator.evaluateJavaScript(script)
+        }
     }
 
     private func submitPreferences(_ updated: IosReaderPreferences, to navigator: EPUBNavigatorViewController) {
+        if supportsTextDirectionPreferences {
+            heldLocator = heldLocator ?? navigator.currentLocation ?? latestLocationChange
+            trackingUserMovement = false
+            refreshDocumentStyle(updated, in: navigator)
+        }
         let native = nativePreferences(updated)
         if native != submittedControlPreferences {
             trackingUserMovement = false
             // Readium owns reflow and location retention. A changed first-visible
             // paragraph after pagination is not a failed settings submission.
             navigator.submitPreferences(native)
+            if supportsTextDirectionPreferences { navigator.viewIfLoaded?.backgroundColor = .clear }
             submittedControlPreferences = native
         }
     }
 
+    private func currentBookmarkID(_ locator: Locator) -> String? {
+        let id = bookmarkID(locator)
+        if bookmarks.contains(where: { $0.id == id }) { return id }
+        guard textTools != nil else { return nil }
+        let href = locator.href.normalized.string
+        let value = resolvedTotalProgression(locator) ?? progress
+        return bookmarks.first { $0.position?.presentation.isTextBookmarkAt(href: href, progression: value) == true }?.id
+    }
+
     var currentBookmarkActive: Bool {
-        guard let locator = latestLocationChange,
-              let id = bookmarkID(locator)
-        else { return false }
-        return bookmarks.contains { $0.id == id }
+        guard let locator = heldLocator ?? latestLocationChange else { return false }
+        return currentBookmarkID(locator) != nil
     }
 
     func toggleCurrentBookmark() async {
-        guard let locator = latestLocationChange,
+        guard let locator = heldLocator ?? latestLocationChange,
               !(await isUnreadablePage(locator))
         else { return }
         let positionDocument: String
         do {
-            let position = try makePosition(from: locator).position
+            let captured = await textTools?.quoted(locator, selected: false)
+            let position = try makePosition(from: captured?.0 ?? locator).position
             positionDocument = ErmaoShared.PublicKt.createReaderPositionReportJson()
                 .encode(position: position)
         }
@@ -1058,7 +1445,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
             presentationError = .persistenceFailed
             return
         }
-        guard let id = bookmarkID(locator) else {
+        guard let id = currentBookmarkID(locator) ?? bookmarkID(locator) else {
             presentationError = .persistenceFailed
             return
         }
@@ -1069,18 +1456,26 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
             next = bookmarks + [IosReaderBookmarkRecord(
                 id: id,
                 positionDocument: positionDocument,
-                label: locator.title ?? chapterTitle ?? displayTitle,
+                label: String((currentChapter(for: locator)?.title ?? chapterTitle ?? locator.title ?? displayTitle).prefix(500)),
                 createdAt: ISO8601DateFormatter().string(from: Date())
             )]
         }
-        undoBookmarks = bookmarks
+        commitBookmarkMutation(next, offerUndo: true)
+    }
+
+    func renameBookmark(id: String, label: String) -> Bool {
+        let name = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.utf16.count <= 500, let index = bookmarks.firstIndex(where: { $0.id == id }) else { return false }
+        var next = bookmarks
+        let item = next[index]
+        next[index] = IosReaderBookmarkRecord(id: id, positionDocument: item.positionDocument, label: name, createdAt: item.createdAt)
         commitBookmarkMutation(next)
+        return bookmarks.contains { $0.id == id && $0.label == name }
     }
 
     func removeBookmark(id: String) {
         guard bookmarks.contains(where: { $0.id == id }) else { return }
-        undoBookmarks = bookmarks
-        commitBookmarkMutation(bookmarks.filter { $0.id != id })
+        commitBookmarkMutation(bookmarks.filter { $0.id != id }, offerUndo: true)
     }
 
     @discardableResult
@@ -1093,9 +1488,20 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
               let exact = try? mapper.locator(from: position.locator),
               publication.linkWithHREF(exact.href) != nil
         else { return false }
-        beginUserNavigation()
-        guard await navigator.go(to: exact, options: navigationOptions) else { return false }
-        return await verifyNavigation(to: exact, in: navigator)
+        if let textTools {
+            guard await previewText(exact) else { return false }
+            if exact.text.highlight != nil { textTools.focus(exact) }
+            textTools.hideControls()
+            return true
+        }
+        return await navigationQueue.enqueue { [weak self] in
+            guard let self else { return false }
+            return await self.performJump(.direct) {
+                self.beginUserNavigation()
+                guard await navigator.go(to: exact, options: self.navigationOptions) else { return false }
+                return await self.verifyNavigation(to: exact, in: navigator)
+            }
+        }
     }
 
     func dismissPresentationError() {
@@ -1111,12 +1517,30 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         let now = Date.timeIntervalSinceReferenceDate
         guard now - lastHandledTapAt >= 0.15 else { return }
         lastHandledTapAt = now
+        if let comfort, comfort.auto == .running {
+            comfort.pause()
+            return
+        }
+        if let comfort, let navigator {
+            let x = Double(point.x / max(1, width)), y = Double(point.y / max(1, navigator.view.bounds.height))
+            let script = ReaderDocumentPresentation.shared.illustration(x: x, y: y)
+            let result = await navigator.evaluateJavaScript(script)
+            guard self.navigator === navigator, activeControlPanel == nil, navigator.currentSelection == nil else { return }
+            if case let .success(value) = result, let data = value as? String, comfort.showImage(data) { return }
+            let index = Int(ReaderComfortPolicy.shared.zone(x: x, y: y))
+            if preferences.comfort.zones.indices.contains(index) {
+                await comfort.perform(preferences.comfort.zones[index])
+                return
+            }
+            comfort.pause()
+        }
         if let direction = controlTapDirection(fraction: point.x / max(1, width)) {
             await turnPage(direction)
         }
     }
 
     func enterBackground() async {
+        comfort?.suspend()
         phase = .background
         await progressCapture.flush(waitForSynchronization: false)
         try? await progressStore.retryPendingUpload()
@@ -1125,6 +1549,9 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
 
     func becomeActive() {
         if phase == .background { phase = .reading }
+        comfort?.restoreReadingBrightness()
+        comfort?.publishDevice()
+        textTools?.synchronize()
         Task {
             if let progressCoordination {
                 await progressCoordination.recoverPendingAndCheckRemote()
@@ -1138,11 +1565,13 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     func toggleSpeech() {
         pendingSpeech = false
         guard let navigator, let speech else { return }
+        comfort?.pause()
         if !speech.active { followsSpeech = true }
         speech.toggle(in: navigator)
     }
 
     private func playbackChanged() {
+        if speech?.starting == true || speech?.state == .playing { comfort?.pause() }
         if speech?.active != true {
             speechNavigation?.cancel()
             speechNavigation = nil
@@ -1166,22 +1595,37 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         }
     }
 
-    func reattach(startSpeech: Bool) {
+    func reattach(startSpeech: Bool, noteID: String? = nil) {
         detached = false
-        if let saved = preferencesStore?.load(), let navigator {
-            submitPreferences(saved, to: navigator)
-            preferences = saved
-            speech?.configure(saved)
+        if let saved = preferencesStore?.load() { preferences = saved }
+        prepareComfort()
+        if let navigator {
+            comfort?.attach(to: navigator)
+            submitPreferences(preferences, to: navigator)
+            speech?.configure(preferences)
         }
         followsSpeech = true
         if let spoken = speech?.spoken { follow(spoken) }
         if startSpeech, speech?.state == .paused { speech?.resume() }
         controlsVisible = true
+        if let noteID, let textTools {
+            noteLaunch?.cancel()
+            noteLaunch = Task { [weak textTools] in await textTools?.openNote(noteID) }
+        }
     }
 
     func close() async throws {
         guard phase != .closed, phase != .closing else { return }
+        comfort?.close()
+        comfort = nil
+        quickActionFeedback.clear()
         pendingSpeech = false
+        anchorVerification?.cancel()
+        anchorVerification = nil
+        initialAnchor = nil
+        chapterProbe?.cancel()
+        chapterProbe = nil
+        styleUpdate?.cancel()
         speechNavigation?.cancel()
         speechNavigation = nil
         if speech?.retained == true {
@@ -1192,6 +1636,9 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         speech?.onPlayback = nil
         speech?.stop()
         phase = .closing
+        noteLaunch?.cancel()
+        textTools?.close()
+        textTools = nil
         bookmarkSyncTask?.cancel()
         await progressCapture.flush(waitForSynchronization: false)
         try? await progressStore.retryPendingUpload()
@@ -1218,7 +1665,8 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
 
     private func restore(
         local: ErmaoShared.ReaderPositionLocalState?,
-        remote: ErmaoShared.ReaderProgressSnapshotV5?
+        remote: ErmaoShared.ReaderProgressSnapshotV5?,
+        in publication: Publication
     ) async -> Locator? {
         let pending = (try? await progressStore.syncState())?.pending
         let selected: ErmaoShared.ReaderPositionReport?
@@ -1235,13 +1683,57 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         }
         guard let selected else { return nil }
         do {
-            guard let locator = try mapper.locator(from: selected.locator) else {
+            guard let locator = try mapper.locator(from: selected.locator),
+                  publication.readingOrder.firstIndexWithHREF(locator.href.removingFragment()) != nil else {
                 throw IosReaderFailure(code: .locationRestoreFailed)
+            }
+            if supportsTextDirectionPreferences,
+               !locator.locations.fragments.isEmpty || locator.locations["cssSelector"]?.string != nil {
+                initialAnchor = selected
             }
             return locator
         } catch {
+            if supportsTextDirectionPreferences { failedRestore(selected, target: nil) }
             return nil
         }
+    }
+
+    private func failedRestore(_ saved: ErmaoShared.ReaderPositionReport, target: Locator?) {
+        heldLocator = nil
+        pendingSpeech = false
+        let label = [
+            saved.presentation.chapter?.title,
+            saved.presentation.totalProgression.formatted(.percent.precision(.fractionLength(0))),
+            target?.text.highlight,
+        ].compactMap { $0 }.joined(separator: " · ")
+        journey.restoreFailed(locator: saved.locator.canonicalJson, label: label)
+        visit = journey.state
+    }
+
+    private func verifyInitialAnchor(_ locator: Locator) -> Bool {
+        guard let saved = initialAnchor, let target = heldLocator, let navigator else { return false }
+        guard anchorVerification == nil else { return true }
+        guard locator.href.removingFragment().isEquivalentTo(target.href.removingFragment()) else { return true }
+        guard let script = ReaderDocumentPresentation.shared.locatorProbe(
+            fragments: target.locations.fragments, selector: target.locations["cssSelector"]?.string
+        ) else {
+            initialAnchor = nil
+            return false
+        }
+        anchorVerification = Task { [weak self, weak navigator] in
+            guard let navigator else { return }
+            let result = await navigator.evaluateJavaScript(script)
+            guard !Task.isCancelled, let self, self.navigator === navigator else { return }
+            self.anchorVerification = nil
+            self.initialAnchor = nil
+            guard self.heldLocator == target else { return }
+            guard case let .success(value) = result, value as? Bool == true else {
+                self.failedRestore(saved, target: target)
+                return
+            }
+            self.locationChanged(navigator.currentLocation ?? locator)
+        }
+        return true
     }
 
     private func navigationHrefMatches(_ expected: String) async -> Bool {
@@ -1253,23 +1745,61 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
             locator = navigator.currentLocation
         }
         guard let locator else { return false }
-        return ErmaoShared.PublicKt.matchesReaderNavigationHref(
+        if ErmaoShared.PublicKt.matchesReaderNavigationHref(
             currentHref: locator.href.normalized.string, expectedHref: expected,
             fragments: Set(locator.locations.fragments), cssSelector: locator.locations["cssSelector"]?.string
-        )
+        ) { return true }
+        guard let url = AnyURL(string: expected), let anchor = url.fragment,
+              url.removingFragment().isEquivalentTo(locator.href.removingFragment()),
+              let encoded = try? JSONEncoder().encode(anchor.removingPercentEncoding ?? anchor),
+              let id = String(data: encoded, encoding: .utf8) else { return false }
+        let script = """
+        (() => {
+            const element = document.getElementById(\(id));
+            if (!element) return false;
+            const r = element.getBoundingClientRect();
+            return r.left < innerWidth && r.right >= 0 && r.top < innerHeight && r.bottom >= 0;
+        })()
+        """
+        guard case let .success(value) = await navigator.evaluateJavaScript(script) else { return false }
+        return value as? Bool == true
     }
 
-    private func commitBookmarkMutation(_ next: [IosReaderBookmarkRecord]) {
+    private func commitBookmarkMutation(_ next: [IosReaderBookmarkRecord], offerUndo: Bool = false) {
         guard let bookmarkStore else { return }
         let ordered = next.sorted(by: Self.bookmarkOrder)
         guard bookmarkStore.save(IosReaderBookmarkState(bookmarks: ordered, pending: ordered)) else {
             presentationError = .persistenceFailed
             return
         }
+        let previous = bookmarks
         bookmarks = ordered
+        if offerUndo {
+            let message = ordered.count > previous.count
+                ? String(localized: "reader.bookmark.added")
+                : String(localized: "reader.bookmark.removed")
+            quickActionFeedback.presentQuickAction(
+                message: message, id: "undo", title: "common.undo", systemImage: "arrow.uturn.backward"
+            ) { [weak self] in
+                self?.commitBookmarkMutation(previous)
+            }
+        } else {
+            quickActionFeedback.clear()
+        }
         bookmarkSyncPending = true
         bookmarkSyncTask?.cancel()
         bookmarkSyncTask = Task { [weak self] in await self?.flushBookmarkOutbox() }
+    }
+
+    private func supportsBookmark(_ value: IosReaderBookmarkRecord) -> Bool {
+        guard !value.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              value.id.utf16.count <= 5000, value.date != nil,
+              value.label.utf16.count <= 500, let position = value.position,
+              let locator = try? mapper.locator(from: position.locator), let publication,
+              let index = publication.readingOrder.firstIndexWithHREF(locator.href.removingFragment()) else { return false }
+        guard let href = position.presentation.currentHref else { return true }
+        guard let presented = AnyURL(string: href) else { return false }
+        return publication.readingOrder.firstIndexWithHREF(presented.removingFragment()) == index
     }
 
     private func startBookmarkSynchronization() {
@@ -1288,12 +1818,8 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
               response.succeeded
         else { return }
         let local = bookmarkStore.load()
-        guard local.pending == nil else { return }
-        var byID = Dictionary(uniqueKeysWithValues: local.bookmarks.map { ($0.id, $0) })
-        response.bookmarks.forEach { remote in
-            if byID[remote.id] == nil { byID[remote.id] = Self.localBookmark(remote) }
-        }
-        let merged = byID.values.sorted(by: Self.bookmarkOrder)
+        guard local.pending?.allSatisfy(supportsBookmark) != true, !Task.isCancelled else { return }
+        let merged = response.bookmarks.map(Self.localBookmark).filter(supportsBookmark).sorted(by: Self.bookmarkOrder)
         bookmarkStore.save(IosReaderBookmarkState(bookmarks: merged, pending: nil))
         bookmarks = merged
     }
@@ -1302,14 +1828,12 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         guard let bookmarkStore, let bookmarkRemote else { return }
         while !Task.isCancelled {
             let before = bookmarkStore.load()
-            guard let pending = before.pending else { return }
+            guard let pending = before.pending, pending.allSatisfy(supportsBookmark) else { return }
             guard let response = try? await bookmarkRemote.replace(pending),
                   response.succeeded else { return }
             let latest = bookmarkStore.load()
             guard latest.pending == pending else { continue }
-            let localByID = Dictionary(uniqueKeysWithValues: latest.bookmarks.map { ($0.id, $0) })
-            let acknowledged = response.bookmarks.map { localByID[$0.id] ?? Self.localBookmark($0) }
-                .sorted(by: Self.bookmarkOrder)
+            let acknowledged = response.bookmarks.map(Self.localBookmark).filter(supportsBookmark).sorted(by: Self.bookmarkOrder)
             bookmarkStore.save(IosReaderBookmarkState(bookmarks: acknowledged, pending: nil))
             bookmarks = acknowledged
             bookmarkSyncPending = false
@@ -1356,16 +1880,33 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     private func locationChanged(_ locator: Locator) {
         let changed = latestLocationChange != locator
         latestLocationChange = locator
-        reflectLocation(locator)
-        if pendingSpeech, controlReady {
+        reflectLocation(heldLocator ?? locator)
+        if verifyInitialAnchor(locator) { return }
+        if controlReady, let id = initialNoteID, let textTools {
+            initialNoteID = nil
+            noteLaunch = Task { [weak textTools] in await textTools?.openNote(id) }
+            return
+        }
+        updateVisibleChapter(for: locator)
+        if pendingSpeech, controlReady, !visit.consulting {
             controlsVisible = true
             toggleSpeech()
         }
-        guard changed, trackingUserMovement, controlReady, speech?.active != true else { return }
+        if controlReady && journey.writable && (trackingUserMovement || visited.isEmpty) { markRead(locator) }
+        guard changed, heldLocator == nil, trackingUserMovement, controlReady, speech?.active != true else { return }
         recordPosition(locator)
     }
 
+    private func markRead(_ locator: Locator) {
+        guard supportsTextDirectionPreferences, journey.writable, let id = currentChapter(for: locator)?.id,
+              !visited.contains(id) else { return }
+        visited.insert(id)
+        bookmarkStore?.saveVisited(visited, edition: edition)
+    }
+
     private func recordPosition(_ locator: Locator) {
+        guard journey.writable, footnote == nil else { return }
+        markRead(locator)
         progressCapture.record { [weak self] synchronize in
             guard let self else { return true }
             do {
@@ -1393,7 +1934,15 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         )?.doubleValue
     }
 
-    private func beginUserNavigation() {
+    func beginUserNavigation() {
+        anchorVerification?.cancel()
+        anchorVerification = nil
+        initialAnchor = nil
+        chapterProbe?.cancel()
+        heldLocator = nil
+        selectedAnchorID = nil
+        endReached = false
+        journey.userMoved()
         if speech?.active == true {
             followsSpeech = false
             speechNavigation?.cancel()
@@ -1407,7 +1956,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     }
 
     func returnToResumeAlternative() async {
-        guard let snapshot = remoteProgressSnapshot,
+        guard !visit.consulting, !visit.pending, let snapshot = remoteProgressSnapshot,
               let navigator,
               let locator = try? mapper.locator(from: snapshot.position.locator)
         else {
@@ -1415,7 +1964,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
             return
         }
         resumeActionFailed = false
-        guard await navigator.go(to: locator, options: navigationOptions) else {
+        guard await performJump(.remote, { await navigator.go(to: locator, options: self.navigationOptions) }) else {
             resumeActionFailed = true
             return
         }
@@ -1426,6 +1975,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
             position: snapshot.position
         )
         trackingUserMovement = false
+        heldLocator = locator
         latestLocationChange = locator
         reflectLocation(locator)
         await progressCapture.discardPending()
@@ -1470,7 +2020,32 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         ))
     }
 
-    private func currentChapter(for locator: Locator) -> IosReaderTocEntry? {
+    private func updateVisibleChapter(for locator: Locator) {
+        chapterProbe?.cancel()
+        let preferred = selectedAnchorID
+        guard supportsTextDirectionPreferences, let navigator,
+              let probe = ReaderDocumentPresentation.shared.chapterProbe(
+                index: chapterIndex.navigation, href: locator.href.normalized.string, preferredId: preferred
+              ) else {
+            selectedAnchorID = nil
+            return
+        }
+        chapterProbe = Task { [weak self, weak navigator] in
+            guard let navigator, !Task.isCancelled,
+                  case let .success(result) = await navigator.evaluateJavaScript(probe.script),
+                  let index = result as? NSNumber, !Task.isCancelled, let self,
+                  self.navigator === navigator, self.latestLocationChange == locator,
+                  self.selectedAnchorID == preferred else { return }
+            self.selectedAnchorID = probe.entryId(index: index.int32Value)
+            self.chapterTitle = self.currentChapter(for: locator)?.title
+            if self.controlReady && (self.trackingUserMovement || self.visited.isEmpty) { self.markRead(locator) }
+        }
+    }
+
+    func currentChapter(for locator: Locator) -> IosReaderTocEntry? {
+        if let selectedAnchorID, let selected = chapterIndex.entry(selectedAnchorID),
+           let href = selected.href, let url = AnyURL(string: href),
+           url.removingFragment().isEquivalentTo(locator.href.removingFragment()) { return selected }
         guard let key = chapterIndex.currentID(
             currentHref: locator.href.normalized.string,
             fragments: Set(locator.locations.fragments),
@@ -1537,7 +2112,26 @@ extension IosReflowableReaderSession: EPUBNavigatorDelegate {
         )
     }
 
+    func navigator(_ navigator: EPUBNavigatorViewController, setupUserScripts controller: WKUserContentController) {
+        guard let documentScript else { return }
+        controller.addUserScript(WKUserScript(source: documentScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+    }
+
     func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {
+        let resource = locator.href.normalized.string
+        if styledResource != resource, let active = self.navigator, let script = documentScript {
+            active.viewIfLoaded?.backgroundColor = .clear
+            styledResource = resource
+            // A neighboring chapter may have been preloaded before a preferences change.
+            if styleUpdate == nil || styleUpdate?.isCancelled == true {
+                styleUpdate = Task { [weak active] in
+                    guard !Task.isCancelled else { return }
+                    _ = await active?.evaluateJavaScript(script)
+                }
+            } else {
+                refreshDocumentStyle(preferences, in: active)
+            }
+        }
         locationChanged(locator)
     }
 
@@ -1549,6 +2143,27 @@ extension IosReflowableReaderSession: EPUBNavigatorDelegate {
     func navigator(_ navigator: Navigator, presentError error: NavigatorError) {
         guard !consumeSafetyFailure(defaultCode: .engineError) else { return }
         presentationError = presentationError ?? .engineError
+    }
+
+    func navigator(_ navigator: Navigator, shouldNavigateToNoteAt link: ReadiumShared.Link,
+                   content: String, referrer: String?) -> Bool {
+        guard supportsTextDirectionPreferences else { return true }
+        let note = IosReaderFootnote(href: link.href, content: content)
+        guard !note.text.isEmpty else { return true }
+        comfort?.pause()
+        footnote = note
+        return false
+    }
+
+    func navigator(_ navigator: VisualNavigator, shouldNavigateToLink link: ReadiumShared.Link) -> Bool {
+        guard supportsTextDirectionPreferences else { return true }
+        comfort?.pause()
+        Task { [weak self] in
+            guard let self else { return }
+            let moved = await self.goToTOCEntry(IosReaderTocEntry(id: link.href, title: link.title ?? "", href: link.href, depth: 0))
+            if !moved { self.presentationError = .locationRestoreFailed }
+        }
+        return false
     }
 
     func navigator(_ navigator: Navigator, presentExternalURL url: URL) {
@@ -1573,6 +2188,18 @@ extension IosReflowableReaderSession: EPUBNavigatorDelegate {
     func handleKeyEvent(_ event: KeyEvent) async {
         if event.key == .escape, activeControlPanel != nil { activeControlPanel = nil; return }
         guard activeControlPanel == nil, self.navigator?.currentSelection == nil else { return }
+        if let comfort, !event.key.isModifier {
+            let key = ReaderComfortPolicy.shared.key(
+                name: event.key == .space ? "Space" : event.key.description,
+                ctrl: event.modifiers.contains(.control), alt: event.modifiers.contains(.option),
+                shift: event.modifiers.contains(.shift), meta: event.modifiers.contains(.command)
+            )
+            if let action = preferences.comfort.keys[key] {
+                await comfort.perform(action)
+                return
+            }
+            comfort.pause()
+        }
         guard preferences.keyboardPageTurn else {
             if event.key == .escape { showControls() }
             return

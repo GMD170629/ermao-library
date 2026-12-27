@@ -5,6 +5,7 @@ struct MeRootView: View {
     @ObservedObject var viewModel: SettingsViewModel
     @ObservedObject var administrativeStore: AdministrativeSettingsStore
     let onOpenRoute: @MainActor @Sendable (SettingsRoute) -> Void
+    let onOpenNotes: @MainActor @Sendable () -> Void
     let onOpenDownloads: @MainActor @Sendable () -> Void
     let downloadStatus: String?
     let onOpenEmailAndKindle: @MainActor @Sendable () -> Void
@@ -21,6 +22,7 @@ struct MeRootView: View {
         viewModel: SettingsViewModel,
         administrativeStore: AdministrativeSettingsStore,
         onOpenRoute: @escaping @MainActor @Sendable (SettingsRoute) -> Void,
+        onOpenNotes: @escaping @MainActor @Sendable () -> Void,
         onOpenDownloads: @escaping @MainActor @Sendable () -> Void,
         downloadStatus: String? = nil,
         onOpenEmailAndKindle: @escaping @MainActor @Sendable () -> Void,
@@ -30,6 +32,7 @@ struct MeRootView: View {
         self.viewModel = viewModel
         self.administrativeStore = administrativeStore
         self.onOpenRoute = onOpenRoute
+        self.onOpenNotes = onOpenNotes
         self.onOpenDownloads = onOpenDownloads
         self.downloadStatus = downloadStatus
         self.onOpenEmailAndKindle = onOpenEmailAndKindle
@@ -74,11 +77,11 @@ struct MeRootView: View {
                 SettingsAvatarView(data: viewModel.avatarData, size: SettingsMetrics.identityAvatarSize)
                 VStack(alignment: .leading, spacing: .spaceHalf) {
                     Text(viewModel.snapshot.account.displayName)
-                        .font(.title3.weight(.semibold))
+                        .appTextStyle(.headline)
                         .foregroundStyle(theme.textPrimary)
                         .lineLimit(1)
                     Text("settings.profile.title")
-                        .font(.subheadline)
+                        .appTextStyle(.label)
                         .foregroundStyle(theme.textSecondary)
                 }
                 Spacer(minLength: .space1)
@@ -97,21 +100,19 @@ struct MeRootView: View {
         Button(role: .destructive) {
             confirmsLogout = true
         } label: {
-            Text("me.logout.action")
+            Label("me.logout.action", systemImage: "rectangle.portrait.and.arrow.right")
+                .appTextStyle(.callout)
                 .foregroundStyle(theme.danger)
                 .frame(maxWidth: .infinity, minHeight: SettingsMetrics.rowContentMinimumHeight)
                 .contentShape(Rectangle())
         }
         .listRowInsets(SettingsMetrics.rowInsets)
         .disabled(viewModel.isBusy)
-        .alert("me.logout.confirm.title", isPresented: $confirmsLogout) {
-            Button("me.logout.confirm.action", role: .destructive) {
+        .sheet(isPresented: $confirmsLogout) {
+            AppConfirmationSheet(title: Text("me.logout.confirm.title"), parent: Text("tab.me"),
+                                 message: Text("me.logout.confirm.message"), confirm: Text("me.logout.confirm.action")) {
                 Task { await viewModel.signOut() }
             }
-            .disabled(viewModel.isBusy)
-            Button("common.cancel", role: .cancel) {}
-        } message: {
-            Text("me.logout.confirm.message")
         }
     }
 
@@ -122,7 +123,7 @@ struct MeRootView: View {
                 VStack(alignment: .leading, spacing: .spaceHalf) {
                     serverIdentityText
                     Text("settings.server.current")
-                        .font(.subheadline)
+                        .appTextStyle(.label)
                         .foregroundStyle(theme.textSecondary)
                 }
                 Spacer(minLength: 0)
@@ -130,7 +131,7 @@ struct MeRootView: View {
                 serverIdentityText
                 Spacer(minLength: 0)
                 Text("settings.server.current")
-                    .font(.subheadline)
+                    .appTextStyle(.label)
                     .foregroundStyle(theme.textSecondary)
             }
         }
@@ -162,11 +163,11 @@ struct MeRootView: View {
         return VStack(alignment: .leading, spacing: .spaceHalf) {
             if showsName {
                 Text(server.displayName)
-                    .font(.body)
+                    .appTextStyle(.callout)
                     .foregroundStyle(theme.textPrimary)
             }
             Text(server.displayAddress)
-                .font(showsName ? .subheadline : .body)
+                .appTextStyle(showsName ? .label : .callout)
                 .foregroundStyle(showsName ? theme.textSecondary : theme.textPrimary)
                 .textSelection(.enabled)
         }
@@ -227,6 +228,8 @@ struct MeRootView: View {
             }
         case SettingsItemId.security.wireValue:
             SettingsNavigationRow("settings.security.title", systemImage: "lock.shield") { onOpenRoute(.security) }
+        case SettingsItemId.readingNotes.wireValue:
+            SettingsNavigationRow("reader.notes.title", systemImage: "square.and.pencil", action: onOpenNotes)
         case SettingsItemId.downloads.wireValue:
             SettingsNavigationRow(
                 "downloads.title",

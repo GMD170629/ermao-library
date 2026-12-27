@@ -1,6 +1,8 @@
 package com.ermao.library.features.downloads
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,7 +22,6 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -45,6 +46,7 @@ import com.ermao.library.features.downloads.DownloadRecord as AndroidDownloadRec
 import com.ermao.library.shared.modules.downloads.DownloadManagementAction
 import com.ermao.library.shared.modules.downloads.DownloadManagementResource
 import com.ermao.library.shared.modules.downloads.DownloadManagementStatus
+import com.ermao.library.ui.components.WarmSettingsCheckMark
 import com.ermao.library.ui.components.WarmPageIconAction
 import com.ermao.library.ui.components.WarmPagePrimaryAction
 import com.ermao.library.ui.components.WarmPageSecondaryAction
@@ -115,27 +117,27 @@ fun DownloadResourceRow(
     val startInset = (if (selectionMode) theme.spacing.one else theme.components.page.compactGutter) +
         (depth * 20).dp
     val verticalInset = if (inDownloadCenter) theme.spacing.two else theme.spacing.one
-    val rowModifier = modifier.fillMaxWidth()
-        .clickable(
-            enabled = !isSubmitting && (if (selectionMode) management.selectable else canOpen),
-            role = Role.Button,
-            onClickLabel = if (!selectionMode && canOpen) stringResource(R.string.work_download_open_offline) else null,
-            onClick = {
-                when {
-                    selectionMode && management.selectable -> onToggleSelection()
-                    !selectionMode && canOpen -> onOpenDownloaded(record)
-                }
-            },
+    val rowAction = if (selectionMode) {
+        Modifier.toggleable(
+            value = selected, enabled = !isSubmitting && management.selectable,
+            role = Role.Checkbox, onValueChange = { onToggleSelection() },
         )
+    } else {
+        Modifier.clickable(
+            enabled = !isSubmitting && canOpen,
+            role = Role.Button,
+            onClickLabel = if (canOpen) stringResource(R.string.work_download_open_offline) else null,
+            onClick = { if (canOpen) onOpenDownloaded(record) },
+        )
+    }
+    val rowModifier = modifier.fillMaxWidth().then(rowAction)
         .padding(start = startInset, end = theme.components.page.compactGutter, top = verticalInset, bottom = verticalInset)
     Row(rowModifier, verticalAlignment = Alignment.CenterVertically) {
         if (selectionMode) {
-            Checkbox(
-                checked = selected,
-                onCheckedChange = { onToggleSelection() },
-                enabled = management.selectable && !isSubmitting,
-                modifier = Modifier.testTag("download-resource-checkbox-$resourceId"),
-            )
+            Box(Modifier.size(theme.components.controls.minimumTouchTarget)
+                .testTag("download-resource-checkbox-$resourceId"), contentAlignment = Alignment.Center) {
+                WarmSettingsCheckMark(selected, management.selectable && !isSubmitting)
+            }
         }
         Column(
             Modifier.weight(1f).heightIn(min = theme.components.controls.minimumTouchTarget),
@@ -150,7 +152,7 @@ fun DownloadResourceRow(
                 modifier = Modifier.fillMaxWidth().testTag("download-resource-title-$resourceId")
                     .semantics { contentDescription = resourceTitle },
             )
-            ResourceStatus(resourceId, format, sizeBytes, management.status, record, inDownloadCenter)
+            ResourceStatus(resourceId, format, sizeBytes, management.status, record)
             if (inDownloadCenter && !selectionMode) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = theme.spacing.one),
@@ -180,10 +182,9 @@ private fun ResourceStatus(
     sizeBytes: Long,
     status: DownloadManagementStatus,
     record: AndroidDownloadRecord?,
-    inDownloadCenter: Boolean,
 ) {
     val theme = WarmPageThemeValues
-    val style = if (inDownloadCenter) theme.typography.label else theme.typography.caption
+    val style = theme.typography.caption
     val progress = if (record != null && record.expectedBytes > 0 &&
         (status == DownloadManagementStatus.Downloading || status == DownloadManagementStatus.Paused)
     ) (record.transferredBytes.toDouble() / record.expectedBytes).coerceIn(0.0, 1.0) else null
@@ -226,7 +227,7 @@ private fun ResourceStatus(
     when (status) {
         DownloadManagementStatus.FailedRetryable, DownloadManagementStatus.FailedTerminal,
         DownloadManagementStatus.InvalidLocal -> record?.errorCode?.let {
-            Text(downloadFailureMessage(it), style = style, color = MaterialTheme.colorScheme.error)
+            Text(downloadFailureMessage(it), style = theme.typography.label, color = MaterialTheme.colorScheme.error)
         }
         else -> Unit
     }
@@ -234,8 +235,8 @@ private fun ResourceStatus(
 
 @Composable
 internal fun DownloadCompleteIcon() {
-    val theme = WarmPageThemeValues
-    Icon(Icons.Outlined.CheckCircle, null, tint = colorOf(GeneratedDesignTokens.App.Success), modifier = Modifier.size(theme.spacing.two))
+    Icon(Icons.Outlined.CheckCircle, null, tint = colorOf(GeneratedDesignTokens.App.Success),
+        modifier = Modifier.size(GeneratedDesignTokens.ReaderControls.SettingCheckSize.dp))
 }
 
 @Composable

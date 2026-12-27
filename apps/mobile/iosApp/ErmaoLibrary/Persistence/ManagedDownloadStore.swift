@@ -142,7 +142,7 @@ actor ManagedDownloadStore: CompletedDownloadProviding {
         let manifest = try loadManifest(namespace: namespace)
         guard let record = manifest.records.first(where: { $0.id == recordID }),
               record.namespace == namespace,
-              record.verifiedSharedArtifact != nil,
+              let artifact = record.verifiedSharedArtifact,
               ReaderFormatSupport.shared.canReadOriginal(readerType: record.readerType.rawValue, format: record.format),
               let fileURL = fileURL(for: record) else { return nil }
         return CompletedDownloadFile(
@@ -152,7 +152,10 @@ actor ManagedDownloadStore: CompletedDownloadProviding {
             bookID: record.bookID,
             resourceID: record.resourceID,
             sourceFormat: record.format,
-            byteCount: record.receivedBytes
+            byteCount: record.receivedBytes,
+            bookTitle: record.bookTitle,
+            bookAuthor: record.bookAuthor,
+            sourceModifiedAtMillis: artifact.descriptor.source.sourceModifiedAtMillis?.int64Value
         )
     }
 

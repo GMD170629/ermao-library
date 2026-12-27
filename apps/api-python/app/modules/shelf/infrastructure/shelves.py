@@ -219,38 +219,6 @@ def list_static_shelf_book_ids(db: Session, shelf_id: str) -> list[str]:
     )
 
 
-def list_static_shelf_book_page(
-    db: Session,
-    shelf_id: str,
-    context: AuthorizationContext,
-    *,
-    page: int,
-    page_size: int,
-) -> tuple[list[str], int]:
-    predicates = [ShelfBook.shelf_id == shelf_id]
-    predicates.append(book_visibility_predicate(context))
-    total = int(
-        db.scalar(
-            select(func.count())
-            .select_from(ShelfBook)
-            .join(LibraryBook, LibraryBook.id == ShelfBook.book_id)
-            .where(*predicates)
-        )
-        or 0
-    )
-    book_ids = list(
-        db.scalars(
-            select(ShelfBook.book_id)
-            .join(LibraryBook, LibraryBook.id == ShelfBook.book_id)
-            .where(*predicates)
-            .order_by(ShelfBook.created_at.asc(), ShelfBook.book_id.asc())
-            .limit(page_size)
-            .offset((page - 1) * page_size)
-        ).all()
-    )
-    return [str(book_id) for book_id in book_ids], total
-
-
 def filter_visible_book_ids(
     db: Session,
     book_ids: list[str],

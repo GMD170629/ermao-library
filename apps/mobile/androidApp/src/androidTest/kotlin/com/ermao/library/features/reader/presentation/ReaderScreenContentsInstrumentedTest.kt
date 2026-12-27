@@ -3,7 +3,11 @@ package com.ermao.library.features.reader.presentation
 import android.os.SystemClock
 import android.util.Log
 import android.view.WindowManager
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsEnabled
@@ -27,6 +31,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollTo
@@ -34,6 +39,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.centerLeft
 import androidx.compose.ui.test.centerRight
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.click
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.runtime.mutableStateOf
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -46,6 +52,7 @@ import com.ermao.library.features.reader.application.ReaderResumeNotice
 import com.ermao.library.features.reader.application.ReaderScreenController
 import com.ermao.library.shared.modules.reader.ReaderBookmark
 import com.ermao.library.shared.modules.reader.ComicReaderLocation
+import com.ermao.library.shared.modules.reader.PdfReaderLocation
 import com.ermao.library.shared.modules.reader.ReaderCapabilities
 import com.ermao.library.shared.modules.reader.ReaderControl
 import com.ermao.library.shared.modules.reader.ReaderError
@@ -159,6 +166,25 @@ class ReaderScreenContentsInstrumentedTest {
     }
 
     @Test
+    fun pdfContentsUseAvailablePageTargets() {
+        val controller = DeferredContentsController(morphology = ReaderMorphology.Pdf)
+        compose.setContent {
+            ReaderScreen(
+                title = "PDF page fixture", controller = controller, opening = false, openError = null,
+                controlsVisible = true, onControlsVisibleChange = {}, onClose = {}, onNavigatorContainerReady = {},
+            )
+        }
+        showTestHostOverKeyguard()
+        controller.releaseContents()
+        compose.onNodeWithTag(READER_CONTENTS_TEST_TAG).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("reader-pdf-pages").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("1").assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithText("2").performClick()
+        compose.waitUntil(5_000) { (controller.currentLocation.value as? PdfReaderLocation)?.pageIndex == 1 }
+        assertEquals(1, controller.chapterNavigationCalls.get())
+    }
+
+    @Test
     fun contentsSheetOpensBeforeFirstLoadAndReusesTheLoadedLazyList() {
         val controller = DeferredContentsController()
         val done = instrumentation.targetContext.getString(R.string.reader_done)
@@ -243,9 +269,15 @@ class ReaderScreenContentsInstrumentedTest {
 
         // A user scroll must remain where the user left it; the one-time
         // centering effect is scoped to this sheet opening.
-        list.performScrollToIndex(1)
+        // Search and actions stay above the lazy list, so the first row is chapter one.
+        list.performScrollToIndex(0)
         compose.onNodeWithTag("reader-toc:chapter-1.xhtml").assertIsDisplayed()
         compose.onAllNodesWithTag("reader-toc:chapter-500.xhtml").assertCountEquals(0)
+        compose.onNodeWithTag("reader-toc-search").performTextInput("第八百章")
+        compose.onNodeWithTag("reader-toc:chapter-800.xhtml").assertIsDisplayed()
+        compose.onAllNodesWithTag("reader-toc:chapter-1.xhtml").assertCountEquals(0)
+        compose.onNodeWithContentDescription(instrumentation.targetContext.getString(R.string.reader_toc_current)).performClick()
+        compose.onNodeWithTag("reader-toc:chapter-500.xhtml").assertIsDisplayed().assertIsSelected()
 
         val done = instrumentation.targetContext.getString(R.string.reader_done)
         compose.onNodeWithContentDescription(done).performClick()
@@ -361,7 +393,7 @@ class ReaderScreenContentsInstrumentedTest {
     }
 
     @Test
-    fun nativeSheetExpandsBeforeScrollingAndCollapsesAtListStartWithoutTurningPages() {
+    fun readerSwipeExpandsThenScrollsWithFixedFooter() {
         val controller = DeferredContentsController()
         compose.setContent {
             ReaderScreen(
@@ -376,18 +408,19 @@ class ReaderScreenContentsInstrumentedTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithTag(READER_CONTENTS_LIST_TEST_TAG).fetchSemanticsNodes().isNotEmpty() }
         val list = compose.onNodeWithTag(READER_CONTENTS_LIST_TEST_TAG)
         val partialTop = list.getUnclippedBoundsInRoot().top.value
-        logNativeSheetObservation("before_expand_swipe")
-        list.performTouchInput {
-            val start = Offset(width / 2f, height * 0.9f)
-            val end = Offset(width / 2f, height * 0.2f)
-            Log.i("ANDROID03Sheet", "stage=expand_input widthPx=$width heightPx=$height startPx=$start endPx=$end durationMs=600")
-            swipe(start, end, 600)
-        }
+        val footer = compose.onNodeWithTag(READER_CONTENTS_TEST_TAG)
+        val footerTop = footer.getUnclippedBoundsInRoot().top.value
+        list.performTouchInput { swipe(Offset(width / 2f, height * 0.9f), Offset(width / 2f, height * 0.2f), 600) }
+        compose.waitForIdle()
+        assertEquals(footerTop, footer.getUnclippedBoundsInRoot().top.value, 1f)
+        val handle = compose.onNodeWithTag("reader-sheet-handle", useUnmergedTree = true)
+        val distance = compose.onRoot().getUnclippedBoundsInRoot().let { (it.bottom - it.top).value } *
+            instrumentation.targetContext.resources.displayMetrics.density * 0.42f
         compose.waitForIdle()
         logNativeSheetObservation("after_expand_swipe")
         assertNativeSheetAtExpandedAnchor()
         val expandedTop = list.getUnclippedBoundsInRoot().top.value
-        assertTrue("Sheet did not expand first", expandedTop < partialTop)
+        assertTrue("Panel swipe did not expand the sheet", expandedTop < partialTop)
         compose.onNodeWithTag("reader-toc:chapter-1.xhtml").assertIsDisplayed()
         assertPanelTabsDisplayed()
         logNativeSheetObservation("before_scroll_swipe")
@@ -400,13 +433,10 @@ class ReaderScreenContentsInstrumentedTest {
         logNativeSheetObservation("after_scroll_swipe")
         compose.onAllNodesWithTag("reader-toc:chapter-1.xhtml").assertCountEquals(0)
         list.performScrollToIndex(0)
-        logNativeSheetObservation("before_collapse_swipe")
-        list.performTouchInput {
-            val start = Offset(width / 2f, height * 0.15f)
-            val end = Offset(width / 2f, height * 0.75f)
-            Log.i("ANDROID03Sheet", "stage=collapse_input widthPx=$width heightPx=$height startPx=$start endPx=$end durationMs=600")
-            swipe(start, end, 600)
-        }
+        list.performTouchInput { swipe(Offset(width / 2f, height * 0.15f), Offset(width / 2f, height * 0.75f), 600) }
+        compose.waitForIdle()
+        assertEquals(expandedTop, list.getUnclippedBoundsInRoot().top.value, 1f)
+        handle.performTouchInput { swipe(center, center + Offset(0f, distance), 600) }
         compose.waitForIdle()
         logNativeSheetObservation("after_collapse_swipe")
         assertTrue("Sheet did not return to partial height", list.getUnclippedBoundsInRoot().top.value > expandedTop)
@@ -525,10 +555,12 @@ class ReaderScreenContentsInstrumentedTest {
         val listBounds = list.getUnclippedBoundsInRoot()
         val initialListTop = listBounds.top.value
         val density = instrumentation.targetContext.resources.displayMetrics.density
-        val start = Offset(
-            ((listBounds.left + listBounds.right) / 2f).value * density,
-            listBounds.bottom.value * density - 24f * density,
-        )
+        val handle = compose.onNodeWithTag("reader-sheet-handle", useUnmergedTree = true)
+        fun handleCenter(): Offset {
+            val bounds = handle.getUnclippedBoundsInRoot()
+            return Offset((bounds.left + bounds.right).value * density / 2, (bounds.top + bounds.bottom).value * density / 2)
+        }
+        val start = handleCenter()
         val dragTargets = listOf(
             Offset(start.x, start.y - 40f * density),
             Offset(start.x, start.y - 80f * density),
@@ -561,15 +593,12 @@ class ReaderScreenContentsInstrumentedTest {
         )
 
         // Settle at the full-height anchor before sampling the downward drag.
-        list.performTouchInput { swipe(Offset(width / 2f, height * 0.9f), Offset(width / 2f, height * 0.1f), 600) }
+        val distance = compose.onRoot().getUnclippedBoundsInRoot().let { (it.bottom - it.top).value } * density * 0.42f
         list.performScrollToIndex(0)
         compose.waitForIdle()
         val expandedListBounds = list.getUnclippedBoundsInRoot()
         val expandedTopBeforeCollapse = expandedListBounds.top.value
-        val collapseStart = Offset(
-            ((expandedListBounds.left + expandedListBounds.right) / 2f).value * density,
-            expandedListBounds.top.value * density + 24f * density,
-        )
+        val collapseStart = handleCenter()
         val collapseTargets = listOf(
             Offset(collapseStart.x, collapseStart.y + 40f * density),
             Offset(collapseStart.x, collapseStart.y + 80f * density),
@@ -759,29 +788,47 @@ class ReaderScreenContentsInstrumentedTest {
         compose.onNodeWithTag(READER_PROGRESS_TEST_TAG).assertIsDisplayed()
     }
 
-    @Test
-    fun androidReaderSettingsFollowSharedReflowableSpreadCatalog() {
-        val controller = DeferredContentsController()
+    private fun openSettings(controller: DeferredContentsController, fontScale: Float? = null) {
         compose.setContent {
-            ReaderScreen(
-                title = "Single-page settings fixture",
-                controller = controller,
-                opening = false,
-                openError = null,
-                controlsVisible = true,
-                onControlsVisibleChange = {},
-                onClose = {},
-                onNavigatorContainerReady = {},
-            )
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides (fontScale?.let { Density(density.density, it) } ?: density)) {
+                ReaderScreen(
+                    title = "Single-page settings fixture",
+                    controller = controller,
+                    opening = false,
+                    openError = null,
+                    controlsVisible = true,
+                    onControlsVisibleChange = {},
+                    onClose = {},
+                    onNavigatorContainerReady = {},
+                )
+            }
         }
         showTestHostOverKeyguard()
-
         compose.onNodeWithTag(READER_SETTINGS_TEST_TAG).performClick()
-        compose.onNodeWithTag("reader-setting-section-card-interface").assertIsDisplayed()
-        val heading = compose.onNodeWithTag("reader-setting-section-heading-interface")
-            .fetchSemanticsNode()
-        assertTrue(heading.config.contains(SemanticsProperties.Heading))
+    }
+
+    @Test
+    fun largeReaderSettingLabelsFitAndSwitchRemainsTouchable() {
+        val controller = DeferredContentsController()
+        val initiallyOn = controller.preferences.value.display.showClock
+        openSettings(controller, fontScale = 1.3f)
         assertSettingLabelFits("progressStyle")
+        assertSettingLabelFits("showClock")
+        compose.onNodeWithTag("reader-setting-control-showClock").assertIsDisplayed().assertIsEnabled()
+            .performTouchInput { click(centerRight - Offset(30.dp.toPx(), 0f)) }
+        compose.waitUntil { controller.preferences.value.display.showClock != initiallyOn }
+        compose.onNodeWithTag("reader-setting-sheet-layout").performScrollTo().performClick()
+        assertSettingLabelFits("textFlow")
+    }
+
+    @Test
+    fun androidReaderSettingsFollowSharedReflowableSpreadCatalog() {
+        openSettings(DeferredContentsController())
+        compose.onNodeWithTag("reader-setting-section-card-interface").assertIsDisplayed()
+        assertSettingLabelFits("progressStyle")
+        compose.onNodeWithTag("reader-setting-textSpread").assertDoesNotExist()
+        compose.onNodeWithTag("reader-setting-sheet-layout").performScrollTo().performClick()
         assertSettingLabelFits("textFlow")
         compose.onNodeWithTag("reader-setting-textSpread").performScrollTo().assertIsDisplayed()
     }
@@ -790,11 +837,15 @@ class ReaderScreenContentsInstrumentedTest {
         val setting = com.ermao.library.shared.modules.reader.ReaderSettingsCatalog.androidSettings.single { it.id == id }
         val label = localized(setting.chinese, setting.english)
         val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNode(hasText(label) and hasAnyAncestor(hasTestTag("reader-setting-$id")))
+        compose.onNode(hasText(label) and hasAnyAncestor(hasTestTag("reader-setting-$id")), useUnmergedTree = true)
             .performScrollTo().assertIsDisplayed()
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
-        assertTrue("$id is clipped", !layout.hasVisualOverflow)
+        assertTrue(
+            "$id is clipped: box=${layout.size}, text=${layout.multiParagraph.width}×${layout.multiParagraph.height}, " +
+                "last baseline=${layout.lastBaseline}, lines=${layout.lineCount}",
+            !layout.hasVisualOverflow,
+        )
         if (label == setting.chinese) assertEquals("$id split a short Chinese label", 1, layout.lineCount)
     }
 
@@ -819,6 +870,7 @@ class ReaderScreenContentsInstrumentedTest {
         val notImplemented = com.ermao.library.shared.modules.reader.ReaderSettingsCatalog
             .availabilityReasons.getValue("notImplemented")
             .let { localized(it.chinese, it.english) }
+        compose.onNodeWithTag("reader-setting-sheet-turning").performScrollTo().performClick()
         compose.onNodeWithTag("reader-setting-control-swipePageTurn")
             .performScrollTo()
             .assertIsDisplayed()
@@ -829,7 +881,9 @@ class ReaderScreenContentsInstrumentedTest {
 
     @Test
     fun unsupportedAndTemporaryReaderControlsUseCanonicalReasons() {
-        val controller = DeferredContentsController(unavailable = setOf(ReaderControl.TapZones))
+        val controller = DeferredContentsController(
+            unavailable = setOf(ReaderControl.TapZones), supportsSmartOptimization = false,
+        )
         val notImplemented = com.ermao.library.shared.modules.reader.ReaderSettingsCatalog
             .availabilityReasons.getValue("notImplemented")
             .let { localized(it.chinese, it.english) }
@@ -857,11 +911,14 @@ class ReaderScreenContentsInstrumentedTest {
         showTestHostOverKeyguard()
 
         compose.onNodeWithTag(READER_SETTINGS_TEST_TAG).performClick()
+        compose.onNodeWithTag("reader-setting-sheet-optimization").performScrollTo().performClick()
         compose.onNodeWithTag("reader-setting-control-optimization")
             .performScrollTo()
             .assertIsDisplayed()
             .assertIsNotEnabled()
         assertTrue(compose.onAllNodesWithText(notImplemented).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("reader-action-back").performClick()
+        compose.onNodeWithTag("reader-setting-sheet-turning").performScrollTo().performClick()
         compose.onNodeWithTag("reader-setting-control-tapZones")
             .performScrollTo()
             .assertIsDisplayed()
@@ -869,7 +926,7 @@ class ReaderScreenContentsInstrumentedTest {
     }
 
     @Test
-    fun advancedReaderSettingsExposeExpandedStateAndGroupedSections() {
+    fun advancedReaderSettingsKeepGroupedSectionsAndRestoreParentPosition() {
         val controller = DeferredContentsController()
         compose.setContent {
             ReaderScreen(
@@ -889,15 +946,15 @@ class ReaderScreenContentsInstrumentedTest {
         val advanced = compose.onNodeWithTag("reader-advanced-settings")
             .performScrollTo()
             .assertIsDisplayed()
-        val collapsed = instrumentation.targetContext.getString(R.string.reader_advanced_collapsed)
-        val expanded = instrumentation.targetContext.getString(R.string.reader_advanced_expanded)
-        assertTrue(advanced.fetchSemanticsNode().config.contains(SemanticsProperties.Heading))
-        assertEquals(collapsed, advanced.fetchSemanticsNode().config[SemanticsProperties.StateDescription])
+        val before = advanced.fetchSemanticsNode().boundsInRoot.top
+        compose.onNodeWithTag("reader-preference-detail-advanced").assertDoesNotExist()
         advanced.performClick()
-        assertEquals(expanded, advanced.fetchSemanticsNode().config[SemanticsProperties.StateDescription])
         compose.onNodeWithTag("reader-setting-section-card-textLayoutAdvanced")
             .performScrollTo()
             .assertIsDisplayed()
+        compose.onNodeWithTag("reader-action-close").performClick()
+        compose.onNodeWithTag("reader-preference-detail-advanced").assertDoesNotExist()
+        assertEquals(before, advanced.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top, 1f)
     }
 
     @Test
@@ -928,27 +985,91 @@ class ReaderScreenContentsInstrumentedTest {
         showTestHostOverKeyguard()
 
         compose.onNodeWithTag(READER_SETTINGS_TEST_TAG).performClick()
-        compose.onNodeWithTag("reader-setting-control-showClock").performClick()
+        compose.onNodeWithTag("reader-setting-sheet-optimization").performScrollTo().performClick()
+        val optimization = compose.onNodeWithTag("reader-setting-control-optimization")
+        optimization.performScrollTo().assertIsEnabled().assertIsOn().performClick()
+        compose.waitUntil { !controller.preferences.value.epub.optimization.enabled }
+        optimization.assertIsOff()
+        compose.onNodeWithTag("reader-action-back").performClick()
+        compose.onNodeWithTag("reader-advanced-settings").performScrollTo().performClick()
+        val ruby = compose.onNodeWithTag("reader-setting-control-ruby")
+        ruby.performScrollTo().assertIsOn().performClick()
+        compose.waitUntil { !controller.preferences.value.epub.design.ruby }
+        ruby.assertIsOff()
+        compose.onNodeWithTag("reader-action-back").performClick()
+        compose.onNodeWithTag("reader-setting-control-showClock").performScrollTo().performClick()
         compose.waitUntil { controller.preferences.value.display.showClock }
+        compose.onNodeWithTag("reader-setting-control-showClock").assertIsOn()
 
+        compose.onNodeWithTag("reader-setting-sheet-turning").performScrollTo().performClick()
         compose.onNodeWithTag("reader-setting-control-tapZones").performScrollTo()
         compose.onNodeWithText(reversedTapZones).performClick()
         compose.waitUntil {
             controller.preferences.value.interaction.tapZones.wireValue == "reversed"
         }
 
-        val percent = com.ermao.library.shared.modules.reader.ReaderSettingsCatalog.settings
-            .first { it.id == "progressStyle" }
-            .options.first { it.value == "percent" }
-            .let { option -> localized(option.chinese, option.english) }
-        compose.onNodeWithTag("reader-setting-control-progressStyle").performScrollTo()
-        compose.onNodeWithText(percent).performClick()
+        compose.onNodeWithTag("reader-action-close").performClick()
+        compose.onNodeWithTag("reader-setting-control-progressStyle").performScrollTo().performClick()
+        compose.onNodeWithTag("reader-option-progressStyle-percent").performScrollTo().performClick()
+        compose.onNodeWithTag("reader-option-progressStyle-percent").assertDoesNotExist()
         compose.waitUntil {
             controller.preferences.value.display.progressStyle.wireValue == "percent"
         }
 
         compose.onNodeWithText(reset).performScrollTo().performClick()
         compose.waitUntil { controller.preferences.value == ReaderPreferences() }
+    }
+
+    @Test
+    fun customPaperColorCanBePreviewedAndSavedWithoutTypingAColorCode() {
+        val context = instrumentation.targetContext
+        val controller = DeferredContentsController(
+            styleAssets = com.ermao.library.features.reader.infrastructure.AndroidReaderStyleAssets(context, "style-editor-test"),
+        )
+        compose.setContent {
+            ReaderScreen(
+                title = "Theme fixture",
+                controller = controller,
+                opening = false,
+                openError = null,
+                controlsVisible = true,
+                onControlsVisibleChange = {},
+                onClose = {},
+                onNavigatorContainerReady = {},
+            )
+        }
+        showTestHostOverKeyguard()
+        compose.onNodeWithTag("reader-appearance").performClick()
+        compose.onNodeWithTag("reader-sheet-toggle").assertDoesNotExist()
+        compose.onNodeWithTag("reader-comfort-fontFamily").performScrollTo().performClick()
+        compose.onNodeWithText(context.getString(R.string.reader_style_chinese)).assertIsDisplayed()
+        compose.onNodeWithTag("reader-action-back").performClick()
+        val paper = compose.onNodeWithTag("reader-paper")
+        paper.performScrollTo().performClick()
+        compose.onNodeWithText(context.getString(R.string.reader_paper_grid)).performScrollTo().performClick()
+        compose.waitUntil { controller.preferences.value.epub.personal.paper == "grid" }
+        assertTrue(controller.preferences.value.epub.personal.themes.isEmpty())
+        paper.performScrollTo().performClick()
+        compose.onNodeWithText(context.getString(R.string.reader_style_follow)).performScrollTo().performClick()
+        compose.waitUntil { controller.preferences.value.epub.personal.paper == "theme" }
+        compose.onNodeWithTag("reader-theme-strip").performScrollTo()
+        compose.onNodeWithContentDescription(context.getString(R.string.reader_style_newtheme)).performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText(context.getString(R.string.reader_style_panel)).performScrollTo().performClick()
+        compose.onNodeWithTag("reader-color-wheel").performTouchInput { click(center + Offset(width / 4f, 0f)) }
+        compose.onNodeWithText(context.getString(R.string.reader_style_apply)).performClick()
+        compose.onNodeWithText(context.getString(R.string.reader_style_background)).performScrollTo().performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.reader_style_brightness))
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        compose.onNodeWithTag("reader-color-wheel").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.reader_style_apply)).performClick()
+        compose.onNodeWithText(context.getString(R.string.reader_style_night)).performScrollTo().performClick()
+        compose.onNodeWithText(context.getString(R.string.reader_style_save)).performScrollTo().performClick()
+        compose.waitUntil { controller.preferences.value.epub.personal.themes.isNotEmpty() }
+        val personal = controller.preferences.value.epub.personal
+        val theme = personal.themes.single()
+        assertEquals("#000000", theme.background)
+        assertTrue(theme.panel.matches(Regex("#[0-9A-Fa-f]{6}")))
+        assertEquals(theme.id, personal.night)
     }
 
     @Test
@@ -977,17 +1098,20 @@ class ReaderScreenContentsInstrumentedTest {
         compose.waitUntil { controller.preferences.value.appearance.eInk }
         toggle.assertIsOn()
         val settings = com.ermao.library.shared.modules.reader.ReaderSettingsCatalog.androidSettings
+        compose.onNodeWithTag("reader-setting-sheet-textAppearance").performScrollTo().performClick()
         val large = settings.single { it.id == "quickFontSize" }.options.single { it.value == "22" }
         compose.onNode(
             hasText(localized(large.chinese, large.english)) and
                 hasAnyAncestor(hasTestTag("reader-setting-control-quickFontSize")),
         ).performScrollTo().performClick()
         compose.waitUntil { controller.preferences.value.epub.fontSize == 22 }
+        compose.onNodeWithTag("reader-action-back").performClick()
         val slider = settings.single { it.id == "fontSize" }
+        compose.onNodeWithText("22px").performScrollTo().performClick()
         compose.onNodeWithContentDescription(localized(slider.chinese, slider.english))
-            .performScrollTo()
             .performSemanticsAction(SemanticsActions.SetProgress) { it(30f) }
         compose.waitUntil { controller.preferences.value.epub.fontSize == 30 }
+        compose.onNodeWithTag("reader-action-close").performClick()
         toggle.performScrollTo().performClick()
         compose.waitUntil { !controller.preferences.value.appearance.eInk }
         toggle.assertIsOff()
@@ -1015,6 +1139,7 @@ class ReaderScreenContentsInstrumentedTest {
         showTestHostOverKeyguard()
 
         compose.onNodeWithTag("reader-appearance").performClick()
+        compose.onNodeWithTag("reader-setting-sheet-textAppearance").performScrollTo().performClick()
         assertSettingLabelFits("quickFontSize")
         assertSettingLabelFits("textPageWidth")
         compose.onNodeWithTag("reader-setting-textPageWidth").performScrollTo()
@@ -1070,7 +1195,9 @@ class ReaderScreenContentsInstrumentedTest {
         private val unavailable: Set<ReaderControl> = emptySet(),
         initialPreferences: ReaderPreferences = ReaderPreferences(),
         supportsAnnotations: Boolean = false,
+        supportsSmartOptimization: Boolean = true,
         initialNavigationEntryId: String? = null,
+        override val styleAssets: com.ermao.library.features.reader.application.ReaderStyleAssets? = null,
         override val morphology: ReaderMorphology = ReaderMorphology.Reflowable,
     ) : ReaderScreenController {
         private val loadGate = CompletableDeferred<Unit>()
@@ -1089,6 +1216,8 @@ class ReaderScreenContentsInstrumentedTest {
                 title = "Chapter $number",
                 location = if (morphology == ReaderMorphology.Comic) {
                     ComicReaderLocation(resourceHref = "pages/${number - 1}", pageIndex = number - 1)
+                } else if (morphology == ReaderMorphology.Pdf) {
+                    PdfReaderLocation(pageIndex = number - 1, pageProgression = 0.0)
                 } else ReflowReaderLocation(
                     resourceKey = href,
                     progression = 0.0,
@@ -1103,7 +1232,7 @@ class ReaderScreenContentsInstrumentedTest {
         override val capabilities = readerPlatformCapabilities(
             morphology = morphology, volumeKeys = true, pdfZoom = false, pdfFit = false,
         )
-            .copy(supportsAnnotations = supportsAnnotations)
+            .copy(supportsAnnotations = supportsAnnotations, supportsSmartOptimization = supportsSmartOptimization)
         private val locationState = MutableStateFlow<ReaderLocation?>(entries.first().location)
         override val currentLocation: StateFlow<ReaderLocation?> = locationState
         private val preferenceState = MutableStateFlow(initialPreferences)
@@ -1114,8 +1243,9 @@ class ReaderScreenContentsInstrumentedTest {
         override val resumeActionFailed: StateFlow<Boolean> = MutableStateFlow(false)
         override val bookmarks: StateFlow<List<ReaderBookmark>> = MutableStateFlow(emptyList())
         override val bookmarkSyncPending: StateFlow<Boolean> = MutableStateFlow(false)
+        // Comic and PDF sessions expose their page targets at preparation time. Only text loads its outline on demand.
         override val tableOfContents: List<ReaderTocEntry> =
-            if (morphology == ReaderMorphology.Comic) entries else emptyList()
+            if (morphology == ReaderMorphology.Reflowable) emptyList() else entries
 
         override suspend fun loadTableOfContents(): List<ReaderTocEntry> = contentsMutex.withLock {
             if (!contentsLoaded) {

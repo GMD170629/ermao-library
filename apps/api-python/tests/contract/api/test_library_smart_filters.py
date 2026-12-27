@@ -784,6 +784,12 @@ def test_smart_shelf_matches_library_filters_and_pagination(
         assert len(payload["books"]) == 1
         seen.extend(book["id"] for book in payload["books"])
     assert len(seen) == len(set(seen)) and set(seen) == expected
+    filtered = client.get(
+        f"/api/shelves/{shelf['id']}",
+        params={"includeBookIds": False, "sort": "title", "status": "UNREAD"},
+    )
+    assert filtered.status_code == 200, filtered.text
+    assert {book["id"] for book in filtered.json()["data"]["shelf"]["books"]} == expected
 
 
 def test_smart_shelf_admin_scope_and_member_authorization(db_session: Session) -> None:
@@ -915,3 +921,82 @@ def test_smart_shelf_included_ids_preserve_order_and_scope_in_pages(db_session):
     db_session.commit()
     assert smart_shelf_book_page(db_session, rules, user_id=user.id, page=1, page_size=24) == ([], 0)
     assert smart_shelf_book_page(db_session, rules, user_id="missing", page=1, page_size=24) == ([], 0)
+
+
+@pytest.mark.parametrize("kind", ["STATIC", "SMART"])
+def test_shelf_book_display_options_apply_to_all_members_before_paging(
+    client: TestClient, db_session: Session, kind: str,
+) -> None:
+    user = _login(client, db_session)
+    for day, (book_id, title, author, progress) in enumerate(
+        [
+            ("a", "Zulu", "Zulu", 0),
+            ("b", "Alpha", "Beta", 50),
+            ("c", "Bravo", "Zulu", 100),
+            ("d", "Delta", "Alpha", 0),
+            ("outside", "Other", "Other", 0),
+        ], start=1,
+    ):
+        stamp = datetime(2026, 1, day, tzinfo=UTC)
+        book = _book(db_session, book_id=book_id, title=title, author=author)
+        book.created_at = book.updated_at = stamp
+        resource = _ready_resource(db_session, book_id=book_id, resource_id=f"{book_id}-pdf")
+        if progress:
+            db_session.add(ReaderResourceProgressV5(
+                id=f"{book_id}-progress", user_id=user.id, resource_id=resource.id,
+                client_id="shelf-reader", mutation_id=f"00000000-0000-4000-8000-{day:012d}",
+                locator_json="{}", presentation_json=json.dumps({
+                    "chapter": None, "currentHref": None, "displayPercent": progress,
+                    "page": None, "playback": None, "totalProgression": progress / 100,
+                }),
+                display_percent=progress, total_progression=progress / 100,
+                captured_at=stamp, updated_at=stamp, revision=1,
+            ))
+    db_session.commit()
+    members = (
+        {"bookIds": ["a", "b", "c", "d"]}
+        if kind == "STATIC"
+        else {"rules": {"authors": ["Zulu"], "includedBookIds": ["d", "a", "b"]}}
+    )
+    created = client.post("/api/shelves", json={"name": "Selected", "kind": kind, **members})
+    assert created.status_code == 201, created.text
+    shelf = created.json()["data"]["shelf"]
+    endpoint = f"/api/shelves/{shelf['id']}"
+
+    def detail(**params):
+        response = client.get(endpoint, params={"includeBookIds": False, **params})
+        assert response.status_code == 200, response.text
+        result = response.json()["data"]["shelf"]
+        if not params.get("includeBookIds"):
+            assert "bookIds" not in result
+        return result
+
+    def ids(**params):
+        return [book["id"] for book in detail(**params)["books"]]
+
+    original = ids()
+    assert original == (["a", "b", "c", "d"] if kind == "STATIC" else ["c", "a", "d", "b"])
+    assert ids(sort="title") == ["b", "c", "d", "a"]
+    assert ids(sort="author") == ["d", "b", "c", "a"]
+    assert ids(sort="recent_import") == ["d", "c", "b", "a"]
+    assert ids(sort="recent_read") == ["c", "b", "a", "d"]
+    assert ids(status="UNREAD") == ["a", "d"]
+    assert ids(status="READING") == ["b"]
+    assert ids(status="FINISHED") == ["c"]
+    for page, expected in enumerate(("d", "a"), start=1):
+        result = detail(status="UNREAD", sort="title", page=page, pageSize=1)
+        assert result["bookCount"] == result["total"] == result["totalPages"] == 2
+        assert [book["id"] for book in result["books"]] == [expected]
+    full = detail(status="UNREAD", sort="title", pageSize=1, includeBookIds=True)
+    assert full["bookIds"] == ["d", "a"]
+    assert [book["id"] for book in full["books"]] == ["d"]
+    assert ids() == original
+    assert detail()["rules"] == shelf["rules"]
+    assert client.get("/api/shelves").json()["data"]["shelves"][0]["bookCount"] == 4
+
+    user.role = "member"
+    db_session.commit()
+    restricted = detail(sort="title", status="UNREAD")
+    assert restricted["books"] == []
+    assert restricted["total"] == restricted["bookCount"] == 0
+    assert restricted["totalPages"] == 1

@@ -37,6 +37,38 @@ fun mergeReaderPreferenceChanges(base: ReaderPreferences, requested: ReaderPrefe
             spreadMode = select(base.epub.spreadMode, requested.epub.spreadMode, current.epub.spreadMode),
             pageTurnAnimation = select(base.epub.pageTurnAnimation, requested.epub.pageTurnAnimation, current.epub.pageTurnAnimation),
             flow = select(base.epub.flow, requested.epub.flow, current.epub.flow),
+            design = current.epub.design.copy(
+                wordSpacing = select(base.epub.design.wordSpacing, requested.epub.design.wordSpacing, current.epub.design.wordSpacing),
+                hyphens = select(base.epub.design.hyphens, requested.epub.design.hyphens, current.epub.design.hyphens),
+                ligatures = select(base.epub.design.ligatures, requested.epub.design.ligatures, current.epub.design.ligatures),
+                headingScale = select(base.epub.design.headingScale, requested.epub.design.headingScale, current.epub.design.headingScale),
+                ruby = select(base.epub.design.ruby, requested.epub.design.ruby, current.epub.design.ruby),
+                customMargins = select(base.epub.design.customMargins, requested.epub.design.customMargins, current.epub.design.customMargins),
+                marginTop = select(base.epub.design.marginTop, requested.epub.design.marginTop, current.epub.design.marginTop),
+                marginBottom = select(base.epub.design.marginBottom, requested.epub.design.marginBottom, current.epub.design.marginBottom),
+                marginLeft = select(base.epub.design.marginLeft, requested.epub.design.marginLeft, current.epub.design.marginLeft),
+                marginRight = select(base.epub.design.marginRight, requested.epub.design.marginRight, current.epub.design.marginRight),
+                columnGap = select(base.epub.design.columnGap, requested.epub.design.columnGap, current.epub.design.columnGap),
+                optimalLineLength = select(base.epub.design.optimalLineLength, requested.epub.design.optimalLineLength, current.epub.design.optimalLineLength),
+                imageFilter = select(base.epub.design.imageFilter, requested.epub.design.imageFilter, current.epub.design.imageFilter),
+            ),
+            comfort = current.epub.comfort.copy(
+                showTitle = select(base.epub.comfort.showTitle, requested.epub.comfort.showTitle, current.epub.comfort.showTitle),
+                showChapter = select(base.epub.comfort.showChapter, requested.epub.comfort.showChapter, current.epub.comfort.showChapter),
+                edgeLight = select(base.epub.comfort.edgeLight, requested.epub.comfort.edgeLight, current.epub.comfort.edgeLight),
+                zones = select(base.epub.comfort.zones, requested.epub.comfort.zones, current.epub.comfort.zones),
+                keys = select(base.epub.comfort.keys, requested.epub.comfort.keys, current.epub.comfort.keys),
+            ),
+            personal = current.epub.personal.copy(
+                chineseFont = select(base.epub.personal.chineseFont, requested.epub.personal.chineseFont, current.epub.personal.chineseFont),
+                latinFont = select(base.epub.personal.latinFont, requested.epub.personal.latinFont, current.epub.personal.latinFont),
+                fonts = select(base.epub.personal.fonts, requested.epub.personal.fonts, current.epub.personal.fonts),
+                paper = select(base.epub.personal.paper, requested.epub.personal.paper, current.epub.personal.paper),
+                paperImage = select(base.epub.personal.paperImage, requested.epub.personal.paperImage, current.epub.personal.paperImage),
+                themes = select(base.epub.personal.themes, requested.epub.personal.themes, current.epub.personal.themes),
+                day = select(base.epub.personal.day, requested.epub.personal.day, current.epub.personal.day),
+                night = select(base.epub.personal.night, requested.epub.personal.night, current.epub.personal.night),
+            ),
             typography = current.epub.typography.copy(
                 paragraphIndent = select(base.epub.typography.paragraphIndent, requested.epub.typography.paragraphIndent, current.epub.typography.paragraphIndent),
                 paragraphSpacing = select(base.epub.typography.paragraphSpacing, requested.epub.typography.paragraphSpacing, current.epub.typography.paragraphSpacing),
@@ -84,6 +116,29 @@ fun changedReaderControls(before: ReaderPreferences, after: ReaderPreferences): 
     if (before.interaction.volumeKeyPageTurn != after.interaction.volumeKeyPageTurn) add(ReaderControl.VolumeKeys)
     if (before.epub.writingMode != after.epub.writingMode) add(ReaderControl.WritingMode)
     if (before.epub.readingProgression != after.epub.readingProgression) add(ReaderControl.ReadingProgression)
+    if (before.epub.design.wordSpacing != after.epub.design.wordSpacing) add(ReaderControl.TextDesign)
+    if (before.epub.design.hyphens != after.epub.design.hyphens) add(ReaderControl.TextDesign)
+    if (before.epub.design.ligatures != after.epub.design.ligatures) add(ReaderControl.TextDesign)
+    if (before.epub.design.headingScale != after.epub.design.headingScale) add(ReaderControl.TextDesign)
+    if (before.epub.design.ruby != after.epub.design.ruby) add(ReaderControl.TextDesign)
+    if (before.epub.design.customMargins != after.epub.design.customMargins) add(ReaderControl.PageMargins)
+    if (before.epub.design.marginTop != after.epub.design.marginTop) add(ReaderControl.PageMargins)
+    if (before.epub.design.marginBottom != after.epub.design.marginBottom) add(ReaderControl.PageMargins)
+    if (before.epub.design.marginLeft != after.epub.design.marginLeft) add(ReaderControl.PageMargins)
+    if (before.epub.design.marginRight != after.epub.design.marginRight) add(ReaderControl.PageMargins)
+    if (before.epub.design.columnGap != after.epub.design.columnGap) add(ReaderControl.PageMargins)
+    if (before.epub.design.optimalLineLength != after.epub.design.optimalLineLength) add(ReaderControl.PageMargins)
+    if (before.epub.design.imageFilter != after.epub.design.imageFilter) add(ReaderControl.Theme)
+    if (before.epub.personal.fonts != after.epub.personal.fonts ||
+        before.epub.personal.chineseFont != after.epub.personal.chineseFont ||
+        before.epub.personal.latinFont != after.epub.personal.latinFont
+    ) add(ReaderControl.FontFamily)
+    if (before.epub.personal.paper != after.epub.personal.paper ||
+        before.epub.personal.paperImage != after.epub.personal.paperImage ||
+        before.epub.personal.themes != after.epub.personal.themes ||
+        before.epub.personal.day != after.epub.personal.day ||
+        before.epub.personal.night != after.epub.personal.night
+    ) add(ReaderControl.Theme)
     if (before.epub.fontSize != after.epub.fontSize) add(ReaderControl.FontSize)
     if (before.epub.fontFamily != after.epub.fontFamily) add(ReaderControl.FontFamily)
     if (before.epub.fontWeight != after.epub.fontWeight) add(ReaderControl.FontWeight)

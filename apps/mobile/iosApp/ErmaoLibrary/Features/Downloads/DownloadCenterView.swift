@@ -16,7 +16,7 @@ struct DownloadCenterView: View {
                 Text(store.usedBytes.formatted(.byteCount(style: .file).locale(locale)))
                 Spacer()
             }
-            .appTextStyle(.callout).foregroundStyle(theme.textSecondary)
+            .appTextStyle(.label).foregroundStyle(theme.textSecondary)
             .padding(.space2).accessibilityIdentifier("downloads.storage")
             List {
                 if let code = store.storageErrorCode {
@@ -96,7 +96,7 @@ private struct DownloadedBookView: View {
                 Text([AuthorDisplay.shared.label(author: book.author),
                     String(format: localizedAppString("downloads.resourceCount", locale: locale), locale: locale, book.resources.count)]
                     .filter { !$0.isEmpty }.joined(separator: " · "))
-                    .appTextStyle(.callout).foregroundStyle(theme.textSecondary)
+                    .appTextStyle(.label).foregroundStyle(theme.textSecondary)
                     .listRowBackground(theme.canvas)
                 ForEach(book.resources) { resource in
                     ForEach(resource.records) { record in resourceRow(record) }
@@ -132,14 +132,18 @@ private struct DownloadedBookView: View {
             .accessibilityIdentifier("downloads.open.\(record.resourceID)")
             if let action = projected.primaryAction, action != .open {
                 Button { perform(action, record) } label: {
-                    Image(systemName: downloadActionImage(action)).frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                    Image(systemName: downloadActionImage(action))
+                        .font(.system(size: CGFloat(PanelMetrics.settingIconSize)))
+                        .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
                 }
                 .buttonStyle(.borderless).foregroundStyle(theme.actionAccent).disabled(isActing)
                 .accessibilityLabel(Text(downloadActionLabel(action)))
             }
             if projected.actions.contains(.remove) {
                 Button(role: .destructive) { pendingRemoval = record } label: {
-                    Image(systemName: "trash").frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                    Image(systemName: "trash")
+                        .font(.system(size: CGFloat(PanelMetrics.settingIconSize)))
+                        .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
                 }
                 .buttonStyle(.borderless).disabled(isActing)
                 .accessibilityLabel(Text("downloads.remove.action"))
@@ -197,7 +201,7 @@ struct DownloadResourceContent: View {
         VStack(alignment: .leading, spacing: .spaceHalf) {
             Text(verbatim: title)
                 .accessibilityLabel(Text(verbatim: accessibilityTitle ?? title))
-                .appTextStyle(.body)
+                .appTextStyle(.callout)
                 .foregroundStyle(theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             ViewThatFits(in: .horizontal) {
@@ -222,7 +226,10 @@ struct DownloadResourceContent: View {
     private var statusLabel: some View {
         HStack(alignment: .firstTextBaseline, spacing: .spaceHalf) {
             Text(downloadStatusText(status: status, progress: progress, locale: locale))
-            if status == .completed { Image(systemName: "checkmark").foregroundStyle(theme.actionAccent) }
+            if status == .completed {
+                Image(systemName: "checkmark")
+                    .font(.system(size: CGFloat(PanelMetrics.settingCheckSize))).foregroundStyle(theme.actionAccent)
+            }
         }.accessibilityIdentifier(statusIdentifier)
     }
 }

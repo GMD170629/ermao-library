@@ -1,24 +1,18 @@
 package com.ermao.library.features.administrativesettings
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.LockReset
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,17 +23,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.ermao.library.ui.components.ContentListCoverPlaceholder
+import com.ermao.library.ui.components.ContentListRow
+import com.ermao.library.ui.components.WarmPageConfirmationSheet
+import com.ermao.library.ui.components.WarmPageIconAction
 import com.ermao.library.ui.components.WarmSettingsEmptyState
 import com.ermao.library.ui.components.WarmSettingsFilterBar
 import com.ermao.library.ui.components.WarmSettingsFilterOption
 import com.ermao.library.ui.components.WarmSettingsIcons
-import com.ermao.library.ui.components.WarmSettingsIdentityHeader
 import com.ermao.library.ui.components.WarmSettingsNavigationRow
-import com.ermao.library.ui.components.ContentListRow
-import com.ermao.library.ui.components.ContentListCoverPlaceholder
-import com.ermao.library.ui.components.WarmPageIconAction
-import com.ermao.library.ui.theme.WarmPageThemeValues
 import com.ermao.library.ui.components.rememberForwardProgress
+import com.ermao.library.ui.theme.WarmPageThemeValues
 
 private enum class QueueFilter { All, Running, Failed }
 
@@ -92,13 +86,14 @@ fun KindleQueueScreen(
                 )
             }
         }
-    }
-    deleteTask?.let { task ->
-        AdministrativeConfirmDialog(
-            AdministrativeCopy.DeleteTaskTitle, AdministrativeCopy.DeleteTaskBody, AdministrativeCopy.Delete,
-            locale, onConfirm = { deleteTask = null; onCommand(AdministrativeCommand.DeleteKindleTask(task.id)) },
-            onDismiss = { deleteTask = null },
-        )
+        deleteTask?.let { task ->
+            AdministrativeConfirmDialog(
+                AdministrativeCopy.DeleteTaskTitle, AdministrativeCopy.DeleteTaskBody, AdministrativeCopy.Delete,
+                locale, onConfirm = { deleteTask = null; onCommand(AdministrativeCommand.DeleteKindleTask(task.id)) },
+                onDismiss = { deleteTask = null },
+                parent = AdministrativeCopy.KindleQueue.text(locale),
+            )
+        }
     }
 
 }
@@ -175,12 +170,15 @@ fun UsersScreen(
 ) {
     var search by remember { mutableStateOf("") }
     var enabledFilter by remember { mutableStateOf<Boolean?>(null) }
+    // Saving a user invalidates the list. A temporary loading state must not clamp
+    // the scroll position of the populated list to the bounds of the placeholder.
+    val listScroll = rememberScrollState()
     AdministrativePage(
         AdministrativeCopy.UsersAndPermissions, locale, onBack, modifier,
+        scrollState = if (state.snapshot == null) rememberScrollState() else listScroll,
         toolbarActions = {
-            IconButton(onClick = { onNavigate(AdministrativeSettingsRoute.UserEdit()) }) {
-                Icon(WarmSettingsIcons.Users, AdministrativeCopy.AddUser.text(locale))
-            }
+            WarmPageIconAction(Icons.Outlined.PersonAdd, AdministrativeCopy.AddUser.text(locale),
+                onClick = { onNavigate(AdministrativeSettingsRoute.UserEdit()) })
         },
         tabs = {
             WarmSettingsFilterBar(
@@ -254,11 +252,16 @@ fun UserEditScreen(
     val dirty = snapshot != null && draft != initial
     val busy = state.mutationInFlight
     val leave = { if (!busy) { if (dirty) showDiscard = true else onBack() } }
-    androidx.activity.compose.BackHandler(enabled = dirty || busy) { leave() }
+    val editorTitle = if (draft.id == null) AdministrativeCopy.NewUser else AdministrativeCopy.EditUser
     androidx.compose.runtime.LaunchedEffect(passwordResetRevision) { showReset = false }
     AdministrativePage(
-        title = if (draft.id == null) AdministrativeCopy.NewUser else AdministrativeCopy.EditUser,
+        title = editorTitle,
         locale = locale, onBack = leave, modifier = modifier,
+        dismissEnabled = !busy,
+        canHide = {
+            if (dirty) showDiscard = true
+            !dirty
+        },
         toolbarActions = {
             AdministrativeSaveAction(AdministrativeCopy.SaveUser, locale,
                 enabled = snapshot != null && !busy && dirty && draft.sharedDraft().isValidForSave(draft.id == null, snapshot.user?.account),
@@ -294,33 +297,41 @@ fun UserEditScreen(
             } else {
                 AdministrativeSection(AdministrativeCopy.ManagementPermissions, locale)
                 AdministrativeSwitchRow(AdministrativeCopy.ManageSystemPermission.text(locale), draft.canManageSystem,
-                    { draft = draft.copy(canManageSystem = it) }, supporting = AdministrativeCopy.ManageSystemPermissionDescription.text(locale), enabled = !busy)
+                    { draft = draft.copy(canManageSystem = it) }, supporting = AdministrativeCopy.ManageSystemPermissionDescription.text(locale),
+                    enabled = !busy, icon = WarmSettingsIcons.Administration)
                 AdministrativeSection(AdministrativeCopy.LibraryPermissions, locale)
                 Text(AdministrativeCopy.EmptyPermissionsHint.text(locale), Modifier.padding(16.dp))
                 AdministrativeSwitchRow(AdministrativeCopy.ManualImports.text(locale), draft.canViewManualImports,
-                    { draft = draft.copy(canViewManualImports = it) }, supporting = AdministrativeCopy.ManualImportsHint.text(locale), enabled = !busy)
+                    { draft = draft.copy(canViewManualImports = it) }, supporting = AdministrativeCopy.ManualImportsHint.text(locale),
+                    enabled = !busy, icon = Icons.Outlined.FileUpload)
                 current.sources.forEach { source ->
                     AdministrativeSwitchRow(source.name, source.id in draft.sourceIds,
                         { checked -> draft = draft.copy(sourceIds = if (checked) draft.sourceIds + source.id else draft.sourceIds - source.id) },
-                        supporting = source.path, enabled = !busy)
+                        supporting = source.path, enabled = !busy, icon = Icons.Outlined.Folder)
                 }
             }
             if (current.user != null) {
-                OutlinedButton(onClick = { showReset = true }, enabled = !busy, modifier = Modifier.padding(16.dp)) {
-                    Icon(Icons.Outlined.LockReset, contentDescription = null)
-                    Text(AdministrativeCopy.ResetPassword.text(locale))
-                }
-                DangerousAction(AdministrativeCopy.DeleteUser, locale, !busy) { showDelete = true }
+                WarmSettingsNavigationRow(
+                    title = AdministrativeCopy.ResetPassword.text(locale), icon = Icons.Outlined.LockReset,
+                    enabled = !busy, onClick = { showReset = true },
+                )
+                AdministrativeDivider(afterIcon = true)
+                WarmSettingsNavigationRow(
+                    title = AdministrativeCopy.DeleteUser.text(locale), icon = Icons.Outlined.Delete,
+                    enabled = !busy, destructive = true, onClick = { showDelete = true },
+                )
             }
         }
+        if (showDiscard) WarmPageConfirmationSheet(
+            title = AdministrativeCopy.DiscardUserChanges.text(locale),
+            parentLabel = editorTitle.text(locale),
+            confirmLabel = AdministrativeCopy.DiscardChanges.text(locale),
+            cancelLabel = AdministrativeCopy.Cancel.text(locale),
+            onDismiss = { showDiscard = false }, onConfirm = { showDiscard = false; onBack() },
+        )
+        if (showReset) ResetPasswordDialog(draft.id.orEmpty(), locale, busy, state.failure, onCommand) { showReset = false }
+        if (showDelete && snapshot?.user != null) UserDeletionDialog(snapshot.user, locale, busy, state.failure, onCommand) { showDelete = false }
     }
-    if (showDiscard) AlertDialog(
-        onDismissRequest = { showDiscard = false }, title = { Text(AdministrativeCopy.DiscardUserChanges.text(locale)) },
-        confirmButton = { OutlinedButton(onClick = { showDiscard = false; onBack() }) { Text(AdministrativeCopy.DiscardChanges.text(locale)) } },
-        dismissButton = { OutlinedButton(onClick = { showDiscard = false }) { Text(AdministrativeCopy.Cancel.text(locale)) } },
-    )
-    if (showReset) ResetPasswordDialog(draft.id.orEmpty(), locale, busy, state.failure, onCommand) { showReset = false }
-    if (showDelete && snapshot?.user != null) UserDeletionDialog(snapshot.user, locale, busy, state.failure, onCommand) { showDelete = false }
 }
 
 @Composable
@@ -329,20 +340,21 @@ private fun ResetPasswordDialog(
     onCommand: (AdministrativeCommand) -> Unit, onDismiss: () -> Unit,
 ) {
     var password by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(AdministrativeCopy.ResetPassword.text(locale)) },
-        text = { Column {
-            Text(AdministrativeCopy.ResetSessionsHint.text(locale))
-            AdministrativeTextField(password, { if (!busy) password = it }, AdministrativeCopy.NewPassword, locale, password = true, enabled = !busy, inset = false)
-            if (failure != null) Text(failureText(failure, locale))
-        } },
-        confirmButton = { OutlinedButton(
-            enabled = !busy && com.ermao.library.shared.modules.administrativesettings.isValidAdministrativePassword(password),
-            onClick = { onCommand(AdministrativeCommand.ResetUserPassword(userId, password)) },
-        ) { Text(AdministrativeCopy.ResetAndRequireLogin.text(locale)) } },
-        dismissButton = { OutlinedButton(onClick = onDismiss, enabled = !busy) { Text(AdministrativeCopy.Cancel.text(locale)) } },
-    )
+    WarmPageConfirmationSheet(
+        title = AdministrativeCopy.ResetPassword.text(locale),
+        parentLabel = AdministrativeCopy.EditUser.text(locale),
+        confirmLabel = AdministrativeCopy.ResetAndRequireLogin.text(locale),
+        cancelLabel = AdministrativeCopy.Cancel.text(locale),
+        confirmIcon = Icons.Outlined.LockReset, busy = busy,
+        confirmEnabled = com.ermao.library.shared.modules.administrativesettings.isValidAdministrativePassword(password),
+        onConfirm = { onCommand(AdministrativeCommand.ResetUserPassword(userId, password)) },
+        onDismiss = onDismiss,
+    ) {
+        Text(AdministrativeCopy.ResetSessionsHint.text(locale))
+        AdministrativeTextField(password, { if (!busy) password = it }, AdministrativeCopy.NewPassword, locale,
+            password = true, enabled = !busy, inset = false)
+        if (failure != null) Text(failureText(failure, locale), color = MaterialTheme.colorScheme.error)
+    }
 }
 
 @Composable
@@ -351,19 +363,21 @@ private fun UserDeletionDialog(
     onCommand: (AdministrativeCommand) -> Unit, onDismiss: () -> Unit,
 ) {
     var confirmation by remember(user.id) { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(AdministrativeCopy.DeleteUserTitle.text(locale)) },
-        text = { Column {
-            Text(AdministrativeCopy.PermanentDeleteHint.text(locale))
-            Text(user.account)
-            AdministrativeTextField(confirmation, { if (!busy) confirmation = it }, AdministrativeCopy.DeleteAccountConfirmation, locale, enabled = !busy, inset = false)
-            if (failure != null) Text(failureText(failure, locale))
-        } },
-        confirmButton = { OutlinedButton(
-            enabled = !busy && com.ermao.library.shared.modules.administrativesettings.isValidManagedUserDeletionConfirmation(user.account, confirmation),
-            onClick = { onCommand(AdministrativeCommand.DeleteUser(user.id, confirmation)) },
-        ) { Text(AdministrativeCopy.DeleteUser.text(locale)) } },
-        dismissButton = { OutlinedButton(onClick = onDismiss, enabled = !busy) { Text(AdministrativeCopy.Cancel.text(locale)) } },
-    )
+    WarmPageConfirmationSheet(
+        title = AdministrativeCopy.DeleteUserTitle.text(locale),
+        parentLabel = AdministrativeCopy.EditUser.text(locale),
+        confirmLabel = AdministrativeCopy.DeleteUser.text(locale),
+        cancelLabel = AdministrativeCopy.Cancel.text(locale),
+        confirmIcon = Icons.Outlined.Delete, busy = busy,
+        confirmEnabled = com.ermao.library.shared.modules.administrativesettings
+            .isValidManagedUserDeletionConfirmation(user.account, confirmation),
+        onConfirm = { onCommand(AdministrativeCommand.DeleteUser(user.id, confirmation)) },
+        onDismiss = onDismiss,
+    ) {
+        Text(AdministrativeCopy.PermanentDeleteHint.text(locale))
+        Text(user.account)
+        AdministrativeTextField(confirmation, { if (!busy) confirmation = it }, AdministrativeCopy.DeleteAccountConfirmation,
+            locale, enabled = !busy, inset = false)
+        if (failure != null) Text(failureText(failure, locale), color = MaterialTheme.colorScheme.error)
+    }
 }

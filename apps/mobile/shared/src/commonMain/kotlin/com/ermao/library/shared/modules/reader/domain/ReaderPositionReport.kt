@@ -95,6 +95,11 @@ data class ReaderPositionPresentation(
         }
         require(currentHref == null || currentHref.length <= MAXIMUM_HREF_LENGTH)
     }
+
+    /** An imported bookmark keeps the originating device's ID, even at the same reading position. */
+    fun isTextBookmarkAt(href: String?, progression: Double): Boolean =
+        href != null && page == null && playback == null && currentHref?.substringBefore('#') == href.substringBefore('#') &&
+            kotlin.math.abs(totalProgression - progression) < 0.0001
 }
 
 /** The only position value exchanged by Reader v5. */

@@ -1,8 +1,30 @@
 'use client';
 
-import type { LucideIcon } from 'lucide-react';
-import type { MouseEvent, ReactNode } from 'react';
+import { useId } from 'react';
+import { ChevronRight, type LucideIcon } from 'lucide-react';
+import type { ComponentProps, CSSProperties, MouseEvent, ReactNode } from 'react';
 import { cn } from '../../../components/ui/cn';
+
+export function ReaderTextInput({ className, ...props }: ComponentProps<'input'>) {
+  return <input {...props} type="text" className={cn(
+    'shuku-reader-control-border min-h-11 min-w-0 appearance-none rounded-xl border bg-transparent px-3 focus-visible:outline-[var(--shuku-reader-accent)]',
+    className
+  )} />;
+}
+
+type ReaderSliderProps = Omit<ComponentProps<'input'>, 'type' | 'min' | 'max' | 'value'> & {
+  min: number;
+  max: number;
+  value: number;
+  track?: string;
+};
+
+export function ReaderSlider({ min, max, value, track, className, ...props }: ReaderSliderProps) {
+  const filled = max > min ? Math.max(0, Math.min(100, (value - min) * 100 / (max - min))) : 0;
+  return <input {...props} type="range" min={min} max={max} value={value}
+    className={cn('shuku-reader-slider cursor-pointer disabled:cursor-not-allowed disabled:opacity-50', className)}
+    style={{ '--reader-slider-fill': filled + '%', '--reader-slider-track': track } as CSSProperties} />;
+}
 
 type ReaderControlNavButtonProps = {
   icon: LucideIcon;
@@ -107,21 +129,26 @@ export function ReaderSegmentedControl<T extends string>({ ariaLabel, ariaDescri
       aria-label={ariaLabel}
       aria-describedby={ariaDescribedBy}
       aria-disabled={disabled}
-      className={cn(
-        'shuku-reader-control-border min-w-0 gap-1 rounded-xl border p-1',
-        behavior === 'tabs' ? 'grid' : 'flex flex-wrap',
-        dark ? 'bg-white/[0.07]' : 'bg-stone-900/[0.055]',
-        disabled && 'opacity-60',
-        className
-      )}
-      style={{
-        gridTemplateColumns: behavior === 'tabs' ? `repeat(${options.length}, minmax(0, 1fr))` : undefined,
-        minHeight: 'var(--visual-component-reader-controls-compact-control-height)'
-      }}
+      className={cn('reader-setting-segments', disabled && 'opacity-60', className)}
+      onKeyDown={behavior === 'tabs' ? (event) => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]:enabled'));
+        if (!tabs.length) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const index = tabs.indexOf(document.activeElement as HTMLButtonElement);
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+          : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+        tabs[next].focus({ preventScroll: true });
+        tabs[next].click();
+      } : undefined}
     >
       {options.map((option) => {
         const Icon = option.icon;
         const selected = value === option.value;
+        const tone = selected
+          ? dark ? 'shuku-reader-accent-selected shadow-sm' : 'shuku-reader-accent-text bg-white shadow-sm'
+          : dark ? 'opacity-65 hover:bg-white/[0.07] hover:opacity-100' : 'opacity-70 hover:bg-white/55 hover:opacity-100';
         return (
           <button
             key={option.value}
@@ -130,22 +157,70 @@ export function ReaderSegmentedControl<T extends string>({ ariaLabel, ariaDescri
             aria-label={option.ariaLabel ?? option.label}
             aria-pressed={behavior === 'choice' ? selected : undefined}
             aria-selected={behavior === 'tabs' ? selected : undefined}
+            tabIndex={behavior === 'tabs' && !selected ? -1 : undefined}
             disabled={disabled || option.disabled}
             onClick={() => onChange(option.value)}
             className={cn(
-              'flex min-h-9 min-w-0 items-center justify-center gap-1 rounded-lg px-1 text-xs font-medium transition active:scale-[0.97] disabled:pointer-events-none',
-              behavior === 'choice' && 'flex-auto max-[380px]:px-0.5',
-              !disabled && option.disabled && 'opacity-35',
-              selected
-                ? dark ? 'shuku-reader-accent-selected shadow-sm' : 'shuku-reader-accent-text bg-white shadow-sm'
-                : dark ? 'opacity-65 hover:bg-white/[0.07] hover:opacity-100' : 'opacity-60 hover:bg-white/55 hover:opacity-100'
+              'transition active:scale-[0.97] disabled:pointer-events-none motion-reduce:transition-none',
+              !disabled && option.disabled && 'opacity-35'
             )}
           >
-            {Icon ? <Icon size={15} strokeWidth={1.8} /> : null}
-            <span className={behavior === 'tabs' ? 'truncate' : 'min-w-0 text-balance [overflow-wrap:anywhere]'}>{option.label}</span>
+            <span className={cn('gap-1', tone)}>
+              {Icon ? <Icon aria-hidden="true" className="shrink-0" size={15} strokeWidth={1.8} /> : null}
+              <span className="min-w-0 text-balance">{option.label}</span>
+            </span>
           </button>
         );
       })}
     </div>
+  );
+}
+
+export function ReaderSettingLabel({ icon: Icon, children, className }: {
+  icon: LucideIcon; children: ReactNode; className?: string;
+}) {
+  return <span className={cn('reader-setting-label', className)}>
+    <Icon aria-hidden="true" strokeWidth={1.75}/><span className="min-w-0">{children}</span>
+  </span>;
+}
+
+export function DetailLink({ icon, title, summary, description, open, disabled }: {
+  icon: LucideIcon; title: string; summary?: string; description?: string; open: () => void; disabled?: boolean;
+}) {
+  const valueId = useId();
+  const hintId = useId();
+  const describedBy = [summary && valueId, description && hintId].filter(Boolean).join(' ');
+  return <button type="button" className="reader-setting-row hover:bg-current/5 active:bg-current/10 disabled:opacity-50"
+    disabled={disabled} aria-label={title} aria-haspopup="dialog" aria-describedby={describedBy || undefined}
+    onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); open(); }}>
+    <ReaderSettingLabel icon={icon} className="flex-1">{title}
+      {description && <span id={hintId} className="mt-0.5 block text-xs opacity-75">{description}</span>}
+    </ReaderSettingLabel>
+    {summary && <span id={valueId} data-i18n-skip className="reader-setting-value max-w-[48%] truncate opacity-70">{summary}</span>}
+    <ChevronRight aria-hidden="true" className="-ml-1 size-[var(--visual-component-reader-controls-setting-chevron-size)] shrink-0 opacity-45"/>
+  </button>;
+}
+
+export function ReaderToggleRow({ icon, label, description, checked, disabled = false, onChange }: {
+  icon: LucideIcon;
+  label: string;
+  description?: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const descriptionId = useId();
+  return (
+    <label className={cn('reader-setting-row', disabled ? 'opacity-50' : 'cursor-pointer hover:bg-current/5')}>
+      <ReaderSettingLabel icon={icon} className="flex-1">{label}
+        {description && <span id={descriptionId} className="mt-0.5 block text-xs leading-4 opacity-75">{description}</span>}
+      </ReaderSettingLabel>
+      <input type="checkbox" aria-label={label} className="peer sr-only" checked={checked} disabled={disabled}
+        aria-describedby={description ? descriptionId : undefined} onChange={(event) => onChange(event.target.checked)} />
+      <span data-reader-toggle-control="true" aria-hidden="true"
+        className={cn('reader-setting-switch transition-colors peer-focus-visible:ring-2 motion-reduce:transition-none', checked && 'shuku-reader-accent-toggle')}>
+        <span data-reader-toggle-knob="true" className="rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none" />
+      </span>
+    </label>
   );
 }

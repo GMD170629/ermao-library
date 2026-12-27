@@ -591,16 +591,16 @@ struct WorkDetailView: View {
 
     private func identity(_ detail: BookDetailContent) -> some View {
         VStack(alignment: .leading, spacing: .spaceHalf) {
-            BookIdentityTitle(title: detail.book.title, role: .title)
+            BookIdentityTitle(title: detail.book.title, role: .sectionTitle)
 
             creatorSeriesLine(detail)
             if let metadataState = detail.metadataState,
                let message = metadataMessage(metadataState, online: detail.metadataOnlineState) {
                 Text(String(localized: message))
-                    .appTextStyle(.body)
+                    .appTextStyle(.callout)
             }
             if (detail.failedResourceImportCount ?? 0) > 0 || (detail.failedFileImportCount ?? 0) > 0 {
-                Text(String(localized: "book.metadata.partial.import")).appTextStyle(.body)
+                Text(String(localized: "book.metadata.partial.import")).appTextStyle(.callout)
             }
 
             let chips = identityChips(detail)
@@ -631,7 +631,7 @@ struct WorkDetailView: View {
                 facetButton(author, kind: .author)
             } else {
                 Text(detail.book.displayAuthor)
-                    .appTextStyle(.body)
+                    .appTextStyle(.label)
                     .foregroundStyle(theme.textSecondary)
             }
             if let series = detail.seriesFacet {
@@ -668,17 +668,17 @@ struct WorkDetailView: View {
             VStack(alignment: .leading, spacing: .space1) {
                 HStack(alignment: .firstTextBaseline, spacing: .spaceHalf) {
                     Text("work.reading.progress")
-                        .appTextStyle(.label)
+                        .appTextStyle(.caption)
                         .foregroundStyle(theme.textSecondary)
                     Text("\(Int(progress))%")
-                        .appTextStyle(.headline)
+                        .appTextStyle(.caption)
                         .monospacedDigit()
                     Spacer()
                     if let current = detail.chapters.first(where: \.isCurrent) {
                         Text(String(format: String(localized: "work.reading.position.format"), current.title))
                             .lineLimit(1)
                             .truncationMode(.tail)
-                            .appTextStyle(.label)
+                            .appTextStyle(.caption)
                             .foregroundStyle(theme.textSecondary)
                     }
                 }
@@ -714,13 +714,13 @@ struct WorkDetailView: View {
                             Text(progressKey)
                         }
                     }
-                    .appTextStyle(.label)
+                    .appTextStyle(.caption)
                     .foregroundStyle(theme.textSecondary)
                     .lineLimit(2)
                     .accessibilityIdentifier("work.book.readingResource")
                     Spacer(minLength: 0)
                     Text(fraction, format: .percent.precision(.fractionLength(0)))
-                        .appTextStyle(.label).monospacedDigit().fixedSize()
+                        .appTextStyle(.caption).monospacedDigit().fixedSize()
                 }
                 ProgressView(value: fraction)
                     .tint(theme.brandAccent)
@@ -935,9 +935,9 @@ struct WorkDetailView: View {
         VStack(spacing: .spaceHalf) {
             AppRowIcon(systemImage: systemImage)
             Text(title)
-                .font(.caption.weight(.medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .appTextStyle(.caption)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(theme.textSecondary)
         .frame(maxWidth: .infinity, minHeight: 56)
@@ -949,7 +949,7 @@ struct WorkDetailView: View {
         if let description = normalizedDescription(detail) {
             VStack(alignment: .leading, spacing: .spaceHalf) {
                 Text(description)
-                    .appTextStyle(.body)
+                    .appTextStyle(.label)
                     .foregroundStyle(theme.textSecondary)
                     .lineLimit(isDescriptionExpanded ? nil : 3)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1023,7 +1023,7 @@ struct WorkDetailView: View {
                 let items = workContentItemPresentations(page: page, detail: detail)
                 if items.isEmpty {
                     Text("work.contents.empty")
-                        .appTextStyle(.body)
+                        .appTextStyle(.callout)
                         .foregroundStyle(theme.textTertiary)
                         .frame(maxWidth: .infinity, minHeight: 96, alignment: .center)
                 } else if store.contentLayout == .grid {
@@ -1066,7 +1066,7 @@ struct WorkDetailView: View {
                 HStack(spacing: .space1) {
                     ProgressView()
                     Text("common.loading")
-                        .appTextStyle(.body)
+                        .appTextStyle(.callout)
                         .foregroundStyle(theme.textSecondary)
                 }
                 .frame(maxWidth: .infinity, minHeight: 112, alignment: .center)
@@ -1074,7 +1074,7 @@ struct WorkDetailView: View {
                 contentBrowserRetry
             } else if detail.resources.isEmpty {
                 Text("work.volumes.empty.message")
-                    .appTextStyle(.body)
+                    .appTextStyle(.callout)
                     .foregroundStyle(theme.textTertiary)
                     .frame(maxWidth: .infinity, minHeight: 96, alignment: .center)
             } else {
@@ -1119,14 +1119,14 @@ struct WorkDetailView: View {
 
                     HStack(alignment: .top, spacing: .spaceHalf) {
                         Text(item.title)
-                            .appTextStyle(.body)
+                            .appTextStyle(.callout)
                             .fontWeight(.semibold)
                             .foregroundStyle(theme.textPrimary)
                             .lineLimit(2)
                         Spacer(minLength: 0)
                         if item.kind == .sourceDirectory {
                             Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
+                                .font(.system(size: CGFloat(PanelMetrics.settingChevronSize), weight: .medium))
                                 .foregroundStyle(theme.textTertiary)
                                 .accessibilityHidden(true)
                         }
@@ -1173,7 +1173,7 @@ struct WorkDetailView: View {
                 ForEach(workContentBreadcrumbs(bookTitle: detail.book.title, page: page)) { breadcrumb in
                     if !breadcrumb.isRoot {
                         Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.semibold))
+                            .font(.system(size: CGFloat(PanelMetrics.settingChevronSize), weight: .medium))
                             .foregroundStyle(theme.textTertiary)
                             .accessibilityHidden(true)
                     }
@@ -1209,7 +1209,7 @@ struct WorkDetailView: View {
                 .frame(width: 40)
                 VStack(alignment: .leading, spacing: .spaceHalf) {
                     Text(item.title)
-                        .appTextStyle(.body)
+                        .appTextStyle(.callout)
                         .fontWeight(.semibold)
                         .foregroundStyle(theme.textPrimary)
                         .lineLimit(1)
@@ -1219,7 +1219,7 @@ struct WorkDetailView: View {
                 }
                 Spacer(minLength: .space1)
                 Image(systemName: "chevron.right")
-                    .font(.body.weight(.semibold))
+                    .font(.system(size: CGFloat(PanelMetrics.settingChevronSize), weight: .medium))
                     .foregroundStyle(theme.textTertiary)
             }
             .frame(minHeight: 64)
@@ -1251,7 +1251,7 @@ struct WorkDetailView: View {
                 .frame(width: 40)
                 VStack(alignment: .leading, spacing: .spaceHalf) {
                     Text(item.title)
-                        .appTextStyle(.body)
+                        .appTextStyle(.callout)
                         .fontWeight(.semibold)
                         .foregroundStyle(theme.textPrimary)
                         .lineLimit(1)
@@ -1261,7 +1261,7 @@ struct WorkDetailView: View {
                 }
                 Spacer(minLength: .space1)
                 Image(systemName: "chevron.right")
-                    .font(.body.weight(.semibold))
+                    .font(.system(size: CGFloat(PanelMetrics.settingChevronSize), weight: .medium))
                     .foregroundStyle(theme.textTertiary)
             }
             .frame(minHeight: 76)
@@ -1304,7 +1304,7 @@ struct WorkDetailView: View {
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(resource.title)
-                            .appTextStyle(.body)
+                            .appTextStyle(.callout)
                             .fontWeight(.semibold)
                             .foregroundStyle(theme.textPrimary)
                             .lineLimit(1)
@@ -1332,7 +1332,7 @@ struct WorkDetailView: View {
 
             Button { openDownloadPanel(scope: .resource(resourceID: resource.id)) } label: {
                 Image(systemName: resourceDownloadImage(downloadResource))
-                    .font(.system(size: 20, weight: .medium))
+                    .font(.system(size: CGFloat(PanelMetrics.settingIconSize), weight: .medium))
                     .foregroundStyle(resourceDownloadForeground(downloadResource))
                     .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
             }
@@ -1343,7 +1343,7 @@ struct WorkDetailView: View {
             if entry?.hasChildren == true {
                 Button { openDirectory(entry?.sourceNodeID) } label: {
                     Image(systemName: "chevron.right")
-                        .font(.body.weight(.semibold))
+                        .font(.system(size: CGFloat(PanelMetrics.settingChevronSize), weight: .medium))
                         .foregroundStyle(theme.textTertiary)
                         .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
                 }
@@ -1351,7 +1351,7 @@ struct WorkDetailView: View {
                 .accessibilityLabel(Text("work.contents.openChildren"))
             } else {
                 Image(systemName: "chevron.right")
-                    .font(.body.weight(.semibold))
+                    .font(.system(size: CGFloat(PanelMetrics.settingChevronSize), weight: .medium))
                     .foregroundStyle(theme.textTertiary)
                     .frame(width: 16)
                     .accessibilityHidden(true)
@@ -1384,14 +1384,14 @@ struct WorkDetailView: View {
         VStack(alignment: .leading, spacing: .space2) {
             if !store.isBookRoot { selectedResourceMetadata(resource) }
             if let status = resource.importStatus, status.uppercased() != "READY" {
-                Text("work.resource.importPending").appTextStyle(.body).foregroundStyle(theme.textSecondary)
+                Text("work.resource.importPending").appTextStyle(.callout).foregroundStyle(theme.textSecondary)
             }
             if let node = store.contentsPage?.currentNode, node.hasChildren {
                 Button("work.contents.openChildren") { openContent(.directory(sourceNodeID: node.sourceNodeID)) }
                     .frame(minHeight: .iosMinimumTouchTarget)
             }
             HStack(alignment: .firstTextBaseline) {
-                Text(resourceDetailTitle(resource)).appTextStyle(.sectionTitle)
+                Text(resourceDetailTitle(resource)).appTextStyle(.headline)
                 Spacer()
                 if let page = store.resourceDetailPage {
                     let count = resource.readerType.lowercased() == "reflowable"
@@ -1410,7 +1410,7 @@ struct WorkDetailView: View {
             if let page = store.resourceDetailPage {
                 if page.units.isEmpty {
                     Text("work.resource.units.empty")
-                        .appTextStyle(.body)
+                        .appTextStyle(.callout)
                         .foregroundStyle(theme.textTertiary)
                         .frame(maxWidth: .infinity, minHeight: 96, alignment: .center)
                 } else {
@@ -1454,7 +1454,7 @@ struct WorkDetailView: View {
                 HStack(spacing: .space1) {
                     ProgressView()
                     Text("common.loading")
-                        .appTextStyle(.body)
+                        .appTextStyle(.callout)
                         .foregroundStyle(theme.textSecondary)
                 }
                 .frame(maxWidth: .infinity, minHeight: 112, alignment: .center)
@@ -1487,7 +1487,7 @@ struct WorkDetailView: View {
                 Text(unit.title.isEmpty
                      ? String(format: String(localized: "work.resource.page.format"), unit.pageNumber ?? unit.sortOrder + 1)
                      : unit.title)
-                    .appTextStyle(.body)
+                    .appTextStyle(.callout)
                     .foregroundStyle(theme.textPrimary)
                     .lineLimit(1)
             }
@@ -1507,7 +1507,7 @@ struct WorkDetailView: View {
         return Button { requestReaderAccess(detail: detail, unit: unit) } label: {
             HStack(spacing: .space1) {
                 Text(String(format: "%02d", locale: locale, displayIndex))
-                    .appTextStyle(.body)
+                    .appTextStyle(.callout)
                     .monospacedDigit()
                     .foregroundStyle(unit.chapterState == .current ? theme.brandAccent : theme.textSecondary)
                     .frame(width: 36, alignment: .leading)
@@ -1515,7 +1515,7 @@ struct WorkDetailView: View {
                     Text(unit.title.isEmpty
                          ? String(format: String(localized: "work.resource.unit.format"), displayIndex)
                          : unit.title)
-                        .appTextStyle(.body)
+                        .appTextStyle(.callout)
                         .fontWeight(unit.chapterState == .current ? .semibold : .regular)
                         .foregroundStyle(unit.chapterState == .current ? theme.brandAccent : theme.textPrimary)
                         .lineLimit(2)
@@ -1533,7 +1533,7 @@ struct WorkDetailView: View {
                 }
                 if !isGroup {
                     Image(systemName: "chevron.right")
-                        .font(.caption.weight(.bold))
+                        .font(.system(size: CGFloat(PanelMetrics.settingChevronSize), weight: .medium))
                         .foregroundStyle(theme.textTertiary)
                         .accessibilityHidden(true)
                 }
@@ -1595,12 +1595,12 @@ struct WorkDetailView: View {
         Button { requestReaderAccess(detail: detail, chapterKey: chapter.navigationKey) } label: {
             HStack(spacing: .space1) {
                 Text(String(format: "%02d", displayIndex))
-                    .appTextStyle(.body)
+                    .appTextStyle(.callout)
                     .monospacedDigit()
                     .foregroundStyle(chapter.isCurrent ? theme.brandAccent : theme.textSecondary)
                     .frame(width: 36, alignment: .leading)
                 Text(chapter.title)
-                    .appTextStyle(.body)
+                    .appTextStyle(.callout)
                     .fontWeight(chapter.isCurrent ? .semibold : .regular)
                     .foregroundStyle(chapter.isCurrent ? theme.brandAccent : theme.textPrimary)
                     .lineLimit(2)
@@ -1609,7 +1609,7 @@ struct WorkDetailView: View {
                     .appTextStyle(.caption)
                     .foregroundStyle(chapter.isCurrent ? theme.brandAccent : theme.textSecondary)
                 Image(systemName: "chevron.right")
-                    .font(.caption.weight(.bold))
+                    .font(.system(size: CGFloat(PanelMetrics.settingChevronSize), weight: .medium))
                     .foregroundStyle(theme.textTertiary)
             }
             .frame(minHeight: 56)
@@ -1632,7 +1632,7 @@ struct WorkDetailView: View {
     private var contentBrowserRetry: some View {
         Button { store.retryContentBrowser() } label: {
             Label("common.retry", systemImage: "arrow.clockwise")
-                .appTextStyle(.body)
+                .appTextStyle(.callout)
                 .frame(maxWidth: .infinity, minHeight: 96)
         }
         .buttonStyle(.plain)
@@ -1705,7 +1705,7 @@ struct WorkDetailView: View {
                     openDownloadPanel(scope: .resource(resourceID: resource.id))
                 } label: {
                     Image(systemName: resourceDownloadImage(downloadResource))
-                        .font(.body.weight(.medium))
+                        .font(.system(size: CGFloat(PanelMetrics.settingIconSize), weight: .medium))
                         .foregroundStyle(resourceDownloadForeground(downloadResource))
                         .frame(width: 24, height: 24)
                         .background(theme.surfaceRaised.opacity(0.92))

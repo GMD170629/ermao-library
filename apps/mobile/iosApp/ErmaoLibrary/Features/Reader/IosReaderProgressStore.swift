@@ -69,6 +69,7 @@ final class IosReaderProgressSessionCoordination: ObservableObject {
     @Published private(set) var remoteSnapshot: ErmaoShared.ReaderProgressSnapshotV5? {
         didSet { noticeHandler?(remoteSnapshot) }
     }
+    var onConnection: (() -> Void)?
     var noticeHandler: ((ErmaoShared.ReaderProgressSnapshotV5?) -> Void)?
 
     let runtime: ErmaoShared.ReaderPositionSyncRuntime
@@ -102,7 +103,10 @@ final class IosReaderProgressSessionCoordination: ObservableObject {
         runtime.coordinator.beginSession(snapshot: bootstrapSnapshot)
         networkMonitor.pathUpdateHandler = { [weak self] path in
             guard path.status == .satisfied else { return }
-            Task { @MainActor [weak self] in self?.beginDeferredSynchronization() }
+            Task { @MainActor [weak self] in
+                self?.onConnection?()
+                self?.beginDeferredSynchronization()
+            }
         }
     }
 

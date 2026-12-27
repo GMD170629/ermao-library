@@ -38,7 +38,6 @@ data class LibraryScopeSnapshot(
         scope.name,
         query.trim(),
         if (scope == LibraryScope.Books) sort.name else "stable_name",
-        if (scope == LibraryScope.Books) viewMode.name else "list",
         if (scope == LibraryScope.Books) filters.readingStatus?.wireValue.orEmpty() else "",
     ).joinToString("|")
 }

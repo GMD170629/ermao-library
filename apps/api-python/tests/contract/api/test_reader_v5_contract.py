@@ -1,14 +1,23 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy.orm import Session
 
 from app.main import create_app
 from app.modules.reader.application.v5_locator import MAX_OPAQUE_LOCATOR_BYTES
+from app.modules.reader.infrastructure.v5_repository import SqlAlchemyReaderV5Repository
+from app.modules.reader.presentation.v5 import _bookmark_models
 from app.modules.reader.presentation.v5_schemas import (
+    AnnotationAnchor,
+    AnnotationMutation,
+    AnnotationValue,
+    LibraryAnnotationSummary,
     ReaderV5Bookmark,
     ReaderV5Position,
     ReaderV5Presentation,
@@ -60,6 +69,10 @@ def _required_and_properties(schema: dict[str, object]) -> tuple[set[str], set[s
         (ReaderV5Position, "positionReport"),
         (ReaderV5Presentation, "presentation"),
         (ReaderV5Bookmark, "bookmark"),
+        (AnnotationAnchor, "annotationAnchor"),
+        (AnnotationValue, "annotationValue"),
+        (AnnotationMutation, "annotationMutation"),
+        (LibraryAnnotationSummary, "libraryAnnotation"),
     ),
 )
 def test_v5_pydantic_fields_match_authoritative_schema(
@@ -135,3 +148,25 @@ def test_v5_contract_declares_locator_budget_and_finite_numeric_boundaries() -> 
     }
     with pytest.raises(ValidationError):
         ReaderV5ProgressPut.model_validate(invalid)
+
+
+def test_incompatible_bookmarks_do_not_hide_other_items_or_trigger_writes() -> None:
+    position = json.loads(
+        (_FIXTURES_PATH / "reflowable-empty-highlight.json").read_text(encoding="utf-8")
+    )["position"]
+    presentation = json.dumps(position["presentation"])
+    locator = json.dumps(position["locator"])
+    now = datetime.now(UTC)
+    session = MagicMock(spec=Session)
+    session.execute.return_value.tuples.return_value = [
+        ("old-shape", "{}", locator, "old", now),
+        ("old-anchor", presentation, "[]", "old", now),
+        ("current", presentation, locator, "Chapter", now),
+    ]
+    records = SqlAlchemyReaderV5Repository(session).list_v5_bookmarks("u", "r")
+    valid = _bookmark_models(records)
+    assert [item.id for item in valid] == ["current"]
+    assert valid[0].position.locator == position["locator"]
+    session.execute.assert_called_once()
+    session.add.assert_not_called()
+    session.commit.assert_not_called()

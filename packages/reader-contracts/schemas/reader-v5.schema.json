@@ -204,6 +204,69 @@
         "createdAt": {"type": "string", "format": "date-time"}
       }
     },
+    "annotationAnchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["edition", "spine", "offset", "locator"],
+      "properties": {
+        "edition": {"type": "string", "minLength": 1},
+        "spine": {"type": "integer", "minimum": 0},
+        "offset": {"type": ["integer", "null"], "minimum": 0},
+        "locator": {"$ref": "#/$defs/opaqueLocator"}
+      }
+    },
+    "annotationValue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["anchor", "quote", "chapter", "color", "style", "body", "tags", "createdAt", "updatedAt"],
+      "properties": {
+        "anchor": {"$ref": "#/$defs/annotationAnchor"},
+        "quote": {"type": "string", "minLength": 1},
+        "chapter": {"type": "string"},
+        "color": {"type": "string", "enum": ["yellow", "green", "blue", "pink", "purple"]},
+        "style": {"type": "string", "enum": ["highlight", "underline", "wavy", "strike"]},
+        "body": {"type": "string"},
+        "tags": {"type": "array", "items": {"type": "string"}},
+        "createdAt": {"type": "integer", "description": "Creation time in Unix milliseconds."},
+        "updatedAt": {"type": "integer", "description": "Edit time in Unix milliseconds."}
+      }
+    },
+    "annotationMutation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "revision", "mutationId", "value"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "revision": {
+          "type": "integer", "minimum": 0,
+          "description": "Last observed revision of this note on PUT, zero for creation. The server assigns increasing revisions per user and resource."
+        },
+        "mutationId": {"type": "string", "minLength": 1},
+        "value": {
+          "description": "A null value records deletion of this ID.",
+          "oneOf": [{"$ref": "#/$defs/annotationValue"}, {"type": "null"}]
+        }
+      }
+    },
+    "libraryAnnotation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "bookId", "resourceId", "title", "quote", "chapter", "color", "style", "body", "tags", "createdAt", "updatedAt"],
+      "properties": {
+        "id": {"type": "string"},
+        "bookId": {"type": "string"},
+        "resourceId": {"type": "string"},
+        "title": {"type": "string"},
+        "quote": {"$ref": "#/$defs/annotationValue/properties/quote"},
+        "chapter": {"$ref": "#/$defs/annotationValue/properties/chapter"},
+        "color": {"$ref": "#/$defs/annotationValue/properties/color"},
+        "style": {"$ref": "#/$defs/annotationValue/properties/style"},
+        "body": {"$ref": "#/$defs/annotationValue/properties/body"},
+        "tags": {"$ref": "#/$defs/annotationValue/properties/tags"},
+        "createdAt": {"$ref": "#/$defs/annotationValue/properties/createdAt"},
+        "updatedAt": {"$ref": "#/$defs/annotationValue/properties/updatedAt"}
+      }
+    },
     "mutationReuseError": {
       "type": "object",
       "additionalProperties": false,
@@ -227,6 +290,8 @@
     {"$ref": "#/$defs/progressState"},
     {"$ref": "#/$defs/progressWriteSuccess"},
     {"$ref": "#/$defs/bookmark"},
+    {"$ref": "#/$defs/annotationMutation"},
+    {"$ref": "#/$defs/libraryAnnotation"},
     {"$ref": "#/$defs/mutationReuseError"}
   ]
 }

@@ -382,7 +382,7 @@ internal class ReadiumComicSession(
         if (source is RemoteComicReaderSource) emptySet() else setOf(ReaderControl.ComicQuality)
 
     override fun canApplyPreferences(updated: ReaderPreferences): Boolean {
-        if (updated == com.ermao.library.shared.modules.reader.resetReaderPreferences()) return true
+        if (updated == com.ermao.library.shared.modules.reader.ReaderStyleLibrary.reset(preferences.value)) return true
         val unavailable = unavailableControls(_preferences.value)
         return changedReaderControls(_preferences.value, updated).all { control ->
             com.ermao.library.shared.modules.reader.ReaderSettingsCatalog.resolveReaderControl(

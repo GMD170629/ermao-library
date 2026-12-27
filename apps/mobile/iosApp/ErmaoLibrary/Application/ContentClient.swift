@@ -566,6 +566,12 @@ struct BookDetailContent: Codable, Equatable, Sendable {
     }
 }
 
+protocol ReaderVolumeProviding: Sendable {
+    func readerVolumes(context: ContentRequestContext, bookID: String, cached: String?) async throws -> ErmaoShared.ReaderVolumeList?
+    func readerVolumeChapters(context: ContentRequestContext, bookID: String, resourceID: String,
+                              page: Int, cached: String?) async throws -> ErmaoShared.ReaderVolumeChapters?
+}
+
 protocol ContentClient: Sendable {
     func fetchContinueReading(context: ContentRequestContext) async throws -> ContinueReadingItem?
     func fetchRecentReading(context: ContentRequestContext, limit: Int) async throws -> [BookCard]

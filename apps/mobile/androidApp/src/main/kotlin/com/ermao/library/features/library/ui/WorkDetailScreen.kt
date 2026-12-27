@@ -31,9 +31,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -68,12 +66,10 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Source
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -107,7 +103,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.disabled
@@ -178,6 +173,8 @@ import com.ermao.library.shared.modules.workmanagement.ManagementTarget
 import com.ermao.library.shared.modules.workmanagement.domain.ManagedReadingStatus
 import com.ermao.library.ui.components.WarmPageActionMenu
 import com.ermao.library.ui.components.WarmPageChoice
+import com.ermao.library.ui.components.WarmSettingsCheckboxRow
+import com.ermao.library.ui.components.WarmSettingsRadioRow
 import com.ermao.library.ui.components.WarmPageEmptyState
 import com.ermao.library.ui.components.WarmPageErrorState
 import com.ermao.library.ui.components.WarmPageIconAction
@@ -738,13 +735,13 @@ private fun BookReadingProgressHeading(resourceTitle: String, isAudio: Boolean, 
     ) {
         Text(
             stringResource(if (isAudio) R.string.work_book_listening else R.string.work_book_reading, resourceTitle),
-            style = theme.typography.callout,
+            style = theme.typography.label,
             color = theme.colors.textSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).testTag("work-book-reading-resource"),
         )
-        Text(progressLabel, style = theme.typography.label)
+        Text(progressLabel, style = theme.typography.caption)
     }
 }
 
@@ -872,11 +869,7 @@ private fun WorkDetailActionRow(
                 testTag = "work-download-action",
             )
             WorkDetailQuickAction(
-                icon = when (readingStatus) {
-                    WorkReadingStatus.Finished -> Icons.Outlined.Check
-                    WorkReadingStatus.Reading -> Icons.AutoMirrored.Outlined.MenuBook
-                    WorkReadingStatus.Unread -> Icons.Outlined.RadioButtonUnchecked
-                },
+                icon = readingStatus.icon(),
                 label = stringResource(
                     when (readingStatus) {
                         WorkReadingStatus.Finished -> R.string.work_quick_reading_read
@@ -1037,8 +1030,8 @@ private fun WorkIdentityText(
                         }
                         else -> null
                     }
-                    metadataMessage?.let { Text(stringResource(it), style = theme.typography.body) }
-                    if (content.failedResourceImportCount > 0 || content.failedFileImportCount > 0) Text(stringResource(R.string.book_metadata_partial_import), style = theme.typography.body)
+                    metadataMessage?.let { Text(stringResource(it), style = theme.typography.label) }
+                    if (content.failedResourceImportCount > 0 || content.failedFileImportCount > 0) Text(stringResource(R.string.book_metadata_partial_import), style = theme.typography.label)
                 }
                 WorkDetailIdentityElement.Tags -> WorkIdentityTags(presentation.tags)
                 WorkDetailIdentityElement.ReadingStatus -> WorkIdentityStatus(
@@ -1090,7 +1083,7 @@ private fun WorkIdentityTags(tags: List<String>) {
         tags.forEach { tag ->
             Text(
                 text = tag,
-                style = theme.typography.label,
+                style = theme.typography.caption,
                 color = theme.colors.textSecondary,
                 maxLines = 1,
                 softWrap = false,
@@ -1112,7 +1105,7 @@ private fun WorkIdentityStatus(status: WorkDetailIdentityStatus) {
                 WorkDetailIdentityStatus.Finished -> R.string.work_identity_status_finished
             },
         ),
-        style = theme.typography.callout,
+        style = theme.typography.caption,
         color = theme.colors.actionAccent,
         modifier = Modifier.testTag("work-identity-status"),
     )
@@ -1135,9 +1128,9 @@ private fun FacetLink(
     ) {
         Text(
             label,
-            style = theme.typography.body,
+            style = theme.typography.label,
             color = theme.colors.textSecondary,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -1155,7 +1148,7 @@ private fun ReadingSummary(content: BookDetailContent, progressLabel: String) {
         currentPosition?.let { title ->
             Text(
                 stringResource(R.string.work_reading_position, title),
-                style = theme.typography.callout,
+                style = theme.typography.label,
                 color = theme.colors.textSecondary,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -1168,7 +1161,7 @@ private fun ReadingSummary(content: BookDetailContent, progressLabel: String) {
                 Text(
                     stringResource(R.string.work_reading_position, title),
                     modifier = Modifier.weight(1f),
-                    style = theme.typography.callout,
+                    style = theme.typography.label,
                     color = theme.colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1185,12 +1178,12 @@ private fun ReadingProgressHeading(progressLabel: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             stringResource(R.string.work_reading_progress),
-            style = theme.typography.callout,
+            style = theme.typography.label,
             color = theme.colors.textSecondary,
         )
         Text(
             progressLabel,
-            style = theme.typography.headline,
+            style = theme.typography.caption,
             modifier = Modifier.padding(start = theme.spacing.one),
         )
     }
@@ -1248,30 +1241,12 @@ private fun WorkMediaVerticalChoices(
             color = theme.colors.divider,
         )
         options.forEachIndexed { index, option ->
-            val isSelected = selected == option.value
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .selectable(
-                        selected = isSelected,
-                        role = Role.RadioButton,
-                        onClick = { onSelect(option.value) },
-                    )
-                    .heightIn(min = theme.components.controls.minimumTouchTarget)
-                    .testTag("work-media-${option.value}"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(theme.spacing.one),
-            ) {
-                Text(
-                    option.label,
-                    style = theme.typography.body,
-                    modifier = Modifier.weight(1f),
-                )
-                RadioButton(
-                    selected = isSelected,
-                    onClick = null,
-                )
-            }
+            WarmSettingsRadioRow(
+                label = option.label, selected = selected == option.value,
+                onClick = { onSelect(option.value) },
+                icon = option.icon, enabled = option.enabled,
+                modifier = Modifier.testTag("work-media-${option.value}"),
+            )
             if (index != options.lastIndex) {
                 HorizontalDivider(
                     thickness = theme.components.dividerThickness,
@@ -1617,7 +1592,7 @@ private fun WorkContentEntryCard(
                     Text(
                         item.displayTitle,
                         modifier = Modifier.weight(1f).semantics { contentDescription = item.title },
-                        style = theme.typography.body,
+                        style = theme.typography.gridTitle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1659,7 +1634,7 @@ private fun WorkContentEntryCard(
                 Column(Modifier.weight(1f)) {
                     Text(
                         item.displayTitle,
-                        style = theme.typography.body,
+                        style = theme.typography.headline,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.semantics { contentDescription = item.title },
@@ -1691,6 +1666,7 @@ private fun WorkContentEntryCard(
                         Icons.AutoMirrored.Filled.ArrowForward,
                         contentDescription = null,
                         tint = theme.colors.textSecondary,
+                        modifier = Modifier.size(theme.components.controls.iconSize),
                     )
                 }
             }
@@ -1845,7 +1821,7 @@ private fun WorkPagePreview(
             Text(
                 unit.title?.takeIf(String::isNotBlank)
                     ?: stringResource(R.string.work_resource_page_number, unit.metadata.pageNumber ?: unit.sortOrder + 1),
-                style = theme.typography.body,
+                style = theme.typography.gridTitle,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1981,7 +1957,7 @@ private fun SelectedResourceMetadata(resourceId: String, rows: List<WorkMetadata
                 Spacer(Modifier.weight(1f))
                 Text(
                     text = row.value,
-                    style = theme.typography.body,
+                    style = theme.typography.label,
                     maxLines = if (row.isFilePath) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.End,
@@ -2459,41 +2435,21 @@ internal fun WorkReadingStatusChoices(
     strings: WorkActionsSheetStrings,
     onSelect: (WorkReadingStatus) -> Unit,
 ) {
-    val theme = WarmPageThemeValues
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .selectableGroup()
-            .testTag("work-reading-status-choices"),
-    ) {
+    Column(Modifier.fillMaxWidth().selectableGroup().testTag("work-reading-status-choices")) {
         workReadingStatusChoices().forEach { status ->
-            val isSelected = status == selected
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = theme.components.controls.minimumTouchTarget)
-                    .selectable(
-                        selected = isSelected,
-                        role = Role.RadioButton,
-                        onClick = { onSelect(status) },
-                    )
-                    .testTag("work-reading-status-${status.name.lowercase(Locale.ROOT)}"),
-                horizontalArrangement = Arrangement.spacedBy(theme.spacing.one),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(
-                    selected = isSelected,
-                    onClick = null,
-                )
-                Text(
-                    text = strings.label(status),
-                    style = theme.typography.body,
-                    color = theme.colors.textPrimary,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            WarmSettingsRadioRow(
+                label = strings.label(status), selected = status == selected,
+                icon = status.icon(), onClick = { onSelect(status) },
+                modifier = Modifier.testTag("work-reading-status-${status.name.lowercase(Locale.ROOT)}"),
+            )
         }
     }
+}
+
+private fun WorkReadingStatus.icon() = when (this) {
+    WorkReadingStatus.Finished -> Icons.Outlined.CheckCircle
+    WorkReadingStatus.Reading -> Icons.AutoMirrored.Outlined.MenuBook
+    WorkReadingStatus.Unread -> Icons.Outlined.RadioButtonUnchecked
 }
 
 private fun WorkActionsSheetStrings.label(status: WorkReadingStatus): String = when (status) {
@@ -2625,26 +2581,12 @@ private fun ShelfPickerSheet(
                     state.shelves.forEach { shelf ->
                         val isSelected = shelf.id in state.selectedShelfIds
                         val editable = shelf.kind == com.ermao.library.shared.modules.shelf.domain.ShelfKind.Static
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = theme.components.controls.minimumTouchTarget)
-                                .toggleable(
-                                    value = isSelected,
-                                    enabled = editable && !state.isSavingShelves,
-                                    role = Role.Checkbox,
-                                    onValueChange = { onToggleShelf(shelf.id) },
-                                )
-                                .testTag("work-shelf-row-${shelf.id}"),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(
-                                checked = isSelected,
-                                onCheckedChange = null,
-                                enabled = editable && !state.isSavingShelves,
-                            )
-                            Text(shelf.name, style = theme.typography.body, modifier = Modifier.weight(1f))
-                        }
+                        WarmSettingsCheckboxRow(
+                            label = shelf.name, checked = isSelected, icon = Icons.AutoMirrored.Outlined.MenuBook,
+                            onCheckedChange = { onToggleShelf(shelf.id) },
+                            enabled = editable && !state.isSavingShelves,
+                            modifier = Modifier.testTag("work-shelf-row-${shelf.id}"),
+                        )
                     }
                     WarmPagePrimaryAction(
                         label = strings.save,

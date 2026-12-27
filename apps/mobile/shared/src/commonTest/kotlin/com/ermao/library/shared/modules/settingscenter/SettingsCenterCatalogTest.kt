@@ -8,6 +8,7 @@ class SettingsCenterCatalogTest {
         SettingsItemId.PROFILE,
         SettingsItemId.SECURITY,
         SettingsItemId.LANGUAGE,
+        SettingsItemId.READING_NOTES,
         SettingsItemId.EMAIL_KINDLE,
         SettingsItemId.KINDLE_QUEUE,
     )

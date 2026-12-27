@@ -13,6 +13,7 @@ struct OperationFeedbackAction: Identifiable {
     let id: String
     let title: LocalizedStringKey
     let role: Role
+    let systemImage: String?
     let accessibilityIdentifier: String?
     let perform: @MainActor () -> Void
 
@@ -20,12 +21,14 @@ struct OperationFeedbackAction: Identifiable {
         id: String,
         title: LocalizedStringKey,
         role: Role = .normal,
+        systemImage: String? = nil,
         accessibilityIdentifier: String? = nil,
         perform: @escaping @MainActor () -> Void
     ) {
         self.id = id
         self.title = title
         self.role = role
+        self.systemImage = systemImage
         self.accessibilityIdentifier = accessibilityIdentifier
         self.perform = perform
     }
@@ -64,6 +67,18 @@ final class OperationFeedbackPresenter: ObservableObject {
     }
 
     deinit { timerTask?.cancel() }
+
+    func presentQuickAction(
+        message: String,
+        id: String,
+        title: LocalizedStringKey,
+        systemImage: String,
+        perform: @escaping @MainActor () -> Void
+    ) {
+        let action = OperationFeedbackAction(id: id, title: title, systemImage: systemImage, perform: perform)
+        present(message: message, kind: .action, actions: [action],
+                retainedTimeoutMillis: ErmaoShared.OperationFeedbackPolicy.shared.quickActionMillis)
+    }
 
     @discardableResult
     func present(
@@ -198,10 +213,12 @@ struct OperationFeedbackOverlay: View {
 
         return layout {
             HStack(alignment: .firstTextBaseline, spacing: .space1) {
-                Image(systemName: iconName(for: feedback.kind))
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(iconColor(for: feedback.kind))
-                    .accessibilityHidden(true)
+                if feedback.actions.first?.systemImage == nil {
+                    Image(systemName: iconName(for: feedback.kind))
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(iconColor(for: feedback.kind))
+                        .accessibilityHidden(true)
+                }
                 Text(feedback.message)
                     .appTextStyle(.callout)
                     .foregroundStyle(theme.textPrimary)
@@ -241,11 +258,19 @@ struct OperationFeedbackOverlay: View {
                     action.perform()
                     presenter.dismiss(id: feedbackID)
                 } label: {
-                    Text(action.title)
-                        .appTextStyle(.label)
-                        .foregroundStyle(theme.actionAccent)
-                        .frame(minHeight: .iosMinimumTouchTarget)
-                        .contentShape(Rectangle())
+                    if let systemImage = action.systemImage {
+                        Label(action.title, systemImage: systemImage)
+                            .labelStyle(.iconOnly)
+                            .foregroundStyle(theme.actionAccent)
+                            .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                            .contentShape(Rectangle())
+                    } else {
+                        Text(action.title)
+                            .appTextStyle(.label)
+                            .foregroundStyle(theme.actionAccent)
+                            .frame(minHeight: .iosMinimumTouchTarget)
+                            .contentShape(Rectangle())
+                    }
                 }
                 .buttonStyle(.borderless)
                 .accessibilityIdentifier(action.accessibilityIdentifier ?? "operation.feedback.action.\(action.id)")

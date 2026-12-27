@@ -6,6 +6,7 @@ struct SecuritySettingsView: View {
         case password
     }
 
+    @Environment(\.appTheme) private var theme
     @ObservedObject var viewModel: SettingsViewModel
 
     @State private var tab: Tab = .account
@@ -22,10 +23,13 @@ struct SecuritySettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingsTabPicker("settings.security.title", selection: $tab) {
-                Text("settings.security.account.tab").tag(Tab.account)
-                Text("settings.security.password.tab").tag(Tab.password)
+            PanelSegments(palette: theme) {
+                PanelTab(title: "settings.security.account.tab", symbol: "person", selected: tab == .account,
+                         palette: theme) { tab = .account }
+                PanelTab(title: "settings.security.password.tab", symbol: "lock", selected: tab == .password,
+                         palette: theme) { tab = .password }
             }
+            .padding(.horizontal, .space2).padding(.top, .space1)
             .disabled(viewModel.isBusy)
 
             AppGroupedList {
@@ -36,25 +40,19 @@ struct SecuritySettingsView: View {
             }
         }
         .appGroupedCanvas()
-        .navigationTitle("settings.security.title")
-        .navigationBarTitleDisplayMode(.inline)
-        .settingsAlert(viewModel: viewModel)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                SettingsToolbarAction(
-                    currentSaveTitle,
-                    working: currentSaveIsWorking,
-                    disabled: currentSaveIsDisabled,
-                    action: saveCurrentTab
-                )
-            }
+        .safeAreaInset(edge: .bottom) {
+            SettingsBottomActionBar(currentSaveTitle, working: currentSaveIsWorking,
+                                    disabled: currentSaveIsDisabled, action: saveCurrentTab)
         }
+        .settingsAlert(viewModel: viewModel)
+        .appActionSheet(Text("settings.security.title"), parent: Text("tab.me"))
+        .presentationDetents([.large])
     }
 
     @ViewBuilder
     private var accountForm: some View {
         Section {
-            SettingsTextInputRow("me.account") {
+            SettingsTextInputRow("me.account", systemImage: "person") {
                 TextField("me.account", text: $account)
                     .labelsHidden()
                     .textContentType(.username)
@@ -63,7 +61,7 @@ struct SecuritySettingsView: View {
                     .autocorrectionDisabled()
                     .accessibilityHint(Text("settings.security.account.hint"))
             }
-            SettingsTextInputRow("settings.security.currentPassword") {
+            SettingsTextInputRow("settings.security.currentPassword", systemImage: "lock") {
                 SecureField("settings.security.currentPassword", text: $accountCurrentPassword, prompt: Text("common.required"))
                     .labelsHidden()
                     .textContentType(.password)
@@ -89,17 +87,17 @@ struct SecuritySettingsView: View {
     @ViewBuilder
     private var passwordForm: some View {
         Section {
-            SettingsTextInputRow("settings.security.currentPassword") {
+            SettingsTextInputRow("settings.security.currentPassword", systemImage: "lock") {
                 SecureField("settings.security.currentPassword", text: $currentPassword, prompt: Text("common.required"))
                     .labelsHidden()
                     .textContentType(.password)
             }
-            SettingsTextInputRow("settings.security.newPassword") {
+            SettingsTextInputRow("settings.security.newPassword", systemImage: "key") {
                 SecureField("settings.security.newPassword", text: $newPassword, prompt: Text("common.required"))
                     .labelsHidden()
                     .textContentType(.newPassword)
             }
-            SettingsTextInputRow("settings.security.confirmPassword") {
+            SettingsTextInputRow("settings.security.confirmPassword", systemImage: "checkmark.shield") {
                 SecureField("settings.security.confirmPassword", text: $confirmation, prompt: Text("common.required"))
                     .labelsHidden()
                     .textContentType(.newPassword)

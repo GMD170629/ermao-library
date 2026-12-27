@@ -2,7 +2,6 @@ package com.ermao.library.features.library.ui
 
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
@@ -12,6 +11,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -21,7 +21,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.ermao.library.features.content.model.WorksFilters
+import com.ermao.library.features.content.BookReadingFilterSheet
+import com.ermao.library.features.content.ReadingFilterOptions
 import com.ermao.library.ui.theme.WarmPageTheme
 import com.ermao.library.ui.components.WARM_PAGE_ACTION_LEADING_ICON_TEST_TAG
 import java.util.Locale
@@ -55,26 +56,19 @@ class LibraryFilterSheetTest {
                 LocalConfiguration provides configuration,
                 LocalDensity provides Density(deviceDensity.density, configuration.fontScale),
             ) {
-                val copy = resolveLibraryFilterSheetCopy()
                 WarmPageTheme(darkTheme = false) {
-                    FilterSheet(
-                        filters = WorksFilters(),
-                        copy = copy,
-                        onChange = {},
-                        onApply = {},
-                        onDismiss = {},
-                    )
+                    BookReadingFilterSheet(null, {}, {})
                 }
             }
         }
 
-        compose.onNodeWithText("Filter works").assertIsDisplayed()
+        compose.onNodeWithText("Reading status").assertIsDisplayed()
         compose.onNodeWithText("Cancel").assertDoesNotExist()
         compose.onNodeWithText("Clear all").assertDoesNotExist()
         compose.onNodeWithText("Changes take effect after you apply them.").assertDoesNotExist()
         compose.onNodeWithText("Apply").assertIsDisplayed()
         compose.onNodeWithTag(WARM_PAGE_ACTION_LEADING_ICON_TEST_TAG, useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("筛选作品").assertDoesNotExist()
+        compose.onNodeWithText("阅读状态").assertDoesNotExist()
     }
 
     @Test
@@ -83,13 +77,7 @@ class LibraryFilterSheetTest {
         var cancelled = 0
         compose.setContent {
             WarmPageTheme {
-                FilterSheet(
-                    filters = WorksFilters(),
-                    copy = englishFilterSheetCopy(),
-                    onChange = {},
-                    onApply = { applied++ },
-                    onDismiss = { cancelled++ },
-                )
+                BookReadingFilterSheet(null, { applied++ }, { cancelled++ })
             }
         }
         compose.onNodeWithTag("library-filter-apply").assertIsDisplayed().performClick()
@@ -114,21 +102,15 @@ class LibraryFilterSheetTest {
                     Box(
                         modifier = Modifier
                             .width(411.dp)
-                            .height(560.dp),
+                            .height(210.dp),
                     ) {
-                        LibraryFilterSheetContent(
-                            filters = WorksFilters(),
-                            copy = englishFilterSheetCopy(),
-                            onChange = {},
-                            onApply = {},
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        ReadingFilterOptions(null) {}
                     }
                 }
             }
         }
 
-        compose.onNodeWithTag("library-filter-title").assertIsDisplayed()
+        compose.onNodeWithTag("book-filter-all").assertIsDisplayed().assertIsSelected()
         val initialApplyTop = compose.onNodeWithTag("library-filter-apply")
             .assertIsDisplayed()
             .getUnclippedBoundsInRoot()
@@ -136,7 +118,7 @@ class LibraryFilterSheetTest {
 
         compose.onNodeWithText("Downloaded").assertDoesNotExist()
 
-        compose.onNodeWithTag("library-filter-title").assertIsDisplayed()
+        compose.onNodeWithTag("book-filter-Finished").performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
         val scrolledApplyTop = compose.onNodeWithTag("library-filter-apply")
             .assertIsDisplayed()
             .getUnclippedBoundsInRoot()
@@ -164,29 +146,14 @@ class LibraryFilterSheetTest {
                             .width(320.dp)
                             .height(360.dp),
                     ) {
-                        LibraryFilterSheetContent(
-                            filters = WorksFilters(),
-                            copy = englishFilterSheetCopy(),
-                            onChange = {},
-                            onApply = {},
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        ReadingFilterOptions(null) {}
                     }
                 }
             }
         }
 
-        compose.onNodeWithText("Finished").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("book-filter-Finished").performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
         compose.onNodeWithTag("library-filter-apply")
             .assertIsDisplayed()
     }
 }
-
-private fun englishFilterSheetCopy(): LibraryFilterSheetCopy = LibraryFilterSheetCopy(
-    title = "Filter works",
-    readingHeading = "Reading status",
-    unread = "Unread",
-    reading = "Reading",
-    finished = "Finished",
-    applyAction = "Apply",
-)

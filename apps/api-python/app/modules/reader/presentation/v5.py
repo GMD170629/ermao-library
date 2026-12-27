@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Annotated, Literal, Never, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response, UploadFile
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
@@ -43,6 +43,10 @@ from app.modules.publications.public import (
     PublicationResourceNotFoundError,
     PublicationResourceTooLargeError,
     PublicationUnsupportedError,
+)
+from app.modules.reader.application.annotations import (
+    AnnotationContent,
+    AnnotationRecord,
 )
 from app.modules.reader.application.dto import ReaderAccessScope, ReaderResourceDto
 from app.modules.reader.application.resource_reader_v5 import (
@@ -89,7 +93,26 @@ from app.modules.reader.presentation.common_schemas import (
     ReaderResourceSummary,
     ReaderSourceFormat,
 )
+from app.modules.reader.presentation.preference_schemas import (
+    FileId,
+    ReaderDeviceInfo,
+    ReaderDeviceMissingFiles,
+    ReaderDeviceResponse,
+    ReaderDevices,
+    ReaderDeviceSettings,
+    ReaderFileStored,
+    ReaderPreferencePatch,
+    ReaderPreferenceResponse,
+)
 from app.modules.reader.presentation.v5_schemas import (
+    AnnotationAnchor,
+    AnnotationChanges,
+    AnnotationMutation,
+    AnnotationResponse,
+    AnnotationValue,
+    LibraryAnnotations,
+    LibraryAnnotationsResponse,
+    LibraryAnnotationSummary,
     ReaderV5Bookmark,
     ReaderV5BookmarksData,
     ReaderV5BookmarksReplaceRequest,
@@ -268,6 +291,17 @@ def _bookmark_model(bookmark: ReaderV5BookmarkDto) -> ReaderV5Bookmark:
         label=bookmark.label,
         createdAt=bookmark.created_at,
     )
+
+
+def _bookmark_models(bookmarks: list[ReaderV5BookmarkDto]) -> list[ReaderV5Bookmark]:
+    result: list[ReaderV5Bookmark] = []
+    for bookmark in bookmarks:
+        try:
+            result.append(_bookmark_model(bookmark))
+        except (TypeError, ValueError) as error:
+            # Only the wire boundary opens the opaque JSON envelope.
+            capture_exception(error, level="debug")
+    return result
 
 
 def _snapshot(progress: ReaderV5ProgressDto) -> ReaderV5ProgressSnapshot:
@@ -735,6 +769,305 @@ def get_progress_v5(
     )
 
 
+def _preferences(
+    resource_id: str,
+    request: Request,
+    db: DatabaseSession,
+    settings: ApplicationSettings,
+    payload: ReaderPreferencePatch,
+) -> ReaderPreferenceResponse:
+    actor = authorization_context(db, _current_user(db, request, settings))
+    try:
+        defaults, book = _service(request, db, settings).reader_preferences(
+            actor,
+            resource_id,
+            json.dumps(payload.defaults, ensure_ascii=False)
+            if payload.defaults is not None
+            else None,
+            json.dumps(payload.book, ensure_ascii=False)
+            if payload.book is not None
+            else None,
+        )
+    except ReaderV5ResourceNotFound as error:
+        capture_exception(error)
+        _raise_service_error(error)
+    return ReaderPreferenceResponse(
+        ok=True,
+        data=ReaderPreferencePatch(
+            defaults=json.loads(defaults) if defaults is not None else None,
+            book=json.loads(book) if book is not None else None,
+        ),
+    )
+
+
+@router.get(
+    "/resources/{resource_id}/preferences", response_model=ReaderPreferenceResponse
+)
+def get_reader_preferences(
+    resource_id: str,
+    request: Request,
+    db: DatabaseSession,
+    settings: ApplicationSettings,
+) -> Annotated[
+    ReaderPreferenceResponse,
+    ErrorResponses(
+        ReaderV5UnauthorizedError, ReaderV5NotFoundError, ReaderV5ValidationError
+    ),
+]:
+    return _preferences(resource_id, request, db, settings, ReaderPreferencePatch())
+
+
+@router.put(
+    "/resources/{resource_id}/preferences", response_model=ReaderPreferenceResponse
+)
+def update_reader_preferences(
+    resource_id: str,
+    request: Request,
+    db: DatabaseSession,
+    settings: ApplicationSettings,
+    payload: ReaderPreferencePatch,
+) -> Annotated[
+    ReaderPreferenceResponse,
+    ErrorResponses(
+        ReaderV5UnauthorizedError, ReaderV5NotFoundError, ReaderV5ValidationError
+    ),
+]:
+    return _preferences(resource_id, request, db, settings, payload)
+
+
+@router.get("/device-settings", response_model=ReaderDevices)
+def list_device_settings(
+    request: Request, db: DatabaseSession, settings: ApplicationSettings
+) -> ReaderDevices:
+    user = _current_user(db, request, settings)
+    rows = _service(request, db, settings).preference_devices(user.id)
+    return ReaderDevices(
+        ok=True,
+        data=[
+            ReaderDeviceInfo(id=key, name=name, updated=updated)
+            for key, name, updated in rows
+        ],
+    )
+
+
+@router.get("/device-settings/{device_id}", response_model=ReaderDeviceResponse)
+def get_device_settings(
+    device_id: FileId,
+    request: Request,
+    db: DatabaseSession,
+    settings: ApplicationSettings,
+) -> ReaderDeviceResponse:
+    user = _current_user(db, request, settings)
+    payload = _service(request, db, settings).device_settings(user.id, device_id)
+    if payload is None:
+        raise _not_found()
+    return ReaderDeviceResponse(
+        ok=True, data=ReaderDeviceSettings.model_validate_json(payload)
+    )
+
+
+@router.put("/device-settings/{device_id}", response_model=ReaderDeviceMissingFiles)
+def put_device_settings(
+    device_id: FileId,
+    payload: ReaderDeviceSettings,
+    request: Request,
+    db: DatabaseSession,
+    settings: ApplicationSettings,
+) -> ReaderDeviceMissingFiles:
+    user = _current_user(db, request, settings)
+    values = payload.values
+    assets = set()
+    for key, field in (("fonts", "id"), ("themes", "backgroundId")):
+        items = values.get("epub.personal." + key)
+        if isinstance(items, list):
+            for item in items:
+                if (
+                    isinstance(item, dict)
+                    and isinstance(asset := item.get(field), str)
+                    and asset
+                ):
+                    assets.add(asset)
+    paper = values.get("epub.personal.paperImage")
+    if isinstance(paper, str) and paper:
+        assets.add(paper)
+    missing = _service(request, db, settings).save_device_settings(
+        user.id,
+        device_id,
+        json.dumps(payload.model_dump(), sort_keys=True, ensure_ascii=False),
+        assets,
+    )
+    return ReaderDeviceMissingFiles(ok=True, data=missing)
+
+
+@router.put("/preference-files/{asset_id}", response_model=ReaderFileStored)
+def put_preference_file(
+    asset_id: FileId,
+    file: UploadFile,
+    request: Request,
+    db: DatabaseSession,
+    settings: ApplicationSettings,
+) -> Annotated[
+    ReaderFileStored,
+    ErrorResponses(ReaderV5UnauthorizedError, ReaderV5ValidationError),
+]:
+    user = _current_user(db, request, settings)
+    _service(request, db, settings).store_reader_preference_file(
+        user.id, asset_id, file.file.read()
+    )
+    return ReaderFileStored(ok=True, data=True)
+
+
+@router.get(
+    "/preference-files/{asset_id}", response_class=ReaderV5PublicationResourceResponse
+)
+def get_preference_file(
+    asset_id: FileId,
+    request: Request,
+    db: DatabaseSession,
+    settings: ApplicationSettings,
+) -> Response:
+    user = _current_user(db, request, settings)
+    payload = _service(request, db, settings).reader_preference_file(user.id, asset_id)
+    if payload is None:
+        raise _not_found()
+    return Response(
+        content=payload,
+        media_type="application/octet-stream",
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+def _annotation_model(row: AnnotationRecord) -> AnnotationMutation:
+    content = row.value
+    value = None
+    if content is not None:
+        value = AnnotationValue(
+            anchor=AnnotationAnchor(
+                edition=content.edition,
+                spine=content.spine,
+                offset=content.offset,
+                locator=json.loads(content.locator.serialized),
+            ),
+            **json.loads(content.summary_json),
+        )
+    return AnnotationMutation(
+        id=row.id, revision=row.revision, mutationId=row.mutation_id, value=value
+    )
+
+
+@router.get(
+    "/resources/{resource_id}/annotations",
+    response_model=AnnotationResponse,
+    response_model_by_alias=True,
+)
+def list_annotations_v5(
+    resource_id: str,
+    request: Request,
+    db: DatabaseSession,
+    settings: ApplicationSettings,
+    after: Annotated[int, Query(ge=0)] = 0,
+) -> Annotated[
+    AnnotationResponse,
+    ErrorResponses(
+        ReaderV5UnauthorizedError, ReaderV5NotFoundError, ReaderV5ValidationError
+    ),
+]:
+    actor = authorization_context(db, _current_user(db, request, settings))
+    try:
+        rows = _service(request, db, settings).list_annotations(
+            actor, resource_id, after
+        )
+    except ReaderV5ResourceNotFound as error:
+        capture_exception(error)
+        _raise_service_error(error)
+    return AnnotationResponse(
+        ok=True, data=AnnotationChanges(items=[_annotation_model(row) for row in rows])
+    )
+
+
+@router.put(
+    "/resources/{resource_id}/annotations",
+    response_model=AnnotationResponse,
+    response_model_by_alias=True,
+)
+def save_annotation_v5(
+    resource_id: str,
+    payload: AnnotationMutation,
+    request: Request,
+    db: DatabaseSession,
+    settings: ApplicationSettings,
+) -> Annotated[
+    AnnotationResponse,
+    ErrorResponses(
+        ReaderV5UnauthorizedError, ReaderV5NotFoundError, ReaderV5ValidationError
+    ),
+]:
+    actor = authorization_context(db, _current_user(db, request, settings))
+    value = payload.value
+    content = (
+        None
+        if value is None
+        else AnnotationContent(
+            edition=value.anchor.edition,
+            spine=value.anchor.spine,
+            offset=value.anchor.offset,
+            locator=OpaqueLocator.from_object(value.anchor.locator),
+            summary_json=value.model_dump_json(by_alias=True, exclude={"anchor"}),
+        )
+    )
+    change = AnnotationRecord(
+        payload.id, payload.revision, payload.mutation_id, content
+    )
+    try:
+        current = _service(request, db, settings).save_annotation(
+            actor, resource_id, change
+        )
+    except ReaderV5ResourceNotFound as error:
+        capture_exception(error)
+        _raise_service_error(error)
+    return AnnotationResponse(
+        ok=True,
+        data=AnnotationChanges(
+            items=[] if current is None else [_annotation_model(current)]
+        ),
+    )
+
+
+@router.get(
+    "/annotations",
+    response_model=LibraryAnnotationsResponse,
+    response_model_by_alias=True,
+)
+def library_annotations_v5(
+    request: Request,
+    db: DatabaseSession,
+    settings: ApplicationSettings,
+) -> Annotated[
+    LibraryAnnotationsResponse,
+    ErrorResponses(ReaderV5UnauthorizedError, ReaderV5ValidationError),
+]:
+    actor = authorization_context(db, _current_user(db, request, settings))
+    rows = _service(request, db, settings).library_annotations(actor)
+    return LibraryAnnotationsResponse(
+        ok=True,
+        data=LibraryAnnotations(
+            items=[
+                LibraryAnnotationSummary(
+                    id=row.id,
+                    bookId=row.book_id,
+                    resourceId=row.resource_id,
+                    title=row.title,
+                    **json.loads(row.summary_json),
+                )
+                for row in rows
+            ]
+        ),
+    )
+
+
 @router.get(
     "/resources/{resource_id}/bookmarks",
     response_model=ReaderV5BookmarksResponse,
@@ -772,9 +1105,7 @@ def list_bookmarks_v5(
         _raise_service_error(error)
     return ReaderV5BookmarksResponse(
         ok=True,
-        data=ReaderV5BookmarksData(
-            bookmarks=[_bookmark_model(bookmark) for bookmark in bookmarks]
-        ),
+        data=ReaderV5BookmarksData(bookmarks=_bookmark_models(bookmarks)),
     )
 
 
@@ -827,9 +1158,7 @@ def replace_bookmarks_v5(
         _raise_service_error(error)
     return ReaderV5BookmarksResponse(
         ok=True,
-        data=ReaderV5BookmarksData(
-            bookmarks=[_bookmark_model(bookmark) for bookmark in bookmarks]
-        ),
+        data=ReaderV5BookmarksData(bookmarks=_bookmark_models(bookmarks)),
     )
 
 

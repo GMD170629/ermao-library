@@ -6,6 +6,9 @@ final class AdministrativeSettingsStore: ObservableObject {
     @Published private(set) var operationInFlight: String?
     @Published private(set) var notice: AdministrativeNotice?
     @Published private(set) var directorySelection: AdministrativeDirectorySelection?
+    @Published private(set) var userRevision = 0
+
+    func userListChanged() { userRevision += 1 }
 
     let client: any AdministrativeSettingsClient
     let permissions: AdministrativePermission
@@ -71,19 +74,20 @@ final class AdministrativeSettingsStore: ObservableObject {
 
     func performValue<Value: Sendable>(
         id: String,
-        success: AdministrativeCopyKey = .saved,
+        success: AdministrativeCopyKey? = .saved,
         operation: @escaping @Sendable () async throws -> Value
     ) async -> AdministrativeOperationResult<Value> {
         guard operationInFlight == nil else { return .cancelled }
         let request = beginRequest(scope: "operation")
         operationInFlight = id
         defer {
-            if isCurrent(request, scope: "operation") { operationInFlight = nil }
+            // A cancelled child sheet still owns its operation until this request finishes.
+            if generations["operation"] == request { operationInFlight = nil }
         }
         do {
             let value = try await operation()
             guard isCurrent(request, scope: "operation") else { return .cancelled }
-            notice = AdministrativeNotice(style: .success, message: copy[success])
+            if let success { notice = AdministrativeNotice(style: .success, message: copy[success]) }
             return .success(value)
         } catch is CancellationError {
             return .cancelled
@@ -129,6 +133,14 @@ final class AdministrativeSettingsStore: ObservableObject {
             handle(map(error))
             return nil
         }
+    }
+
+    // Several layers can be mounted together. The foreground layer hands a success to
+    // the app feedback presenter once, which keeps its lifetime across sheet dismissal.
+    func takeSuccessNotice() -> AdministrativeNotice? {
+        guard let value = notice, value.style == .success else { return nil }
+        notice = nil
+        return value
     }
 
     func replaceNotice(_ notice: AdministrativeNotice?) {

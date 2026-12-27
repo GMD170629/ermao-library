@@ -3,6 +3,9 @@ import type { ReaderProgress, ReaderSettings } from '../reader-shell';
 
 export function preferencesToReaderSettings(preferences: ReaderPreferences): ReaderSettings {
   return {
+    design: preferences.epub.design,
+    personal: preferences.epub.personal,
+    comfort: preferences.epub.comfort,
     speech: preferences.speech,
     theme: preferences.appearance.theme,
     manualTheme: preferences.appearance.theme,
@@ -78,6 +81,9 @@ export function readerSettingsToPreferences(settings: ReaderSettings): ReaderPre
       pageTurnAnimation: settings.ebookPageTurnAnimation,
       spreadMode: settings.ebookSpreadMode,
       flow: settings.ebookFlow,
+      design: settings.design,
+      personal: settings.personal,
+      comfort: settings.comfort,
       typography: {
         paragraphIndent: settings.paragraphIndent,
         paragraphSpacing: settings.paragraphSpacing,

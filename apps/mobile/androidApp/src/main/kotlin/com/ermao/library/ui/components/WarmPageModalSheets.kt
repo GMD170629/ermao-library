@@ -41,6 +41,7 @@ fun WarmPageModalBottomSheet(
     skipPartiallyExpanded: Boolean = false,
     onDismissCompleted: (() -> Unit)? = null,
     canDismiss: () -> Boolean = { true },
+    showSystemBars: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val theme = WarmPageThemeValues
@@ -82,13 +83,14 @@ fun WarmPageModalBottomSheet(
         modifier = modifier,
         sheetState = sheetState,
         containerColor = theme.colors.surface,
+        contentColor = theme.colors.textPrimary,
         properties = ModalBottomSheetProperties(
             isAppearanceLightStatusBars = useDarkSystemBarIcons,
             isAppearanceLightNavigationBars = useDarkSystemBarIcons,
         ),
     ) {
         CompositionLocalProvider(LocalWarmPageModalSheetDismiss provides requestDismiss) {
-            KeepModalSystemBarsVisible(useDarkSystemBarIcons)
+            if (showSystemBars) KeepModalSystemBarsVisible(useDarkSystemBarIcons)
             content()
         }
     }

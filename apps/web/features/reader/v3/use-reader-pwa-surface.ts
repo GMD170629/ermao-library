@@ -1,8 +1,7 @@
 'use client';
 
-import type { ReaderTheme } from '@shuku/reader-core';
 import { useLayoutEffect } from 'react';
-import { readerThemeSurfaces } from '../reader-theme';
+import type { readerTextSurface } from '../reader-theme';
 
 function ensureMeta(name: string) {
   const existing = document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`);
@@ -14,9 +13,8 @@ function ensureMeta(name: string) {
 }
 
 /** Keeps the iOS standalone chrome and safe-area canvas on the active reader theme. */
-export function useReaderPwaSurface(theme: ReaderTheme) {
+export function useReaderPwaSurface({ background, colorScheme, statusBarStyle }: ReturnType<typeof readerTextSurface>) {
   useLayoutEffect(() => {
-    const themeSurface = readerThemeSurfaces[theme];
     const previousHtmlBackground = document.documentElement.style.backgroundColor;
     const previousBodyBackground = document.body.style.backgroundColor;
     const previousColorScheme = document.documentElement.style.colorScheme;
@@ -28,19 +26,19 @@ export function useReaderPwaSurface(theme: ReaderTheme) {
     const previousStatusBarStyle = statusBarMeta.content;
 
     function applySurface() {
-      document.documentElement.style.backgroundColor = themeSurface.background;
-      document.body.style.backgroundColor = themeSurface.background;
-      document.documentElement.style.colorScheme = themeSurface.colorScheme;
+      document.documentElement.style.backgroundColor = background;
+      document.body.style.backgroundColor = background;
+      document.documentElement.style.colorScheme = colorScheme;
       const currentThemeColorMetas = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
       const targetThemeColorMetas = currentThemeColorMetas.length > 0
         ? currentThemeColorMetas
         : [ensureMeta('theme-color').meta];
       targetThemeColorMetas.forEach((meta) => {
-        if (meta.content !== themeSurface.background) meta.setAttribute('content', themeSurface.background);
+        if (meta.content !== background) meta.setAttribute('content', background);
       });
       const currentStatusBarMeta = ensureMeta('apple-mobile-web-app-status-bar-style').meta;
-      if (currentStatusBarMeta.content !== themeSurface.statusBarStyle) {
-        currentStatusBarMeta.setAttribute('content', themeSurface.statusBarStyle);
+      if (currentStatusBarMeta.content !== statusBarStyle) {
+        currentStatusBarMeta.setAttribute('content', statusBarStyle);
       }
     }
 
@@ -64,5 +62,5 @@ export function useReaderPwaSurface(theme: ReaderTheme) {
       if (createdStatusBarMeta) statusBarMeta.remove();
       else statusBarMeta.setAttribute('content', previousStatusBarStyle);
     };
-  }, [theme]);
+  }, [background, colorScheme, statusBarStyle]);
 }

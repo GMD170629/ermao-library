@@ -6,23 +6,6 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class LibraryScope { Books, Series, Authors }
 
-@Serializable
-enum class ContentSort { RecentAdded, RecentReading, Title, Author }
-
-@Serializable
-enum class ContentViewMode { Grid, List }
-
-@Serializable
-enum class ReadingFilter { Unread, Reading, Finished }
-
-@Immutable
-@Serializable
-data class WorksFilters(
-    val reading: ReadingFilter? = null,
-) {
-    val count: Int get() = if (reading == null) 0 else 1
-}
-
 @Immutable
 @Serializable
 data class BookCard(

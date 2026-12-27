@@ -70,6 +70,9 @@ test('normalizes a partial V6 preference snapshot and invalid current values', (
       spreadMode: 'single',
       pageTurnAnimation: 'off',
       flow: 'paginated',
+      comfort: DEFAULT_READER_PREFERENCES.epub.comfort,
+      design: DEFAULT_READER_PREFERENCES.epub.design,
+      personal: DEFAULT_READER_PREFERENCES.epub.personal,
       typography: {
         paragraphIndent: 2,
         paragraphSpacing: 0,

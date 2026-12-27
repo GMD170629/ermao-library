@@ -17,8 +17,21 @@
 		A30000000000000000000007 /* IosAudioPlaybackViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30000000000000000000007 /* IosAudioPlaybackViews.swift */; };
 		A30000000000000000000008 /* IosAudioComposition.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30000000000000000000008 /* IosAudioComposition.swift */; };
 		B9A100000000000000000001 /* NativeBookManagement.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9A100000000000000000001 /* NativeBookManagement.swift */; };
+		C01100000000000000010001 /* IosReaderStyleLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000010001 /* IosReaderStyleLibrary.swift */; };
+		C01100000000000000060002 /* IosReaderComfortControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000060002 /* IosReaderComfortControls.swift */; };
+		C01100000000000000060001 /* IosReaderComfort.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000060001 /* IosReaderComfort.swift */; };
+		C01100000000000000010002 /* IosReaderTextNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000010002 /* IosReaderTextNavigation.swift */; };
+		C01100000000000000010003 /* IosReaderTextContents.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000010003 /* IosReaderTextContents.swift */; };
+		C01100000000000000010004 /* IosReaderVolumes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000010004 /* IosReaderVolumes.swift */; };
+		C01100000000000000010005 /* IosReaderBookSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000010005 /* IosReaderBookSearch.swift */; };
+		C01100000000000000010006 /* IosReaderTextTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000010006 /* IosReaderTextTools.swift */; };
+		C01100000000000000010007 /* IosReaderSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000010007 /* IosReaderSearchView.swift */; };
+		C01100000000000000010008 /* IosReaderAnnotationEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000010008 /* IosReaderAnnotationEditor.swift */; };
+		C01100000000000000010091 /* IosReaderQuoteDesigner.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000010091 /* IosReaderQuoteDesigner.swift */; };
+		C01100000000000000010009 /* IosReaderNotebookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000010009 /* IosReaderNotebookView.swift */; };
 		C01100000000000000000004 /* IosReaderControlAdapters.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000000004 /* IosReaderControlAdapters.swift */; };
 		C01100000000000000000003 /* IosReaderControlSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000000003 /* IosReaderControlSheets.swift */; };
+		C01100000000000000000005 /* IosReaderSettingControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000000005 /* IosReaderSettingControls.swift */; };
 		C01100000000000000000002 /* IosReaderControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000000002 /* IosReaderControls.swift */; };
 		C01100000000000000000001 /* IosReaderControlSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000000001 /* IosReaderControlSession.swift */; };
 		B2A100000000000000000004 /* ShelfCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2A100000000000000000004 /* ShelfCatalogTests.swift */; };
@@ -34,6 +47,7 @@
 		B00500000000000000000005 /* AppRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00500000000000000000005 /* AppRootView.swift */; };
 		B00600000000000000000006 /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00600000000000000000006 /* AppTheme.swift */; };
 		B00700000000000000000007 /* BrandedControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00700000000000000000007 /* BrandedControls.swift */; };
+		CB1000000000000000002001 /* AppActionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF1000000000000000002001 /* AppActionSheet.swift */; };
 		B00800000000000000000008 /* ServerFlowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00800000000000000000008 /* ServerFlowView.swift */; };
 		B00900000000000000000009 /* AddServerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00900000000000000000009 /* AddServerView.swift */; };
 		B01000000000000000000010 /* TLSRiskView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F01000000000000000000010 /* TLSRiskView.swift */; };
@@ -57,12 +71,14 @@
 		B04300000000000000000043 /* AuthenticatedCoverCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = F04300000000000000000043 /* AuthenticatedCoverCache.swift */; };
 		B04400000000000000000044 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F04400000000000000000044 /* HomeView.swift */; };
 		B04500000000000000000045 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F04500000000000000000045 /* LibraryView.swift */; };
+		CB1000000000000000002002 /* BookDisplayPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF1000000000000000002002 /* BookDisplayPanel.swift */; };
 		B04600000000000000000046 /* FacetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F04600000000000000000046 /* FacetView.swift */; };
 		B04700000000000000000047 /* WorkDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F04700000000000000000047 /* WorkDetailView.swift */; };
 		B04710000000000000000047 /* MultiDownloadSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F04710000000000000000047 /* MultiDownloadSheet.swift */; };
 		B04720000000000000000047 /* BookDetailScrollView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F04720000000000000000047 /* BookDetailScrollView.swift */; };
 		BA0100000000000000000001 /* WorkManagementStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0100000000000000000001 /* WorkManagementStore.swift */; };
 		B04800000000000000000048 /* SharedContentClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F04800000000000000000048 /* SharedContentClient.swift */; };
+		CB1000000000000000002003 /* BookDisplayPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF1000000000000000002003 /* BookDisplayPreferences.swift */; };
 		BDAA31000000000000000001 /* KotlinByteArrayData.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDAA31000000000000000001 /* KotlinByteArrayData.swift */; };
 		B04800000000000000000049 /* SharedShelfClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F04800000000000000000049 /* SharedShelfClient.swift */; };
 		B04900000000000000000049 /* ContentUITestFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = F04900000000000000000049 /* ContentUITestFixture.swift */; };
@@ -134,6 +150,7 @@
 		BE2100000000000000000021 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = FE2100000000000000000021 /* InfoPlist.xcstrings */; };
 		B02200000000000000000022 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F02200000000000000000022 /* PrivacyInfo.xcprivacy */; };
 		B12400000000000000000124 /* ReaderFonts in Resources */ = {isa = PBXBuildFile; fileRef = F12400000000000000000124 /* ReaderFonts */; };
+		C23500000000000000000235 /* reader-quote-art-v1.jpg in Resources */ = {isa = PBXBuildFile; fileRef = D23500000000000000000235 /* reader-quote-art-v1.jpg */; };
 		B03000000000000000000030 /* SessionStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F03000000000000000000030 /* SessionStoreTests.swift */; };
 		B03100000000000000000031 /* PersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F03100000000000000000031 /* PersistenceTests.swift */; };
 		B03200000000000000000032 /* LocalizationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F03200000000000000000032 /* LocalizationTests.swift */; };
@@ -196,6 +213,8 @@
 	C22300000000000000000223 /* reader-normalization-v4.json in Resources */ = {isa = PBXBuildFile; fileRef = D22300000000000000000223; };
 	C22400000000000000000224 /* reader-normalization-v4.sha256 in Resources */ = {isa = PBXBuildFile; fileRef = D22400000000000000000224; };
 		C22500000000000000000225 /* reader-v5-reflowable-empty-highlight.json in Resources */ = {isa = PBXBuildFile; fileRef = D22500000000000000000225; };
+		C23300000000000000000233 /* reader-text-search-v1.json in Resources */ = {isa = PBXBuildFile; fileRef = D23300000000000000000233; };
+		C23400000000000000000234 /* reader-annotations-v1.json in Resources */ = {isa = PBXBuildFile; fileRef = D23400000000000000000234; };
 		C22600000000000000000226 /* reader-v5-pdf.json in Resources */ = {isa = PBXBuildFile; fileRef = D22600000000000000000226; };
 		C22700000000000000000227 /* reader-v5-comic.json in Resources */ = {isa = PBXBuildFile; fileRef = D22700000000000000000227; };
 		C22800000000000000000228 /* reader-v5-audio.json in Resources */ = {isa = PBXBuildFile; fileRef = D22800000000000000000228; };
@@ -232,8 +251,21 @@
 		C30000000000000000000007 /* IosAudioPlaybackViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosAudioPlaybackViews.swift; sourceTree = "<group>"; };
 		C30000000000000000000008 /* IosAudioComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosAudioComposition.swift; sourceTree = "<group>"; };
 		F9A100000000000000000001 /* NativeBookManagement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeBookManagement.swift; sourceTree = "<group>"; };
+		C01200000000000000010001 /* IosReaderStyleLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderStyleLibrary.swift; sourceTree = "<group>"; };
+		C01200000000000000060002 /* IosReaderComfortControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderComfortControls.swift; sourceTree = "<group>"; };
+		C01200000000000000060001 /* IosReaderComfort.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderComfort.swift; sourceTree = "<group>"; };
+		C01200000000000000010002 /* IosReaderTextNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderTextNavigation.swift; sourceTree = "<group>"; };
+		C01200000000000000010003 /* IosReaderTextContents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderTextContents.swift; sourceTree = "<group>"; };
+		C01200000000000000010004 /* IosReaderVolumes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderVolumes.swift; sourceTree = "<group>"; };
+		C01200000000000000010005 /* IosReaderBookSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderBookSearch.swift; sourceTree = "<group>"; };
+		C01200000000000000010006 /* IosReaderTextTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderTextTools.swift; sourceTree = "<group>"; };
+		C01200000000000000010007 /* IosReaderSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderSearchView.swift; sourceTree = "<group>"; };
+		C01200000000000000010008 /* IosReaderAnnotationEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderAnnotationEditor.swift; sourceTree = "<group>"; };
+		C01200000000000000010091 /* IosReaderQuoteDesigner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderQuoteDesigner.swift; sourceTree = "<group>"; };
+		C01200000000000000010009 /* IosReaderNotebookView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderNotebookView.swift; sourceTree = "<group>"; };
 		C01200000000000000000004 /* IosReaderControlAdapters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderControlAdapters.swift; sourceTree = "<group>"; };
 		C01200000000000000000003 /* IosReaderControlSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderControlSheets.swift; sourceTree = "<group>"; };
+		C01200000000000000000005 /* IosReaderSettingControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderSettingControls.swift; sourceTree = "<group>"; };
 		C01200000000000000000002 /* IosReaderControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderControls.swift; sourceTree = "<group>"; };
 		C01200000000000000000001 /* IosReaderControlSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderControlSession.swift; sourceTree = "<group>"; };
 		F2A100000000000000000004 /* ShelfCatalogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfCatalogTests.swift; sourceTree = "<group>"; };
@@ -249,6 +281,7 @@
 		F00500000000000000000005 /* AppRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRootView.swift; sourceTree = "<group>"; };
 		F00600000000000000000006 /* AppTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTheme.swift; sourceTree = "<group>"; };
 		F00700000000000000000007 /* BrandedControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrandedControls.swift; sourceTree = "<group>"; };
+		CF1000000000000000002001 /* AppActionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppActionSheet.swift; sourceTree = "<group>"; };
 		F00800000000000000000008 /* ServerFlowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerFlowView.swift; sourceTree = "<group>"; };
 		F00900000000000000000009 /* AddServerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddServerView.swift; sourceTree = "<group>"; };
 		F01000000000000000000010 /* TLSRiskView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TLSRiskView.swift; sourceTree = "<group>"; };
@@ -272,12 +305,14 @@
 		F04300000000000000000043 /* AuthenticatedCoverCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthenticatedCoverCache.swift; sourceTree = "<group>"; };
 		F04400000000000000000044 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		F04500000000000000000045 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
+		CF1000000000000000002002 /* BookDisplayPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookDisplayPanel.swift; sourceTree = "<group>"; };
 		F04600000000000000000046 /* FacetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FacetView.swift; sourceTree = "<group>"; };
 		F04700000000000000000047 /* WorkDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkDetailView.swift; sourceTree = "<group>"; };
 		F04710000000000000000047 /* MultiDownloadSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultiDownloadSheet.swift; sourceTree = "<group>"; };
 		F04720000000000000000047 /* BookDetailScrollView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookDetailScrollView.swift; sourceTree = "<group>"; };
 		FA0100000000000000000001 /* WorkManagementStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkManagementStore.swift; sourceTree = "<group>"; };
 		F04800000000000000000048 /* SharedContentClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedContentClient.swift; sourceTree = "<group>"; };
+		CF1000000000000000002003 /* BookDisplayPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookDisplayPreferences.swift; sourceTree = "<group>"; };
 		FDAA31000000000000000001 /* KotlinByteArrayData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KotlinByteArrayData.swift; sourceTree = "<group>"; };
 		F04800000000000000000049 /* SharedShelfClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedShelfClient.swift; sourceTree = "<group>"; };
 		F04900000000000000000049 /* ContentUITestFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentUITestFixture.swift; sourceTree = "<group>"; };
@@ -346,6 +381,7 @@
 		FE2100000000000000000021 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		F02200000000000000000022 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		F12400000000000000000124 /* ReaderFonts */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ReaderFonts; path = ../../web/public/fonts/reader; sourceTree = SOURCE_ROOT; };
+		D23500000000000000000235 /* reader-quote-art-v1.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; name = reader-quote-art-v1.jpg; path = ../../web/public/images/reader-quote-art-v1.jpg; sourceTree = SOURCE_ROOT; };
 		F02300000000000000000023 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		F03000000000000000000030 /* SessionStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionStoreTests.swift; sourceTree = "<group>"; };
 		F03100000000000000000031 /* PersistenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistenceTests.swift; sourceTree = "<group>"; };
@@ -406,6 +442,8 @@
 	D22300000000000000000223 /* reader-normalization-v4.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "reader-normalization-v4.json"; path = "../../../packages/reader-contracts/fixtures/normalization-v4/projection.json"; sourceTree = SOURCE_ROOT; };
 	D22400000000000000000224 /* reader-normalization-v4.sha256 */ = {isa = PBXFileReference; lastKnownFileType = text; name = "reader-normalization-v4.sha256"; path = "../../../packages/reader-contracts/fixtures/normalization-v4/projection.sha256"; sourceTree = SOURCE_ROOT; };
 		D22500000000000000000225 /* reader-v5-reflowable-empty-highlight.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "reader-v5-reflowable-empty-highlight.json"; path = "../../../packages/reader-contracts/fixtures/reader-v5/reflowable-empty-highlight.json"; sourceTree = SOURCE_ROOT; };
+		D23300000000000000000233 /* reader-text-search-v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "reader-text-search-v1.json"; path = "../../../packages/reader-contracts/fixtures/reader-text-search-v1.json"; sourceTree = SOURCE_ROOT; };
+		D23400000000000000000234 /* reader-annotations-v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "reader-annotations-v1.json"; path = "../../../packages/reader-contracts/fixtures/reader-annotations-v1.json"; sourceTree = SOURCE_ROOT; };
 		D22600000000000000000226 /* reader-v5-pdf.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "reader-v5-pdf.json"; path = "../../../packages/reader-contracts/fixtures/reader-v5/pdf.json"; sourceTree = SOURCE_ROOT; };
 		D22700000000000000000227 /* reader-v5-comic.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "reader-v5-comic.json"; path = "../../../packages/reader-contracts/fixtures/reader-v5/comic.json"; sourceTree = SOURCE_ROOT; };
 		D22800000000000000000228 /* reader-v5-audio.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "reader-v5-audio.json"; path = "../../../packages/reader-contracts/fixtures/reader-v5/audio.json"; sourceTree = SOURCE_ROOT; };
@@ -573,6 +611,7 @@
 				F04100000000000000000041 /* ContentStores.swift */,
 				F15600000000000000000156 /* ReaderProgressPresentationCenter.swift */,
 				F04800000000000000000048 /* SharedContentClient.swift */,
+				CF1000000000000000002003 /* BookDisplayPreferences.swift */,
 				FDAA31000000000000000001 /* KotlinByteArrayData.swift */,
 				F04800000000000000000049 /* SharedShelfClient.swift */,
 				F04900000000000000000049 /* ContentUITestFixture.swift */,
@@ -585,6 +624,7 @@
 			children = (
 				F00600000000000000000006 /* AppTheme.swift */,
 				F00700000000000000000007 /* BrandedControls.swift */,
+				CF1000000000000000002001 /* AppActionSheet.swift */,
 				F01800000000000000000018 /* GeneratedDesignTokens.swift */,
 				F01900000000000000000019 /* OperationFeedback.swift */,
 				CB617B6610404AB3B164F8DF /* LocalizedCopy.swift */,
@@ -654,6 +694,7 @@
 				FE2100000000000000000021 /* InfoPlist.xcstrings */,
 				F02200000000000000000022 /* PrivacyInfo.xcprivacy */,
 				F12400000000000000000124 /* ReaderFonts */,
+				D23500000000000000000235 /* reader-quote-art-v1.jpg */,
 				F02300000000000000000023 /* Info.plist */,
 			);
 			path = Resources;
@@ -679,6 +720,7 @@
 			isa = PBXGroup;
 			children = (
 				F04500000000000000000045 /* LibraryView.swift */,
+				CF1000000000000000002002 /* BookDisplayPanel.swift */,
 				F04600000000000000000046 /* FacetView.swift */,
 			);
 			path = Library;
@@ -746,8 +788,21 @@
 				F07900000000000000000079 /* IosEpubReaderSession.swift */,
 				F0DE000000000000000000DE /* IosReaderSpeech.swift */,
 				F08000000000000000000080 /* IosEpubReaderView.swift */,
+				C01200000000000000010001 /* IosReaderStyleLibrary.swift */,
+				C01200000000000000060002 /* IosReaderComfortControls.swift */,
+				C01200000000000000060001 /* IosReaderComfort.swift */,
+				C01200000000000000010002 /* IosReaderTextNavigation.swift */,
+				C01200000000000000010003 /* IosReaderTextContents.swift */,
+				C01200000000000000010004 /* IosReaderVolumes.swift */,
+				C01200000000000000010005 /* IosReaderBookSearch.swift */,
+				C01200000000000000010006 /* IosReaderTextTools.swift */,
+				C01200000000000000010007 /* IosReaderSearchView.swift */,
+				C01200000000000000010008 /* IosReaderAnnotationEditor.swift */,
+				C01200000000000000010091 /* IosReaderQuoteDesigner.swift */,
+				C01200000000000000010009 /* IosReaderNotebookView.swift */,
 				C01200000000000000000004 /* IosReaderControlAdapters.swift */,
 				C01200000000000000000003 /* IosReaderControlSheets.swift */,
+				C01200000000000000000005 /* IosReaderSettingControls.swift */,
 				C01200000000000000000002 /* IosReaderControls.swift */,
 				C01200000000000000000001 /* IosReaderControlSession.swift */,
 				F08400000000000000000084 /* IosReaderLocalDatabase.swift */,
@@ -952,6 +1007,7 @@
 				BE2100000000000000000021 /* InfoPlist.xcstrings in Resources */,
 				B02200000000000000000022 /* PrivacyInfo.xcprivacy in Resources */,
 				B12400000000000000000124 /* ReaderFonts in Resources */,
+				C23500000000000000000235 /* reader-quote-art-v1.jpg in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -967,6 +1023,8 @@
 				C22300000000000000000223 /* reader-normalization-v4.json in Resources */,
 				C22400000000000000000224 /* reader-normalization-v4.sha256 in Resources */,
 				C22500000000000000000225 /* reader-v5-reflowable-empty-highlight.json in Resources */,
+				C23300000000000000000233 /* reader-text-search-v1.json in Resources */,
+				C23400000000000000000234 /* reader-annotations-v1.json in Resources */,
 				C22600000000000000000226 /* reader-v5-pdf.json in Resources */,
 				C22700000000000000000227 /* reader-v5-comic.json in Resources */,
 				C22800000000000000000228 /* reader-v5-audio.json in Resources */,
@@ -1047,6 +1105,7 @@
 				B00500000000000000000005 /* AppRootView.swift in Sources */,
 				B00600000000000000000006 /* AppTheme.swift in Sources */,
 				B00700000000000000000007 /* BrandedControls.swift in Sources */,
+				CB1000000000000000002001 /* AppActionSheet.swift in Sources */,
 				B01900000000000000000019 /* OperationFeedback.swift in Sources */,
 				D11E0BDE325B4E229400C90D /* LocalizedCopy.swift in Sources */,
 				B00800000000000000000008 /* ServerFlowView.swift in Sources */,
@@ -1070,6 +1129,7 @@
 				B04300000000000000000043 /* AuthenticatedCoverCache.swift in Sources */,
 				B04400000000000000000044 /* HomeView.swift in Sources */,
 				B04500000000000000000045 /* LibraryView.swift in Sources */,
+				CB1000000000000000002002 /* BookDisplayPanel.swift in Sources */,
 				B04600000000000000000046 /* FacetView.swift in Sources */,
 				B04700000000000000000047 /* WorkDetailView.swift in Sources */,
 				B9A100000000000000000001 /* NativeBookManagement.swift in Sources */,
@@ -1077,6 +1137,7 @@
 				B04720000000000000000047 /* BookDetailScrollView.swift in Sources */,
 				BA0100000000000000000001 /* WorkManagementStore.swift in Sources */,
 				B04800000000000000000048 /* SharedContentClient.swift in Sources */,
+				CB1000000000000000002003 /* BookDisplayPreferences.swift in Sources */,
 				BDAA31000000000000000001 /* KotlinByteArrayData.swift in Sources */,
 				B04800000000000000000049 /* SharedShelfClient.swift in Sources */,
 				B2A100000000000000000000 /* ShelfCatalogModels.swift in Sources */,
@@ -1117,8 +1178,21 @@
 				B07900000000000000000079 /* IosEpubReaderSession.swift in Sources */,
 				B0DE000000000000000000DE /* IosReaderSpeech.swift in Sources */,
 				B08000000000000000000080 /* IosEpubReaderView.swift in Sources */,
+				C01100000000000000010001 /* IosReaderStyleLibrary.swift in Sources */,
+				C01100000000000000060002 /* IosReaderComfortControls.swift in Sources */,
+				C01100000000000000060001 /* IosReaderComfort.swift in Sources */,
+				C01100000000000000010002 /* IosReaderTextNavigation.swift in Sources */,
+				C01100000000000000010003 /* IosReaderTextContents.swift in Sources */,
+				C01100000000000000010004 /* IosReaderVolumes.swift in Sources */,
+				C01100000000000000010005 /* IosReaderBookSearch.swift in Sources */,
+				C01100000000000000010006 /* IosReaderTextTools.swift in Sources */,
+				C01100000000000000010007 /* IosReaderSearchView.swift in Sources */,
+				C01100000000000000010008 /* IosReaderAnnotationEditor.swift in Sources */,
+				C01100000000000000010091 /* IosReaderQuoteDesigner.swift in Sources */,
+				C01100000000000000010009 /* IosReaderNotebookView.swift in Sources */,
 				C01100000000000000000004 /* IosReaderControlAdapters.swift in Sources */,
 				C01100000000000000000003 /* IosReaderControlSheets.swift in Sources */,
+				C01100000000000000000005 /* IosReaderSettingControls.swift in Sources */,
 				C01100000000000000000002 /* IosReaderControls.swift in Sources */,
 				C01100000000000000000001 /* IosReaderControlSession.swift in Sources */,
 				B08400000000000000000084 /* IosReaderLocalDatabase.swift in Sources */,

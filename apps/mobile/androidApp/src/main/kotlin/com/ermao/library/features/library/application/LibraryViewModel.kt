@@ -5,25 +5,24 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.ermao.library.features.content.model.ContentSort
-import com.ermao.library.features.content.model.ContentViewMode
+import com.ermao.library.features.content.BookDisplayStore
+import com.ermao.library.features.content.model.BookCard
 import com.ermao.library.features.content.model.GroupingCard
 import com.ermao.library.features.content.model.LibraryScope
-import com.ermao.library.features.content.model.ReadingFilter
-import com.ermao.library.features.content.model.BookCard
-import com.ermao.library.features.content.model.WorksFilters
 import com.ermao.library.features.content.model.toCard
 import com.ermao.library.features.content.model.toFacetKind
-import com.ermao.library.features.content.model.toShared
+import com.ermao.library.shared.core.network.AppErrorKind
+import com.ermao.library.shared.modules.library.BookDisplayPreference
+import com.ermao.library.shared.modules.library.BooksQuery
 import com.ermao.library.shared.modules.library.ContentRepository
 import com.ermao.library.shared.modules.library.ContentRequestContext
 import com.ermao.library.shared.modules.library.ContentResult
 import com.ermao.library.shared.modules.library.GroupingQuery
 import com.ermao.library.shared.modules.library.LibraryFilters
 import com.ermao.library.shared.modules.library.LibraryPage
+import com.ermao.library.shared.modules.library.LibrarySort
+import com.ermao.library.shared.modules.library.LibraryViewMode
 import com.ermao.library.shared.modules.library.ReadingStatus
-import com.ermao.library.shared.modules.library.BooksQuery
-import com.ermao.library.shared.core.network.AppErrorKind
 import com.ermao.library.shared.modules.library.application.LibraryDiscoveryRuntime
 import com.ermao.library.shared.modules.library.application.LibraryScrollAnchor
 import kotlinx.coroutines.CancellationException
@@ -35,15 +34,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-data class ScrollAnchor(val itemId: String? = null, val offset: Int = 0)
-
 data class LibrarySourceOption(val id: String, val name: String)
 
 data class ScopeUiState(
     val query: String = "",
-    val sort: ContentSort = ContentSort.RecentAdded,
-    val viewMode: ContentViewMode = ContentViewMode.Grid,
-    val filters: WorksFilters = WorksFilters(),
+    val sort: LibrarySort = LibrarySort.RecentlyAdded,
+    val viewMode: LibraryViewMode = LibraryViewMode.Grid,
+    val filters: LibraryFilters = LibraryFilters(),
     val works: List<BookCard> = emptyList(),
     val groups: List<GroupingCard> = emptyList(),
     val total: Int = 0,
@@ -53,7 +50,7 @@ data class ScopeUiState(
     val isLoadingMore: Boolean = false,
     val errorCode: String? = null,
     val paginationErrorCode: String? = null,
-    val scrollAnchor: ScrollAnchor = ScrollAnchor(),
+    val scrollAnchor: LibraryScrollAnchor? = null,
 )
 
 data class LibraryUiState(
@@ -61,7 +58,6 @@ data class LibraryUiState(
     val libraryOptions: List<LibrarySourceOption> = emptyList(),
     val selectedLibraryId: String? = null,
     val scopes: Map<LibraryScope, ScopeUiState> = LibraryScope.entries.associateWith { ScopeUiState() },
-    val filterDraft: WorksFilters? = null,
     val selectedBookId: String? = null,
 ) {
     val current: ScopeUiState get() = scopes.getValue(selectedScope)
@@ -70,6 +66,7 @@ data class LibraryUiState(
 class LibraryViewModel(
     private val repository: ContentRepository,
     private val context: ContentRequestContext,
+    private val displayStore: BookDisplayStore,
     private val onSessionUnauthorized: () -> Unit,
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(LibraryUiState())
@@ -78,6 +75,12 @@ class LibraryViewModel(
     private val discoveryRuntime = LibraryDiscoveryRuntime()
 
     init {
+        val display = displayStore.read()
+        val sort = requireNotNull(display.sort)
+        val books = LibraryScope.Books.toDiscoveryScope()
+        discoveryRuntime.updateSort(books, sort)
+        discoveryRuntime.updateViewMode(books, display.viewMode)
+        updateScope(LibraryScope.Books) { it.copy(sort = sort, viewMode = display.viewMode) }
         loadLibraryOptions()
         loadScope(LibraryScope.Books, reset = true)
     }
@@ -127,55 +130,32 @@ class LibraryViewModel(
         loadScope(mutableUiState.value.selectedScope, reset = true)
     }
 
-    fun selectSort(sort: ContentSort) {
-        if (mutableUiState.value.selectedScope != LibraryScope.Books) return
-        discoveryRuntime.updateSort(
-            com.ermao.library.shared.modules.library.LibraryScope.Books,
-            sort.toShared(),
-        )
+    fun selectSort(sort: LibrarySort) {
+        val state = mutableUiState.value
+        if (state.selectedScope != LibraryScope.Books || sort == state.current.sort) return
+        discoveryRuntime.updateSort(LibraryScope.Books.toDiscoveryScope(), sort)
         updateCurrent { it.copy(sort = sort) }
-        loadScope(mutableUiState.value.selectedScope, reset = true)
+        displayStore.save(BookDisplayPreference(sort, state.current.viewMode))
+        searchJob?.cancel()
+        loadScope(LibraryScope.Books, reset = true)
     }
 
-    fun selectViewMode(viewMode: ContentViewMode) {
-        discoveryRuntime.updateViewMode(
-            com.ermao.library.shared.modules.library.LibraryScope.Books,
-            when (viewMode) {
-                ContentViewMode.Grid -> com.ermao.library.shared.modules.library.LibraryViewMode.Grid
-                ContentViewMode.List -> com.ermao.library.shared.modules.library.LibraryViewMode.List
-            },
-        )
-        updateCurrent {
-            it.copy(
-                viewMode = viewMode,
-                isLoadingMore = false,
-                paginationErrorCode = null,
-            )
-        }
+    fun selectViewMode(viewMode: LibraryViewMode) {
+        val state = mutableUiState.value
+        if (state.selectedScope != LibraryScope.Books || viewMode == state.current.viewMode) return
+        discoveryRuntime.updateViewMode(LibraryScope.Books.toDiscoveryScope(), viewMode)
+        updateCurrent { it.copy(viewMode = viewMode) }
+        displayStore.save(BookDisplayPreference(state.current.sort, viewMode))
     }
 
-    fun openFilter() = mutableUiState.update { it.copy(filterDraft = it.scopes.getValue(LibraryScope.Books).filters) }
-
-    fun updateFilterDraft(filters: WorksFilters) = mutableUiState.update { it.copy(filterDraft = filters) }
-
-    fun dismissFilter() = mutableUiState.update { it.copy(filterDraft = null) }
-
-    fun applyFilter() {
-        val draft = mutableUiState.value.filterDraft ?: return
-        discoveryRuntime.applyFilters(draft.toSharedFilters())
-        updateScope(LibraryScope.Books) { it.copy(filters = draft) }
-        mutableUiState.update { it.copy(filterDraft = null) }
-        if (mutableUiState.value.selectedScope == LibraryScope.Books) loadScope(LibraryScope.Books, reset = true)
-    }
-    fun removeReadingFilter(readingFilter: ReadingFilter) {
-        val filters = mutableUiState.value.scopes.getValue(LibraryScope.Books).filters.let {
-            it.copy(reading = if (it.reading == readingFilter) null else it.reading)
-        }
-        discoveryRuntime.applyFilters(filters.toSharedFilters())
-        updateScope(LibraryScope.Books) { state ->
-            state.copy(filters = filters)
-        }
-        if (mutableUiState.value.selectedScope == LibraryScope.Books) loadScope(LibraryScope.Books, reset = true)
+    fun applyFilter(status: ReadingStatus?) {
+        val state = mutableUiState.value
+        if (state.selectedScope != LibraryScope.Books || state.current.filters.readingStatus == status) return
+        val filters = LibraryFilters(status)
+        discoveryRuntime.applyFilters(filters)
+        updateCurrent { it.copy(filters = filters) }
+        searchJob?.cancel()
+        loadScope(LibraryScope.Books, reset = true)
     }
 
     fun retry() = loadScope(mutableUiState.value.selectedScope, reset = true)
@@ -219,11 +199,9 @@ class LibraryViewModel(
     }
 
     fun updateScrollAnchor(itemId: String?, offset: Int) {
-        discoveryRuntime.rememberScrollAnchor(
-            mutableUiState.value.selectedScope.toDiscoveryScope(),
-            itemId?.let { LibraryScrollAnchor(it, offset) },
-        )
-        updateCurrent { it.copy(scrollAnchor = ScrollAnchor(itemId, offset)) }
+        val anchor = itemId?.let { LibraryScrollAnchor(it, offset) }
+        discoveryRuntime.rememberScrollAnchor(mutableUiState.value.selectedScope.toDiscoveryScope(), anchor)
+        updateCurrent { it.copy(scrollAnchor = anchor) }
     }
 
     fun selectBook(bookId: String?) {
@@ -237,6 +215,7 @@ class LibraryViewModel(
         val page = if (reset) 1 else current.loadedPage + 1
         val sharedScope = scope.toDiscoveryScope()
         val requestToken = if (reset) {
+            discoveryRuntime.rememberScrollAnchor(sharedScope, null)
             discoveryRuntime.beginInitialRequest(sharedScope)
         } else {
             discoveryRuntime.beginNextPage(sharedScope, page) ?: return
@@ -248,7 +227,9 @@ class LibraryViewModel(
                     groups = emptyList(),
                     total = 0,
                     loadedPage = 0,
+                    scrollAnchor = null,
                     isLoading = true,
+                    isLoadingMore = false,
                     errorCode = null,
                     paginationErrorCode = null,
                 )
@@ -273,6 +254,7 @@ class LibraryViewModel(
                         }
                     }
                     is ContentResult.Failure -> {
+                        if (!discoveryRuntime.fail(requestToken, result.error.code)) return@launch
                         if (result.error.kind == AppErrorKind.Unauthorized) {
                             discoveryRuntime.beginPermissionRevalidation()
                             updateScope(scope) {
@@ -294,7 +276,6 @@ class LibraryViewModel(
                                 )
                             }
                         } else {
-                            discoveryRuntime.fail(requestToken, result.error.code)
                             applyFailure(scope, result.error.code, reset)
                         }
                     }
@@ -302,8 +283,9 @@ class LibraryViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                discoveryRuntime.fail(requestToken, "CONTENT_LOAD_FAILED")
-                applyFailure(scope, "CONTENT_LOAD_FAILED", reset)
+                if (discoveryRuntime.fail(requestToken, "CONTENT_LOAD_FAILED")) {
+                    applyFailure(scope, "CONTENT_LOAD_FAILED", reset)
+                }
             }
         }
     }
@@ -390,9 +372,10 @@ class LibraryViewModel(
         fun factory(
             repository: ContentRepository,
             context: ContentRequestContext,
+            displayStore: BookDisplayStore,
             onSessionUnauthorized: () -> Unit,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { LibraryViewModel(repository, context, onSessionUnauthorized) }
+            initializer { LibraryViewModel(repository, context, displayStore, onSessionUnauthorized) }
         }
     }
 }
@@ -400,19 +383,9 @@ class LibraryViewModel(
 private fun ScopeUiState.toBooksQuery(page: Int, libraryId: String?): BooksQuery = BooksQuery(
     query = query.trim(),
     libraryId = libraryId,
-    sort = sort.toShared(),
-    filters = filters.toSharedFilters(),
+    sort = sort,
+    filters = filters,
     page = page,
-)
-
-private fun WorksFilters.toSharedFilters(): LibraryFilters = LibraryFilters(
-        readingStatus = reading?.let {
-            when (it) {
-                ReadingFilter.Unread -> ReadingStatus.Unread
-                ReadingFilter.Reading -> ReadingStatus.Reading
-                ReadingFilter.Finished -> ReadingStatus.Finished
-            }
-        },
 )
 
 private fun LibraryScope.toDiscoveryScope(): com.ermao.library.shared.modules.library.LibraryScope = when (this) {

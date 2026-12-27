@@ -96,7 +96,9 @@ from app.modules.metadata.infrastructure.standard_writeback_schema import (
     MetadataStandardWriteTarget,
 )
 from app.modules.reader.infrastructure.persistence.models import (
+    ReaderAnnotationV5,
     ReaderBookmarkV5,
+    ReaderPreferenceFileV6,
     ReaderProgressMutationV5,
     ReaderResourceProgressV5,
     ReaderResourceReadingStatusV5,
@@ -154,10 +156,12 @@ __all__ = [
     "PasswordResetToken",
     "QueueRuntimeState",
     "ReadableResourceNavigationUnit",
+    "ReaderAnnotationV5",
     "ReaderBookPreference",
     "ReaderBookmark",
     "ReaderBookmarkV5",
     "ReaderPreference",
+    "ReaderPreferenceFileV6",
     "ReaderProgressCursor",
     "ReaderProgressMutation",
     "ReaderProgressMutationV5",

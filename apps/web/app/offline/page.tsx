@@ -1,3 +1,4 @@
+import { OfflineReaderShelf } from '../../features/reader/reader-page';
 import { WifiOff } from 'lucide-react';
 import { withBasePath } from '../../lib/base-path';
 import { I18nText } from '@/i18n/provider';
@@ -16,7 +17,7 @@ export default function OfflinePage() {
           <WifiOff size={26} />
         </div>
         <h1 className="mt-6 text-2xl font-semibold"><I18nText>当前网络不可用</I18nText></h1>
-        <p className="mt-4 text-sm leading-7 text-slate-300"><I18nText>你仍可以查看已缓存的页面</I18nText></p>
+        <OfflineReaderShelf />
         <p className="mt-2 text-sm leading-7 text-slate-300"><I18nText>阅读、看漫画与听书进度会暂存在本地，网络恢复后自动同步</I18nText></p>
         <div className="mt-7 flex flex-col gap-3">
           <a href={withBasePath('/')} className="flex min-h-11 items-center justify-center rounded-2xl bg-white px-4 text-sm font-semibold text-slate-950 transition active:scale-[0.99]">

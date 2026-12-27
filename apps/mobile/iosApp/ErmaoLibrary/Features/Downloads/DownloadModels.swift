@@ -271,6 +271,9 @@ struct CompletedDownloadFile: Sendable {
     let resourceID: String
     let sourceFormat: String
     let byteCount: Int64
+    var bookTitle: String? = nil
+    var bookAuthor: String? = nil
+    var sourceModifiedAtMillis: Int64? = nil
 }
 
 /// Maps iOS-owned catalog facts into the shared download-management policy.

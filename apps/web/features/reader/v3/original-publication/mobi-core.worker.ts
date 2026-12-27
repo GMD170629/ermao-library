@@ -1,3 +1,5 @@
+import { withBasePath } from '../../../../lib/base-path';
+import { requestReaderArtifact } from './api/client';
 import { sha256Hex } from './sha256';
 /// <reference lib="webworker" />
 
@@ -114,19 +116,19 @@ function copyString(functionName: string, prefix: readonly number[]): string | n
 async function loadRuntime(): Promise<RuntimeRecord> {
   if (runtimePromise) return runtimePromise;
   runtimePromise = (async () => {
-    const manifestResponse = await fetch(MANIFEST_URL, { cache: 'no-store', credentials: 'same-origin' });
+    const manifestResponse = await requestReaderArtifact(MANIFEST_URL);
     const manifestValue: unknown = await manifestResponse.json().catch(() => null);
     const manifest = record(manifestValue);
     if (!manifestResponse.ok || manifest.schemaVersion !== 1 || manifest.abiVersion !== ABI_VERSION || manifest.emscriptenVersion !== '3.1.74') {
       throw new Error('MOBI_WASM_MANIFEST_INVALID');
     }
     const expectedWasmHash = typeof manifest.wasmSha256 === 'string' ? manifest.wasmSha256 : '';
-    const wasmResponse = await fetch('/vendor/mobi-core/ermao-mobi.wasm', { cache: 'no-store', credentials: 'same-origin' });
+    const wasmResponse = await requestReaderArtifact('/vendor/mobi-core/ermao-mobi.wasm');
     const wasmBinary = await wasmResponse.arrayBuffer();
     if (!wasmResponse.ok || !/^[a-f0-9]{64}$/.test(expectedWasmHash) || sha256Hex(wasmBinary) !== expectedWasmHash) {
       throw new Error('MOBI_WASM_INTEGRITY_INVALID');
     }
-    const namespaceValue: unknown = await import(/* webpackIgnore: true */ RUNTIME_URL);
+    const namespaceValue: unknown = await import(/* webpackIgnore: true */ withBasePath(RUNTIME_URL));
     const factory = record(namespaceValue).default;
     if (typeof factory !== 'function') throw new Error('MOBI_WASM_MODULE_INVALID');
     const created: unknown = await Reflect.apply(factory, undefined, [{ wasmBinary, noInitialRun: true }]);

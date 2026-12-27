@@ -1,5 +1,12 @@
 package com.ermao.library.features.reader.infrastructure
 
+import com.ermao.library.features.reader.application.ReaderDirectory
+import com.ermao.library.features.reader.application.ReaderFootnote
+import com.ermao.library.features.reader.application.ReaderTextNavigation
+import com.ermao.library.features.reader.application.ReaderTocNode
+import com.ermao.library.shared.modules.reader.ReaderJourney
+import com.ermao.library.shared.modules.reader.ReaderJump
+import org.readium.r2.navigator.HyperlinkNavigator
 import com.ermao.library.features.reader.application.ReaderResumeNotice
 import com.ermao.library.features.reader.application.ReaderBookmarkChange
 import com.ermao.library.features.reader.application.ReaderStartupPositionSource
@@ -24,10 +31,14 @@ import com.ermao.library.shared.modules.reader.ReaderNavigationTargetReflowable
 import com.ermao.library.shared.modules.reader.ReaderNavigationCompleted
 import com.ermao.library.shared.modules.reader.ReaderNavigationRejected
 import com.ermao.library.shared.modules.reader.ReaderNavigationResult
+import com.ermao.library.features.reader.application.ReaderReadingComfort
+import com.ermao.library.shared.modules.reader.ReaderComfortPolicy
+import com.ermao.library.shared.modules.reader.ReaderPreferenceLayers
 import com.ermao.library.shared.modules.reader.ReaderPreferences
 import com.ermao.library.shared.modules.reader.ReaderCommandResult
 import com.ermao.library.shared.modules.reader.ReaderReadingMode
 import com.ermao.library.shared.modules.reader.ReaderWritingMode
+import com.ermao.library.shared.modules.reader.ReaderDocumentPresentation
 import com.ermao.library.shared.modules.reader.ReaderReadingProgression
 import com.ermao.library.shared.modules.reader.ReaderPageTurnDirection
 import com.ermao.library.shared.modules.reader.ReaderNavigationPolicy
@@ -49,6 +60,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -77,11 +89,13 @@ import org.readium.r2.shared.publication.firstWithHref
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Publication
+import androidx.core.view.allViews
+import android.webkit.WebView
 import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.data.ReadError
 import org.readium.r2.shared.publication.services.isRestricted
 import org.readium.r2.shared.publication.services.positions
-import org.readium.r2.shared.publication.services.search.search
+import org.readium.r2.shared.publication.services.search.searchServiceFactory
 import org.readium.r2.shared.util.asset.AssetRetriever
 import org.readium.r2.shared.util.asset.ContainerAsset
 import org.readium.r2.shared.util.getOrElse
@@ -113,12 +127,13 @@ internal class ReadiumEpubSession(
     private val readium: AndroidReadiumRuntime,
     private val locatorMapper: ReadiumLocatorMapper,
     private val preferencesMapper: ReadiumPreferencesMapper,
+    override val styleAssets: com.ermao.library.features.reader.application.ReaderStyleAssets? = null,
     private val remoteSnapshot: ReaderProgressSnapshotV5? = null,
     private val initialTarget: com.ermao.library.shared.modules.reader.ReaderNavigationTarget? = null,
     private val startupPositionSource: ReaderStartupPositionSource = ReaderStartupPositionSource.Start,
     private val progressCoordinator: com.ermao.library.shared.modules.reader.ReaderPositionSyncCoordinator? = null,
     initialPreferences: ReaderPreferences = ReaderPreferences(),
-    private val persistPreferences: (ReaderPreferences) -> Unit = {},
+    private val persistPreferences: (ReaderPreferences, String?) -> Unit = { _, _ -> },
     private val bookmarkStore: AndroidReaderBookmarkStore? = null,
     private val bookmarkSyncPort: ReaderBookmarkSyncPort? = null,
     private val bookmarkSyncTarget: ReaderBookmarkSyncTarget? = null,
@@ -129,14 +144,15 @@ internal class ReadiumEpubSession(
     private val publishProgressUpdate: (ReaderProgressPresentationUpdate) -> Unit = {},
     private val playbackNamespace: ReaderSyncNamespace = ReaderSyncNamespace("local-reader", "local-user", 0),
     private val returnIntent: android.content.Intent? = null,
-) : AndroidReaderNavigatorSession {
+    private val descriptor: com.ermao.library.shared.modules.downloads.DownloadDescriptor? = null,
+) : AndroidReaderNavigatorSession, ReaderTextNavigation {
     override var requestedNavigationTarget: com.ermao.library.shared.modules.reader.ReaderNavigationTarget? = initialTarget
         private set
     override val morphology = ReaderMorphology.Reflowable
     override var capabilities: ReaderCapabilities = ReaderCapabilities.epub(
         supportsVolumeKeys = true,
         supportsCustomFonts = true,
-    ).copy(supportsPageWidth = true)
+    ).copy(supportsPageWidth = true, supportsNegativeLetterSpacing = true, supportsSmartOptimization = true)
         private set
     private val _currentLocation = MutableStateFlow<ReaderLocation?>(null)
     override val currentLocation: StateFlow<ReaderLocation?> = _currentLocation.asStateFlow()
@@ -145,6 +161,9 @@ internal class ReadiumEpubSession(
     private val _presentationProgress = MutableStateFlow<Double?>(null)
     override val presentationProgress: StateFlow<Double?> = _presentationProgress.asStateFlow()
 
+    override var comfort: ReaderReadingComfort? = null
+        private set
+    private var layers: ReaderPreferenceLayers? = null
     private val _preferences = MutableStateFlow(initialPreferences)
     override val preferences: StateFlow<ReaderPreferences> = _preferences.asStateFlow()
 
@@ -163,8 +182,12 @@ internal class ReadiumEpubSession(
     private fun positionReport(locator: Locator) = writer.positionReport(locator)
     private suspend fun persist(locator: Locator, report: ReaderPositionReport = positionReport(locator)) {
         // Opening or closing on the publication's default page must not replace a failed restore.
-        if (_contentError.value?.code == ReaderErrorCode.LocationRestoreFailed) return
-        if (writer.speechLocator == null) writer.persist(locator, report)
+        if (!journey.writable || _footnote.value != null || _contentError.value?.code == ReaderErrorCode.LocationRestoreFailed) return
+        if (heldLocator != null && heldLocator !== locator) return
+        if (writer.speechLocator == null) {
+            writer.persist(locator, report)
+            markRead(report.presentation.chapter?.navigationKey)
+        }
     }
     private val viewportNavigationMutex = Mutex()
     private val contentsMutex = Mutex()
@@ -172,10 +195,13 @@ internal class ReadiumEpubSession(
     private val playback get() = (readium.application as com.ermao.library.ErmaoLibraryApplication).readerPlayback
     override var speech: ReadiumSpeechBook? = null
         private set
-    private val firstPageReady = kotlinx.coroutines.CompletableDeferred<Unit>()
+    private val firstPageReady = kotlinx.coroutines.CompletableDeferred<Boolean>()
+    override suspend fun awaitFirstPage(): Boolean = firstPageReady.await()
     private var speechJob: Job? = null
     private var followJob: Job? = null
     private lateinit var sourceFile: java.io.File
+    private var openedSize: Long = 0
+    private var openedModified: Long = 0
 
     override fun stopTts() {
         val owner = speech ?: return
@@ -190,6 +216,7 @@ internal class ReadiumEpubSession(
     }
 
     override fun playTts() {
+        if (journey.state.consulting || journey.state.pending) return
         val owner = speech ?: return
         val active = navigator ?: return
         if (owner.display.value.state.playbackState == TtsPlaybackState.Paused) {
@@ -232,11 +259,15 @@ internal class ReadiumEpubSession(
 
     // A gesture is only intent. Readium can consume it without turning a page.
     private fun manualNavigation() {
+        journey.userMoved()
+        writer.chapters?.selectedAnchor = null
+        heldLocator = null
         if (speech == null && _contentError.value == null) return
         if (manualOrigin == null) manualOrigin = navigator?.currentLocator?.value
     }
 
     private fun clearRestoreWarning() {
+        if (journey.state.recovery) return
         if (_contentError.value?.code == ReaderErrorCode.LocationRestoreFailed) _contentError.value = null
     }
 
@@ -283,13 +314,61 @@ internal class ReadiumEpubSession(
     }
     private var protectedEpubAsset: ContainerAsset? = null
     private var mobiPublication: MobiReadiumPublication? = null
+    override var textTools: ReadiumTextTools? = null
+        private set
     private var navigator: EpubNavigatorFragment? = null
     private var locationJob: Job? = null
     private var contentsJob: Job? = null
     private var bookmarkScope: CoroutineScope? = null
     private var lastObservedLocator: Locator? = null
     private var remoteTarget: ReaderProgressSnapshotV5? = null
-    private var suppressNextPreferenceLocation = false
+    private val documentStyle = AndroidReaderDocumentStyle(styleAssets)
+    private val styleMutex = Mutex()
+    private var styleJob: Job? = null
+    private var styleScript: String? = null
+    private val styledPages = java.util.WeakHashMap<WebView, String>()
+    // Keep the actual saved Locator through SDK layout callbacks and temporary visits.
+    private var heldLocator: Locator? = null
+    private var initialAnchor: ReaderPositionReport? = null
+
+    // Readium preloads adjacent chapters in separate WebViews. The current
+    // locator still describes the old page when a neighbour finishes loading.
+    private fun styleLoadedPages() {
+        val script = styleScript ?: return
+        val root = navigator?.view ?: return
+        for (page in root.allViews.filterIsInstance<WebView>()) {
+            val url = page.url ?: continue
+            if (page.progress != 100 || styledPages[page] == url) continue
+            page.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            styledPages[page] = url
+            page.evaluateJavascript(script) { result ->
+                if (result != "true" && script === styleScript && styledPages[page] == url) styledPages.remove(page)
+            }
+        }
+    }
+
+    private fun refreshDocumentStyle() {
+        if (!capabilities.supportsWritingMode) return
+        val scope = bookmarkScope ?: return
+        val active = navigator ?: return
+        val current = _preferences.value
+        styleJob?.cancel()
+        styleJob = scope.launch {
+            try {
+                val script = styleMutex.withLock { documentStyle.script(current, preferencesMapper.systemDark) }
+                if (navigator === active && styleScript != script) {
+                    styleScript = script
+                    styledPages.clear()
+                    styleLoadedPages()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                LOGGER.log(Level.WARNING, "reader_document_style_failed", failure)
+            }
+        }
+    }
+
     private var currentPageUnreadable = false
     private var openingSafetyFailureSink: ReaderSafetyFailureSink? = null
     private var prepared = false
@@ -304,17 +383,17 @@ internal class ReadiumEpubSession(
             if (currentPageUnreadable) {
                 null
             } else {
-                lastObservedLocator?.let(::positionReport)
+                (textTools?.bookmarkLocator ?: heldLocator ?: lastObservedLocator)?.let(::positionReport)
             }
         },
         bookmarkLabel = {
             val location = _currentLocation.value as? ReflowReaderLocation
-            tableOfContents.firstOrNull { entry ->
+            writer.chapters?.byId?.get(_currentNavigationEntryId.value)?.title ?: tableOfContents.firstOrNull { entry ->
                 (entry.location as? ReflowReaderLocation)?.resourceKey == location?.resourceKey
             }?.title ?: source.displayTitle
         },
         bookmarkId = { position ->
-            val location = _currentLocation.value as? ReflowReaderLocation
+            val location = (heldLocator?.let(locatorMapper::toDomain) ?: _currentLocation.value) as? ReflowReaderLocation
             val resourceKey = location?.resourceKey ?: position.presentation.currentHref
             resourceKey?.let {
                 bookmarkId(
@@ -325,6 +404,7 @@ internal class ReadiumEpubSession(
             }.orEmpty()
         },
         navigateToPosition = ::navigateToBookmarkPosition,
+        supported = { positionForBookmark(it.position) != null },
         nowEpochMillis = nowEpochMillis,
     )
 
@@ -340,6 +420,8 @@ internal class ReadiumEpubSession(
             throw ReaderOpenFailure(ReaderError(ReaderErrorCode.ResourceMissing), cause = error)
         }
         sourceFile = file
+        openedSize = file.length()
+        openedModified = file.lastModified()
         return if (source.sourceFormat == ReaderSourceFormat.Fb2) {
             try {
                 Fb2ReadiumPublicationFactory().open(file, source.displayTitle)
@@ -350,7 +432,7 @@ internal class ReadiumEpubSession(
             }
         } else if (source.format == ReaderFormat.Mobi) {
             val opened = try {
-                MobiReadiumPublicationFactory().open(file, EpubContentSecurityPolicy::applyMobi)
+                MobiReadiumPublicationFactory(::ReadiumTextSearch).open(file, EpubContentSecurityPolicy::applyMobi)
             } catch (error: ReaderSafetyException) {
                 throw readerOpenFailure(error)
             } catch (error: MobiPublicationOpenException) {
@@ -406,6 +488,7 @@ internal class ReadiumEpubSession(
                 asset = protectedAsset,
                 allowUserInteraction = false,
                 onCreatePublication = {
+                    servicesBuilder.searchServiceFactory = ::ReadiumTextSearch
                     val parsedManifest = this.manifest
                     resourceRoles.markReadingOrder(
                         parsedManifest.readingOrder.mapNotNull { link -> link.url().path },
@@ -472,6 +555,9 @@ internal class ReadiumEpubSession(
         if (retained != null) {
             retained.retain()
             speech = retained
+            sourceFile = retained.file
+            openedSize = sourceFile.length()
+            openedModified = sourceFile.lastModified()
             writer = retained.writer
             browsing.value = initialTarget != null
         }
@@ -487,6 +573,7 @@ internal class ReadiumEpubSession(
         }
         publication = openedPublication
         val supportsTextLayout = openedPublication.metadata.layout != org.readium.r2.shared.publication.Layout.FIXED
+        if (supportsTextLayout) prepareComfort()
         if (supportsTextLayout && retained == null && returnIntent != null) {
             val mobi = mobiPublication
             val sink = openingSafetyFailureSink
@@ -504,6 +591,8 @@ internal class ReadiumEpubSession(
         capabilities = capabilities.copy(
             supportsReadingProgression = supportsTextLayout,
             supportsWritingMode = supportsTextLayout,
+            supportsSmartOptimization = supportsTextLayout,
+            supportsNegativeLetterSpacing = supportsTextLayout,
         )
         progressCoordinator?.beginSession(remoteSnapshot)
         if (retained == null) writer.publicationPositionIndex = ReadiumPublicationPositionIndex.from(
@@ -515,6 +604,31 @@ internal class ReadiumEpubSession(
                 )
             }.distinct(),
         )
+        if (supportsTextLayout) {
+            val marks = com.ermao.library.shared.modules.reader.ReaderNotebook(
+                bookmarkStore?.notes ?: AndroidReaderNoteStorage(readium.application, playbackNamespace),
+                bookmarkSyncPort?.notes, source.resourceId, source.bookId.orEmpty(),
+                descriptor?.bookTitle ?: source.displayTitle,
+            )
+            val assetEdition = descriptor?.let { record ->
+                record.source.sourceModifiedAtMillis?.let { modified ->
+                    com.ermao.library.shared.modules.reader.ReaderMarks.edition(
+                        record.identity.assetId, record.source.totalBytes, modified,
+                    )
+                }
+            }
+            textTools = ReadiumTextTools(
+                readium.application, openedPublication, marks, bookmarkSyncPort?.notes != null,
+                assetEdition ?: edition, descriptor?.bookAuthor ?: openedPublication.metadata.authors
+                    .joinToString { it.name }.ifBlank { null },
+                currentChapter = { writer.chapters?.byId?.get(_currentNavigationEntryId.value) },
+                chapters = { loadTableOfContents(); writer.chapters?.byId?.values.orEmpty() },
+                indexOfHref = { epubReadingOrderIndex(openedPublication, it) },
+                jump = { moveToLocator(it, ReaderJump.Consult) },
+            )
+            directories = withContext(Dispatchers.Default) { readiumDirectories(openedPublication) }
+            _visited.value = bookmarkStore?.visited(edition).orEmpty()
+        }
         bookmarkCoordinator.load()
 
         val explicitLocator = initialTarget?.let { target ->
@@ -548,26 +662,45 @@ internal class ReadiumEpubSession(
         if (localPosition != null && initialLocator != null) {
             val restoredLocalLocator = initialLocator
             _currentLocation.value = locatorMapper.toDomain(restoredLocalLocator)
-            _presentationProgress.value = positionReport(restoredLocalLocator).presentation.totalProgression
+            _presentationProgress.value = localPosition.position.presentation.totalProgression
             writer.lastPersistedReport = localPosition.position
         }
 
+        val localFonts = if (supportsTextLayout) documentStyle.declarations(_preferences.value) else emptyMap()
+        if (supportsTextLayout) styleScript = documentStyle.script(_preferences.value, preferencesMapper.systemDark)
         val fragmentFactory = EpubNavigatorFactory(openedPublication).createFragmentFactory(
             initialLocator = initialLocator,
             initialPreferences = preferencesMapper.toReadium(
                 _preferences.value,
                 supportsTextLayout = capabilities.supportsWritingMode,
             ),
-            configuration = readerNavigatorConfiguration(),
+            configuration = readerNavigatorConfiguration(localFonts).apply {
+                textTools?.let {
+                    selectionActionModeCallback = it
+                    decorationTemplates[ReaderLine::class] = readerLineTemplate
+                }
+            },
             paginationListener = object : EpubNavigatorFragment.PaginationListener {
+                override fun onPageLoaded() { styleLoadedPages() }
                 override fun onPageChanged(pageIndex: Int, totalPages: Int, locator: Locator) {
-                    firstPageReady.complete(Unit)
+                    pageCount = totalPages
+                    firstPageReady.complete(true)
+                    if (supportsTextLayout && !isContinuousScroll(_preferences.value)) {
+                        val lastPage = if (_preferences.value.epub.readingProgression == ReaderReadingProgression.RightToLeft) {
+                            pageIndex == 0
+                        } else pageIndex + 1 >= totalPages
+                        atLastPage = lastPage && totalPages > 0 &&
+                            epubReadingOrderIndex(openedPublication, locator.href.toString()) == openedPublication.readingOrder.lastIndex
+                        if (!atLastPage) _endReached.value = false
+                    }
+                    styleLoadedPages()
                 }
             },
             listener = object : EpubNavigatorFragment.Listener {
                 override fun onResourceLoadFailed(href: Url, error: ReadError) {
-                    @Suppress("UNUSED_VARIABLE")
-                    val ignoredBoundaryDetails = href to error
+                    if (initialLocator == null || href.toString().substringBefore('#') == initialLocator.href.toString().substringBefore('#')) {
+                        firstPageReady.complete(false)
+                    }
                     LOGGER.log(
                         Level.SEVERE,
                         "reader_error platform=android format=epub entry=reader stage=resource_load " +
@@ -575,7 +708,34 @@ internal class ReadiumEpubSession(
                     )
                 }
 
+                override fun shouldFollowInternalLink(link: Link, context: HyperlinkNavigator.LinkContext?): Boolean {
+                    if (!supportsTextLayout) return true
+                    comfort?.pause()
+                    if (context is HyperlinkNavigator.FootnoteContext) {
+                        closeFootnote()
+                        footnoteJob = bookmarkScope?.launch {
+                            _footnote.value = try {
+                                withContext(Dispatchers.IO) { readiumFootnoteWithLinks(openedPublication, link, context.noteContent) }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                LOGGER.log(Level.WARNING, "reader_footnote_links_failed", failure)
+                                readiumFootnote(link, context.noteContent)
+                            }
+                        }
+                        return false
+                    }
+                    val from = navigator?.currentLocator?.value ?: return true
+                    if (journey.begin(ReaderJump.Direct, from.toJSON().toString())) {
+                        heldLocator = null
+                        journey.finish(true)
+                        _visit.value = journey.state
+                    }
+                    return true
+                }
+
                 override fun onExternalLinkActivated(url: org.readium.r2.shared.util.AbsoluteUrl) {
+                    comfort?.pause()
                     externalLinkHandler(url.toString())
                 }
             },
@@ -585,12 +745,34 @@ internal class ReadiumEpubSession(
         navigator = created
         created.addInputListener(object : org.readium.r2.navigator.input.InputListener {
             override fun onTap(event: org.readium.r2.navigator.input.TapEvent): Boolean {
-                onUnhandledTap(event.point.x / (created.view?.width ?: 1).coerceAtLeast(1))
+                val x = event.point.x / (created.view?.width ?: 1).coerceAtLeast(1)
+                val y = event.point.y / (created.view?.height ?: 1).coerceAtLeast(1)
+                val controls = comfort
+                if (controls?.consumePauseTap() == true) return true
+                val scope = bookmarkScope
+                if (controls == null || scope == null) onUnhandledTap(x)
+                else scope.launch(Dispatchers.Main.immediate) {
+                    val script = ReaderDocumentPresentation.illustration(x.toDouble(), y.toDouble())
+                    val image = try {
+                        created.evaluateJavascript(script)?.trim('"')?.replace("\\/", "/")
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) { null }
+                    if (created !== navigator) return@launch
+                    val zone = ReaderComfortPolicy.zone(x.toDouble(), y.toDouble())
+                    val action = _preferences.value.epub.comfort.zones.getOrNull(zone)
+                    if (action != "auto") controls.pause()
+                    when {
+                        image?.startsWith("data:image/png;base64,") == true -> controls.image(image.substringAfter(','))
+                        action != null -> controls.action(action)
+                        else -> onUnhandledTap(x)
+                    }
+                }
                 return true
             }
             override fun onDrag(event: org.readium.r2.navigator.input.DragEvent): Boolean {
+                comfort?.pause()
                 manualNavigation()
-                suppressNextPreferenceLocation = false
                 return false
             }
         })
@@ -598,11 +780,49 @@ internal class ReadiumEpubSession(
     }
 
 
+    private fun prepareComfort() {
+        val values = ReaderPreferenceLayers(
+            _preferences.value, null,
+            source.bookId?.takeIf(String::isNotBlank) ?: source.resourceId,
+            ReaderComfortPolicy.screen(readium.application.resources.configuration.screenWidthDp.toDouble()),
+        )
+        layers = values
+        _preferences.value = values.effective
+        comfort = ReaderReadingComfort(
+            values, transfer = null,
+            devices = bookmarkSyncPort?.preferences?.let { port ->
+                com.ermao.library.shared.modules.reader.ReaderDeviceSync(
+                    port, styleAssets as? com.ermao.library.shared.modules.reader.ReaderPreferenceFiles,
+                    deviceIdentity.stableDeviceId(), deviceIdentity.settingsName(),
+                )
+            },
+            persist = { defaults, _ -> persistPreferences(defaults, null) },
+            present = ::presentPreferences,
+            scroll = { command, speed ->
+                val epub = _preferences.value.epub
+                if (command == "start") manualNavigation()
+                val script = ReaderDocumentPresentation.autoScroll(command, speed,
+                    epub.writingMode == ReaderWritingMode.Vertical, epub.readingProgression == ReaderReadingProgression.RightToLeft)
+                navigator?.evaluateJavascript(script)?.trim('"').orEmpty()
+            },
+            move = { continuous ->
+                if (!continuous) goNext()
+                else viewportNavigationMutex.withLock {
+                    val active = navigator ?: return@withLock false
+                    val epub = _preferences.value.epub
+                    goToAdjacentScrollResource(active, ReaderPageTurnDirection.Next, epub.writingMode, epub.readingProgression)
+                }
+            },
+        )
+    }
+
     override fun bind(scope: CoroutineScope) {
         checkNotNull(navigator) { "Reader navigator is not prepared" }
         check(locationJob == null) { "Reader navigator is already bound" }
         bookmarkScope = scope
+        comfort?.bind(scope)
         bookmarkCoordinator.bind(scope)
+        textTools?.bind(scope, checkNotNull(navigator))
         // Prepare the protected navigation only after first paint. An early
         // panel open or a speech request joins the same session load.
         if (protectedEpubAsset != null && writer.chapters == null) {
@@ -628,17 +848,29 @@ internal class ReadiumEpubSession(
             }
         }
         locationJob = scope.launch {
-            checkNotNull(navigator).currentLocator.collect { locator ->
+            val active = checkNotNull(navigator)
+            initialAnchor?.let { saved ->
+                val expected = heldLocator
+                if (expected != null && firstPageReady.await() && navigator === active && heldLocator === expected) {
+                    val script = locatorProbe(expected)
+                    if (script != null && !anchorExists(active, script) && heldLocator === expected) {
+                        failedRestore(saved, expected)
+                    }
+                }
+                initialAnchor = null
+            }
+            active.currentLocator.collect { locator ->
+                updateChapterAnchor(locator)
                 lastObservedLocator = locator
                 val mapped = locatorMapper.toDomain(locator)
                 val eventReport = positionReport(locator)
                 _currentNavigationEntryId.value = eventReport.presentation.chapter?.navigationKey
                 _currentLocation.value = mapped
-                _presentationProgress.value = eventReport.presentation.totalProgression
-                if (suppressNextPreferenceLocation) {
-                    suppressNextPreferenceLocation = false
-                    return@collect
+                if (heldLocator == null || _presentationProgress.value == null) {
+                    _presentationProgress.value = eventReport.presentation.totalProgression
                 }
+                // A reflow may emit several locators. Only actual navigation releases the hold.
+                if (heldLocator != null) return@collect
                 if (_resumeNotice.value != null) {
                     hideResumeNotice()
                 }
@@ -651,8 +883,8 @@ internal class ReadiumEpubSession(
     }
 
     override fun goPrevious(): Boolean {
+        _endReached.value = false
         manualNavigation()
-        suppressNextPreferenceLocation = false
         dismissResumeNotice()
         if (isContinuousScroll(_preferences.value)) {
             return advanceContinuousScroll(direction = ReaderPageTurnDirection.Previous)
@@ -662,11 +894,11 @@ internal class ReadiumEpubSession(
 
     override fun goNext(): Boolean {
         manualNavigation()
-        suppressNextPreferenceLocation = false
         dismissResumeNotice()
         if (isContinuousScroll(_preferences.value)) {
             return advanceContinuousScroll(direction = ReaderPageTurnDirection.Next)
         }
+        if (atLastPage && !journey.state.consulting) _endReached.value = true
         return navigator?.goForward(animated = navigationAnimationsEnabled()) ?: false
     }
 
@@ -741,17 +973,20 @@ internal class ReadiumEpubSession(
         direction: ReaderPageTurnDirection,
         writingMode: ReaderWritingMode,
         readingProgression: ReaderReadingProgression,
-    ) {
-        val openedPublication = publication ?: return
+    ): Boolean {
+        val openedPublication = publication ?: return false
         val resourceKey = activeNavigator.currentLocator.value.href.toString().substringBefore('#')
         val currentIndex = openedPublication.readingOrder.indexOfFirst { link ->
             link.href.toString().substringBefore('#') == resourceKey ||
                 openedPublication.url(link).toString().substringBefore('#') == resourceKey
         }
-        if (currentIndex < 0) return
+        if (currentIndex < 0) return false
         val offset = if (direction == ReaderPageTurnDirection.Next) 1 else -1
-        val targetLink = openedPublication.readingOrder.getOrNull(currentIndex + offset) ?: return
-        val baseLocator = openedPublication.locatorFromLink(targetLink) ?: return
+        val targetLink = openedPublication.readingOrder.getOrNull(currentIndex + offset) ?: run {
+            _endReached.value = direction == ReaderPageTurnDirection.Next
+            return false
+        }
+        val baseLocator = openedPublication.locatorFromLink(targetLink) ?: return false
         val target = baseLocator.copy(
             locations = Locator.Locations(
                 progression = ReaderNavigationPolicy.adjacentResourceProgression(direction),
@@ -762,7 +997,7 @@ internal class ReadiumEpubSession(
         // command and overwrite its locator. Viewport turns remain animated;
         // resource commits are intentionally atomic.
         val accepted = activeNavigator.go(target, animated = false)
-        if (!accepted) return
+        if (!accepted) return false
         val targetKey = target.href.toString().substringBefore('#')
         val loaded = withTimeoutOrNull(3_000) {
             activeNavigator.currentLocator.first {
@@ -772,22 +1007,214 @@ internal class ReadiumEpubSession(
         // Readium already applies the locator's vertical scroll position. Only
         // vertical writing needs a horizontal adjustment. Reapplying the edge
         // after the chapter appears would undo the reader's first swipe.
-        if (!loaded || writingMode != ReaderWritingMode.Vertical) return
+        if (!loaded || writingMode != ReaderWritingMode.Vertical) return loaded
         activeNavigator.evaluateJavascript(continuousScrollResourceEdgeScript(direction, readingProgression))
+        return true
     }
 
     override fun goTo(location: ReaderLocation): Boolean {
-        manualNavigation()
-        suppressNextPreferenceLocation = false
-        dismissResumeNotice()
         val openedPublication = publication ?: return false
         val target = locatorMapper.resourceLocator(location, openedPublication)
             ?: return false
         requestedNavigationTarget = com.ermao.library.shared.modules.reader.ReaderNavigationTargetReflowable(target.href.toString())
-        return navigator?.go(target, animated = navigationAnimationsEnabled()) ?: false
+        return moveToLocator(target, ReaderJump.Direct)
+    }
+
+
+    private var atLastPage = false
+    private var pageCount = 0
+    private val _endReached = MutableStateFlow(false)
+    override val endReached = _endReached.asStateFlow()
+    private val journey = ReaderJourney()
+    private val _visit = MutableStateFlow(journey.state)
+    override val visit = _visit.asStateFlow()
+    override val quickReturns = MutableSharedFlow<suspend () -> Boolean>(extraBufferCapacity = 1)
+    private val _footnote = MutableStateFlow<ReaderFootnote?>(null)
+    override val footnote = _footnote.asStateFlow()
+    private val _visited = MutableStateFlow<Set<String>>(emptySet())
+    override val visited = _visited.asStateFlow()
+    private val edition get() = listOf(source.assetId, openedSize, openedModified).joinToString(":")
+    override val textNavigation: ReaderTextNavigation? get() = if (capabilities.supportsWritingMode) this else null
+    override var directories: Map<ReaderDirectory, List<ReaderTocNode>> = emptyMap()
+        private set
+
+    private fun markRead(id: String?) {
+        if (id == null || id in _visited.value || !journey.writable || heldLocator != null) return
+        _visited.value = _visited.value + id
+        bookmarkStore?.saveVisited(edition, _visited.value)
+    }
+
+    private fun beginJump(kind: ReaderJump): Boolean {
+        val active = navigator ?: return false
+        if (!journey.begin(kind, (heldLocator ?: active.currentLocator.value).toJSON().toString())) return false
+        _endReached.value = false
+        _visit.value = journey.state
+        if (speech?.display?.value?.active == true) stopTts()
+        if (kind != ReaderJump.Remote) dismissResumeNotice()
+        heldLocator = null
+        return true
+    }
+
+    private fun finishJump(moved: Boolean) {
+        val origin = journey.finish(moved)
+        _visit.value = journey.state
+        if (origin != null) quickReturns.tryEmit {
+            !journey.state.consulting && returnToLocator(origin, ReaderJump.Direct)
+        }
+    }
+
+    private fun completeJump(moved: Boolean) {
+        finishJump(moved)
+        if (moved && journey.writable && heldLocator == null) {
+            bookmarkScope?.launch(Dispatchers.Main.immediate) { flush() }
+        }
+    }
+
+    private suspend fun jumpToEntry(entry: ReaderTocEntry, kind: ReaderJump): ReaderNavigationResult {
+        if (!beginJump(kind)) return ReaderNavigationRejected("READER_NAVIGATION_REJECTED")
+        var moved = false
+        try {
+            val result = navigateToEntry(entry)
+            moved = result is ReaderNavigationCompleted
+            if (moved && entry.id in writer.chapters?.byId.orEmpty()) {
+                val target = (entry.target as? ReaderNavigationTargetReflowable)?.href
+                if (target?.contains('#') == true) {
+                    writer.chapters?.selectedAnchor = entry.id
+                    _currentNavigationEntryId.value = entry.id
+                }
+            }
+            return result
+        } finally {
+            completeJump(moved)
+        }
     }
 
     override suspend fun navigateTo(entry: ReaderTocEntry): ReaderNavigationResult {
+        val chapters = writer.chapters
+        val kind = when {
+            chapters != null && entry.id in chapters.byId ->
+                chapters.navigation.chapterJump(_currentNavigationEntryId.value, entry.id)
+            directories[ReaderDirectory.Pages]?.any { it.entry.id == entry.id } == true -> ReaderJump.Seek
+            else -> ReaderJump.Direct
+        }
+        return jumpToEntry(entry, kind)
+    }
+
+    override suspend fun consult(entry: ReaderTocEntry): ReaderNavigationResult = jumpToEntry(entry, ReaderJump.Consult)
+
+    private var lookupDispatched: Job? = null
+
+    private fun moveToLocator(locator: Locator, kind: ReaderJump): Boolean {
+        val book = publication ?: return false
+        val active = navigator ?: return false
+        if (epubReadingOrderIndex(book, locator.href.toString()) == null || !beginJump(kind)) return false
+        manualNavigation()
+        requestedNavigationTarget = ReaderNavigationTargetReflowable(locator.href.toString())
+        var moved = false
+        try {
+            moved = active.go(locator, animated = navigationAnimationsEnabled())
+            if (moved && kind == ReaderJump.Remote) heldLocator = locator
+            if (moved && kind == ReaderJump.Consult && locator.text.highlight != null) {
+                // Readium schedules text scrolling in the WebView. Wait for that queue before a
+                // native page restore, which can otherwise land before the previous text scroll.
+                lookupDispatched?.cancel()
+                lookupDispatched = bookmarkScope?.launch {
+                    withTimeoutOrNull(com.ermao.library.features.reader.application.NAVIGATION_VERIFICATION_TIMEOUT_MILLIS) {
+                        active.currentLocator.first { it.href == locator.href }
+                        active.evaluateJavascript("document.scrollingElement.scrollLeft")
+                        kotlinx.coroutines.android.awaitFrame()
+                    }
+                }
+            }
+            return moved
+        } finally {
+            finishJump(moved)
+        }
+    }
+
+    override suspend fun travel(kind: ReaderJump): Boolean {
+        if (kind == ReaderJump.Consult) {
+            if (!beginJump(kind)) return false
+            completeJump(true)
+            return true
+        }
+        return returnToLocator(journey.destination(kind) ?: return false, kind)
+    }
+
+    private suspend fun returnToLocator(raw: String, kind: ReaderJump): Boolean {
+        lookupDispatched?.join()
+        val locator = Locator.fromJSON(org.json.JSONObject(raw)) ?: return false
+        val active = navigator ?: return false
+        val book = publication ?: return false
+        if (!beginJump(kind)) return false
+        var moved = false
+        try {
+            if (epubReadingOrderIndex(book, locator.href.toString()) == null) return false
+            requestedNavigationTarget = ReaderNavigationTargetReflowable(locator.href.toString())
+            writer.chapters?.selectedAnchor = null
+            val fromText = lookupDispatched != null
+            lookupDispatched = null
+            if (!active.go(locator, animated = false)) return false
+            moved = withTimeoutOrNull(com.ermao.library.features.reader.application.NAVIGATION_VERIFICATION_TIMEOUT_MILLIS) {
+                active.currentLocator.first { it.href == locator.href }
+                if (fromText && locator.text.highlight == null && locator.locations.fragments.isEmpty() &&
+                    locator.locations["cssSelector"] == null && locator.locations.progression != null) {
+                    // Keep the return on Readium's own JS scroll queue after a text locator.
+                    active.evaluateJavascript("readium.scrollToPosition(${locator.locations.progression})")
+                }
+                while (!isLocatorVisible(active, locator)) delay(50)
+                true
+            } == true
+            if (moved) {
+                heldLocator = locator
+                _presentationProgress.value = positionReport(locator).presentation.totalProgression
+            }
+        } finally {
+            completeJump(moved)
+        }
+        if (moved && !journey.state.consulting) textTools?.endPreview()
+        // A quick return saves the verified locator. Temporary lookups retain the old record.
+        if (moved && journey.writable && !isUnreadablePage(locatorMapper.toDomain(locator))) persist(locator)
+        return moved
+    }
+
+    override suspend fun continueHere(): Boolean {
+        lookupDispatched?.join()
+        val current = navigator?.currentLocator?.value ?: return false
+        if (isUnreadablePage(locatorMapper.toDomain(current)) || !journey.commit()) return false
+        _visit.value = journey.state
+        clearRestoreWarning()
+        textTools?.endPreview()
+        heldLocator = null
+        writer.returnToPage()
+        persist(current)
+        return true
+    }
+
+    private var footnoteJob: Job? = null
+
+    override fun closeFootnote() {
+        footnoteJob?.cancel()
+        footnoteJob = null
+        _footnote.value = null
+    }
+
+    override suspend fun followFootnote(href: String): Boolean {
+        if (!com.ermao.library.shared.modules.reader.readerAllowsAuthoredUserNavigation(href)) return false
+        if (Url(href) is org.readium.r2.shared.util.AbsoluteUrl) {
+            externalLinkHandler(href)
+            return true
+        }
+        val target = ReaderNavigationTargetReflowable(href)
+        val book = publication ?: return false
+        if (epubReadingOrderIndex(book, href) == null) return false
+        val entry = ReaderTocEntry(href, ReflowReaderLocation(resourceKey = href.substringBefore('#'), progression = 0.0), target = target)
+        if (consult(entry) !is ReaderNavigationCompleted) return false
+        closeFootnote()
+        return true
+    }
+
+    private suspend fun navigateToEntry(entry: ReaderTocEntry): ReaderNavigationResult {
         manualNavigation()
         val navigationTarget = entry.target
         val target = navigationTarget as? ReaderNavigationTargetReflowable
@@ -805,7 +1232,7 @@ internal class ReadiumEpubSession(
         if (isLocatorVisible(activeNavigator, targetLocator)) {
             return ReaderNavigationCompleted(moved = false)
         }
-        suppressNextPreferenceLocation = false
+        heldLocator = null
         dismissResumeNotice()
         requestedNavigationTarget = ReaderNavigationTargetReflowable(targetHref)
         val changesResource = activeNavigator.currentLocator.value.href != targetLocator.href
@@ -829,13 +1256,28 @@ internal class ReadiumEpubSession(
     }
 
     override fun goToTotalProgression(totalProgression: Double): Boolean {
-        manualNavigation()
-        suppressNextPreferenceLocation = false
-        dismissResumeNotice()
         require(totalProgression in 0.0..1.0) { "Total progression is outside 0..1" }
         val target = writer.publicationPositionIndex.nearestLocator(totalProgression) ?: return false
         requestedNavigationTarget = com.ermao.library.shared.modules.reader.ReaderNavigationTargetReflowable(target.href.toString())
-        return navigator?.go(target, animated = navigationAnimationsEnabled()) ?: false
+        return moveToLocator(target, ReaderJump.Seek)
+    }
+
+    private suspend fun updateChapterAnchor(locator: Locator) {
+        val chapters = writer.chapters ?: return
+        val active = navigator ?: return
+        if (!capabilities.supportsWritingMode || active.currentLocator.value != locator) return
+        val previous = chapters.selectedAnchor
+        val probe = ReaderDocumentPresentation.chapterProbe(chapters.navigation, locator.href.toString(), previous) ?: return
+        try {
+            val index = active.evaluateJavascript(probe.script)?.toIntOrNull() ?: return
+            if (active.currentLocator.value == locator && chapters.selectedAnchor == previous) {
+                chapters.selectedAnchor = probe.entryId(index)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            LOGGER.log(Level.WARNING, "reader_chapter_projection_failed", error)
+        }
     }
 
     override suspend fun loadTableOfContents(): List<ReaderTocEntry> = contentsMutex.withLock {
@@ -844,8 +1286,12 @@ internal class ReadiumEpubSession(
         val loaded = withContext(Dispatchers.Default) {
             ReadiumChapterIndex(buildTableOfContents(openedPublication))
         }
-        writer.chapters = loaded
-        _currentNavigationEntryId.value = lastObservedLocator?.let(loaded::current)?.id
+        withContext(Dispatchers.Main.immediate) {
+            writer.chapters = loaded
+            lastObservedLocator?.let { updateChapterAnchor(it) }
+            _currentNavigationEntryId.value = lastObservedLocator?.let(loaded::current)?.id
+            markRead(_currentNavigationEntryId.value)
+        }
         loaded.entries
     }
 
@@ -861,19 +1307,20 @@ internal class ReadiumEpubSession(
     }
 
     override fun returnToResumeNotice(): Boolean {
-        manualNavigation()
+        if (journey.state.consulting) return false
         val snapshot = remoteTarget ?: return false
         val locator = positionLocator(snapshot.position) ?: run {
             _resumeActionFailed.value = true
             return false
         }
         val moved = runCatching {
-            navigator?.go(locator, animated = navigationAnimationsEnabled()) == true
+            moveToLocator(locator, ReaderJump.Remote)
         }.getOrDefault(false)
         if (!moved) {
             _resumeActionFailed.value = true
             return false
         }
+        _presentationProgress.value = snapshot.position.presentation.totalProgression
         bookmarkScope?.launch {
             runCatching {
                 progressCoordinator?.acceptRemotePosition(
@@ -892,9 +1339,32 @@ internal class ReadiumEpubSession(
         return true
     }
 
+    override suspend fun offlineReady(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val file = publicationStore.resolve(source)
+            file.isFile && file.length() == openedSize && file.lastModified() == openedModified
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            LOGGER.log(Level.WARNING, "reader_offline_check_failed", e)
+            false
+        }
+    }
+
     override suspend fun applyPreferences(updated: ReaderPreferences): ReaderCommandResult =
         viewportNavigationMutex.withLock {
-            super.applyPreferences(updated)
+            val previous = _preferences.value.epub.personal
+            val result = super.applyPreferences(updated)
+            if (_preferences.value == updated && previous != updated.epub.personal) {
+                val next = updated.epub.personal
+                val unused = (previous.fonts.map { it.id } + previous.themes.map { it.backgroundId } + previous.paperImage).toSet() -
+                    next.fonts.map { it.id }.toSet() - next.themes.map { it.backgroundId }.toSet() - next.paperImage - ""
+                unused.filter { it.isNotEmpty() && layers?.references(it) != true }.forEach { id ->
+                    try { styleAssets?.remove(id) } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (failure: Exception) { LOGGER.log(Level.WARNING, "reader_style_cleanup_failed", failure) }
+                }
+            }
+            result
         }
 
     private suspend fun isLocatorVisible(active: EpubNavigatorFragment, locator: Locator): Boolean {
@@ -905,7 +1375,26 @@ internal class ReadiumEpubSession(
         val element = when {
             selector != null -> "document.querySelector(${org.json.JSONObject.quote(selector)})"
             htmlId != null -> "document.getElementById(${org.json.JSONObject.quote(htmlId)})"
-            else -> return locator.locations.fragments.isEmpty()
+            else -> {
+                if (locator.locations.fragments.isNotEmpty()) return false
+                val target = locator.locations.progression ?: 0.0
+                val current = active.currentLocator.value.locations.progression ?: 0.0
+                if (isContinuousScroll(_preferences.value)) {
+                    if (abs(target - current) < 0.000001) return true
+                    val vertical = _preferences.value.epub.writingMode != ReaderWritingMode.Horizontal
+                    val axis = if (vertical) "Width" else "Height"
+                    return active.evaluateJavascript("""
+                        (() => {
+                          const size = document.scrollingElement.scroll$axis;
+                          const view = window.inner$axis;
+                          return size > 0 && Math.abs(Math.min($target * size, size - view) - $current * size) <= 1;
+                        })()
+                    """.trimIndent()) == "true"
+                }
+                val count = pageCount.coerceAtLeast(1)
+                val page = kotlin.math.round(target * count).toInt().coerceIn(0, count - 1)
+                return abs(current * count - page) < 0.5
+            }
         }
         return active.evaluateJavascript("""
             (() => {
@@ -918,18 +1407,25 @@ internal class ReadiumEpubSession(
     }
 
     override fun updatePreferences(updated: ReaderPreferences) {
-        val active = checkNotNull(navigator) { "READER_NOT_READY" }
+        checkNotNull(navigator) { "READER_NOT_READY" }
+        if (_preferences.value == updated) return
+        comfort?.edit(updated) ?: persistPreferences(updated, null)
+        presentPreferences(updated, false)
+    }
+
+    private fun presentPreferences(supported: ReaderPreferences, refreshFiles: Boolean) {
+        val active = navigator ?: return
         val previous = _preferences.value
-        val supported = updated
-        if (previous == supported) return
-        // Persistence precedes the single SDK submission. Readium owns reflow and position retention.
-        persistPreferences(supported)
+        if (previous == supported && !refreshFiles) return
         _preferences.value = supported
         val target = preferencesMapper.toReadium(supported, capabilities.supportsWritingMode)
-        if (target != preferencesMapper.toReadium(previous, capabilities.supportsWritingMode)) {
+        val changed = target != preferencesMapper.toReadium(previous, capabilities.supportsWritingMode)
+        if (changed || refreshFiles || previous.epub.copy(comfort = supported.epub.comfort) != supported.epub) {
+            comfort?.pause()
             manualOrigin = null
-            suppressNextPreferenceLocation = true
-            active.submitPreferences(target)
+            heldLocator = heldLocator ?: active.currentLocator.value
+            if (changed) active.submitPreferences(target)
+            refreshDocumentStyle()
         }
     }
 
@@ -951,6 +1447,7 @@ internal class ReadiumEpubSession(
     override fun undoBookmarkChange(change: ReaderBookmarkChange): Boolean =
         bookmarkCoordinator.undoBookmarkChange(change)
 
+    override fun renameBookmark(id: String, label: String) = bookmarkCoordinator.rename(id, label)
     override fun removeBookmark(id: String) = bookmarkCoordinator.removeBookmark(id)
 
     override fun undoBookmarkRemoval(id: String): Boolean =
@@ -959,18 +1456,19 @@ internal class ReadiumEpubSession(
     override fun goToBookmark(id: String): Boolean = bookmarkCoordinator.goToBookmark(id)
 
     private fun navigateToBookmarkPosition(position: ReaderPositionReport): Boolean {
-        manualNavigation()
-        val locator = runCatching {
-            Locator.fromJSON(org.json.JSONObject(position.locator.canonicalJson))
-        }.getOrNull() ?: return false
-        val opened = publication ?: return false
-        val locatorIndex = epubReadingOrderIndex(opened, locator.href.toString()) ?: return false
-        val presentedHref = position.presentation.currentHref
-        if (presentedHref != null && epubReadingOrderIndex(opened, presentedHref) != locatorIndex) {
-            return false
-        }
-        requestedNavigationTarget = ReaderNavigationTargetReflowable(locator.href.toString())
-        return navigator?.go(locator, animated = navigationAnimationsEnabled()) ?: false
+        val locator = positionForBookmark(position) ?: return false
+        if (textTools == null) return moveToLocator(locator, ReaderJump.Direct)
+        if (!moveToLocator(locator, ReaderJump.Consult)) return false
+        if (!locator.text.highlight.isNullOrBlank()) textTools?.focus(locator)
+        return true
+    }
+
+    private fun positionForBookmark(position: ReaderPositionReport): Locator? {
+        val locator = positionLocator(position) ?: return null
+        val opened = publication ?: return null
+        val index = epubReadingOrderIndex(opened, locator.href.toString()) ?: return null
+        val presented = position.presentation.currentHref
+        return locator.takeIf { presented == null || epubReadingOrderIndex(opened, presented) == index }
     }
 
     private fun epubReadingOrderIndex(publication: Publication, href: String): Int? {
@@ -982,7 +1480,7 @@ internal class ReadiumEpubSession(
     }
 
     override suspend fun flush() {
-        if (suppressNextPreferenceLocation || writer.speechLocator != null || speech?.display?.value?.active == true) return
+        if (!journey.writable || _footnote.value != null || heldLocator != null || writer.speechLocator != null || speech?.display?.value?.active == true) return
         val locator = lastObservedLocator ?: return
         val location = locatorMapper.toDomain(locator)
         _currentLocation.value = location
@@ -999,6 +1497,17 @@ internal class ReadiumEpubSession(
     }
 
     override fun release() {
+        comfort?.close()
+        comfort = null
+        lookupDispatched?.cancel()
+        lookupDispatched = null
+        textTools?.release()
+        textTools = null
+        closeFootnote()
+        styleJob?.cancel()
+        styleJob = null
+        styleScript = null
+        styledPages.clear()
         contentsJob?.cancel()
         contentsJob = null
         locationJob?.cancel()
@@ -1062,10 +1571,40 @@ internal class ReadiumEpubSession(
         // Readium 3.3 enters Loading before looking up the initial href. If no page matches,
         // go() still returns true but no page can complete loading or unblock speech.
         if (locator != null && opened.readingOrder.firstWithHref(opened.normalizeLocator(locator).href) != null) {
+            if (capabilities.supportsWritingMode) {
+                heldLocator = locator
+                _presentationProgress.value = position.presentation.totalProgression
+                if (locator.locations.fragments.isNotEmpty() || locator.locations["cssSelector"] != null) {
+                    initialAnchor = position
+                }
+            }
             return locator
         }
-        publishReaderRestoreWarning(_contentError, source.format.name, "initial_locator")
+        failedRestore(position, locator)
         return null
+    }
+
+    private fun locatorProbe(locator: Locator): String? = ReaderDocumentPresentation.locatorProbe(
+        locator.locations.fragments, locator.locations["cssSelector"] as? String,
+    )
+
+    private suspend fun anchorExists(active: EpubNavigatorFragment, script: String): Boolean = try {
+        active.evaluateJavascript(script) == "true"
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        LOGGER.log(Level.WARNING, "reader_restore_target_failed", error)
+        false
+    }
+
+    private fun failedRestore(position: ReaderPositionReport, locator: Locator?) {
+        heldLocator = null
+        val details = listOfNotNull(position.presentation.chapter?.title,
+            java.text.NumberFormat.getPercentInstance().format(position.presentation.totalProgression),
+            locator?.text?.highlight).joinToString(" · ")
+        journey.restoreFailed(position.locator.canonicalJson, details)
+        _visit.value = journey.state
+        publishReaderRestoreWarning(_contentError, source.format.name, "initial_locator")
     }
 
     private fun positionLocator(position: ReaderPositionReport): Locator? = runCatching {

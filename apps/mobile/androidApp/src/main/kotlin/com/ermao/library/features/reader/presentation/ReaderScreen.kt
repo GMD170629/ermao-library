@@ -10,14 +10,15 @@ import androidx.compose.material.icons.filled.Pause
 import com.ermao.library.shared.modules.tts.TtsPlaybackState
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -35,8 +36,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -45,36 +47,40 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsBottomHeight
-import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.BottomSheetDefaults
@@ -108,12 +114,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -140,10 +144,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -157,6 +161,8 @@ import androidx.fragment.app.FragmentContainerView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ermao.library.R
 import com.ermao.library.design.GeneratedDesignTokens
+import com.ermao.library.design.GeneratedDesignTokens.ReaderControls as Metrics
+import com.ermao.library.features.reader.application.AutoReading
 import com.ermao.library.features.reader.application.ReaderAdjacentChapters
 import com.ermao.library.features.reader.application.ReaderScreenController
 import com.ermao.library.features.reader.application.ReaderTocNode
@@ -165,6 +171,9 @@ import com.ermao.library.features.reader.application.resolveAdjacentChapters
 import com.ermao.library.shared.modules.reader.ComicReaderLocation
 import com.ermao.library.shared.modules.reader.PdfReaderLocation
 import com.ermao.library.shared.modules.reader.ReaderBookmark
+import com.ermao.library.features.reader.application.ReaderExcerptRequest
+import com.ermao.library.features.reader.application.ReaderExcerptAction
+import com.ermao.library.features.reader.application.ReaderSearchQuery
 import com.ermao.library.shared.modules.reader.ReaderCapabilities
 import com.ermao.library.shared.modules.reader.ReaderCommandRejected
 import com.ermao.library.shared.modules.reader.ReaderControl
@@ -176,6 +185,7 @@ import com.ermao.library.shared.modules.reader.ReaderMorphology
 import com.ermao.library.shared.modules.reader.ReaderNavigationCompleted
 import com.ermao.library.shared.modules.reader.ReaderPanel
 import com.ermao.library.shared.modules.reader.ReaderPreferences
+import com.ermao.library.shared.modules.reader.ReaderStyleLibrary
 import com.ermao.library.shared.modules.reader.ReaderProgressStyle
 import com.ermao.library.shared.modules.reader.ReaderReadingProgression
 import com.ermao.library.shared.modules.reader.ReaderSettingDefinition
@@ -185,10 +195,9 @@ import com.ermao.library.shared.modules.reader.ReaderSpeechVoice
 import com.ermao.library.shared.modules.tts.TtsVoice
 import com.ermao.library.shared.modules.reader.ReaderSettingsCatalog
 import com.ermao.library.shared.modules.reader.ReaderTheme
-import com.ermao.library.shared.modules.reader.ReaderThemeMode
+import com.ermao.library.shared.modules.reader.ReaderCustomTheme
 import com.ermao.library.shared.modules.reader.ReaderTocEntry
 import com.ermao.library.shared.modules.reader.ReflowReaderLocation
-import com.ermao.library.shared.modules.reader.resetReaderPreferences
 import com.ermao.library.shared.core.feedback.OperationFeedbackKind
 import com.ermao.library.ui.components.showFeedback
 import com.ermao.library.ui.components.WarmPageSnackbarHost
@@ -204,6 +213,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -223,6 +233,11 @@ internal fun ReaderScreen(
     onRetryOpen: (() -> Unit)? = null,
     onNavigatorContainerReady: () -> Unit,
     onPanelVisibilityChange: (Boolean) -> Unit = {},
+    volumes: ReaderVolumes? = null,
+    searchRequested: Boolean = false,
+    searchHandled: () -> Unit = {},
+    initialNoteId: String? = null,
+    onNoteHandled: () -> Unit = {},
 ) {
     val coroutineScope = rememberCoroutineScope()
     val navigationMutex = remember(controller) { Mutex() }
@@ -236,6 +251,13 @@ internal fun ReaderScreen(
         ?: remember { mutableStateOf<Double?>(null) }
     val contentError by controller?.contentError?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf<ReaderError?>(null) }
+    val comfort = controller?.comfort
+    val comfortState = comfort?.state?.collectAsStateWithLifecycle()?.value
+    var detail by remember(comfort) { mutableStateOf<ReaderDetail?>(null) }
+    val textNavigation = controller?.textNavigation
+    val tools = controller?.textTools
+    var editor by remember(tools) { mutableStateOf<ReaderExcerptRequest?>(null) }
+    val consulting = textNavigation?.visit?.collectAsStateWithLifecycle()?.value?.consulting == true
     val restoreWarning = contentError?.code == ReaderErrorCode.LocationRestoreFailed
     val displayedError = openError ?: contentError.takeUnless { restoreWarning }
     val resumeNotice by controller?.resumeNotice?.collectAsStateWithLifecycle()
@@ -255,12 +277,28 @@ internal fun ReaderScreen(
     var panelTrigger by remember { mutableStateOf<ReaderPanel?>(null) }
     val panelFocus = remember { ReaderPanel.entries.associateWith { FocusRequester() } }
     val morphology = controller?.morphology ?: ReaderMorphology.Reflowable
+    var contentsState by remember(controller) {
+        val initialEntries = controller?.tableOfContents.orEmpty()
+        mutableStateOf<ReaderContentsLoadState>(
+            if (controller?.morphology == ReaderMorphology.Reflowable) {
+                ReaderContentsLoadState.NotRequested
+            } else {
+                ReaderContentsLoadState.Ready(flattenTableOfContents(initialEntries))
+            },
+        )
+    }
     var adjacentChapters by remember(controller) { mutableStateOf(ReaderAdjacentChapters()) }
-    LaunchedEffect(controller, currentNavigationEntryId, controlsVisible) {
+    val chapterStatus = comfort != null && preferences.epub.comfort.showChapter
+    LaunchedEffect(controller, currentNavigationEntryId, controlsVisible, chapterStatus) {
         val activeController = controller
-        adjacentChapters = if (controlsVisible && activeController?.morphology == ReaderMorphology.Reflowable) {
+        adjacentChapters = if ((controlsVisible || chapterStatus) && activeController?.morphology == ReaderMorphology.Reflowable) {
             try {
-                resolveAdjacentChapters(activeController.loadTableOfContents(), currentNavigationEntryId)
+                val entries = activeController.loadTableOfContents()
+                if (contentsState is ReaderContentsLoadState.NotRequested) {
+                    val rows = withContext(Dispatchers.Default) { flattenTableOfContents(entries) }
+                    if (contentsState is ReaderContentsLoadState.NotRequested) contentsState = ReaderContentsLoadState.Ready(rows)
+                }
+                resolveAdjacentChapters(entries, currentNavigationEntryId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -273,20 +311,18 @@ internal fun ReaderScreen(
     val nativeUnavailable = controller?.unavailableControls(preferences).orEmpty()
     val wideViewport = readerViewportIsWide()
     var preferencesFailure by remember(controller) { mutableStateOf<ReaderCommandRejected?>(null) }
-    val updatePreferences: (ReaderPreferences) -> Unit = { updated ->
-        controller?.let { activeController ->
-            coroutineScope.launch {
-                preferencesFailure = activeController.applyPreferences(
-                    if (updated == ReaderPreferences()) updated else com.ermao.library.shared.modules.reader.mergeReaderPreferenceChanges(preferences, updated, activeController.preferences.value),
-                ) as? ReaderCommandRejected
-            }
+    val applyUpdate: suspend (ReaderPreferences) -> Boolean = { updated ->
+        val active = controller
+        if (active == null) false else {
+            val next = if (updated == ReaderPreferences()) updated else
+                com.ermao.library.shared.modules.reader.mergeReaderPreferenceChanges(preferences, updated, active.preferences.value)
+            val rejection = active.applyPreferences(next) as? ReaderCommandRejected
+            preferencesFailure = rejection
+            rejection == null
         }
     }
     val settingState: (ReaderSettingDefinition) -> ReaderSettingState = { setting ->
-        if (morphology == ReaderMorphology.Reflowable && setting.control == ReaderControl.CommandAnimation) {
-            ReaderSettingState(ReaderControlAvailability.NotImplemented, "notImplemented")
-        } else {
-            ReaderSettingsCatalog.resolveReaderSetting(
+        ReaderSettingsCatalog.resolveReaderSetting(
                 setting,
                 morphology,
                 capabilities,
@@ -295,7 +331,6 @@ internal fun ReaderScreen(
                 nativeUnavailable,
                 wideViewport,
             )
-        }
     }
     val negativeLetterSpacingEnabled = ReaderSettingsCatalog.resolveReaderControl(
         ReaderControl.NegativeLetterSpacing,
@@ -307,32 +342,25 @@ internal fun ReaderScreen(
     ) == ReaderControlAvailability.Available
     val inputMode = LocalInputModeManager.current
     val focusManager = LocalFocusManager.current
-    LaunchedEffect(panel) {
-        onPanelVisibilityChange(panel != null)
+    LaunchedEffect(panel, detail, editor != null) {
+        onPanelVisibilityChange(panel != null || editor != null || detail != null)
+        if (editor != null || detail != null) return@LaunchedEffect
         // Back restores the trigger. Opening another tool must not leave that trigger highlighted.
-        if (panel == null || inputMode.inputMode == InputMode.Keyboard) {
+        if (controlsVisible && (panel == null || inputMode.inputMode == InputMode.Keyboard)) {
             panelTrigger?.let { panelFocus[it]?.requestFocus() }
         } else {
             focusManager.clearFocus()
         }
     }
-    BackHandler(panel != null) { panel = null }
+    BackHandler(panel != null) {
+        if (detail != null) detail = null else panel = null
+    }
     var pendingNavigationId by remember(controller) { mutableStateOf<String?>(null) }
     var navigationFailed by remember(controller) { mutableStateOf(false) }
-    var contentsState by remember(controller) {
-        val initialEntries = controller?.tableOfContents.orEmpty()
-        mutableStateOf<ReaderContentsLoadState>(
-            if (controller?.morphology == ReaderMorphology.Reflowable) {
-                ReaderContentsLoadState.NotRequested
-            } else {
-                ReaderContentsLoadState.Ready(flattenTableOfContents(initialEntries))
-            },
-        )
-    }
     val snackbarHostState = remember { SnackbarHostState() }
     val restoreFailedMessage = stringResource(R.string.reader_error_location)
     LaunchedEffect(controller, restoreWarning) {
-        if (restoreWarning) snackbarHostState.showFeedback(
+        if (restoreWarning && textNavigation == null) snackbarHostState.showFeedback(
             restoreFailedMessage, OperationFeedbackKind.Failure, duration = SnackbarDuration.Short,
         )
     }
@@ -358,6 +386,21 @@ internal fun ReaderScreen(
     val undoLabel = stringResource(R.string.undo_action)
     val seekFailedMessage = stringResource(R.string.reader_progress_seek_failed)
     val navigationFailedMessage = stringResource(R.string.reader_navigation_failed)
+    val returnLabel = stringResource(R.string.reader_toc_restore)
+    LaunchedEffect(textNavigation, consulting, returnLabel, navigationFailedMessage) {
+        if (textNavigation == null || consulting) return@LaunchedEffect
+        textNavigation.quickReturns.collectLatest { restore ->
+            val result = snackbarHostState.showFeedback(
+                message = returnLabel,
+                kind = OperationFeedbackKind.Action,
+                actionLabel = returnLabel,
+                actionIcon = Icons.AutoMirrored.Filled.Undo,
+            )
+            if (result == SnackbarResult.ActionPerformed && !restore()) {
+                snackbarHostState.showFeedback(navigationFailedMessage, OperationFeedbackKind.Failure)
+            }
+        }
+    }
     val requestContents: () -> Unit = {
         val activeController = controller
         if (
@@ -379,43 +422,151 @@ internal fun ReaderScreen(
             }
         }
     }
-    val toggleCurrentBookmark: () -> Unit = {
+    fun showBookmarkUndo(message: String, undo: () -> Unit) {
+        coroutineScope.launch {
+            val result = snackbarHostState.showFeedback(
+                message = message,
+                kind = OperationFeedbackKind.Action,
+                actionLabel = undoLabel,
+                actionIcon = Icons.AutoMirrored.Filled.Undo,
+            )
+            if (result == SnackbarResult.ActionPerformed) undo()
+        }
+    }
+    val toggleBookmark: () -> Unit = {
         controller?.let { activeController ->
             val change = activeController.toggleCurrentBookmark() ?: return@let
-            coroutineScope.launch {
-                val result = snackbarHostState.showFeedback(
-                    kind = OperationFeedbackKind.Action,
-                    message = if (change.added) bookmarkAddedMessage else bookmarkRemovedMessage,
-                    actionLabel = undoLabel,
-                    withDismissAction = true,
-                    duration = SnackbarDuration.Short,
-                )
-                if (result == SnackbarResult.ActionPerformed) {
-                    activeController.undoBookmarkChange(change)
-                }
+            showBookmarkUndo(if (change.added) bookmarkAddedMessage else bookmarkRemovedMessage) {
+                activeController.undoBookmarkChange(change)
             }
         }
     }
 
+    val toggleCurrentBookmark: () -> Unit = {
+        if (tools == null) toggleBookmark() else tools.prepareBookmark(toggleBookmark)
+    }
+    fun openSearch(keyword: String? = null) {
+        if (tools == null) return
+        if (keyword != null) tools.search(ReaderSearchQuery(keyword), true)
+        if (panel == null && controlsVisible) panelTrigger = ReaderPanel.Search
+        detail = ReaderDetail.Search
+    }
+    fun showPassage() {
+        detail = null
+        focusManager.clearFocus()
+        panel = null
+        onControlsVisibleChange(false)
+    }
+    fun reportFailure(message: String) {
+        coroutineScope.launch { snackbarHostState.showFeedback(message, OperationFeedbackKind.Failure) }
+    }
+    val speaking = speechState?.playbackState in listOf(TtsPlaybackState.Playing, TtsPlaybackState.Starting, TtsPlaybackState.Ready)
+    fun openAuto() {
+        detail = ReaderDetail.Auto
+    }
+    if (comfort != null && comfortState != null) {
+        ReaderWindowLight(comfortState.brightness)
+        LaunchedEffect(speaking, controlsVisible, editor, panel, consulting, detail) {
+            if (speaking || detail != null || controlsVisible || editor != null || panel != null || consulting) comfort.pause()
+        }
+        val dispatch by rememberUpdatedState<(String) -> Unit> { value ->
+            if (value != "auto") comfort.pause()
+            when (value) {
+                "menu" -> onControlsVisibleChange(!controlsVisible)
+                "next" -> controller.goNext()
+                "previous" -> controller.goPrevious()
+                "bookmark" -> toggleCurrentBookmark()
+                "search" -> openSearch()
+                "auto" -> when {
+                    speaking -> openAuto()
+                    comfortState.auto == AutoReading.Running -> comfort.pause()
+                    else -> { showPassage(); comfort.start() }
+                }
+                "contents", "appearance", "settings", "notes" -> {
+                    onControlsVisibleChange(true)
+                    panel = when (value) {
+                        "contents" -> { requestContents(); ReaderPanel.Contents }
+                        "appearance" -> ReaderPanel.Appearance
+                        "settings" -> ReaderPanel.Settings
+                        else -> ReaderPanel.Bookmarks
+                    }
+                }
+            }
+        }
+        LaunchedEffect(comfort) { comfort.actions.collect { dispatch(it) } }
+    }
+    val missingNote = stringResource(R.string.reader_notes_unknown_note)
+    val missingText = stringResource(R.string.reader_notes_no_location)
+    fun visitAnnotation(id: String, value: com.ermao.library.shared.modules.reader.ReaderAnnotation) {
+        if (tools?.previewNote(value) == true) showPassage()
+        else {
+            editor = ReaderExcerptRequest(ReaderExcerptAction.Edit, value, id)
+            if (value.anchor.edition == tools?.edition) reportFailure(missingText)
+        }
+    }
+    LaunchedEffect(searchRequested) {
+        if (searchRequested) { openSearch(); searchHandled() }
+    }
+    LaunchedEffect(initialNoteId, tools, opening) {
+        if (opening || tools == null || initialNoteId == null) return@LaunchedEffect
+        val value = tools.lookup(initialNoteId)
+        if (value == null) reportFailure(missingNote) else visitAnnotation(initialNoteId, value)
+        onNoteHandled()
+    }
     KeepScreenAwake(preferences.interaction.keepScreenAwake)
-    ReaderWarmPageTheme(preferences.appearance.resolvedTheme(isSystemInDarkTheme()), preferences.appearance.eInk) {
+    val reflowableText = morphology == ReaderMorphology.Reflowable && capabilities.supportsWritingMode
+    val presentation = preferences
+    val effectiveTheme = if (reflowableText) ReaderStyleLibrary.theme(presentation, isSystemInDarkTheme())
+        else preferences.appearance.resolvedTheme(isSystemInDarkTheme())
+    val custom = ReaderStyleLibrary.active(presentation.epub.personal, effectiveTheme)
+        .takeIf { reflowableText && !preferences.appearance.eInk }
+    ReaderWarmPageTheme(effectiveTheme, preferences.appearance.eInk, custom) {
         val colors = WarmPageThemeValues.colors
-        ReaderSystemBarAppearance(colors.canvas)
-        BoxWithConstraints(Modifier.fillMaxSize().background(colors.canvas).windowInsetsPadding(WindowInsets.displayCutout)) {
+        val canvas = colors.canvas
+        ReaderSystemBarAppearance(canvas)
+        val pagePaper = androidx.compose.runtime.key(comfortState?.assetRevision) {
+            rememberReaderPagePaper(
+                presentation, custom, controller?.styleAssets, reflowableText && !preferences.appearance.eInk,
+            )
+        }
+        Box(Modifier.fillMaxSize().background(canvas)) {
+            ReaderPaperBackdrop(pagePaper, Modifier.matchParentSize())
+        }
+        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
             val requestedPageWidth = when (morphology) {
-                ReaderMorphology.Reflowable -> preferences.epub.pageWidth
+                ReaderMorphology.Reflowable -> presentation.epub.pageWidth
                 ReaderMorphology.Comic -> preferences.comic.pageWidth
                 ReaderMorphology.Pdf -> preferences.pdf.pageWidth
             }.dp
-            val navigatorWidth = if (maxWidth > 640.dp) minOf(maxWidth, requestedPageWidth) else maxWidth
+            val width = if (maxWidth > 640.dp) minOf(maxWidth, requestedPageWidth) else maxWidth
+            val design = presentation.epub.design
+            val insets = design.takeIf { it.customMargins && reflowableText }
+            val gutter = ((insets?.marginLeft ?: 0) + (insets?.marginRight ?: 0)).dp
+            val navigatorWidth = if (reflowableText) minOf(width, ReaderStyleLibrary.lineMeasure(
+                width.value.toDouble(), presentation.epub.fontSize, design.optimalLineLength,
+                presentation.epub.spreadMode.wireValue == "double" && presentation.epub.flow.wireValue == "paginated",
+                design.columnGap,
+            ).dp + gutter) else width
+            val autoActive = comfortState != null && comfortState.auto != AutoReading.Off && !speaking
             AndroidView(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .fillMaxHeight()
                     .width(navigatorWidth)
-                    .padding(bottom = if (morphology == ReaderMorphology.Reflowable) {
+                    .absolutePadding(
+                        left = (insets?.marginLeft ?: 0).dp, top = (insets?.marginTop ?: 0).dp,
+                        right = (insets?.marginRight ?: 0).dp, bottom = (insets?.marginBottom ?: 0).dp,
+                    )
+                    .then(if (autoActive) Modifier.navigationBarsPadding().padding(bottom = 56.dp) else Modifier)
+                    .padding(bottom = if (!autoActive && morphology == ReaderMorphology.Reflowable) {
                         androidx.compose.ui.res.dimensionResource(R.dimen.reader_text_footer_padding)
                     } else 0.dp)
+                    .pointerInput(comfort) {
+                        if (comfort != null) awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            comfort.beginContentPress()
+                        }
+                    }
                     .testTag(READER_NAVIGATOR_TEST_TAG),
                 factory = { context ->
                     FragmentContainerView(context).apply {
@@ -432,27 +583,19 @@ internal fun ReaderScreen(
                 },
             )
 
-            Box(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .windowInsetsTopHeight(WindowInsets.statusBars)
-                    .background(colors.canvas),
-            )
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .windowInsetsBottomHeight(WindowInsets.navigationBars)
-                    .background(colors.canvas),
-            )
-
             if (controller != null) {
                 Box(Modifier.size(1.dp).alpha(0f).testTag(READER_READY_TEST_TAG))
             }
 
-            if (!controlsVisible && controller != null) {
+            if (!controlsVisible && controller != null && !consulting) {
+                val auto = autoActive && editor == null
                 ReaderPassiveStatus(
+                    playback = if (auto) { {
+                        ReaderAutoBar(checkNotNull(comfort), checkNotNull(comfortState), ::openAuto)
+                    } } else null,
+                    title = title.takeIf { comfort != null && preferences.epub.comfort.showTitle },
+                    chapter = if (chapterStatus) (contentsState as? ReaderContentsLoadState.Ready)?.entries
+                        ?.firstOrNull { it.entry.id == currentNavigationEntryId }?.entry?.title else null,
                     currentLocation = currentLocation,
                     presentationProgress = presentationProgress,
                     preferences = preferences,
@@ -461,6 +604,29 @@ internal fun ReaderScreen(
                 )
             }
 
+            if (comfort != null && comfortState != null) {
+                comfortState.image?.let { ReaderIllustration(it) { comfort.image(null) } }
+                if (!controlsVisible && preferences.epub.comfort.zones.isNotEmpty() && "menu" !in preferences.epub.comfort.zones) {
+                    IconButton({ onControlsVisibleChange(true) }, Modifier.align(Alignment.TopEnd)
+                        .windowInsetsPadding(WindowInsets.statusBars).testTag("reader-comfort-menu")) {
+                        Icon(Icons.Default.Menu, stringResource(R.string.reader_comfort_menu))
+                    }
+                }
+            }
+            val parentTitle = when (panel) {
+                ReaderPanel.Settings -> R.string.reader_settings_title
+                ReaderPanel.Appearance -> R.string.reader_appearance
+                ReaderPanel.Contents -> R.string.reader_contents_title
+                ReaderPanel.Bookmarks -> R.string.reader_notes
+                else -> null
+            }
+            if (detail == ReaderDetail.Auto && comfort != null) {
+                ReaderAutoSheet(comfort, preferences, speaking, applyUpdate, ::showPassage, parentTitle) { detail = null }
+            } else if (detail == ReaderDetail.Input && comfortState != null) {
+                ReaderBindingsSheet(preferences, comfortState.failedSave || preferencesFailure != null,
+                    onChange = { updated -> coroutineScope.launch { applyUpdate(updated) } },
+                    dismiss = { detail = null })
+            }
             ReaderControlsVisibility(controlsVisible, preferences) {
                 ReaderControlOverlay(
                     title = title,
@@ -469,13 +635,16 @@ internal fun ReaderScreen(
                     presentationProgress = presentationProgress,
                     preferences = preferences,
                     adjacentChapters = adjacentChapters,
-                    bookmarks = bookmarks,
                     panel = panel,
                     onDismissPanel = { panel = null },
                     panelContent = { positioningReady ->
                         when (panel) {
                             ReaderPanel.Contents -> ReaderContentsPanel(
                                 state = contentsState,
+                                navigation = controller?.textNavigation,
+                                tools = tools,
+                                volumes = volumes,
+                                presentationProgress = presentationProgress,
                                 morphology = morphology,
                                 currentLocation = currentLocation,
                                 currentEntryId = currentNavigationEntryId,
@@ -489,8 +658,10 @@ internal fun ReaderScreen(
                                             navigationMutex.withLock {
                                                 pendingNavigationId = entry.id
                                                 navigationFailed = false
-                                                if (activeController.navigateTo(entry) is ReaderNavigationCompleted) {
+                                                val result = activeController.navigateTo(entry)
+                                                if (result is ReaderNavigationCompleted) {
                                                     panel = null
+                                                    if (activeController.textNavigation?.visit?.value?.consulting == true) onControlsVisibleChange(false)
                                                 } else {
                                                     navigationFailed = true
                                                 }
@@ -501,7 +672,12 @@ internal fun ReaderScreen(
                                 },
                                 onDismiss = { panel = null },
                             )
+                            ReaderPanel.Search -> Unit
                             ReaderPanel.Bookmarks -> ReaderNotesPanel(
+                                tools = tools,
+                                onOpen = ::visitAnnotation,
+                                onEdit = { id, value -> editor = ReaderExcerptRequest(ReaderExcerptAction.Edit, value, id) },
+                                onRename = { id, name -> controller?.renameBookmark(id, name) == true },
                                 capabilities = capabilities,
                                 morphology = morphology,
                                 bookmarks = bookmarks,
@@ -511,22 +687,13 @@ internal fun ReaderScreen(
                                 onToggleBookmark = toggleCurrentBookmark,
                                 onJump = { bookmarkId ->
                                     navigationFailed = controller?.goToBookmark(bookmarkId) != true
-                                    if (!navigationFailed) panel = null
+                                    if (!navigationFailed) { if (tools != null) showPassage() else panel = null }
                                 },
                                 onRemove = { bookmarkId ->
                                     controller?.let { activeController ->
                                         activeController.removeBookmark(bookmarkId)
-                                        coroutineScope.launch {
-                                            val result = snackbarHostState.showFeedback(
-                                                kind = OperationFeedbackKind.Action,
-                                                message = bookmarkRemovedMessage,
-                                                actionLabel = undoLabel,
-                                                withDismissAction = true,
-                                                duration = SnackbarDuration.Short,
-                                            )
-                                            if (result == SnackbarResult.ActionPerformed) {
-                                                activeController.undoBookmarkRemoval(bookmarkId)
-                                            }
+                                        showBookmarkUndo(bookmarkRemovedMessage) {
+                                            activeController.undoBookmarkRemoval(bookmarkId)
                                         }
                                     }
                                 },
@@ -535,6 +702,7 @@ internal fun ReaderScreen(
                             )
                             ReaderPanel.Appearance,
                             ReaderPanel.Settings -> ReaderPreferencePanel(
+                                controller = controller,
                                 speech = controller?.speech,
                                 panel = panel ?: ReaderPanel.Settings,
                                 preferences = preferences,
@@ -542,14 +710,16 @@ internal fun ReaderScreen(
                                 settingState = settingState,
                                 negativeLetterSpacingEnabled = negativeLetterSpacingEnabled,
                                 failure = preferencesFailure,
-                                onUpdate = updatePreferences,
+                                detail = detail, open = { detail = it },
+                                onUpdate = { updated -> coroutineScope.launch { applyUpdate(updated) } },
+                                applyDevice = applyUpdate,
                                 onDismiss = { panel = null },
                             )
                             null -> Unit
                         }
                     },
-                    onToggleBookmark = toggleCurrentBookmark,
-                    speechPhase = speechState?.playbackState,
+                    onAuto = ::openAuto,
+                    speechPhase = speechState?.playbackState?.takeUnless { consulting },
                     onToggleSpeech = {
                         panel = null
                         controller?.let { reader ->
@@ -561,7 +731,12 @@ internal fun ReaderScreen(
                     },
                     onClose = { coroutineScope.launch { navigationMutex.withLock { onClose() } } },
                     panelFocus = panelFocus,
-                    onPanel = {
+                    onPanel = select@{
+                        if (it == ReaderPanel.Search) {
+                            openSearch()
+                            return@select
+                        }
+                        detail = null
                         val nextPanel = if (panel == it) null else it
                         if (nextPanel != null) panelTrigger = nextPanel
                         if (nextPanel == ReaderPanel.Contents) {
@@ -597,7 +772,31 @@ internal fun ReaderScreen(
                 )
             }
 
-            resumeNotice?.let { notice ->
+            if (volumes != null && textNavigation != null) {
+                val end by textNavigation.endReached.collectAsStateWithLifecycle()
+                ReaderVolumePrompts(volumes, end && !consulting && panel == null)
+            }
+            if (panel == null && textNavigation != null) {
+                ReaderJourneyControls(controller, textNavigation, controlsVisible, Modifier.align(Alignment.BottomCenter),
+                    results = { openSearch() }) {
+                    onControlsVisibleChange(true)
+                    requestContents()
+                    panel = ReaderPanel.Contents
+                }
+            }
+            if (tools != null) ReaderExcerptHost(
+                tools, editor, snackbarHostState, pagePaper, parentTitle, onEditor = { editor = it },
+                onSearch = { openSearch(it) }, onLocate = { showPassage() },
+            )
+            if (detail == ReaderDetail.Search && tools != null) {
+                ReaderBookSearch(tools, snackbarHostState,
+                    onResult = {
+                        if (tools.previewResult(it)) { editor = null; showPassage() } else reportFailure(missingText)
+                    },
+                    parent = if (editor != null) R.string.reader_notes_edit else parentTitle,
+                    close = { detail = null })
+            }
+            resumeNotice?.takeUnless { consulting }?.let { notice ->
                 ReaderResumeNoticeCard(
                     notice = notice,
                     actionFailed = resumeActionFailed,
@@ -616,7 +815,7 @@ internal fun ReaderScreen(
                 opening -> ReaderOpeningIndicator()
             }
 
-            if (panel == null) {
+            if (panel == null && detail == null) {
                 WarmPageSnackbarHost(
                     hostState = snackbarHostState,
                     modifier = Modifier
@@ -696,12 +895,11 @@ private fun ReaderControlOverlay(
     presentationProgress: Double?,
     preferences: ReaderPreferences,
     adjacentChapters: ReaderAdjacentChapters,
-    bookmarks: List<ReaderBookmark>,
     panel: ReaderPanel?,
     onDismissPanel: () -> Unit,
     panelContent: @Composable (Boolean) -> Unit,
-    onToggleBookmark: () -> Unit,
     speechPhase: TtsPlaybackState?,
+    onAuto: () -> Unit,
     onToggleSpeech: () -> Unit,
     panelFocus: Map<ReaderPanel, FocusRequester>,
     onClose: () -> Unit,
@@ -713,6 +911,23 @@ private fun ReaderControlOverlay(
     val colors = WarmPageThemeValues.colors
     val centerTapInteraction = remember { MutableInteractionSource() }
     Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .align(Alignment.Center)
+                .then(
+                    if (panel == null) {
+                        Modifier.fillMaxWidth(0.34f).fillMaxHeight()
+                    } else {
+                        Modifier.fillMaxSize()
+                    },
+                )
+                .clickable(
+                    interactionSource = centerTapInteraction,
+                    indication = null,
+                    onClick = if (panel == null) onHide else onDismissPanel,
+                ),
+        )
+
         Surface(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -739,6 +954,19 @@ private fun ReaderControlOverlay(
                     style = WarmPageThemeValues.typography.callout.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.textPrimary,
                 )
+                if (controller?.textTools != null) {
+                    IconButton(
+                        onClick = { onPanel(ReaderPanel.Search) },
+                        modifier = Modifier.focusRequester(panelFocus.getValue(ReaderPanel.Search)).testTag("reader-search"),
+                    ) {
+                        Icon(Icons.Filled.Search, stringResource(R.string.reader_notes_search))
+                    }
+                }
+                if (controller?.comfort != null) {
+                    IconButton(onAuto, Modifier.testTag("reader-auto-open")) {
+                        Icon(Icons.Default.Timer, stringResource(R.string.reader_comfort_auto))
+                    }
+                }
                 if (speechPhase != null) {
                     val preparing = speechPhase == TtsPlaybackState.Ready || speechPhase == TtsPlaybackState.Starting
                     val playing = speechPhase == TtsPlaybackState.Playing
@@ -767,35 +995,8 @@ private fun ReaderControlOverlay(
                         }
                     }
                 }
-                run {
-                    val activeBookmark = currentBookmark(bookmarks, location)
-                    IconButton(onClick = onToggleBookmark, enabled = location != null && controller?.capabilities?.supportsBookmarks == true) {
-                        Icon(
-                            if (activeBookmark) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                            stringResource(R.string.reader_bookmark),
-                            tint = if (activeBookmark) colors.actionAccent else androidx.compose.material3.LocalContentColor.current,
-                        )
-                    }
-                }
             }
         }
-
-        Box(
-            Modifier
-                .align(Alignment.Center)
-                .then(
-                    if (panel == null) {
-                        Modifier.fillMaxWidth(0.34f).fillMaxHeight()
-                    } else {
-                        Modifier.fillMaxSize()
-                    },
-                )
-                .clickable(
-                    interactionSource = centerTapInteraction,
-                    indication = null,
-                    onClick = if (panel == null) onHide else onDismissPanel,
-                ),
-        )
 
         ReaderBottomConsole(
             controller,
@@ -831,6 +1032,9 @@ private fun ReaderBottomConsole(
     modifier: Modifier = Modifier,
 ) {
     val colors = WarmPageThemeValues.colors
+    val tipTheme = if (controller?.morphology == ReaderMorphology.Reflowable && !preferences.appearance.eInk)
+        ReaderStyleLibrary.active(preferences.epub.personal, ReaderStyleLibrary.theme(preferences, isSystemInDarkTheme()))
+    else null
     val totalProgression = readerTotalProgression(
         currentLocation,
         controller?.tableOfContents.orEmpty().lastIndex,
@@ -925,10 +1129,13 @@ private fun ReaderBottomConsole(
         confirmValueChange = { target -> target != SheetValue.Expanded || hasPanel },
     )
     val scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheetState)
-    LaunchedEffect(panel != null) {
+    val sheetScope = rememberCoroutineScope()
+    val textPanel = controller?.textTools != null && panel == ReaderPanel.Bookmarks
+    LaunchedEffect(panel == null, textPanel) {
         if (panel == null) sheetState.partialExpand()
+        else if (textPanel) sheetState.expand()
     }
-    BoxWithConstraints(modifier.navigationBarsPadding()) {
+    BoxWithConstraints(modifier.navigationBarsPadding().then(if (textPanel) Modifier.imePadding() else Modifier)) {
         val compactHeight = READER_HOME_CONTENT_HEIGHT + 1.dp + READER_ANDROID_TOUCH_TARGET
         // Give the workspace half the space below the handle, keeping the same anchor across tabs.
         val peekHeight = if (panel == null) compactHeight else (maxHeight + READER_ANDROID_TOUCH_TARGET) / 2
@@ -941,76 +1148,111 @@ private fun ReaderBottomConsole(
             sheetContentColor = colors.textPrimary,
             containerColor = Color.Transparent,
             sheetDragHandle = {
-                BottomSheetDefaults.DragHandle(Modifier.height(READER_ANDROID_TOUCH_TARGET))
+                BottomSheetDefaults.DragHandle(Modifier.height(READER_ANDROID_TOUCH_TARGET).testTag("reader-sheet-handle"))
             },
-            sheetContent = {
-                Layout(
-                    modifier = Modifier.fillMaxWidth().fillMaxHeight().testTag(READER_SHEET_TEST_TAG),
-                    content = {
-                        Column(Modifier.fillMaxWidth()) {
-                            if (panel != null) {
-                                Box(Modifier.fillMaxWidth().weight(1f).testTag(READER_PANEL_WORKSPACE_TEST_TAG)) {
-                                    panelContent(sheetState.currentValue == sheetState.targetValue)
+            sheetContent = { Spacer(Modifier.fillMaxSize()) },
+        ) { }
+
+        // Keep the footer outside both the moving workspace and its scrolling lists.
+        val showFooter = !textPanel || WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) == 0
+        val footer = if (showFooter) READER_NAVIGATION_HEIGHT + 1.dp else 0.dp
+        Layout(
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .testTag(READER_SHEET_TEST_TAG).padding(bottom = footer),
+            content = {
+                if (panel != null) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize().testTag(READER_PANEL_WORKSPACE_TEST_TAG)
+                            .pointerInput(sheetState) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    if (sheetState.currentValue == SheetValue.Expanded) return@awaitEachGesture
+                                    var expanding = false
+                                    do {
+                                        val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!expanding) {
+                                            val delta = change.position - down.position
+                                            if (delta.getDistance() < viewConfiguration.touchSlop) continue
+                                            if (delta.y >= -kotlin.math.abs(delta.x)) break
+                                            expanding = true
+                                            sheetScope.launch { sheetState.expand() }
+                                        }
+                                        change.consume()
+                                    } while (change.pressed)
                                 }
-                            } else {
-                                Spacer(Modifier.weight(1f))
-                            }
-                            if (panel == null) {
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(READER_HOME_PROGRESS_HEIGHT)
-                                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    IconButton(onClick = goLeft, enabled = leftEnabled) {
-                                        Icon(Icons.Default.ChevronLeft, stringResource(leftDescription))
-                                    }
-                                    ReaderSlider(
-                                        value = sliderProgress,
-                                        onValueChange = { dragging = true; sliderProgress = it },
-                                        onValueChangeFinished = {
-                                            dragging = false
-                                            val origin = totalProgression
-                                            if (origin != null && onSeek(sliderProgress.toDouble())) {
-                                                pendingSeekOrigin = origin
-                                            } else {
-                                                sliderProgress = origin?.toFloat() ?: 0f
-                                                pendingSeekOrigin = null
-                                            }
-                                        },
-                                        enabled = seekEnabled,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .semantics { contentDescription = progressDescription }
-                                            .testTag(READER_PROGRESS_TEST_TAG),
-                                    )
-                                    IconButton(onClick = goRight, enabled = rightEnabled) {
-                                        Icon(Icons.Default.ChevronRight, stringResource(rightDescription))
-                                    }
-                                }
-                            }
-                            HorizontalDivider(color = colors.divider)
-                            navigationTabs()
+                            },
+                        color = colors.surface, contentColor = colors.textPrimary,
+                    ) {
+                        panelContent(sheetState.currentValue == sheetState.targetValue)
+                    }
+                } else {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(READER_HOME_PROGRESS_HEIGHT)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = goLeft, enabled = leftEnabled) {
+                            Icon(Icons.Default.ChevronLeft, stringResource(leftDescription))
                         }
-                    },
-                ) { measurables, constraints ->
-                    // Read the native drag offset during measurement, not after layout.
-                    // The sheet and its fixed footer therefore use the same frame's position.
-                    val offset = if (sheetState.hasPartiallyExpandedState) sheetState.requireOffset().roundToInt() else 0
-                    val visibleHeight = (constraints.maxHeight - offset).coerceIn(0, constraints.maxHeight)
-                    val content = measurables.single().measure(
-                        constraints.copy(minHeight = visibleHeight, maxHeight = visibleHeight),
-                    )
-                    layout(constraints.maxWidth, constraints.maxHeight) { content.placeRelative(0, 0) }
+                        ReaderSlider(
+                            value = sliderProgress,
+                            showPercentage = dragging,
+                            tipTheme = tipTheme,
+                            onDragCancelled = {
+                                dragging = false
+                                sliderProgress = totalProgression?.toFloat() ?: 0f
+                            },
+                            onValueChange = { dragging = true; sliderProgress = it },
+                            onValueChangeFinished = {
+                                dragging = false
+                                val origin = totalProgression
+                                if (origin != null && onSeek(sliderProgress.toDouble())) {
+                                    pendingSeekOrigin = origin
+                                } else {
+                                    sliderProgress = origin?.toFloat() ?: 0f
+                                    pendingSeekOrigin = null
+                                }
+                            },
+                            enabled = seekEnabled,
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics { contentDescription = progressDescription }
+                                .testTag(READER_PROGRESS_TEST_TAG),
+                        )
+                        IconButton(onClick = goRight, enabled = rightEnabled) {
+                            Icon(Icons.Default.ChevronRight, stringResource(rightDescription))
+                        }
+                    }
                 }
             },
-        ) { }
+        ) { measurables, constraints ->
+            val top = if (sheetState.hasPartiallyExpandedState) sheetState.requireOffset().roundToInt()
+                else constraints.maxHeight + footer.roundToPx() - peekHeight.roundToPx()
+            val height = if (panel == null) READER_HOME_PROGRESS_HEIGHT.roundToPx()
+                else constraints.maxHeight - top - READER_ANDROID_TOUCH_TARGET.roundToPx()
+            val visible = height.coerceIn(0, constraints.maxHeight)
+            val content = measurables.single().measure(constraints.copy(minHeight = visible, maxHeight = visible))
+            layout(constraints.maxWidth, visible) { content.placeRelative(0, 0) }
+        }
+        if (showFooter) Surface(
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+            color = colors.surface, contentColor = colors.textPrimary,
+        ) {
+            Column {
+                HorizontalDivider(color = colors.divider)
+                navigationTabs()
+            }
+        }
     }
 }
 
 @Composable
 private fun ReaderPassiveStatus(
+    playback: (@Composable () -> Unit)?,
+    title: String?, chapter: String?,
     currentLocation: ReaderLocation?,
     presentationProgress: Double?,
     preferences: ReaderPreferences,
@@ -1020,19 +1262,27 @@ private fun ReaderPassiveStatus(
     val totalProgression = readerTotalProgression(currentLocation, lastPageIndex, presentationProgress)?.toFloat()
     val progress = progressLabel(preferences, currentLocation, totalProgression)
     val clock = rememberClock(preferences.display.showClock)
-    if (progress.isEmpty() && clock == null) return
+    if (progress.isEmpty() && clock == null && title == null && chapter == null && playback == null) return
     Row(
         modifier
             .navigationBarsPadding()
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .padding(horizontal = if (playback == null) 20.dp else 12.dp, vertical = if (playback == null) 10.dp else 0.dp)
             .testTag(READER_PASSIVE_STATUS_TEST_TAG),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (playback != null) {
+            playback()
+            return@Row
+        }
+        listOfNotNull(title, chapter).forEach { label ->
+            Text(label, modifier = Modifier.weight(1f).padding(end = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelSmall, color = WarmPageThemeValues.colors.textSecondary)
+        }
         Text(
             progress,
-            modifier = Modifier.weight(1f),
+            modifier = if (title == null && chapter == null) Modifier.weight(1f) else Modifier.padding(end = 6.dp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.labelSmall,
@@ -1049,7 +1299,7 @@ private fun ReaderPassiveStatus(
 }
 
 @Composable
-private fun ReaderSlider(
+internal fun ReaderSlider(
     value: Float,
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: (() -> Unit)?,
@@ -1057,11 +1307,18 @@ private fun ReaderSlider(
     modifier: Modifier = Modifier,
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     steps: Int = 0,
+    colorTrack: androidx.compose.ui.graphics.Brush? = null,
+    showPercentage: Boolean = false,
+    tipTheme: ReaderCustomTheme? = null,
+    onDragCancelled: (() -> Unit)? = null,
+    compact: Boolean = false,
 ) {
+    val thumbSize = if (compact) 14.dp else 18.dp
     val colors = WarmPageThemeValues.colors
     val layoutDirection = LocalLayoutDirection.current
     val currentOnValueChange by rememberUpdatedState(onValueChange)
     val currentOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
+    val cancelDrag by rememberUpdatedState(onDragCancelled)
     val rangeLength = valueRange.endInclusive - valueRange.start
     val activeFraction = if (rangeLength > 0f) {
         ((value - valueRange.start) / rangeLength).coerceIn(0f, 1f)
@@ -1101,9 +1358,9 @@ private fun ReaderSlider(
                     }
                 }
             }
-            .pointerInput(enabled, valueRange, steps, layoutDirection) {
+            .pointerInput(enabled, valueRange, steps, layoutDirection, thumbSize) {
                 if (!enabled) return@pointerInput
-                val thumbRadius = 9.dp.toPx()
+                val thumbRadius = thumbSize.toPx() / 2f
                 val travelWidth = (size.width - (thumbRadius * 2f)).coerceAtLeast(1f)
                 fun fractionAt(pointerX: Float): Float {
                     val physicalFraction = ((pointerX - thumbRadius) / travelWidth).coerceIn(0f, 1f)
@@ -1117,22 +1374,45 @@ private fun ReaderSlider(
                         updateFromFraction(fractionAt(change.position.x))
                         change.consume()
                     }
-                    if (completed) currentOnValueChangeFinished?.invoke()
+                    if (completed) currentOnValueChangeFinished?.invoke() else cancelDrag?.invoke()
                 }
             },
         contentAlignment = Alignment.CenterStart,
     ) {
-        val thumbSize = 18.dp
         val trackWidth = (maxWidth - thumbSize).coerceAtLeast(0.dp)
+        if (showPercentage) {
+            val locale = java.util.Locale.getDefault()
+            val percent = remember(locale) {
+                java.text.NumberFormat.getPercentInstance(locale)
+            }
+            val shape = RoundedCornerShape(WarmPageThemeValues.radii.control)
+            val background = tipTheme?.let { Color(android.graphics.Color.parseColor(it.background)) } ?: colors.canvas
+            val foreground = tipTheme?.let { Color(android.graphics.Color.parseColor(it.color)) } ?: colors.textPrimary
+            Box(Modifier.align(Alignment.CenterStart)
+                .offset(x = trackWidth * activeFraction, y = (-34).dp)
+                .width(thumbSize).wrapContentWidth(unbounded = true)) {
+                Text(
+                    percent.format(activeFraction.toDouble()),
+                    Modifier.testTag("reader-progress-tip")
+                        .background(background, shape)
+                        .border(1.dp, colors.divider, shape)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    style = WarmPageThemeValues.typography.callout, color = foreground,
+                )
+            }
+        }
         Box(
             Modifier
                 .align(Alignment.Center)
                 .fillMaxWidth()
                 .padding(horizontal = thumbSize / 2)
-                .height(6.dp)
-                .background(readerSliderInactiveTrack(colors), CircleShape),
+                .height(if (compact) 4.dp else 6.dp)
+                .then(
+                    if (colorTrack != null) Modifier.background(colorTrack, CircleShape)
+                    else Modifier.background(readerSliderInactiveTrack(colors), CircleShape),
+                ),
         ) {
-            Box(
+            if (colorTrack == null) Box(
                 Modifier
                     .fillMaxWidth(activeFraction)
                     .fillMaxHeight()
@@ -1294,6 +1574,8 @@ private fun rememberClock(enabled: Boolean): String? {
 
 @Composable
 private fun ReaderPreferencePanel(
+    detail: ReaderDetail?, open: (ReaderDetail?) -> Unit,
+    controller: ReaderScreenController?,
     speech: ReadAloud?,
     panel: ReaderPanel,
     preferences: ReaderPreferences,
@@ -1301,193 +1583,207 @@ private fun ReaderPreferencePanel(
     settingState: (ReaderSettingDefinition) -> ReaderSettingState,
     negativeLetterSpacingEnabled: Boolean,
     failure: ReaderCommandRejected?,
+    applyDevice: suspend (ReaderPreferences) -> Boolean,
     onUpdate: (ReaderPreferences) -> Unit,
     onDismiss: () -> Unit,
-){
-    var choosingVoice by remember(panel, speech) { mutableStateOf(false) }
+) {
+    val comfort = controller?.comfort
+    val title = if (panel == ReaderPanel.Appearance) R.string.reader_appearance else R.string.reader_settings_title
+    var selectedSheet by remember(panel) { mutableStateOf<String?>(null) }
     val scroll = rememberScrollState()
-    if (choosingVoice && speech != null) {
-        BackHandler { choosingVoice = false }
-        ReaderPanelWorkspace(title = R.string.reader_tts_voice, onDismiss = { choosingVoice = false }) {
-            ReaderVoiceOptions(speech, preferences.speech.voice) { voice ->
-                choosingVoice = false
-                if (voice != preferences.speech.voice) onUpdate(preferences.copy(speech = preferences.speech.copy(voice = voice)))
-            }
+    val feedbackScope = rememberCoroutineScope()
+    val feedback = remember { SnackbarHostState() }
+    val applied = stringResource(R.string.reader_device_applied)
+    if (detail == ReaderDetail.Devices && comfort != null) {
+        DeviceSettingsPanel(comfort, preferences, { open(null) }) { next ->
+            val saved = applyDevice(next)
+            if (saved) feedbackScope.launch { feedback.showFeedback(applied, OperationFeedbackKind.Success) }
+            saved
         }
-        return
     }
     ReaderPanelWorkspace(
-        title = if (panel == ReaderPanel.Appearance) R.string.reader_appearance else R.string.reader_settings_title,
+        title = title,
+        snackbarHostState = feedback,
         onDismiss = onDismiss,
     ) {
-    val chinese = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "zh"
-    val theme = WarmPageThemeValues
-    var advanced by remember { mutableStateOf(false) }
-    val sections = ReaderSettingsCatalog.androidSections.filter {
-        if (it.id == "speech" && speech == null) return@filter false
-        it.panel == if (panel == ReaderPanel.Appearance) "appearance" else "settings"
-    }
-    val populatedSections = sections.mapNotNull { section ->
-        val settings = ReaderSettingsCatalog.androidSettings.filter {
-            it.section == section.id && morphology in it.formats
+        val chinese = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "zh"
+        val theme = WarmPageThemeValues
+
+        val sections = ReaderSettingsCatalog.androidSections.filter {
+            if (it.id == "speech" && speech == null) return@filter false
+            it.panel == if (panel == ReaderPanel.Appearance) "appearance" else "settings"
         }
-        if (settings.isEmpty()) null else section to settings
-    }
-    val regularSections = populatedSections.filter { !it.first.advanced && it.first.id != "reset" }
-    val advancedSections = populatedSections.filter { it.first.advanced }
-    val resetSections = populatedSections.filter { it.first.id == "reset" }
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(scroll)
-                .testTag(READER_PREFERENCES_SCROLL_TEST_TAG),
-            verticalArrangement = Arrangement.spacedBy(theme.spacing.three),
-        ) {
-        if (failure != null) {
-            WarmSettingsInlineMessage(
+        val text = morphology == ReaderMorphology.Reflowable && controller?.capabilities?.supportsWritingMode == true
+        val darkTheme = ReaderStyleLibrary.theme(preferences, isSystemInDarkTheme()).wireValue in setOf("night", "black")
+        val populatedSections = sections.mapNotNull { section ->
+            val settings = ReaderSettingsCatalog.androidSettings.filter {
+                it.section == section.id && morphology in it.formats && when (it.id) {
+                    "marginTop", "marginLeft", "marginRight", "marginBottom" -> text && preferences.epub.design.customMargins
+                    "columnGap" -> text && preferences.epub.spreadMode.wireValue != "single" &&
+                        preferences.epub.flow.wireValue == "paginated" && preferences.epub.writingMode.wireValue == "horizontal"
+                    "imageFilter" -> text && darkTheme && !preferences.appearance.eInk
+                    in comfortRows -> text && comfort != null
+                    "localFonts" -> false
+                    "customThemes" -> text && controller.styleAssets != null && !preferences.appearance.eInk &&
+                        settingState(it).availability == ReaderControlAvailability.Available
+                    else -> text || "textLayout" !in it.availabilityRules
+                }
+            }
+            if (settings.isEmpty()) null else section to settings
+        }
+        val styleAssets = if (text) controller.styleAssets else null
+        val advanced = stringResource(R.string.reader_advanced_settings)
+        val titles = sections.associate { it.id to if (chinese) it.chinese else it.english } + ("advanced" to advanced)
+        val visible = populatedSections.flatMap { it.second }
+        val emitted = mutableSetOf<String>()
+        val groups = visible.filter { it.sheet.isEmpty() || emitted.add(it.sheet) }.groupBy {
+            when (it.section) {
+                "interface", "turning", "top", "themeDetails", "reset" -> it.section
+                else -> "details"
+            }
+        }
+        val showFailure: @Composable () -> Unit = {
+            if (failure != null) WarmSettingsInlineMessage(
                 message = readerPreferenceFailureMessage(failure),
                 modifier = Modifier.background(MaterialTheme.colorScheme.errorContainer),
                 color = MaterialTheme.colorScheme.onErrorContainer,
             )
         }
-        regularSections.forEach { (section, settings) ->
-            ReaderPreferenceSection(
-                section,
-                settings,
-                preferences,
-                settingState,
-                negativeLetterSpacingEnabled,
-                chinese,
-                onUpdate,
-                speech = speech,
-                onChooseVoice = { choosingVoice = true },
-            )
-        }
-        if (advancedSections.isNotEmpty()) {
-            val advancedStateDescription = stringResource(
-                if (advanced) R.string.reader_advanced_expanded else R.string.reader_advanced_collapsed,
-            )
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(theme.spacing.three),
-            ) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = theme.colors.surface,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = theme.components.settings.rowMinimumHeight)
-                            .testTag("reader-advanced-settings")
-                            .clickable(
-                                role = Role.Button,
-                                onClick = { advanced = !advanced },
-                            )
-                            .semantics(mergeDescendants = true) {
-                                heading()
-                                stateDescription = advancedStateDescription
-                            }
-                            .padding(vertical = theme.components.settings.verticalInset),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            stringResource(R.string.reader_advanced_settings),
-                            modifier = Modifier.weight(1f),
-                            style = theme.typography.headline,
-                            color = theme.colors.textPrimary,
-                        )
-                        Icon(
-                            Icons.Default.ExpandMore,
-                            contentDescription = null,
-                            tint = theme.colors.textSecondary,
-                            modifier = Modifier
-                                .size(theme.components.controls.iconSize)
-                                .rotate(if (advanced) 180f else 0f),
-                        )
+        val render: @Composable (ReaderSettingDefinition) -> Unit = { setting ->
+            val label = if (chinese) setting.chinese else setting.english
+            val state = settingState(setting)
+            val parent = titles[setting.sheet]
+            when {
+                comfort != null && (setting.id in comfortRows ||
+                    (setting.id == "tapZones" && preferences.epub.comfort.zones.isNotEmpty())) -> {
+                    var bindings by remember { mutableStateOf(false) }
+                    ComfortSetting(setting.id, label, comfort, preferences, onUpdate) { target ->
+                        if (target == ReaderDetail.Input && parent != null) bindings = true else open(target)
+                    }
+                    if (bindings) {
+                        val status by comfort.state.collectAsStateWithLifecycle()
+                        ReaderBindingsSheet(preferences, status.failedSave || failure != null, onUpdate, parent) {
+                            bindings = false
+                        }
                     }
                 }
-                if (advanced) {
-                    Column(verticalArrangement = Arrangement.spacedBy(theme.spacing.three)) {
-                        advancedSections.forEach { (section, settings) ->
-                            ReaderPreferenceSection(
-                                section,
-                                settings,
-                                preferences,
-                                settingState,
-                                negativeLetterSpacingEnabled,
-                                chinese,
-                                onUpdate,
+                setting.id in setOf("fontFamily", "theme", "customThemes") && styleAssets != null &&
+                    state.availability == ReaderControlAvailability.Available -> {
+                    val revision = comfort?.state?.collectAsStateWithLifecycle()?.value?.assetRevision ?: 0
+                    ReaderStyleEditor(setting, chinese, preferences, styleAssets, revision, onUpdate)
+                }
+                setting.kind == "voice" && speech != null -> {
+                    var choosingVoice by remember(speech) { mutableStateOf(false) }
+                    ReaderVoiceSetting(label, preferences.speech.voice) { choosingVoice = true }
+                    if (choosingVoice) ReaderActionSheet(label, { choosingVoice = false }, parentLabel = parent) {
+                        ReaderVoiceOptions(speech, preferences.speech.voice) { voice ->
+                            choosingVoice = false
+                            if (voice != preferences.speech.voice) {
+                                onUpdate(preferences.copy(speech = preferences.speech.copy(voice = voice)))
+                            }
+                        }
+                    }
+                }
+                setting.kind == "stepper" -> ReaderNumberSetting(
+                    setting, label, preferences.speech.speed, true,
+                    onChange = { onUpdate(setting.change(preferences, it)) },
+                    speech = requireNotNull(speech),
+                )
+                else -> ReaderCatalogSetting(setting, preferences, state, negativeLetterSpacingEnabled, chinese, onUpdate)
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(scroll).testTag(READER_PREFERENCES_SCROLL_TEST_TAG)
+                .padding(bottom = theme.spacing.two),
+            verticalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf),
+        ) {
+            if (text && panel == ReaderPanel.Settings) {
+                val offline by androidx.compose.runtime.produceState<Boolean?>(null, controller) { value = controller.offlineReady() }
+                if (offline == false) Text(stringResource(R.string.reader_style_notready),
+                    style = theme.typography.caption, color = theme.colors.textSecondary)
+            }
+            showFailure()
+            groups.forEach { (group, settings) ->
+                ReaderSettingGroup(Modifier.testTag("reader-setting-section-card-$group")) {
+                    if (group == "reset" && comfort?.devices != null) {
+                        ComfortLink(stringResource(R.string.reader_comfort_sync), tag = "devices") { open(ReaderDetail.Devices) }
+                        ReaderSettingDivider()
+                    }
+                    settings.forEachIndexed { index, setting ->
+                        androidx.compose.runtime.key(setting.id) {
+                            if (index > 0) ReaderSettingDivider()
+                            if (setting.sheet.isEmpty()) {
+                                render(setting)
+                            } else {
+                                val sheet = setting.sheet
+                                val tag = if (sheet == "advanced") "reader-advanced-settings" else "reader-setting-sheet-$sheet"
+                                val summary = when (sheet) {
+                                    "advanced" -> ""
+                                    "speech" -> readerSpeechRate(preferences.speech.speed)
+                                    "optimization" -> stringResource(
+                                        if (setting.value(preferences) == "true") R.string.reader_setting_on else R.string.reader_setting_off,
+                                    )
+                                    "textAppearance" -> visible.firstOrNull { it.id == "lineHeight" }?.let {
+                                        val label = if (chinese) it.chinese else it.english
+                                        "$label · ${it.currentChoice(preferences, chinese)}"
+                                    }.orEmpty()
+                                    "comicAppearance", "pdfAppearance" -> visible.firstOrNull {
+                                        it.sheet == sheet && it.id.endsWith("Zoom")
+                                    }?.let { java.text.NumberFormat.getPercentInstance().format(it.value(preferences).toDouble()) }.orEmpty()
+                                    else -> setting.currentChoice(preferences, chinese)
+                                }
+                                ReaderSettingLink(sheet, titles.getValue(sheet), summary, Modifier.testTag(tag)) {
+                                    selectedSheet = sheet
+                                }
+                            }
+                        }
+                    }
+                    if (group == "themeDetails" && visible.any { it.id == "brightness" }) {
+                        ReaderSettingDivider()
+                        ReaderEdgeLightSetting(preferences, onUpdate)
+                    }
+                }
+            }
+        }
+        selectedSheet?.takeIf { it in emitted }?.let { sheet ->
+            ReaderActionSheet(titles.getValue(sheet), { selectedSheet = null }, title) {
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                        .testTag("reader-preference-detail-$sheet"),
+                    verticalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf),
+                ) {
+                    showFailure()
+                    populatedSections.forEach { (section, definitions) ->
+                        val settings = definitions.filter { it.sheet == sheet }
+                        if (settings.isNotEmpty()) Column {
+                            if (sheet == "advanced") ReaderSettingHeading(
+                                titles.getValue(section.id), Modifier.testTag("reader-setting-section-heading-${section.id}"),
                             )
+                            ReaderSettingGroup(Modifier.testTag("reader-setting-section-card-${section.id}")) {
+                                settings.forEachIndexed { index, setting ->
+                                    androidx.compose.runtime.key(setting.id) {
+                                        if (index > 0) ReaderSettingDivider()
+                                        render(setting)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
-        resetSections.forEach { (section, settings) ->
-            ReaderPreferenceSection(
-                section,
-                settings,
-                preferences,
-                settingState,
-                negativeLetterSpacingEnabled,
-                chinese,
-                onUpdate,
-            )
-        }
-        }
     }
 }
 
-@Composable
-private fun ReaderPreferenceSection(
-    section: com.ermao.library.shared.modules.reader.ReaderSettingSection,
-    settings: List<ReaderSettingDefinition>,
-    preferences: ReaderPreferences,
-    settingState: (ReaderSettingDefinition) -> ReaderSettingState,
-    negativeLetterSpacingEnabled: Boolean,
-    chinese: Boolean,
-    onUpdate: (ReaderPreferences) -> Unit,
-    speech: ReadAloud? = null,
-    onChooseVoice: () -> Unit = {},
-) {
-    val theme = WarmPageThemeValues
-    val reset = section.id == "reset"
-    val titled = !reset && section.id != "top"
-    Column(
-        Modifier.fillMaxWidth().then(
-            if (titled) Modifier.testTag("reader-setting-section-card-${section.id}") else Modifier,
-        ),
-        verticalArrangement = Arrangement.spacedBy(if (titled) theme.spacing.one else theme.spacing.half),
-    ) {
-        if (titled) {
-            Text(
-                text = if (chinese) section.chinese else section.english,
-                style = theme.typography.headline,
-                color = theme.colors.textPrimary,
-                modifier = Modifier
-                    .testTag("reader-setting-section-heading-${section.id}")
-                    .padding(bottom = theme.spacing.half)
-                    .semantics { heading() },
-            )
-        }
-        settings.forEach { setting ->
-            if (reset) HorizontalDivider(color = theme.colors.divider)
-            val label = if (chinese) setting.chinese else setting.english
-            when (setting.kind) {
-                "voice" -> ReaderVoiceSetting(label, preferences.speech.voice, onChooseVoice)
-                "stepper" -> ReaderNumberSetting(
-                    setting, label, preferences.speech.speed, true,
-                    onChange = { onUpdate(setting.change(preferences, it)) },
-                    speech = requireNotNull(speech),
-                )
-                else -> ReaderCatalogSetting(
-                    setting, preferences, settingState(setting), negativeLetterSpacingEnabled, chinese, onUpdate,
-                )
-            }
-        }
-    }
+private fun ReaderSettingDefinition.currentChoice(preferences: ReaderPreferences, chinese: Boolean): String {
+    val value = value(preferences)
+    return options.firstOrNull { it.value == value }?.let { if (chinese) it.chinese else it.english }
+        ?: value.toDoubleOrNull()?.let { java.text.NumberFormat.getNumberInstance().format(it) } ?: value
 }
+
+@Composable
+private fun readerSpeechRate(speed: Double): String = stringResource(R.string.reader_tts_rate,
+    java.text.NumberFormat.getNumberInstance().apply { minimumFractionDigits = 1 }.format(speed))
 
 @Composable
 private fun readerPreferenceFailureMessage(failure: ReaderCommandRejected?): String = stringResource(when (failure?.reasonCode) {
@@ -1531,7 +1827,11 @@ private fun ReaderCatalogSetting(
         ?.let { if (chinese) it.chinese else it.english }
     fun change(value: String) {
         var updated = setting.change(preferences, value)
-        if (setting.id == "theme") updated = updated.copy(appearance = updated.appearance.copy(themeMode = ReaderThemeMode.Manual))
+        if (setting.id == "theme") updated = ReaderStyleLibrary.selectTheme(updated, value)
+        if (setting.id == "fontFamily") updated = ReaderStyleLibrary.selectFont(updated, "", false)
+        if (setting.id == "pageMargin") updated = updated.copy(
+            epub = updated.epub.copy(design = updated.epub.design.copy(customMargins = false)),
+        )
         onUpdate(updated)
     }
     Column(
@@ -1539,27 +1839,13 @@ private fun ReaderCatalogSetting(
         verticalArrangement = Arrangement.spacedBy(theme.spacing.half),
     ) {
         when (setting.kind) {
-            "action" -> OutlinedButton(
-                onClick = { onUpdate(resetReaderPreferences()) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = READER_ANDROID_TOUCH_TARGET)
-                    .testTag("reader-setting-control-${setting.id}"),
-                enabled = available,
-            ) {
-                Icon(Icons.Outlined.RestartAlt, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                Text(
-                    text = label,
-                    modifier = Modifier.fillMaxWidth(),
-                    style = theme.typography.button,
-                    color = theme.colors.textSecondary,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Start,
-                )
-            }
+            "action" -> ReaderSettingAction(
+                setting.id, label, Modifier.testTag("reader-setting-control-${setting.id}"), enabled = available,
+            ) { change("") }
             "toggle" -> {
                 val checked = value == "true" || value == "system"
                 ReaderCompactToggle(
+                    id = setting.id,
                     label = label,
                     checked = checked,
                     modifier = Modifier.testTag("reader-setting-control-${setting.id}"),
@@ -1584,14 +1870,38 @@ private fun ReaderCatalogSetting(
                 if (setting.id == "theme") {
                     ReaderThemeChoices(
                         setting,
-                        preferences.appearance.resolvedTheme(isSystemInDarkTheme()).wireValue,
+                        ReaderStyleLibrary.theme(preferences, isSystemInDarkTheme()).let {
+                            if (ReaderStyleLibrary.active(preferences.epub.personal, it) != null) "" else it.wireValue
+                        },
                         chinese,
                         available,
                         ::change,
                         unavailableMessage.takeIf { !available },
                     )
+                } else if (setting.sheet.isEmpty()) {
+                    var choosing by remember { mutableStateOf(false) }
+                    ReaderSettingLink(setting.id, label, setting.currentChoice(preferences, chinese),
+                        Modifier.testTag("reader-setting-control-${setting.id}"), available, unavailableMessage) {
+                        choosing = true
+                    }
+                    if (choosing) ReaderActionSheet(
+                        label, { choosing = false },
+                        if (setting.section == "interface") R.string.reader_settings_title else R.string.reader_appearance,
+                    ) {
+                        ReaderSettingGroup(Modifier.verticalScroll(rememberScrollState())) {
+                            setting.options.forEachIndexed { index, option ->
+                                if (index > 0) ReaderSettingDivider()
+                                ReaderSettingOption(setting.id, if (chinese) option.chinese else option.english,
+                                    option.value == value, Modifier.testTag("reader-option-${setting.id}-${option.value}")) {
+                                    if (option.value != value) change(option.value)
+                                    choosing = false
+                                }
+                            }
+                        }
+                    }
                 } else {
                     ReaderCompactOptions(
+                        id = setting.id,
                         label = label,
                         value = value,
                         options = setting.options.map { option ->
@@ -1613,7 +1923,8 @@ private fun ReaderCatalogSetting(
                                 it.value.toDoubleOrNull()?.let { number -> number == value.toDoubleOrNull() } == true
                         }) {
                         Text(
-                            value,
+                            setting.currentChoice(preferences, chinese),
+                            modifier = Modifier.padding(horizontal = theme.spacing.oneAndHalf).padding(bottom = theme.spacing.one),
                             style = theme.typography.caption,
                             color = theme.colors.textSecondary,
                             maxLines = 2,
@@ -1633,117 +1944,17 @@ private fun readerSettingBackground(enabled: Boolean = true): Color {
     else colors.textPrimary.copy(alpha = if (enabled) 0.055f else 0.025f)
 }
 
-private data class ReaderCompactOption(
+internal data class ReaderCompactOption(
     val value: String,
     val label: String,
     val enabled: Boolean = true,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    val tag: String? = null,
 )
 
 @Composable
-private fun ReaderCompactToggle(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    description: String? = null,
-) {
-    val theme = WarmPageThemeValues
-    Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = READER_ANDROID_TOUCH_TARGET)
-            .toggleable(
-                value = checked,
-                enabled = enabled,
-                role = Role.Switch,
-                onValueChange = onCheckedChange,
-            )
-            .padding(vertical = theme.spacing.one),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf),
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                label,
-                style = theme.typography.callout,
-                color = if (enabled) theme.colors.textPrimary else theme.colors.textSecondary,
-            )
-            description?.let {
-                Text(
-                    it,
-                    style = theme.typography.caption,
-                    color = theme.colors.textSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Box(
-            Modifier
-                .alpha(if (enabled || LocalReaderEInk.current) 1f else 0.42f)
-                .width(READER_COMPACT_CONTROL_HEIGHT)
-                .height(theme.spacing.three)
-                .background(
-                    when {
-                        checked -> theme.colors.actionAccent
-                        LocalReaderEInk.current -> theme.colors.surface
-                        else -> theme.colors.textPrimary.copy(alpha = 0.16f)
-                    },
-                    CircleShape,
-                )
-                .then(if (LocalReaderEInk.current) Modifier.border(1.dp, theme.colors.divider, CircleShape) else Modifier),
-        ) {
-            Box(
-                Modifier
-                    .offset(x = if (checked) 22.dp else 2.dp, y = 2.dp)
-                    .size(20.dp)
-                    .background(
-                        when {
-                            checked -> theme.colors.onAction
-                            LocalReaderEInk.current -> theme.colors.textPrimary
-                            theme.colors.canvas.luminance() < SYSTEM_BAR_LIGHT_SURFACE_LUMINANCE -> theme.colors.textPrimary
-                            else -> theme.colors.surfaceRaised
-                        },
-                        CircleShape,
-                    ),
-            )
-        }
-    }
-}
-
-/** Keep short labels aligned, moving the control to a new line before text gets squeezed. */
-@Composable
-private fun ReaderSettingLine(
-    label: String,
-    enabled: Boolean,
-    minimumControlWidth: Dp,
-    content: @Composable (Dp) -> Unit,
-) {
-    val theme = WarmPageThemeValues
-    val style = theme.typography.callout
-    val labelWidth = theme.spacing.eight
-    val gap = theme.spacing.one
-    val measured = rememberTextMeasurer().measure(label, style, softWrap = false)
-    val fitsLabel = with(LocalDensity.current) { measured.size.width.toDp() <= labelWidth }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val fullWidth = maxWidth
-        val availableWidth = fullWidth - labelWidth - gap
-        val inline = fitsLabel && availableWidth >= minimumControlWidth
-        Column(verticalArrangement = Arrangement.spacedBy(theme.spacing.half)) {
-            val color = if (enabled) theme.colors.textPrimary else theme.colors.textSecondary
-            if (!inline) Text(label, style = style, color = color)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(gap)) {
-                if (inline) Text(label, Modifier.width(labelWidth), style = style, color = color)
-                content(if (inline) availableWidth else fullWidth)
-            }
-        }
-    }
-}
-
-@Composable
 private fun ReaderCompactOptions(
+    id: String,
     label: String,
     value: String,
     options: List<ReaderCompactOption>,
@@ -1759,27 +1970,31 @@ private fun ReaderCompactOptions(
     val widest = options.maxOf { measurer.measure(it.label, style, softWrap = false).size.width }
     val optionWidth = with(LocalDensity.current) { maxOf(READER_ANDROID_TOUCH_TARGET, widest.toDp() + gap / 2) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
-        ReaderSettingLine(label, enabled, (optionWidth + gap) * options.size + gap) { width ->
+        val controlWidth = (optionWidth + gap) * options.size + gap
+        ReaderSettingLine(id, label, enabled, controlWidth) { width ->
             val perRow = ((width - gap) / (optionWidth + gap)).toInt().coerceAtLeast(1)
-            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            val limit = if (perRow >= options.size) maxOf(136.dp, controlWidth) else width
+            Column(Modifier.widthIn(max = limit)) {
                 options.chunked(perRow).forEach { row ->
                     ReaderChoiceRow(row, value, enabled, Role.RadioButton, onChange)
                 }
             }
         }
         description?.let {
-            Text(it, style = theme.typography.caption, color = theme.colors.textSecondary)
+            Text(it, Modifier.padding(horizontal = theme.spacing.oneAndHalf).padding(bottom = theme.spacing.one),
+                style = theme.typography.caption, color = theme.colors.textSecondary)
         }
     }
 }
 
 @Composable
-private fun ReaderChoiceRow(
+internal fun ReaderChoiceRow(
     options: List<ReaderCompactOption>,
     value: String,
     enabled: Boolean,
     role: Role,
     onChange: (String) -> Unit,
+    compact: Boolean = role == Role.RadioButton,
 ) {
     val theme = WarmPageThemeValues
     val shape = RoundedCornerShape(theme.radii.control)
@@ -1790,92 +2005,147 @@ private fun ReaderChoiceRow(
     } else {
         readerSettingBackground(enabled)
     }
-    Row(
-        Modifier.fillMaxWidth()
-            .background(track, shape)
-            .then(if (eInk) Modifier.border(1.dp, theme.colors.divider, shape) else Modifier)
-            .padding(theme.spacing.half),
-        horizontalArrangement = Arrangement.spacedBy(theme.spacing.half),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        options.forEach { option ->
-            val active = option.value == value
-            val available = enabled && option.enabled
-            Box(
-                Modifier.weight(1f)
-                    .heightIn(min = READER_ANDROID_TOUCH_TARGET)
-                    .background(
-                        when {
-                            !active -> Color.Transparent
-                            eInk -> theme.colors.actionAccent
-                            else -> theme.colors.surfaceRaised
-                        },
-                        RoundedCornerShape(theme.spacing.one),
-                    )
-                    .selectable(selected = active, enabled = available, role = role, onClick = { onChange(option.value) }),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    option.label,
-                    style = if (active) theme.typography.readerAuxiliary.copy(fontWeight = FontWeight.SemiBold)
-                        else theme.typography.readerAuxiliary,
-                    color = when {
+    val inset = if (compact) (READER_ANDROID_TOUCH_TARGET - Metrics.SettingSegmentHeight.dp) / 2 else 0.dp
+    val padding = if (compact) 3.dp else theme.spacing.half
+    Box(Modifier.fillMaxWidth()) {
+        Box(Modifier.matchParentSize().padding(vertical = inset).background(track, shape)
+            .then(if (eInk) Modifier.border(1.dp, theme.colors.divider, shape) else Modifier))
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = padding, vertical = if (compact) 0.dp else padding),
+            horizontalArrangement = Arrangement.spacedBy(padding),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            options.forEach { option ->
+                val active = option.value == value
+                val available = enabled && option.enabled
+                Box(
+                    Modifier.weight(1f)
+                        .then(if (option.tag == null) Modifier else Modifier.testTag(option.tag))
+                        .selectable(selected = active, enabled = available, role = role, onClick = { onChange(option.value) })
+                        .heightIn(min = READER_ANDROID_TOUCH_TARGET)
+                        .padding(vertical = if (compact) inset + padding else 0.dp)
+                        .background(
+                            when {
+                                !active -> Color.Transparent
+                                eInk -> theme.colors.actionAccent
+                                else -> theme.colors.surfaceRaised
+                            },
+                            RoundedCornerShape(theme.spacing.one),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val tint = when {
                         active && eInk -> theme.colors.onAction
                         !available -> theme.colors.textSecondary
                         active -> theme.colors.actionAccent
                         else -> theme.colors.textPrimary
-                    },
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(theme.spacing.half, Alignment.CenterHorizontally)) {
+                        option.icon?.let { Icon(it, null, Modifier.size(Metrics.SettingIconSize.dp), tint = tint) }
+                        Text(
+                            option.label,
+                            style = if (active) theme.typography.readerAuxiliary.copy(fontWeight = FontWeight.SemiBold)
+                                else theme.typography.readerAuxiliary,
+                            color = tint, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ReaderThemeChoices(
+internal fun ReaderThemeChoices(
     setting: com.ermao.library.shared.modules.reader.ReaderSettingDefinition,
     value: String,
     chinese: Boolean,
     available: Boolean,
     onChange: (String) -> Unit,
     description: String? = null,
+    custom: List<ReaderCustomTheme> = emptyList(),
+    onEdit: ((ReaderCustomTheme) -> Unit)? = null,
+    onDelete: (String) -> Unit = {},
+    onAdd: (() -> Unit)? = null,
 ) {
     val theme = WarmPageThemeValues
+    val choices = setting.options.map { option ->
+        val base = ReaderTheme.entries.first { it.wireValue == option.value }
+        val colors = readerColors(base)
+        ReaderCustomTheme(
+            option.value, if (chinese) option.chinese else option.english, base,
+            colors.canvas.hex(), colors.textPrimary.hex(), colors.actionAccent.hex(), "none", "",
+        )
+    } + custom
+    val list = rememberLazyListState()
+    var menu by remember { mutableStateOf<String?>(null) }
+    val copy = stringResource(R.string.reader_style_copy)
+    LaunchedEffect(value, choices.size) {
+        val index = choices.indexOfFirst { it.id == value }
+        if (index >= 0 && list.layoutInfo.visibleItemsInfo.none {
+                it.index == index && it.offset >= 0 && it.offset + it.size <= list.layoutInfo.viewportEndOffset
+            }) list.scrollToItem(index)
+    }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(theme.spacing.half)) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(vertical = theme.spacing.half),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            setting.options.forEach { option ->
-                val selected = option.value == value
-                val label = if (chinese) option.chinese else option.english
-                Box(
-                    Modifier
-                        .size(READER_THEME_SWATCH_TOUCH_TARGET)
-                        .selectable(
-                            selected = selected,
-                            enabled = available,
-                            role = Role.RadioButton,
-                            onClick = { onChange(option.value) },
-                        )
-                        .semantics { contentDescription = label },
-                    contentAlignment = Alignment.Center,
+        ReaderSettingLine(setting.id, if (chinese) setting.chinese else setting.english, available,
+            READER_THEME_SWATCH_TOUCH_TARGET * 4) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                LazyRow(
+                    state = list, modifier = Modifier.weight(1f).testTag("reader-theme-strip"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Surface(
-                        Modifier.size(READER_THEME_SWATCH_SIZE),
-                        shape = CircleShape,
-                        color = readerThemeSwatch(option.value),
-                        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) WarmPageThemeValues.colors.actionAccent else WarmPageThemeValues.colors.divider),
-                    ) {
-                        if (selected) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Check, null, Modifier.size(18.dp), tint = readerThemeSwatchForeground(option.value))
+                    items(choices.size, key = { choices[it].id }) { index ->
+                        val item = choices[index]
+                        val selected = item.id == value
+                        val userTheme = index >= setting.options.size
+                        Box(contentAlignment = Alignment.Center) {
+                            Box(
+                                Modifier.size(READER_THEME_SWATCH_TOUCH_TARGET)
+                                    .combinedClickable(
+                                        enabled = available, role = Role.RadioButton,
+                                        onClick = { onChange(item.id) },
+                                        onLongClick = if (onEdit == null) null else ({ menu = item.id }),
+                                    )
+                                    .semantics { contentDescription = item.name; this.selected = selected },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Surface(
+                                    Modifier.size(READER_THEME_SWATCH_SIZE), shape = CircleShape,
+                                    color = Color(android.graphics.Color.parseColor(item.background)),
+                                    border = if (selected) BorderStroke(1.5.dp, theme.colors.actionAccent)
+                                        else BorderStroke(1.dp, theme.colors.divider),
+                                ) {
+                                    if (userTheme && !selected) Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            item.name.trim().let { it.substring(0, it.offsetByCodePoints(0, 1)) },
+                                            style = theme.typography.caption, color = Color(android.graphics.Color.parseColor(item.color)),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                                if (selected) Icon(
+                                    Icons.Default.Check, null, Modifier.size(Metrics.SettingCheckSize.dp),
+                                    tint = Color(android.graphics.Color.parseColor(item.color)),
+                                )
+                            }
+                            if (onEdit != null && menu == item.id) DropdownMenu(expanded = true, onDismissRequest = { menu = null }) {
+                                Text(item.name, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = theme.typography.caption)
+                                if (userTheme) DropdownMenuItem(text = { Text(stringResource(R.string.reader_style_edit)) },
+                                    onClick = { menu = null; onEdit(item) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.reader_style_duplicate)) }, onClick = {
+                                    menu = null
+                                    onEdit(item.copy(id = java.util.UUID.randomUUID().toString(), name = item.name + " " + copy))
+                                })
+                                if (userTheme) DropdownMenuItem(text = { Text(stringResource(R.string.reader_style_delete)) },
+                                    onClick = { menu = null; onDelete(item.id) })
                             }
                         }
                     }
+                }
+                if (onAdd != null) IconButton(onClick = onAdd, modifier = Modifier.size(READER_THEME_SWATCH_TOUCH_TARGET)) {
+                    Icon(Icons.Default.Add, stringResource(R.string.reader_style_newtheme),
+                        modifier = Modifier.size(Metrics.SettingIconSize.dp), tint = theme.colors.textSecondary)
                 }
             }
         }
@@ -1891,18 +2161,6 @@ private fun ReaderThemeChoices(
     }
 }
 
-private fun readerThemeSwatch(value: String): Color =
-    ReaderTheme.entries.firstOrNull { it.wireValue == value }
-        ?.let(::readerColors)
-        ?.canvas
-        ?: Color.Transparent
-
-private fun readerThemeSwatchForeground(value: String): Color =
-    ReaderTheme.entries.firstOrNull { it.wireValue == value }
-        ?.let(::readerColors)
-        ?.textPrimary
-        ?: Color.Transparent
-
 internal fun ReaderSpeechVoice.displayName(locale: java.util.Locale, showLanguage: Boolean = true): String {
     val tag = java.util.Locale.forLanguageTag(language)
     val name = tag.getDisplayName(locale)
@@ -1916,20 +2174,9 @@ internal fun ReaderSpeechVoice.displayName(locale: java.util.Locale, showLanguag
 
 @Composable
 private fun ReaderVoiceSetting(label: String, voice: ReaderSpeechVoice?, onChoose: () -> Unit) {
-    val theme = WarmPageThemeValues
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = READER_ANDROID_TOUCH_TARGET)
-            .testTag("reader-tts-voice").clickable(role = Role.Button, onClick = onChoose),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(theme.spacing.two),
-    ) {
-        Text(label, style = theme.typography.callout, color = theme.colors.textPrimary)
-        val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
-        Text(voice?.displayName(locale) ?: stringResource(R.string.reader_tts_default_voice), Modifier.weight(1f),
-            style = theme.typography.label, color = theme.colors.textSecondary,
-            textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Icon(Icons.Default.ChevronRight, null, tint = theme.colors.textSecondary)
-    }
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    ReaderSettingLink("speechVoice", label, voice?.displayName(locale) ?: stringResource(R.string.reader_tts_default_voice),
+        Modifier.testTag("reader-tts-voice"), onClick = onChoose)
 }
 
 @Composable
@@ -1952,36 +2199,16 @@ private fun ReaderVoiceOptions(speech: ReadAloud, selected: ReaderSpeechVoice?, 
     val multilingual = remember(available) { available.map { it.language }.distinct().size > 1 }
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val shape = RoundedCornerShape(theme.radii.task)
-    LazyColumn(Modifier.fillMaxWidth().background(readerSettingBackground(), shape)
-        .border(1.dp, theme.colors.divider, shape).padding(theme.spacing.two)) {
+    LazyColumn(Modifier.fillMaxWidth().clip(shape).background(theme.colors.surfaceRaised)) {
         itemsIndexed(listOf(null) + available) { index, voice ->
             val value = voice?.let { ReaderSpeechVoice(it.id, it.language) }
-            val checked = selected == value
-            val background = when {
-                !checked -> Color.Transparent
-                LocalReaderEInk.current -> theme.colors.actionAccent
-                else -> theme.colors.actionAccent.copy(alpha = 0.12f)
+            val name = if (voice == null) stringResource(R.string.reader_tts_default_voice) else {
+                val label = requireNotNull(value).displayName(locale, multilingual)
+                if (voice.requiresNetwork) "$label · " + stringResource(R.string.reader_tts_network) else label
             }
-            val foreground = when {
-                !checked -> theme.colors.textPrimary
-                LocalReaderEInk.current -> theme.colors.onAction
-                else -> theme.colors.actionAccent
-            }
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = READER_ANDROID_TOUCH_TARGET)
-                    .testTag("reader-tts-voice-$index")
-                    .background(background, RoundedCornerShape(theme.radii.control))
-                    .selectable(checked, role = Role.RadioButton) { onChoose(value) }
-                    .padding(theme.spacing.two),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val name = if (voice == null) stringResource(R.string.reader_tts_default_voice) else {
-                    val label = requireNotNull(value).displayName(locale, multilingual)
-                    if (voice.requiresNetwork) "$label · " + stringResource(R.string.reader_tts_network) else label
-                }
-                Text(name, Modifier.weight(1f), style = theme.typography.body, color = foreground)
-                if (checked) Icon(Icons.Default.Check, null, tint = foreground)
-            }
+            if (index > 0) ReaderSettingDivider()
+            ReaderSettingOption("speechVoice", name, selected == value,
+                Modifier.testTag("reader-tts-voice-$index")) { onChoose(value) }
         }
         if (voices == null) item { CircularProgressIndicator(Modifier.padding(theme.spacing.two)) }
         else if (available.isEmpty()) item {
@@ -2014,11 +2241,13 @@ private fun ReaderNumberSetting(
             valueRange = setting.minimum.toFloat()..setting.maximum.toFloat(),
             steps = ((setting.maximum - setting.minimum) / setting.step).roundToInt().minus(1).coerceAtLeast(0),
             enabled = available,
+            compact = true,
             modifier = modifier.semantics { contentDescription = label },
         )
     }
+    var adjusting by remember { mutableStateOf(false) }
     if (pageWidth) {
-        ReaderSettingLine(label, available, READER_ANDROID_TOUCH_TARGET * 3) {
+        ReaderSettingLine(setting.id, label, available, READER_ANDROID_TOUCH_TARGET * 3) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -2035,7 +2264,7 @@ private fun ReaderNumberSetting(
     } else {
         val lower = remember(speech, number, setting) { speech?.steppedSpeed(number, false) }
         val higher = remember(speech, number, setting) { speech?.steppedSpeed(number, true) }
-        ReaderSettingLine(label, available, READER_ANDROID_TOUCH_TARGET * 2 + theme.spacing.eight) {
+        ReaderSettingLine(setting.id, label, available, READER_ANDROID_TOUCH_TARGET * 2 + theme.spacing.eight) {
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -2048,36 +2277,55 @@ private fun ReaderNumberSetting(
                         else Modifier.semantics { contentDescription = "${label} −" },
                 ) {
                     Icon(Icons.Default.Remove, if (speech != null) stringResource(R.string.reader_tts_slower) else null,
-                        Modifier.size(theme.components.controls.iconSize))
+                        Modifier.size(Metrics.SettingIconSize.dp))
                 }
                 Text(
                     when {
-                        speech != null -> stringResource(R.string.reader_tts_rate,
-                            java.text.NumberFormat.getNumberInstance().apply { minimumFractionDigits = 1 }.format(number))
-                        setting.id.endsWith("Zoom") -> "${(number * 100).roundToInt()}%"
+                        speech != null -> readerSpeechRate(number)
+                        number == 0.0 && setting.id in setOf("optimalLineLength", "columnGap", "headingScale") ->
+                            stringResource(R.string.reader_style_auto)
+                        setting.id.endsWith("Zoom") -> java.text.NumberFormat.getPercentInstance().format(number)
                         fontSize -> "${java.text.NumberFormat.getNumberInstance().format(sliderValue)}px"
                         else -> java.text.NumberFormat.getNumberInstance().format(number)
                     },
-                    Modifier.sizeIn(minWidth = theme.spacing.eight),
-                    style = theme.typography.label,
+                    Modifier.sizeIn(minWidth = theme.spacing.eight).then(
+                        if (fontSize) Modifier.clickable(enabled = available, role = Role.Button) { adjusting = true }
+                            .heightIn(min = READER_ANDROID_TOUCH_TARGET).wrapContentHeight(Alignment.CenterVertically)
+                        else Modifier,
+                    ),
+                    style = theme.typography.label, fontSize = Metrics.SettingValueSize.sp,
                     color = if (available) theme.colors.textPrimary else theme.colors.textSecondary,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
                 IconButton(
-                    onClick = { onChange(higher?.toString() ?: numberSettingValue(setting, number + setting.step)) },
+                    onClick = { onChange(higher?.toString() ?: numberSettingValue(setting,
+                        if (number != 0.0) number + setting.step else when (setting.id) {
+                            "optimalLineLength" -> 32.0
+                            "columnGap" -> 24.0
+                            "headingScale" -> 1.2
+                            else -> setting.step
+                        },
+                    )) },
                     enabled = available && number < (higher ?: setting.maximum),
                     modifier = if (speech != null) Modifier.testTag("reader-tts-faster")
                         else Modifier.semantics { contentDescription = "${label} +" },
                 ) {
                     Icon(Icons.Default.Add, if (speech != null) stringResource(R.string.reader_tts_faster) else null,
-                        Modifier.size(theme.components.controls.iconSize))
+                        Modifier.size(Metrics.SettingIconSize.dp))
                 }
             }
         }
-        if (fontSize) slider(Modifier.fillMaxWidth())
+        if (fontSize && adjusting) ReaderActionSheet(label, { adjusting = false }, R.string.reader_appearance) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf)) {
+                slider(Modifier.weight(1f))
+                Text("${java.text.NumberFormat.getNumberInstance().format(sliderValue)}px", style = theme.typography.label)
+            }
+        }
     }
     description?.let {
-        Text(it, style = theme.typography.caption, color = theme.colors.textSecondary)
+        Text(it, Modifier.padding(horizontal = theme.spacing.oneAndHalf).padding(bottom = theme.spacing.one),
+            style = theme.typography.caption, color = theme.colors.textSecondary)
     }
 }
 
@@ -2088,6 +2336,10 @@ private fun numberSettingValue(setting: com.ermao.library.shared.modules.reader.
 
 @Composable
 private fun ReaderNotesPanel(
+    tools: com.ermao.library.features.reader.application.ReaderTextTools?,
+    onOpen: (String, com.ermao.library.shared.modules.reader.ReaderAnnotation) -> Unit,
+    onEdit: (String, com.ermao.library.shared.modules.reader.ReaderAnnotation) -> Unit,
+    onRename: (String, String) -> Boolean,
     capabilities: ReaderCapabilities,
     morphology: ReaderMorphology,
     bookmarks: List<ReaderBookmark>,
@@ -2101,105 +2353,50 @@ private fun ReaderNotesPanel(
     onDismiss: () -> Unit,
 ) {
     var selectedTab by remember { mutableStateOf("bookmarks") }
+    val noteState = tools?.notes?.collectAsStateWithLifecycle()?.value
     ReaderPanelWorkspace(
         title = R.string.reader_notes,
-        subtitle = pluralStringResource(R.plurals.reader_bookmark_count, bookmarks.size, bookmarks.size),
         onDismiss = onDismiss,
         snackbarHostState = snackbarHostState,
     ) {
         Column(
             Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(WarmPageThemeValues.spacing.half),
         ) {
             if (navigationFailed) Text(stringResource(R.string.reader_navigation_failed), color = MaterialTheme.colorScheme.error)
             if (morphology != ReaderMorphology.Comic) {
                 ReaderNotesTabs(
                     selected = selectedTab,
-                    annotationsEnabled = true,
                     onSelect = { selectedTab = it },
                 )
             }
-            if (selectedTab == "bookmarks") {
-                OutlinedButton(
-                    onClick = onToggleBookmark,
-                    enabled = capabilities.supportsBookmarks,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(READER_COMPACT_CONTROL_HEIGHT),
-                    shape = RoundedCornerShape(WarmPageThemeValues.radii.control),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = WarmPageThemeValues.colors.textPrimary,
-                        disabledContentColor = WarmPageThemeValues.colors.textPrimary.copy(alpha = 0.42f),
-                    ),
-                ) {
-                    Icon(
-                        if (bookmarkActive) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        stringResource(
-                            if (bookmarkActive) R.string.reader_remove_current_location else R.string.reader_add_current_location,
-                        ),
-                        style = WarmPageThemeValues.typography.caption,
-                    )
-                }
-                if (syncPending) Text(stringResource(R.string.reader_bookmarks_pending), color = MaterialTheme.colorScheme.primary)
-                if (bookmarks.isEmpty()) {
-                    Surface(
-                        modifier = Modifier.weight(1f),
-                        color = WarmPageThemeValues.colors.surfaceRaised,
-                        shape = RoundedCornerShape(WarmPageThemeValues.radii.task),
-                        border = BorderStroke(1.dp, WarmPageThemeValues.colors.divider),
-                    ) {
-                        Column(
-                            Modifier.fillMaxSize().padding(vertical = 28.dp, horizontal = 20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(Icons.Default.BookmarkBorder, null, tint = WarmPageThemeValues.colors.textSecondary)
-                            Text(stringResource(R.string.reader_bookmarks_empty), style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                stringResource(R.string.reader_bookmarks_empty_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = WarmPageThemeValues.colors.textSecondary,
-                            )
+            val tabs = rememberSaveableStateHolder()
+            tabs.SaveableStateProvider(selectedTab) {
+                if (selectedTab == "bookmarks") {
+                    val bookmarkLabel = if (bookmarkActive) R.string.reader_remove_current_location
+                        else R.string.reader_add_current_location
+                    if (syncPending) Text(stringResource(R.string.reader_bookmarks_pending),
+                        color = WarmPageThemeValues.colors.textSecondary, style = WarmPageThemeValues.typography.caption)
+                    if (bookmarks.isEmpty()) {
+                        ReaderSettingGroup {
+                            ReaderSettingAction("bookmark", stringResource(bookmarkLabel),
+                                enabled = capabilities.supportsBookmarks, onClick = onToggleBookmark)
                         }
+                        ReaderPanelEmpty(Icons.Outlined.Bookmark, R.string.reader_bookmarks_empty,
+                            R.string.reader_bookmarks_empty_hint)
+                    } else {
+                        ReaderBookmarkList(tools, bookmarks, onJump, onRename, onRemove) {
+                            ReaderPanelTool(bookmarkLabel, if (bookmarkActive) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                enabled = capabilities.supportsBookmarks, onClick = onToggleBookmark)
+                        }
+                    }
+                } else if (tools != null && noteState != null) {
+                    Column(Modifier.fillMaxWidth().weight(1f)) {
+                        ReaderAnnotationList(tools, noteState, onOpen, onEdit, snackbarHostState)
                     }
                 } else {
-                    Column(
-                        Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        bookmarks.forEach { bookmark ->
-                            Surface(
-                                color = WarmPageThemeValues.colors.surfaceRaised,
-                                shape = RoundedCornerShape(WarmPageThemeValues.radii.control),
-                                border = BorderStroke(1.dp, WarmPageThemeValues.colors.divider),
-                            ) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    OutlinedButton({ onJump(bookmark.id) }, Modifier.weight(1f)) {
-                                        Icon(Icons.Outlined.Bookmark, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                                        Column(Modifier.fillMaxWidth()) {
-                                            Text(bookmark.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(
-                                                stringResource(R.string.reader_progress_percent, bookmark.displayPercent.toInt()),
-                                                style = MaterialTheme.typography.labelSmall,
-                                            )
-                                        }
-                                    }
-                                    IconButton({ onRemove(bookmark.id) }) {
-                                        Icon(Icons.Default.Delete, stringResource(R.string.reader_bookmark_remove))
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    ReaderPanelEmpty(Icons.AutoMirrored.Outlined.Notes, R.string.reader_annotations_empty)
                 }
-            } else {
-                ReaderAnnotationsEmptyPanel(Modifier.weight(1f))
             }
         }
     }
@@ -2208,43 +2405,27 @@ private fun ReaderNotesPanel(
 @Composable
 private fun ReaderNotesTabs(
     selected: String,
-    annotationsEnabled: Boolean,
     onSelect: (String) -> Unit,
 ) {
     ReaderChoiceRow(
         options = listOf(
-            ReaderCompactOption("bookmarks", stringResource(R.string.reader_bookmarks)),
-            ReaderCompactOption("annotations", stringResource(R.string.reader_annotations), annotationsEnabled),
+            ReaderCompactOption("bookmarks", stringResource(R.string.reader_bookmarks), icon = Icons.Outlined.Bookmark),
+            ReaderCompactOption("annotations", stringResource(R.string.reader_annotations), icon = Icons.Outlined.EditNote),
         ),
         value = selected,
         enabled = true,
-        role = Role.Tab,
+        role = Role.Tab, compact = true,
         onChange = onSelect,
     )
 }
 
 @Composable
-private fun ReaderAnnotationsEmptyPanel(modifier: Modifier = Modifier) {
-    Surface(
-        modifier.fillMaxWidth(),
-        color = WarmPageThemeValues.colors.surfaceRaised,
-        shape = RoundedCornerShape(WarmPageThemeValues.radii.task),
-        border = BorderStroke(1.dp, WarmPageThemeValues.colors.divider),
-    ) {
-        Column(
-            Modifier.fillMaxSize().padding(vertical = 28.dp, horizontal = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(Icons.AutoMirrored.Outlined.Notes, null, tint = WarmPageThemeValues.colors.textSecondary)
-            Text(stringResource(R.string.reader_annotations_empty), style = MaterialTheme.typography.titleSmall)
-        }
-    }
-}
-
-@Composable
 private fun ReaderContentsPanel(
+    tools: com.ermao.library.features.reader.application.ReaderTextTools?,
     state: ReaderContentsLoadState,
+    navigation: com.ermao.library.features.reader.application.ReaderTextNavigation?,
+    volumes: ReaderVolumes?,
+    presentationProgress: Double?,
     morphology: ReaderMorphology,
     currentLocation: ReaderLocation?,
     currentEntryId: String?,
@@ -2259,21 +2440,6 @@ private fun ReaderContentsPanel(
     val currentEntry = readyState?.entries?.firstOrNull {
         if (morphology == ReaderMorphology.Reflowable) it.entry.id == currentEntryId
         else readerContentsEntrySelected(currentLocation, it.entry.location)
-    }
-    val listState = rememberLazyListState()
-    var positioned by remember { mutableStateOf(false) }
-    LaunchedEffect(readyState, currentEntryId, currentLocation != null, positioningReady) {
-        if (positioned || readyState == null || !positioningReady || currentLocation == null) return@LaunchedEffect
-        positioned = true
-        if (morphology != ReaderMorphology.Reflowable) return@LaunchedEffect
-        val index = readyState.entries.indexOfFirst { it.entry.id == currentEntryId }
-        if (index < 0) return@LaunchedEffect
-        snapshotFlow { listState.layoutInfo.viewportEndOffset > 0 }.first { it }
-        listState.scrollToItem(index + 1 + if (navigationFailed) 1 else 0)
-        withFrameNanos { }
-        val layout = listState.layoutInfo
-        val row = layout.visibleItemsInfo.firstOrNull { it.key == currentEntryId } ?: return@LaunchedEffect
-        listState.scrollBy(row.offset - (layout.viewportStartOffset + layout.viewportEndOffset - row.size) / 2f)
     }
     val subtitle = when {
         morphology == ReaderMorphology.Reflowable && currentEntry != null -> {
@@ -2337,12 +2503,16 @@ private fun ReaderContentsPanel(
                     color = MaterialTheme.colorScheme.error,
                 )
                 Spacer(Modifier.height(12.dp))
-                OutlinedButton(onClick = onRetry) { Text(stringResource(R.string.retry_action)) }
+                ReaderPanelTool(R.string.retry_action, Icons.Outlined.Refresh, onClick = onRetry)
             }
-            is ReaderContentsLoadState.Ready -> {
+            is ReaderContentsLoadState.Ready -> if (morphology == ReaderMorphology.Reflowable) {
+                ReaderTextContents(state.entries, navigation, currentEntryId, positioningReady && currentLocation != null,
+                    pendingEntryId, navigationFailed, onSelect, volumes,
+                    readerTotalProgression(currentLocation, state.entries.lastIndex, presentationProgress)?.times(100.0),
+                    tools?.notes?.collectAsStateWithLifecycle()?.value?.book)
+            } else {
                 LazyColumn(
                     Modifier.fillMaxWidth().weight(1f).testTag(READER_CONTENTS_LIST_TEST_TAG),
-                    state = listState,
                 ) {
                 if (navigationFailed) {
                     item(key = "navigation-failed") {
@@ -2353,14 +2523,9 @@ private fun ReaderContentsPanel(
                         )
                     }
                 }
-                if (morphology == ReaderMorphology.Comic && state.entries.isNotEmpty()) {
+                if (state.entries.isNotEmpty()) {
                     item(key = "page-heading") {
-                        Text(
-                            stringResource(R.string.reader_page_number_heading),
-                            Modifier.padding(bottom = WarmPageThemeValues.spacing.one).semantics { heading() },
-                            style = WarmPageThemeValues.typography.label,
-                            color = WarmPageThemeValues.colors.textSecondary,
-                        )
+                        ReaderSettingHeading(stringResource(R.string.reader_page_number_heading))
                     }
                     item(key = "page-navigation") {
                         val pagesState = rememberLazyListState(
@@ -2372,84 +2537,35 @@ private fun ReaderContentsPanel(
                             androidx.compose.ui.platform.LocalConfiguration.current.locales[0],
                         )
                         LazyRow(
-                            modifier = Modifier.fillMaxWidth().testTag("reader-comic-pages"),
+                            modifier = Modifier.fillMaxWidth().testTag(
+                                if (morphology == ReaderMorphology.Comic) "reader-comic-pages" else "reader-pdf-pages",
+                            ),
                             state = pagesState,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             itemsIndexed(state.entries, key = { _, node -> node.entry.id }) { index, entry ->
                                 val selected = readerContentsEntrySelected(currentLocation, entry.entry.location)
-                                OutlinedButton(
-                                    onClick = { onSelect(entry.entry) },
-                                    enabled = pendingEntryId == null,
-                                    modifier = Modifier.width(110.dp).heightIn(min = READER_ANDROID_TOUCH_TARGET)
-                                        .semantics { this.selected = selected },
-                                    shape = RoundedCornerShape(WarmPageThemeValues.radii.control),
-                                    colors = ButtonDefaults.textButtonColors(
-                                        containerColor = if (selected) WarmPageThemeValues.colors.actionAccent else WarmPageThemeValues.colors.surfaceRaised,
-                                        contentColor = if (selected) WarmPageThemeValues.colors.onAction else WarmPageThemeValues.colors.textPrimary,
-                                    ),
-                                    border = BorderStroke(1.dp, if (selected) WarmPageThemeValues.colors.actionAccent else WarmPageThemeValues.colors.divider),
-                                ) { Text(pageNumberFormat.format(index + 1)) }
+                                val colors = WarmPageThemeValues.colors
+                                val tint = if (selected) colors.actionAccent else colors.textPrimary
+                                Row(
+                                    Modifier.readerGroupSurface(selected = selected)
+                                        .selectable(selected, enabled = pendingEntryId == null, role = Role.Button) {
+                                            onSelect(entry.entry)
+                                        }.heightIn(min = Metrics.SettingRowHeight.dp)
+                                        .padding(horizontal = WarmPageThemeValues.spacing.oneAndHalf),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(WarmPageThemeValues.spacing.one),
+                                ) {
+                                    Icon(settingIcon("Pages"), null, Modifier.size(Metrics.SettingIconSize.dp), tint = tint)
+                                    Text(pageNumberFormat.format(index + 1),
+                                        style = WarmPageThemeValues.typography.callout, color = tint)
+                                    if (selected) Icon(Icons.Default.Check, null, Modifier.size(Metrics.SettingCheckSize.dp), tint = tint)
+                                }
                             }
                         }
                     }
-                }
-                if (morphology == ReaderMorphology.Reflowable || morphology == ReaderMorphology.Pdf) {
-                    item(key = "chapter-heading") {
-                        Text(
-                            stringResource(R.string.reader_chapter_heading),
-                            Modifier.padding(bottom = WarmPageThemeValues.spacing.one).semantics { heading() },
-                            style = WarmPageThemeValues.typography.label,
-                            color = WarmPageThemeValues.colors.textSecondary,
-                        )
-                    }
-                }
-                if (morphology == ReaderMorphology.Pdf || state.entries.isEmpty()) {
-                    item(key = "empty") {
-                        Text(
-                            stringResource(R.string.reader_contents_empty),
-                            Modifier.padding(vertical = 24.dp),
-                            style = WarmPageThemeValues.typography.callout,
-                            color = WarmPageThemeValues.colors.textSecondary,
-                        )
-                    }
-                }
-                if (morphology == ReaderMorphology.Reflowable) {
-                    itemsIndexed(state.entries, key = { _, node -> node.entry.id }) { _, node ->
-                        val isCurrent = node.entry.id == currentEntryId
-                        val theme = WarmPageThemeValues
-                        val colors = theme.colors
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .background(
-                                    if (isCurrent) colors.accentSoft else Color.Transparent,
-                                    RoundedCornerShape(theme.radii.control),
-                                )
-                                .selectable(selected = isCurrent, enabled = pendingEntryId == null && node.entry.target !is com.ermao.library.shared.modules.reader.ReaderNavigationTargetInvalid, role = Role.Button) { onSelect(node.entry) }
-                                .testTag("reader-toc:${node.entry.id}")
-                                .heightIn(min = READER_ANDROID_TOUCH_TARGET)
-                                .padding(start = theme.spacing.oneAndHalf + readerConsoleContentInset() * node.depth,
-                                    top = theme.spacing.one, end = theme.spacing.oneAndHalf, bottom = theme.spacing.one),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(theme.spacing.one),
-                        ) {
-                            Text(
-                                node.entry.title,
-                                Modifier.weight(1f),
-                                style = if (isCurrent) theme.typography.callout.copy(fontWeight = FontWeight.SemiBold)
-                                    else theme.typography.callout,
-                                color = colors.textPrimary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (pendingEntryId == node.entry.id) {
-                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            } else if (isCurrent) {
-                                Icon(Icons.Default.Check, null, Modifier.size(theme.components.settings.iconSize),
-                                    tint = colors.actionAccent)
-                            }
-                        }
-                    }
+                } else item(key = "empty") {
+                    ReaderPanelEmpty(settingIcon("Pages"), R.string.reader_contents_empty)
                 }
                 item(key = "bottom-space") { Spacer(Modifier.height(24.dp)) }
                 }
@@ -2474,7 +2590,7 @@ private fun readerContentsEntrySelected(current: ReaderLocation?, entry: ReaderL
 }
 
 @Composable
-private fun ReaderPanelWorkspace(
+internal fun ReaderPanelWorkspace(
     title: Int,
     subtitle: String? = null,
     onDismiss: () -> Unit,
@@ -2493,7 +2609,7 @@ private fun ReaderPanelWorkspace(
                 ),
         ) {
             ReaderSheetHeader(title, subtitle, onDismiss)
-            Spacer(Modifier.height(theme.spacing.oneAndHalf))
+            Spacer(Modifier.height(theme.spacing.half))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2520,30 +2636,19 @@ private fun ReaderSheetHeader(
     onDismiss: () -> Unit,
 ) {
     val theme = WarmPageThemeValues
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = READER_ANDROID_TOUCH_TARGET),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                stringResource(title),
-                Modifier.semantics { heading() },
-                style = theme.typography.sectionTitle,
-                color = theme.colors.textPrimary,
-            )
+    Row(Modifier.fillMaxWidth().heightIn(min = READER_ANDROID_TOUCH_TARGET),
+        verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.size(READER_ANDROID_TOUCH_TARGET))
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(stringResource(title), Modifier.semantics { heading() },
+                style = theme.typography.sectionTitle, fontSize = Metrics.SettingTitleSize.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = theme.colors.textPrimary)
             subtitle?.let {
-                Text(
-                    it,
-                    style = theme.typography.readerAuxiliary,
-                    color = theme.colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Text(it, style = theme.typography.readerAuxiliary, color = theme.colors.textSecondary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        IconButton(onDismiss) {
-            Icon(Icons.Default.Close, stringResource(R.string.reader_done), tint = theme.colors.textSecondary)
-        }
+        ReaderPanelIconButton(stringResource(R.string.reader_done), Icons.Default.Close, onClick = onDismiss)
     }
 }
 
@@ -2552,11 +2657,7 @@ private fun currentBookmark(bookmarks: List<ReaderBookmark>, location: ReaderLoc
         val presentation = bookmark.position.presentation
         when (location) {
             is ReflowReaderLocation ->
-                presentation.currentHref == location.resourceKey &&
-                    kotlin.math.abs(
-                        presentation.totalProgression -
-                            (location.totalProgression ?: location.progression ?: 0.0),
-                    ) < 0.0001
+                presentation.isTextBookmarkAt(location.resourceKey, location.totalProgression ?: location.progression ?: 0.0)
             is ComicReaderLocation ->
                 presentation.page?.number == location.pageIndex + 1 &&
                     presentation.currentHref?.substringBefore('#') == location.resourceHref.substringBefore('#')
@@ -2733,7 +2834,7 @@ private val READER_HOME_PROGRESS_HEIGHT =
     (GeneratedDesignTokens.ReaderControls.HomeContentHeight - GeneratedDesignTokens.ReaderControls.NavigationHeight).dp
 private val READER_NAVIGATION_HEIGHT = GeneratedDesignTokens.ReaderControls.NavigationHeight.dp
 private val READER_COMPACT_CONTROL_HEIGHT = GeneratedDesignTokens.ReaderControls.CompactControlHeight.dp
-private val READER_ANDROID_TOUCH_TARGET = GeneratedDesignTokens.Accessibility.MinimumTouchTarget.Android.dp
+internal val READER_ANDROID_TOUCH_TARGET = GeneratedDesignTokens.Accessibility.MinimumTouchTarget.Android.dp
 private val READER_THEME_SWATCH_TOUCH_TARGET = READER_ANDROID_TOUCH_TARGET
 private val READER_THEME_SWATCH_SIZE = GeneratedDesignTokens.ReaderControls.ThemeSwatchSize.dp
 

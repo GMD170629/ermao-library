@@ -124,7 +124,8 @@ internal class ReadiumPositionWriter(
  * just the current resource instead of rebuilding the tree on every scroll. */
 internal class ReadiumChapterIndex(val entries: List<ReaderTocEntry>) {
     val byId: Map<String, ReaderTocEntry>
-    private val navigation: ReaderNavigationIndex
+    var selectedAnchor: String? = null
+    val navigation: ReaderNavigationIndex
 
     init {
         val nodes = flattenTableOfContents(entries)
@@ -141,7 +142,9 @@ internal class ReadiumChapterIndex(val entries: List<ReaderTocEntry>) {
             currentHref = href,
             fragments = locator.locations.fragments.toSet(),
             cssSelector = locator.locations["cssSelector"] as? String,
-        ) ?: return null
+        ) ?: selectedAnchor?.takeIf { id ->
+            (byId[id]?.target as? ReaderNavigationTargetReflowable)?.href?.substringBefore('#') == href.substringBefore('#')
+        } ?: return null
         return byId[key]
     }
 }

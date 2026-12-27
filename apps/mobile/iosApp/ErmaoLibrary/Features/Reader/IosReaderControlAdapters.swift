@@ -5,10 +5,12 @@ import UIKit
 @preconcurrency import ReadiumShared
 
 @MainActor
-func makeIosReflowableNavigator(publication: Publication, preferences: EPUBPreferences, location: Locator?) throws -> EPUBNavigatorViewController {
-    let configuration = EPUBNavigatorViewController.Configuration(
-        preferences: preferences, editingActions: [], preloadPreviousPositionCount: 1, preloadNextPositionCount: 1,
-        fontFamilyDeclarations: try iosReaderFontDeclarations(),
+func makeIosReflowableNavigator(publication: Publication, preferences: EPUBPreferences, location: Locator?, fonts: [String: URL] = [:]) throws -> EPUBNavigatorViewController {
+    let reflowable = publication.metadata.layout != .fixed
+    var configuration = EPUBNavigatorViewController.Configuration(
+        preferences: preferences, editingActions: reflowable ? EPUBNavigatorViewController.ermaoSelectionActions : [],
+        preloadPreviousPositionCount: 1, preloadNextPositionCount: 1,
+        fontFamilyDeclarations: try iosReaderFontDeclarations(local: fonts),
         // Readium CSS normally ignores the user column count below its tablet breakpoint.
         // Keep pagination in Readium and let the submitted preference set the column count.
         readiumCSSRSProperties: CSSRSProperties(overrides: [
@@ -16,6 +18,7 @@ func makeIosReflowableNavigator(publication: Publication, preferences: EPUBPrefe
             "--RS__colWidth": "50vw",
         ])
     )
+    if reflowable { configuration.decorationTemplates = EPUBNavigatorViewController.ermaoTemplates() }
     return try EPUBNavigatorViewController(publication: publication, initialLocation: location, config: configuration)
 }
 
@@ -25,12 +28,8 @@ extension IosReflowableReaderSession: IosReaderControlSession {
     var controlNavigationReady: Bool { controlReady && navigator?.currentLocation != nil }
     var controlContents: [IosReaderTocEntry] { tableOfContents }
     var currentNavigationEntryID: String? {
-        let location = navigator?.currentLocation
-        return chapterIndex.currentID(
-            currentHref: location?.href.normalized.string,
-            fragments: Set(location?.locations.fragments ?? []),
-            cssSelector: location?.locations["cssSelector"]?.string
-        )
+        guard let location = navigator?.currentLocation else { return nil }
+        return currentChapter(for: location)?.id
     }
     var controlAdjacentChapters: IosReaderAdjacentChapters {
         chapterIndex.adjacent(to: currentNavigationEntryID)
@@ -124,7 +123,7 @@ extension IosPdfReaderSession: IosReaderControlSession {
     }
 }
 
-func iosReaderFontDeclarations() throws -> [AnyHTMLFontFamilyDeclaration] {
+func iosReaderFontDeclarations(local: [String: URL] = [:]) throws -> [AnyHTMLFontFamilyDeclaration] {
         guard let resourcesURL = Bundle.main.resourceURL,
               let resources = FileURL(url: resourcesURL)
         else { throw IosReaderFailure(code: .resourceMissing) }
@@ -136,7 +135,14 @@ func iosReaderFontDeclarations() throws -> [AnyHTMLFontFamilyDeclaration] {
                 throw IosReaderFailure(code: .resourceMissing)
             }
         }
-        return [
+        let imported = local.compactMap { (id, url) -> AnyHTMLFontFamilyDeclaration? in
+            guard let file = FileURL(url: url) else { return nil }
+            return CSSFontFamilyDeclaration(
+                fontFamily: FontFamily(rawValue: "Shuku File \(id)"),
+                fontFaces: [CSSFontFace(file: file, style: .normal, weight: .standard(.normal))]
+            ).eraseToAnyHTMLFontFamilyDeclaration()
+        }
+        return imported + [
             CSSFontFamilyDeclaration(
                 fontFamily: FontFamily(rawValue: "Shuku Sans"),
                 fontFaces: [CSSFontFace(file: sans, style: .normal, weight: .variable(100 ... 900))]

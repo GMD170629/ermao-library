@@ -6,14 +6,24 @@ import android.content.Context
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import androidx.core.view.allViews
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.lifecycle.Lifecycle
+import com.ermao.library.features.reader.application.ReaderDirectory
+import com.ermao.library.features.reader.application.ReaderSearchQuery
+import com.ermao.library.features.reader.application.ReaderSearchPhase
+import com.ermao.library.features.reader.infrastructure.ReadiumTextTools
 import com.ermao.library.features.reader.infrastructure.AndroidReaderPublicationStore
 import com.ermao.library.features.reader.presentation.ReaderActivity
 import com.ermao.library.shared.modules.reader.ReaderErrorCode
+import com.ermao.library.shared.modules.reader.ReaderCustomTheme
 import com.ermao.library.shared.modules.reader.ReaderFontFamily
+import com.ermao.library.shared.modules.reader.ReaderLocalFont
+import com.ermao.library.shared.modules.reader.ReaderStyleLibrary
+import com.ermao.library.shared.modules.reader.ReaderJump
+import com.ermao.library.shared.modules.reader.ReaderNavigationCompleted
 import com.ermao.library.shared.modules.reader.ReaderPreferences
 import com.ermao.library.shared.modules.reader.ReaderAppearancePreferences
 import com.ermao.library.shared.modules.reader.ReaderEpubPreferences
@@ -23,6 +33,10 @@ import com.ermao.library.shared.modules.reader.ReaderPositionReport
 import com.ermao.library.shared.modules.reader.ReaderReadingMode
 import com.ermao.library.shared.modules.reader.ReaderSpreadMode
 import com.ermao.library.shared.modules.reader.ReaderTheme
+import com.ermao.library.shared.modules.reader.ReaderTextAlignment
+import com.ermao.library.shared.modules.reader.ReaderTextDesign
+import com.ermao.library.shared.modules.reader.ReaderTypographyPreferences
+import com.ermao.library.shared.modules.reader.LocalReaderSource
 import com.ermao.library.shared.modules.reader.ReflowReaderLocation
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -38,7 +52,6 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
@@ -52,25 +65,111 @@ class ReaderEpubInstrumentedTest {
     private val context: Context = instrumentation.targetContext
     private val sourceId = "instrumented-reader-${UUID.randomUUID()}"
     private val publicationStore = AndroidReaderPublicationStore(context)
-    private lateinit var source: com.ermao.library.shared.modules.reader.LocalReaderSource
+    private val preferences = ReaderActivity.localReaderPreferences(context)
+    private val initialPreferences = preferences.load()
+    private val initialLayers = preferences.loadLayers() ?: "{}"
 
-    @Before
-    fun publishRealEpub() = runBlocking {
-        source = instrumentation.context.assets.open("reader-v2.epub").use { input ->
+    @org.junit.Before
+    fun resetFixturePreferences() {
+        preferences.save(ReaderPreferences(), "{}")
+    }
+
+    private var published: LocalReaderSource? = null
+    private val source: LocalReaderSource get() = published ?: publishRealEpub()
+
+    private fun publishRealEpub(semantic: Boolean = false, illustrated: Boolean = false) = runBlocking {
+        instrumentation.context.assets.open("reader-v2.epub").use { input ->
             publicationStore.publishLocalEpub(
                 resourceId = sourceId,
                 displayTitle = "Reader v2 fixture",
-                input = input,
+                input = if (semantic) input.withReaderSemantics(illustrated) else input,
             )
-        }
+        }.also { published = it }
     }
 
     @After
     fun removeReaderArtifacts() = runBlocking {
-        if (this@ReaderEpubInstrumentedTest::source.isInitialized) {
-            deleteLocalReaderV5Position(context, source)
-        }
+        preferences.save(initialPreferences, initialLayers)
+        published?.let { deleteLocalReaderV5Position(context, it) }
         publicationStore.delete(sourceId)
+    }
+
+    @Test
+    fun importedFontAndPaperSurviveReopeningWithoutChangingTheSavedAnchor() {
+        publishRealEpub(semantic = true)
+        val href = "OEBPS/chapter1.xhtml"
+        val saved = ReaderPositionReport(
+            locator = ReaderOpaqueLocator.parse(
+                """{"href":"$href","type":"application/xhtml+xml","locations":{"fragments":["start"],"cssSelector":"#start","progression":0.0},"text":{"highlight":"第一节"}}""",
+            ),
+            presentation = ReaderPositionPresentation(0.0, 0.0, href, null, null, null),
+        )
+        val assets = preferences.styleAssets
+        val font = runBlocking { assets.save(java.io.File("/system/fonts/Roboto-Regular.ttf").readBytes()) }
+        val paper = runBlocking {
+            val bitmap = android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(android.graphics.Color.WHITE)
+            val out = java.io.ByteArrayOutputStream()
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+            bitmap.recycle()
+            assets.save(out.toByteArray())
+        }
+        val imported = ReaderStyleLibrary.saveFont(ReaderPreferences(), ReaderLocalFont(font, "本机字体"))
+        val styled = ReaderStyleLibrary.saveTheme(ReaderStyleLibrary.selectFont(imported, font, false),
+            ReaderCustomTheme("moon", "月夜", ReaderTheme.Night, "#19182b", "#eeeeff", "#54ccce", "none", paper))
+        fun openAndVerify(first: Boolean, missing: Boolean) {
+            ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+                scenario.keepReaderTestFixtureVisible()
+                waitForReader(scenario)
+                val reader = controller(scenario)
+                assertTrue(runBlocking { checkNotNull(reader.textNavigation).awaitFirstPage() })
+                assertNotNull(reader.styleAssets)
+                if (first) scenario.onActivity { reader.updatePreferences(styled) }
+                assertEquals(font, reader.preferences.value.epub.personal.chineseFont)
+                assertEquals("moon", reader.preferences.value.epub.personal.night)
+                var rendering = ""
+                waitUntilValue("imported type and paper first=$first missing=$missing", { rendering }) {
+                    rendering = evaluateJavascript(scenario, """
+                        (() => {
+                          const p = document.getElementById('plain'), ref = document.getElementById('ref');
+                          if (!p || !ref) return '';
+                          const found = [...document.fonts].some(f => f.family.includes('Shuku File $font') && f.status === 'loaded');
+                          return [found, getComputedStyle(p).fontFamily.includes('Shuku File $font'),
+                            getComputedStyle(document.documentElement).backgroundColor === 'rgba(0, 0, 0, 0)',
+                            getComputedStyle(ref).color].join('|');
+                        })()
+                    """.trimIndent()).orEmpty().trim('"')
+                    rendering == "${!missing}|${!missing}|true|rgb(84, 204, 206)"
+                }
+                waitUntilValue("visible image behind text and footer", { rendering }) {
+                    val frame = instrumentation.uiAutomation.takeScreenshot() ?: return@waitUntilValue false
+                    try {
+                        val sample = listOf(frame.height / 20, frame.height / 2, frame.height - (20 * context.resources.displayMetrics.density).toInt())
+                        sample.all { y ->
+                            // 24% white photo over the saved #19182b theme, allowing display rounding.
+                            (1..9).count { x ->
+                                val pixel = frame.getPixel(frame.width * x / 10, y)
+                                android.graphics.Color.red(pixel) in 78..82 &&
+                                    android.graphics.Color.green(pixel) in 77..81 &&
+                                    android.graphics.Color.blue(pixel) in 92..96
+                            } >= 4
+                        }
+                    } finally { frame.recycle() }
+                }
+                assertFalse(checkNotNull(reader.textNavigation).visit.value.recovery)
+                runBlocking { withContext(Dispatchers.Main) { reader.flush() } }
+            }
+            assertEquals(saved.locator, runBlocking { loadLocalReaderV5Position(context, source) }?.position?.locator)
+        }
+        try {
+            runBlocking { saveLocalReaderV5Position(context, source, saved, capturedAtEpochMillis = 1L) }
+            openAndVerify(first = true, missing = false)
+            openAndVerify(first = false, missing = false)
+            runBlocking { assets.remove(font) }
+            openAndVerify(first = false, missing = true)
+        } finally {
+            runBlocking { assets.remove(font); assets.remove(paper) }
+        }
     }
 
     @Test
@@ -287,20 +386,81 @@ class ReaderEpubInstrumentedTest {
                 }
                 val background = if (enabled) "rgb(255, 255, 255)" else "rgb(0, 0, 0)"
                 val foreground = if (enabled) "rgb(0, 0, 0)" else "rgb(248, 250, 252)"
-                waitUntilValue("rendered E Ink = $enabled") {
-                    evaluateJavascript(
-                        scenario,
-                        """
-                        (() => {
-                          const paragraph = document.querySelector('p');
-                          return !!paragraph && getComputedStyle(paragraph).color === '$foreground' &&
-                            getComputedStyle(document.documentElement).backgroundColor === '$background';
-                        })()
-                        """.trimIndent(),
-                    ) == "true"
-                }
+                val expected = "\"$foreground|$background\""
+                val script = """
+                    (() => {
+                      const paragraph = document.querySelector('p');
+                      return paragraph && getComputedStyle(paragraph).color + "|" +
+                        getComputedStyle(document.documentElement).backgroundColor;
+                    })()
+                """.trimIndent()
+                waitUntilValue("rendered E Ink = $enabled", {
+                    "expected=$expected observed=" + evaluateJavascript(scenario, script) +
+                        " theme=" + updated.appearance.themeMode
+                }) { evaluateJavascript(scenario, script) == expected }
                 assertEquals(updated, controller.preferences.value)
             }
+        }
+    }
+
+    @Test
+    fun autoReadScrollsPausesAndCrossesChaptersWithReadium() {
+        publishRealEpub(semantic = true)
+        preferences.save(ReaderPreferences(epub = ReaderEpubPreferences(flow = ReaderReadingMode.ContinuousScroll)))
+        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+            scenario.keepReaderTestFixtureVisible()
+            waitForReader(scenario)
+            val reader = controller(scenario)
+            val comfort = checkNotNull(reader.comfort)
+            waitUntilValue("visible chapter") { renderedText(scenario).contains("春天") }
+            fun offset() = evaluateJavascript(scenario, "document.scrollingElement.scrollTop").trim('"').toDoubleOrNull() ?: -1.0
+            scenario.onActivity { comfort.speed(100f); comfort.start() }
+            waitUntilValue("auto-scroll advances") { offset() > 15 }
+            scenario.onActivity { comfort.pause() }
+            waitUntilValue("paused in navigator") {
+                evaluateJavascript(scenario, "document.__ermaoReaderScroll == null") == "true"
+            }
+            evaluateJavascript(scenario, """
+                const root = document.scrollingElement;
+                root.scrollTop = root.scrollHeight - innerHeight - 30; true
+            """.trimIndent())
+            scenario.onActivity { comfort.start() }
+            waitUntilValue("next chapter") { renderedText(scenario).contains("第二章") }
+            scenario.onActivity { comfort.stop() }
+        }
+    }
+
+    @Test
+    fun readerComfortSavesDeviceSettingsAndOpensIllustration() {
+        publishRealEpub(semantic = true, illustrated = true)
+        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+            scenario.keepReaderTestFixtureVisible()
+            waitForReader(scenario)
+            val reader = controller(scenario)
+            val comfort = checkNotNull(reader.comfort)
+            waitUntilValue("illustration available", {
+                evaluateJavascript(scenario, "Array.from(document.images, i => [i.outerHTML, i.complete, i.naturalWidth])")
+            }) {
+                evaluateJavascript(scenario, "document.getElementById('picture')?.naturalWidth === 1") == "true"
+            }
+            tapElement(scenario, "picture")
+            waitUntilValue("image overlay") { comfort.state.value.image != null }
+            scenario.onActivity {
+                comfort.image(null)
+                comfort.light(0.64f)
+                reader.updatePreferences(ReaderPreferences(epub = ReaderEpubPreferences(fontSize = 23)))
+            }
+            waitUntil(scenario, "window brightness") { it.window.attributes.screenBrightness == 0.64f }
+            assertEquals(23, preferences.load().epub.fontSize)
+            assertEquals(23, reader.preferences.value.epub.fontSize)
+        }
+        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+            scenario.keepReaderTestFixtureVisible()
+            waitForReader(scenario)
+            val reader = controller(scenario)
+            assertEquals(23, reader.preferences.value.epub.fontSize)
+            scenario.onActivity { reader.updatePreferences(ReaderPreferences()) }
+            assertEquals(18, reader.preferences.value.epub.fontSize)
         }
     }
 
@@ -435,6 +595,53 @@ class ReaderEpubInstrumentedTest {
     }
 
     @Test
+    fun consultKeepsTheExactPositionUntilCommitAcrossLifecycle() {
+        fun saved() = runBlocking { loadLocalReaderV5Position(context, source) }?.position
+        fun onMain(block: suspend () -> Boolean) = runBlocking {
+            assertTrue(withContext(Dispatchers.Main) { block() })
+        }
+        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+            scenario.keepReaderTestFixtureVisible()
+            waitForReader(scenario)
+            val reader = controller(scenario)
+            val navigation = checkNotNull(reader.textNavigation)
+            val contents = runBlocking { reader.loadTableOfContents() }
+            waitUntilValue("first chapter") { renderedText(scenario).contains("第一章") }
+            onMain { reader.navigateTo(contents.last()) is ReaderNavigationCompleted }
+            waitUntilValue("second chapter") { renderedText(scenario).contains("第二章") }
+            runBlocking { reader.flush() }
+            waitUntilValue("second chapter saved") { saved()?.presentation?.currentHref?.endsWith("chapter2.xhtml") == true }
+            val origin = checkNotNull(saved()).locator
+            onMain { navigation.consult(contents.first()) is ReaderNavigationCompleted }
+            assertTrue(navigation.visit.value.consulting)
+            waitUntilValue("consulting first chapter") { renderedText(scenario).contains("第一章") }
+            runBlocking { reader.flush() }
+            scenario.moveToState(Lifecycle.State.CREATED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            waitForReader(scenario)
+            assertEquals(origin, saved()?.locator)
+            onMain { navigation.travel(ReaderJump.Restore) }
+            waitUntilValue("returned to second chapter") { renderedText(scenario).contains("第二章") }
+            assertFalse(navigation.visit.value.consulting)
+            runBlocking { reader.flush() }
+            assertEquals(origin, saved()?.locator)
+            onMain { navigation.consult(contents.first()) is ReaderNavigationCompleted }
+            waitUntilValue("first chapter before commit") { renderedText(scenario).contains("第一章") }
+            onMain { navigation.continueHere() }
+            runBlocking { reader.flush() }
+            waitUntilValue("committed first chapter") { saved()?.presentation?.currentHref?.endsWith("chapter1.xhtml") == true }
+            assertFalse(navigation.visit.value.consulting)
+            onMain { !navigation.travel(ReaderJump.Restore) }
+        }
+        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+            scenario.keepReaderTestFixtureVisible()
+            waitForReader(scenario)
+            waitUntilValue("committed chapter restored") { renderedText(scenario).contains("第一章") }
+            assertFalse(checkNotNull(controller(scenario).textNavigation).visit.value.consulting)
+        }
+    }
+
+    @Test
     fun savesClosesAndRestoresTheExactReaderLocation() {
         val saved = ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
             scenario.keepReaderTestFixtureVisible()
@@ -532,7 +739,346 @@ class ReaderEpubInstrumentedTest {
             waitForReader(scenario)
             waitUntil(scenario, "reader default location") { currentLocationOrNull(it) != null }
             assertFalse(currentLocation(scenario).resourceKey.orEmpty().contains("chapter2.xhtml"))
+            val reader = controller(scenario)
+            assertTrue(checkNotNull(reader.textNavigation).visit.value.recovery)
+            reader.flush()
+            assertEquals(removedResource, loadLocalReaderV5Position(context, source)?.position?.presentation?.currentHref)
         }
+    }
+
+    @Test
+    fun missingAnchorInAnExistingChapterKeepsTheOriginalLocatorUntilConfirmation() {
+        publishRealEpub(semantic = true)
+        val href = "OEBPS/chapter1.xhtml"
+        val saved = ReaderPositionReport(
+            locator = ReaderOpaqueLocator.parse(
+                """{"href":"$href","type":"application/xhtml+xml","locations":{"fragments":["removed"],"cssSelector":"#removed","progression":0.5},"text":{"highlight":"已经移走的段落"}}""",
+            ),
+            presentation = ReaderPositionPresentation(50.0, 0.5, href, null, null, null),
+        )
+        runBlocking { saveLocalReaderV5Position(context, source, saved, capturedAtEpochMillis = 1L) }
+        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+            scenario.keepReaderTestFixtureVisible()
+            waitForReader(scenario)
+            val reader = controller(scenario)
+            val navigation = checkNotNull(reader.textNavigation)
+            waitUntilValue("visible chapter and missing anchor") { navigation.visit.value.recovery }
+            assertTrue(navigation.visit.value.context.orEmpty().contains("已经移走的段落"))
+            runBlocking {
+                withContext(Dispatchers.Main) { reader.flush() }
+                assertEquals(saved.locator, loadLocalReaderV5Position(context, source)?.position?.locator)
+            }
+        }
+    }
+
+    @Test
+    fun semanticAnchorsAndFootnotesStayInThePublicationAndReturnToTheExactPage() {
+        publishRealEpub(semantic = true)
+        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+            scenario.keepReaderTestFixtureVisible()
+            waitForReader(scenario)
+            val reader = controller(scenario)
+            scenario.onActivity { reader.updatePreferences(ReaderPreferences()) }
+            val navigation = checkNotNull(reader.textNavigation)
+            val contents = runBlocking { reader.loadTableOfContents() }
+            val children = contents.first().children
+            assertEquals(listOf("第一节", "第二节"), children.map { it.title })
+            assertEquals(setOf(ReaderDirectory.Pages, ReaderDirectory.Illustrations,
+                ReaderDirectory.Tables, ReaderDirectory.Audio, ReaderDirectory.Video), navigation.directories.keys)
+            assertEquals("24", navigation.directories.getValue(ReaderDirectory.Pages).single().entry.title)
+            fun <T> main(block: suspend () -> T) = runBlocking { withContext(Dispatchers.Main) { block() } }
+            fun saved() = runBlocking { loadLocalReaderV5Position(context, source) }?.position
+            waitUntilValue("footnote reference") { evaluateJavascript(scenario, "!!document.getElementById('ref')") == "true" }
+            assertTrue(runBlocking { navigation.awaitFirstPage() })
+            waitUntilValue("settled SDK locator") { currentLocation(scenario).position != null }
+            val origin = currentLocation(scenario)
+            main { reader.flush() }
+            val recorded = saved()?.locator
+            tapElement(scenario, "ref")
+            waitUntilValue("note popup", { currentLocation(scenario).toString() }) { navigation.footnote.value != null }
+            val note = checkNotNull(navigation.footnote.value)
+            assertTrue(note.text.contains("注释内容"))
+            assertTrue(note.href.endsWith("chapter2.xhtml#n1"))
+            assertEquals("参见第二节", note.links.single().title)
+            assertTrue(note.links.single().href, note.links.single().href.endsWith("chapter1.xhtml#part"))
+            scenario.onActivity { navigation.closeFootnote() }
+            assertEquals(origin, currentLocation(scenario))
+            main { reader.flush() }
+            assertEquals(recorded, saved()?.locator)
+            tapElement(scenario, "ref")
+            waitUntilValue("reopened note") { navigation.footnote.value != null }
+            assertTrue(main { navigation.followFootnote(note.links.single().href) })
+            assertTrue(navigation.visit.value.consulting)
+            waitUntilValue("same chapter anchor") { (currentLocation(scenario).progression ?: 0.0) > 0.4 }
+            main { reader.flush() }
+            assertEquals(recorded, saved()?.locator)
+            assertTrue(main { navigation.travel(ReaderJump.Restore) })
+            waitUntilValue("returned to reference") { currentLocation(scenario).progression == origin.progression }
+            assertTrue(main { reader.navigateTo(children.last()) } is ReaderNavigationCompleted)
+            waitUntilValue("nested chapter", { reader.currentNavigationEntryId?.value.orEmpty() }) {
+                (currentLocation(scenario).progression ?: 0.0) > 0.4 && reader.currentNavigationEntryId?.value == children.last().id
+            }
+            val part = checkNotNull(currentLocation(scenario).progression)
+            assertTrue(main { navigation.consult(contents.first()) } is ReaderNavigationCompleted)
+            waitUntilValue("start of the same resource") { currentLocation(scenario).progression == 0.0 }
+            assertTrue(main { navigation.travel(ReaderJump.Restore) })
+            waitUntilValue("returned to second section", { "expected=$part actual=${currentLocation(scenario)} selected=${reader.currentNavigationEntryId?.value}" }) {
+                abs((currentLocation(scenario).progression ?: 0.0) - part) < 0.001 && reader.currentNavigationEntryId?.value == children.last().id
+            }
+            assertTrue(main { navigation.consult(children.first()) } is ReaderNavigationCompleted)
+            assertTrue(main { navigation.followFootnote(note.href) })
+            waitUntilValue("footnote in original") { currentLocation(scenario).resourceKey.orEmpty().endsWith("chapter2.xhtml") }
+            assertTrue(main { navigation.travel(ReaderJump.Restore) })
+            waitUntilValue("returned across resources") {
+                currentLocation(scenario).resourceKey.orEmpty().endsWith("chapter1.xhtml") &&
+                    abs((currentLocation(scenario).progression ?: 0.0) - part) < 0.001
+            }
+            assertTrue(main { reader.navigateTo(contents.first()) } is ReaderNavigationCompleted)
+            waitUntilValue("first jump") { currentLocation(scenario).progression == 0.0 }
+            assertTrue(!navigation.visit.value.consulting)
+            assertTrue(main { reader.navigateTo(children.last()) } is ReaderNavigationCompleted)
+            assertTrue(navigation.visit.value.consulting)
+            assertTrue(main { navigation.travel(ReaderJump.Restore) })
+            assertTrue(!navigation.visit.value.consulting)
+            waitUntilValue("before rapid jumps") {
+                abs((currentLocation(scenario).progression ?: 0.0) - part) < 0.001
+            }
+        }
+    }
+
+    @Test
+    fun longPressMarkAndTapOpensTheAnnotation() {
+        publishRealEpub(semantic = true)
+        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+            scenario.keepReaderTestFixtureVisible()
+            waitForReader(scenario)
+            val reader = controller(scenario)
+            val tools = checkNotNull(reader.textTools)
+            assertTrue(runBlocking { checkNotNull(reader.textNavigation).awaitFirstPage() })
+            waitUntilValue("settled SDK locator") { currentLocation(scenario).position != null }
+            val automation = instrumentation.uiAutomation
+            val info = automation.serviceInfo
+            info.flags = info.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            automation.serviceInfo = info
+            fun button(id: Int) = automation.windows.asSequence()
+                .mapNotNull { it.root }.filter { it.packageName?.toString() == context.packageName }
+                .flatMap { it.findAccessibilityNodeInfosByText(context.getString(id)).asSequence() }
+                .firstOrNull { it.text?.toString() == context.getString(id) && it.isVisibleToUser }
+            tapElement(scenario, "lead", character = "春", longPress = true)
+            waitUntilValue("selected word") { evaluateJavascript(scenario, """String(getSelection()).includes("春")""") == "true" }
+            waitUntilValue("native mark action") { button(com.ermao.library.R.string.reader_notes_mark) != null }
+            val bounds = android.graphics.Rect()
+            checkNotNull(button(com.ermao.library.R.string.reader_notes_mark)).getBoundsInScreen(bounds)
+            val down = SystemClock.uptimeMillis()
+            sendTouchEvent(MotionEvent.ACTION_DOWN, down, down, bounds.exactCenterX(), bounds.exactCenterY())
+            sendTouchEvent(MotionEvent.ACTION_UP, down, SystemClock.uptimeMillis(), bounds.exactCenterX(), bounds.exactCenterY())
+            waitUntilValue("saved mark") { tools.notes.value.book.notes.size == 1 }
+            assertTrue(tools.notes.value.book.notes.single().value.quote.contains("春"))
+            waitUntilValue("rendered highlight") {
+                evaluateJavascript(scenario, "!!document.querySelector('div[class*=r2-highlight]')") == "true"
+            }
+            tapElement(scenario, "lead", character = "春")
+            val editorTitle = context.getString(com.ermao.library.R.string.reader_notes_edit)
+            // The Android selection toolbar exposes real views, the Compose dialog exposes virtual children.
+            fun hasEditor(node: android.view.accessibility.AccessibilityNodeInfo): Boolean =
+                node.text?.toString() == editorTitle || (0 until node.childCount).any { node.getChild(it)?.let(::hasEditor) == true }
+            waitUntilValue("click annotation") { automation.rootInActiveWindow?.let(::hasEditor) == true }
+        }
+    }
+
+    @Test
+    fun searchConsultationAndAnnotationLifecycleUseIndependentLayers() {
+        publishRealEpub(semantic = true)
+        val noteId = UUID.randomUUID().toString()
+        fun <T> main(block: suspend () -> T) = runBlocking { withContext(Dispatchers.Main) { block() } }
+        fun saved() = runBlocking { loadLocalReaderV5Position(context, source) }?.position?.locator
+        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+            scenario.keepReaderTestFixtureVisible()
+            waitForReader(scenario)
+            val reader = controller(scenario)
+            val tools = reader.textTools as ReadiumTextTools
+            val navigation = checkNotNull(reader.textNavigation)
+            assertTrue(runBlocking { navigation.awaitFirstPage() })
+            runBlocking { reader.loadTableOfContents() }
+            waitUntilValue("settled SDK locator") { currentLocation(scenario).position != null }
+            main { reader.flush() }
+            val origin = saved()
+            assertNotNull(origin)
+            main {
+                tools.search(ReaderSearchQuery("山路"), false)
+                tools.search(ReaderSearchQuery("短笛", chapterOnly = true), true)
+            }
+            waitUntilValue("chapter results") { tools.search.value.phase != ReaderSearchPhase.Searching }
+            assertEquals(ReaderSearchPhase.Complete, tools.search.value.phase)
+            assertTrue(tools.search.value.hits.isEmpty())
+            main { tools.search(ReaderSearchQuery("短笛"), true) }
+            waitUntilValue("book results") { tools.search.value.phase != ReaderSearchPhase.Searching }
+            assertEquals(36, tools.search.value.hits.size)
+            assertEquals("第二节", tools.search.value.hits.first().chapter)
+            assertTrue(main { tools.previewResult(0) })
+            waitUntilValue("jump to first result") { (currentLocation(scenario).progression ?: 0.0) > 0.4 }
+            assertTrue(navigation.visit.value.consulting)
+            main { reader.flush() }
+            assertEquals(origin, saved())
+            assertTrue(main { tools.previewResult(30) })
+            val restored = main { navigation.travel(ReaderJump.Restore) }
+            assertTrue("expected=$origin, actual=${currentLocation(scenario)}, visit=${navigation.visit.value}", restored)
+            waitUntilValue("exact return") { currentLocation(scenario).progression == 0.0 }
+            assertEquals(null, tools.search.value.selected)
+            assertEquals("短笛", tools.notes.value.book.history.first())
+            val selection = evaluateJavascript(scenario, """
+                (() => {
+                  const node = document.getElementById("lead").firstChild;
+                  const range = document.createRange();
+                  range.setStart(node, node.data.indexOf("春天")); range.setEnd(node, node.data.indexOf("，"));
+                  const selection = document.getSelection();
+                  selection.removeAllRanges(); selection.addRange(range);
+                  return selection.toString();
+                })()
+            """.trimIndent())
+            assertTrue(selection, selection.contains("春天来了"))
+            val draft = checkNotNull(main { tools.selectedExcerpt() })
+            assertEquals("春天来了", draft.quote)
+            assertTrue(draft.anchor.locatorJson.contains("#lead"))
+            evaluateJavascript(scenario, "document.getSelection().removeAllRanges()")
+            val note = draft.edited("blue", "wavy", "春日", "自然，春天", System.currentTimeMillis())
+            assertTrue(main { tools.save(noteId, note) })
+            waitUntilValue("rendered wave") { evaluateJavascript(scenario, "!!document.querySelector('.ermao-wavy')") == "true" }
+            main { tools.search(ReaderSearchQuery("春天"), true); tools.showResults(true) }
+            waitUntilValue("second search") { tools.search.value.phase == ReaderSearchPhase.Complete }
+            assertTrue(main { tools.previewResult(0) })
+            assertTrue(evaluateJavascript(scenario, "!!document.querySelector('.ermao-wavy')") == "true")
+            assertTrue(main { navigation.travel(ReaderJump.Restore) })
+            main { tools.prepareBookmark { reader.toggleCurrentBookmark() } }
+            waitUntilValue("quoted bookmark") { reader.bookmarks.value.isNotEmpty() }
+            val mark = reader.bookmarks.value.single()
+            assertFalse(tools.bookmarkQuote(mark.position.locator.canonicalJson).isNullOrEmpty())
+            assertTrue(main { reader.renameBookmark(mark.id, "重读") })
+            assertEquals("重读", reader.bookmarks.value.single().label)
+            val prefs = reader.preferences.value
+            val enlarged = prefs.copy(epub = prefs.epub.copy(fontSize = 25, fontFamily = ReaderFontFamily.Songti))
+            scenario.onActivity { reader.updatePreferences(enlarged) }
+            fun waveGeometry() = evaluateJavascript(scenario, """
+                (() => {
+                  const paragraph = document.getElementById("lead");
+                  const wave = document.querySelector(".ermao-wavy");
+                  if (!paragraph || !wave) return [!!paragraph, !!wave, document.title];
+                  const font = parseFloat(getComputedStyle(paragraph).fontSize);
+                  const text = paragraph.firstChild;
+                  const from = text.data.indexOf("春");
+                  const range = document.createRange();
+                  range.setStart(text, from); range.setEnd(text, from + 4);
+                  const mark = wave.getBoundingClientRect(), word = range.getBoundingClientRect();
+                  return Math.abs(font - 25) < 0.6 && word.width > 0 && Math.abs(mark.left - word.left) < 3 &&
+                    Math.abs(mark.top - word.top) < 3 && Math.abs(mark.width - word.width) < 3 || [font, mark.toJSON(), word.toJSON()];
+                })()
+            """.trimIndent())
+            fun waveFollowsText() = waveGeometry() == "true"
+            waitUntilValue("wave follows font change", diagnostic = ::waveGeometry, condition = ::waveFollowsText)
+            scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            waitUntil(scenario, "landscape annotation") {
+                it.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && currentLocationOrNull(it) != null
+            }
+            waitUntilValue("wave follows rotation", diagnostic = ::waveGeometry, condition = ::waveFollowsText)
+            scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+            waitUntil(scenario, "portrait annotation") {
+                it.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT && currentLocationOrNull(it) != null
+            }
+            waitUntilValue("wave returns with text", diagnostic = ::waveGeometry, condition = ::waveFollowsText)
+        }
+        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+            scenario.keepReaderTestFixtureVisible()
+            waitForReader(scenario)
+            val reader = controller(scenario)
+            val tools = checkNotNull(reader.textTools)
+            val note = tools.notes.value.book.notes.single()
+            assertEquals(noteId, note.id)
+            assertEquals(listOf("自然", "春天"), note.value.tags)
+            assertEquals("重读", reader.bookmarks.value.single().label)
+            waitUntilValue("reopened wave") { evaluateJavascript(scenario, "!!document.querySelector('.ermao-wavy')") == "true" }
+            assertTrue(main { tools.save(noteId, note.value.copy(style = "strike")) })
+            waitUntilValue("edited strike") { evaluateJavascript(scenario, "!!document.querySelector('.ermao-strike')") == "true" }
+            assertTrue(main { tools.remove(listOf(noteId)) })
+            waitUntilValue("deleted decoration") { evaluateJavascript(scenario, "!!document.querySelector('.ermao-strike')") == "false" }
+        }
+    }
+
+    @Test
+    fun semanticTypographyUsesTheRenderedDocumentAndCanBeReverted() {
+        publishRealEpub(semantic = true)
+        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+            scenario.keepReaderTestFixtureVisible()
+            waitForReader(scenario)
+            val reader = controller(scenario)
+            waitUntilValue("typography sample") { evaluateJavascript(scenario, "!!document.getElementById('plain')") == "true" }
+            val preferences = ReaderPreferences(epub = ReaderEpubPreferences(
+                letterSpacing = -0.02,
+                typography = ReaderTypographyPreferences(textAlign = ReaderTextAlignment.Center),
+                design = ReaderTextDesign(wordSpacing = 0.25, ruby = false, ligatures = false),
+            ))
+            scenario.onActivity { reader.updatePreferences(preferences) }
+            val style = """
+                (() => {
+                  const p = document.querySelector('#plain');
+                  if (!p) return [];
+                  const s = getComputedStyle(p);
+                  return [
+                    parseFloat(getComputedStyle(document.querySelector('#lead')).textIndent) === 0,
+                    parseFloat(s.textIndent) > 0, parseFloat(s.letterSpacing) < 0, parseFloat(s.wordSpacing) > 0,
+                    s.textAlign === 'center', s.fontVariantLigatures === 'none',
+                    getComputedStyle(document.querySelector('rt')).display === 'none',
+                    !document.getElementById('verse').hasAttribute('data-shuku-smart-paragraph'),
+                    document.querySelector('#lead').textContent.startsWith('　　春天')
+                  ];
+                })()
+            """.trimIndent()
+            fun snapshot() = evaluateJavascript(scenario, style)
+            waitUntilValue("negative tracking, spacing, alignment, indentation and ruby", ::snapshot) {
+                snapshot() == "[true,true,true,true,true,true,true,true,true]"
+            }
+            scenario.onActivity {
+                reader.updatePreferences(preferences.copy(epub = preferences.epub.copy(
+                    typography = preferences.epub.typography.copy(preservePublisherStyles = true),
+                )))
+            }
+            waitUntilValue("publisher style") {
+                evaluateJavascript(scenario, "!document.querySelector('[data-shuku-smart-paragraph], .shuku-smart-no-indent, .shuku-smart-auto-indent')") == "true"
+            }
+            assertEquals(-0.02, reader.preferences.value.epub.letterSpacing, 0.0001)
+            scenario.onActivity { reader.updatePreferences(preferences) }
+            waitUntilValue("restored typography", ::snapshot) { snapshot() == "[true,true,true,true,true,true,true,true,true]" }
+            scenario.onActivity { reader.updatePreferences(ReaderPreferences()) }
+        }
+    }
+
+    private fun tapElement(scenario: ActivityScenario<ReaderActivity>, id: String, character: String = "", longPress: Boolean = false) {
+        val center = org.json.JSONArray(evaluateJavascript(scenario, """
+            (() => {
+              const node = document.getElementById('$id');
+              const range = document.createRange();
+              if ('$character') {
+                  const start = node.firstChild.data.indexOf('$character');
+                  range.setStart(node.firstChild, start);
+                  range.setEnd(node.firstChild, start + 1);
+              }
+              const r = ('$character' ? range : node).getBoundingClientRect();
+              return [(r.left + r.width / 2) / innerWidth, (r.top + r.height / 2) / innerHeight];
+            })()
+        """.trimIndent()))
+        val xy = FloatArray(2)
+        scenario.onActivity { activity ->
+            val root = checkNotNull(activity.navigatorOrNull()?.view)
+            val web = root.allViews.filterIsInstance<android.webkit.WebView>().first { it.getGlobalVisibleRect(android.graphics.Rect()) }
+            val location = IntArray(2)
+            web.getLocationOnScreen(location)
+            xy[0] = location[0] + web.width * center.getDouble(0).toFloat()
+            xy[1] = location[1] + web.height * center.getDouble(1).toFloat()
+        }
+        val down = SystemClock.uptimeMillis()
+        sendTouchEvent(MotionEvent.ACTION_DOWN, down, down, xy[0], xy[1])
+        if (longPress) SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 180L)
+        sendTouchEvent(MotionEvent.ACTION_UP, down, SystemClock.uptimeMillis(), xy[0], xy[1])
+        instrumentation.waitForIdleSync()
     }
 
     private fun waitForReader(scenario: ActivityScenario<ReaderActivity>) {
@@ -565,13 +1111,13 @@ class ReaderEpubInstrumentedTest {
         throw AssertionError("Timed out waiting for $label; ${diagnostic.get()}")
     }
 
-    private fun waitUntilValue(label: String, condition: () -> Boolean) {
+    private fun waitUntilValue(label: String, diagnostic: () -> String = { "" }, condition: () -> Boolean) {
         val deadline = SystemClock.uptimeMillis() + TEST_TIMEOUT_MILLIS
         while (SystemClock.uptimeMillis() < deadline) {
             if (condition()) return
             SystemClock.sleep(POLL_MILLIS)
         }
-        throw AssertionError("Timed out waiting for $label")
+        throw AssertionError("Timed out waiting for $label ${diagnostic()}")
     }
 
     private fun currentLocation(scenario: ActivityScenario<ReaderActivity>): ReflowReaderLocation =

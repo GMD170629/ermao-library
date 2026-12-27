@@ -200,6 +200,11 @@ final class DownloadCenterStore: ObservableObject {
 
     func enqueue(book: BookCard, resource: BookResource) { start(resourceID: resource.id) }
 
+    func prepareVolume(_ resourceID: String, in context: ContentRequestContext) {
+        guard isCurrent(context) else { return }
+        start(resourceID: resourceID)
+    }
+
     func readerCoordinator(context: ContentRequestContext) async throws -> ReaderLaunchCoordinator {
         guard isCurrent(context) else { throw ManagedDownloadTransferError.unauthorized }
         return try await transfer.readerCoordinator(context: context, repository: repository) { [weak self] record in

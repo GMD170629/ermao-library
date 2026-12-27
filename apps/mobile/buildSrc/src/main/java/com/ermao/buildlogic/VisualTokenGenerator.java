@@ -147,7 +147,10 @@ final class VisualTokenGenerator {
         requireExactKeys(readerControls, "components.readerControls", Set.of(
             "homeHeight", "homeContentHeight", "tocPanelHeight", "notesPanelHeight",
             "appearancePanelHeight", "settingsPanelHeight", "navigationHeight", "contentInset",
-            "outerRadius", "topClearance", "compactControlHeight", "themeSwatchSize"
+            "outerRadius", "topClearance", "compactControlHeight", "themeSwatchSize",
+            "settingRowHeight", "settingIconSize", "settingLabelSize", "settingTitleSize",
+            "settingValueSize", "settingChevronSize", "settingCheckSize",
+            "settingSegmentHeight", "settingSwitchWidth", "settingSwitchHeight"
         ));
         validateNumericMap(readerControls, "components.readerControls", 0.0);
         require(number(readerControls, "compactControlHeight").doubleValue() >= 44.0,

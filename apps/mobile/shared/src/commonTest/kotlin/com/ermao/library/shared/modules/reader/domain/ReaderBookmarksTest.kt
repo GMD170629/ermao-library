@@ -30,6 +30,14 @@ class ReaderBookmarksTest {
     )
 
     @Test
+    fun matchesTheTextPositionWithoutDependingOnTheDeviceThatCreatedTheBookmark() {
+        val position = first.position.presentation
+        assertEquals(true, position.isTextBookmarkAt("chapter-1.xhtml#start", 0.25))
+        assertEquals(false, position.isTextBookmarkAt("chapter-2.xhtml", 0.25))
+        assertEquals(false, position.isTextBookmarkAt("chapter-1.xhtml", 0.75))
+    }
+
+    @Test
     fun remoteCollectionMergesOnlyWithoutPendingLocalChanges() {
         assertEquals(listOf(first, second), mergeReaderBookmarks(listOf(first), listOf(second), false))
         assertEquals(listOf(first), mergeReaderBookmarks(listOf(first), listOf(second), true))

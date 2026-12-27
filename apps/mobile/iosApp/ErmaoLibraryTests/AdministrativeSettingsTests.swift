@@ -196,8 +196,9 @@ final class AdministrativeSettingsTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let originalWindow = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
+        let search = UsersSettingsView.Search()
         window.rootViewController = UIHostingController(rootView:
-            NavigationStack { UsersSettingsView(store: store) }
+            UsersSettingsView(store: store, search: search)
                 .environmentObject(OperationFeedbackPresenter())
                 .environment(\.administrativeCopy, store.copy)
                 .environment(\.appTheme, AppTheme.app)
@@ -209,15 +210,18 @@ final class AdministrativeSettingsTests: XCTestCase {
             originalWindow?.makeKey()
         }
         try await waitForUsersUI { await requests.count == 1 }
-        try await waitForUsersUI { Self.descendant(UISegmentedControl.self, in: window) != nil }
-        let picker = try XCTUnwrap(Self.descendant(UISegmentedControl.self, in: window))
+        try await waitForUsersUI { Self.descendant(UITextField.self, in: window) != nil }
+        let field = try XCTUnwrap(Self.descendant(UITextField.self, in: window))
         let list = try XCTUnwrap(Self.descendant(UICollectionView.self, in: window))
-        let initialY = picker.convert(picker.bounds, to: window).minY
+        // The filter strip occupies the space between these two controls.
+        let fieldY = field.convert(field.bounds, to: window).minY
+        let listY = list.convert(list.bounds, to: window).minY
 
         func rowCount() -> Int { (0..<list.numberOfSections).reduce(0) { $0 + list.numberOfItems(inSection: $1) } }
         func assertStable(file: StaticString = #filePath, line: UInt = #line) {
             XCTAssertTrue(Self.descendant(UICollectionView.self, in: window) === list, file: file, line: line)
-            XCTAssertEqual(picker.convert(picker.bounds, to: window).minY, initialY, accuracy: 1, file: file, line: line)
+            XCTAssertEqual(field.convert(field.bounds, to: window).minY, fieldY, accuracy: 1, file: file, line: line)
+            XCTAssertEqual(list.convert(list.bounds, to: window).minY, listY, accuracy: 1, file: file, line: line)
         }
         func capture(_ name: String) {
             let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
@@ -235,15 +239,13 @@ final class AdministrativeSettingsTests: XCTestCase {
         assertStable()
         capture("users-loaded")
 
-        picker.selectedSegmentIndex = 1
-        picker.sendActions(for: .valueChanged)
+        search.filter = .enabled
         try await waitForUsersUI { await requests.count == 2 }
         XCTAssertEqual(rowCount(), 3, "Old rows should remain mounted during loading")
         assertStable()
         capture("users-switch-loading")
 
-        picker.selectedSegmentIndex = 2
-        picker.sendActions(for: .valueChanged)
+        search.filter = .disabled
         try await waitForUsersUI { await requests.count == 3 }
         let filters = await requests.filters
         XCTAssertEqual(filters, [nil, true, false])
@@ -255,24 +257,21 @@ final class AdministrativeSettingsTests: XCTestCase {
         XCTAssertEqual(rowCount(), 1, "A stale response must not replace or clear the current result")
         assertStable()
 
-        picker.selectedSegmentIndex = 0
-        picker.sendActions(for: .valueChanged)
+        search.filter = .all
         try await waitForUsersUI { await requests.count == 4 }
         await requests.finish(3, result: .success(Self.userPage(count: 0)))
         try await waitForUsersUI { rowCount() == 0 }
         assertStable()
         capture("users-empty")
 
-        picker.selectedSegmentIndex = 1
-        picker.sendActions(for: .valueChanged)
+        search.filter = .enabled
         try await waitForUsersUI { await requests.count == 5 }
         await requests.finish(4, result: .failure(AdministrativeFailure(kind: .transport, code: "fixture")))
         try await waitForUsersUI { store.notice?.style == .error }
         assertStable()
         capture("users-failed")
 
-        picker.selectedSegmentIndex = 2
-        picker.sendActions(for: .valueChanged)
+        search.filter = .disabled
         try await waitForUsersUI { await requests.count == 6 }
         await requests.finish(5, result: .success(Self.userPage(count: 1, enabled: false)))
         try await waitForUsersUI { rowCount() == 1 }
@@ -303,6 +302,24 @@ final class AdministrativeSettingsTests: XCTestCase {
             AdministrativeUser(id: "user-\($0)", displayName: "User \($0)", account: "user\($0)@example.com", role: .member,
                                enabled: enabled, canManageSystem: false, libraryIDs: [], canViewManualImports: false, locale: .enUS)
         }, page: 1, pageCount: 1, total: count)
+    }
+
+    @MainActor
+    func testOnlyOneSettingsLayerHandlesSuccessAndExportPreparationIsSilent() async {
+        let store = AdministrativeSettingsStore(
+            client: AdministrativeSettingsClientFake(),
+            permissions: .init(isAdmin: true, canManageSystem: true),
+            locale: .enUS,
+            onUnauthorized: {}
+        )
+        _ = await store.performValue(id: "saved") { true }
+        XCTAssertEqual(store.takeSuccessNotice()?.style, .success)
+        XCTAssertNil(store.takeSuccessNotice())
+        _ = await store.performValue(id: "export-logs", success: nil) { true }
+        XCTAssertNil(store.notice)
+        store.replaceNotice(AdministrativeNotice(style: .error, message: "Retry"))
+        XCTAssertNil(store.takeSuccessNotice())
+        XCTAssertEqual(store.notice?.style, .error)
     }
 
     @MainActor

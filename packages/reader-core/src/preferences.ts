@@ -1,4 +1,6 @@
-import { READER_PREFERENCES_VERSION, type ReaderPreferences, type ReaderTheme } from './types';
+import { READER_INPUT_ACTIONS } from './reader-input-actions.generated';
+import { defaultPersonalization, normalizePersonalization } from './reader-styles';
+import { READER_PREFERENCES_VERSION, type ReaderComfort, type ReaderInputAction, type ReaderPreferences, type ReaderTheme } from './types';
 
 export const DEFAULT_READER_PREFERENCES: Readonly<ReaderPreferences> = Object.freeze({
   schemaVersion: READER_PREFERENCES_VERSION,
@@ -25,6 +27,23 @@ export const DEFAULT_READER_PREFERENCES: Readonly<ReaderPreferences> = Object.fr
     spreadMode: 'single',
     pageTurnAnimation: 'slide',
     flow: 'paginated',
+    comfort: Object.freeze({ showTitle: false, showChapter: false, edgeLight: false, zones: [], keys: {} }),
+    personal: defaultPersonalization,
+    design: Object.freeze({
+      wordSpacing: 0,
+      hyphens: false,
+      ligatures: true,
+      headingScale: 1.2,
+      ruby: true,
+      customMargins: false,
+      marginTop: 16,
+      marginBottom: 16,
+      marginLeft: 16,
+      marginRight: 16,
+      columnGap: 0,
+      optimalLineLength: 0,
+      imageFilter: 'original',
+    }),
     typography: Object.freeze({
       paragraphIndent: 2,
       paragraphSpacing: 0,
@@ -90,6 +109,24 @@ function assertOnlyKeys(value: Record<string, unknown>, allowed: readonly string
   }
 }
 
+function normalizeComfort(value: unknown, fallback: ReaderComfort): ReaderComfort {
+  const source = record(value);
+  assertOnlyKeys(source, ['showTitle', 'showChapter', 'edgeLight', 'zones', 'keys'], 'epub.comfort');
+  const isAction = (action: unknown): action is ReaderInputAction =>
+    READER_INPUT_ACTIONS.some((known) => known === action);
+  const zones = source.zones ?? fallback.zones;
+  const keys = Object.entries(record(source.keys ?? fallback.keys)).filter(
+    (pair): pair is [string, ReaderInputAction] => !!pair[0] && isAction(pair[1])
+  );
+  return {
+    showTitle: boolean(source.showTitle, fallback.showTitle),
+    showChapter: boolean(source.showChapter, fallback.showChapter),
+    edgeLight: boolean(source.edgeLight, fallback.edgeLight),
+    zones: Array.isArray(zones) && (zones.length === 9 || !zones.length) && zones.every(isAction) ? zones.slice() : [],
+    keys: Object.fromEntries(keys)
+  };
+}
+
 function normalizePageTurnAnimation(value: unknown, fallback: 'slide' | 'off'): 'slide' | 'off' {
   if (value === undefined) return fallback;
   if (value === 'slide' || value === 'off') return value;
@@ -116,6 +153,9 @@ function clonePreferences(value: Readonly<ReaderPreferences>): ReaderPreferences
     interaction: { ...value.interaction },
     epub: {
       ...value.epub,
+      personal: { ...value.epub.personal },
+      comfort: { ...value.epub.comfort, zones: [...value.epub.comfort.zones], keys: { ...value.epub.comfort.keys } },
+      design: { ...value.epub.design },
       typography: { ...value.epub.typography },
       optimization: { ...value.epub.optimization }
     },
@@ -134,6 +174,8 @@ export function normalizeReaderPreferences(value: unknown, base: Readonly<Reader
   const interaction = record(source.interaction);
   const display = record(source.display);
   const epub = record(source.epub);
+  const design = record(epub.design);
+  assertOnlyKeys(design, Object.keys(DEFAULT_READER_PREFERENCES.epub.design), 'epub.design');
   const epubTypography = record(epub.typography);
   const epubOptimization = record(epub.optimization);
   const comic = record(source.comic);
@@ -141,7 +183,7 @@ export function normalizeReaderPreferences(value: unknown, base: Readonly<Reader
   assertOnlyKeys(appearance, ['theme', 'themeMode'], 'appearance');
   assertOnlyKeys(display, ['progressStyle', 'showClock'], 'display');
   assertOnlyKeys(interaction, ['tapZones', 'swipePageTurn', 'keyboardPageTurn', 'volumeKeyPageTurn', 'keepScreenAwake'], 'interaction');
-  assertOnlyKeys(epub, ['readingProgression', 'writingMode', 'fontSize', 'lineHeight', 'pageWidth', 'fontFamily', 'fontWeight', 'letterSpacing', 'pageMargin', 'spreadMode', 'pageTurnAnimation', 'flow', 'typography', 'optimization'], 'epub');
+  assertOnlyKeys(epub, ['readingProgression', 'writingMode', 'fontSize', 'lineHeight', 'pageWidth', 'fontFamily', 'fontWeight', 'letterSpacing', 'pageMargin', 'spreadMode', 'pageTurnAnimation', 'flow', 'typography', 'optimization', 'design', 'personal', 'comfort'], 'epub');
   assertOnlyKeys(epubTypography, ['paragraphIndent', 'paragraphSpacing', 'textAlign', 'preservePublisherStyles'], 'epub.typography');
   assertOnlyKeys(epubOptimization, ['enabled', 'deduplicateIndent', 'indentUnindented'], 'epub.optimization');
   assertOnlyKeys(comic, ['direction', 'spreadMode', 'pageTurnAnimation', 'imageFit', 'imageVariant', 'zoom', 'pageWidth', 'flow', 'coverSingle', 'pageGap'], 'comic');
@@ -194,10 +236,27 @@ export function normalizeReaderPreferences(value: unknown, base: Readonly<Reader
       spreadMode: choice(epub.spreadMode, ['auto', 'single', 'double'], fallback.epub.spreadMode),
       pageTurnAnimation: normalizePageTurnAnimation(epub.pageTurnAnimation, fallback.epub.pageTurnAnimation),
       flow: choice(epub.flow, ['paginated', 'scrolled'], fallback.epub.flow),
+      comfort: normalizeComfort(epub.comfort, fallback.epub.comfort),
+      personal: normalizePersonalization(epub.personal, fallback.epub.personal),
+      design: {
+        wordSpacing: Math.max(0, finiteNumber(design.wordSpacing, fallback.epub.design.wordSpacing)),
+        hyphens: boolean(design.hyphens, fallback.epub.design.hyphens),
+        ligatures: boolean(design.ligatures, fallback.epub.design.ligatures),
+        headingScale: Math.max(0, finiteNumber(design.headingScale, fallback.epub.design.headingScale)),
+        ruby: boolean(design.ruby, fallback.epub.design.ruby),
+        customMargins: boolean(design.customMargins, fallback.epub.design.customMargins),
+        marginTop: Math.round(Math.max(0, finiteNumber(design.marginTop, fallback.epub.design.marginTop))),
+        marginBottom: Math.round(Math.max(0, finiteNumber(design.marginBottom, fallback.epub.design.marginBottom))),
+        marginLeft: Math.round(Math.max(0, finiteNumber(design.marginLeft, fallback.epub.design.marginLeft))),
+        marginRight: Math.round(Math.max(0, finiteNumber(design.marginRight, fallback.epub.design.marginRight))),
+        columnGap: Math.round(Math.max(0, finiteNumber(design.columnGap, fallback.epub.design.columnGap))),
+        optimalLineLength: Math.round(Math.max(0, finiteNumber(design.optimalLineLength, fallback.epub.design.optimalLineLength))),
+        imageFilter: choice(design.imageFilter, ['original', 'darken', 'invert'], fallback.epub.design.imageFilter),
+      },
       typography: {
         paragraphIndent: clamp(epubTypography.paragraphIndent, 0, 4, fallback.epub.typography.paragraphIndent),
         paragraphSpacing: clamp(epubTypography.paragraphSpacing, 0, 1.5, fallback.epub.typography.paragraphSpacing),
-        textAlign: choice(epubTypography.textAlign, ['publisher', 'left', 'justify'], fallback.epub.typography.textAlign),
+        textAlign: choice(epubTypography.textAlign, ['publisher', 'left', 'center', 'right', 'justify'], fallback.epub.typography.textAlign),
         preservePublisherStyles: boolean(epubTypography.preservePublisherStyles, fallback.epub.typography.preservePublisherStyles),
       },
       optimization: {
@@ -231,4 +290,10 @@ export function normalizeReaderPreferences(value: unknown, base: Readonly<Reader
 
 export function inheritReaderPreferences(serverDefault: unknown) {
   return normalizeReaderPreferences(serverDefault, DEFAULT_READER_PREFERENCES);
+}
+
+/** Reset selected settings while preserving the user's saved local assets. */
+export function resetReaderPreferences(current: ReaderPreferences, fallback: unknown = {}) {
+  const { fonts, themes } = current.epub.personal;
+  return normalizeReaderPreferences({ epub: { personal: { fonts, themes } } }, inheritReaderPreferences(fallback));
 }

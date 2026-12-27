@@ -754,23 +754,25 @@ struct AudioChaptersSheet: View {
         HStack(spacing: .space1) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .foregroundStyle(theme.textPrimary)
+                    .appTextStyle(.callout)
+                    .foregroundStyle(selected ? theme.actionAccent : theme.textPrimary)
                     .multilineTextAlignment(.leading)
                     .lineLimit(2)
                 if let subtitle {
                     Text(subtitle)
-                        .font(.caption)
+                        .appTextStyle(.label)
                         .foregroundStyle(theme.textSecondary)
                 }
             }
             Spacer(minLength: .space1)
             if selected {
                 Image(systemName: "checkmark")
+                    .font(.system(size: CGFloat(PanelMetrics.settingCheckSize)))
                     .foregroundStyle(theme.brandAccent)
                     .accessibilityHidden(true)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: CGFloat(PanelMetrics.settingRowHeight), alignment: .leading)
         .contentShape(Rectangle())
     }
 
@@ -915,23 +917,25 @@ struct AudioTracksSheet: View {
                 .frame(width: 24, alignment: .trailing)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .foregroundStyle(theme.textPrimary)
+                    .appTextStyle(.callout)
+                    .foregroundStyle(selected ? theme.actionAccent : theme.textPrimary)
                     .multilineTextAlignment(.leading)
                     .lineLimit(2)
                 if let subtitle {
                     Text(subtitle)
-                        .font(.caption)
+                        .appTextStyle(.label)
                         .foregroundStyle(theme.textSecondary)
                 }
             }
             Spacer(minLength: .space1)
             if selected {
                 Image(systemName: "checkmark")
+                    .font(.system(size: CGFloat(PanelMetrics.settingCheckSize)))
                     .foregroundStyle(theme.brandAccent)
                     .accessibilityHidden(true)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: CGFloat(PanelMetrics.settingRowHeight), alignment: .leading)
         .contentShape(Rectangle())
     }
 
@@ -990,9 +994,14 @@ struct AudioSleepTimerSheet: View {
 
     private func timerRow(_ title: LocalizedStringKey, selected: Bool) -> some View {
         HStack {
-            Text(title)
+            Text(title).appTextStyle(.callout).foregroundStyle(selected ? theme.actionAccent : theme.textPrimary)
             Spacer()
-            if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
+            if selected {
+                Image(systemName: "checkmark")
+                    .font(.system(size: CGFloat(PanelMetrics.settingCheckSize)))
+                    .foregroundStyle(theme.actionAccent)
+                    .accessibilityHidden(true)
+            }
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

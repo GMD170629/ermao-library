@@ -6,6 +6,8 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Literal, Protocol
 
+from app.core.authorization import AuthorizationContext
+from app.modules.reader.application.annotations import AnnotationRepository
 from app.modules.reader.application.dto import (
     ReaderAccessScope,
     ReaderAssetDto,
@@ -23,7 +25,43 @@ from app.modules.reader.application.v5_dto import (
 from app.modules.reader.application.v5_position import ReaderV5StoredPosition
 
 
-class ReaderV5Repository(Protocol):
+class ReaderV5Repository(AnnotationRepository, Protocol):
+    def visible_reader_book(
+        self, actor: AuthorizationContext, resource_id: str
+    ) -> str | None: ...
+
+    def preference_devices(self, user_id: str) -> list[tuple[str, str, datetime]]: ...
+
+    def device_settings(self, user_id: str, device_id: str) -> str | None: ...
+
+    def save_device_settings(
+        self,
+        user_id: str,
+        device_id: str,
+        payload: str,
+        assets: set[str],
+        now: datetime,
+    ) -> list[str]: ...
+
+    def reader_preferences(
+        self, user_id: str, book_id: str
+    ) -> tuple[str | None, str | None]: ...
+
+    def patch_reader_preferences(
+        self,
+        user_id: str,
+        book_id: str,
+        defaults: str | None,
+        book: str | None,
+        updated_at: datetime,
+    ) -> None: ...
+
+    def reader_preference_file(self, user_id: str, asset_id: str) -> bytes | None: ...
+
+    def store_reader_preference_file(
+        self, user_id: str, asset_id: str, payload: bytes
+    ) -> None: ...
+
     def is_mutation_conflict(self, error: Exception) -> bool: ...
 
     def get_visible_context(

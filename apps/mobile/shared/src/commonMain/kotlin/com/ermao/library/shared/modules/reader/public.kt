@@ -92,7 +92,9 @@ fun readerPlatformCapabilities(
     swipeToggle: Boolean = false,
 ): ReaderCapabilities {
     val reflowable = ReaderCapabilities.epub(supportsVolumeKeys = volumeKeys).copy(supportsSwipeToggle = swipeToggle)
-    if (morphology == ReaderMorphology.Reflowable) return reflowable
+    if (morphology == ReaderMorphology.Reflowable) return reflowable.copy(
+        supportsNegativeLetterSpacing = true, supportsSmartOptimization = true,
+    )
     val comicSurface = morphology == ReaderMorphology.Comic
     return reflowable.copy(
         supportsBookmarks = false, supportsFontSize = false, supportsFontFamily = false,
@@ -649,6 +651,22 @@ typealias ReaderPdfFit = com.ermao.library.shared.modules.reader.domain.ReaderPd
 typealias ReaderPdfFlow = com.ermao.library.shared.modules.reader.domain.ReaderPdfFlow
 typealias ReaderPdfCropMargins = com.ermao.library.shared.modules.reader.domain.ReaderPdfCropMargins
 typealias ReaderMorphology = com.ermao.library.shared.modules.reader.domain.ReaderMorphology
+typealias ReaderTextDesign = com.ermao.library.shared.modules.reader.domain.ReaderTextDesign
+typealias ReaderIllustrationFilter = com.ermao.library.shared.modules.reader.domain.ReaderIllustrationFilter
+typealias ReaderComfortPolicy = com.ermao.library.shared.modules.reader.domain.ReaderComfortPolicy
+typealias ReaderSettingOption = com.ermao.library.shared.modules.reader.domain.ReaderSettingOption
+typealias ReaderComfort = com.ermao.library.shared.modules.reader.domain.ReaderComfort
+typealias ReaderPreferenceLayers = com.ermao.library.shared.modules.reader.domain.ReaderPreferenceLayers
+typealias ReaderSourceDevice = com.ermao.library.shared.modules.reader.domain.ReaderSourceDevice
+typealias ReaderDeviceSync = com.ermao.library.shared.modules.reader.application.ReaderDeviceSync
+typealias ReaderPreferenceFields = com.ermao.library.shared.modules.reader.domain.ReaderPreferenceFields
+typealias ReaderPreferenceFiles = com.ermao.library.shared.modules.reader.application.ReaderPreferenceFiles
+typealias ReaderPreferenceSync = com.ermao.library.shared.modules.reader.application.ReaderPreferenceSync
+typealias ReaderPreferenceSyncPort = com.ermao.library.shared.modules.reader.application.ReaderPreferenceSyncPort
+typealias ReaderPersonalization = com.ermao.library.shared.modules.reader.domain.ReaderPersonalization
+typealias ReaderLocalFont = com.ermao.library.shared.modules.reader.domain.ReaderLocalFont
+typealias ReaderCustomTheme = com.ermao.library.shared.modules.reader.domain.ReaderCustomTheme
+typealias ReaderStyleLibrary = com.ermao.library.shared.modules.reader.domain.ReaderStyleLibrary
 typealias ReaderTypographyPreferences = com.ermao.library.shared.modules.reader.domain.ReaderTypographyPreferences
 typealias ReaderOptimizationPreferences = com.ermao.library.shared.modules.reader.domain.ReaderOptimizationPreferences
 typealias ReaderFontFamily = com.ermao.library.shared.modules.reader.domain.ReaderFontFamily
@@ -694,6 +712,20 @@ typealias ReaderCommandRejected =
 typealias ReaderDeviceIdentity = com.ermao.library.shared.modules.reader.application.ReaderDeviceIdentity
 typealias ReaderEnginePort = com.ermao.library.shared.modules.reader.application.ReaderEnginePort
 typealias ReaderOpenRequest = com.ermao.library.shared.modules.reader.application.ReaderOpenRequest
+typealias ReaderQuoteCards = com.ermao.library.shared.modules.reader.domain.ReaderQuoteCards
+typealias ReaderMarks = com.ermao.library.shared.modules.reader.domain.ReaderMarks
+typealias ReaderTextAnchor = com.ermao.library.shared.modules.reader.domain.ReaderTextAnchor
+typealias ReaderNote = com.ermao.library.shared.modules.reader.domain.ReaderNote
+typealias ReaderLibraryNote = com.ermao.library.shared.modules.reader.domain.ReaderLibraryNote
+typealias ReaderAnnotation = com.ermao.library.shared.modules.reader.domain.ReaderAnnotation
+typealias ReaderNotebookState = com.ermao.library.shared.modules.reader.domain.ReaderNotebookState
+typealias ReaderNoteEntry = com.ermao.library.shared.modules.reader.domain.ReaderNoteEntry
+typealias ReaderNoteChange = com.ermao.library.shared.modules.reader.domain.ReaderNoteChange
+typealias ReaderNotebook = com.ermao.library.shared.modules.reader.application.ReaderNotebook
+typealias ReaderNoteSyncPort = com.ermao.library.shared.modules.reader.application.ReaderNoteSyncPort
+typealias ReaderNoteStorage = com.ermao.library.shared.modules.reader.application.ReaderNoteStorage
+typealias ReaderNoteShelf = com.ermao.library.shared.modules.reader.application.ReaderNoteShelf
+typealias ReaderNoteLibrary = com.ermao.library.shared.modules.reader.application.ReaderNoteLibrary
 typealias ReaderBookmarkSyncPort = com.ermao.library.shared.modules.reader.application.ReaderBookmarkSyncPort
 typealias ReaderBookmarkSyncResponse = com.ermao.library.shared.modules.reader.application.ReaderBookmarkSyncResponse
 typealias ReaderBookmark = com.ermao.library.shared.modules.reader.domain.ReaderBookmark
@@ -786,6 +818,7 @@ typealias ReaderPositionJson =
     com.ermao.library.shared.modules.reader.infrastructure.ReaderPositionJson
 typealias ReaderPositionSyncStateJson =
     com.ermao.library.shared.modules.reader.infrastructure.ReaderPositionSyncStateJson
+typealias ReaderDocumentPresentation = com.ermao.library.shared.modules.reader.infrastructure.ReaderDocumentPresentation
 typealias ReaderPreferencesJson =
     com.ermao.library.shared.modules.reader.infrastructure.ReaderPreferencesJson
 
@@ -902,6 +935,11 @@ fun resolveReflowableTotalProgressionFromNavigation(
 fun readingUnitLaunchTarget(readerType: String, href: String?, pageNumber: Int?, navigationKey: String? = null): ReaderNavigationTarget =
     com.ermao.library.shared.modules.reader.application.readingUnitLaunchTarget(readerType, href, pageNumber, navigationKey)
 
+typealias ReaderJourney = com.ermao.library.shared.modules.reader.domain.ReaderJourney
+typealias ReaderJump = com.ermao.library.shared.modules.reader.domain.ReaderJump
+typealias ReaderVisitState = com.ermao.library.shared.modules.reader.domain.ReaderVisitState
+typealias ReaderOutline = com.ermao.library.shared.modules.reader.domain.ReaderOutline
+typealias ReaderOutlineEntry = com.ermao.library.shared.modules.reader.domain.ReaderOutlineEntry
 typealias ReaderNavigationIndex = com.ermao.library.shared.modules.reader.domain.ReaderNavigationIndex
 typealias ReaderNavigationEntry = com.ermao.library.shared.modules.reader.domain.ReaderNavigationEntry
 
@@ -940,3 +978,9 @@ typealias TxtPublicationEmptyException = com.ermao.library.shared.modules.reader
 typealias ReaderSettingDefinition = com.ermao.library.shared.modules.reader.domain.ReaderSettingDefinition
 typealias ReaderSettingSection = com.ermao.library.shared.modules.reader.domain.ReaderSettingSection
 typealias ReaderSettingsCatalog = com.ermao.library.shared.modules.reader.domain.ReaderSettingsCatalog
+
+typealias ReaderVolume = com.ermao.library.shared.modules.reader.application.ReaderVolume
+typealias ReaderVolumeList = com.ermao.library.shared.modules.reader.application.ReaderVolumeList
+typealias ReaderVolumeChapter = com.ermao.library.shared.modules.reader.application.ReaderVolumeChapter
+typealias ReaderVolumeChapters = com.ermao.library.shared.modules.reader.application.ReaderVolumeChapters
+typealias ReaderVolumeDirectory = com.ermao.library.shared.modules.reader.application.ReaderVolumeDirectory

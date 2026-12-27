@@ -1,7 +1,7 @@
 {
   "$schema": "./schemas/visual-tokens.schema.json",
   "schemaVersion": 3,
-  "contractVersion": "1.3.0",
+  "contractVersion": "1.4.0",
   "appearance": {
     "app": "lightOnly"
   },
@@ -208,7 +208,17 @@
       "outerRadius": 26.4,
       "topClearance": 72,
       "compactControlHeight": 44,
-      "themeSwatchSize": 28
+      "themeSwatchSize": 22,
+      "settingRowHeight": 52,
+      "settingIconSize": 18,
+      "settingLabelSize": 15,
+      "settingTitleSize": 17,
+      "settingValueSize": 14,
+      "settingChevronSize": 13,
+      "settingCheckSize": 15,
+      "settingSegmentHeight": 34,
+      "settingSwitchWidth": 38,
+      "settingSwitchHeight": 21
     }
   },
   "accessibility": {

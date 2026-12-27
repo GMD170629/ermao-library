@@ -8,6 +8,10 @@ Platform adapters may map these values to CSS pixels, Compose dp/sp, SwiftUI poi
 Readium, or native controls. Safe areas, breakpoints, animation timing, system menu/sheet geometry,
 and Reader setting behavior do not belong in this contract.
 
+Version 1.4.0 defines Reader setting rows, type sizes and compact controls.
+The visible switch, check, segment and theme swatch sizes are independent of
+each platform's minimum touch target. Row height can grow with the text.
+
 Version 1.3.0 adds `androidApp.colors` and `androidApp.metrics` to the Kotlin output.
 The Android app and the revised component gallery share the same Compose theme.
 It uses the Android action color for both `actionAccent` and `brandAccent` and

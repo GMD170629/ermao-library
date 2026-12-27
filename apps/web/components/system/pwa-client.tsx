@@ -15,7 +15,7 @@ import {
   resolveApplicationOnline
 } from '../../lib/pwa/network-availability';
 import { prepareForPwaUpdate } from '../../lib/pwa/update-coordination';
-import { clearOriginalPublicationData } from '../../features/reader/public';
+import { clearOriginalPublicationData, syncPendingReaderBookmarks, syncPendingReaderNotes } from '../../features/reader/public';
 import { privateCacheNamespace } from '../../lib/pwa/private-cache-namespace';
 import { activateReaderUser, clearPrivateReaderData, deactivateReaderUser, getReaderRuntime, startReaderRuntime, stopReaderRuntime } from '../../lib/reader';
 import { withBasePath } from '../../lib/base-path';
@@ -163,6 +163,26 @@ export function PwaClient() {
       namespace: privateCacheNamespace(userId, authzVersion)
     });
   }, [session?.authorization?.authzVersion, session?.user?.id]);
+
+  useEffect(() => {
+    const userId = session?.user?.id;
+    if (!userId || pathname.startsWith('/reader/') || pathname === '/offline') return;
+    const lifetime = new AbortController();
+    const stop = () => lifetime.abort();
+    let running = false;
+    const drain = () => {
+      if (!navigator.onLine || document.hidden || running || lifetime.signal.aborted) return;
+      running = true;
+      void Promise.all([syncPendingReaderBookmarks(userId, lifetime.signal), syncPendingReaderNotes(userId, lifetime.signal)]).catch((error) => {
+        if (!lifetime.signal.aborted) console.warn('Reader sync unavailable', error);
+      }).finally(() => { running = false; });
+    };
+    window.addEventListener('online', drain, { signal: lifetime.signal });
+    document.addEventListener('visibilitychange', drain, { signal: lifetime.signal });
+    window.addEventListener('shuku:private-data-clearing', stop, { signal: lifetime.signal });
+    drain();
+    return stop;
+  }, [session?.user?.id, session?.authorization?.authzVersion, pathname]);
 
   useEffect(() => {
     setShowIosHint(canShowInstallHint() && isIosSafari());
@@ -335,8 +355,9 @@ function OfflineBanner({ offline, recentlyRestored }: { offline: boolean; recent
   if (!offline && !recentlyRestored) return null;
   return (
     <div
+      data-pwa-connection={offline ? 'offline' : 'online'}
       className={cn(
-        'fixed inset-x-3 z-[80] mx-auto flex min-h-11 max-w-md items-center justify-center gap-2 rounded-2xl border px-4 py-2.5 text-center text-sm font-medium shadow-xl backdrop-blur',
+        'pointer-events-none fixed inset-x-3 z-[80] mx-auto flex min-h-11 max-w-md items-center justify-center gap-2 rounded-2xl border px-4 py-2.5 text-center text-sm font-medium shadow-xl backdrop-blur',
         'shuku-pwa-bottom-overlay bottom-20 lg:bottom-6',
         offline
           ? 'border-amber-200 bg-amber-50/95 text-amber-900 shadow-amber-950/10'

@@ -4,45 +4,35 @@ struct LanguageSettingsView: View {
     @ObservedObject var viewModel: SettingsViewModel
 
     @Environment(\.appTheme) private var theme
+    @Environment(\.dismiss) private var dismiss
     @State private var pendingLocale: SettingsLocale?
 
     var body: some View {
-        SettingsScreen("settings.language.title") {
-            Section {
+        CompactActionSheet(title: Text("settings.language.title"), parent: Text("tab.me")) {
+            PanelGroup {
                 ForEach(SettingsLocale.allCases) { locale in
-                    Button {
-                        guard locale != viewModel.snapshot.locale else { return }
-                        pendingLocale = locale
-                        Task {
-                            _ = await viewModel.updateLocale(locale)
-                            pendingLocale = nil
-                        }
-                    } label: {
-                        HStack(spacing: .space1Half) {
-                            Text(LocalizedStringKey(locale.titleKey))
-                                .foregroundStyle(theme.textPrimary)
-                            Spacer(minLength: .space1)
-                            if viewModel.snapshot.locale == locale {
-                                Image(systemName: "checkmark")
-                                    .foregroundStyle(theme.brandAccent)
-                                    .accessibilityHidden(true)
-                            }
-                            if pendingLocale == locale && viewModel.isWorking(.updatingLocale) {
-                                ProgressView()
-                                    .accessibilityLabel(Text("common.loading"))
+                    if locale != SettingsLocale.allCases.first { Divider() }
+                    HStack {
+                        AppSelectionRow(Text(LocalizedStringKey(locale.titleKey)), systemImage: "globe",
+                                        selected: viewModel.snapshot.locale == locale) {
+                            guard locale != viewModel.snapshot.locale else { dismiss(); return }
+                            pendingLocale = locale
+                            Task {
+                                let updated = await viewModel.updateLocale(locale)
+                                pendingLocale = nil
+                                if updated { dismiss() }
                             }
                         }
-                        .frame(minHeight: SettingsMetrics.rowContentMinimumHeight)
-                        .contentShape(Rectangle())
+                        if pendingLocale == locale && viewModel.isWorking(.updatingLocale) {
+                            ProgressView().accessibilityLabel(Text("common.loading"))
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .listRowInsets(SettingsMetrics.rowInsets)
+                    .padding(.vertical, .spaceHalf)
                     .disabled(viewModel.isBusy)
-                    .accessibilityAddTraits(viewModel.snapshot.locale == locale ? .isSelected : [])
                 }
-            } footer: {
-                Text("settings.language.footer")
             }
+            Text("settings.language.footer").appTextStyle(.label).foregroundStyle(theme.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .settingsAlert(viewModel: viewModel)
     }

@@ -11,21 +11,19 @@ struct KindleSettingsView: View {
             kindleForm.disabled(store.operationInFlight != nil)
         }
         .appGroupedCanvas()
-        .navigationTitle(copy[.sendToKindle])
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             if case let .loaded(initial) = state, let kindle {
-                ToolbarItem(placement: .confirmationAction) {
-                    AdministrativeToolbarAction(
-                        title: copy[.saveKindle],
-                        working: store.operationInFlight == "save-kindle",
-                        disabled: store.operationInFlight != nil || kindle == initial ||
-                            !AdministrativeInputValidation.isValidOptionalEmail(kindle.recipient),
-                        action: { saveKindle(kindle) }
-                    )
-                }
+                AdministrativeBottomAction(
+                    title: copy[.saveKindle],
+                    working: store.operationInFlight == "save-kindle",
+                    disabled: store.operationInFlight != nil || kindle == initial ||
+                        !AdministrativeInputValidation.isValidOptionalEmail(kindle.recipient),
+                    action: { saveKindle(kindle) }
+                )
             }
         }
+        .appActionSheet(Text(verbatim: copy[.sendToKindle]), parent: Text("tab.me"))
+        .presentationDetents([.large])
         .task { await load() }
         .onDisappear { store.cancelPendingRequests() }
     }
@@ -35,7 +33,7 @@ struct KindleSettingsView: View {
             if let binding = Binding($kindle) {
                 AppForm {
                     Section {
-                        SettingsTextInputRow(LocalizedStringKey(copy[.kindleRecipient])) {
+                        SettingsTextInputRow(verbatim: copy[.kindleRecipient], systemImage: "paperplane") {
                             TextField(LocalizedStringKey(copy[.kindleRecipient]), text: binding.recipient, prompt: Text(verbatim: "…@kindle.com"))
                                 .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
                         }
@@ -43,12 +41,12 @@ struct KindleSettingsView: View {
                     Section {
                         SettingsValueRow(
                             verbatim: "SMTP",
-                            value: binding.wrappedValue.smtpConfigured ? copy[.enabled] : copy[.disabled]
+                            value: binding.wrappedValue.smtpConfigured ? copy[.enabled] : copy[.disabled], systemImage: "server.rack"
                         )
                         if !binding.wrappedValue.senderEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             SettingsValueRow(
                                 LocalizedStringKey(copy[.senderEmail]),
-                                value: binding.wrappedValue.senderEmail
+                                value: binding.wrappedValue.senderEmail, systemImage: "envelope"
                             )
                         }
                     }
@@ -84,6 +82,9 @@ struct SMTPSettingsView: View {
     @ObservedObject var store: AdministrativeSettingsStore
     @State private var state: AdministrativeLoadState<SMTPSettings> = .idle
     @State private var smtp: SMTPSettings?
+    private enum Field: Hashable { case host, port, senderEmail, username, senderName, attachment, password }
+    @FocusState private var focusedField: Field?
+    @State private var restoreField: Field?
     @State private var testSucceeded = false
     @Environment(\.administrativeCopy) private var copy
 
@@ -92,20 +93,18 @@ struct SMTPSettingsView: View {
             smtpForm.disabled(store.operationInFlight != nil)
         }
         .appGroupedCanvas()
-        .navigationTitle(copy[.outgoingMail])
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             if case let .loaded(initial) = state, let smtp {
-                ToolbarItem(placement: .confirmationAction) {
-                    AdministrativeToolbarAction(
-                        title: copy[.saveSMTP],
-                        working: store.operationInFlight == "save-smtp",
-                        disabled: store.operationInFlight != nil || smtp == initial || !isValidSMTP(smtp),
-                        action: { saveSMTP(smtp) }
-                    )
-                }
+                AdministrativeBottomAction(
+                    title: copy[.saveSMTP],
+                    working: store.operationInFlight == "save-smtp",
+                    disabled: store.operationInFlight != nil || smtp == initial || !isValidSMTP(smtp),
+                    action: { saveSMTP(smtp) }
+                )
             }
         }
+        .appActionSheet(Text(verbatim: copy[.outgoingMail]), parent: Text("tab.me"))
+        .presentationDetents([.large])
         .task { await load() }
         .onDisappear { store.cancelPendingRequests() }
         .onChange(of: smtp) { _, _ in testSucceeded = false }
@@ -116,51 +115,59 @@ struct SMTPSettingsView: View {
             if let binding = Binding($smtp) {
                 AppForm {
                     Section {
-                        SettingsTextInputRow(LocalizedStringKey(copy[.smtpHost])) {
+                        SettingsTextInputRow(verbatim: copy[.smtpHost], systemImage: "server.rack") {
                             TextField(LocalizedStringKey(copy[.smtpHost]), text: binding.host, prompt: Text(verbatim: "smtp.example.com"))
                                 .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                .focused($focusedField, equals: .host)
                         }
-                        SettingsTextInputRow(LocalizedStringKey(copy[.smtpPort])) {
+                        SettingsTextInputRow(verbatim: copy[.smtpPort], systemImage: "number") {
                             TextField(LocalizedStringKey(copy[.smtpPort]), value: binding.port, format: .number)
                                 .keyboardType(.numberPad)
+                                .focused($focusedField, equals: .port)
                         }
-                        SettingsFieldRow(LocalizedStringKey(copy[.smtpEncryption])) {
-                            Picker(LocalizedStringKey(copy[.smtpEncryption]), selection: binding.encryption) {
-                                ForEach(SMTPEncryption.allCases, id: \.self) { value in
-                                    Text(encryptionTitle(value)).tag(value)
-                                }
-                            }
-                            .labelsHidden()
-                        }
-                        SettingsTextInputRow(LocalizedStringKey(copy[.senderEmail])) {
+                        SettingsChoiceRow(title: copy[.smtpEncryption], systemImage: "lock.shield",
+                                          options: SMTPEncryption.allCases, selection: binding.encryption,
+                                          label: encryptionTitle, onOpen: {
+                            restoreField = focusedField
+                            focusedField = nil
+                        }, onReturn: {
+                            focusedField = restoreField
+                            restoreField = nil
+                        })
+                        SettingsTextInputRow(verbatim: copy[.senderEmail], systemImage: "envelope") {
                             TextField(LocalizedStringKey(copy[.senderEmail]), text: binding.senderEmail, prompt: Text(verbatim: "name@example.com"))
                                 .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                                .focused($focusedField, equals: .senderEmail)
                         }
-                        SettingsTextInputRow(LocalizedStringKey(copy[.username])) {
+                        SettingsTextInputRow(verbatim: copy[.username], systemImage: "person") {
                             TextField(LocalizedStringKey(copy[.username]), text: binding.username, prompt: Text("settings.field.optional"))
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
+                                .focused($focusedField, equals: .username)
                         }
-                        SettingsTextInputRow(LocalizedStringKey(copy[.senderName])) {
+                        SettingsTextInputRow(verbatim: copy[.senderName], systemImage: "person.text.rectangle") {
                             TextField(LocalizedStringKey(copy[.senderName]), text: binding.senderName, prompt: Text("settings.field.optional"))
+                                .focused($focusedField, equals: .senderName)
                         }
-                        SettingsTextInputRow(LocalizedStringKey(copy[.maximumAttachment])) {
+                        SettingsTextInputRow(verbatim: copy[.maximumAttachment], systemImage: "paperclip") {
                             TextField(LocalizedStringKey(copy[.maximumAttachment]), value: binding.maximumAttachmentMegabytes, format: .number)
                                 .keyboardType(.decimalPad)
+                                .focused($focusedField, equals: .attachment)
                         }
-                        SettingsTextInputRow(LocalizedStringKey(copy[.password])) {
+                        SettingsTextInputRow(verbatim: copy[.password], systemImage: "key") {
                             SecureField(
                                 LocalizedStringKey(copy[.password]),
                                 text: binding.replacementPassword,
                                 prompt: binding.wrappedValue.hasPassword ? Text(verbatim: copy[.passwordConfigured]) : Text("settings.field.optional")
                             )
+                                .focused($focusedField, equals: .password)
                         }
                     } footer: {
                         Text("management.attachmentHint")
                     }
                     Section {
                         SettingsActionRow(
-                            LocalizedStringKey(testSucceeded ? copy[.smtpTestSucceeded] : copy[.sendTestEmail])
+                            LocalizedStringKey(testSucceeded ? copy[.smtpTestSucceeded] : copy[.sendTestEmail]), systemImage: "paperplane"
                         ) { testSMTP() }
                         .disabled(smtpTestIsDisabled)
                     }
@@ -231,10 +238,21 @@ struct KindleQueueView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker(copy[.kindleQueueTitle], selection: $filter) {
-                Text(copy[.all]).tag(Filter.all); Text(copy[.sending]).tag(Filter.sending); Text(copy[.failed]).tag(Filter.failed)
+            HStack(spacing: .space1) {
+                PanelSegments(palette: theme) {
+                    filterTab(.all, copy[.all], "tray")
+                    filterTab(.sending, copy[.sending], "paperplane")
+                    filterTab(.failed, copy[.failed], "exclamationmark.circle")
+                }
+                Button(action: load) {
+                    Label(copy[.refresh], systemImage: "arrow.clockwise")
+                        .labelStyle(.iconOnly)
+                        .font(.system(size: CGFloat(PanelMetrics.settingIconSize)))
+                        .frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget)
+                }
+                .disabled(store.operationInFlight != nil)
             }
-            .appSegmentBar()
+            .padding(.horizontal, .space2).padding(.top, .space1)
             AdministrativeStateView(state: state, retry: load) { tasks in
                 AppGroupedList { ForEach(filtered(tasks)) { task in taskRow(task) } }
                     .overlay { if filtered(tasks).isEmpty { AdministrativeEmptyView(title: copy[.empty], systemImage: "paperplane") } }
@@ -242,26 +260,21 @@ struct KindleQueueView: View {
             .disabled(store.operationInFlight != nil)
         }
         .appGroupedCanvas()
-        .navigationTitle(copy[.kindleQueueTitle])
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(action: load) {
-                    Label(copy[.refresh], systemImage: "arrow.clockwise")
-                        .labelStyle(.iconOnly)
-                        .frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget)
-                }
-                .tint(nil)
-                .disabled(store.operationInFlight != nil)
-            }
+        .sheet(item: $taskToDelete) { task in
+            AppConfirmationSheet(title: Text(verbatim: copy[.deleteKindleTitle]),
+                                 message: Text(verbatim: copy[.deleteKindleMessage]),
+                                 confirm: Text(verbatim: copy[.delete])) { delete(task) }
         }
-        .confirmationDialog(copy[.deleteKindleTitle], isPresented: Binding(get: { taskToDelete != nil }, set: { if !$0 { taskToDelete = nil } }), titleVisibility: .visible) {
-            if let taskToDelete { Button(copy[.delete], role: .destructive) { delete(taskToDelete) }.disabled(store.operationInFlight != nil) }
-            Button(copy[.cancel], role: .cancel) { taskToDelete = nil }
-        } message: { Text(copy[.deleteKindleMessage]) }
+        .appActionSheet(Text(verbatim: copy[.kindleQueueTitle]), parent: Text("tab.me"))
+        .presentationDetents([.large])
         .task { await loadAsync() }
         .onDisappear { store.cancelPendingRequests() }
         .administrativeNotice(store: store)
+    }
+
+    private func filterTab(_ value: Filter, _ title: String, _ symbol: String) -> some View {
+        PanelTab(title: LocalizedStringKey(title), symbol: symbol, selected: filter == value,
+                 palette: theme) { filter = value }
     }
 
     private func taskRow(_ task: KindleSendTask) -> some View {
@@ -281,7 +294,7 @@ struct KindleQueueView: View {
 
     private func queueAction(_ label: String, image: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: image).frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+            Image(systemName: image).font(.system(size: CGFloat(PanelMetrics.settingIconSize))).frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
         }
         .buttonStyle(.borderless).foregroundStyle(theme.textPrimary)
         .accessibilityLabel(Text(label)).disabled(store.operationInFlight != nil)

@@ -107,6 +107,9 @@ class ErmaoLibraryApplication : Application() {
         private set
     lateinit var audioTransportRegistry: AndroidAudioTransportRegistry
         private set
+    internal val readerPositions by lazy {
+        com.ermao.library.features.reader.infrastructure.AndroidReaderV5Database.SessionStores(this)
+    }
     internal val readerPlayback by lazy {
         com.ermao.library.features.reader.infrastructure.ReaderPlayback(
             this, { audioPlaybackRuntime.output }, { audioPlaybackRuntime.yieldToSpeech() },

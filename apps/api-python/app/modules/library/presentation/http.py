@@ -75,7 +75,7 @@ from app.modules.library.application.book_contents import (
     BookContentNode,
     BookContentsNotFoundError,
 )
-from app.modules.library.application.book_list import BookListQuery
+from app.modules.library.application.book_list import BookListQuery, ReadingState
 from app.modules.library.application.bulk_operations import (
     BulkBookAccessError,
     BulkBookAuthorizationError,
@@ -1168,7 +1168,7 @@ def list_library_books(
     sort: str = "updated",
     sortDirection: Literal["asc", "desc"] | None = None,
     visibility: Literal["active", "ignored"] = "active",
-    status: Literal["UNREAD", "READING", "FINISHED"] | None = None,
+    status: ReadingState | None = None,
     seriesName: str | None = None,
     facetKind: str | None = None,
     facetId: str | None = None,

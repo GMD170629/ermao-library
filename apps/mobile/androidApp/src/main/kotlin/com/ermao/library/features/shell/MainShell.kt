@@ -58,7 +58,9 @@ import com.ermao.library.features.library.ui.WorkDetailScreen
 import com.ermao.library.features.audio.ui.AudioMiniPlayer
 import com.ermao.library.features.audio.model.AndroidAudioPhase
 import com.ermao.library.features.audio.ui.AudioNowPlayingDialog
+import com.ermao.library.features.reader.infrastructure.androidReaderNoteShelf
 import com.ermao.library.features.reader.presentation.ReaderActivity
+import com.ermao.library.features.reader.presentation.ReaderLibraryCenter
 import com.ermao.library.features.reader.presentation.ReaderLaunchMode
 import com.ermao.library.shared.navigation.MobileNavigation
 import com.ermao.library.shared.modules.audio.AudioChromeEvent
@@ -176,6 +178,9 @@ data class FacetRoute(
 ) : NavKey
 
 @Serializable
+data object ReadingNotesRoute : NavKey
+
+@Serializable
 data object DownloadsCenterRoute : NavKey
 
 @Serializable
@@ -223,6 +228,9 @@ fun MainShell(
     val libraryBackStack = rememberNavBackStack(LibraryRoot)
     val shelvesBackStack = rememberNavBackStack(ShelvesRoot)
     val meBackStack = rememberNavBackStack(MeRoot)
+    fun openSettings(route: NavKey) {
+        if (meBackStack.lastOrNull() != route) meBackStack.add(route)
+    }
     LaunchedEffect(Unit) {
         meBackStack.removeAll { key ->
             (key as? AdministrativeSettingsRoute)?.isRetiredMobileRoute() == true
@@ -459,9 +467,16 @@ fun MainShell(
         TabId.Shelves -> shelvesBackStack
         TabId.Me -> meBackStack
     }
+    // NavDisplay owns full pages only. Settings sit above their actual caller, including
+    // when a book operation routes directly to Kindle from a different tab.
+    val sheetRoutes = if (selectedTab == TabId.Me) {
+        meBackStack.takeLastWhile { it is MeRoute || it is AdministrativeSettingsRoute }
+    } else emptyList()
+    val pageBackStack = if (sheetRoutes.isEmpty()) currentBackStack else meBackStack.dropLast(sheetRoutes.size)
+    val bookDisplayStore = com.ermao.library.features.content.rememberBookDisplayStore(contentContext.namespace)
     val libraryViewModel: LibraryViewModel = viewModel(
         key = "library-$contentKey",
-        factory = LibraryViewModel.factory(contentRepository, contentContext, onSessionUnauthorized),
+        factory = LibraryViewModel.factory(contentRepository, contentContext, bookDisplayStore, onSessionUnauthorized),
     )
     val libraryState by libraryViewModel.uiState.collectAsState()
     val openBook: (String) -> Unit = { bookId ->
@@ -483,11 +498,7 @@ fun MainShell(
             onClearQuery = libraryViewModel::clearQuery,
             onSelectSort = libraryViewModel::selectSort,
             onSelectViewMode = libraryViewModel::selectViewMode,
-            onOpenFilter = libraryViewModel::openFilter,
-            onUpdateFilterDraft = libraryViewModel::updateFilterDraft,
-            onRemoveReadingFilter = libraryViewModel::removeReadingFilter,
             onApplyFilter = libraryViewModel::applyFilter,
-            onDismissFilter = libraryViewModel::dismissFilter,
             onOpenWork = openBook,
             onOpenFacet = { kind, id ->
                 val route = FacetRoute(kind.name, id)
@@ -543,8 +554,8 @@ fun MainShell(
                 downloadActionsViewModel.removeBook(change.bookId)
             }
         },
-        onOpenKindleSettings = { selectedTabValue = TabId.Me.stableValue; meBackStack.add(AdministrativeSettingsRoute.EmailKindle(EmailKindleTab.Kindle)) },
-        onOpenKindleQueue = { selectedTabValue = TabId.Me.stableValue; meBackStack.add(AdministrativeSettingsRoute.KindleQueue) },
+        onOpenKindleSettings = { selectedTabValue = TabId.Me.stableValue; openSettings(AdministrativeSettingsRoute.EmailKindle(EmailKindleTab.Kindle)) },
+        onOpenKindleQueue = { selectedTabValue = TabId.Me.stableValue; openSettings(AdministrativeSettingsRoute.KindleQueue) },
     ) {
     WarmPageNavigationSuite(
         items = navigationItems,
@@ -557,7 +568,7 @@ fun MainShell(
             }
         },
         modifier = modifier,
-        showNavigationChrome = selectedTab != TabId.Me || meBackStack.lastOrNull() == MeRoot,
+        showNavigationChrome = selectedTab != TabId.Me || pageBackStack.lastOrNull() == MeRoot,
         bottomAccessory = {
             val book: com.ermao.library.features.reader.ReadAloud? = speech
             if (book != null) {
@@ -583,7 +594,7 @@ fun MainShell(
         },
     ) {
         NavDisplay(
-                    backStack = currentBackStack,
+                    backStack = pageBackStack,
                     onBack = { popShellDestination(currentBackStack) },
                     entryProvider = entryProvider {
                 entry<HomeRoot> {
@@ -656,10 +667,11 @@ fun MainShell(
                         state = meRootState,
                         onLogout = meViewModel::logout,
                         isLoggingOut = meSecurityState.isSaving,
-                        onOpenProfile = { meBackStack.add(MeRoute.Profile) },
-                        onOpenSecurity = { meBackStack.add(MeRoute.Security) },
-                        onOpenLanguage = { meBackStack.add(MeRoute.Language) },
-                        onOpenAbout = { meBackStack.add(MeRoute.About) },
+                        onOpenProfile = { openSettings(MeRoute.Profile) },
+                        onOpenSecurity = { openSettings(MeRoute.Security) },
+                        onOpenLanguage = { openSettings(MeRoute.Language) },
+                        onOpenAbout = { openSettings(MeRoute.About) },
+                        onOpenNotes = { meBackStack.add(ReadingNotesRoute) },
                         onOpenDownloads = { meBackStack.add(DownloadsCenterRoute) },
                         downloadStatus = downloadRecordsByResource.size.takeIf { it > 0 }?.toString(),
                         appVersion = BuildConfig.VERSION_NAME,
@@ -668,57 +680,25 @@ fun MainShell(
                         isAdmin = session.authorization.isAdmin,
                         canManageSystem = session.authorization.canManageSystem,
                         onOpenEmailAndKindle = {
-                            meBackStack.add(meEmailAndKindleRoute)
+                            openSettings(meEmailAndKindleRoute)
                         },
-                        onOpenKindleQueue = { meBackStack.add(AdministrativeSettingsRoute.KindleQueue) },
-                        onOpenUsers = { meBackStack.add(AdministrativeSettingsRoute.Users) },
-                        onOpenOpds = { meBackStack.add(AdministrativeSettingsRoute.Opds) },
-                        onOpenSmtp = { meBackStack.add(AdministrativeSettingsRoute.EmailKindle(EmailKindleTab.Smtp)) },
-                        onOpenLogs = { meBackStack.add(AdministrativeSettingsRoute.Logs) },
+                        onOpenKindleQueue = { openSettings(AdministrativeSettingsRoute.KindleQueue) },
+                        onOpenUsers = { openSettings(AdministrativeSettingsRoute.Users) },
+                        onOpenOpds = { openSettings(AdministrativeSettingsRoute.Opds) },
+                        onOpenSmtp = { openSettings(AdministrativeSettingsRoute.EmailKindle(EmailKindleTab.Smtp)) },
+                        onOpenLogs = { openSettings(AdministrativeSettingsRoute.Logs) },
                         onRetry = meViewModel::retryLoad,
                         modifier = Modifier.testTag("tab-me"),
                     )
                 }
-                entry<MeRoute.Profile> {
-                    meRootState.account?.let { account ->
-                        ProfileScreen(
-                            state = meProfileState,
-                            account = account,
-                            avatarBytes = meRootState.avatarBytes,
-                            onBack = { meBackStack.removeLastOrNull() },
-                            onDisplayNameChanged = meViewModel::updateDisplayName,
-                            onAvatarReady = meViewModel::stageAvatar,
-                            onSaveName = meViewModel::saveName,
-                            onUploadAvatar = meViewModel::uploadAvatar,
-                            onDeleteAvatar = meViewModel::deleteAvatar,
-                        )
-                    }
-                }
-                entry<MeRoute.Security> {
-                    SecurityScreen(
-                        state = meSecurityState,
+                entry<ReadingNotesRoute> {
+                    val shelf = remember(session) { androidReaderNoteShelf(appContext, session) }
+                    ReaderLibraryCenter(
+                        shelf = shelf,
                         onBack = { meBackStack.removeLastOrNull() },
-                        onAccountChanged = meViewModel::updateAccount,
-                        onAccountCurrentPasswordChanged = meViewModel::updateAccountCurrentPassword,
-                        onCurrentPasswordChanged = meViewModel::updateSecurityCurrentPassword,
-                        onNewPasswordChanged = meViewModel::updateNewPassword,
-                        onPasswordConfirmationChanged = meViewModel::updatePasswordConfirmation,
-                        onSaveAccount = meViewModel::saveAccount,
-                        onSavePassword = meViewModel::savePassword,
-                    )
-                }
-                entry<MeRoute.Language> {
-                    LanguageScreen(
-                        selected = meRootState.locale,
-                        onBack = { meBackStack.removeLastOrNull() },
-                        onSelect = { meViewModel.selectLocale(it, localeController::apply) },
-                    )
-                }
-                entry<MeRoute.About> {
-                    AboutScreen(
-                        state = meAboutState,
-                        onBack = { meBackStack.removeLastOrNull() },
-                        onRetry = meViewModel::loadAbout,
+                        open = { resource, note ->
+                            appContext.startActivity(ReaderActivity.createServerIntent(appContext, session.profile.id, resource, noteId = note))
+                        },
                     )
                 }
                 entry<DownloadsCenterRoute> {
@@ -816,30 +796,6 @@ fun MainShell(
                         onBack = { meBackStack.removeLastOrNull() },
                     )
                 }
-                entry<AdministrativeSettingsRoute.Root> { route ->
-                    AdministrativeDestination(route, administrativeViewModel, administrativeLocale, administrativeCapabilities, administrativeSystemActions, meBackStack)
-                }
-                entry<AdministrativeSettingsRoute.EmailKindle> { route ->
-                    AdministrativeDestination(route, administrativeViewModel, administrativeLocale, administrativeCapabilities, administrativeSystemActions, meBackStack)
-                }
-                entry<AdministrativeSettingsRoute.KindleQueue> { route ->
-                    AdministrativeDestination(route, administrativeViewModel, administrativeLocale, administrativeCapabilities, administrativeSystemActions, meBackStack,
-                        kindleCover = { task -> com.ermao.library.features.content.ui.ContentCover(
-                            task.id, task.title, com.ermao.library.shared.modules.library.bookCoverRequestPath(task.bookId).orEmpty(),
-                            contentRepository, contentContext, com.ermao.library.features.content.ui.CoverRole.Compact) })
-                }
-                entry<AdministrativeSettingsRoute.Users> { route ->
-                    AdministrativeDestination(route, administrativeViewModel, administrativeLocale, administrativeCapabilities, administrativeSystemActions, meBackStack)
-                }
-                entry<AdministrativeSettingsRoute.UserEdit> { route ->
-                    AdministrativeDestination(route, administrativeViewModel, administrativeLocale, administrativeCapabilities, administrativeSystemActions, meBackStack)
-                }
-                entry<AdministrativeSettingsRoute.Opds> { route ->
-                    AdministrativeDestination(route, administrativeViewModel, administrativeLocale, administrativeCapabilities, administrativeSystemActions, meBackStack)
-                }
-                entry<AdministrativeSettingsRoute.Logs> { route ->
-                    AdministrativeDestination(route, administrativeViewModel, administrativeLocale, administrativeCapabilities, administrativeSystemActions, meBackStack)
-                }
                 entry<BookDetailRoute> { route ->
                     BoxWithConstraints {
                         val showMaster = selectedTab == TabId.Library &&
@@ -912,6 +868,69 @@ fun MainShell(
                 }
                     },
                 )
+        sheetRoutes.filterIsInstance<MeRoute>().forEach { route ->
+            val close: () -> Unit = {
+                if (meBackStack.lastOrNull() == route) meBackStack.removeLastOrNull()
+            }
+            when (route) {
+                MeRoute.Root -> Unit
+                MeRoute.Profile -> {
+                    meRootState.account?.let { account ->
+                        ProfileScreen(
+                            state = meProfileState,
+                            account = account,
+                            avatarBytes = meRootState.avatarBytes,
+                            onBack = close,
+                            onDisplayNameChanged = meViewModel::updateDisplayName,
+                            onAvatarReady = meViewModel::stageAvatar,
+                            onSaveName = meViewModel::saveName,
+                            onUploadAvatar = meViewModel::uploadAvatar,
+                            onDeleteAvatar = meViewModel::deleteAvatar,
+                        )
+                    }
+                }
+                MeRoute.Security -> {
+                    SecurityScreen(
+                        state = meSecurityState,
+                        onBack = close,
+                        onAccountChanged = meViewModel::updateAccount,
+                        onAccountCurrentPasswordChanged = meViewModel::updateAccountCurrentPassword,
+                        onCurrentPasswordChanged = meViewModel::updateSecurityCurrentPassword,
+                        onNewPasswordChanged = meViewModel::updateNewPassword,
+                        onPasswordConfirmationChanged = meViewModel::updatePasswordConfirmation,
+                        onSaveAccount = meViewModel::saveAccount,
+                        onSavePassword = meViewModel::savePassword,
+                    )
+                }
+                MeRoute.Language -> {
+                    LanguageScreen(
+                        selected = meRootState.locale,
+                        onBack = close,
+                        onSelect = { meViewModel.selectLocale(it, localeController::apply) },
+                    )
+                }
+                MeRoute.About -> {
+                    AboutScreen(
+                        state = meAboutState,
+                        onBack = close,
+                        onRetry = meViewModel::loadAbout,
+                    )
+                }
+            }
+        }
+        val administrativeRoutes = sheetRoutes.filterIsInstance<AdministrativeSettingsRoute>()
+        if (administrativeRoutes.isNotEmpty()) {
+            AdministrativeDestination(
+                administrativeRoutes, administrativeViewModel, administrativeLocale,
+                administrativeCapabilities, administrativeSystemActions, meBackStack,
+                kindleCover = { task ->
+                    com.ermao.library.features.content.ui.ContentCover(
+                        task.id, task.title, com.ermao.library.shared.modules.library.bookCoverRequestPath(task.bookId).orEmpty(),
+                        contentRepository, contentContext, com.ermao.library.features.content.ui.CoverRole.Compact,
+                    )
+                },
+            )
+        }
         AudioNowPlayingDialog(
             visible = audioNowPlayingVisible,
             snapshot = audioSnapshot,
@@ -1004,7 +1023,7 @@ private fun ReaderUnavailableScreen(
 
 @Composable
 private fun AdministrativeDestination(
-    route: AdministrativeSettingsRoute,
+    routes: List<AdministrativeSettingsRoute>,
     viewModel: AdministrativeSettingsViewModel,
     locale: AdministrativeLocale,
     capabilities: Set<AdministrativeCapability>,
@@ -1013,7 +1032,7 @@ private fun AdministrativeDestination(
     kindleCover: @Composable (com.ermao.library.features.administrativesettings.KindleTask) -> Unit = { com.ermao.library.ui.components.ContentListCoverPlaceholder() },
 ) {
     AdministrativeSettingsDestination(
-        route = route,
+        routes = routes,
         viewModel = viewModel,
         locale = locale,
         capabilities = capabilities,
@@ -1026,7 +1045,7 @@ private fun AdministrativeDestination(
             backStack.removeLastOrNull()
             backStack.add(destination)
         },
-        onBack = { backStack.removeLastOrNull() },
+        onBack = { if (backStack.lastOrNull() == routes.last()) backStack.removeLastOrNull() },
     )
 }
 

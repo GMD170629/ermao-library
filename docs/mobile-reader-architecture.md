@@ -96,6 +96,9 @@ GET /api/reader/v5/resources/{resourceId}/progress
 PUT /api/reader/v5/resources/{resourceId}/progress
 GET|PUT /api/reader/v5/resources/{resourceId}/reading-status
 GET|PUT /api/reader/v5/resources/{resourceId}/bookmarks
+GET     /api/reader/v5/resources/{resourceId}/annotations?after={revision}
+PUT     /api/reader/v5/resources/{resourceId}/annotations
+GET     /api/reader/v5/annotations
 ```
 
 The v5 router also exposes publication and comic delivery endpoints; this list
@@ -432,15 +435,31 @@ availability policy. `generate-reader-settings.py --check` detects metadata,
 localization and iOS field-binding drift; the Web pretest gate runs it.
 
 Preference storage is version **6**, independent of the Reader **v5** position
-protocol. Values stay local to the device, server and account.
-No preference API or cross-device synchronization is introduced. Web, Android
-and iOS read only the current V6 record from their stable namespace. A record
+protocol. The device, server and account identify the local namespace. A record
 without the current `schemaVersion` or one rejected by the current decoder is
-ignored and is not overwritten. Accepted records use the current canonical
-representation. Legal custom values remain stored and are displayed even when
-they are not preset choices. Reset replaces every reading format's preferences
-in the current namespace, without touching progress, bookmarks, downloads or
-other accounts.
+ignored. Legal custom values remain visible even when they are outside the
+presets.
+
+Reflowable books share local preferences within that namespace. Edits and
+reset take effect on this device. Each connected reader publishes its own
+copy on opening, editing, and reconnecting. Offline edits remain in the
+local settings store and are republished when the reader resumes. No reader
+automatically applies another device's copy. Archived scope overrides are
+not consulted. Positions, bookmarks and notes keep their own sync behavior.
+
+The authenticated Reader v5 `/device-settings` endpoint lists device names,
+IDs and update times for the current account. GET on `/device-settings/{id}`
+reads one copy. PUT replaces just that copy and returns the missing file IDs.
+Files use the existing account-scoped `/preference-files/{id}` endpoint.
+A browser profile and an installed PWA sharing the same origin and storage
+use the same reader client ID.
+
+In Reading settings, choose Sync reading settings, select a source device,
+check categories or select all, and apply. The settings generator defines the
+same seven categories for Web and shared mobile. Only selected fields change.
+Font and theme libraries are merged by ID. Missing files in the chosen
+categories must download before committing the copy. The resulting device
+settings are saved and published through the normal edit path.
 
 The sole publisher setting is `preservePublisherStyles`, displayed as
 “出版方样式” / “Publisher Styles” under Advanced Settings → Paragraph and Content
@@ -467,7 +486,7 @@ It defaults to off and preserves the selected theme, system mode and page-turn
 preferences. The generated Android catalog includes this switch. Web and iOS
 retain the common settings. Existing V6 records remain valid.
 
-The five themes and Web option values remain authoritative. Appearance contains
+The five built-in themes and Web option values remain authoritative. Appearance contains
 text typography or comic/PDF page width and zoom; Settings contains interface,
 page turning, format layout, text optimization and the unified advanced groups.
 The native-only gesture-animation setting is removed. On iOS, display only
@@ -499,7 +518,7 @@ Paginated commands retain the SDK's ordinary page-turn behavior. This rule does
 not alter SDK-owned VoiceOver scrolling.
 
 `apps/web/public/fonts/reader` remains the licensed font resource owner. The three
-font choices are PingFang, Songti and Kaiti. Native PingFang maps to Source Han
+built-in font choices are PingFang, Songti and Kaiti. Native PingFang maps to Source Han
 Sans, Songti to Source Han Serif and Kaiti to LXGW WenKai, through the existing
 public font declarations. Identical labels
 do not promise identical glyph metrics across platforms. SDK sources remain
@@ -512,15 +531,51 @@ UI must distinguish stored preferences from effective engine behavior.
 Compilation is not proof of rendering effectiveness. Verification must include
 the generated-contract check, platform tests and the relevant real-reader path.
 
-Bookmarks use the Reader v5 `ReaderPositionReport`. Local state is
-isolated by `serverIdentity + userId + resourceId + assetId + contentFingerprint`, retains
-the engine Locator and independent presentation for local jumps, and uploads the
-same report without a morphology projection. Every mutation atomically replaces the
-local collection and latest pending snapshot before a single-flight whole-set
-PUT. A newer mutation replaces an in-flight pending snapshot. Without pending
-local work, remote and local entries merge by ID/creation time; with pending
-work, the local set wins and UI may state only “device first / pending sync,”
-not conflict-free synchronization.
+### Reading controls for reflowable text
+
+The nine tap zones, keyboard bindings, mouse wheel and side buttons dispatch
+the same actions as the reader controls. Links, selections and open panels
+keep their own input. A visible menu button remains available if the reader
+assigns every zone to another action. The status area can show the book,
+chapter, time and progress. Web brightness affects the reading surface,
+Android adjusts the reader window and iOS restores the prior screen brightness
+when reading is suspended or closed.
+
+Automatic reading uses the session's page command in paginated mode. In
+continuous mode the shared document script advances the visible viewport
+by elapsed time, then hands each chapter boundary to normal navigation.
+Manual interaction, backgrounding and speech pause automatic reading.
+Resuming uses the current layout and starts at the visible position.
+Illustrations open from already rendered pixels, with zoom, pan, save and
+platform sharing. Neither feature opens a separate publication.
+
+### Text search, bookmarks and annotations
+
+Reflowable EPUB, TXT, FB2, MOBI, AZW, AZW3 and PRC use the local publication.
+Search scans the reading order incrementally, with an optional restriction to the
+current chapter. Each new query cancels its predecessor. Search history stays on
+the device. Previewing a match, bookmark or annotation uses the same temporary
+visit as the contents panel. Returning restores the original location. Choosing
+to continue reading commits the new location. Permanent marks, search matches,
+the active match, speech and temporary focus occupy independent layers.
+
+Bookmarks use the Reader v5 `ReaderPositionReport`. The reader captures the
+visible sentence and context in the Locator when available. The name, date and
+chapter remain independent of that excerpt. Clients silently skip incompatible
+entries and never replay a partially decoded pending set. Each edit stores the
+local collection and latest pending snapshot together before a whole-set PUT.
+A newer edit supersedes an in-flight snapshot. A successful refresh with no
+pending local edit adopts the remote collection, including renames and removals.
+
+Annotations sync individually within the signed-in account and resource. The
+shared mobile notebook and the Web notebook persist local edits before upload.
+A pull advances the resource cursor. A write acknowledges only its own note so
+a simultaneous edit to another note is still visible to the next pull. The server
+retains deletion revisions. An unresolved edit stays available for comparison
+and can be saved as a separate note. The library list omits Locators. Opening a
+note loads its resource and checks the source edition before placing a mark.
+A changed edition leaves the original quote and comment available for reading,
+export and an explicit search for the passage.
 
 ## 14. EPUB progress recovery and detail projection
 

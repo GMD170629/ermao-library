@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const externalBaseURL = process.env.PLAYWRIGHT_BASE_URL;
+const pwaOrigin = process.env.READER_PWA_ORIGIN;
+const externalBaseURL = pwaOrigin ?? process.env.PLAYWRIGHT_BASE_URL;
 
 export default defineConfig({
   testDir: './e2e',
@@ -10,7 +11,12 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   use: {
     baseURL: externalBaseURL ?? 'http://127.0.0.1:3100',
-    serviceWorkers: 'block',
+    serviceWorkers: pwaOrigin ? 'allow' : 'block',
+    launchOptions: pwaOrigin ? { args: [
+      '--host-resolver-rules=MAP ' + new URL(pwaOrigin).hostname + ' 127.0.0.1',
+      '--unsafely-treat-insecure-origin-as-secure=' + pwaOrigin,
+      '--no-proxy-server'
+    ] } : undefined,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure'
   },

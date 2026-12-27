@@ -12,6 +12,12 @@ struct OPDSSettingsView: View {
     @State private var focusCommit: Task<Void, Never>?
     @State private var updateTask: Task<Void, Never>?
     @FocusState private var addressFocused: Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var closeAfterUpdate = false
+
+    private var finishingAddress: Bool {
+        addressFocused || focusCommit != nil || editor?.isSubmitting == true
+    }
     @Environment(\.administrativeCopy) private var copy
     @Environment(\.appTheme) private var theme
 
@@ -21,14 +27,14 @@ struct OPDSSettingsView: View {
                 AppForm {
                     Section {
                         SettingsToggleRow(
-                            LocalizedStringKey(copy[.opdsEnabled]),
+                            LocalizedStringKey(copy[.opdsEnabled]), systemImage: "network",
                             isOn: Binding(get: { editor.draft.enabled }, set: { value in changeEnabled(value) })
                         )
                         .disabled(editor.isSubmitting || store.operationInFlight != nil)
                         .accessibilityIdentifier("opds-enabled")
                     }
                     Section {
-                        SettingsTextInputRow(LocalizedStringKey(copy[.publicBaseURL])) {
+                        SettingsTextInputRow(verbatim: copy[.publicBaseURL], systemImage: "link") {
                             TextField(LocalizedStringKey(copy[.publicBaseURL]), text: Binding(
                                 get: { editor.draft.publicBaseUrl },
                                 set: { self.editor = self.editor?.editAddress(address: $0) }
@@ -45,10 +51,12 @@ struct OPDSSettingsView: View {
                         }
                         if let catalogURL {
                             HStack {
-                                Text(copy[.catalogURL])
+                                AppRowIcon(systemImage: "books.vertical")
+                                Text(copy[.catalogURL]).appTextStyle(.callout)
                                 Spacer()
                                 Button { addressShown = true } label: {
-                                    Image(systemName: "eye").frame(minWidth: 44, minHeight: 44)
+                                    Image(systemName: "eye").font(.system(size: CGFloat(PanelMetrics.settingIconSize)))
+                                        .frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget)
                                 }
                                 .accessibilityLabel(copy[.viewCatalogURL])
                                 .accessibilityIdentifier("opds-view-url")
@@ -56,7 +64,8 @@ struct OPDSSettingsView: View {
                                     UIPasteboard.general.string = catalogURL
                                     store.replaceNotice(AdministrativeNotice(style: .success, message: copy[.copied]))
                                 } label: {
-                                    Image(systemName: "doc.on.doc").frame(minWidth: 44, minHeight: 44)
+                                    Image(systemName: "doc.on.doc").font(.system(size: CGFloat(PanelMetrics.settingIconSize)))
+                                        .frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget)
                                 }
                                 .accessibilityLabel(copy[.copyCatalogURL])
                                 .accessibilityIdentifier("opds-copy-url")
@@ -64,22 +73,37 @@ struct OPDSSettingsView: View {
                             .buttonStyle(.borderless)
                         }
                     }
-                    Section { Text(copy[.opdsInstructions]).appTextStyle(.callout).foregroundStyle(theme.textSecondary) }
+                    Section { Text(copy[.opdsInstructions]).appTextStyle(.label).foregroundStyle(theme.textSecondary) }
                 }.administrativeNotice(store: store)
             }
         }
-        .navigationTitle(copy[.opds]).navigationBarTitleDisplayMode(.inline)
-        .alert(copy[.catalogURL], isPresented: $addressShown) {
-            Button(copy[.close], role: .cancel) {}
-        } message: {
-            Text(verbatim: catalogURL ?? "")
+        .sheet(isPresented: $addressShown) {
+            CompactActionSheet(title: Text(verbatim: copy[.catalogURL])) {
+                Text(verbatim: catalogURL ?? "").appTextStyle(.callout).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        .task { await loadAsync() }
+        .interactiveDismissDisabled(finishingAddress)
+        .background(PanelDismissGuard(blocked: finishingAddress, onAttempt: requestClose))
+        .appActionSheet(Text(verbatim: copy[.opds]), parent: Text("tab.me"), onClose: requestClose)
+        .presentationDetents([.large])
+        .task { if editor == nil { await loadAsync() } }
         .onDisappear {
+            guard !addressShown else { return }
             focusCommit?.cancel()
             updateTask?.cancel()
             store.cancelPendingRequests()
         }
+    }
+
+    private func requestClose() {
+        guard finishingAddress else { dismiss(); return }
+        addressFocused = false
+        focusCommit?.cancel()
+        focusCommit = nil
+        closeAfterUpdate = true
+        if editor?.isSubmitting != true { submit() }
+        if editor?.isSubmitting != true { dismiss() }
     }
 
     private func load() { Task { await loadAsync() } }
@@ -119,6 +143,7 @@ struct OPDSSettingsView: View {
 
     private func submit() {
         focusCommit?.cancel()
+        focusCommit = nil
         guard let current = editor, !current.isSubmitting, store.operationInFlight == nil else { return }
         let next = current.beginSubmission()
         guard let request = next.submission else { return }
@@ -132,7 +157,9 @@ struct OPDSSettingsView: View {
                 catalogURL = updated.catalogURL
                 if catalogURL == nil { addressShown = false }
                 state = .loaded(updated)
+                if closeAfterUpdate { dismiss() }
             case .failed, .cancelled:
+                closeAfterUpdate = false
                 editor = editor?.reject()
             }
         }
@@ -200,6 +227,8 @@ struct SystemLogsView: View {
     @State private var settings = LogSettings(retentionDays: 3)
     @State private var initialSettings: LogSettings?
     @State private var manageShown = false
+    @State private var levelsShown = false
+    @State private var exportTask: Task<Void, Never>?
     @State private var clearShown = false
     @State private var exportDocument: ActivityFileDocument?
     @State private var exporting = false
@@ -207,77 +236,135 @@ struct SystemLogsView: View {
     @Environment(\.appTheme) private var theme
 
     var body: some View {
-        AdministrativeStateView(state: state, retry: load) { page in
-            AppGroupedList {
-                Section {
-                    SettingsValueRow(LocalizedStringKey(copy[.logRetention]), value: "\(page.retentionDays)", systemImage: "doc")
-                    SettingsActionRow(LocalizedStringKey(copy[.manageLogs])) { manageShown = true }
+        VStack(spacing: 0) {
+            HStack(spacing: .space1) {
+                PanelSearchField(prompt: Text(verbatim: copy[.searchLogs]), text: $filter.query, submit: load)
+                Button { levelsShown = true } label: {
+                    Label("settings.logs.levels", systemImage: "line.3.horizontal.decrease.circle")
+                        .labelStyle(.iconOnly)
+                        .font(.system(size: CGFloat(PanelMetrics.settingIconSize)))
+                        .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                }
+            }
+            .padding(.horizontal, .space2).padding(.top, .space1)
+            AdministrativeStateView(state: state, retry: load) { page in
+                AppGroupedList {
+                    Section {
+                        SettingsValueRow(verbatim: copy[.logRetention], value: "\(page.retentionDays)", systemImage: "doc")
+                        SettingsNavigationRow(verbatim: copy[.manageLogs], systemImage: "slider.horizontal.3") {
+                            manageShown = true
+                        }
                         .disabled(store.operationInFlight != nil)
-                }
-                ForEach(page.events) { event in
-                    VStack(alignment: .leading, spacing: .spaceHalf) { HStack { Text(event.timestamp.administrativeFormatted(locale: copy.locale)).font(.caption).foregroundStyle(theme.textSecondary); Text(level(event.level)).font(.caption).foregroundStyle(event.level == .error ? .red : event.level == .warning ? .orange : .blue); Text(event.source).font(.caption) }; Text(event.summary) }
-                }
-            }.overlay { if page.events.isEmpty { AdministrativeEmptyView(title: copy[.noResults], systemImage: "doc.text.magnifyingglass") } }
-        }
-        .navigationTitle(copy[.logsTitle])
-        .navigationBarTitleDisplayMode(.inline)
-        .appSearch(text: $filter.query, prompt: Text(verbatim: copy[.searchLogs]))
-        .onSubmit(of: .search, load)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Menu { ForEach(LogLevel.allCases, id: \.self) { levelValue in Toggle(level(levelValue), isOn: Binding(get: { filter.levels.contains(levelValue) }, set: { enabled in if enabled { filter.levels.insert(levelValue) } else { filter.levels.remove(levelValue) }; load() })) } } label: { Image(systemName: "line.3.horizontal.decrease.circle") } } }
-        .sheet(isPresented: $manageShown) { manageSheet }
-        .confirmationDialog(copy[.clearLogsTitle], isPresented: $clearShown, titleVisibility: .visible) {
-            Button(copy[.clearAllLogs], role: .destructive, action: clear)
-                .disabled(store.operationInFlight != nil)
-            Button(copy[.cancel], role: .cancel) {}
-        } message: { Text(copy[.clearLogsMessage]) }
-        .fileExporter(isPresented: $exporting, document: exportDocument, contentType: .commaSeparatedText, defaultFilename: "management-logs.csv") { _ in exportDocument = nil }
-        .task { await loadAll() }.onDisappear { store.cancelPendingRequests() }.administrativeNotice(store: store)
-    }
-    private var manageSheet: some View {
-        NavigationStack {
-            AppForm {
-                Section(copy[.logRetention]) {
-                    SettingsFieldRow(LocalizedStringKey(copy[.retentionDays])) {
-                        Stepper(
-                            "\(settings.retentionDays)",
-                            value: $settings.retentionDays,
-                            in: AdministrativeInputValidation.logRetentionDaysRange,
-                            step: 1
-                        )
                     }
-                    .disabled(store.operationInFlight != nil)
-                }
-                Section {
-                    SettingsActionRow(LocalizedStringKey(copy[.exportFiltered])) { export() }
-                        .disabled(store.operationInFlight != nil)
-                    SettingsActionRow(LocalizedStringKey(copy[.clearAllLogs]), role: .destructive) { manageShown = false; clearShown = true }
-                        .disabled(store.operationInFlight != nil)
-                }
-            }
-            .navigationTitle(copy[.manageLogs])
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(copy[.close]) { manageShown = false } }
-                ToolbarItem(placement: .confirmationAction) {
-                    AdministrativeToolbarAction(
-                        title: copy[.saveRetention],
-                        working: store.operationInFlight == "save-log-settings",
-                        disabled: logSaveIsDisabled,
-                        action: saveSettings
-                    )
+                    if page.events.isEmpty {
+                        AdministrativeEmptyView(title: copy[.noResults], systemImage: "doc.text.magnifyingglass")
+                    } else {
+                        ForEach(page.events) { event in
+                            VStack(alignment: .leading, spacing: .spaceHalf) {
+                                HStack {
+                                    Text(event.timestamp.administrativeFormatted(locale: copy.locale)).foregroundStyle(theme.textSecondary)
+                                    Text(level(event.level)).foregroundStyle(event.level == .error ? .red : event.level == .warning ? .orange : .blue)
+                                    Text(event.source)
+                                }
+                                .appTextStyle(.caption)
+                                Text(event.summary).appTextStyle(.callout)
+                            }
+                        }
+                    }
                 }
             }
         }
-        .environment(\.administrativeCopy, copy)
-        .tint(theme.actionAccent)
         .administrativeNotice(store: store)
+        .environment(\.isCurrentSettingsLayer, !manageShown && !levelsShown)
+        .sheet(isPresented: $levelsShown) {
+            CompactActionSheet(title: Text("settings.logs.levels")) {
+                PanelGroup {
+                    ForEach(LogLevel.allCases, id: \.self) { value in
+                        if value != LogLevel.allCases.first { Divider() }
+                        AppSelectionRow(Text(verbatim: level(value)), multiple: true, selected: filter.levels.contains(value)) {
+                            if !filter.levels.insert(value).inserted { filter.levels.remove(value) }
+                            load()
+                        }
+                        .padding(.vertical, .spaceHalf)
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $manageShown) { manageSheet }
+        .appActionSheet(Text(verbatim: copy[.logsTitle]), parent: Text("tab.me"))
+        .presentationDetents([.large])
+        .task { if case .idle = state { await loadAll() } }
+        .onDisappear { if !manageShown && !levelsShown { store.cancelPendingRequests() } }
     }
+
+    private var manageSheet: some View {
+        AppForm {
+            Section(copy[.logRetention]) {
+                SettingsFieldRow(verbatim: copy[.retentionDays]) {
+                    Stepper("\(settings.retentionDays)", value: $settings.retentionDays,
+                            in: AdministrativeInputValidation.logRetentionDaysRange, step: 1)
+                        .appTextStyle(.label)
+                }
+                .disabled(store.operationInFlight != nil)
+            }
+            Section {
+                SettingsActionRow(verbatim: copy[.exportFiltered], systemImage: "square.and.arrow.up") { export() }
+                    .disabled(store.operationInFlight != nil)
+                SettingsActionRow(verbatim: copy[.clearAllLogs], systemImage: "trash", role: .destructive) { clearShown = true }
+                    .disabled(store.operationInFlight != nil)
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            AdministrativeBottomAction(title: copy[.saveRetention], working: store.operationInFlight == "save-log-settings",
+                                       disabled: logSaveIsDisabled, action: saveSettings)
+        }
+        .administrativeNotice(store: store)
+        .sheet(isPresented: $clearShown) {
+            AppConfirmationSheet(title: Text(verbatim: copy[.clearLogsTitle]),
+                                 message: Text(verbatim: copy[.clearLogsMessage]),
+                                 confirm: Text(verbatim: copy[.clearAllLogs]), action: clear)
+        }
+        .fileExporter(isPresented: $exporting, document: exportDocument, contentType: .commaSeparatedText,
+                      defaultFilename: "management-logs.csv") { result in
+            exportDocument = nil
+            switch result {
+            case .success:
+                store.replaceNotice(AdministrativeNotice(style: .success, message: copy[.saved]))
+            case .failure(let error):
+                let failure = error as NSError
+                guard failure.domain != NSCocoaErrorDomain || failure.code != NSUserCancelledError else { return }
+                store.replaceNotice(AdministrativeNotice(style: .error, message: String(localized: "settings.logs.exportFailed", locale: Locale(identifier: copy.locale.rawValue))))
+            }
+        }
+        .appActionSheet(Text(verbatim: copy[.manageLogs]))
+        .presentationDetents([.medium, .large])
+        .onDisappear { if !exporting && !clearShown { exportTask?.cancel() } }
+    }
+
     private var logSaveIsDisabled: Bool {
         guard let initialSettings else { return true }
         return store.operationInFlight != nil || settings == initialSettings
     }
     private func level(_ value: LogLevel) -> String { switch value { case .debug: copy[.debugLog]; case .information: copy[.information]; case .warning: copy[.warning]; case .error: copy[.failed] } }
-    private func load() { Task { await loadAsync() } }; private func loadAsync() async { let request = filter; state = .loading; state = await store.load(scope: "logs") { try await store.client.loadLogs(filter: request) } }; private func loadAll() async { async let page: Void = loadAsync(); if let loaded = await store.loadValue(scope: "log-settings", operation: { try await store.client.loadLogSettings() }) { settings = loaded; initialSettings = loaded }; _ = await page }
+    private func load() { Task { await loadAsync() } }
+
+    private func loadAsync() async {
+        let request = filter
+        state = .loading
+        let response = await store.load(scope: "logs") { try await store.client.loadLogs(filter: request) }
+        if case .idle = response { return }
+        state = response
+    }
+
+    private func loadAll() async {
+        async let page: Void = loadAsync()
+        if let loaded = await store.loadValue(scope: "log-settings", operation: { try await store.client.loadLogSettings() }) {
+            settings = loaded
+            initialSettings = loaded
+        }
+        _ = await page
+    }
+
     private func saveSettings() {
         guard let originalSettings = initialSettings, settings != originalSettings, store.operationInFlight == nil else { return }
         let value = settings
@@ -294,11 +381,11 @@ struct SystemLogsView: View {
     private func export() {
         guard store.operationInFlight == nil else { return }
         let request = filter
-        Task {
-            let result = await store.performValue(id: "export-logs") { try await store.client.prepareLogExport(filter: request) }
-            if case let .success(file) = result {
+        exportTask = Task {
+            defer { exportTask = nil }
+            let result = await store.performValue(id: "export-logs", success: nil) { try await store.client.prepareLogExport(filter: request) }
+            if case let .success(file) = result, !Task.isCancelled {
                 exportDocument = ActivityFileDocument(data: file.data)
-                manageShown = false
                 exporting = true
             }
         }
@@ -312,6 +399,7 @@ struct SystemLogsView: View {
 struct AdministrativeAboutView: View {
     @ObservedObject var store: AdministrativeSettingsStore
     @State private var state: AdministrativeLoadState<AdministrativeAbout> = .idle
+    @State private var releaseNotes: AdministrativeRelease?
     @Environment(\.locale) private var locale
     @Environment(\.administrativeCopy) private var copy
     @Environment(\.appTheme) private var theme
@@ -322,61 +410,54 @@ struct AdministrativeAboutView: View {
                 Section {
                     VStack(spacing: .space1) {
                         AppBrandMark(size: 72)
-                        Text(copy[.selfHosted]).multilineTextAlignment(.center).foregroundStyle(theme.textSecondary)
+                        Text(copy[.selfHosted]).appTextStyle(.label).multilineTextAlignment(.center).foregroundStyle(theme.textSecondary)
                     }.frame(maxWidth: .infinity).padding(.vertical, .space2)
                 }
                 Section {
-                    SettingsValueRow(LocalizedStringKey(copy[.appVersion]), value: "\(about.appVersion) (\(about.appBuild))")
-                    SettingsValueRow(LocalizedStringKey(copy[.serverVersion]), value: about.serverVersion)
+                    SettingsValueRow(LocalizedStringKey(copy[.appVersion]), value: "\(about.appVersion) (\(about.appBuild))", systemImage: "app")
+                    SettingsValueRow(LocalizedStringKey(copy[.serverVersion]), value: about.serverVersion, systemImage: "server.rack")
                 }
                 Section {
                     if !about.supportedFormats.isEmpty {
-                        VStack(alignment: .leading, spacing: .space1) {
-                            Text(copy[.supportedFormats])
-                            Text(about.supportedFormats.map(formatName).formatted(.list(type: .and).locale(locale)))
-                                .font(.subheadline)
-                                .foregroundStyle(theme.textSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .listRowInsets(SettingsMetrics.rowInsets)
+                        SettingsValueRow(verbatim: copy[.supportedFormats],
+                                         value: about.supportedFormats.map(formatName).formatted(.list(type: .and).locale(locale)),
+                                         systemImage: "doc.on.doc")
                     }
-                    SettingsValueRow(LocalizedStringKey(copy[.openSourceLicense]), value: about.license)
+                    SettingsValueRow(LocalizedStringKey(copy[.openSourceLicense]), value: about.license, systemImage: "doc.text")
                 }
                 if !about.releases.isEmpty {
                     Section(copy[.releaseHistory]) {
                         ForEach(about.releases) { release in
-                            DisclosureGroup {
-                                Text(release.notes)
-                            } label: {
-                                HStack {
-                                    Text(release.version)
-                                    Spacer()
-                                    if let date = release.date {
-                                        Text(date.formatted(.dateTime.year().month().day())).foregroundStyle(theme.textSecondary)
-                                    }
-                                }
-                            }
+                            SettingsNavigationRow(verbatim: release.version,
+                                                  status: release.date?.formatted(.dateTime.year().month().day().locale(locale)),
+                                                  systemImage: "doc.text") { releaseNotes = release }
                         }
                     }
                 }
                 if let url = about.repositoryURL {
                     Section(copy[.projectAddress]) {
-                        Text(url.absoluteString).textSelection(.enabled)
+                        Text(url.absoluteString).appTextStyle(.label).textSelection(.enabled)
                         HStack {
                             Button {
                                 UIPasteboard.general.string = url.absoluteString
                                 store.replaceNotice(AdministrativeNotice(style: .success, message: copy[.copied]))
                             } label: { Label(copy[.copy], systemImage: "doc.on.doc") }
-                            Spacer()
                             ShareLink(item: url) { Label(copy[.share], systemImage: "square.and.arrow.up") }
                         }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(PanelActionStyle())
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
         }
-        .navigationTitle(copy[.aboutTitle])
-        .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $releaseNotes) { release in
+            CompactActionSheet(title: Text(verbatim: release.version)) {
+                Text(verbatim: release.notes).appTextStyle(.callout).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .appActionSheet(Text(verbatim: copy[.aboutTitle]), parent: Text("tab.me"))
+        .presentationDetents([.large])
         .task { await loadAsync() }
         .onDisappear { store.cancelPendingRequests() }
         .administrativeNotice(store: store)

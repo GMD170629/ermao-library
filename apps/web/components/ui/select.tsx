@@ -25,13 +25,14 @@ type SelectProps<TValue extends string> = {
   triggerClassName?: string;
   menuClassName?: string;
   size?: 'sm' | 'md';
-  tone?: 'light' | 'blue' | 'dark' | 'setup';
+  tone?: 'light' | 'blue' | 'dark' | 'setup' | 'reader';
   align?: 'left' | 'right';
   disabled?: boolean;
   menuWidth?: number;
 };
 
 const triggerTone = {
+  reader: 'shuku-reader-control-border bg-transparent text-inherit hover:bg-current/5 focus-visible:outline-2 focus-visible:outline-[var(--shuku-reader-accent)]',
   light: 'border-[var(--visual-color-app-divider-strong)] bg-[var(--visual-color-app-surface)] text-[var(--visual-color-app-text-primary)] hover:border-[var(--visual-color-app-focus-ring)] hover:bg-[var(--visual-color-app-accent-softer)]',
   blue: 'border-[var(--visual-color-app-focus-ring)] bg-[var(--visual-color-app-surface)] text-[var(--visual-color-app-text-primary)] hover:border-[var(--visual-color-app-focus-ring)] hover:bg-[var(--visual-color-app-accent-softer)]',
   dark: 'border-slate-700 bg-slate-900 text-slate-100 hover:border-slate-500 hover:bg-slate-800',
@@ -39,6 +40,7 @@ const triggerTone = {
 };
 
 const menuTone = {
+  reader: 'shuku-reader-control-border bg-[var(--visual-reader-surface)] text-[color:var(--visual-reader-text-primary)] shadow-xl',
   light: 'border-[var(--visual-color-app-divider-strong)] bg-[var(--visual-color-app-surface-raised)] text-[var(--visual-color-app-text-primary)] shadow-xl shadow-stone-200/60',
   blue: 'border-[var(--visual-color-app-focus-ring)] bg-[var(--visual-color-app-surface-raised)] text-[var(--visual-color-app-text-primary)] shadow-xl shadow-orange-100/60',
   dark: 'border-slate-700 bg-slate-900 text-slate-100 shadow-xl shadow-black/30',
@@ -46,6 +48,11 @@ const menuTone = {
 };
 
 const optionTone = {
+  reader: {
+    active: 'shuku-reader-accent-selected',
+    idle: 'hover:bg-current/5',
+    selected: 'shuku-reader-accent-text'
+  },
   light: {
     active: 'bg-[var(--visual-color-app-accent-soft)] text-[var(--visual-color-app-brand-accent)]',
     idle: 'text-[var(--visual-color-app-text-secondary)] hover:bg-[var(--visual-color-app-navigation)]',
@@ -69,6 +76,7 @@ const optionTone = {
 };
 
 const groupTone = {
+  reader: 'bg-[var(--visual-reader-surface)] text-[color:var(--visual-reader-text-primary)]',
   light: 'bg-[color:color-mix(in_srgb,var(--visual-color-app-surface-raised)_95%,transparent)] text-[var(--visual-color-app-text-tertiary)]',
   blue: 'bg-[color:color-mix(in_srgb,var(--visual-color-app-surface-raised)_95%,transparent)] text-[var(--visual-color-app-text-tertiary)]',
   dark: 'bg-slate-900/95 text-slate-500',
@@ -157,7 +165,7 @@ export function Select<TValue extends string>({
       const left = Math.max(viewportPadding, Math.min(preferredLeft, window.innerWidth - width - viewportPadding));
       const top = openUpwards ? Math.max(viewportPadding, rect.top - gap - renderedHeight) : rect.bottom + gap;
       // Keep menus inside the modal top layer and its interactive subtree.
-      const portalTarget = trigger.closest<HTMLDialogElement>('dialog[open]');
+      const portalTarget = trigger.closest<HTMLElement>('dialog[open], [data-select-portal]');
       setMenuPosition({ left, top, width, maxHeight, portalTarget: portalTarget ?? document.body });
     }
     positionMenu();
@@ -204,7 +212,7 @@ export function Select<TValue extends string>({
   }
 
   return (
-    <div ref={rootRef} className={cn('relative inline-flex min-w-[132px]', className)}>
+    <div ref={rootRef} className={cn('relative inline-flex', tone === 'reader' ? 'min-w-0' : 'min-w-[132px]', className)}>
       <button
         ref={buttonRef}
         type="button"

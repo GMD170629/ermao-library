@@ -127,7 +127,10 @@ final class IosReadiumRuntime {
         let publication: Publication
         switch await publicationOpener.open(
             asset: protectedAsset,
-            allowUserInteraction: false
+            allowUserInteraction: false,
+            onCreatePublication: { manifest, _, services in
+                if manifest.metadata.layout != .fixed { services.setSearchServiceFactory(IosReaderLiteralSearch.factory()) }
+            }
         ) {
         case let .success(value):
             publication = value

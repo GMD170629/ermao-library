@@ -7,9 +7,9 @@ from typing import Literal, Protocol
 
 from app.core.authorization import AuthorizationContext
 from app.modules.library.application.admin_overview import FormatCount
+from app.modules.library.application.book_list import ReadingState
 
 Period = Literal["7d", "30d", "12m"]
-ReadingState = Literal["UNREAD", "READING", "FINISHED"]
 
 
 @dataclass(frozen=True, slots=True)

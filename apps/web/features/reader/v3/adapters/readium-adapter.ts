@@ -1,7 +1,9 @@
 import { EpubNavigator, EpubPreferences, type EpubNavigatorListeners } from '@readium/navigator';
 import { Layout, Link, Locator, LocatorLocations, ReadingProgression, type Publication } from '@readium/shared';
 import {
+  DEFAULT_READER_PREFERENCES,
   readerAdjacentResourceProgression,
+  readerLocatorAnchorExists,
   type OperationToken,
   type ReaderAdapter,
   type ReaderAdapterOpenContext,
@@ -15,10 +17,18 @@ import {
   type ReaderPositionReport,
   type ReflowableLocation
 } from '@shuku/reader-core';
+import { ReadiumMarks } from './readium-marks';
+import { bookmarkSentence, selectedExcerpt } from './readium-selection';
+import { searchPublication } from './readium-text';
+import type { TextAnchor } from '../notebook';
+import type { SearchOptions, SelectionExcerpt } from '../text-search';
 import { ReaderAdapterBase } from './adapter-base';
-import { currentReadiumChapter } from './readium-chapter-selection';
+import { publicationNavigationRoles, type PublicationDirectory } from '../original-publication/local-publication';
+import { isNoteReference, publicationLink, readFootnote, type ReaderFootnote } from './readium-footnotes';
+import { currentReadiumChapter, fragmentId } from './readium-chapter-selection';
 import { resolveRequestedChapterHref } from '../publication-direct-target';
 import { openReadiumPublication } from './readium-publication';
+import { bindComfortInputs, contentTap, type ComfortInput } from '../comfort-input';
 import type { ReaderAdapterInputHandler, ReaderInteractiveAdapter, ReaderInteractionPolicy } from './reader-interaction';
 import {
   closestReadiumPosition,
@@ -46,18 +56,18 @@ import {
   createReadiumEpubPreferences,
   resolveReadiumViewportPresentation
 } from './readium-presentation';
-import { resolveEpubFont, type EpubFontResolution } from './epub-font';
+import { epubStyleKey, resolveEpubStyle, type EpubFontResolution } from './epub-font';
 import { advanceScrollViewport, positionScrollResourceEdge } from './scroll-page-turn';
 import { LOCATION_RESTORE_FAILED as STANDARD_LOCATION_RESTORE_FAILED } from '../../../../lib/reader/v5-locator';
 
 import { highlightSpeech, speechElement, speechElementVisible, speechPassages, visibleSpeechSelector } from './readium-speech';
 import { readerSpeech, type SpeechSource } from '../reader-speech';
 
-function positionReport(navigation: ReaderNavigationEntry[], value: Locator, totalProgression: number): ReaderPositionReport {
+function positionReport(navigation: ReaderNavigationEntry[], value: Locator, totalProgression: number, doc?: Document | null, requested?: string): ReaderPositionReport {
   const serialized = value.serialize();
   const href = typeof serialized.href === 'string' ? serialized.href : null;
   const chapter = href
-    ? currentReadiumChapter(navigation, href, value.locations.fragments ?? [])
+    ? currentReadiumChapter(navigation, href, value.locations.fragments ?? [], value.locations.otherLocations?.get('cssSelector'), doc, requested)
     : null;
   return {
     // This is the exact object returned by Readium's public serialize().
@@ -88,23 +98,37 @@ export const LOCATION_RESTORE_FAILED = STANDARD_LOCATION_RESTORE_FAILED;
 const READIUM_SUPPORTED_CONTROLS = [
   'Theme', 'SystemTheme', 'FontSize', 'FontFamily', 'FontWeight', 'LineHeight',
   'LetterSpacing', 'NegativeLetterSpacing', 'PageMargins', 'PageWidth', 'ReadingMode',
-  'ReadingProgression', 'WritingMode', 'Spread', 'ParagraphIndent', 'ParagraphSpacing', 'TextAlignment', 'PublisherStyles',
+  'ReadingProgression', 'WritingMode', 'Spread', 'ParagraphIndent', 'ParagraphSpacing', 'TextAlignment', 'PublisherStyles', 'TextDesign',
   'SmartOptimization', 'DeduplicateIndent', 'IndentUnindented', 'ProgressStyle', 'Clock',
-  'KeepAwake', 'TapZones', 'Keyboard'
+  'KeepAwake', 'TapZones', 'Keyboard', 'CommandAnimation'
 ] as const;
 
 export type ReadiumAdapterOptions = {
+  userId?: string;
+  assetRevision?: () => number;
   container: HTMLElement;
   publicationBlob: Blob;
   publicationTitle: string;
   initialHref?: string | null;
   initialChapterKey?: string;
   onInputIntent?: ReaderAdapterInputHandler;
+  onUserMovement?: () => void;
+  onPublicationReady?: () => Promise<void>;
+  onFootnote?: (note: ReaderFootnote | null) => void;
+  onRestoreFailure?: (position: ReaderPositionReport, excerpt?: string) => void;
   onEndOfResource?: () => boolean | Promise<boolean>;
 };
 
 function callbackNavigation(run: (callback: (ok: boolean) => void) => void) {
   return new Promise<boolean>((resolve) => run(resolve));
+}
+
+// Reflow settings are stored per device. Project them only at the adapter
+// boundary so opening a fixed-layout book never clears a reader's choices.
+function publicationPreferences(publication: Publication, preferences: ReaderPreferences): ReaderPreferences {
+  if (publication.metadata.layout !== Layout.fixed) return preferences;
+  const { design, personal } = DEFAULT_READER_PREFERENCES.epub;
+  return { ...preferences, epub: { ...preferences.epub, design, personal } };
 }
 
 function capabilities(navigator: EpubNavigator): ReaderCapabilities {
@@ -158,13 +182,7 @@ function location(locator: Locator, format: ReflowableLocation['format'], naviga
 function locatorAtStartup(target: Readonly<{ position: Locator; fragment: string }> | null) {
   if (!target) return null;
   if (!target.fragment) return target.position;
-  return new Locator({
-    href: `${bareHref(target.position.href)}#${target.fragment}`,
-    type: target.position.type,
-    ...(target.position.title ? { title: target.position.title } : {}),
-    locations: target.position.locations,
-    ...(target.position.text ? { text: target.position.text } : {})
-  });
+  return target.position.copyWithLocations({ fragments: [fragmentId('#' + target.fragment)] });
 }
 
 export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements ReaderAdapter, ReaderInteractiveAdapter {
@@ -173,6 +191,9 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
   private format: ReflowableLocation['format'] = 'epub';
   private latestLocator: Locator | null = null;
   private latestPosition: ReaderPositionReport | null = null;
+  // A layout event describes a viewport and may drop the exact HTML anchor,
+  // selected text and other SDK extensions of the restored Locator.
+  private heldPosition: ReaderPositionReport | null = null;
   private captureEnabled = false;
   private pendingFrameCapture: {
     window: Window;
@@ -183,11 +204,18 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
   private positions: Locator[] = [];
   private positionLengths: readonly number[] = [];
   private navigation: ReaderNavigationEntry[] = [];
+  private requestedAnchor?: string;
+  private linkSequence = 0;
+  private directory: PublicationDirectory = {};
+  get contents() { return this.directory; }
+  get currentPosition() { return this.heldPosition ?? this.latestPosition; }
+  get preservingPosition() { return this.heldPosition !== null; }
+  get reflowable() { return this.navigator?.publication.metadata.layout !== Layout.fixed; }
   private startLocator: Locator | null = null;
   private locationOperation: OperationToken | null = null;
   private presentationOperation: OperationToken | null = null;
   private resolvedFont: EpubFontResolution | null = null;
-  private resolvedFontFamily: ReaderPreferences['epub']['fontFamily'] | null = null;
+  private resolvedFontFamily: string | null = null;
   private fontController: AbortController | null = null;
   private viewportObserver: ResizeObserver | null = null;
   private viewportSignature = '';
@@ -197,6 +225,65 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
   private clearHighlight?: () => void;
   private followingSpeech = true;
   private speechTarget?: ReaderPositionReport;
+
+  readonly marks = new ReadiumMarks();
+  comfortInput?: () => ComfortInput | undefined;
+
+  scrollingDocument() {
+    return this.reflowable && this.isScrollMode() && !this.presentationOperation && !this.resizePresentationInFlight
+      ? this.currentContentDocument() : null;
+  }
+  beginContentMovement(document: Document) {
+    if (this.currentContentDocument() !== document) return;
+    this.heldPosition = null;
+    this.options.onUserMovement?.();
+    this.requestedAnchor = undefined;
+    if (this.speechTarget && !hasActiveTextSelection(document.getSelection())) this.followingSpeech = false;
+  }
+
+  onSelection?: (value: SelectionExcerpt | null) => void;
+  onFind?: () => void;
+
+  clearSelection() {
+    this.currentContentDocument()?.getSelection()?.removeAllRanges();
+    this.onSelection?.(null);
+  }
+
+  private captureSelection(doc: Document | null) {
+    const nav = this.navigator;
+    if (!nav || !this.reflowable || !doc || doc !== this.currentContentDocument() || !this.onSelection) return;
+    const current = nav.currentLocator;
+    const spine = nav.publication.readingOrder.items.findIndex((link) => samePublicationResource(link.href, current.href));
+    this.onSelection(selectedExcerpt(doc, current, this.marks.edition, spine, this.currentPosition?.presentation.chapter?.title ?? ''));
+  }
+
+  readonly supportsBookmark = (position: ReaderPositionReport) => {
+    if (!this.navigator) return false;
+    try {
+      const target = Locator.deserialize(position.locator);
+      return !!target && !!findReadiumPublicationResource(this.navigator.publication.readingOrder.items, [target.href]);
+    } catch { return false; }
+  };
+
+  bookmarkPosition(position: ReaderPositionReport) {
+    if (!this.navigator || !this.reflowable) return position;
+    const sentence = bookmarkSentence(this.currentContentDocument(), this.navigator.currentLocator);
+    return sentence ? { ...position, locator: sentence.serialize() } : position;
+  }
+
+  positionForAnchor(anchor: TextAnchor) {
+    const locator = this.marks.locator(anchor);
+    return locator ? positionReport(this.navigation, locator, readiumTotalProgression(locator, this.positions)) : null;
+  }
+
+  async *search(options: SearchOptions, signal: AbortSignal) {
+    if (!this.navigator || !this.lease || !this.reflowable) return;
+    const release = this.lease.retain();
+    try {
+      yield* searchPublication(this.navigator.publication, this.marks.edition, this.navigation, this.positionLengths,
+        this.currentPosition, options, signal);
+    } finally { release(); }
+  }
 
   get supportsSpeech() {
     return Boolean(this.navigator && this.navigator.publication.metadata.layout !== Layout.fixed);
@@ -236,7 +323,10 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
       if (this.navigator !== navigator || this.speechTarget !== position || !this.followingSpeech) return;
       element = target();
     }
-    if (element) this.clearHighlight = highlightSpeech(element);
+    if (element) {
+      this.heldPosition = position;
+      this.clearHighlight = highlightSpeech(element);
+    }
   }
   private readonly keyboardNavigation = new ReaderKeyboardNavigationController();
   private readonly frameControllers = new Set<AbortController>();
@@ -248,11 +338,12 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
   async open(context: ReaderAdapterOpenContext) {
     const generation = this.beginSession(context.sessionId, context.operation);
     this.navigation = [];
+    this.heldPosition = null;
     this.locationOperation = context.operation;
     if (context.source.kind !== 'reflowable') throw new Error('READIUM_SOURCE_INVALID');
-    this.preferences = context.preferences; this.format = context.source.sourceFormat;
-    this.emit({ type: 'phase-changed', phase: 'loading-font' }, context.operation);
-    await this.resolveFont(context.preferences, context.signal);
+    this.format = context.source.sourceFormat;
+    const original = context.source.originalResource;
+    this.marks.edition = original.assetId + ':' + original.assetVersion;
     this.emit({ type: 'phase-changed', phase: 'loading-content' }, context.operation);
     // The Reader may be closed while its publication is still speaking. Abort
     // pending opens, then let the last user release the publication and worker.
@@ -274,7 +365,18 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
       this.lease = undefined;
     }
     this.assertActive(generation, context.signal);
+    this.preferences = publicationPreferences(opened.publication, context.preferences);
+    this.emit({ type: 'phase-changed', phase: 'loading-font' }, context.operation);
+    await this.resolveFont(this.preferences, context.signal);
+    this.assertActive(generation, context.signal);
     this.positions = opened.positions;
+    this.directory = {};
+    const destinations = new Set(opened.publication.readingOrder.items.map((link) => bareHref(link.href)));
+    for (const role of publicationNavigationRoles) {
+      const items = opened.publication.linksWithRole(role)?.items.flatMap((link) =>
+        link.title && destinations.has(bareHref(link.href)) ? [{ title: link.title, href: link.href }] : []);
+      if (items?.length) this.directory[role] = items;
+    }
     this.positionLengths = opened.positionLengths;
     // Publication metadata is stable for this open. Position callbacks only
     // look up the current chapter; they must never rebuild the complete TOC.
@@ -306,9 +408,13 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
       ? opened.positions.find((position) => samePublicationResource(position.href, requestedRestoreLocator.href)) ?? null
       : startupLocator ?? opened.positions[0];
     const initial = restoreInitial ?? undefined;
-    const navigator = await this.loadNavigator(opened.publication, context.preferences, initial, context.signal);
-    if (requestedRestoreLocator) {
-      await this.navigateToPosition(navigator, requestedRestoreLocator).catch(() => false);
+    const navigator = await this.loadNavigator(opened.publication, this.preferences, initial, context.signal);
+    if (context.initialPosition) {
+      const restored = requestedRestoreLocator && restoreInitial
+        && await this.navigateToPosition(navigator, requestedRestoreLocator).catch(() => false);
+      this.assertActive(generation, context.signal);
+      if (!restored) this.options.onRestoreFailure?.(context.initialPosition, requestedRestoreLocator?.text?.highlight);
+      else this.heldPosition = context.initialPosition;
       this.assertActive(generation, context.signal);
     } else if (requestedHref && startupLocator) {
       // EpubNavigator can bootstrap its iframe at the publication start even
@@ -318,6 +424,8 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
       await this.navigateToPosition(navigator, startupLocator);
       this.assertActive(generation, context.signal);
     }
+    if (!this.hasUnreadablePage()) await this.options.onPublicationReady?.();
+    this.assertActive(generation, context.signal);
     this.captureEnabled = true;
     this.capturePosition(navigator.currentLocator);
     // A restored opaque Locator must never be written back merely because the
@@ -327,7 +435,7 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     this.scheduleFrameCapture(
       this.options.container.ownerDocument.defaultView ?? window,
       false,
-      requestedRestoreLocator === null
+      !context.initialPosition
     );
     this.emit({ type: 'navigation-changed', items: this.navigation }, context.operation);
     this.emit({
@@ -353,7 +461,7 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
       scroll: () => undefined,
       customEvent: () => undefined,
       handleLocator: (locator) => this.onUnhandledLocator(locator),
-      textSelected: () => undefined,
+      textSelected: () => this.captureSelection(this.currentContentDocument()),
       contentProtection: () => undefined,
       contextMenu: () => undefined,
       peripheral: () => undefined
@@ -370,6 +478,7 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     this.navigator = navigator;
     await navigator.load();
     this.assertActive(generation, signal);
+    if (this.reflowable) this.marks.bind(navigator);
     this.applyPresentationToLoadedFrames();
     this.observeViewport();
     return navigator;
@@ -441,6 +550,19 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     return frame.contentDocument;
   }
 
+  private pageFeedback?: Animation;
+  private animatePageTurn(direction: 'next' | 'previous', navigator: EpubNavigator) {
+    this.pageFeedback?.cancel();
+    if (!this.navigationAnimationEnabled() || !this.options.container.animate) return;
+    // Readium TS 2.8 ignores the animation parameter for paginated commands.
+    // Give the new page a short directional entrance without cloning a live frame.
+    const sign = (direction === 'next') !== (navigator.readingProgression === 'rtl') ? 1 : -1;
+    this.pageFeedback = this.options.container.animate([
+      { transform: `translateX(${sign * 2.5}%)`, opacity: 0.72 },
+      { transform: 'translateX(0)', opacity: 1 }
+    ], { duration: 155, easing: 'ease-out' });
+  }
+
   private navigationAnimationEnabled() {
     const ownerWindow = this.options.container.ownerDocument.defaultView ?? window;
     return this.preferences?.epub.pageTurnAnimation === 'slide'
@@ -466,15 +588,34 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     document.defaultView?.addEventListener('pagehide', () => controller.abort(), { once: true, signal: controller.signal });
     document.documentElement.dataset.shukuInputBridge = 'ready';
     this.options.container.dataset.readerInputBridge = 'ready';
+    if (this.reflowable) bindComfortInputs(document, controller.signal, () => this.comfortInput?.());
     this.bindFramePointer(document, controller.signal);
-    const browse = () => {
-      if (this.speechTarget && this.currentContentDocument() === document && !hasActiveTextSelection(document.getSelection())) {
-        this.followingSpeech = false;
-      }
+    let selectionTimer: number | undefined;
+    const updateSelection = () => {
+      window.clearTimeout(selectionTimer);
+      selectionTimer = window.setTimeout(() => this.captureSelection(document), 110);
     };
+    controller.signal.addEventListener('abort', () => window.clearTimeout(selectionTimer), { once: true });
+    document.addEventListener('selectionchange', updateSelection, { signal: controller.signal });
+    document.addEventListener('contextmenu', (event) => {
+      if (this.onSelection && hasActiveTextSelection(document.getSelection())) {
+        event.preventDefault();
+        this.captureSelection(document);
+      }
+    }, { signal: controller.signal });
+    const browse = () => this.beginContentMovement(document);
     document.addEventListener('wheel', browse, { passive: true, signal: controller.signal });
     document.addEventListener('touchmove', browse, { passive: true, signal: controller.signal });
     document.addEventListener('keydown', (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && this.onFind) {
+        event.preventDefault();
+        this.onFind();
+        return;
+      }
+      if (event.key === 'Escape' && hasActiveTextSelection(document.getSelection())) {
+        this.clearSelection();
+        return;
+      }
       if (
         !this.options.onInputIntent
         || isReaderKeyboardControlTarget(event.target, event.key)
@@ -510,11 +651,34 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
         Math.hypot(event.clientX - current.startX, event.clientY - current.startY)
       );
     };
+    const activateLink = (event: PointerEvent | MouseEvent) => {
+      const link = (event.target as Element | null)?.closest?.('a[href]');
+      if (!link || !this.navigator || !this.options.onInputIntent || !this.reflowable) return false;
+      const raw = link.getAttribute('href');
+      if (!raw || !this.options.container.contains(document.defaultView?.frameElement ?? null)) return false;
+      const href = publicationLink(raw, this.navigator.currentLocator.href, this.navigator.publication);
+      if (!href) return false;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (isAllowedReadiumExternalHref(href)) {
+        this.emit({ type: 'external-link', href }, this.locationOperation ?? this.currentOperation());
+      } else if (isNoteReference(link) || hrefFragment(href)) {
+        void this.openLink(href, isNoteReference(link));
+      } else void this.options.onInputIntent({ type: 'command', command: { type: 'go-to-href', href } });
+      return true;
+    };
+    document.addEventListener('click', (event) => {
+      if (!(event.target as Element | null)?.closest?.('a[href]') || !this.reflowable) return;
+      if (!event.detail && activateLink(event)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, { capture: true, signal });
     document.addEventListener('pointerdown', (event) => {
       if (!event.isPrimary) {
         if (gesture) gesture.multiplePointers = true;
         return;
       }
+      this.marks.beginPointer();
       gesture = {
         pointerId: event.pointerId,
         startX: event.clientX,
@@ -538,10 +702,11 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
         event.stopImmediatePropagation();
         return;
       }
+      if (current.maximumDistance <= 12 && !hasActiveTextSelection(document.getSelection()) && activateLink(event)) return;
       // Readium owns touch taps and swipes together. Its touchend handler can
       // cross a resource boundary after a small drag, so also treating this
       // pointerup as our tolerant mouse tap would enqueue a second page turn.
-      if (event.pointerType === 'touch') return;
+      if (event.pointerType === 'touch' || (this.marks.hasMarks && current.maximumDistance <= 1)) return;
       if (
         current.blocked
         || current.maximumDistance > 12
@@ -562,11 +727,22 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     }, { capture: true, signal });
   }
 
+  async openLink(href: string, explicit: boolean, wholeDocument = false) {
+    const navigator = this.navigator;
+    if (!navigator) return;
+    const token = ++this.linkSequence;
+    const note = await readFootnote(navigator.publication, href, explicit, wholeDocument).catch(() => null);
+    if (this.navigator !== navigator || token !== this.linkSequence) return;
+    if (note || explicit) this.options.onFootnote?.(note);
+    else void this.options.onInputIntent?.({ type: 'command', command: { type: 'go-to-href', href } });
+  }
+
   private onFramePointer(event: PointerEvent, document: Document) {
     if (!this.options.onInputIntent || !this.navigator) return;
     const frameWindow = document.defaultView;
     const frame = frameWindow?.frameElement;
     if (!(frame instanceof HTMLElement) || !frameWindow) return;
+    if (contentTap(this.comfortInput?.(), document, event.clientX / frameWindow.innerWidth, event.clientY / frameWindow.innerHeight)) return;
     const intent = commandForInput(readerFramePointerIntent(
       event.clientX,
       event.clientY,
@@ -596,7 +772,11 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
       this.preferences?.interaction.tapZones
     ));
     if (!intent) return true;
-    void this.options.onInputIntent(intent);
+    this.marks.tap(() => {
+      const x = event.x / Math.max(1, this.options.container.clientWidth * devicePixelRatio);
+      const y = event.y / Math.max(1, this.options.container.clientHeight * devicePixelRatio);
+      if (!contentTap(this.comfortInput?.(), this.currentContentDocument(), x, y)) void this.options.onInputIntent?.(intent);
+    });
     return true;
   }
 
@@ -629,12 +809,15 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     if (this.hasUnreadablePage()) return null;
     const totalProgression = readiumTotalProgression(value, this.positions);
     this.latestLocator = value;
-    this.latestPosition = positionReport(this.navigation, value, totalProgression);
+    this.latestPosition = positionReport(this.navigation, value, totalProgression, this.currentContentDocument(), this.requestedAnchor);
     return totalProgression * 100;
   }
 
   async execute(command: ReaderCommand, context: ReaderAdapterOperationContext): Promise<ReaderCommandAck> {
     this.beginOperation(context);
+    ++this.linkSequence;
+    this.heldPosition = null;
+    this.requestedAnchor = undefined;
     this.locationOperation = context.operation;
     if (this.speechTarget) this.followingSpeech = false;
     const navigator = this.navigator;
@@ -664,6 +847,7 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
       } else {
         accepted = await this.navigateWithCallback(navigator, (cb) => navigator.goBackward(false, cb));
       }
+      if (accepted && !this.isScrollMode() && this.navigator === navigator) this.animatePageTurn(direction, navigator);
     } else if (command.type === 'first') accepted = await this.navigateToPosition(navigator, this.startLocator ?? this.positions[0] ?? null);
     else if (command.type === 'last') {
       const last = this.positions.at(-1) ?? null;
@@ -683,6 +867,7 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
       const readium = deserializeReadiumLocator(command.position.locator);
       accepted = await this.navigateToPosition(navigator, readium);
       if (!accepted) throw new Error(LOCATION_RESTORE_FAILED);
+      this.heldPosition = command.position;
     } else if (command.type === 'go-to-href') {
       accepted = await this.navigateToHref(navigator, command.href);
     }
@@ -728,7 +913,10 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
   }
 
   private async navigateToPosition(navigator: EpubNavigator, target: Locator | null) {
-    if (!target) return false;
+    if (!target || !findReadiumPublicationResource(navigator.publication.readingOrder.items, [target.href])) return false;
+    const anchor = fragmentId(target.href) || target.locations.fragments?.find((id) => !id.includes('(') && !id.includes('='));
+    this.requestedAnchor = anchor;
+    if (anchor && !target.locations.fragments.length) target = target.copyWithLocations({ fragments: [anchor] });
     // Readium 2.8 acknowledges progression 0 without moving a reused frame.
     // Only an active reader can be reusing the visible chapter. Leave initial
     // positioning, layout rebuilds and explicit publication anchors to Readium.
@@ -741,7 +929,12 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     const destination = chapterStart
       ? target.copyWithLocations({ otherLocations: new Map([['cssSelector', 'body']]) })
       : target;
-    return this.navigateWithCallback(navigator, (callback) => navigator.go(destination, false, callback));
+    const accepted = await this.navigateWithCallback(navigator, (callback) => navigator.go(destination, false, callback));
+    if (!accepted || !samePublicationResource(navigator.currentLocator.href, target.href)) return false;
+    if (this.reflowable && !readerLocatorAnchorExists(
+      this.currentContentDocument(), anchor ? [anchor] : [], locations.otherLocations?.get('cssSelector')
+    )) return false;
+    return !this.hasUnreadablePage();
   }
 
   private async navigateWithCallback(
@@ -780,19 +973,27 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
       }
       return false;
     }
-    const fragment = hrefFragment(resolved) || hrefFragment(candidate);
-    const target = new Locator({ href: `${bareHref(match.href)}${fragment}`, type: match.type ?? navigator.currentLocator.type });
+    const fragment = fragmentId(resolved) || fragmentId(candidate);
+    const target = new Locator({
+      href: bareHref(match.href), type: match.type ?? navigator.currentLocator.type,
+      locations: new LocatorLocations({ fragments: fragment ? [fragment] : [] })
+    });
     return this.navigateToPosition(navigator, target);
   }
 
-  async applyPreferences(preferences: ReaderPreferences, context: ReaderAdapterOperationContext) {
+  async applyPreferences(requested: ReaderPreferences, context: ReaderAdapterOperationContext) {
     this.beginOperation(context);
     const navigator = this.navigator;
     if (!navigator) return this.failOperation(context, 'READIUM_NOT_READY');
-    if (this.preferences && JSON.stringify({ ...this.preferences, speech: undefined }) === JSON.stringify({ ...preferences, speech: undefined })) {
+    const preferences = publicationPreferences(navigator.publication, requested);
+    const renderKey = (p: ReaderPreferences) => JSON.stringify({ ...p, speech: undefined, display: undefined,
+      interaction: undefined, epub: { ...p.epub, comfort: undefined } });
+    if (this.preferences && renderKey(this.preferences) === renderKey(preferences)
+      && this.resolvedFontFamily === this.fontKey(preferences)) {
       this.preferences = preferences;
       return this.ack(context.operation, true);
     }
+    if (this.reflowable) this.heldPosition ??= this.latestPosition;
     const textLayoutChanged = this.preferences?.epub.writingMode !== preferences.epub.writingMode
       || this.preferences?.epub.readingProgression !== preferences.epub.readingProgression;
     if (textLayoutChanged && navigator.publication.metadata.layout !== Layout.fixed) {
@@ -824,7 +1025,9 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     if (!previous || !navigator) return this.failOperation(context, 'READIUM_NOT_READY');
     const generation = this.currentGeneration();
     const publication = navigator.publication;
-    const current = this.latestLocator ?? navigator.currentLocator;
+    const current = this.heldPosition
+      ? deserializeReadiumLocator(this.heldPosition.locator)
+      : this.latestLocator ?? navigator.currentLocator;
     // Readium fixes script direction at construction. Retain the decoded
     // publication, resource URLs, TOC and positions for this reading session.
     const mount = async (next: ReaderPreferences) => {
@@ -868,6 +1071,8 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
       this.pendingFrameCapture.window.cancelAnimationFrame(this.pendingFrameCapture.requestId);
       this.pendingFrameCapture = null;
     }
+    this.marks.bind(undefined);
+    this.onSelection?.(null);
     this.frameControllers.forEach((controller) => controller.abort());
     this.frameControllers.clear();
     this.viewportObserver?.disconnect();
@@ -892,8 +1097,13 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     ));
   }
 
+  private fontKey(preferences: ReaderPreferences) {
+    return (this.options.assetRevision?.() ?? 0) + ':' + epubStyleKey(preferences);
+  }
+
   private async resolveFont(preferences: ReaderPreferences, signal: AbortSignal) {
-    if (this.resolvedFont && this.resolvedFontFamily === preferences.epub.fontFamily) return;
+    const key = this.fontKey(preferences);
+    if (this.resolvedFont && this.resolvedFontFamily === key) return;
     this.fontController?.abort();
     const controller = new AbortController();
     this.fontController = controller;
@@ -902,7 +1112,7 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
       : signal;
     const ownerDocument = this.options.container.ownerDocument;
     const ownerWindow = ownerDocument.defaultView;
-    const next = await resolveEpubFont(preferences.epub.fontFamily, {
+    const next = await resolveEpubStyle(preferences, this.options.userId, {
       signal: combinedSignal,
       fontSet: ownerDocument.fonts,
       FontFace: ownerWindow?.FontFace,
@@ -911,12 +1121,12 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
       revokeObjectURL: (url) => URL.revokeObjectURL(url)
     });
     if (combinedSignal.aborted) {
-      next.embedded?.release?.();
+      next.release?.();
       throw new DOMException('The operation was aborted', 'AbortError');
     }
-    this.resolvedFont?.embedded?.release?.();
+    this.resolvedFont?.release?.();
     this.resolvedFont = next;
-    this.resolvedFontFamily = preferences.epub.fontFamily;
+    this.resolvedFontFamily = key;
     if (this.fontController === controller) this.fontController = null;
   }
 
@@ -942,6 +1152,7 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
       const signature = JSON.stringify(resolveReadiumViewportPresentation(preferences, width));
       if (signature === this.viewportSignature) return;
       this.viewportSignature = signature;
+      if (this.reflowable) this.heldPosition ??= this.latestPosition;
       const sequence = ++this.resizeSequence;
       this.resizePresentationInFlight = true;
       void navigator.submitPreferences(new EpubPreferences(
@@ -957,12 +1168,13 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
   }
 
   async dispose() {
+    this.pageFeedback?.cancel();
     if (!this.markDisposed()) return;
     this.resizeSequence += 1;
     this.resizePresentationInFlight = false;
     this.fontController?.abort();
     this.fontController = null;
-    this.resolvedFont?.embedded?.release?.();
+    this.resolvedFont?.release?.();
     this.resolvedFont = null;
     this.resolvedFontFamily = null;
     this.keyboardNavigation.reset();
@@ -980,6 +1192,7 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     this.startLocator = null;
     this.latestLocator = null;
     this.latestPosition = null;
+    this.heldPosition = null;
     this.locationOperation = null;
     this.presentationOperation = null;
   }

@@ -228,8 +228,7 @@ for (const fixture of fixtures) {
     if (!frameBounds) throw new Error('LOCAL_READER_FRAME_BOUNDS_MISSING');
     await page.mouse.click(frameBounds.x + frameBounds.width / 2, frameBounds.y + frameBounds.height / 2);
     await page.getByRole('button', { name: '目录' }).click();
-    const chapterSection = page.locator('[data-reader-panel-surface="true"] section').filter({ hasText: '章节' }).last();
-    const chapterButtons = chapterSection.locator('button');
+    const chapterButtons = page.locator('[data-reader-contents-list] button[data-reader-navigation-level]:enabled');
     await expect(chapterButtons).not.toHaveCount(0);
     await chapterButtons.last().click();
 
@@ -314,4 +313,47 @@ for (const format of ['txt', 'mobi'] as const) {
     await expect(error).toHaveAttribute('data-reader-error-code', /WASM/);
     await expect(page.locator('[data-reader-shell="v3"] iframe')).toHaveCount(0);
   });
+}
+
+if (process.env.READER_PWA_ORIGIN) {
+  for (const fixture of fixtures) {
+    test(`production reader service worker cold offline ${fixture.format}`, async ({ page, context }) => {
+      const bytes = await readFile(resolve(process.cwd(), '../..', fixture.path));
+      const requests: string[] = [];
+      const url = `/reader/${fixture.format}-local-resource`;
+      await installFixtureRoutes(page, fixture, bytes, requests);
+      await page.goto(url);
+      const opened = await visibleReaderFrame(page);
+      const text = await opened.contentFrame().locator('body').innerText();
+      await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+      await revealReaderControls(page);
+      await page.getByRole('button', { name: '阅读设置', exact: true }).click();
+      await expect(page.locator('#reader-panel-title')).toHaveText('设置');
+      await expect(page.getByText('原文件已完整保存在本机')).toHaveCount(0);
+      await expect(page.getByText('本机暂时无法离线打开此书')).toHaveCount(0);
+      await page.close();
+      await context.setOffline(true);
+      const cold = await context.newPage();
+      const failures: string[] = [];
+      cold.on('pageerror', (error) => failures.push(error.message));
+      cold.on('requestfailed', (request) => {
+        if (request.url().includes('/_next/static/') || request.url().includes('/vendor/')) failures.push(request.url());
+      });
+      await cold.goto(url, { waitUntil: 'domcontentloaded' });
+      await expect.poll(() => cold.locator('[data-reader-shell] iframe:visible').count()
+        .then((frames) => ({ frames: frames > 0, failures }))).toEqual({ frames: true, failures: [] });
+      const reopened = await visibleReaderFrame(cold);
+      await expect.poll(() => reopened.contentFrame().locator('body').innerText()).toBe(text);
+      // Search the cached original through the reader, with no server or derived text index.
+      const sample = text.match(/[\p{L}\p{N}]{2,12}/u)?.[0];
+      expect(sample).toBeTruthy();
+      await revealReaderControls(cold);
+      await cold.getByRole('button', { name: '搜索本书' }).click();
+      await cold.getByPlaceholder('搜索书中内容').fill(sample!);
+      await expect(cold.locator('[data-reader-result] mark').first()).toContainText(sample!);
+      await cold.locator('[data-reader-result]').first().click();
+      await expect(cold.getByRole('button', { name: '返回原位置' })).toBeVisible();
+      expect(failures).toEqual([]);
+    });
+  }
 }

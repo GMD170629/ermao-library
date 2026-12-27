@@ -19,6 +19,8 @@ internal class AndroidReaderPreferencesStore(
     private val preferences = context.applicationContext.getSharedPreferences("reader_preferences", Context.MODE_PRIVATE)
     private val key = "reader-${sha256("$serverIdentity\u0000$userId")}"
 
+    val styleAssets = AndroidReaderStyleAssets(context, key)
+
     fun load(): ReaderPreferences = synchronized(legacySpeech ?: this) {
         val stored = preferences.getString(key, null)
         val decoded = stored?.let {
@@ -27,7 +29,13 @@ internal class AndroidReaderPreferencesStore(
         // Legacy preferences were device-wide. Claim them once, only for an authenticated store.
         val legacy = legacySpeech?.all.orEmpty()
         val migrated = decoded.importLegacySpeech(legacy)
-        val result = migrated ?: decoded
+        val loaded = migrated ?: decoded
+        // Retire only the voices shipped in the earlier reader preview.
+        val result = when (loaded.speech.voice?.id) {
+            "aishell3:0", "aishell3:1", "aishell3:4", "aishell3:6",
+            "ermao:deep", "ermao:warm", "ermao:bright" -> loaded.copy(speech = loaded.speech.copy(voice = null))
+            else -> loaded
+        }
         if (migrated != null || (stored != null && ReaderPreferencesJson.encode(result) != stored)) save(result)
         if (migrated != null) legacySpeech?.edit {
             remove("speed")
@@ -37,17 +45,22 @@ internal class AndroidReaderPreferencesStore(
         result
     }
 
-    fun save(value: ReaderPreferences) {
+    fun loadLayers() = preferences.getString("$key:layers-v6", null)
+
+    fun save(value: ReaderPreferences, layers: String? = null) {
         val encodedPreferences = ReaderPreferencesJson.encode(value)
         try {
-            preferences.edit(commit = true) { putString(key, encodedPreferences) }
+            check(preferences.edit().apply {
+                putString(key, encodedPreferences)
+                if (layers != null) putString("$key:layers-v6", layers)
+            }.commit())
         } catch (error: RuntimeException) {
             throw ReaderPreferenceSaveFailure(error)
         }
         if (preferences.getString(key, null) != encodedPreferences) throw ReaderPreferenceSaveFailure()
     }
 
-    fun reset(): ReaderPreferences = ReaderPreferences().also(::save)
+    fun reset(): ReaderPreferences = ReaderPreferences().also { save(it) }
 
     private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
         .digest(value.toByteArray(Charsets.UTF_8))

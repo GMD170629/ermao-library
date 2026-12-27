@@ -15,6 +15,9 @@ data class ReaderBookmarkSyncResponse(
 }
 
 interface ReaderBookmarkSyncPort {
+    val preferences: ReaderPreferenceSyncPort? get() = null
+    val notes: ReaderNoteSyncPort? get() = null
+
     suspend fun load(target: ReaderBookmarkSyncTarget): ReaderBookmarkSyncResponse
 
     suspend fun replace(

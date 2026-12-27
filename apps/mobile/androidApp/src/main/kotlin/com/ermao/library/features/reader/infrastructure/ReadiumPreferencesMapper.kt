@@ -12,6 +12,9 @@ import com.ermao.library.shared.modules.reader.ReaderReadingProgression as Share
 import com.ermao.library.shared.modules.reader.ReaderSpreadMode
 import com.ermao.library.shared.modules.reader.ReaderTextAlignment
 import com.ermao.library.shared.modules.reader.ReaderTheme
+import com.ermao.library.shared.modules.reader.ReaderIllustrationFilter
+import com.ermao.library.shared.modules.reader.ReaderStyleLibrary
+import org.readium.r2.navigator.preferences.ImageFilter
 import com.ermao.library.shared.modules.reader.ReaderWritingMode
 import org.readium.r2.navigator.epub.EpubPreferences
 import org.readium.r2.navigator.preferences.Color
@@ -29,12 +32,17 @@ internal class ReadiumPreferencesMapper(private val resources: Resources) {
         supportsTextLayout: Boolean,
     ): EpubPreferences {
         val epub = preferences.epub
-        val theme = effectiveTheme(preferences)
+        val theme = if (supportsTextLayout) effectiveTheme(preferences)
+            else preferences.appearance.resolvedTheme(systemDark)
+        val design = if (supportsTextLayout) epub.design else null
+        val custom = ReaderStyleLibrary.active(epub.personal, theme).takeIf { supportsTextLayout }
         val colors = if (preferences.appearance.eInk) {
             ThemeColors(GeneratedDesignTokens.Reader.EInk.Canvas, GeneratedDesignTokens.Reader.EInk.TextPrimary)
-        } else theme.colors
+        } else custom?.let { ThemeColors(it.background, it.color) } ?: theme.colors
         return EpubPreferences(
-            backgroundColor = color(colors.background),
+            backgroundColor = if (supportsTextLayout && !preferences.appearance.eInk &&
+                (ReaderStyleLibrary.texture(epub.personal, custom) != "none" || ReaderStyleLibrary.paperImage(epub.personal, custom).isNotEmpty())
+            ) Color(android.graphics.Color.TRANSPARENT) else color(colors.background),
             columnCount = when (epub.spreadMode) {
                 ReaderSpreadMode.Auto -> ColumnCount.AUTO
                 ReaderSpreadMode.Single -> ColumnCount.ONE
@@ -43,9 +51,18 @@ internal class ReadiumPreferencesMapper(private val resources: Resources) {
             fontFamily = fontFamily(epub.fontFamily),
             fontSize = epub.fontSize / READIUM_CSS_ROOT_FONT_SIZE,
             fontWeight = epub.fontWeight / NORMAL_FONT_WEIGHT,
+            hyphens = design?.hyphens,
+            ligatures = design?.ligatures,
+            wordSpacing = design?.wordSpacing,
+            typeScale = design?.headingScale?.takeIf { it > 0 },
+            imageFilter = if (theme == ReaderTheme.Night || theme == ReaderTheme.Black) when (design?.imageFilter) {
+                ReaderIllustrationFilter.Darken -> ImageFilter.DARKEN
+                ReaderIllustrationFilter.Invert -> ImageFilter.INVERT
+                else -> null
+            } else null,
             lineHeight = epub.lineHeight,
             letterSpacing = epub.letterSpacing.coerceAtLeast(0.0),
-            pageMargins = when (epub.pageMargin) {
+            pageMargins = if (design?.customMargins == true) 0.0 else when (epub.pageMargin) {
                 ReaderPageMargin.Narrow -> 0.5
                 ReaderPageMargin.Standard -> 1.0
                 ReaderPageMargin.Wide -> 1.5
@@ -62,6 +79,8 @@ internal class ReadiumPreferencesMapper(private val resources: Resources) {
             textAlign = when (epub.typography.textAlign) {
                 ReaderTextAlignment.PublisherDefault -> null
                 ReaderTextAlignment.Start -> TextAlign.START
+                ReaderTextAlignment.Center -> TextAlign.CENTER
+                ReaderTextAlignment.Right -> TextAlign.RIGHT
                 ReaderTextAlignment.Justify -> TextAlign.JUSTIFY
             },
             textColor = color(colors.foreground),
@@ -74,9 +93,11 @@ internal class ReadiumPreferencesMapper(private val resources: Resources) {
         )
     }
 
+    val systemDark: Boolean get() = resources.configuration.isNightMode
+
     fun effectiveTheme(preferences: ReaderPreferences): ReaderTheme =
         if (preferences.appearance.eInk) ReaderTheme.Day
-        else preferences.appearance.resolvedTheme(resources.configuration.isNightMode)
+        else ReaderStyleLibrary.theme(preferences, systemDark)
 
     fun speechHighlight(preferences: ReaderPreferences): Int {
         val accent = if (preferences.appearance.eInk) GeneratedDesignTokens.Reader.EInk.Accent

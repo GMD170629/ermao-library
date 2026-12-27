@@ -1,4 +1,4 @@
-// Generated from packages/design-contracts/visual-tokens.json v1.3.0 sha256:14d2652e5117178607b7054011809e0f2121580ddc27ba9bbf3ea81ad6bd9452. Do not edit.
+// Generated from packages/design-contracts/visual-tokens.json v1.4.0 sha256:b343dd88f802fd8832bd34e2018061fea934bbd3cca3bae356a67ee4eb11f68c. Do not edit.
 export const visualTokens = {
     "accessibility": {
         "minimumTouchTarget": {
@@ -61,8 +61,18 @@ export const visualTokens = {
             "navigationHeight": 76,
             "notesPanelHeight": 560,
             "outerRadius": 26.4,
+            "settingCheckSize": 15,
+            "settingChevronSize": 13,
+            "settingIconSize": 18,
+            "settingLabelSize": 15,
+            "settingRowHeight": 52,
+            "settingSegmentHeight": 34,
+            "settingSwitchHeight": 21,
+            "settingSwitchWidth": 38,
+            "settingTitleSize": 17,
+            "settingValueSize": 14,
             "settingsPanelHeight": 624,
-            "themeSwatchSize": 28,
+            "themeSwatchSize": 22,
             "tocPanelHeight": 672,
             "topClearance": 72
         },
@@ -81,7 +91,7 @@ export const visualTokens = {
             "verticalInset": 8
         }
     },
-    "contractVersion": "1.3.0",
+    "contractVersion": "1.4.0",
     "radii": {
         "control": 12,
         "coverCompact": 8,

@@ -226,6 +226,7 @@ test('comic keeps the selected physical page through spread, direction, fit and 
   await expectComicPixel(page, 1, [240, 128, 32, 255]);
   await page.locator('[data-comic-view="true"]').click();
   await page.getByRole('button', { name: '阅读设置', exact: true }).click();
+  await page.getByRole('button', { name: '排版', exact: true }).click();
   const choose = async (group: string, option: string) => {
     const button = page.getByRole('group', { name: group, exact: true })
       .getByRole('button', { name: option, exact: true });
@@ -276,7 +277,9 @@ test('comic fills the mobile reading area and keeps status and controls above th
   const consoleSurface = page.locator('[data-reader-console-surface]');
   await expect.poll(() => consoleSurface.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(844 - 34);
   await page.getByRole('button', { name: '阅读设置', exact: true }).click();
+  await page.getByRole('button', { name: '排版', exact: true }).click();
   await page.getByRole('group', { name: '阅读方式' }).getByRole('button', { name: '竖向连续' }).click();
+  await page.getByRole('button', { name: '返回阅读设置' }).click();
   await page.getByRole('button', { name: '关闭面板', exact: true }).click();
   await page.mouse.click(195, 422);
   await expect(page.locator('[data-reader-controller="bottom-console"]')).toHaveCSS('opacity', '0');

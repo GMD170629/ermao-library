@@ -14,7 +14,7 @@ import { withBasePath } from '../../../lib/base-path';
 import type { ReaderAssetSummary } from '../../../generated/reader-v5';
 import { fetchLibraryResource } from '../../books/public';
 import { parseReaderV5PositionReport, parseReaderV5ProgressSnapshot, type ReaderV5ProgressSnapshot } from '../../../lib/reader';
-import type { ReaderBookmark } from './bookmarks';
+import { parseReaderBookmarks, type ReaderBookmark } from './bookmarks';
 import {
   rejectReaderSafety,
   type ReaderSafetyFailure
@@ -70,6 +70,7 @@ type ReaderBootstrapAsset = Readonly<Pick<ReaderAssetSummary, 'id' | 'role' | 'm
 
 export type ReaderBootstrap = Readonly<{
   requestedChapterKey?: string;
+  offlineAuthorizationVersion?: number;
   schemaVersion: 5;
   userId: string;
   readerType: VisualReaderType;
@@ -265,12 +266,21 @@ export async function fetchReaderBootstrap(resourceId: string, signal: AbortSign
     );
   }
   const data = record(envelope.data);
+  return decodeReaderBootstrap(data, resourceId, signal);
+}
+
+async function decodeReaderBootstrap(
+  data: Record<string, unknown>,
+  resourceId: string,
+  signal: AbortSignal,
+  local?: { original: ReaderOriginalResource; authorizationVersion: number }
+): Promise<ReaderBootstrap> {
   if (data.schemaVersion !== 5) throw new Error('当前客户端不支持该阅读协议');
   const readerType = visualReaderType(data.readerType);
   const resource = mapResource(data.resource);
   const book = record(data.book);
   const bookId = stringValue(book.id).trim();
-  if (!readerType || !resource || !bookId) throw new Error('阅读器启动信息不完整');
+  if (!readerType || !resource || !bookId || resource.id !== resourceId || resource.bookId !== bookId) throw new Error('阅读器启动信息不完整');
   const resourceUrl = stringValue(data.resourceUrl).trim();
   const expectedResourceUrl = `/api/reader/v5/resources/${encodeURIComponent(resource.id)}/publication`;
   if (resourceUrl !== expectedResourceUrl) {
@@ -343,7 +353,7 @@ export async function fetchReaderBootstrap(resourceId: string, signal: AbortSign
   }
   let source: ReaderSource;
   if (readerType === 'reflowable') {
-    const originalResource = await originalResourceDescriptor(resource.id, format as ReflowableFormat, signal);
+    const originalResource = local?.original ?? await originalResourceDescriptor(resource.id, format as ReflowableFormat, signal);
     source = {
       bookId,
       resourceId: resource.id,
@@ -376,6 +386,7 @@ export async function fetchReaderBootstrap(resourceId: string, signal: AbortSign
   return {
     schemaVersion: 5,
     userId: stringValue(data.userId),
+    offlineAuthorizationVersion: local?.authorizationVersion,
     readerType,
     sourceFormat: format,
     book: { id: stringValue(book.id, bookId), title: stringValue(book.title, '未命名图书'), author: nullableString(book.author), coverUrl: nullableString(book.coverUrl) },
@@ -410,20 +421,47 @@ export async function fetchReaderBootstrap(resourceId: string, signal: AbortSign
   };
 }
 
+export function readerOpening(bootstrap: ReaderBootstrap, authorizationVersion: number) {
+  if (bootstrap.source.kind !== 'reflowable') return null;
+  const { userId, book, resource, availableResources, capabilities, sourceFormat } = bootstrap;
+  return {
+    userId, authorizationVersion, schemaVersion: 5, readerType: 'reflowable', sourceFormat,
+    book: { id: book.id, title: book.title, author: book.author }, resource, availableResources, capabilities,
+    original: bootstrap.source.originalResource, progressSnapshot: bootstrap.serverProgressSnapshot
+  };
+}
+
+export async function decodeReaderOpening(value: unknown, signal: AbortSignal) {
+  const data = record(value);
+  const version = numberValue(data.authorizationVersion, -1);
+  const raw = record(data.original);
+  const resourceId = stringValue(raw.resourceId);
+  const sizeBytes = numberValue(raw.sizeBytes, -1);
+  const mtimeMs = numberValue(raw.mtimeMs, -1);
+  const format = parseSupportedReaderSourceFormat(data.sourceFormat);
+  if (!format || readerFormatCapability(format).readerKind !== 'reflowable'
+      || data.readerType !== 'reflowable' || raw.sourceFormat !== format
+      || !stringValue(data.userId) || !Number.isSafeInteger(version) || version < 0
+      || !resourceId || !stringValue(raw.assetId) || !Number.isSafeInteger(sizeBytes) || sizeBytes < 0
+      || !Number.isSafeInteger(mtimeMs) || mtimeMs < 0 || raw.assetVersion !== assetVersion(sizeBytes, mtimeMs)) {
+    throw new ReaderBootstrapError('ORIGINAL_DESCRIPTOR_INVALID', 'ORIGINAL_DESCRIPTOR_INVALID');
+  }
+  const original: ReaderOriginalResource = {
+    resourceId, assetId: stringValue(raw.assetId), sourceFormat: format as ReflowableFormat,
+    sizeBytes, mtimeMs, assetVersion: assetVersion(sizeBytes, mtimeMs),
+    mimeType: stringValue(raw.mimeType), downloadUrl: stringValue(raw.downloadUrl)
+  };
+  return decodeReaderBootstrap({
+    ...data, resourceUrl: `/api/reader/v5/resources/${encodeURIComponent(resourceId)}/publication`
+  }, resourceId, signal, { original, authorizationVersion: version });
+}
+
 export function readerBookmarkFromWire(
   value: unknown,
   _resourceId: string,
   _format: ReflowableFormat | null
 ): ReaderBookmark | null {
-  const item = record(value);
-  const id = stringValue(item.id).trim();
-  const label = stringValue(item.label);
-  const createdAt = stringValue(item.createdAt);
-  const position = parseReaderV5PositionReport(item.position);
-  if (!id || !createdAt || !position) return null;
-  // A v5 bookmark is a complete opaque position. Its presentation is for
-  // labels/sorting only; no legacy ReaderLocation is derived for navigation.
-  return { id, label, createdAt, position };
+  return parseReaderBookmarks([value])?.[0] ?? null;
 }
 
 export function readerBookmarkToWire(entry: ReaderBookmark) {
@@ -436,21 +474,25 @@ export function readerBookmarkToWire(entry: ReaderBookmark) {
   };
 }
 
-export async function fetchReaderBookmarks(resourceId: string, format: ReflowableFormat | null, signal?: AbortSignal): Promise<ReaderBookmark[]> {
+export async function fetchReaderBookmarks(resourceId: string, _format: ReflowableFormat | null, signal?: AbortSignal): Promise<ReaderBookmark[]> {
   const response = await fetch(`/api/reader/v5/resources/${encodeURIComponent(resourceId)}/bookmarks`, { credentials: 'same-origin', cache: 'no-store', signal });
   const payload: unknown = await response.json().catch(() => null);
   const root = record(payload);
   const data = record(root.data);
   if (!response.ok || root.ok !== true || !Array.isArray(data.bookmarks)) throw new Error(stringValue(record(root.error).message, '读取书签失败'));
-  return data.bookmarks.map((item) => readerBookmarkFromWire(item, resourceId, format)).filter((item): item is ReaderBookmark => item !== null);
+  const bookmarksResult = parseReaderBookmarks(data.bookmarks);
+  if (!bookmarksResult) throw new Error('READER_BOOKMARK_RESPONSE_INVALID');
+  return bookmarksResult;
 }
 
-export async function saveReaderBookmarks(resourceId: string, format: ReflowableFormat | null, bookmarks: ReaderBookmark[]): Promise<ReaderBookmark[]> {
+export async function saveReaderBookmarks(resourceId: string, _format: ReflowableFormat | null, bookmarks: ReaderBookmark[], signal?: AbortSignal): Promise<ReaderBookmark[]> {
   const wireBookmarks = bookmarks.map(readerBookmarkToWire);
-  const response = await fetch(`/api/reader/v5/resources/${encodeURIComponent(resourceId)}/bookmarks`, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bookmarks: wireBookmarks }) });
+  const response = await fetch(`/api/reader/v5/resources/${encodeURIComponent(resourceId)}/bookmarks`, { method: 'PUT', signal, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bookmarks: wireBookmarks }) });
   const payload: unknown = await response.json().catch(() => null);
   const root = record(payload);
   const data = record(root.data);
   if (!response.ok || root.ok !== true || !Array.isArray(data.bookmarks)) throw new Error(stringValue(record(root.error).message, '保存书签失败'));
-  return data.bookmarks.map((item) => readerBookmarkFromWire(item, resourceId, format)).filter((item): item is ReaderBookmark => item !== null);
+  const bookmarksResult = parseReaderBookmarks(data.bookmarks);
+  if (!bookmarksResult) throw new Error('READER_BOOKMARK_RESPONSE_INVALID');
+  return bookmarksResult;
 }

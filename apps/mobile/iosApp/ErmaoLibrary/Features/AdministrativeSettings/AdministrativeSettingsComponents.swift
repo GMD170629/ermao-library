@@ -205,40 +205,28 @@ struct ActivityOverlayModifier: ViewModifier {
     @ObservedObject var store: AdministrativeSettingsStore
     @EnvironmentObject private var feedbackPresenter: OperationFeedbackPresenter
     @State private var feedbackEventID: UUID?
-    @State private var presentedNoticeID: UUID?
+    @Environment(\.isCurrentSettingsLayer) private var active
 
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .bottom, spacing: 0) {
-            if let notice = store.notice, notice.style != .success, !notice.presentedInline {
+            if active, let notice = store.notice, notice.style != .success, !notice.presentedInline {
                 AdministrativeNoticeView(notice: notice) { store.replaceNotice(nil) }
             }
         }
         .onChange(of: store.notice?.id, initial: true) { _, _ in
             consumeSuccessNoticeIfReady()
         }
-        .onChange(of: feedbackPresenter.current?.id) { _, _ in
-            consumeSuccessNoticeIfReady()
-        }
-        .onDisappear { clearOwnedFeedback() }
+        .onChange(of: active) { _, _ in consumeSuccessNoticeIfReady() }
     }
 
     private func consumeSuccessNoticeIfReady() {
-        guard let notice = store.notice else { return }
+        guard active, let notice = store.notice else { return }
         guard notice.style == .success else {
             clearOwnedFeedback()
             return
         }
-        guard presentedNoticeID != notice.id else { return }
-        presentedNoticeID = notice.id
-        if let eventID = feedbackPresenter.present(
-            message: notice.message,
-            kind: .success,
-            onDismiss: { [weak store] in
-                guard let store, store.notice?.id == notice.id else { return }
-                store.replaceNotice(nil)
-            }
-        ) {
-            feedbackEventID = eventID
+        if let message = store.takeSuccessNotice()?.message {
+            feedbackEventID = feedbackPresenter.present(message: message, kind: .success)
         }
     }
 

@@ -1,7 +1,5 @@
 package com.ermao.library.features.administrativesettings
 
-import androidx.compose.material3.MaterialTheme
-
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,11 +22,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
+import com.ermao.library.ui.components.LocalWarmPageSheetTitle
 import com.ermao.library.ui.components.SettingsTextField
-import com.ermao.library.ui.components.WarmPageChoice
-import com.ermao.library.ui.components.WarmPageSegmentedControl
+import com.ermao.library.ui.components.WarmSettingsChoice
+import com.ermao.library.ui.components.WarmSettingsChoiceSheet
 import com.ermao.library.ui.components.WarmSettingsIcons
 import com.ermao.library.ui.components.WarmSettingsInlineMessage
+import com.ermao.library.ui.components.WarmSettingsNavigationRow
 import com.ermao.library.ui.components.WarmSettingsValueRow
 import com.ermao.library.ui.theme.WarmPageThemeValues
 
@@ -107,7 +108,7 @@ private fun AdministrativeSettingsRoute.group(): ManagementGroup = when (this) {
     -> ManagementGroup.SystemMaintenance
 }
 
-private fun AdministrativeSettingsRoute.title(): AdministrativeCopy = when (this) {
+internal fun AdministrativeSettingsRoute.title(): AdministrativeCopy = when (this) {
     AdministrativeSettingsRoute.Root -> AdministrativeCopy.Management
     is AdministrativeSettingsRoute.EmailKindle -> when (tab) {
         EmailKindleTab.Kindle -> AdministrativeCopy.SendToKindle
@@ -296,10 +297,13 @@ private fun ColumnScope.KindleSettingsForm(
 ) {
     AdministrativeSection(AdministrativeCopy.KindleRecipient, locale)
     AdministrativeTextField(recipient, onRecipientChanged, AdministrativeCopy.Email, locale)
-    AdministrativeValueRow(AdministrativeCopy.Smtp.text(locale), if (initial.smtpConfigured) AdministrativeCopy.Enabled.text(locale) else AdministrativeCopy.Disabled.text(locale))
+    AdministrativeValueRow(AdministrativeCopy.Smtp.text(locale),
+        if (initial.smtpConfigured) AdministrativeCopy.Enabled.text(locale) else AdministrativeCopy.Disabled.text(locale),
+        icon = WarmSettingsIcons.Server)
     WarmSettingsValueRow(
         AdministrativeCopy.SenderEmail.text(locale),
         initial.senderEmail.trim().takeIf(String::isNotEmpty) ?: AdministrativeCopy.NotConfigured.text(locale),
+        icon = WarmSettingsIcons.Smtp,
     )
 }
 
@@ -325,7 +329,7 @@ private fun ColumnScope.SmtpSettingsForm(
         SmtpEncryption.entries,
         form.encryption,
         { onFormChanged(form.copy(encryption = it)) },
-        locale,
+        locale, parent = AdministrativeCopy.Smtp.text(locale),
     ) {
         when (it) {
             SmtpEncryption.None -> if (locale == AdministrativeLocale.ZhCn) "无" else "None"
@@ -414,28 +418,31 @@ internal fun <T> EnumChoiceRow(
     onSelect: (T) -> Unit,
     locale: AdministrativeLocale,
     enabled: Boolean = true,
+    parent: String? = LocalWarmPageSheetTitle.current,
     valueText: (T) -> String,
 ) {
-    val theme = WarmPageThemeValues
-    androidx.compose.foundation.layout.Column(
-        Modifier.fillMaxWidth().padding(
-            horizontal = theme.components.settings.horizontalInset,
-            vertical = theme.components.settings.verticalInset,
-        ),
-        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(theme.spacing.one),
-    ) {
-        Text(
-            text = label.text(locale),
-            style = theme.typography.label,
-            color = theme.colors.textSecondary,
-        )
-        WarmPageSegmentedControl(
-            options = values.map { value -> WarmPageChoice(value, valueText(value)) },
-            selected = selected,
-            onSelect = onSelect,
-            enabled = enabled,
-            showSelectionIcon = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
+    val title = label.text(locale)
+    val icon = when (label) {
+        AdministrativeCopy.Encryption -> WarmSettingsIcons.Security
+        AdministrativeCopy.InterfaceLanguage -> WarmSettingsIcons.Language
+        AdministrativeCopy.Role -> WarmSettingsIcons.Administration
+        AdministrativeCopy.AccountStatus -> WarmSettingsIcons.Account
+        else -> WarmSettingsIcons.Users
     }
+    var choosing by remember(label) { mutableStateOf(false) }
+    WarmSettingsNavigationRow(
+        title = title, status = valueText(selected), icon = icon, enabled = enabled,
+        onClick = { choosing = true },
+        modifier = Modifier.testTag("administrative-choice-${label.name}"),
+    )
+    AdministrativeDivider(afterIcon = true)
+    if (choosing) WarmSettingsChoiceSheet(
+        title = title,
+        options = values.mapIndexed { index, item ->
+            WarmSettingsChoice("${label.name}-$index", item, valueText(item), enabled = enabled, icon = icon)
+        },
+        selected = selected, onSelect = onSelect,
+        onDismissRequest = { choosing = false },
+        parentLabel = parent,
+    )
 }

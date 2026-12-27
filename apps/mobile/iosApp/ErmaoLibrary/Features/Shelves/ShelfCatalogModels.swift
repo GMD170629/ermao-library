@@ -9,6 +9,10 @@ struct ShelfPreview: Identifiable, Equatable, Sendable {
     let author: String?
     let cover: CoverReference?
     let progress: Double
+
+    var book: BookCard {
+        BookCard(id: id, title: title, author: author, cover: cover, progress: progress)
+    }
 }
 
 struct ShelfCatalogItem: Identifiable, Equatable, Sendable {
@@ -33,12 +37,18 @@ struct ShelfCreateDraft: Sendable {
     var description = ""
     var isCollection = false
     var memberIDs: Set<String> = []
+    var submission: ShelfCreateDraft {
+        var input = self
+        if !isCollection { input.memberIDs.removeAll() }
+        return input
+    }
     var isValid: Bool { !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
 protocol ShelfCatalogClient: Sendable {
     func catalog(context: ContentRequestContext) async throws -> [ShelfCatalogItem]
-    func detail(context: ContentRequestContext, shelfID: String, page: Int) async throws -> ShelfCatalogDetail
+    func detail(context: ContentRequestContext, shelfID: String, page: Int,
+                sort: LibrarySort?, status: LibraryReadingStatus?) async throws -> ShelfCatalogDetail
     func create(context: ContentRequestContext, draft: ShelfCreateDraft) async throws -> String
 }
 

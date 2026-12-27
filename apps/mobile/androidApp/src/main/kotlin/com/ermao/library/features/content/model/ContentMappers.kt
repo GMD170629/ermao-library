@@ -138,13 +138,6 @@ fun Resource.toUiContent(selected: Boolean = false): ResourceContent = ResourceC
     selected = selected,
 )
 
-fun ContentSort.toShared(): com.ermao.library.shared.modules.library.LibrarySort = when (this) {
-    ContentSort.RecentAdded -> com.ermao.library.shared.modules.library.LibrarySort.RecentlyAdded
-    ContentSort.RecentReading -> com.ermao.library.shared.modules.library.LibrarySort.RecentlyRead
-    ContentSort.Title -> com.ermao.library.shared.modules.library.LibrarySort.Title
-    ContentSort.Author -> com.ermao.library.shared.modules.library.LibrarySort.Author
-}
-
 fun LibraryScope.toFacetKind(): com.ermao.library.shared.modules.library.domain.FacetKind =
     if (this == LibraryScope.Series) {
         com.ermao.library.shared.modules.library.domain.FacetKind.Series
