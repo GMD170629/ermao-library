@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.edit
 import com.ermao.library.shared.modules.auth.domain.PrivateDataNamespace
 import com.ermao.library.shared.modules.library.BookDisplayPreference
 import com.ermao.library.shared.modules.library.BookDisplayPreferences
@@ -26,7 +27,7 @@ fun rememberBookDisplayStore(namespace: PrivateDataNamespace, shelfId: String? =
             override fun read() = BookDisplayPreferences.decode(preferences.getString(key, null), shelfId != null)
 
             override fun save(value: BookDisplayPreference) {
-                preferences.edit().putString(key, BookDisplayPreferences.encode(value.sort, value.viewMode)).apply()
+                preferences.edit { putString(key, BookDisplayPreferences.encode(value.sort, value.viewMode)) }
             }
         }
     }

@@ -1,32 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="reader_comfort_scope">Apply to</string>
-    <string name="reader_comfort_apply">Apply new changes to</string>
-    <string name="reader_comfort_all_hint">Changes apply to all books except for settings kept on this device.</string>
-    <string name="reader_comfort_book_hint">Changes apply to this book only.</string>
-    <string name="reader_comfort_device_hint">Changes apply only to the current screen on this device.</string>
-    <string name="reader_comfort_session_hint">Changes are cleared when you leave the reader.</string>
-    <string name="reader_comfort_promote">Apply this layout to all books</string>
     <string name="reader_device_sync_short">Sync</string>
     <string name="reader_device_selection">Choose settings</string>
     <string name="reader_comfort_sync">Sync reading settings</string>
-    <string name="reader_comfort_files">Sync fonts and background files</string>
-    <string name="reader_comfort_cross">Sync across devices</string>
-    <string name="reader_comfort_sync_hint">Load account and book settings when enabled. Brightness and other device settings stay local.</string>
-    <string name="reader_comfort_files_hint">When off, only your choices sync. Missing fonts use a local substitute.</string>
-    <string name="reader_comfort_saved">Synced</string>
-    <string name="reader_comfort_busy">Syncing…</string>
     <string name="reader_comfort_waiting">Saved on this device. Waiting to sync.</string>
     <string name="reader_comfort_retry">Retry</string>
-    <string name="reader_comfort_independent">Device overrides</string>
-    <string name="reader_comfort_independent_hint">Selected groups use this screen’s settings. Deselect a group to follow global settings.</string>
-    <string name="reader_comfort_reset_session">Clear session changes</string>
-    <string name="reader_comfort_reset_book">Reset this book</string>
-    <string name="reader_comfort_reset_device">Reset this device</string>
-    <string name="reader_comfort_reset_global">Reset global settings</string>
-    <string name="reader_comfort_confirm">Confirm</string>
     <string name="reader_comfort_cancel">Cancel</string>
-    <string name="reader_comfort_light">Brightness</string>
     <string name="reader_comfort_system">Use system brightness</string>
     <string name="reader_brightness_auto">System</string>
     <string name="reader_comfort_edge">Swipe the left edge to adjust brightness</string>
@@ -67,7 +46,7 @@
     <string name="reader_comfort_custom">Custom</string>
     <string name="reader_device_hint">Choose a device to see which settings you can copy.</string>
     <string name="reader_device_empty_hint">Open the reader on another device with the same account, then refresh the list.</string>
-    <string name="reader_device_selected">%1$d selected</string>
+    <string name="reader_device_selected">Selected (%1$d)</string>
     <string name="reader_device_scope">Only selected settings will change on this device.</string>
     <string name="reader_device_none">Deselect all</string>
     <string name="reader_device_refresh">Refresh</string>

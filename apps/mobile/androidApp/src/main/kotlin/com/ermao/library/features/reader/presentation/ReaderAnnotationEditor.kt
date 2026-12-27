@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.platform.LocalResources
 import com.ermao.library.ui.components.WarmPageActionMenu
 import com.ermao.library.ui.components.WarmPageMenuAction
 import androidx.compose.material3.FilterChip
@@ -121,11 +122,12 @@ internal fun ReaderExcerptHost(
     onLocate: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var picture by remember(tools) { mutableStateOf<ReaderExcerptRequest?>(null) }
     val request by tools.request.collectAsStateWithLifecycle()
     fun feedback(message: Int, kind: OperationFeedbackKind = OperationFeedbackKind.Success) {
-        scope.launch { snackbar.showFeedback(context.getString(message), kind) }
+        scope.launch { snackbar.showFeedback(resources.getString(message), kind) }
     }
     fun perform(excerpt: ReaderExcerptRequest) {
         val value = excerpt.value
@@ -134,8 +136,8 @@ internal fun ReaderExcerptHost(
                 val id = ReaderMarks.newId()
                 if (tools.save(id, value)) scope.launch {
                     val result = snackbar.showFeedback(
-                        context.getString(R.string.reader_notes_marked), OperationFeedbackKind.Action,
-                        context.getString(R.string.reader_notes_edit_action),
+                        resources.getString(R.string.reader_notes_marked), OperationFeedbackKind.Action,
+                        resources.getString(R.string.reader_notes_edit_action),
                         actionIcon = Icons.Default.Edit,
                     )
                     if (result == SnackbarResult.ActionPerformed) {

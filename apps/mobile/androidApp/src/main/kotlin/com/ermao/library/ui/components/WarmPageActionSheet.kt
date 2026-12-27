@@ -67,8 +67,8 @@ internal val LocalWarmPageSheetTitle = compositionLocalOf<String?> { null }
 fun WarmPageActionSheet(
     title: String,
     onDismiss: () -> Unit,
-    parentLabel: String? = LocalWarmPageSheetTitle.current,
     modifier: Modifier = Modifier,
+    parentLabel: String? = LocalWarmPageSheetTitle.current,
     expanded: Boolean = false,
     closeLabel: String = stringResource(R.string.close_action),
     closeTag: String = "settings-action-close",
@@ -195,7 +195,7 @@ fun WarmPageConfirmationSheet(
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
     val theme = WarmPageThemeValues
-    WarmPageActionSheet(title, onDismiss, parentLabel, dismissEnabled = !busy) {
+    WarmPageActionSheet(title, onDismiss, parentLabel = parentLabel, dismissEnabled = !busy) {
         val cancel = LocalWarmPageModalSheetDismiss.current ?: onDismiss
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(theme.spacing.one)) {
             Column(

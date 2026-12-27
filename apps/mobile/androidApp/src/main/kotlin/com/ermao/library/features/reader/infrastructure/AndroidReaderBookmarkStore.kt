@@ -126,7 +126,8 @@ internal class AndroidReaderNoteStorage(context: Context, namespace: ReaderSyncN
     private val prefix = "notes:" + namespace.stableKey.sha256() + ":"
     override fun read(resourceId: String) = preferences.getString(prefix + resourceId, null)
     override fun save(resourceId: String, payload: String): Boolean =
-        preferences.edit().putString(prefix + resourceId, payload).commit()
+        preferences.commitReaderData { putString(prefix + resourceId, payload) }
+
     override fun all() = preferences.all.mapNotNull { (key, value) -> if (key.startsWith(prefix)) value as? String else null }
 }
 

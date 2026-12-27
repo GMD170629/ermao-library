@@ -78,6 +78,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.toColorInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -110,7 +111,7 @@ import java.util.Date
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
-internal fun noteColor(value: String) = Color(android.graphics.Color.parseColor(ReaderMarks.tint(value)))
+internal fun noteColor(value: String) = Color(ReaderMarks.tint(value).toColorInt())
 
 internal fun noteLabel(value: String): Int = when (value) {
     "yellow" -> R.string.reader_notes_yellow
@@ -414,6 +415,7 @@ internal fun ColumnScope.ReaderAnnotationList(
 ) {
     val theme = WarmPageThemeValues
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
     var color by rememberSaveable { mutableStateOf("") }
@@ -466,7 +468,7 @@ internal fun ColumnScope.ReaderAnnotationList(
     ) {
         deleting = false
         if (tools.remove(selection.map { it.id })) chosen = null
-        else scope.launch { snackbar.showFeedback(context.getString(R.string.reader_notes_failure), OperationFeedbackKind.Failure) }
+        else scope.launch { snackbar.showFeedback(resources.getString(R.string.reader_notes_failure), OperationFeedbackKind.Failure) }
     }
     val chapterCounts = remember(filtered) { filtered.groupingBy { it.value.chapter }.eachCount() }
     val list = rememberLazyListState()

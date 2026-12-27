@@ -32,17 +32,13 @@
     <string name="reader_style_themename">主题名称</string>
     <string name="reader_style_day">日间主题</string>
     <string name="reader_style_night">夜间主题</string>
-    <string name="reader_style_texture">纸张纹理</string>
     <string name="reader_style_remove">从本机删除这项内容？</string>
     <string name="reader_style_invalid">无法导入，请检查文件和本机存储空间。</string>
-    <string name="reader_style_failed">保存失败，请重试。</string>
     <string name="reader_style_notready">此书暂时无法离线打开</string>
     <string name="reader_style_hue">色相</string>
     <string name="reader_style_saturation">饱和度</string>
     <string name="reader_style_brightness">明度</string>
-    <string name="reader_style_hex">颜色值</string>
     <string name="reader_style_apply">应用</string>
-    <string name="reader_style_colorhint">请输入类似 #F6F0E4 的颜色值</string>
     <string name="reader_textures">纸张纹理</string>
     <string name="reader_backgrounds">背景</string>
     <string name="reader_style_theme_image">主题背景图</string>

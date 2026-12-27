@@ -248,7 +248,7 @@ internal fun ReaderSettingAction(
 
 @Composable
 internal fun ReaderSettingLink(
-    id: String, label: String, summary: String = "", modifier: Modifier = Modifier, enabled: Boolean = true,
+    id: String, label: String, summary: String, modifier: Modifier = Modifier, enabled: Boolean = true,
     description: String? = null, onClick: () -> Unit,
 ) {
     val theme = WarmPageThemeValues

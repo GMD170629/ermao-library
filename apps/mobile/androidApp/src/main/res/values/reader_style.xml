@@ -32,17 +32,13 @@
     <string name="reader_style_themename">Theme name</string>
     <string name="reader_style_day">Day theme</string>
     <string name="reader_style_night">Night theme</string>
-    <string name="reader_style_texture">Texture</string>
     <string name="reader_style_remove">Delete this item from this device?</string>
     <string name="reader_style_invalid">Couldn’t import. Check the file and available storage.</string>
-    <string name="reader_style_failed">Couldn’t save. Please try again.</string>
     <string name="reader_style_notready">Not available offline yet</string>
     <string name="reader_style_hue">Hue</string>
     <string name="reader_style_saturation">Saturation</string>
     <string name="reader_style_brightness">Brightness</string>
-    <string name="reader_style_hex">Hex color</string>
     <string name="reader_style_apply">Apply</string>
-    <string name="reader_style_colorhint">Enter a color such as #F6F0E4</string>
     <string name="reader_textures">Textures</string>
     <string name="reader_backgrounds">Backgrounds</string>
     <string name="reader_style_theme_image">Theme image</string>

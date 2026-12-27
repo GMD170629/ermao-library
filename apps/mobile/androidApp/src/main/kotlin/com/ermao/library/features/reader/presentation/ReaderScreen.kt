@@ -7,6 +7,7 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Pause
+import androidx.core.graphics.toColorInt
 import com.ermao.library.shared.modules.tts.TtsPlaybackState
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
@@ -1381,13 +1382,13 @@ internal fun ReaderSlider(
     ) {
         val trackWidth = (maxWidth - thumbSize).coerceAtLeast(0.dp)
         if (showPercentage) {
-            val locale = java.util.Locale.getDefault()
+            val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
             val percent = remember(locale) {
                 java.text.NumberFormat.getPercentInstance(locale)
             }
             val shape = RoundedCornerShape(WarmPageThemeValues.radii.control)
-            val background = tipTheme?.let { Color(android.graphics.Color.parseColor(it.background)) } ?: colors.canvas
-            val foreground = tipTheme?.let { Color(android.graphics.Color.parseColor(it.color)) } ?: colors.textPrimary
+            val background = tipTheme?.let { Color(it.background.toColorInt()) } ?: colors.canvas
+            val foreground = tipTheme?.let { Color(it.color.toColorInt()) } ?: colors.textPrimary
             Box(Modifier.align(Alignment.CenterStart)
                 .offset(x = trackWidth * activeFraction, y = (-34).dp)
                 .width(thumbSize).wrapContentWidth(unbounded = true)) {
@@ -2112,21 +2113,21 @@ internal fun ReaderThemeChoices(
                             ) {
                                 Surface(
                                     Modifier.size(READER_THEME_SWATCH_SIZE), shape = CircleShape,
-                                    color = Color(android.graphics.Color.parseColor(item.background)),
+                                    color = Color(item.background.toColorInt()),
                                     border = if (selected) BorderStroke(1.5.dp, theme.colors.actionAccent)
                                         else BorderStroke(1.dp, theme.colors.divider),
                                 ) {
                                     if (userTheme && !selected) Box(contentAlignment = Alignment.Center) {
                                         Text(
                                             item.name.trim().let { it.substring(0, it.offsetByCodePoints(0, 1)) },
-                                            style = theme.typography.caption, color = Color(android.graphics.Color.parseColor(item.color)),
+                                            style = theme.typography.caption, color = Color(item.color.toColorInt()),
                                             maxLines = 1,
                                         )
                                     }
                                 }
                                 if (selected) Icon(
                                     Icons.Default.Check, null, Modifier.size(Metrics.SettingCheckSize.dp),
-                                    tint = Color(android.graphics.Color.parseColor(item.color)),
+                                    tint = Color(item.color.toColorInt()),
                                 )
                             }
                             if (onEdit != null && menu == item.id) DropdownMenu(expanded = true, onDismissRequest = { menu = null }) {

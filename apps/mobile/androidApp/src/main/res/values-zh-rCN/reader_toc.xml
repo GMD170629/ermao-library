@@ -7,7 +7,6 @@
     <string name="reader_toc_expand">展开</string>
     <string name="reader_toc_collapse_all">折叠全部</string>
     <string name="reader_toc_expand_all">展开全部</string>
-    <string name="reader_toc_empty">本书没有目录</string>
     <string name="reader_toc_visited">读过</string>
     <string name="reader_toc_chapters">章节</string>
     <string name="reader_toc_pages">纸书页码</string>
@@ -16,10 +15,6 @@
     <string name="reader_toc_audio">音频</string>
     <string name="reader_toc_video">视频</string>
     <string name="reader_toc_volumes">全部卷册</string>
-    <string name="reader_toc_consult">临时查阅</string>
-    <string name="reader_toc_hint">选择要查阅的位置，原来的进度会保留。</string>
-    <string name="reader_toc_consulting">查阅中，进度保持不变</string>
-    <string name="reader_toc_quick">快速翻阅</string>
     <string name="reader_toc_restore">返回原位置</string>
     <string name="reader_toc_commit">从这里继续读</string>
     <string name="reader_toc_recover">无法恢复原位置，已保留原进度</string>
@@ -39,15 +34,12 @@
     <string name="reader_toc_stay">留在当前卷</string>
     <string name="reader_toc_work">整部作品</string>
     <string name="reader_toc_current_volume">当前卷</string>
-    <string name="reader_toc_open_volume">打开卷册</string>
     <string name="reader_toc_offline">已离线</string>
     <string name="reader_toc_download">下载</string>
     <string name="reader_toc_volume_failed">这卷暂时打不开，可继续阅读当前卷。</string>
     <string name="reader_toc_preview_failed">未能读取目录，点击重试</string>
-    <string name="reader_toc_preparing">正在打开卷册…</string>
     <string name="reader_toc_open_contents">展开卷册目录</string>
     <string name="reader_toc_hide_contents">收起卷册目录</string>
-    <string name="reader_toc_download_failed">下载失败</string>
     <string name="reader_toc_loading">正在读取目录…</string>
     <string name="reader_toc_cancel">取消</string>
     <string name="reader_toc_retry">重试</string>

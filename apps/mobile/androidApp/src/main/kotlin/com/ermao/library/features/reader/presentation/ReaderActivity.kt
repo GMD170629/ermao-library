@@ -10,7 +10,6 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.InputDevice
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -348,12 +347,7 @@ class ReaderActivity : AppCompatActivity() {
         }
         val reader = controller ?: return super.dispatchKeyEvent(event)
         if (reader.comfort != null) {
-            val name = if (event.isFromSource(InputDevice.SOURCE_MOUSE)) when (event.keyCode) {
-                KeyEvent.KEYCODE_BACK -> "mouseBack"
-                KeyEvent.KEYCODE_FORWARD -> "mouseForward"
-                else -> readerShortcut(event)
-            } else readerShortcut(event)
-            if (shortcut(name)) return true
+            if (shortcut(readerShortcut(event))) return true
             reader.comfort?.pause()
         }
         val interaction = reader.preferences.value.interaction

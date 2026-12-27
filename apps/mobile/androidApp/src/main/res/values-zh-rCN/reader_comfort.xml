@@ -1,32 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="reader_comfort_scope">应用范围</string>
-    <string name="reader_comfort_apply">接下来的调整应用到</string>
-    <string name="reader_comfort_all_hint">接下来的调整将用于所有图书，设备独立项除外。</string>
-    <string name="reader_comfort_book_hint">接下来的调整只用于这本书。</string>
-    <string name="reader_comfort_device_hint">接下来的调整只用于这台设备的当前屏幕。</string>
-    <string name="reader_comfort_session_hint">离开阅读器后，本次调整会自动清除。</string>
-    <string name="reader_comfort_promote">将当前排版应用到所有图书</string>
     <string name="reader_device_sync_short">同步</string>
     <string name="reader_device_selection">选择同步内容</string>
     <string name="reader_comfort_sync">同步阅读设置</string>
-    <string name="reader_comfort_files">同步字体和背景文件</string>
-    <string name="reader_comfort_cross">跨设备同步</string>
-    <string name="reader_comfort_sync_hint">开启后载入账号的排版和单书设置。亮度等设备选项留在本机。</string>
-    <string name="reader_comfort_files_hint">关闭时只同步选择，缺少的字体会使用本机字体代替。</string>
-    <string name="reader_comfort_saved">已同步</string>
-    <string name="reader_comfort_busy">正在同步…</string>
     <string name="reader_comfort_waiting">已保存在本机，等待同步</string>
     <string name="reader_comfort_retry">重试</string>
-    <string name="reader_comfort_independent">设备独立设置</string>
-    <string name="reader_comfort_independent_hint">选中的项目使用当前屏幕的设置，取消后跟随全局设置。</string>
-    <string name="reader_comfort_reset_session">清除本次调整</string>
-    <string name="reader_comfort_reset_book">恢复本书默认设置</string>
-    <string name="reader_comfort_reset_device">恢复当前设备默认设置</string>
-    <string name="reader_comfort_reset_global">恢复全局默认设置</string>
-    <string name="reader_comfort_confirm">确定</string>
     <string name="reader_comfort_cancel">取消</string>
-    <string name="reader_comfort_light">阅读亮度</string>
     <string name="reader_comfort_system">跟随系统</string>
     <string name="reader_brightness_auto">系统</string>
     <string name="reader_comfort_edge">沿左边缘滑动调亮度</string>

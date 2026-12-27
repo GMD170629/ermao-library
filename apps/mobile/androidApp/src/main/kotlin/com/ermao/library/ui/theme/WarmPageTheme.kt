@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.core.graphics.toColorInt
 import com.ermao.library.design.GeneratedDesignTokens
 import com.ermao.library.shared.modules.reader.ReaderTheme
 
@@ -138,7 +139,7 @@ fun ReaderWarmPageTheme(
         eInk -> ReaderEInkColors
         custom == null -> base
         else -> {
-            fun parse(hex: String, fallback: Color) = if (hex.isEmpty()) fallback else Color(android.graphics.Color.parseColor(hex))
+            fun parse(hex: String, fallback: Color) = if (hex.isEmpty()) fallback else Color(hex.toColorInt())
             val panel = parse(custom.panel, base.surface)
             val text = parse(custom.panelText, base.textPrimary)
             val accent = parse(custom.accent, base.actionAccent)

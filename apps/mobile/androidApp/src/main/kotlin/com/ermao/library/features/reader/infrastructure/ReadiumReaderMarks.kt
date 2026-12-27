@@ -2,9 +2,9 @@
 
 package com.ermao.library.features.reader.infrastructure
 
-import android.graphics.Color
 import android.os.Parcel
 import android.os.Parcelable
+import androidx.core.graphics.toColorInt
 import com.ermao.library.shared.modules.reader.ReaderAnnotation
 import com.ermao.library.shared.modules.reader.ReaderMarks
 import org.json.JSONObject
@@ -57,8 +57,8 @@ internal fun ReaderAnnotation.decorationStyle(): Decoration.Style {
     val tint = ReaderMarks.tint(color)
     return when (style) {
         "wavy", "strike" -> ReaderLine(tint, style)
-        "underline" -> Decoration.Style.Underline(Color.parseColor(tint))
-        else -> Decoration.Style.Highlight(Color.parseColor(tint))
+        "underline" -> Decoration.Style.Underline(tint.toColorInt())
+        else -> Decoration.Style.Highlight(tint.toColorInt())
     }
 }
 

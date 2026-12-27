@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.core.graphics.scale
+import androidx.core.graphics.toColorInt
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -419,7 +421,7 @@ private fun rememberPaperImage(id: String, assets: ReaderStyleAssets?, pending: 
                 while (shorter / options.inSampleSize >= 96) options.inSampleSize *= 2
                 val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return@withContext null
                 val scale = minOf(1f, 48f / minOf(bitmap.width, bitmap.height))
-                android.graphics.Bitmap.createScaledBitmap(bitmap,
+                bitmap.scale(
                     (bitmap.width * scale).toInt().coerceAtLeast(1),
                     (bitmap.height * scale).toInt().coerceAtLeast(1), true).asImageBitmap()
             }
@@ -449,7 +451,7 @@ internal fun rememberReaderPagePaper(
     val personal = preferences.epub.personal
     val id = if (enabled) ReaderStyleLibrary.paperImage(personal, custom) else ""
     return ReaderPagePaper(
-        colors.canvas, custom?.let { Color(android.graphics.Color.parseColor(it.color)) } ?: colors.textPrimary,
+        colors.canvas, custom?.let { Color(it.color.toColorInt()) } ?: colors.textPrimary,
         colors.actionAccent, if (enabled) ReaderStyleLibrary.texture(personal, custom) else "none",
         rememberPaperImage(id, assets),
     )
@@ -556,7 +558,7 @@ private fun PaperChoice(
 private fun ReaderThemeSample(draft: ReaderCustomTheme, image: androidx.compose.ui.graphics.ImageBitmap?) {
     val theme = WarmPageThemeValues
     val base = readerColors(draft.base)
-    fun paint(value: String, fallback: Color) = if (value.isEmpty()) fallback else Color(android.graphics.Color.parseColor(value))
+    fun paint(value: String, fallback: Color) = if (value.isEmpty()) fallback else Color(value.toColorInt())
     Column(Modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().clipToBounds().background(paint(draft.background, base.canvas))) {
             if (image != null) PaperImage(image, Modifier.matchParentSize())
@@ -584,7 +586,7 @@ private fun ReaderColorField(title: String, value: String, onChange: (String) ->
         Modifier.heightIn(min = 48.dp).clickable { editing = true }.padding(horizontal = theme.spacing.half),
         horizontalArrangement = Arrangement.spacedBy(theme.spacing.half), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(28.dp).background(Color(android.graphics.Color.parseColor(value)), CircleShape)
+        Box(Modifier.size(28.dp).background(Color(value.toColorInt()), CircleShape)
             .border(1.dp, theme.colors.divider, CircleShape))
         Text(title, style = theme.typography.callout)
     }
@@ -639,5 +641,5 @@ private fun ReaderColorField(title: String, value: String, onChange: (String) ->
 }
 
 private fun parseHsv(hex: String) = FloatArray(3).also {
-    android.graphics.Color.colorToHSV(android.graphics.Color.parseColor(hex), it)
+    android.graphics.Color.colorToHSV(hex.toColorInt(), it)
 }

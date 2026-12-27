@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Path
 import android.graphics.RectF
@@ -32,9 +31,13 @@ import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.FileProvider
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.toColorInt
+import androidx.core.graphics.withSave
 import com.ermao.library.R
 import com.ermao.library.shared.core.feedback.OperationFeedbackKind
 import com.ermao.library.shared.modules.reader.ReaderQuoteCards
@@ -48,6 +51,7 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun rememberNoteExport(snackbar: SnackbarHostState): (String, String, Boolean) -> Unit {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf<String?>(null) }
     fun complete(uri: Uri?) {
@@ -59,11 +63,11 @@ internal fun rememberNoteExport(snackbar: SnackbarHostState): (String, String, B
                 withContext(Dispatchers.IO) {
                     checkNotNull(context.contentResolver.openOutputStream(uri)).bufferedWriter().use { it.write(checkNotNull(text)) }
                 }
-                snackbar.showFeedback(context.getString(R.string.reader_notes_exported), OperationFeedbackKind.Success)
+                snackbar.showFeedback(resources.getString(R.string.reader_notes_exported), OperationFeedbackKind.Success)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                snackbar.showFeedback(context.getString(R.string.reader_notes_not_saved), OperationFeedbackKind.Failure)
+                snackbar.showFeedback(resources.getString(R.string.reader_notes_not_saved), OperationFeedbackKind.Failure)
             }
         }
     }
@@ -125,9 +129,9 @@ internal fun renderQuoteCard(
     val width = ReaderQuoteCards.width
     val inset = ReaderQuoteCards.inset
     val paper = design.paper?.let { ReaderQuoteCards.papers[it] }
-    val ink = paper?.let { Color.parseColor(it.ink) } ?: page.ink.toArgb()
-    val accent = paper?.let { Color.parseColor(it.accent) } ?: page.accent.toArgb()
-    val background = paper?.let { Color.parseColor(it.paper) } ?: page.background.toArgb()
+    val ink = paper?.let { it.ink.toColorInt() } ?: page.ink.toArgb()
+    val accent = paper?.let { it.accent.toColorInt() } ?: page.accent.toArgb()
+    val background = paper?.let { it.paper.toColorInt() } ?: page.background.toArgb()
     fun block(text: String, size: Int, color: Int, face: Typeface, leading: Float): StaticLayout {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = face
@@ -144,7 +148,7 @@ internal fun renderQuoteCard(
     val group = 118 + body.height + (book?.let { 112 + it.height } ?: 0) + (credit?.let { 12 + it.height } ?: 0)
     val footer = if (art == null) 0 else ReaderQuoteCards.artHeight
     val height = maxOf(ReaderQuoteCards.minHeight, group + 176 + footer)
-    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(width, height)
     val canvas = Canvas(bitmap)
     val top = height - footer
     canvas.drawColor(background)
@@ -178,12 +182,12 @@ internal fun renderQuoteCard(
         quadTo(21f, 20f, 42f, 8f)
         close()
     }
-    canvas.save()
-    if (design.centered) canvas.translate(center - 44f, 0f)
-    canvas.drawPath(curl, paint)
-    canvas.translate(46f, 0f)
-    canvas.drawPath(curl, paint)
-    canvas.restore()
+    canvas.withSave {
+        if (design.centered) translate(center - 44f, 0f)
+        drawPath(curl, paint)
+        translate(46f, 0f)
+        drawPath(curl, paint)
+    }
     canvas.translate(0f, 118f)
     body.draw(canvas)
     if (book != null) {

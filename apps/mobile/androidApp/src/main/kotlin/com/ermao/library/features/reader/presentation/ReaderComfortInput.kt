@@ -2,6 +2,7 @@ package com.ermao.library.features.reader.presentation
 
 import android.content.Context
 import android.provider.Settings
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -10,6 +11,13 @@ import com.ermao.library.shared.modules.reader.ReaderComfortPolicy
 import kotlin.math.abs
 
 internal fun readerShortcut(event: KeyEvent): String {
+    // Only the physical side buttons are shortcuts. System Back stays with the dispatcher.
+    if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_BACK -> return "mouseBack"
+            KeyEvent.KEYCODE_FORWARD -> return "mouseForward"
+        }
+    }
     val name = when (event.keyCode) {
         KeyEvent.KEYCODE_DPAD_LEFT -> "ArrowLeft"
         KeyEvent.KEYCODE_DPAD_RIGHT -> "ArrowRight"
@@ -34,6 +42,8 @@ internal fun readerShortcut(event: KeyEvent): String {
 internal fun screenLight(context: Context): Float {
     // Some displays expose their native scale (e.g. 0..4095) in SCREEN_BRIGHTNESS.
     val resources = context.resources
+    // This optional OEM integer belongs to the device framework, outside the app's resource table.
+    @android.annotation.SuppressLint("DiscouragedApi")
     val id = resources.getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android")
     val maximum = if (id != 0) resources.getInteger(id).coerceAtLeast(1) else 255
     val value = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, maximum / 2)

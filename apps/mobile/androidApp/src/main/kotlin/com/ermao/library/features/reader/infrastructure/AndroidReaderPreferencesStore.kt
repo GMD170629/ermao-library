@@ -50,10 +50,10 @@ internal class AndroidReaderPreferencesStore(
     fun save(value: ReaderPreferences, layers: String? = null) {
         val encodedPreferences = ReaderPreferencesJson.encode(value)
         try {
-            check(preferences.edit().apply {
+            check(preferences.commitReaderData {
                 putString(key, encodedPreferences)
                 if (layers != null) putString("$key:layers-v6", layers)
-            }.commit())
+            })
         } catch (error: RuntimeException) {
             throw ReaderPreferenceSaveFailure(error)
         }
@@ -66,6 +66,11 @@ internal class AndroidReaderPreferencesStore(
         .digest(value.toByteArray(Charsets.UTF_8))
         .joinToString("") { byte -> "%02x".format(byte) }
 }
+
+// SharedPreferences.edit(commit = true) returns Unit. Both stores need the disk write result.
+@android.annotation.SuppressLint("UseKtx")
+internal inline fun SharedPreferences.commitReaderData(write: SharedPreferences.Editor.() -> Unit): Boolean =
+    edit().apply(write).commit()
 
 /** Null when there is no legacy record to consume. An explicit V6 selection takes precedence. */
 internal fun ReaderPreferences.importLegacySpeech(legacy: Map<String, *>): ReaderPreferences? {

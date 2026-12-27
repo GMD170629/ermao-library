@@ -24,6 +24,9 @@ android {
         localeFilters += setOf("en", "zh-rCN")
     }
 
+    // Account language changes must work offline, including before the Activity restarts.
+    bundle.language.enableSplit = false
+
     buildTypes {
         create("showcase") {
             initWith(getByName("debug"))

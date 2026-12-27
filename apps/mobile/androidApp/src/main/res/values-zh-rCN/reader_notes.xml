@@ -39,8 +39,6 @@
     <string name="reader_notes_underline">下划线</string>
     <string name="reader_notes_wavy">波浪线</string>
     <string name="reader_notes_strike">删除线</string>
-    <string name="reader_notes_color">标记颜色</string>
-    <string name="reader_notes_style">标记样式</string>
     <string name="reader_notes_filter">搜索书摘、批注和标签</string>
     <string name="reader_notes_empty">选中正文，就能划线或写笔记</string>
     <string name="reader_notes_no_marks">没有匹配的标注</string>
@@ -68,7 +66,6 @@
     <string name="reader_notes_delete_anyway">仍然删除</string>
     <string name="reader_notes_deleted">已删除</string>
     <string name="reader_notes_marked">已划线</string>
-    <string name="reader_notes_mark_only">仅划线</string>
     <string name="reader_notes_saved">已保存</string>
     <string name="reader_notes_bookmark_label">书签名称</string>
     <string name="reader_notes_bookmark_rename">重命名书签</string>
@@ -80,7 +77,6 @@
     <string name="reader_notes_cancel">取消</string>
     <string name="reader_notes_done">完成</string>
     <string name="reader_notes_edit_action">编辑</string>
-    <string name="reader_notes_marks">标注</string>
     <string name="reader_notes_retry">重试</string>
     <string name="reader_notes_copy_done">已复制</string>
     <string name="reader_notes_quote_source">《{title}》</string>
@@ -91,19 +87,11 @@
     <string name="reader_notes_note">笔记</string>
     <string name="reader_notes_search_in">搜索</string>
     <string name="reader_notes_unknown_note">未找到这条笔记，请在联网后重试</string>
-    <string name="reader_notes_export">导出与管理</string>
     <string name="reader_notes_library_filter">搜索书名、书摘、批注或标签</string>
     <string name="reader_notes_more">更多操作</string>
-    <string name="reader_notes_change">修改</string>
     <string name="reader_notes_existing">这条笔记已被修改，请查看最新内容</string>
     <string name="reader_notes_as_new">另存为新笔记</string>
     <string name="reader_notes_booknotes">本章有 {count} 条标注</string>
-    <string name="reader_notes_bookmark_saved">书签已重命名</string>
-    <string name="reader_notes_invalid_name">请输入 1 至 500 个字符的书签名称</string>
-    <string name="reader_notes_show_all">展开书摘</string>
-    <string name="reader_notes_collapse">收起书摘</string>
-    <string name="reader_notes_add_location">添加当前位置书签</string>
-    <string name="reader_notes_remove_location">移除当前位置书签</string>
     <string name="reader_notes_current">当前</string>
     <string name="reader_notes_mist">山岚</string>
     <string name="reader_notes_dusk">落霞</string>

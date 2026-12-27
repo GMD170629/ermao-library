@@ -39,8 +39,6 @@
     <string name="reader_notes_underline">Underline</string>
     <string name="reader_notes_wavy">Wavy</string>
     <string name="reader_notes_strike">Strike</string>
-    <string name="reader_notes_color">Mark color</string>
-    <string name="reader_notes_style">Mark style</string>
     <string name="reader_notes_filter">Find quotes, comments or tags</string>
     <string name="reader_notes_empty">Select text to mark it or add a note</string>
     <string name="reader_notes_no_marks">No matching annotations</string>
@@ -68,7 +66,6 @@
     <string name="reader_notes_delete_anyway">Delete anyway</string>
     <string name="reader_notes_deleted">Deleted</string>
     <string name="reader_notes_marked">Marked</string>
-    <string name="reader_notes_mark_only">Mark only</string>
     <string name="reader_notes_saved">Saved</string>
     <string name="reader_notes_bookmark_label">Bookmark name</string>
     <string name="reader_notes_bookmark_rename">Rename bookmark</string>
@@ -80,7 +77,6 @@
     <string name="reader_notes_cancel">Cancel</string>
     <string name="reader_notes_done">Done</string>
     <string name="reader_notes_edit_action">Edit</string>
-    <string name="reader_notes_marks">Annotations</string>
     <string name="reader_notes_retry">Retry</string>
     <string name="reader_notes_copy_done">Copied</string>
     <string name="reader_notes_quote_source">“{title}”</string>
@@ -91,19 +87,11 @@
     <string name="reader_notes_note">Note</string>
     <string name="reader_notes_search_in">Search</string>
     <string name="reader_notes_unknown_note">Note not found. Try again when online.</string>
-    <string name="reader_notes_export">Export and manage</string>
     <string name="reader_notes_library_filter">Find books, quotes, comments or tags</string>
     <string name="reader_notes_more">More actions</string>
-    <string name="reader_notes_change">Edit</string>
     <string name="reader_notes_existing">This note has changed. Check the latest version.</string>
     <string name="reader_notes_as_new">Save as a new note</string>
     <string name="reader_notes_booknotes">Annotations in this chapter: {count}</string>
-    <string name="reader_notes_bookmark_saved">Bookmark renamed</string>
-    <string name="reader_notes_invalid_name">Use 1 to 500 characters for the bookmark name.</string>
-    <string name="reader_notes_show_all">Expand quote</string>
-    <string name="reader_notes_collapse">Collapse quote</string>
-    <string name="reader_notes_add_location">Bookmark this page</string>
-    <string name="reader_notes_remove_location">Remove bookmark</string>
     <string name="reader_notes_current">Current</string>
     <string name="reader_notes_mist">Mist</string>
     <string name="reader_notes_dusk">Sunset</string>

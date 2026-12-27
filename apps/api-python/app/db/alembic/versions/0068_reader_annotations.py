@@ -10,29 +10,29 @@ branch_labels = depends_on = None
 
 def upgrade() -> None:
     table = "ReaderAnnotationV5"
-    if not sa.inspect(op.get_bind()).has_table(table):
-        op.create_table(
-            table,
-            sa.Column(
-                "userId",
-                sa.String(191),
-                sa.ForeignKey("User.id", ondelete="CASCADE", onupdate="CASCADE"),
-                primary_key=True,
+    op.create_table(
+        table,
+        sa.Column(
+            "userId",
+            sa.String(191),
+            sa.ForeignKey("User.id", ondelete="CASCADE", onupdate="CASCADE"),
+            primary_key=True,
+        ),
+        sa.Column(
+            "resourceId",
+            sa.String(191),
+            sa.ForeignKey(
+                "LibraryReadableResource.id", ondelete="CASCADE", onupdate="CASCADE"
             ),
-            sa.Column(
-                "resourceId",
-                sa.String(191),
-                sa.ForeignKey(
-                    "LibraryReadableResource.id", ondelete="CASCADE", onupdate="CASCADE"
-                ),
-                primary_key=True,
-            ),
-            sa.Column("annotationId", sa.Text, primary_key=True),
-            sa.Column("revision", sa.Integer, nullable=False),
-            sa.Column("mutationId", sa.Text, nullable=False),
-            sa.Column("noteJson", sa.Text, nullable=True),
-            sa.Column("locatorJson", sa.Text, nullable=True),
-        )
+            primary_key=True,
+        ),
+        sa.Column("annotationId", sa.Text, primary_key=True),
+        sa.Column("revision", sa.Integer, nullable=False),
+        sa.Column("mutationId", sa.Text, nullable=False),
+        sa.Column("noteJson", sa.Text, nullable=True),
+        sa.Column("locatorJson", sa.Text, nullable=True),
+        if_not_exists=True,
+    )
     op.create_index(
         "ReaderAnnotationV5_owner_revision",
         table,

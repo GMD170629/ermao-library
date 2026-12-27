@@ -52,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -59,6 +60,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ermao.library.R
 import com.ermao.library.features.reader.application.ReaderTextTools
 import com.ermao.library.shared.modules.reader.ReaderAnnotation
@@ -73,18 +75,19 @@ import kotlinx.coroutines.withContext
 internal fun ReaderQuoteDesigner(
     tools: ReaderTextTools, note: ReaderAnnotation, page: ReaderPagePaper, parent: Int?, close: () -> Unit,
 ) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
+    val notes by tools.notes.collectAsStateWithLifecycle()
     val theme = WarmPageThemeValues
-    val title = stringResource(R.string.reader_notes_quote_source).replace("{title}", tools.notes.value.book.title)
+    val title = stringResource(R.string.reader_notes_quote_source).replace("{title}", notes.book.title)
     val author = tools.author.orEmpty().trim()
     var design by remember(note) { mutableStateOf(QuoteDesign()) }
-    val filename = if (design.source) tools.notes.value.book.title.replace('/', '-') else stringResource(R.string.reader_notes_image)
+    val filename = if (design.source) notes.book.title.replace('/', '-') else stringResource(R.string.reader_notes_image)
     var retry by remember { mutableIntStateOf(0) }
     var result by remember { mutableIntStateOf(0) }
-    val artwork by produceState<List<Bitmap>?>(null, retry) {
+    val artwork by produceState<List<Bitmap>?>(null, retry, resources) {
         try {
             value = withContext(Dispatchers.IO) {
-                val sheet = checkNotNull(BitmapFactory.decodeResource(context.resources, R.drawable.reader_quote_art))
+                val sheet = checkNotNull(BitmapFactory.decodeResource(resources, R.drawable.reader_quote_art))
                 ReaderQuoteCards.papers.indices.map {
                     Bitmap.createBitmap(sheet, 0, it * ReaderQuoteCards.artHeight, ReaderQuoteCards.width, ReaderQuoteCards.artHeight)
                 }

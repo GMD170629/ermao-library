@@ -416,7 +416,6 @@
     <string name="reader_progress_slider">Reading progress</string>
     <string name="reader_settings_title">Settings</string>
     <string name="reader_settings_accessibility">Reading settings</string>
-    <string name="reader_bookmark">Bookmark</string>
     <string name="reader_notes">Notes</string>
     <string name="reader_appearance">Appearance</string>
     <string name="reader_bookmarks">Bookmarks</string>
