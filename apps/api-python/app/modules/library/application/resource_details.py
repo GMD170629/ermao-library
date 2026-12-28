@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Protocol
 
+from app.contracts.comic_formats import COMIC_ARCHIVE_FORMATS, COMIC_FORMATS
 from app.contracts.reader_safety_policy_generated import (
     READER_SAFETY_FORMATS,
     ReaderSafetyFormat,
@@ -13,7 +14,6 @@ from app.core.natural_sort import natural_sort_key
 from app.modules.reader.public import ReaderV5PresentationDto
 
 REFLOWABLE_FORMATS = frozenset({"EPUB", "MOBI", "AZW", "AZW3", "PRC", "FB2", "TXT"})
-COMIC_FORMATS = frozenset({"CBZ", "ZIP", "CBR", "RAR", "IMAGE_DIR"})
 AUDIO_FORMATS = frozenset({"AUDIO", "AUDIOBOOK", "AUDIOBOOK_DIR", "M4B", "M4A", "MP3"})
 PDF_MEDIA_TYPE = READER_SAFETY_FORMATS[ReaderSafetyFormat.PDF].canonical_mime_type
 
@@ -208,7 +208,7 @@ class ListResourceDetails:
                     asset_id=asset_id,
                     navigation_key=resource.current_chapter_navigation_key,
                 )
-        elif source_format in {"CBZ", "ZIP", "CBR", "RAR"}:
+        elif source_format in COMIC_ARCHIVE_FORMATS:
             units, total = self._queries.list_comic_pages(
                 resource_id=resource_id,
                 limit=normalized_size,

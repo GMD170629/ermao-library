@@ -1,4 +1,5 @@
 #include "archive_core.h"
+#include "seven_zip_reader.h"
 #include "reader_safety_policy.generated.h"
 
 #include <archive.h>
@@ -7,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 typedef struct {
     char *path;
@@ -16,6 +18,7 @@ typedef struct {
 
 struct ermao_archive {
     char *path;
+    char *password;
     ermao_archive_limits limits;
     ermao_archive_page *pages;
     size_t page_count;
@@ -53,7 +56,7 @@ static void set_reader_error(
 ) {
     set_error(
         error,
-        contains_case_insensitive(message, "encrypt") ? "ARCHIVE_ENCRYPTED" :
+        (contains_case_insensitive(message, "encrypt") || contains_case_insensitive(message, "passphrase")) ? "COMIC_PASSWORD_REQUIRED" :
             contains_case_insensitive(message, "volume") ? "ARCHIVE_PART_MISSING" : fallback_code,
         message
     );
@@ -262,134 +265,290 @@ static void discard_canonical_conflicts(ermao_archive *value) {
     value->page_count = write_index;
 }
 
+typedef struct {
+    struct archive *plain;
+    ermao_seven_reader *codec;
+} comic_reader;
+
+typedef struct {
+    const char *path;
+    int64_t size;
+    int encrypted;
+} comic_entry;
+
+static int is_container(const char *path) {
+    static const char *const extensions[] = { ERMAO_READER_SAFETY_COMIC_ARCHIVE_EXTENSIONS };
+    const char *suffix = strrchr(path, '.');
+    if (!suffix) return 0;
+    for (size_t i = 0; i < sizeof(extensions) / sizeof(extensions[0]); ++i) {
+        if (strlen(suffix) == strlen(extensions[i]) && contains_case_insensitive(suffix, extensions[i])) return 1;
+    }
+    return 0;
+}
+
+static void close_reader(comic_reader *reader) {
+    if (reader->plain) archive_read_free(reader->plain);
+    if (reader->codec) ermao_seven_close(reader->codec);
+    *reader = (comic_reader){0};
+}
+
+static int open_reader(
+    comic_reader *reader, const ermao_archive *volume, const unsigned char *memory,
+    size_t length, int indexing, ermao_archive_error *error
+) {
+    unsigned char header[6] = {0};
+    if (!memory && !volume->password) {
+        FILE *stream = fopen(volume->path, "rb");
+        if (!stream) {
+            set_error(error, "ARCHIVE_OPEN_FAILED", "Cannot open comic archive");
+            return 0;
+        }
+        size_t read_size = fread(header, 1, sizeof(header), stream);
+        fclose(stream);
+        if (read_size != sizeof(header)) {
+            set_error(error, "ARCHIVE_HEADER_INVALID", "Missing comic archive header");
+            return 0;
+        }
+    }
+    /* Downloaded files can be named by their asset id, not their extension. */
+    if (volume->password || memory || memcmp(header, "7z\xbc\xaf\x27\x1c", 6) == 0) {
+        reader->codec = ermao_seven_open(volume->path, memory, length, volume->password, error);
+        return reader->codec != NULL;
+    }
+    reader->plain = new_reader(error);
+    if (!reader->plain) return 0;
+    if (indexing && !set_zip_crc_mode(reader->plain, 1, error)) {
+        close_reader(reader);
+        return 0;
+    }
+    if (archive_read_open_filename(reader->plain, volume->path, 64 * 1024) != ARCHIVE_OK) {
+        set_reader_error(error, "ARCHIVE_OPEN_FAILED", archive_error_string(reader->plain));
+        close_reader(reader);
+        return 0;
+    }
+    return 1;
+}
+
+/* One directory record per call, even for non-readable entries. The same
+ * entry/expanded budget therefore covers every level of a nested volume. */
+static int next_entry(comic_reader *reader, comic_entry *item, ermao_archive_error *error) {
+    *item = (comic_entry){0};
+    if (reader->codec) {
+        return ermao_seven_next(reader->codec, &item->path, &item->size, &item->encrypted, error);
+    }
+    struct archive_entry *entry = NULL;
+    int status = archive_read_next_header(reader->plain, &entry);
+    if (status == ARCHIVE_EOF) return 0;
+    if (status != ARCHIVE_OK) {
+        set_reader_error(error, "ARCHIVE_HEADER_INVALID", archive_error_string(reader->plain));
+        return -1;
+    }
+    if (!archive_entry_size_is_set(entry) || archive_entry_size(entry) < 0) return 1;
+    item->size = archive_entry_size(entry);
+    if (archive_entry_filetype(entry) != AE_IFREG || archive_entry_symlink(entry) ||
+        archive_entry_hardlink(entry)) return 1;
+    item->path = archive_entry_pathname_utf8(entry);
+    if (!item->path) item->path = archive_entry_pathname(entry);
+    item->encrypted = archive_entry_is_encrypted(entry) > 0;
+    return 1;
+}
+
+static int read_entry(
+    comic_reader *reader, unsigned char *output, size_t capacity, ermao_archive_error *error
+) {
+    if (reader->codec) return ermao_seven_read(reader->codec, output, capacity, error);
+    size_t total = 0;
+    while (total < capacity) {
+        la_ssize_t count = archive_read_data(reader->plain, output + total, capacity - total);
+        if (count < 0) {
+            set_reader_error(error, "ARCHIVE_DATA_INVALID", archive_error_string(reader->plain));
+            return 0;
+        }
+        if (count == 0) {
+            set_error(error, "ARCHIVE_DATA_TRUNCATED", "Archive page ended before its declared size");
+            return 0;
+        }
+        total += (size_t)count;
+    }
+    unsigned char extra;
+    if (archive_read_data(reader->plain, &extra, 1) != 0) {
+        set_reader_error(error, "ARCHIVE_DATA_INVALID", archive_error_string(reader->plain));
+        return 0;
+    }
+    return 1;
+}
+
+static unsigned char *nested_bytes(comic_reader *reader, int64_t size, ermao_archive_error *error) {
+    if (size <= 0 || (uint64_t)size > SIZE_MAX) {
+        set_error(error, "ARCHIVE_DATA_INVALID", "Invalid subarchive size");
+        return NULL;
+    }
+    unsigned char *bytes = malloc((size_t)size);
+    if (!bytes) {
+        set_error(error, "ARCHIVE_OUT_OF_MEMORY", "Cannot allocate subarchive buffer");
+        return NULL;
+    }
+    if (read_entry(reader, bytes, (size_t)size, error)) return bytes;
+    free(bytes);
+    return NULL;
+}
+
+static char *virtual_path(const char *parent, const char *path) {
+    if (!parent) return copy_string(path);
+    size_t len = strlen(parent) + strlen(path) + 3;
+    char *result = malloc(len);
+    if (result) snprintf(result, len, "%s!/%s", parent, path);
+    return result;
+}
+
+typedef struct {
+    size_t entries;
+    size_t oversize;
+    int64_t expanded;
+    int checked_password;
+} index_totals;
+
+static int scan_directory(
+    ermao_archive *volume, comic_reader *reader, const char *parent,
+    index_totals *totals, ermao_archive_error *error
+) {
+    comic_entry entry;
+    int status;
+    while ((status = next_entry(reader, &entry, error)) > 0) {
+        if (++totals->entries > volume->limits.maximum_entries) {
+            set_error(error, "ARCHIVE_PAGE_COUNT_EXCEEDED", "Archive contains too many archive entries");
+            return 0;
+        }
+        if (totals->expanded > volume->limits.maximum_expanded_bytes - entry.size) {
+            set_error(error, "ARCHIVE_EXPANDED_LIMIT_EXCEEDED", "Archive expanded size is too large");
+            return 0;
+        }
+        totals->expanded += entry.size;
+        if (!entry.path || entry.size <= 0) continue;
+        char *canonical = NULL;
+        int valid = canonicalize_path(entry.path, &canonical);
+        if (!valid) continue;
+        if (valid < 0) goto allocation_failed;
+        if (entry.encrypted && !volume->password) {
+            free(canonical);
+            set_error(error, "COMIC_PASSWORD_REQUIRED", "An archive password is required");
+            return 0;
+        }
+        char *name = virtual_path(parent, entry.path);
+        if (!name) { free(canonical); goto allocation_failed; }
+        if (is_container(entry.path)) {
+            free(canonical);
+            comic_reader child = {0};
+            ermao_archive_error issue = {{0}, {0}};
+            unsigned char *bytes = nested_bytes(reader, entry.size, &issue);
+            int ok = 1;
+            if (bytes && open_reader(&child, volume, bytes, (size_t)entry.size, 1, &issue)) {
+                ok = scan_directory(volume, &child, name, totals, error);
+                close_reader(&child);
+            } else if (!strcmp(issue.code, "COMIC_PASSWORD_REQUIRED") ||
+                       !strcmp(issue.code, "COMIC_PASSWORD_INVALID") ||
+                       !strcmp(issue.code, "ARCHIVE_OUT_OF_MEMORY")) {
+                if (error) *error = issue;
+                ok = 0;
+            }
+            free(name);
+            free(bytes);
+            if (!ok) return 0;
+            continue;
+        }
+        if (entry.size > volume->limits.maximum_page_bytes) {
+            totals->oversize++;
+            free(canonical);
+            free(name);
+            continue;
+        }
+        if (entry.encrypted && !totals->checked_password) {
+            unsigned char *probe = nested_bytes(reader, entry.size, error);
+            if (!probe) {
+                free(canonical);
+                free(name);
+                return 0;
+            }
+            free(probe);
+            totals->checked_password = 1;
+        }
+        if (parent) {
+            free(canonical);
+            if (canonicalize_path(name, &canonical) != 1) {
+                free(name);
+                goto allocation_failed;
+            }
+        }
+        int appended = append_page(volume, name, canonical, entry.size, error);
+        free(name);
+        if (!appended) { free(canonical); return 0; }
+    }
+    return status == 0;
+
+allocation_failed:
+    set_error(error, "ARCHIVE_OUT_OF_MEMORY", "Unable to allocate archive path");
+    return 0;
+}
+
 int ermao_archive_open(
-    const char *path,
-    ermao_archive_limits limits,
-    ermao_archive **result,
+    const char *path, ermao_archive_limits limits, ermao_archive **result, ermao_archive_error *error
+) {
+    return ermao_archive_open_with_password(path, NULL, limits, result, error);
+}
+
+int ermao_archive_open_with_password(
+    const char *path, const char *password, ermao_archive_limits limits, ermao_archive **result,
     ermao_archive_error *error
 ) {
-    struct archive *reader = NULL;
-    struct archive_entry *entry = NULL;
-    ermao_archive *value = NULL;
-    size_t entries_seen = 0;
-    size_t oversize_resources = 0;
-    int64_t expanded_bytes = 0;
-    int64_t compressed_bytes;
-    int status;
-    if (result != NULL) *result = NULL;
-    if (path == NULL || result == NULL || limits.maximum_entries == 0 ||
-        limits.maximum_page_bytes <= 0 || limits.maximum_expanded_bytes <= 0) {
+    comic_reader reader = {0};
+    index_totals totals = {0};
+#if defined(_WIN32)
+    struct _stat64 archive_info;
+#else
+    struct stat archive_info;
+#endif
+    if (result) *result = NULL;
+    if (!path || !result || !limits.maximum_entries || limits.maximum_page_bytes <= 0 ||
+        limits.maximum_expanded_bytes <= 0) {
         set_error(error, "ARCHIVE_ARGUMENT_INVALID", "Archive arguments are invalid");
         return 0;
     }
-    value = calloc(1, sizeof(*value));
-    if (value == NULL || (value->path = copy_string(path)) == NULL) {
-        free(value);
+    ermao_archive *value = calloc(1, sizeof(*value));
+    if (!value || !(value->path = copy_string(path)) ||
+        (password && *password && !(value->password = copy_string(password)))) {
         set_error(error, "ARCHIVE_OUT_OF_MEMORY", "Unable to allocate archive state");
-        return 0;
+        goto failure;
     }
     value->limits = limits;
-    reader = new_reader(error);
-    if (reader == NULL) goto failure;
-    if (!set_zip_crc_mode(reader, 1, error)) goto failure;
-    if (archive_read_open_filename(reader, path, 64 * 1024) != ARCHIVE_OK) {
-        set_reader_error(error, "ARCHIVE_OPEN_FAILED", archive_error_string(reader));
+    if (!open_reader(&reader, value, NULL, 0, 1, error) ||
+        !scan_directory(value, &reader, NULL, &totals, error)) goto failure;
+    close_reader(&reader);
+#if defined(_WIN32)
+    if (_stat64(path, &archive_info) != 0) {
+#else
+    if (stat(path, &archive_info) != 0) {
+#endif
+        set_error(error, "ARCHIVE_OPEN_FAILED", "Unable to read archive size");
         goto failure;
     }
-    while ((status = archive_read_next_header(reader, &entry)) == ARCHIVE_OK) {
-        const char *entry_path = archive_entry_pathname_utf8(entry);
-        char *canonical_path = NULL;
-        int path_status;
-        int64_t size;
-        if (entry_path == NULL) entry_path = archive_entry_pathname(entry);
-        entries_seen++;
-        if (entries_seen > limits.maximum_entries) {
-            set_error(error, "ARCHIVE_PAGE_COUNT_EXCEEDED", "Archive contains too many archive entries");
-            goto failure;
-        }
-        if (archive_entry_size_is_set(entry) && (size = archive_entry_size(entry)) >= 0) {
-            if (expanded_bytes > limits.maximum_expanded_bytes - size) {
-                set_error(error, "ARCHIVE_EXPANDED_LIMIT_EXCEEDED", "Archive expanded size is too large");
-                goto failure;
-            }
-            expanded_bytes += size;
-        }
-        if (archive_entry_filetype(entry) == AE_IFDIR) {
-            if (archive_read_data_skip(reader) == ARCHIVE_FATAL) {
-                set_reader_error(error, "ARCHIVE_DATA_INVALID", archive_error_string(reader));
-                goto failure;
-            }
-            continue;
-        }
-        if (archive_entry_filetype(entry) != AE_IFREG || archive_entry_symlink(entry) != NULL ||
-            archive_entry_hardlink(entry) != NULL) {
-            /* Links and other entry kinds are isolated resources. */
-            if (archive_read_data_skip(reader) == ARCHIVE_FATAL) {
-                set_reader_error(error, "ARCHIVE_DATA_INVALID", archive_error_string(reader));
-                goto failure;
-            }
-            continue;
-        }
-        if (!archive_entry_size_is_set(entry) || (size = archive_entry_size(entry)) < 0) {
-            /* An unreadable optional entry does not poison other pages. */
-            if (archive_read_data_skip(reader) == ARCHIVE_FATAL) {
-                set_reader_error(error, "ARCHIVE_DATA_INVALID", archive_error_string(reader));
-                goto failure;
-            }
-            continue;
-        }
-        if (size > limits.maximum_page_bytes) oversize_resources++;
-        path_status = canonicalize_path(entry_path, &canonical_path);
-        if (path_status < 0) {
-            set_error(error, "ARCHIVE_OUT_OF_MEMORY", "Unable to normalize archive resource path");
-            goto failure;
-        }
-        if (path_status == 1 && size > 0 && size <= limits.maximum_page_bytes &&
-            !append_page(value, entry_path, canonical_path, size, error)) {
-            free(canonical_path);
-            goto failure;
-        }
-        if (path_status == 1 && (size <= 0 || size > limits.maximum_page_bytes)) free(canonical_path);
-        /* Unknown extensions remain candidates for the real decoder. */
-        status = archive_read_data_skip(reader);
-        if (status == ARCHIVE_FATAL) {
-            set_reader_error(error, "ARCHIVE_DATA_INVALID", archive_error_string(reader));
-            goto failure;
-        }
-    }
-    if (status != ARCHIVE_EOF) {
-        set_reader_error(error, "ARCHIVE_HEADER_INVALID", archive_error_string(reader));
-        goto failure;
-    }
-    compressed_bytes = archive_filter_bytes(reader, -1);
-    if (compression_ratio_exceeded(expanded_bytes, compressed_bytes)) {
+    if (compression_ratio_exceeded(totals.expanded, archive_info.st_size)) {
         set_error(error, "ARCHIVE_COMPRESSION_RATIO_EXCEEDED", "Archive compression ratio is too large");
         goto failure;
     }
-    archive_read_free(reader);
-    reader = NULL;
-    if (value->page_count == 0) {
-        if (oversize_resources > 0) {
-            set_error(error, "ARCHIVE_PAGE_LIMIT_EXCEEDED", "Archive resource exceeds its page byte limit");
-            goto failure;
-        }
-        set_error(error, "ARCHIVE_NO_IMAGES", "Archive contains no readable archive resources");
-        goto failure;
+    if (value->page_count) {
+        qsort(value->pages, value->page_count, sizeof(*value->pages), natural_compare);
+        discard_canonical_conflicts(value);
     }
-    qsort(value->pages, value->page_count, sizeof(*value->pages), natural_compare);
-    discard_canonical_conflicts(value);
-    if (value->page_count == 0) {
-        set_error(error, "ARCHIVE_NO_IMAGES", "Archive contains no readable archive resources");
+    if (!value->page_count) {
+        if (totals.oversize) set_error(error, "ARCHIVE_PAGE_LIMIT_EXCEEDED", "Archive resource exceeds its page byte limit");
+        else set_error(error, "ARCHIVE_NO_IMAGES", "Archive contains no readable archive resources");
         goto failure;
     }
     *result = value;
     return 1;
-
 failure:
-    if (reader != NULL) archive_read_free(reader);
-    free_pages(value);
-    if (value != NULL) free(value->path);
-    free(value);
+    close_reader(&reader);
+    ermao_archive_close(value);
     return 0;
 }
 
@@ -413,85 +572,68 @@ int ermao_archive_page_info(
     return 1;
 }
 
-int ermao_archive_read_page(
-    const ermao_archive *archive,
-    size_t index,
-    unsigned char *output,
-    size_t capacity,
-    size_t *written,
-    ermao_archive_error *error
+static int read_selected(
+    const ermao_archive *volume, comic_reader *reader, const char *name, unsigned char *output,
+    size_t capacity, ermao_archive_error *error
 ) {
-    struct archive *reader;
-    struct archive_entry *entry = NULL;
+    comic_entry entry;
     int status;
-    size_t total = 0;
-    if (written != NULL) *written = 0;
-    if (archive == NULL || index >= archive->page_count || output == NULL || written == NULL ||
+    while ((status = next_entry(reader, &entry, error)) > 0) {
+        if (!entry.path) continue;
+        if (strcmp(name, entry.path) == 0) {
+            if (entry.size != (int64_t)capacity) {
+                set_error(error, "ARCHIVE_DATA_INVALID", "Archive page size changed");
+                return 0;
+            }
+            return read_entry(reader, output, capacity, error);
+        }
+        size_t n = strlen(entry.path);
+        if (is_container(entry.path) && strncmp(name, entry.path, n) == 0 &&
+            strncmp(name + n, "!/", 2) == 0) {
+            if (entry.size > volume->limits.maximum_expanded_bytes) {
+                set_error(error, "ARCHIVE_EXPANDED_LIMIT_EXCEEDED", "Subarchive size changed");
+                return 0;
+            }
+            unsigned char *bytes = nested_bytes(reader, entry.size, error);
+            if (!bytes) return 0;
+            comic_reader child = {0};
+            int ok = open_reader(&child, volume, bytes, (size_t)entry.size, 0, error) &&
+                read_selected(volume, &child, name + n + 2, output, capacity, error);
+            close_reader(&child);
+            free(bytes);
+            return ok;
+        }
+    }
+    if (status == 0) set_error(error, "ARCHIVE_PAGE_MISSING", "Archive page is missing");
+    return 0;
+}
+
+int ermao_archive_read_page(
+    const ermao_archive *archive, size_t index, unsigned char *output,
+    size_t capacity, size_t *written, ermao_archive_error *error
+) {
+    if (written) *written = 0;
+    if (!archive || index >= archive->page_count || !output || !written ||
         capacity != (size_t)archive->pages[index].size_bytes) {
         set_error(error, "ARCHIVE_ARGUMENT_INVALID", "Archive page buffer is invalid");
         return 0;
     }
-    reader = new_reader(error);
-    if (reader == NULL) return 0;
-    if (archive_read_open_filename(reader, archive->path, 64 * 1024) != ARCHIVE_OK) {
-        set_reader_error(error, "ARCHIVE_OPEN_FAILED", archive_error_string(reader));
-        archive_read_free(reader);
-        return 0;
-    }
-    while ((status = archive_read_next_header(reader, &entry)) == ARCHIVE_OK) {
-        const char *entry_path = archive_entry_pathname_utf8(entry);
-        if (entry_path == NULL) entry_path = archive_entry_pathname(entry);
-        if (entry_path == NULL || strcmp(entry_path, archive->pages[index].path) != 0) {
-            /* A failed optional entry is isolated by libarchive and leaves
-             * the stream ready for the next header; only FATAL ends lookup. */
-            if (archive_read_data_skip(reader) == ARCHIVE_FATAL) break;
-            continue;
-        }
-        while (total < capacity) {
-            la_ssize_t count = archive_read_data(reader, output + total, capacity - total);
-            if (count < 0) {
-                set_reader_error(error, "ARCHIVE_DATA_INVALID", archive_error_string(reader));
-                archive_read_free(reader);
-                return 0;
-            }
-            if (count == 0) break;
-            total += (size_t)count;
-        }
-        if (total != capacity) {
-            set_error(error, "ARCHIVE_DATA_TRUNCATED", "Archive page ended before its declared size");
-            archive_read_free(reader);
-            return 0;
-        }
-        {
-            unsigned char trailing_byte;
-            la_ssize_t trailing = archive_read_data(reader, &trailing_byte, 1);
-            if (trailing < 0) {
-                set_reader_error(error, "ARCHIVE_DATA_INVALID", archive_error_string(reader));
-                archive_read_free(reader);
-                return 0;
-            }
-            if (trailing > 0) {
-                set_error(error, "ARCHIVE_DATA_INVALID", "Archive page exceeds its declared size");
-                archive_read_free(reader);
-                return 0;
-            }
-        }
-        *written = total;
-        archive_read_free(reader);
-        return 1;
-    }
-    if (status == ARCHIVE_EOF) {
-        set_error(error, "ARCHIVE_PAGE_MISSING", "Archive page is missing");
-    } else {
-        set_reader_error(error, "ARCHIVE_PAGE_MISSING", archive_error_string(reader));
-    }
-    archive_read_free(reader);
-    return 0;
+    comic_reader reader = {0};
+    if (!open_reader(&reader, archive, NULL, 0, 0, error)) return 0;
+    int ok = read_selected(archive, &reader, archive->pages[index].path, output, capacity, error);
+    if (ok) *written = capacity;
+    close_reader(&reader);
+    return ok;
 }
 
 void ermao_archive_close(ermao_archive *archive) {
     if (archive == NULL) return;
     free_pages(archive);
+    if (archive->password) {
+        volatile char *p = archive->password;
+        while (*p) *p++ = 0;
+        free(archive->password);
+    }
     free(archive->path);
     free(archive);
 }

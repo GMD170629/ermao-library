@@ -7,6 +7,23 @@ import kotlin.test.assertTrue
 
 class DownloadManagementPolicyTest {
     @Test
+    fun enqueueUsesTheCurrentTaskWithoutRestartingVerifiedOrActiveVolumes() {
+        assertEquals(DownloadManagementAction.Download, resource("one").enqueueAction)
+        assertEquals(DownloadManagementAction.Resume, resource("two", DownloadTaskStatus.Paused).enqueueAction)
+        assertEquals(DownloadManagementAction.Retry, resource("three", DownloadTaskStatus.FailedRetryable).enqueueAction)
+        for (volume in listOf(
+            resource("active", active = true), resource("waiting", DownloadTaskStatus.Queued),
+            resource("local", DownloadTaskStatus.Completed, verified = true),
+        )) {
+            assertTrue(volume.queuedOrDownloaded)
+            assertEquals(null, volume.enqueueAction)
+        }
+        val failed = resource("failed", DownloadTaskStatus.FailedTerminal)
+        assertFalse(failed.queuedOrDownloaded)
+        assertEquals(null, failed.enqueueAction)
+    }
+
+    @Test
     fun displayTitlesOnlyRemoveAnExactDelimitedBookPrefix() {
         val book = "辣妹因为惩罚游戏才向我这个边缘人告白，但显然是真心爱上我了"
         assertEquals("01", DownloadManagementPolicy.displayTitle(book, "$book 01"))

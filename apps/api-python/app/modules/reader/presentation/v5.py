@@ -7,6 +7,8 @@ from the client's required ``presentation`` projection.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import logging
 from collections.abc import Callable
@@ -60,6 +62,7 @@ from app.modules.reader.application.resource_reader_v5 import (
     SetReadingStatusV5Command,
 )
 from app.modules.reader.application.v5_dto import (
+    ReaderV5BookmarkCollectionDto,
     ReaderV5BookmarkDto,
     ReaderV5BookmarkInputDto,
     ReaderV5BootstrapDto,
@@ -114,6 +117,7 @@ from app.modules.reader.presentation.v5_schemas import (
     LibraryAnnotationsResponse,
     LibraryAnnotationSummary,
     ReaderV5Bookmark,
+    ReaderV5BookmarksChangedError,
     ReaderV5BookmarksData,
     ReaderV5BookmarksReplaceRequest,
     ReaderV5BookmarksResponse,
@@ -800,6 +804,25 @@ def _preferences(
     )
 
 
+def _bookmark_response(
+    collection: ReaderV5BookmarkCollectionDto,
+    response: Response,
+) -> ReaderV5BookmarksResponse:
+    response.headers.update(
+        {
+            "Cache-Control": "private, no-cache",
+            "ETag": f'"reader-v5-bookmarks-{collection.revision}"',
+            "Vary": "Cookie",
+        }
+    )
+    return ReaderV5BookmarksResponse(
+        ok=True,
+        data=ReaderV5BookmarksData(
+            bookmarks=_bookmark_models(list(collection.bookmarks))
+        ),
+    )
+
+
 @router.get(
     "/resources/{resource_id}/preferences", response_model=ReaderPreferenceResponse
 )
@@ -1068,6 +1091,17 @@ def library_annotations_v5(
     )
 
 
+def _bookmark_revisions(if_match: str | None) -> frozenset[str] | None:
+    if if_match is None or if_match.strip() == "*":
+        return None
+    prefix = '"reader-v5-bookmarks-'
+    return frozenset(
+        tag[len(prefix) : -1]
+        for part in if_match.split(",")
+        if (tag := part.strip()).startswith(prefix) and tag.endswith('"')
+    )
+
+
 @router.get(
     "/resources/{resource_id}/bookmarks",
     response_model=ReaderV5BookmarksResponse,
@@ -1076,6 +1110,7 @@ def library_annotations_v5(
 def list_bookmarks_v5(
     resource_id: str,
     request: Request,
+    response: Response,
     db: DatabaseSession,
     settings: ApplicationSettings,
 ) -> Annotated[
@@ -1103,10 +1138,7 @@ def list_bookmarks_v5(
             error,
         )
         _raise_service_error(error)
-    return ReaderV5BookmarksResponse(
-        ok=True,
-        data=ReaderV5BookmarksData(bookmarks=_bookmark_models(bookmarks)),
-    )
+    return _bookmark_response(bookmarks, response)
 
 
 @router.put(
@@ -1118,6 +1150,7 @@ def replace_bookmarks_v5(
     resource_id: str,
     payload: ReaderV5BookmarksReplaceRequest,
     request: Request,
+    response: Response,
     db: DatabaseSession,
     settings: ApplicationSettings,
 ) -> Annotated[
@@ -1125,6 +1158,7 @@ def replace_bookmarks_v5(
     ErrorResponses(
         ReaderV5UnauthorizedError,
         ReaderV5NotFoundError,
+        ReaderV5BookmarksChangedError,
         ReaderV5ValidationError,
     ),
 ]:
@@ -1137,6 +1171,7 @@ def replace_bookmarks_v5(
                 user_id=user.id,
                 resource_id=resource_id,
                 access_scope=_access_scope(db, user),
+                expected_revisions=_bookmark_revisions(request.headers.get("if-match")),
                 bookmarks=tuple(
                     ReaderV5BookmarkInputDto(
                         bookmark_id=bookmark.id,
@@ -1156,10 +1191,14 @@ def replace_bookmarks_v5(
             error,
         )
         _raise_service_error(error)
-    return ReaderV5BookmarksResponse(
-        ok=True,
-        data=ReaderV5BookmarksData(bookmarks=_bookmark_models(bookmarks)),
-    )
+    if bookmarks is None:
+        raise ReaderV5BookmarksChangedError(
+            ReaderV5ErrorBody(
+                message="书签已在其他设备更新，请刷新后重试。",
+                code="READER_BOOKMARKS_CHANGED",
+            )
+        )
+    return _bookmark_response(bookmarks, response)
 
 
 @router.put(
@@ -1278,6 +1317,26 @@ def get_reading_status_v5(
     )
 
 
+def _comic_password(request: Request) -> str | None:
+    value = request.headers.get("X-Comic-Password")
+    if not value:
+        return None
+    try:
+        return base64.b64decode(value, validate=True).decode("utf-8") or None
+    except (binascii.Error, UnicodeError, ValueError) as error:
+        capture_exception(error, persist=False)
+        raise _password_prompt(invalid=True) from error
+
+
+def _password_prompt(*, invalid: bool) -> ReaderV5ValidationError:
+    return ReaderV5ValidationError(
+        ReaderV5ErrorBody(
+            message="密码不正确，请重试" if invalid else "请输入压缩包密码",
+            code="COMIC_PASSWORD_INVALID" if invalid else "COMIC_PASSWORD_REQUIRED",
+        )
+    )
+
+
 @router.get(
     "/resources/{resource_id}/comic/manifest",
     response_model=ReaderComicManifestResponse,
@@ -1309,9 +1368,16 @@ def get_comic_manifest_v5(
     projection = media_page_index.load_read_only(db, resource_id)
     db.expunge_all()
     db.close()
-    index = media_page_index.resolve_read_only(projection)
+    password = _comic_password(request)
+    index = media_page_index.resolve_read_only(
+        projection, password=password, verify_password=bool(password)
+    )
+    if any(source.password_required for source in index.sources):
+        raise _password_prompt(invalid=bool(password))
     etag = f'"comic-manifest-{index.revision.removeprefix("sha256:")}"'
     headers = {"Cache-Control": "private, no-cache", "ETag": etag, "Vary": "Cookie"}
+    if password:
+        headers["Cache-Control"] = "private, no-store"
     if request.headers.get("if-none-match") == etag:
         return cast(
             ReaderComicManifestResponse, Response(status_code=304, headers=headers)
@@ -1342,9 +1408,12 @@ def get_comic_manifest_v5(
             resourceId=resource_id,
             revision=index.revision,
             sourceFormat=cast(
-                Literal["cbz", "zip", "cbr", "rar", "image_dir"], source_format
+                Literal["cbz", "zip", "cbr", "rar", "cb7", "7z", "image_dir"], source_format
             ),
             pageCount=len(pages),
+            readingDirection=next(
+                (s.reading_direction for s in index.sources if s.role == "PRIMARY"), None
+            ),
             readingOrder=pages,
         )
     )
@@ -1365,6 +1434,7 @@ def get_comic_page_v5(
         Literal["original", "data-saver"], Query(alias="imageVariant")
     ] = "original",
     revision: str | None = None,
+    portable: bool = False,
 ) -> Response:
     user, _scope, bootstrap = _authorized_bootstrap(db, request, settings, resource_id)
     source_format = bootstrap.context.resource.source_format.strip().lower()
@@ -1379,7 +1449,10 @@ def get_comic_page_v5(
     projection = media_page_index.load_read_only(db, resource_id)
     db.expunge_all()
     db.close()
-    index = media_page_index.resolve_read_only(projection)
+    password = _comic_password(request)
+    index = media_page_index.resolve_read_only(projection, password=password)
+    if any(item.password_required for item in index.sources):
+        raise _password_prompt(invalid=bool(password))
     if revision != index.revision:
         rule = reader_safety_rule(ReaderSafetyRuleId.COMIC_MANIFEST_REVISION)
         return fail(
@@ -1409,6 +1482,7 @@ def get_comic_page_v5(
             page.media_type,
             route="reader-v5-comic-page",
             asset_id=page.id,
+            password=password, portable=portable,
         )
     else:
         page_response = media_streaming.send_comic_page_file(
@@ -1421,6 +1495,7 @@ def get_comic_page_v5(
             media_type=page.media_type,
             route="reader-v5-comic-page",
             asset_id=page.id,
+            portable=portable,
         )
     page_response.headers["Cache-Control"] = "private, no-store"
     page_response.headers["X-Comic-Page-Index"] = str(page_index)

@@ -9,7 +9,79 @@ import { userDevicePreferenceKey } from './user-preferences';
 
 export const READER_DEVICE_PREFERENCES_KEY = 'shuku:reader:device-defaults';
 
-export function readDeviceReaderPreferences(userId: string, fallback: unknown): ReaderPreferences {
+type Comic = ReaderPreferences['comic'];
+type Layout = Pick<Comic, 'spreadMode' | 'imageFit'>;
+export type ComicBookScope = {
+  bookId: string;
+  resourceId: string;
+  direction?: Comic['direction'] | null;
+  landscape: boolean;
+  resumeAtLine?: boolean;
+};
+type ComicResourceScope = Pick<ComicBookScope, 'bookId' | 'resourceId'>;
+type ComicBookRecord = {
+  schemaVersion: typeof READER_PREFERENCES_VERSION;
+  comic?: Comic;
+  manualDirection?: Comic['direction'];
+  portrait?: Layout;
+  landscape?: Layout;
+  singlePages?: Record<string, number[]>;
+};
+
+function bookKey(userId: string, scope: ComicResourceScope) {
+  return `${userDevicePreferenceKey(READER_DEVICE_PREFERENCES_KEY, userId)}:comic:${encodeURIComponent(scope.bookId)}`;
+}
+
+function bookRecord(userId: string, scope: ComicResourceScope): ComicBookRecord {
+  try {
+    const stored = window.localStorage.getItem(bookKey(userId, scope));
+    if (stored) {
+      const record: ComicBookRecord = JSON.parse(stored);
+      if (record?.schemaVersion === READER_PREFERENCES_VERSION) return record;
+    }
+  } catch {
+    // Keep a damaged record untouched until the user explicitly changes a setting.
+  }
+  return { schemaVersion: READER_PREFERENCES_VERSION };
+}
+
+function bookPreferences(defaults: ReaderPreferences, record: ComicBookRecord, scope: ComicBookScope): ReaderPreferences {
+  const layout = scope.landscape ? record.landscape : record.portrait;
+  const direction = record.manualDirection === 'ltr' || record.manualDirection === 'rtl'
+    ? record.manualDirection : scope.direction ?? defaults.comic.direction;
+  try {
+    return normalizeReaderPreferences({ comic: {
+      ...record.comic, direction,
+      flow: record.comic?.flow ?? (scope.resumeAtLine ? 'scrolled' : defaults.comic.flow),
+      spreadMode: layout?.spreadMode ?? defaults.comic.spreadMode,
+      imageFit: layout?.imageFit ?? defaults.comic.imageFit
+    } }, defaults);
+  } catch {
+    return { ...defaults, comic: { ...defaults.comic, direction } };
+  }
+}
+
+export function readComicSinglePages(userId: string, scope: ComicResourceScope): number[] {
+  const pages = bookRecord(userId, scope).singlePages?.[scope.resourceId];
+  return Array.isArray(pages) ? [...new Set(pages.filter((page) => Number.isSafeInteger(page) && page >= 0))].sort((a, b) => a - b) : [];
+}
+
+export function toggleComicSinglePage(userId: string, scope: ComicResourceScope, index: number): number[] {
+  const record = bookRecord(userId, scope);
+  const previous = readComicSinglePages(userId, scope);
+  const pages = previous.includes(index) ? previous.filter((page) => page !== index) : [...previous, index].sort((a, b) => a - b);
+  const singlePages = { ...record.singlePages, [scope.resourceId]: pages };
+  if (!pages.length) delete singlePages[scope.resourceId];
+  window.localStorage.setItem(bookKey(userId, scope), JSON.stringify({ ...record, singlePages }));
+  return pages;
+}
+
+export function readDeviceReaderPreferences(userId: string, fallback: unknown, scope?: ComicBookScope): ReaderPreferences {
+  const defaults = deviceDefaults(userId, fallback);
+  return scope ? bookPreferences(defaults, bookRecord(userId, scope), scope) : defaults;
+}
+
+function deviceDefaults(userId: string, fallback: unknown): ReaderPreferences {
   const inherited = inheritReaderPreferences(fallback);
   if (typeof window === 'undefined' || !userId) return inherited;
   try {
@@ -28,9 +100,24 @@ export function readDeviceReaderPreferences(userId: string, fallback: unknown): 
   }
 }
 
-export function writeDeviceReaderPreferences(userId: string, preferences: ReaderPreferences) {
+export function writeDeviceReaderPreferences(userId: string, preferences: ReaderPreferences, scope?: ComicBookScope, fallback?: unknown) {
   if (typeof window === 'undefined' || !userId) return;
-  const normalized = normalizeReaderPreferences(preferences);
+  let normalized = normalizeReaderPreferences(preferences);
+  if (scope) {
+    const defaults = deviceDefaults(userId, fallback);
+    const record = bookRecord(userId, scope);
+    const previous = bookPreferences(defaults, record, scope).comic;
+    const comic = normalized.comic;
+    if (JSON.stringify(comic) !== JSON.stringify(previous)) {
+      const layout = { spreadMode: comic.spreadMode, imageFit: comic.imageFit };
+      window.localStorage.setItem(bookKey(userId, scope), JSON.stringify({
+        ...record, comic,
+        manualDirection: previous.direction === comic.direction ? record.manualDirection : comic.direction,
+        [scope.landscape ? 'landscape' : 'portrait']: layout
+      }));
+    }
+    normalized = { ...normalized, comic: defaults.comic };
+  }
   window.localStorage.setItem(
     userDevicePreferenceKey(READER_DEVICE_PREFERENCES_KEY, userId),
     JSON.stringify(normalized)
@@ -40,8 +127,9 @@ export function writeDeviceReaderPreferences(userId: string, preferences: Reader
   }));
 }
 
-export function clearDeviceReaderPreferences(userId: string, fallback: unknown = {}) {
+export function clearDeviceReaderPreferences(userId: string, fallback: unknown = {}, scope?: ComicResourceScope) {
   if (typeof window === 'undefined' || !userId) return;
+  if (scope) window.localStorage.removeItem(bookKey(userId, scope));
   const current = readDeviceReaderPreferences(userId, fallback);
   if (current.epub.personal.themes.length || current.epub.personal.fonts.length) {
     writeDeviceReaderPreferences(userId, resetReaderPreferences(current, fallback));

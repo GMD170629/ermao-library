@@ -1,15 +1,23 @@
 import type { PagedTrackDriver, PagedTrackDriverSnapshot, PageStep } from '../paged-track/paged-track-types';
 import { comicImageSizing, comicPageSlotSizing, comicSafetyPlaceholderMessage, type ComicImageFit, type ComicPageMeta } from './comic-model';
+import { addPageIssueAction, loadComicImage, releaseComicImage } from './comic-page-image';
+import { applyComicRegion } from './comic-image-region';
+import type { ComicSlice } from './comic-model';
 import { normalizeLocale } from '../../../../i18n/config';
 import { translateMessage } from '../../../../i18n/messages';
 
 export type ComicTrackPage = ComicPageMeta & {
+  trimMargins?: boolean;
+  titles?: { book: string; volume: string };
+  onImageReady?: (page: number, image: HTMLImageElement) => void;
+  onImageFailure?: (image: HTMLImageElement, retry: HTMLButtonElement) => void;
   url: string;
   error?: string;
 };
 
 export type ComicTrackSpread = {
   anchor: number;
+  slice?: ComicSlice;
   pages: ComicTrackPage[];
 };
 
@@ -18,6 +26,7 @@ export type ComicTrackView = {
   current: ComicTrackSpread | null;
   next: ComicTrackSpread | null;
   direction: 'ltr' | 'rtl';
+  vertical?: boolean;
   mode: 'single' | 'double';
   imageFit: ComicImageFit;
   zoom: number;
@@ -28,6 +37,7 @@ export type ComicTrackView = {
 };
 
 export type ComicTrackSource = {
+  request?: import('../comic-request').ComicRequest;
   getView: () => ComicTrackView;
   prepare: (step: PageStep, signal: AbortSignal) => Promise<boolean>;
   promote: (step: PageStep, signal: AbortSignal) => Promise<void> | void;
@@ -84,6 +94,8 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
   private slots: Record<ComicTrackSlot, HTMLElement>;
   private readonly renderedKeys = new WeakMap<HTMLElement, string>();
   private physicalSign = 1;
+  private vertical = false;
+  private readonly requests = new Map<HTMLImageElement, { url: string; slot: HTMLElement }>();
   private animationHandle: number | null = null;
   private animationTimeout: ReturnType<typeof setTimeout> | null = null;
   private rejectAnimation: ((reason: unknown) => void) | null = null;
@@ -133,8 +145,8 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
     const view = this.source.getView();
     return {
       phase: 'idle',
-      readingDirection: view.direction,
-      viewportWidth: this.viewport.clientWidth || this.container.clientWidth,
+      readingDirection: view.vertical ? 'ltr' : view.direction,
+      viewportWidth: this.viewportWidth(),
       hasPrevious: Boolean(view.previous),
       hasNext: Boolean(view.next),
       reducedMotion: view.reducedMotion
@@ -150,7 +162,7 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
 
   setLogicalOffset(offsetPx: number) {
     const center = this.viewportWidth();
-    this.viewport.scrollLeft = Math.max(0, Math.min(center * 2, center + offsetPx * this.physicalSign));
+    this.offset = Math.max(0, Math.min(center * 2, center + offsetPx * this.physicalSign));
   }
 
   animateTo(target: -1 | 0 | 1, durationMs: number, signal: AbortSignal) {
@@ -158,9 +170,9 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
     throwIfAborted(signal);
     const width = this.viewportWidth();
     const destination = Math.max(0, Math.min(width * 2, width + target * width * this.physicalSign));
-    const start = this.viewport.scrollLeft;
+    const start = this.offset;
     if (durationMs <= 0 || Math.abs(destination - start) < 0.5) {
-      this.viewport.scrollLeft = destination;
+      this.offset = destination;
       return Promise.resolve();
     }
     const startedAt = now();
@@ -180,7 +192,7 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
         this.removeAnimationAbortListener?.();
         this.removeAnimationAbortListener = null;
         this.rejectAnimation = null;
-        this.viewport.scrollLeft = destination;
+        this.offset = destination;
         resolve();
       };
       const tick = () => {
@@ -189,7 +201,7 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
           return;
         }
         const progress = Math.min(1, (now() - startedAt) / durationMs);
-        this.viewport.scrollLeft = start + (destination - start) * easeOutQuint(progress);
+        this.offset = start + (destination - start) * easeOutQuint(progress);
         if (progress >= 1) finish();
         else this.animationHandle = frameRequest(tick);
       };
@@ -209,7 +221,7 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
 
   recenter(resetVerticalToStart = false) {
     this.stopAnimation(abortError());
-    this.viewport.scrollLeft = this.viewportWidth();
+    this.offset = this.viewportWidth();
     const current = this.slots.current;
     if (resetVerticalToStart) {
       current.scrollLeft = Math.max(0, (current.scrollWidth - current.clientWidth) / 2);
@@ -223,21 +235,46 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
 
   render(view = this.source.getView()) {
     this.mount();
-    Object.assign(this.container.style, {
-      display: 'block',
-      overflow: 'hidden',
-      touchAction: view.zoom > 1 ? 'pan-x pan-y' : 'pan-y'
-    });
-    this.viewport.style.touchAction = view.zoom > 1 ? 'pan-x pan-y' : 'pan-y';
-    this.physicalSign = view.direction === 'rtl' ? -1 : 1;
-    this.orderSlots(view.direction);
-    this.renderSlot('previous', view.previous, view);
+    this.vertical = Boolean(view.vertical);
+    const touchAction = view.zoom > 1 ? 'none' : this.vertical ? 'pan-x' : 'pan-y';
+    Object.assign(this.container.style, { display: 'block', overflow: 'hidden', touchAction });
+    this.viewport.style.touchAction = touchAction;
+    this.track.style.flexDirection = this.vertical ? 'column' : 'row';
+    const direction = this.vertical ? 'ltr' : view.direction;
+    this.physicalSign = direction === 'rtl' ? -1 : 1;
+    this.orderSlots(direction);
     this.renderSlot('current', view.current, view);
+    this.renderSlot('previous', view.previous, view);
     this.renderSlot('next', view.next, view);
+    for (const [image, request] of this.requests) {
+      if (image.parentElement?.parentElement?.parentElement !== request.slot) {
+        releaseComicImage(image);
+        this.requests.delete(image);
+      }
+    }
+    this.prioritizeCurrent();
+  }
+
+  /** A jump must not compete with speculative transfers. Keep placeholders
+   * mounted for swipes and start neighbours after the current spread settles. */
+  private prioritizeCurrent() {
+    let waiting = false;
+    for (const [image, { url, slot }] of this.requests) {
+      if (slot !== this.slots.current) continue;
+      loadComicImage(image, url, 'high', this.source.request);
+      if (!image.dataset.comicSettled && (!image.complete || !image.naturalWidth)) waiting = true;
+    }
+    if (!waiting) {
+      for (const [image, { url, slot }] of this.requests) {
+        if (slot !== this.slots.current) loadComicImage(image, url, 'low', this.source.request);
+      }
+    }
   }
 
   reset() {
     this.cancel();
+    for (const image of this.requests.keys()) releaseComicImage(image);
+    this.requests.clear();
     this.renderedKeys.delete(this.slots.previous);
     this.renderedKeys.delete(this.slots.current);
     this.renderedKeys.delete(this.slots.next);
@@ -249,7 +286,7 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
   }
 
   destroy() {
-    this.cancel();
+    this.reset();
     this.viewport.remove();
   }
 
@@ -274,7 +311,17 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
     return slot;
   }
 
+  private get offset() {
+    return this.vertical ? this.viewport.scrollTop : this.viewport.scrollLeft;
+  }
+
+  private set offset(value: number) {
+    this.viewport.scrollLeft = this.vertical ? 0 : value;
+    this.viewport.scrollTop = this.vertical ? value : 0;
+  }
+
   private viewportWidth() {
+    if (this.vertical) return Math.max(1, this.viewport.clientHeight || this.container.clientHeight || 1);
     return Math.max(1, this.viewport.clientWidth || this.container.clientWidth || 1);
   }
 
@@ -308,9 +355,13 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
     slot.dataset.comicSpreadSlot = role;
     if (spread) slot.dataset.comicSpreadAnchor = String(spread.anchor);
     else delete slot.dataset.comicSpreadAnchor;
-    slot.style.overflow = role === 'current' && view.zoom > 1 ? 'auto' : 'hidden';
+    const magnified = role === 'current' && view.zoom > 1;
+    slot.style.overflow = magnified ? 'auto' : 'hidden';
+    // Browser touch-action negotiation stops at the first scroll container.
+    slot.style.touchAction = magnified ? 'none' : view.vertical ? 'pan-x' : 'pan-y';
     const key = spreadKey(spread, view, role);
     const existing = this.renderedKeys.get(slot) === key ? slot.children[0] as HTMLElement | undefined : undefined;
+    const previous = existing ? [] : Array.from(slot.children[0]?.children ?? []) as HTMLElement[];
     if (!existing) slot.replaceChildren();
     this.renderedKeys.set(slot, key);
     if (!spread && !(view.error && role === 'current')) return;
@@ -331,11 +382,19 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
       width: `${view.zoom * 100}%`
     });
     const pages = spread?.pages ?? [];
+    const slice = spread?.slice ?? 'whole';
     const layoutMode = view.mode === 'double' && pages.length === 2 ? 'double' : 'single';
+    const arrangeImage = (slot: HTMLElement, image: HTMLImageElement, page: ComicTrackPage) => {
+      slot.dataset.comicSlice = slice;
+      slot.dataset.comicTrim = String(Boolean(page.trimMargins));
+      slot.dataset.comicFit = view.imageFit;
+      Object.assign(image.style, comicImageSizing(view.imageFit, layoutMode));
+      applyComicRegion(slot, image, Boolean(page.trimMargins), slice, false, view.imageFit === 'original');
+    };
     if (existing) {
       pages.forEach((page, index) => {
         const image = frame.children[index]?.children[0];
-        if (!page.safetyError && image) Object.assign((image as HTMLElement).style, comicImageSizing(view.imageFit, layoutMode));
+        if (!page.safetyError && image) arrangeImage(frame.children[index] as HTMLElement, image as HTMLImageElement, page);
       });
       return;
     }
@@ -347,7 +406,16 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
       frame.append(message);
     } else {
       pages.forEach((page, index) => {
+        // A URL changes only on the failed side of a retried spread.
+        const retained = previous[index];
+        if (retained && page.url && retained.dataset.sourceUrl === page.url
+          && retained.dataset.comicPageIndex === String(page.pageIndex) && previous.length === pages.length) {
+          if (retained.children[0]) arrangeImage(retained, retained.children[0] as HTMLImageElement, page);
+          frame.append(retained);
+          return;
+        }
         const pageSlot = this.document.createElement('div');
+        pageSlot.dataset.sourceUrl = page.url;
         pageSlot.dataset.comicPageIndex = String(page.pageIndex);
         const sizing = comicPageSlotSizing(layoutMode);
         Object.assign(pageSlot.style, {
@@ -384,6 +452,8 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
           placeholder.dataset.readerSafetyErrorCode = page.safetyError.code;
           placeholder.setAttribute('role', 'alert');
           placeholder.textContent = translateMessage(locale, comicSafetyPlaceholderMessage(page.safetyError.code));
+          placeholder.style.flexDirection = 'column';
+          addPageIssueAction(placeholder, page.titles, page.pageIndex, () => page.safetyError!.code);
           pageSlot.append(placeholder);
           frame.append(pageSlot);
           return;
@@ -392,34 +462,44 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
         image.decoding = 'async';
         image.draggable = false;
         image.style.visibility = 'hidden';
-        Object.assign(image.style, comicImageSizing(view.imageFit, layoutMode));
+        arrangeImage(pageSlot, image, page);
         const cleanup = () => {
           image.removeEventListener('load', handleLoad);
           image.removeEventListener('error', handleError);
         };
         const handleLoad = () => {
           cleanup();
+          if (!this.requests.has(image)) return;
+          image.dataset.comicSettled = 'true';
+          this.prioritizeCurrent();
+          applyComicRegion(pageSlot, image, pageSlot.dataset.comicTrim === 'true', pageSlot.dataset.comicSlice as ComicSlice, false, pageSlot.dataset.comicFit === 'original');
+          page.onImageReady?.(page.pageIndex, image);
           image.style.visibility = 'visible';
           placeholder.remove();
         };
         const handleError = () => {
           cleanup();
+          if (!this.requests.has(image)) return;
+          image.dataset.comicSettled = 'true';
+          this.prioritizeCurrent();
           const failure = this.document.createElement('div');
           failure.setAttribute('role', 'alert');
           const message = this.document.createElement('p');
-          message.textContent = translateMessage(locale, '漫画页面加载失败，浏览器未提供具体原因。');
+          message.textContent = translateMessage(locale, '本页加载失败');
           const retry = this.document.createElement('button');
           retry.type = 'button';
-          retry.textContent = translateMessage(locale, '重试');
+          retry.textContent = translateMessage(locale, '重试第 {value0} 页', { value0: page.pageIndex + 1 });
+          retry.className = 'mt-2 min-h-11 rounded-xl bg-stone-500/15 px-4';
+          page.onImageFailure?.(image, retry);
           retry.addEventListener('click', () => this.source.retry(page.pageIndex), { once: true });
           failure.append(message, retry);
+          addPageIssueAction(failure, page.titles, page.pageIndex, () => image.dataset.comicError ?? 'COMIC_PAGE_DECODE_FAILED');
           placeholder.replaceChildren(failure);
         };
         image.addEventListener('load', handleLoad, { once: true });
         image.addEventListener('error', handleError, { once: true });
         pageSlot.append(image, placeholder);
-        image.src = page.url;
-        if (image.complete && image.naturalWidth > 0) handleLoad();
+        this.requests.set(image, { url: page.url, slot });
         frame.append(pageSlot);
       });
     }

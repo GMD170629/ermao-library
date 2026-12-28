@@ -1,0 +1,13 @@
+{
+  "paths": [
+    ".DS_Store", "__MACOSX/ComicInfo.xml", "__MACOSX/cover.jpg", "ComicInfo.xml",
+    "Notes.TXT", "pages/._1.png", "pages/1.jpg", "pages/2.bin", "pages/10.png", "Thumbs.db"
+  ],
+  "pages": ["pages/1.jpg", "pages/2.bin", "pages/10.png"],
+  "cases": [
+    { "xml": "<ComicInfo><Manga>YesAndRightToLeft</Manga></ComicInfo>", "direction": "rtl" },
+    { "xml": "<ComicInfo><Manga>Yes</Manga></ComicInfo>", "direction": null },
+    { "xml": "<ComicInfo><ReadingDirection> left-to-right </ReadingDirection><Manga>YesAndRightToLeft</Manga></ComicInfo>", "direction": "ltr" },
+    { "xml": "<ComicInfo><c:PageProgressionDirection><![CDATA[RTL]]></c:PageProgressionDirection></ComicInfo>", "direction": "rtl" }
+  ]
+}

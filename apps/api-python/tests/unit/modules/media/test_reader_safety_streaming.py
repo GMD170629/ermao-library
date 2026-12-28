@@ -142,14 +142,14 @@ def test_comic_page_size_no_longer_limits_delivery(
     tmp_path: Path,
     test_settings: Settings,
 ) -> None:
-    unsupported = tmp_path / "page.avif"
+    unsupported = tmp_path / "page.jxl"
     unsupported.write_bytes(b"not-an-allowed-page")
     wrong_mime = send_comic_page_file(
         unsupported,
         _request(),
         "user-1",
         test_settings,
-        media_type="image/avif",
+        media_type="image/jxl",
     )
 
     oversized = tmp_path / "page.png"
@@ -166,7 +166,7 @@ def test_comic_page_size_no_longer_limits_delivery(
     )
 
     assert wrong_mime.status_code == 200
-    assert wrong_mime.headers["content-type"] == "image/avif"
+    assert wrong_mime.headers["content-type"] == "image/jxl"
     assert too_large.status_code == 200
     assert int(too_large.headers["content-length"]) == oversized.stat().st_size
 

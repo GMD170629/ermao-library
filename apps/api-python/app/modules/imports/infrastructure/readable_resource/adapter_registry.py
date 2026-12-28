@@ -26,6 +26,7 @@ from app.infrastructure.bounded_inspection import (
     ZipInspectionReader,
 )
 from app.infrastructure.comic_archives import (
+    ComicArchiveEncryptedError,
     ComicArchiveError,
     inspect_comic_archive,
 )
@@ -345,7 +346,7 @@ class RegistryResourceAdapterExecutor(ResourceAdapterExecutorPort):
                     original_name=absolute_path.name,
                     include_cover=not prefer_sidecar_cover,
                 )
-            except InspectionLimitReached as error:
+            except (InspectionLimitReached, ComicArchiveEncryptedError) as error:
                 capture_exception(error, persist=False)
                 record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.readable_resource.adapter_registry.parse_file.failed", error)
                 inspection = None

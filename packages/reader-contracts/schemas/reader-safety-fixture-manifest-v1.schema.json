@@ -22,7 +22,7 @@
       "required": ["id", "format", "input", "inputSha256", "requiredConsumers", "expected"],
       "properties": {
         "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{2,95}$"},
-        "format": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]{1,31}$", "not": {"const": "KINDLE"}},
+        "format": {"type": "string", "pattern": "^(?:[A-Z][A-Z0-9_]{1,31}|7Z)$", "not": {"const": "KINDLE"}},
         "input": {"type": "string"},
         "inputSha256": {"$ref": "#/$defs/sha256"},
         "requiredConsumers": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/consumer"}},

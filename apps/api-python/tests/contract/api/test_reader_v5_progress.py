@@ -455,6 +455,65 @@ def test_v5_reading_status_without_progress_projects_scalar_without_locator_snap
     assert db_session.scalar(select(ReaderResourceReadingStatusV5.id)) is not None
 
 
+def test_comic_link_only_progress_survives_bookmark_handoff_and_empty_replacement(
+    client,
+    db_session: Session,
+) -> None:
+    _seed_reader_resource(client, db_session)
+    locator = {
+        "href": "pages/17",
+        "type": "image/png",
+        "locations": {"progression": 0},
+        "extension": {"keep": [True, None]},
+    }
+    presentation = {
+        **_presentation(),
+        "currentHref": "pages/17",
+        "page": {"number": 18, "total": 42},
+    }
+    payload = _payload(locator=locator, presentation=presentation)
+    response = client.put(_progress_url(), json=payload)
+    assert response.status_code == 200, response.text
+    position = response.json()["data"]["currentSnapshot"]["position"]
+    assert position == payload["position"]
+
+    url = f"/api/reader/v5/resources/{_RESOURCE_ID}/bookmarks"
+    bookmark = {
+        "id": "comic:position:pages/17:17",
+        "position": position,
+        "label": "Page 18",
+        "createdAt": "2026-01-01T00:00:00Z",
+    }
+    empty = client.get(url).headers["etag"]
+    stored = client.put(url, json={"bookmarks": [bookmark]})
+    assert stored.status_code == 200, stored.text
+    version = stored.headers["etag"]
+    assert version != empty
+    loaded = client.get(url)
+    assert loaded.headers["etag"] == version
+    entries = loaded.json()["data"]["bookmarks"]
+    assert len(entries) == 1
+    assert entries[0]["id"] == bookmark["id"]
+    assert entries[0]["position"] == position
+
+    stale = client.put(url, headers={"If-Match": empty}, json={"bookmarks": []})
+    assert stale.status_code == 412
+    assert stale.json()["error"]["code"] == "READER_BOOKMARKS_CHANGED"
+    assert client.get(url).json()["data"]["bookmarks"] == entries
+    cleared = client.put(url, headers={"If-Match": version}, json={"bookmarks": []})
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.headers["etag"] == empty
+    stale = client.put(
+        url, headers={"If-Match": version}, json={"bookmarks": [bookmark]}
+    )
+    assert stale.status_code == 412
+    assert client.get(url).json()["data"]["bookmarks"] == []
+    assert (
+        client.get(_progress_url()).json()["data"]["progressSnapshot"]["position"]
+        == position
+    )
+
+
 def test_v5_status_reset_is_actor_scoped_and_preserves_bookmarks(
     client,
     db_session: Session,

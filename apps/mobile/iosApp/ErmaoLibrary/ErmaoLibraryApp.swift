@@ -37,12 +37,6 @@ struct ErmaoLibraryApp: App {
             ? ContentUITestFixture.makeContentClient()
             : ContentCompositionRoot.makeClient(cookieStore: cookieStore)
         contentClient = readerContentClient
-        let readerComposition = usesContentFixture ? nil : try? IosReaderComposition(
-            cookieStore: cookieStore, completedDownloads: managedDownloads, downloads: downloadCenter,
-            contentClient: readerContentClient, coverCache: coverCache
-        )
-        readerComposition?.audio = audioRuntime
-        self.readerComposition = readerComposition
         shelfClient = usesContentFixture
             ? ContentUITestFixture.makeShelfClient()
             : ShelfCompositionRoot.makeClient(cookieStore: cookieStore)
@@ -52,15 +46,22 @@ struct ErmaoLibraryApp: App {
         administrativeSettingsRepository = usesContentFixture
             ? nil
             : IosCompositionKt.createIosAdministrativeSettingsRepository(cookieStore: cookieStore)
-        workManagementRepository = usesContentFixture
+        let workManagementRepository: (any ErmaoShared.WorkManagementRepository)? = usesContentFixture
             ? ContentUITestFixture.makeWorkManagementRepository()
             : ErmaoShared.PublicKt.withReadingStatusReset(
                 repository: IosCompositionKt.createIosWorkManagementRepository(cookieStore: cookieStore),
                 resetPort: IosReadingStatusResetPort()
             )
+        self.workManagementRepository = workManagementRepository
         settingsClientOverride = usesContentFixture
             ? ContentUITestFixture.makeSettingsClient()
             : nil
+        let readerComposition = usesContentFixture ? nil : try? IosReaderComposition(
+            cookieStore: cookieStore, completedDownloads: managedDownloads, downloads: downloadCenter,
+            contentClient: readerContentClient, coverCache: coverCache, workManagement: workManagementRepository
+        )
+        readerComposition?.audio = audioRuntime
+        self.readerComposition = readerComposition
         self.coverCache = coverCache
         _downloadCenter = StateObject(
             wrappedValue: downloadCenter

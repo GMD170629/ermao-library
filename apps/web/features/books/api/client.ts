@@ -59,13 +59,13 @@ function positiveInteger(value: unknown, fallback: number): number {
 }
 
 function resourceFormat(value: unknown): ResourceFormat | null {
-  return value === 'COMIC' || value === 'CBZ' || value === 'CBR' || value === 'RAR' || value === 'ZIP' || value === 'EPUB' || value === 'PDF' || value === 'AUDIO' || value === 'MP3' || value === 'M4A' || value === 'M4B' || value === 'MOBI' || value === 'AZW' || value === 'AZW3' || value === 'PRC' || value === 'FB2' || value === 'TXT' || value === 'IMAGE_DIR' || value === 'AUDIOBOOK_DIR' ? value : null;
+  return value === 'COMIC' || value === 'CBZ' || value === 'CBR' || value === 'RAR' || value === 'CB7' || value === '7Z' || value === 'ZIP' || value === 'EPUB' || value === 'PDF' || value === 'AUDIO' || value === 'MP3' || value === 'M4A' || value === 'M4B' || value === 'MOBI' || value === 'AZW' || value === 'AZW3' || value === 'PRC' || value === 'FB2' || value === 'TXT' || value === 'IMAGE_DIR' || value === 'AUDIOBOOK_DIR' ? value : null;
 }
 
 function readerType(value: unknown, format: ResourceFormat): ReaderType {
   if (value === 'reflowable' || value === 'comic' || value === 'pdf' || value === 'audio') return value;
   if (format === 'PDF') return 'pdf';
-  if (format === 'COMIC' || format === 'CBZ' || format === 'CBR' || format === 'RAR' || format === 'ZIP' || format === 'IMAGE_DIR') return 'comic';
+  if (format === 'COMIC' || format === 'CBZ' || format === 'CBR' || format === 'RAR' || format === 'CB7' || format === '7Z' || format === 'ZIP' || format === 'IMAGE_DIR') return 'comic';
   if (format === 'AUDIO' || format === 'MP3' || format === 'M4A' || format === 'M4B' || format === 'AUDIOBOOK_DIR') return 'audio';
   return 'reflowable';
 }

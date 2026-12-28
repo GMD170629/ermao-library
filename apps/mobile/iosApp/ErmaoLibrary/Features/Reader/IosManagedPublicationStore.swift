@@ -64,7 +64,7 @@ actor IosManagedPublicationStore {
         resourceID: String,
         displayTitle: String,
         bookID: String? = nil,
-        namespace: String? = nil,
+        namespace: String? = nil
     ) async throws -> IosManagedPublication {
         try await importPublication(
             from: sourceURL,
@@ -313,6 +313,8 @@ actor IosManagedPublicationStore {
             root.appendingPathComponent(key).appendingPathExtension("zip"),
             root.appendingPathComponent(key).appendingPathExtension("cbr"),
             root.appendingPathComponent(key).appendingPathExtension("rar"),
+            root.appendingPathComponent(key).appendingPathExtension("cb7"),
+            root.appendingPathComponent(key).appendingPathExtension("7z"),
             root.appendingPathComponent(key).appendingPathExtension("image_dir"),
             root.appendingPathComponent(key).appendingPathExtension("pdf"),
             root.appendingPathComponent(key).appendingPathExtension("json"),
@@ -436,6 +438,8 @@ actor IosManagedPublicationStore {
         case "zip": .zip
         case "cbr": .cbr
         case "rar": .rar
+        case "cb7": .cb7
+        case "7z": .sevenz
         case "image_dir": .imagedir
         case "pdf": .pdf
         default: nil

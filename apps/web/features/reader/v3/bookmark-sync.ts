@@ -1,14 +1,16 @@
-import { mergeReaderBookmarks, parseReaderBookmarks, type ReaderBookmark } from './bookmarks';
+import { ReaderBookmarkSession } from './bookmark-session';
+import { parseReaderBookmarks, readBookmarkState, type ComicBookmarkResolver, type ReaderBookmark, type ReaderBookmarkState, type RemoteReaderBookmarks } from './bookmarks';
 
 export type BookmarkSyncStatus = 'saved' | 'pending' | 'offline' | 'failed' | 'storage-error';
 export type BookmarkSnapshot = { bookmarks: ReaderBookmark[]; status: BookmarkSyncStatus };
-type LocalRecord = { bookmarks: ReaderBookmark[]; pending: string | null };
+type LocalRecord = { bookmarks: ReaderBookmark[]; pending: string | null; pendingIds?: string[] };
 type BookmarkPort = {
   read: () => string | null;
+  resolvePage?: ComicBookmarkResolver;
   supported?: (item: ReaderBookmark) => boolean;
   write: (data: string) => void;
-  fetch: (signal: AbortSignal) => Promise<ReaderBookmark[]>;
-  save: (bookmarks: ReaderBookmark[], signal: AbortSignal) => Promise<ReaderBookmark[]>;
+  fetch: (signal: AbortSignal) => Promise<RemoteReaderBookmarks>;
+  save: (bookmarks: ReaderBookmark[], etag: string | null, signal: AbortSignal) => Promise<RemoteReaderBookmarks | null>;
   online: () => boolean;
   exclusive?: (signal: AbortSignal, run: () => Promise<void>) => Promise<void>;
 };
@@ -17,6 +19,14 @@ export function parseBookmarkRecord(raw: string | null, supported?: (item: Reade
   if (!raw) return null;
   let value: unknown;
   try { value = JSON.parse(raw); } catch { return null; }
+  if (Array.isArray(value) || (value && typeof value === 'object' && 'pendingIds' in value)) {
+    try {
+      const state = readBookmarkState(raw);
+      const bookmarks = supported ? state.bookmarks.filter(supported) : state.bookmarks;
+      const pendingIds = bookmarks.length === state.bookmarks.length ? state.pendingIds : [];
+      return { bookmarks, pendingIds, pending: pendingIds.length ? 'edited' : null };
+    } catch { return null; }
+  }
   if (!value || typeof value !== 'object' || !('bookmarks' in value) || !Array.isArray(value.bookmarks)
       || !('pending' in value) || !(value.pending === null || (typeof value.pending === 'string' && value.pending))) return null;
   const parsed = parseReaderBookmarks(value.bookmarks);
@@ -26,146 +36,104 @@ export function parseBookmarkRecord(raw: string | null, supported?: (item: Reade
   return { bookmarks, pending: bookmarks.length === value.bookmarks.length ? value.pending : null };
 }
 
-/** One durable value contains both the visible set (including []) and the latest write token. */
+/** Owns browser storage, tab invalidation and the legacy whole-set outbox. */
 export class ReaderBookmarkSync {
-  private record: LocalRecord = { bookmarks: [], pending: null };
+  private owner?: ReaderBookmarkSession;
   private stored: string | null = null;
-  private flight: Promise<void> | null = null;
-  private refreshing: AbortController | null = null;
-  private readonly lifetime = new AbortController();
-  private unsaved = false;
-  private undoEntry: { renamed: ReaderBookmark } | { added: string } | { removed: ReaderBookmark } | null = null;
+  private failedWrite?: string;
+  private snapshot: ReaderBookmark[] = [];
+  private stopped = false;
 
   constructor(private readonly port: BookmarkPort, private readonly notify: (snapshot: BookmarkSnapshot) => void) {}
 
   private show(status: BookmarkSyncStatus) {
-    if (!this.lifetime.signal.aborted) this.notify({ bookmarks: this.record.bookmarks, status });
+    if (!this.stopped) this.notify({ bookmarks: this.snapshot, status });
   }
 
-  private load() {
+  private changed = (state: ReaderBookmarkState) => {
+    this.snapshot = state.bookmarks;
+    this.show(this.failedWrite ? 'storage-error' : !state.pendingIds.length ? 'saved' : this.port.online() ? 'pending' : 'offline');
+  };
+
+  private write = (data: string) => {
+    try {
+      this.port.write(data);
+    } catch (error) {
+      this.failedWrite = data;
+      this.snapshot = readBookmarkState(data).bookmarks;
+      throw error;
+    }
+    this.stored = data;
+    this.failedWrite = undefined;
+  };
+
+  private current() {
+    if (this.stopped || this.failedWrite) return false;
+    if (this.stored === this.port.read()) return true;
+    this.reload();
+    return false;
+  }
+
+  private async open(refresh: boolean, pendingOnly = false) {
+    if (this.stopped) return;
+    this.owner?.close();
+    this.owner = undefined;
+    let record: LocalRecord | null;
     try {
       this.stored = this.port.read();
-      this.record = parseBookmarkRecord(this.stored, this.port.supported) ?? { bookmarks: [], pending: null };
-      this.show(this.record.pending ? 'pending' : 'saved');
-      return true;
-    } catch {
-      this.show('storage-error');
-      return false;
-    }
-  }
-
-  private commit(next: LocalRecord) {
-    this.record = next;
-    try {
-      const raw = JSON.stringify(next);
-      this.port.write(raw);
-      this.stored = raw;
-      this.unsaved = false;
-      this.show(next.pending ? 'pending' : 'saved');
-      return true;
-    } catch {
-      this.unsaved = true;
-      this.show('storage-error');
-      return false;
-    }
-  }
-
-  private replace(bookmarks: ReaderBookmark[]) {
-    this.refreshing?.abort();
-    const pending = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
-    if (this.commit({ bookmarks, pending })) return this.sync();
-    return Promise.resolve();
-  }
-
-  edit(update: (bookmarks: ReaderBookmark[]) => ReaderBookmark[]) {
-    const before = this.record.bookmarks;
-    const next = update(before);
-    const removed = before.find((b) => !next.some((n) => n.id === b.id));
-    const added = next.find((b) => !before.some((n) => n.id === b.id));
-    const renamed = before.find((b) => next.some((n) => n.id === b.id && n.label !== b.label));
-    this.undoEntry = renamed ? { renamed } : removed ? { removed } : added ? { added: added.id } : null;
-    if (this.undoEntry) void this.replace(next);
-  }
-
-  undo() {
-    const entry = this.undoEntry;
-    if (!entry) return;
-    this.undoEntry = null;
-    const current = this.record.bookmarks;
-    void this.replace('renamed' in entry ? current.map((b) => b.id === entry.renamed.id ? entry.renamed : b) : 'added' in entry
-      ? current.filter((b) => b.id !== entry.added)
-      : mergeReaderBookmarks(current, [entry.removed]));
-  }
-
-  reload() {
-    this.refreshing?.abort();
-    if (!this.unsaved) this.load();
-  }
-
-  async flushPending() {
-    if (this.load() && this.record.pending) await this.sync();
-  }
-
-  async start() {
-    this.refreshing?.abort();
-    if (!this.load()) return;
-    if (this.record.pending) return this.sync();
-    if (!this.port.online()) return;
-    const request = new AbortController();
-    this.refreshing = request;
-    const before = this.stored;
-    try {
-      const remote = await this.port.fetch(request.signal);
-      if (request.signal.aborted || this.stored !== before || this.port.read() !== before) return;
-      this.commit({ bookmarks: this.port.supported ? remote.filter(this.port.supported) : remote, pending: null });
-    } catch {
-      if (!request.signal.aborted) this.show('failed');
-    } finally { if (this.refreshing === request) this.refreshing = null; }
-  }
-
-  sync(): Promise<void> {
-    if (this.lifetime.signal.aborted) return Promise.resolve();
-    if (this.unsaved && !this.commit(this.record)) return Promise.resolve();
-    if (!this.record.pending) return this.start();
-    if (!this.port.online()) {
-      this.show('offline');
-      return Promise.resolve();
-    }
-    if (!this.flight) {
-      const work = this.port.exclusive
-        ? this.port.exclusive(this.lifetime.signal, () => this.drain())
-        : this.drain();
-      this.flight = work.catch(() => this.show('failed')).finally(() => {
-        this.flight = null;
-      });
-    }
-    return this.flight;
-  }
-
-  private async drain() {
-    const { signal } = this.lifetime;
-    while (this.record.pending && !signal.aborted && !this.unsaved) {
-      const sent = this.record;
-      this.show('pending');
-      try {
-        // A different tab may have committed a later set while this writer waited.
-        if (this.port.read() !== this.stored) { this.load(); return; }
-        const accepted = await this.port.save(sent.bookmarks, signal);
-        if (signal.aborted) return;
-        if (this.record.pending !== sent.pending) continue;
-        if (this.port.read() !== this.stored) { this.load(); return; }
-        this.commit({ bookmarks: this.port.supported ? accepted.filter(this.port.supported) : accepted, pending: null });
-      } catch {
-        if (signal.aborted) return;
-        if (this.record.pending !== sent.pending) continue;
-        this.show(this.port.online() ? 'failed' : 'offline');
-        return;
+      record = parseBookmarkRecord(this.stored, this.port.supported);
+    } catch { this.show('storage-error'); return; }
+    if (pendingOnly && !record?.pending) return;
+    const local = record?.bookmarks ?? [];
+    let legacy = Boolean(record?.pending && !record.pendingIds);
+    let initial = false;
+    const owner = new ReaderBookmarkSession({
+      resolvePage: this.port.resolvePage,
+      read: () => JSON.stringify({ bookmarks: local, pendingIds: record?.pendingIds ?? [] }),
+      write: this.write,
+      onChange: this.changed,
+      onStorageError: () => this.show('storage-error'),
+      onSyncError: () => this.show(this.port.online() ? 'failed' : 'offline'),
+      online: () => (initial || refresh) && this.port.online(),
+      exclusive: this.port.exclusive,
+      load: async (signal) => {
+        if (!this.current()) throw new Error('BOOKMARK_STATE_CHANGED');
+        if (legacy) {
+          const saved = await this.port.save(local, null, signal);
+          if (!saved) throw new Error('BOOKMARK_CONFLICT');
+          legacy = false;
+          return saved;
+        }
+        const result = await this.port.fetch(signal);
+        if (signal.aborted || !this.current()) throw new Error('BOOKMARK_STATE_CHANGED');
+        return result;
+      },
+      replace: async (entries, etag, signal) => {
+        if (!this.current()) throw new Error('BOOKMARK_STATE_CHANGED');
+        const saved = await this.port.save(entries, etag, signal);
+        if (signal.aborted || !this.current()) throw new Error('BOOKMARK_STATE_CHANGED');
+        return saved;
       }
-    }
+    });
+    this.owner = owner;
+    const started = owner.start();
+    initial = true;
+    await started;
   }
 
-  stop() {
-    this.refreshing?.abort();
-    this.lifetime.abort();
+  start() { return this.open(true); }
+  reload() { if (!this.failedWrite) void this.open(false); }
+  flushPending() { return this.open(true, true); }
+  edit(update: (entries: ReaderBookmark[]) => ReaderBookmark[]) { return this.owner?.edit(update) ?? false; }
+  undo() { return this.owner?.undo() ?? false; }
+  async sync() {
+    if (this.stopped) return;
+    if (this.failedWrite) {
+      try { this.write(this.failedWrite); } catch { this.show('storage-error'); return; }
+      return this.start();
+    }
+    if (!this.owner) return this.start();
+    await this.owner.synchronize();
   }
+  stop() { this.stopped = true; this.owner?.close(); }
 }

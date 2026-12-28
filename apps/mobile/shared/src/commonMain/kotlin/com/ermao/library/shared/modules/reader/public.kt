@@ -97,7 +97,7 @@ fun readerPlatformCapabilities(
     )
     val comicSurface = morphology == ReaderMorphology.Comic
     return reflowable.copy(
-        supportsBookmarks = false, supportsFontSize = false, supportsFontFamily = false,
+        supportsBookmarks = comicSurface, supportsFontSize = false, supportsFontFamily = false,
         supportsFontWeight = false, supportsLineHeight = false, supportsPositiveLetterSpacing = false,
         supportsPageMargins = false,
         supportsPageWidth = !comicSurface || comic.supportsPageWidth,
@@ -115,10 +115,12 @@ fun readerPlatformCapabilities(
     )
 }
 typealias ReaderError = com.ermao.library.shared.modules.reader.domain.ReaderError
+typealias ComicArchivePassword = com.ermao.library.shared.modules.reader.domain.ComicArchivePassword
 typealias ReaderErrorCode = com.ermao.library.shared.modules.reader.domain.ReaderErrorCode
 typealias ReaderLocationRestoreException =
     com.ermao.library.shared.modules.reader.domain.ReaderLocationRestoreException
 typealias ReaderSafetyFacade = com.ermao.library.shared.modules.reader.domain.ReaderSafetyFacade
+typealias ReaderSafetyErrorCode = com.ermao.library.shared.modules.reader.domain.ReaderSafetyErrorCode
 typealias ReaderSafetyPolicy = com.ermao.library.shared.modules.reader.domain.ReaderSafetyPolicy
 typealias ReaderSafetyAction = com.ermao.library.shared.modules.reader.domain.ReaderSafetyAction
 typealias ReaderSafetyRuleId = com.ermao.library.shared.modules.reader.domain.ReaderSafetyRuleId
@@ -633,6 +635,18 @@ typealias ReaderReadingProgression = com.ermao.library.shared.modules.reader.dom
 typealias ReaderPageTurnDirection = com.ermao.library.shared.modules.reader.domain.ReaderPageTurnDirection
 typealias ReaderPhysicalHorizontalSide = com.ermao.library.shared.modules.reader.domain.ReaderPhysicalHorizontalSide
 typealias ReaderNavigationPolicy = com.ermao.library.shared.modules.reader.domain.ReaderNavigationPolicy
+typealias ComicImageTreatment = com.ermao.library.shared.modules.reader.domain.ComicImageTreatment
+typealias ReaderComicTapLayout = com.ermao.library.shared.modules.reader.domain.ReaderComicTapLayout
+typealias ComicPageDelivery = com.ermao.library.shared.modules.reader.application.ComicPageDelivery
+typealias ComicEdgePan = com.ermao.library.shared.modules.reader.domain.ComicEdgePan
+typealias ComicScrollPosition = com.ermao.library.shared.modules.reader.domain.ComicScrollPosition
+typealias ComicTapZones = com.ermao.library.shared.modules.reader.domain.ComicTapZones
+typealias ComicArchiveOrder = com.ermao.library.shared.modules.reader.domain.ComicArchiveOrder
+typealias ComicPageRegion = com.ermao.library.shared.modules.reader.domain.ComicPageRegion
+typealias ComicTextLanguages = com.ermao.library.shared.modules.reader.domain.ComicTextLanguages
+typealias ComicTextBrowser = com.ermao.library.shared.modules.reader.infrastructure.ComicTextBrowser
+typealias ComicBookPreferences = com.ermao.library.shared.modules.reader.infrastructure.ComicBookPreferences
+typealias ReaderComicWidePageMode = com.ermao.library.shared.modules.reader.domain.ReaderComicWidePageMode
 typealias ReaderComicPreferences = com.ermao.library.shared.modules.reader.domain.ReaderComicPreferences
 typealias ReaderComicCapabilities = com.ermao.library.shared.modules.reader.domain.ReaderComicCapabilities
 typealias ReaderComicDirection = com.ermao.library.shared.modules.reader.domain.ReaderComicDirection
@@ -729,6 +743,10 @@ typealias ReaderNoteLibrary = com.ermao.library.shared.modules.reader.applicatio
 typealias ReaderBookmarkSyncPort = com.ermao.library.shared.modules.reader.application.ReaderBookmarkSyncPort
 typealias ReaderBookmarkSyncResponse = com.ermao.library.shared.modules.reader.application.ReaderBookmarkSyncResponse
 typealias ReaderBookmark = com.ermao.library.shared.modules.reader.domain.ReaderBookmark
+typealias ReaderBookmarkSnapshot = com.ermao.library.shared.modules.reader.domain.ReaderBookmarkSnapshot
+typealias ReaderBookmarkStore = com.ermao.library.shared.modules.reader.application.ReaderBookmarkStore
+typealias ReaderBookmarkObserver = com.ermao.library.shared.modules.reader.application.ReaderBookmarkObserver
+typealias ReaderBookmarkSession = com.ermao.library.shared.modules.reader.application.ReaderBookmarkSession
 typealias ReaderBookmarkSyncTarget = com.ermao.library.shared.modules.reader.domain.ReaderBookmarkSyncTarget
 typealias ReaderPositionUpload = com.ermao.library.shared.modules.reader.application.ReaderPositionUpload
 typealias ReaderPositionWriteResponse =
@@ -766,6 +784,8 @@ typealias ReaderBootstrapContent =
 typealias ReaderBootstrapFailure =
     com.ermao.library.shared.modules.reader.application.ReaderBootstrapResult.Failure
 typealias ReaderBootstrapGateway = com.ermao.library.shared.modules.reader.application.ReaderBootstrapGateway
+typealias ComicVolume = com.ermao.library.shared.modules.reader.application.ComicVolume
+typealias ComicVolumeNavigation = com.ermao.library.shared.modules.reader.application.ComicVolumeNavigation
 typealias ReaderBootstrapResource =
     com.ermao.library.shared.modules.reader.application.ReaderBootstrapResource
 typealias ReaderBootstrapBook =
@@ -773,6 +793,9 @@ typealias ReaderBootstrapBook =
 typealias ReaderBootstrapAsset =
     com.ermao.library.shared.modules.reader.application.ReaderBootstrapAsset
 typealias ReaderComicPage = com.ermao.library.shared.modules.reader.application.ReaderComicPage
+typealias ImageBookChapter = com.ermao.library.shared.modules.reader.domain.ImageBookChapter
+typealias ComicPageIndex = com.ermao.library.shared.modules.reader.domain.ComicPageIndex
+typealias ComicPageReference = com.ermao.library.shared.modules.reader.domain.ComicPageReference
 typealias ReaderPdfPage = com.ermao.library.shared.modules.reader.application.ReaderPdfPage
 typealias ReaderPublicationBootstrapResult =
     com.ermao.library.shared.modules.reader.application.ReaderPublicationBootstrapResult
@@ -827,6 +850,16 @@ fun createReaderPositionJson(): ReaderPositionJson = ReaderPositionJson()
 fun createReaderPositionSyncStateJson(): ReaderPositionSyncStateJson = ReaderPositionSyncStateJson()
 
 fun createReaderPositionReportJson(): ReaderPositionReportJson = ReaderPositionReportJson()
+
+fun createReaderBookmarkSession(
+    store: ReaderBookmarkStore,
+    port: ReaderBookmarkSyncPort?,
+    target: ReaderBookmarkSyncTarget?,
+    resolveComicPage: ((ReaderPositionReport) -> ComicPageReference?)?,
+    observer: ReaderBookmarkObserver,
+): ReaderBookmarkSession = ReaderBookmarkSession(
+    store, port, target, resolveComicPage, observer::bookmarksChanged, observer::bookmarkStorageFailed,
+)
 
 fun createReaderPositionSyncRuntime(
     stateStore: ReaderPositionSyncStateStore,

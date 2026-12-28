@@ -1,3 +1,4 @@
+import { unlockedComicRequest, type ComicRequest } from './comic-request';
 import {
   READER_SAFETY_RULE_IDS,
   normalizeReaderPreferences,
@@ -14,7 +15,7 @@ import { withBasePath } from '../../../lib/base-path';
 import type { ReaderAssetSummary } from '../../../generated/reader-v5';
 import { fetchLibraryResource } from '../../books/public';
 import { parseReaderV5PositionReport, parseReaderV5ProgressSnapshot, type ReaderV5ProgressSnapshot } from '../../../lib/reader';
-import { parseReaderBookmarks, type ReaderBookmark } from './bookmarks';
+import { parseReaderBookmark, parseReaderBookmarks, type ReaderBookmark, type RemoteReaderBookmarks } from './bookmarks';
 import {
   rejectReaderSafety,
   type ReaderSafetyFailure
@@ -53,6 +54,8 @@ export type ReaderUnit = Readonly<{
 
 export type ReaderPage = Readonly<{
   pageIndex: number;
+  chapterHref?: string;
+  chapterProgression?: number;
   resourceHref: string;
   title: string | null;
   mimeType: string | null;
@@ -84,6 +87,10 @@ export type ReaderBootstrap = Readonly<{
   units: ReaderUnit[];
   pages: ReaderPage[];
   comicRevision: string | null;
+  comicRequest?: ComicRequest;
+  offlineComic?: import('./offline-comic').OfflineComic;
+  offlineCopy?: boolean;
+  comicReadingDirection?: 'ltr' | 'rtl' | null;
   capabilities: import('@shuku/reader-core').ReaderCapabilities;
   progressPercent: number;
   serverProgressSnapshot: ReaderV5ProgressSnapshot | null;
@@ -205,15 +212,22 @@ async function fetchComicManifest(
   manifestUrl: string,
   resourceId: string,
   sourceFormat: SupportedReaderSourceFormat,
-  signal: AbortSignal
-): Promise<Readonly<{ revision: string; pages: ReaderPage[] }>> {
-  const response = await fetch(withBasePath(manifestUrl), { credentials: 'same-origin', cache: 'no-cache', signal });
+  signal: AbortSignal,
+  request: ComicRequest = fetch
+): Promise<Readonly<{ revision: string; pages: ReaderPage[]; readingDirection: 'ltr' | 'rtl' | null }>> {
+  const response = await request(withBasePath(manifestUrl), { credentials: 'same-origin', cache: 'no-cache', signal });
   const bytes = new Uint8Array(await response.arrayBuffer());
   const payload: unknown = (() => {
     try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
     catch { return null; }
   })();
   const envelope = record(payload);
+  if (response.status === 422) {
+    const code = record(envelope.error).code;
+    if (code === 'COMIC_PASSWORD_REQUIRED' || code === 'COMIC_PASSWORD_INVALID') {
+      throw new ReaderBootstrapError(code, code);
+    }
+  }
   const manifest = record(envelope.data);
   const readingOrder = Array.isArray(manifest.readingOrder) ? manifest.readingOrder : [];
   const revision = stringValue(manifest.revision);
@@ -250,10 +264,11 @@ async function fetchComicManifest(
       size
     };
   });
-  return { revision, pages };
+  const direction = manifest.readingDirection;
+  return { revision, pages, readingDirection: direction === 'ltr' || direction === 'rtl' ? direction : null };
 }
 
-export async function fetchReaderBootstrap(resourceId: string, signal: AbortSignal): Promise<ReaderBootstrap> {
+export async function fetchReaderBootstrap(resourceId: string, signal: AbortSignal, password?: string): Promise<ReaderBootstrap> {
   const response = await fetch(`/api/reader/v5/resources/${encodeURIComponent(resourceId)}/bootstrap`, { credentials: 'same-origin', cache: 'no-store', signal });
   const payload: unknown = await response.json().catch(() => null);
   const envelope = record(payload);
@@ -266,14 +281,15 @@ export async function fetchReaderBootstrap(resourceId: string, signal: AbortSign
     );
   }
   const data = record(envelope.data);
-  return decodeReaderBootstrap(data, resourceId, signal);
+  return decodeReaderBootstrap(data, resourceId, signal, undefined, password);
 }
 
 async function decodeReaderBootstrap(
   data: Record<string, unknown>,
   resourceId: string,
   signal: AbortSignal,
-  local?: { original: ReaderOriginalResource; authorizationVersion: number }
+  local?: { original: ReaderOriginalResource; authorizationVersion: number },
+  password?: string
 ): Promise<ReaderBootstrap> {
   if (data.schemaVersion !== 5) throw new Error('当前客户端不支持该阅读协议');
   const readerType = visualReaderType(data.readerType);
@@ -333,8 +349,11 @@ async function decodeReaderBootstrap(
   )) {
     throw new ReaderBootstrapError('READER_COMIC_PROTOCOL_INVALID', '漫画流式阅读协议无效');
   }
+  const comicRequest = password && comicManifestUrl
+    ? unlockedComicRequest(withBasePath(comicManifestUrl), password)
+    : undefined;
   const comicManifest = readerType === 'comic'
-    ? await fetchComicManifest(comicManifestUrl ?? '', resource.id, format, signal)
+    ? await fetchComicManifest(comicManifestUrl ?? '', resource.id, format, signal, comicRequest)
     : null;
   const pages = (comicManifest?.pages ?? []).map((page) => ({
     ...page,
@@ -368,7 +387,7 @@ async function decodeReaderBootstrap(
       bookId,
       resourceId: resource.id,
       kind: 'comic',
-      sourceFormat: format as 'cbz' | 'zip' | 'cbr' | 'rar' | 'image_dir',
+      sourceFormat: format as 'cbz' | 'zip' | 'cbr' | 'rar' | 'cb7' | '7z' | 'image_dir',
       contentUrl: withBasePath(resourceUrl),
       comicManifestUrl: withBasePath(comicManifestUrl ?? ''),
       comicPageUrlTemplate: withBasePath(comicPageUrlTemplate ?? ''),
@@ -398,6 +417,8 @@ async function decodeReaderBootstrap(
     units,
     pages,
     comicRevision: comicManifest?.revision ?? null,
+    comicRequest,
+    comicReadingDirection: comicManifest?.readingDirection ?? null,
     capabilities: {
       canGoNext: capabilities.canGoNext === true,
       canGoPrevious: capabilities.canGoPrevious === true,
@@ -461,7 +482,7 @@ export function readerBookmarkFromWire(
   _resourceId: string,
   _format: ReflowableFormat | null
 ): ReaderBookmark | null {
-  return parseReaderBookmarks([value])?.[0] ?? null;
+  return parseReaderBookmark(value);
 }
 
 export function readerBookmarkToWire(entry: ReaderBookmark) {
@@ -474,25 +495,28 @@ export function readerBookmarkToWire(entry: ReaderBookmark) {
   };
 }
 
-export async function fetchReaderBookmarks(resourceId: string, _format: ReflowableFormat | null, signal?: AbortSignal): Promise<ReaderBookmark[]> {
+export async function fetchReaderBookmarks(resourceId: string, _format: ReflowableFormat | null, signal?: AbortSignal): Promise<RemoteReaderBookmarks> {
   const response = await fetch(`/api/reader/v5/resources/${encodeURIComponent(resourceId)}/bookmarks`, { credentials: 'same-origin', cache: 'no-store', signal });
   const payload: unknown = await response.json().catch(() => null);
   const root = record(payload);
   const data = record(root.data);
   if (!response.ok || root.ok !== true || !Array.isArray(data.bookmarks)) throw new Error(stringValue(record(root.error).message, '读取书签失败'));
-  const bookmarksResult = parseReaderBookmarks(data.bookmarks);
-  if (!bookmarksResult) throw new Error('READER_BOOKMARK_RESPONSE_INVALID');
-  return bookmarksResult;
+  return { bookmarks: parseReaderBookmarks(data.bookmarks) ?? [], etag: response.headers.get('etag') };
 }
 
-export async function saveReaderBookmarks(resourceId: string, _format: ReflowableFormat | null, bookmarks: ReaderBookmark[], signal?: AbortSignal): Promise<ReaderBookmark[]> {
+export async function saveReaderBookmarks(
+  resourceId: string, _format: ReflowableFormat | null, bookmarks: ReaderBookmark[], etag: string | null, signal: AbortSignal
+): Promise<RemoteReaderBookmarks | null> {
   const wireBookmarks = bookmarks.map(readerBookmarkToWire);
-  const response = await fetch(`/api/reader/v5/resources/${encodeURIComponent(resourceId)}/bookmarks`, { method: 'PUT', signal, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bookmarks: wireBookmarks }) });
+  const response = await fetch(`/api/reader/v5/resources/${encodeURIComponent(resourceId)}/bookmarks`, {
+    method: 'PUT', credentials: 'same-origin', signal,
+    headers: { 'Content-Type': 'application/json', ...(etag ? { 'If-Match': etag } : {}) },
+    body: JSON.stringify({ bookmarks: wireBookmarks })
+  });
+  if (response.status === 412) return null;
   const payload: unknown = await response.json().catch(() => null);
   const root = record(payload);
   const data = record(root.data);
   if (!response.ok || root.ok !== true || !Array.isArray(data.bookmarks)) throw new Error(stringValue(record(root.error).message, '保存书签失败'));
-  const bookmarksResult = parseReaderBookmarks(data.bookmarks);
-  if (!bookmarksResult) throw new Error('READER_BOOKMARK_RESPONSE_INVALID');
-  return bookmarksResult;
+  return { bookmarks: parseReaderBookmarks(data.bookmarks) ?? [], etag: response.headers.get('etag') };
 }

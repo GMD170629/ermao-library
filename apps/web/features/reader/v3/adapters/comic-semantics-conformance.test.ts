@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fixture from '../../../../../../packages/reader-contracts/fixtures/comic-reader-semantics-v1.json';
+import presentation from '../../../../../../packages/reader-contracts/fixtures/comic-presentation-v1.json';
+import { comicScrollPosition } from './comic-continuous';
+import { comicSliceRegion, detectComicMargins } from './comic-image-region';
 import {
   comicAdjacentSpreadPage,
+  comicDisplayLayout,
   comicCacheWindow,
   comicNormalizePage,
   comicOrderedPages,
@@ -13,6 +17,42 @@ import {
   comicVisualPages,
   type ComicPairingPolicy
 } from './comic-model';
+
+test('presentation units, trim bounds and reading lines match the mobile client contract', () => {
+  assert.equal(presentation.schemaVersion, 1);
+  for (const sample of presentation.layouts) {
+    assert.ok(sample.flow === 'paginated' || sample.flow === 'scrolled');
+    const { units, firstUnit } = comicDisplayLayout(comicOrderedPages(sample.count), {
+      flow: sample.flow,
+      spreadMode: fixtureSpreadMode(sample.mode),
+      direction: fixtureDirection(sample.direction),
+      coverSingle: sample.cover,
+      widePageMode: sample.wideMode === 'whole' ? 'whole' : fixtureDirection(sample.wideMode)
+    }, new Set(sample.wide), new Set(sample.singles));
+    assert.deepEqual(units.map((unit) => unit.visualPages), sample.visual, sample.id);
+    assert.deepEqual(units.map((unit) => unit.slice), sample.slices, sample.id);
+    for (let page = 0; page < sample.count; page++) {
+      assert.equal(firstUnit[page], sample.visual.findIndex((pages) => pages.includes(page)), sample.id);
+    }
+  }
+  for (const { rows, slice, expected } of presentation.margins) {
+    assert.ok(slice === 'whole' || slice === 'left' || slice === 'right');
+    const gray = Uint8Array.from(Array.from(rows.join(''), (pixel) => pixel === '.' ? 255 : pixel === '#' ? 0 : 120));
+    const area = comicSliceRegion(detectComicMargins(gray, rows[0].length, rows.length), slice);
+    assert.deepEqual([area.left, area.top, area.right, area.bottom], expected);
+  }
+  for (const sample of presentation.lines) {
+    const line = comicScrollPosition(sample.top, sample.height, sample.viewport);
+    assert.equal(line.withinPage, sample.offset);
+    assert.ok(Math.abs(line.progress(sample.page, sample.count) - sample.progress) < 1e-9);
+    for (const direction of [-1, 1] as const) {
+      const actual = line.step(direction);
+      const expected = direction === 1 ? sample.next : sample.previous;
+      if (expected === null) assert.equal(actual, null);
+      else assert.ok(actual !== null && Math.abs(actual - expected) < 1e-9);
+    }
+  }
+});
 
 function fixtureSpreadMode(value: string): 'single' | 'double' {
   if (value === 'single' || value === 'double') return value;

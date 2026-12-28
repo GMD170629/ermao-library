@@ -1,0 +1,28 @@
+{
+  "taps": [
+    {"x": 0.75, "y": 0.5, "layout": "edges", "zones": "standard", "rtl": false, "vertical": false, "action": "next"},
+    {"x": 0.76, "y": 0.6, "layout": "edges", "zones": "standard", "rtl": true, "vertical": false, "action": "previous"},
+    {"x": 0.5, "y": 0.1, "layout": "edges", "zones": "standard", "rtl": true, "vertical": true, "action": "previous"},
+    {"x": 0.5, "y": 0.8, "layout": "edges", "zones": "reversed", "rtl": false, "vertical": true, "action": "previous"},
+    {"x": 0.01, "y": 0.55, "layout": "left", "zones": "standard", "rtl": false, "vertical": false, "action": "next"},
+    {"x": 0.7, "y": 0.26, "layout": "left", "zones": "standard", "rtl": false, "vertical": false, "action": "previous"},
+    {"x": 0.02, "y": 0.95, "layout": "right", "zones": "standard", "rtl": true, "vertical": false, "action": "next"},
+    {"x": 0.11, "y": 0.55, "layout": "right", "zones": "reversed", "rtl": true, "vertical": false, "action": "next"},
+    {"x": 0.9, "y": 0.15, "layout": "grid", "zones": "standard", "rtl": true, "vertical": false, "action": "previous"},
+    {"x": 0.1, "y": 0.5, "layout": "grid", "zones": "standard", "rtl": true, "vertical": false, "action": "next"},
+    {"x": 0.5, "y": 0.5, "layout": "grid", "zones": "standard", "rtl": true, "vertical": true, "action": "controls"},
+    {"x": 0.9, "y": 0.9, "layout": "grid", "zones": "disabled", "rtl": false, "vertical": false, "action": "controls"},
+    {"x": 0.5, "y": -1, "layout": "left", "zones": "standard", "rtl": false, "vertical": false, "action": "controls"}
+  ],
+  "areas": [
+    {"fragment": "xywh=percent:10,20,40,30", "rect": [0.1,0.2,0.5,0.5]},
+    {"fragment": "xywh=percent:75,87.5,25,12.5", "rect": [0.75,0.875,1,1]},
+    {"fragment": "xywh=pixel:1,2,3,4", "rect": null},
+    {"fragment": "xywh=percent:0,-1,50,10", "rect": null},
+    {"fragment": "xywh=percent:0,95,10,10", "rect": null},
+    {"fragment": "xywh=percent:0,0,0,1", "rect": null},
+    {"fragment": "xywh=percent:NaN,0,90,100", "rect": null},
+    {"fragment": "xywh=percent:1,,2,3", "rect": null},
+    {"fragment": "xywh=percent:1,1,2", "rect": null}
+  ]
+}

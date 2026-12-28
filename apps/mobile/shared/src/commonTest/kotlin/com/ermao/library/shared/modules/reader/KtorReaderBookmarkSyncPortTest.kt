@@ -22,6 +22,7 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -43,6 +44,32 @@ class KtorReaderBookmarkSyncPortTest {
         assertEquals(listOf("chapter-1.xhtml", "comic/page-3", "pdf/page-4", "asset-1"), result.bookmarks.map { it.currentHref })
         assertEquals(30.0, result.bookmarks[1].displayPercent)
         assertEquals(42_000, result.bookmarks[3].position.presentation.playback?.positionMillis)
+    }
+
+    @Test
+    fun versionedCollectionIsSentAsAWritePreconditionAndStaleResponseIsRecognized() = runBlocking {
+        val version = "\"reader-v5-bookmarks-one\""
+        val port = port { request ->
+            if (request.method.value == "GET") {
+                respond(
+                    BOOKMARKS_RESPONSE,
+                    HttpStatusCode.OK,
+                    headersOf(HttpHeaders.ETag, version),
+                )
+            } else {
+                assertEquals(version, request.headers[HttpHeaders.IfMatch])
+                respond(
+                    """{"ok":false,"error":{"code":"READER_BOOKMARKS_CHANGED","message":"Refresh"}}""",
+                    HttpStatusCode.PreconditionFailed,
+                    headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+            }
+        }
+        val loaded = port.load(target())
+        assertEquals(version, loaded.etag)
+        val stale = port.replace(target(), emptyList(), loaded.etag)
+        assertFalse(stale.succeeded)
+        assertEquals("READER_BOOKMARKS_CHANGED", stale.failureCode)
     }
 
     @Test

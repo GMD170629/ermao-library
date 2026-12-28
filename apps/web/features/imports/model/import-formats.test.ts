@@ -32,7 +32,7 @@ test('does not admit generic video or DRM containers', () => {
 
 test('exposes the unified reader formats including comic archive aliases', () => {
   const supported: readonly string[] = allImportExtensions;
-  for (const extension of ['.epub', '.mobi', '.azw', '.azw3', '.prc', '.txt', '.fb2', '.cbz', '.zip', '.cbr', '.rar', '.pdf']) {
+  for (const extension of ['.epub', '.mobi', '.azw', '.azw3', '.prc', '.txt', '.fb2', '.cbz', '.zip', '.cbr', '.rar', '.cb7', '.7z', '.pdf']) {
     assert.equal(supported.includes(extension), true);
   }
   assert.equal(supported.includes('.image-dir'), false);

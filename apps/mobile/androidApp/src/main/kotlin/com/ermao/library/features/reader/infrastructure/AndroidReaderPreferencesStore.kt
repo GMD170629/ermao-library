@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.ermao.library.features.reader.application.ReaderPreferenceSaveFailure
+import com.ermao.library.shared.modules.reader.ComicBookPreferences
 import com.ermao.library.shared.modules.reader.ReaderSpeechPreferences
 import com.ermao.library.shared.modules.reader.ReaderSpeechVoice
 import com.ermao.library.shared.modules.reader.ReaderPreferences
@@ -21,7 +22,46 @@ internal class AndroidReaderPreferencesStore(
 
     val styleAssets = AndroidReaderStyleAssets(context, key)
 
-    fun load(): ReaderPreferences = synchronized(legacySpeech ?: this) {
+    private var comic: ComicBookPreferences? = null
+    private var bookKey = ""
+    private var landscape = false
+
+    fun bindComic(bookId: String, resourceId: String, declaredDirection: String?, hasManifest: Boolean, landscape: Boolean) {
+        val scope = ComicBookPreferences(resourceId, declaredDirection, hasManifest)
+        comic = scope
+        bookKey = "$key-comic-${sha256(bookId)}"
+        this.landscape = landscape
+        val stored = preferences.getString(bookKey, null)
+        val updated = scope.rememberDeclaration(stored)
+        if (updated != stored) preferences.edit { putString(bookKey, updated) }
+    }
+
+    fun unbindComic() {
+        comic = null
+        bookKey = ""
+    }
+
+    fun startAtLine(offset: Double): ReaderPreferences {
+        comic?.startAtLine(offset)
+        return load()
+    }
+
+    fun singlePages(): List<Int> = comic?.singlePages(preferences.getString(bookKey, null)).orEmpty()
+
+    fun toggleSingle(page: Int): List<Int> {
+        val scope = requireNotNull(comic)
+        val next = scope.toggleSingle(preferences.getString(bookKey, null), page)
+        preferences.edit(commit = true) { putString(bookKey, next) }
+        if (preferences.getString(bookKey, null) != next) throw ReaderPreferenceSaveFailure()
+        return scope.singlePages(next)
+    }
+
+    fun load(): ReaderPreferences {
+        val defaults = loadDefaults()
+        return comic?.read(defaults, preferences.getString(bookKey, null), landscape) ?: defaults
+    }
+
+    private fun loadDefaults(): ReaderPreferences = synchronized(legacySpeech ?: this) {
         val stored = preferences.getString(key, null)
         val decoded = stored?.let {
             runCatching { ReaderPreferencesJson.decode(it) }.getOrElse { return ReaderPreferences() }
@@ -36,7 +76,7 @@ internal class AndroidReaderPreferencesStore(
             "ermao:deep", "ermao:warm", "ermao:bright" -> loaded.copy(speech = loaded.speech.copy(voice = null))
             else -> loaded
         }
-        if (migrated != null || (stored != null && ReaderPreferencesJson.encode(result) != stored)) save(result)
+        if (migrated != null || (stored != null && ReaderPreferencesJson.encode(result) != stored)) persist(result)
         if (migrated != null) legacySpeech?.edit {
             remove("speed")
             remove("voice")
@@ -48,19 +88,39 @@ internal class AndroidReaderPreferencesStore(
     fun loadLayers() = preferences.getString("$key:layers-v6", null)
 
     fun save(value: ReaderPreferences, layers: String? = null) {
+        val scope = comic ?: return persist(value, layers = layers)
+        val defaults = loadDefaults()
+        val payload = scope.update(defaults, preferences.getString(bookKey, null), landscape, value)
+        persist(scope.devicePreferences(defaults, value), payload, layers)
+    }
+
+    private fun persist(value: ReaderPreferences, comicRecord: String? = null, layers: String? = null) {
         val encodedPreferences = ReaderPreferencesJson.encode(value)
         try {
             check(preferences.commitReaderData {
                 putString(key, encodedPreferences)
+                if (comicRecord != null) putString(bookKey, comicRecord)
                 if (layers != null) putString("$key:layers-v6", layers)
             })
         } catch (error: RuntimeException) {
             throw ReaderPreferenceSaveFailure(error)
         }
-        if (preferences.getString(key, null) != encodedPreferences) throw ReaderPreferenceSaveFailure()
+        if (preferences.getString(key, null) != encodedPreferences ||
+            (comicRecord != null && preferences.getString(bookKey, null) != comicRecord)
+        ) throw ReaderPreferenceSaveFailure()
     }
 
-    fun reset(): ReaderPreferences = ReaderPreferences().also { save(it) }
+    fun defaultPreferences(): ReaderPreferences {
+        val scope = comic ?: return ReaderPreferences()
+        val reset = scope.resetRecord(preferences.getString(bookKey, null))
+        return scope.read(ReaderPreferences(), reset, landscape)
+    }
+
+    fun reset(): ReaderPreferences {
+        val scope = comic
+        persist(ReaderPreferences(), scope?.resetRecord(preferences.getString(bookKey, null)))
+        return load()
+    }
 
     private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
         .digest(value.toByteArray(Charsets.UTF_8))

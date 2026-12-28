@@ -18,7 +18,7 @@
     "wideViewport": ["textPageWidth", "comicPageWidth", "pdfPageWidth"],
     "paginatedReflowable": ["textSpread"],
     "horizontalWritingMode": ["textFlow", "textSpread"],
-    "paginatedComic": ["comicSpread", "comicDirection", "comicFit", "comicCoverSingle", "comicPageGap"],
+    "paginatedComic": ["comicVerticalPaging", "comicSpread", "comicDirection", "comicFit", "comicWidePage", "comicCoverSingle", "comicPageGap"],
     "doubleComicSpread": ["comicCoverSingle", "comicPageGap"],
     "optimizationEnabled": ["deduplicateIndent", "indentUnindented"],
     "publisherStylesOff": ["fontFamily", "fontWeight", "letterSpacing", "lineHeight", "paragraphIndent", "paragraphSpacing", "textAlign", "fineLineHeight", "fineIndent", "fineSpacing", "hyphens", "ligatures", "wordSpacing", "headingScale", "optimization", "deduplicateIndent", "indentUnindented"],
@@ -790,6 +790,59 @@
         "label": {
           "zh-CN": "省流",
           "en-US": "Data Saver"
+        }
+      }
+    ],
+    "READER_COMIC_WIDE_PAGE_OPTIONS": [
+      {
+        "value": "whole",
+        "label": {
+          "zh-CN": "整图",
+          "en-US": "Whole page"
+        }
+      },
+      {
+        "value": "ltr",
+        "label": {
+          "zh-CN": "先左后右",
+          "en-US": "Left half first"
+        }
+      },
+      {
+        "value": "rtl",
+        "label": {
+          "zh-CN": "先右后左",
+          "en-US": "Right half first"
+        }
+      }
+    ],
+    "READER_COMIC_TAP_LAYOUT_OPTIONS": [
+      {
+        "value": "edges",
+        "label": {
+          "zh-CN": "边缘",
+          "en-US": "Edges"
+        }
+      },
+      {
+        "value": "left",
+        "label": {
+          "zh-CN": "左手 L 形",
+          "en-US": "Left L"
+        }
+      },
+      {
+        "value": "right",
+        "label": {
+          "zh-CN": "右手 L 形",
+          "en-US": "Right L"
+        }
+      },
+      {
+        "value": "grid",
+        "label": {
+          "zh-CN": "九宫格",
+          "en-US": "Grid"
         }
       }
     ],
@@ -1598,6 +1651,255 @@
       "limits": null
     },
     {
+      "id": "comicVerticalPaging",
+      "label": {
+        "zh-CN": "纵向逐页翻动",
+        "en-US": "Vertical page turns"
+      },
+      "section": "layout",
+      "path": "comic.verticalPaging",
+      "control": "ComicVerticalPaging",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": null
+    },
+    {
+      "id": "comicStripInset",
+      "label": {
+        "zh-CN": "条漫两侧留白",
+        "en-US": "Strip side margins"
+      },
+      "section": "comicAppearance",
+      "path": "comic.stripInset",
+      "control": "ComicStripInset",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": [
+        0,
+        64,
+        2
+      ]
+    },
+    {
+      "id": "comicStripGap",
+      "label": {
+        "zh-CN": "条漫上下页距",
+        "en-US": "Strip page gap"
+      },
+      "section": "comicAppearance",
+      "path": "comic.stripGap",
+      "control": "ComicStripGap",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": [
+        0,
+        80,
+        2
+      ]
+    },
+    {
+      "id": "comicTapLayout",
+      "label": {
+        "zh-CN": "漫画点击区域",
+        "en-US": "Comic tap layout"
+      },
+      "section": "turning",
+      "path": "comic.tapLayout",
+      "control": "ComicTapLayout",
+      "kind": "choice",
+      "options": "READER_COMIC_TAP_LAYOUT_OPTIONS",
+      "formats": [
+        "comic"
+      ],
+      "limits": null
+    },
+    {
+      "id": "comicTurnSeconds",
+      "label": {
+        "zh-CN": "自动翻页间隔（秒）",
+        "en-US": "Page turn interval (s)"
+      },
+      "section": "turning",
+      "path": "comic.turnSeconds",
+      "control": "ComicTurnSeconds",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": [
+        1,
+        120,
+        1
+      ]
+    },
+    {
+      "id": "comicScrollSpeed",
+      "label": {
+        "zh-CN": "自动滚动速度（每秒像素）",
+        "en-US": "Scroll speed (px/s)"
+      },
+      "section": "turning",
+      "path": "comic.scrollSpeed",
+      "control": "ComicScrollSpeed",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": [
+        5,
+        300,
+        1
+      ]
+    },
+    {
+      "id": "comicBrightness",
+      "label": {
+        "zh-CN": "画面亮度（%）",
+        "en-US": "Image brightness (%)"
+      },
+      "section": "comicAppearance",
+      "path": "comic.brightness",
+      "control": "ComicBrightness",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": [
+        10,
+        180,
+        5
+      ]
+    },
+    {
+      "id": "comicContrast",
+      "label": {
+        "zh-CN": "画面对比度（%）",
+        "en-US": "Image contrast (%)"
+      },
+      "section": "comicAppearance",
+      "path": "comic.contrast",
+      "control": "ComicContrast",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": [
+        20,
+        220,
+        5
+      ]
+    },
+    {
+      "id": "comicWhiteBalance",
+      "label": {
+        "zh-CN": "校正泛黄纸色",
+        "en-US": "Neutralize yellow paper"
+      },
+      "section": "comicImage",
+      "path": "comic.whiteBalance",
+      "control": "ComicWhiteBalance",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": null
+    },
+    {
+      "id": "comicSharpen",
+      "label": {
+        "zh-CN": "锐化线条",
+        "en-US": "Sharpen lines"
+      },
+      "section": "comicImage",
+      "path": "comic.sharpen",
+      "control": "ComicSharpen",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": null
+    },
+    {
+      "id": "comicDescreen",
+      "label": {
+        "zh-CN": "减轻网纹",
+        "en-US": "Reduce moiré"
+      },
+      "section": "comicImage",
+      "path": "comic.descreen",
+      "control": "ComicDescreen",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": null
+    },
+    {
+      "id": "comicSkipRead",
+      "label": {
+        "zh-CN": "换卷时跳过已读完的卷",
+        "en-US": "Skip finished volumes"
+      },
+      "section": "operations",
+      "path": "comic.skipRead",
+      "control": "ComicSkipRead",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": null
+    },
+    {
+      "id": "comicSkipDuplicates",
+      "label": {
+        "zh-CN": "换卷时跳过重复卷号",
+        "en-US": "Skip duplicate volume numbers"
+      },
+      "section": "operations",
+      "path": "comic.skipDuplicates",
+      "control": "ComicSkipDuplicates",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": null
+    },
+    {
+      "id": "comicFlashOnTurn",
+      "platform": "android",
+      "label": {
+        "zh-CN": "翻页时刷新墨水屏",
+        "en-US": "Flash screen on page turn"
+      },
+      "section": "turning",
+      "path": "comic.flashOnTurn",
+      "control": "ComicFlashOnTurn",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": null
+    },
+    {
       "id": "comicSpread",
       "label": {
         "zh-CN": "模式",
@@ -1640,6 +1942,38 @@
       "control": "ComicFit",
       "kind": "choice",
       "options": "READER_COMIC_IMAGE_FIT_OPTIONS",
+      "formats": [
+        "comic"
+      ],
+      "limits": null
+    },
+    {
+      "id": "comicWidePage",
+      "label": {
+        "zh-CN": "宽图阅读",
+        "en-US": "Wide pages"
+      },
+      "section": "layout",
+      "path": "comic.widePageMode",
+      "control": "ComicWidePage",
+      "kind": "choice",
+      "options": "READER_COMIC_WIDE_PAGE_OPTIONS",
+      "formats": [
+        "comic"
+      ],
+      "limits": null
+    },
+    {
+      "id": "comicTrimMargins",
+      "label": {
+        "zh-CN": "自动裁去黑白边",
+        "en-US": "Trim black and white margins"
+      },
+      "section": "layout",
+      "path": "comic.trimMargins",
+      "control": "ComicTrimMargins",
+      "kind": "toggle",
+      "options": null,
       "formats": [
         "comic"
       ],

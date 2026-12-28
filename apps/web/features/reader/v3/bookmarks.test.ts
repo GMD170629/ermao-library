@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hasReaderBookmark, mergeReaderBookmarks, readReaderBookmarks, readerBookmarkId, readerBookmarkStorageKey, removeReaderBookmark, toggleReaderBookmark } from './bookmarks';
+import { normalizeReaderBookmarks, readBookmarkState, readerBookmarkId, readerBookmarkStorageKey, removeReaderBookmark, toggleReaderBookmark } from './bookmarks';
 
 const pdfPosition = {
   locator: { href: 'document.pdf', type: 'application/pdf', locations: { position: 8, progression: 0 } },
@@ -43,7 +43,7 @@ test('toggles a current position without creating duplicate bookmarks', () => {
   };
   const added = toggleReaderBookmark([], draft);
   assert.equal(added.length, 1);
-  assert.equal(hasReaderBookmark(added, draft.position), true);
+  assert.equal(added[0]?.id, readerBookmarkId(draft.position));
   assert.deepEqual(toggleReaderBookmark(added, draft), []);
 });
 
@@ -53,16 +53,16 @@ test('isolates bookmarks by user and resource and ignores old local shapes', () 
     readerBookmarkStorageKey('user-2', 'resource-1')
   );
   assert.notEqual(readerBookmarkStorageKey('user-1', 'resource-1'), readerBookmarkStorageKey('user-1', 'resource-2'));
-  assert.deepEqual(readReaderBookmarks('{broken'), []);
-  assert.deepEqual(readReaderBookmarks('[{"id":"pdf:2","location":{"kind":"pdf","pageIndex":2,"pageProgression":0},"label":"第 3 页","percent":10,"createdAt":"now"}]'), []);
+  assert.throws(() => readBookmarkState('{broken'), SyntaxError);
+  assert.deepEqual(readBookmarkState('[{"id":"pdf:2","location":{"kind":"pdf","pageIndex":2,"pageProgression":0},"label":"第 3 页","percent":10,"createdAt":"now"}]').bookmarks, []);
   const id = readerBookmarkId(pdfPosition);
   assert.ok(id);
-  assert.equal(readReaderBookmarks(JSON.stringify([{
+  assert.equal(readBookmarkState(JSON.stringify([{
     id,
     position: pdfPosition,
     label: '第 8 页',
     createdAt: '2026-07-19T00:00:00.000Z'
-  }])).length, 1);
+  }])).bookmarks.length, 1);
 });
 
 test('merges positions by digest and removes a single saved bookmark', () => {
@@ -81,7 +81,7 @@ test('merges positions by digest and removes a single saved bookmark', () => {
     label: '第二卷 · 第 4 页',
     createdAt: '2026-07-19T01:00:00.000Z'
   });
-  const merged = mergeReaderBookmarks(second, first, first);
+  const merged = normalizeReaderBookmarks([...second, ...first, ...first]);
   assert.deepEqual(merged.map((bookmark) => bookmark.id), [first[0]!.id, second[0]!.id]);
   assert.deepEqual(removeReaderBookmark(merged, first[0]!.id), second);
 });

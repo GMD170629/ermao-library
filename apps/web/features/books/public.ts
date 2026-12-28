@@ -1,5 +1,5 @@
 export { RESOURCE_DETAIL_LIST_PAGE_SIZE } from './model/resource-detail';
-export { assetDownloadUrl, fetchResourceDetail, fetchBook, fetchLibraryResource, mapBookView, mapReadableResourceView } from './api/client';
+export { assetDownloadUrl, uploadResourceCover, fetchResourceDetail, fetchBook, fetchLibraryResource, mapBookView, mapReadableResourceView } from './api/client';
 export { BookMetadataEditor } from './ui/book-metadata-editor';
 export {
   BookActionController,

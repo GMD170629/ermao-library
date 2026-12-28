@@ -1,6 +1,6 @@
 import type { ReaderKind, ReflowableFormat } from './types';
 
-export type SupportedReaderSourceFormat = ReflowableFormat | 'cbz' | 'zip' | 'cbr' | 'rar' | 'image_dir' | 'pdf';
+export type SupportedReaderSourceFormat = ReflowableFormat | 'cbz' | 'zip' | 'cbr' | 'rar' | 'cb7' | '7z' | 'image_dir' | 'pdf';
 export type ReaderDeliveryMode = 'DOWNLOAD_ORIGINAL' | 'STREAM' | 'UNSUPPORTED';
 
 export type ReaderFormatCapability = Readonly<{
@@ -22,6 +22,8 @@ export const READER_FORMAT_CAPABILITIES: readonly ReaderFormatCapability[] = [
   { sourceFormat: 'zip', extension: '.zip', readerKind: 'comic', deliveryMode: 'STREAM' },
   { sourceFormat: 'cbr', extension: '.cbr', readerKind: 'comic', deliveryMode: 'STREAM' },
   { sourceFormat: 'rar', extension: '.rar', readerKind: 'comic', deliveryMode: 'STREAM' },
+  { sourceFormat: 'cb7', extension: '.cb7', readerKind: 'comic', deliveryMode: 'STREAM' },
+  { sourceFormat: '7z', extension: '.7z', readerKind: 'comic', deliveryMode: 'STREAM' },
   { sourceFormat: 'image_dir', extension: '.image-dir', readerKind: 'comic', deliveryMode: 'STREAM' },
   { sourceFormat: 'pdf', extension: '.pdf', readerKind: 'pdf', deliveryMode: 'STREAM' }
 ] as const;

@@ -10,7 +10,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -18,7 +18,11 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.exception_diagnostics import capture_exception, record_exception
 from app.infrastructure.bounded_inspection import InspectionLimitReached
-from app.infrastructure.comic_archives import ComicArchiveError, inspect_comic_archive
+from app.infrastructure.comic_archives import (
+    ComicArchiveEncryptedError,
+    ComicArchiveError,
+    inspect_comic_archive,
+)
 from app.models import (
     Library,
     LibraryReadableResource,
@@ -62,6 +66,17 @@ def _stored_path(
     return stored_path(path_value, settings, allowed_source_roots)
 
 
+def _comic_reading_direction(raw: dict[str, str]) -> Literal["ltr", "rtl"] | None:
+    for field in ("ReadingDirection", "PageProgressionDirection"):
+        direction = raw.get(field, "").casefold().replace("-", "")
+        if direction in {"ltr", "lefttoright"}:
+            return "ltr"
+        if direction in {"rtl", "righttoleft"}:
+            return "rtl"
+    # Manga=Yes alone is not a direction.
+    return "rtl" if raw.get("Manga", "").casefold() == "yesandrighttoleft" else None
+
+
 class FilesystemComicArchivePageReader:
     """Cache only bounded, validated directory metadata, never page payloads."""
 
@@ -70,12 +85,13 @@ class FilesystemComicArchivePageReader:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._cache: OrderedDict[
-            tuple[object, ...], tuple[tuple[ResourcePageUnit, ...], int]
+            tuple[object, ...], tuple[tuple[ResourcePageUnit, ...], int, Literal["ltr", "rtl"] | None]
         ] = OrderedDict()
         self._cache_bytes = 0
 
     def read(
-        self, resource_id: str, source: ResourcePageSource
+        self, resource_id: str, source: ResourcePageSource,
+        *, password: str | None = None, verify_password: bool = False,
     ) -> tuple[tuple[ResourcePageUnit, ...], ResourcePageSource]:
         try:
             root = Path(source.source_root).expanduser().resolve(strict=True)
@@ -97,8 +113,12 @@ class FilesystemComicArchivePageReader:
                 cached = self._cache.get(key)
                 if cached is not None:
                     self._cache.move_to_end(key)
-                    return cached[0], current_source
-            inspection = inspect_comic_archive(path, include_cover=False)
+                    return cached[0], replace(current_source, reading_direction=cached[2])
+            inspection = inspect_comic_archive(
+                path, include_cover=False, read_rar_metadata=True,
+                password=password, verify_password=verify_password,
+            )
+            direction = _comic_reading_direction((inspection["comicInfo"] or {}).get("raw", {}))
             if self._stamp(path.stat()) != stamp:
                 raise ValueError("comic archive changed during page inspection")
             pages = tuple(
@@ -127,19 +147,22 @@ class FilesystemComicArchivePageReader:
                 512 + len(page.href.encode()) + len(page.title.encode())
                 for page in pages
             )
-            if weight <= self._MAX_CACHE_BYTES:
+            if not password and weight <= self._MAX_CACHE_BYTES:
                 with self._lock:
                     existing = self._cache.get(key)
                     if existing is None:
-                        self._cache[key] = (pages, weight)
+                        self._cache[key] = (pages, weight, direction)
                         self._cache_bytes += weight
                     else:
                         pages = existing[0]
                     self._cache.move_to_end(key)
                     while self._cache_bytes > self._MAX_CACHE_BYTES:
-                        _, (_, evicted_weight) = self._cache.popitem(last=False)
+                        _, (_, evicted_weight, _) = self._cache.popitem(last=False)
                         self._cache_bytes -= evicted_weight
-            return pages, current_source
+            return pages, replace(current_source, reading_direction=direction)
+        except ComicArchiveEncryptedError as error:
+            capture_exception(error, persist=False)
+            return (), replace(source, password_required=True)
         except (
             ComicArchiveError,
             InspectionLimitReached,

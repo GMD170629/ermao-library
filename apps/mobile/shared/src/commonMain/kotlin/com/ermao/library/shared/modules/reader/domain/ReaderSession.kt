@@ -85,7 +85,7 @@ fun readerErrorCodeForFailure(
         "ARCHIVE_PART_MISSING" -> ReaderErrorCode.ComicArchivePartMissing
         "ARCHIVE_FORMAT_SETUP_FAILED" -> ReaderErrorCode.ComicArchiveFormatUnsupported
         "ARCHIVE_OPEN_FAILED" -> ReaderErrorCode.ComicArchiveOpenFailed
-        "ARCHIVE_ENCRYPTED" -> ReaderErrorCode.ComicArchiveEncrypted
+        "ARCHIVE_ENCRYPTED", "COMIC_PASSWORD_REQUIRED", "COMIC_PASSWORD_INVALID" -> ReaderErrorCode.ComicArchiveEncrypted
         "ARCHIVE_PATH_INVALID", "ARCHIVE_PATH_DUPLICATE", "ARCHIVE_HEADER_INVALID", "ARCHIVE_DATA_INVALID",
         "ARCHIVE_DATA_TRUNCATED", "ARCHIVE_NO_IMAGES", "ARCHIVE_ENTRY_TYPE_INVALID",
         -> ReaderErrorCode.ComicArchiveCorrupt

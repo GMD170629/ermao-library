@@ -43,8 +43,9 @@ export type ReaderComicManifestData = {
   kind?: "comic";
   resourceId: string;
   revision: string;
-  sourceFormat: "cbz" | "zip" | "cbr" | "rar" | "image_dir";
+  sourceFormat: "cbz" | "zip" | "cbr" | "rar" | "cb7" | "7z" | "image_dir";
   pageCount: number;
+  readingDirection?: "ltr" | "rtl" | null;
   readingOrder: Array<ReaderComicManifestPage>;
 };
 
@@ -153,7 +154,7 @@ export type ReaderV5BootstrapData = {
   schemaVersion?: 5;
   userId: string;
   readerType: "reflowable" | "comic" | "pdf" | "audio";
-  sourceFormat: "epub" | "mobi" | "azw" | "azw3" | "prc" | "txt" | "fb2" | "cbz" | "zip" | "cbr" | "rar" | "image_dir" | "pdf" | "audio" | "audiobook" | "audiobook_dir" | "m4b" | "m4a" | "mp3";
+  sourceFormat: "epub" | "mobi" | "azw" | "azw3" | "prc" | "txt" | "fb2" | "cbz" | "zip" | "cbr" | "rar" | "cb7" | "7z" | "image_dir" | "pdf" | "audio" | "audiobook" | "audiobook_dir" | "m4b" | "m4a" | "mp3";
   book: ReaderBookSummary;
   resource: ReaderResourceSummary;
   availableResources: Array<ReaderResourceSummary>;

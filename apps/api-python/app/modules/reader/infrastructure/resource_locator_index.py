@@ -1,5 +1,6 @@
 """Validate Reader locators without opening reflowable publication content."""
 
+from app.contracts.comic_formats import COMIC_FORMATS
 from app.modules.reader.application.dto import (
     ReaderAccessScope,
     ReaderAudioExactLocationDto,
@@ -48,7 +49,7 @@ class ResourceLocatorIndex:
                 and location.page_index < context.resource.page_count
             )
         if isinstance(location, ReaderComicExactLocationDto):
-            if context.resource.source_format.lower() not in _COMIC_FORMATS:
+            if context.resource.source_format.upper() not in COMIC_FORMATS:
                 return False
             if location.resource_href != f"pages/{location.page_index}":
                 return False
@@ -92,7 +93,6 @@ def _is_reflowable_markup(media_type: str) -> bool:
 
 
 _REFLOWABLE_FORMATS = frozenset({"epub", "fb2", "txt", "mobi", "azw", "azw3", "prc"})
-_COMIC_FORMATS = frozenset({"cbz", "cbr", "zip", "rar", "image_dir"})
 _AUDIO_FORMATS = frozenset(
     {
         "audio",

@@ -1,6 +1,84 @@
 import SwiftUI
 @preconcurrency import ErmaoShared
 
+private struct ComicVolumeBar: View {
+    @ObservedObject var comic: IosComicReaderSession
+    let navigation: ErmaoShared.ComicVolumeNavigation
+    @Environment(\.locale) private var locale
+
+    private var atEnd: Bool { comic.atEnd }
+
+    private func status(_ next: ErmaoShared.ComicVolume) -> String {
+        let availability = next.downloaded ? String(localized: "reader.comic.volume.downloaded") : String(localized: "reader.comic.volume.online")
+        guard let percent = next.percent else { return availability }
+        let reading: String
+        if next.completed {
+            reading = String(localized: "reader.comic.volume.completed")
+        } else if next.hasProgress {
+            reading = String(format: String(localized: "reader.comic.volume.read"), locale: locale, percent.intValue)
+        } else {
+            reading = String(localized: "reader.comic.volume.unread")
+        }
+        return "\(reading) · \(availability)"
+    }
+
+    @ViewBuilder var body: some View {
+        if atEnd || navigation.next != nil || navigation.previous != nil {
+            VStack(spacing: 0) {
+                if atEnd {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            if let next = navigation.next {
+                                Text(verbatim: next.title).lineLimit(1)
+                                Text(verbatim: status(next)).font(.caption).opacity(0.75)
+                            } else {
+                                Text(LocalizedStringKey(navigation.offline ? "reader.comic.volume.offline.last" : "reader.comic.volume.last"))
+                            }
+                        }
+                        Spacer(minLength: 4)
+                        Button("reader.comic.volume.contents") { comic.activeControlPanel = .contents }.frame(minHeight: 44)
+                    }
+                }
+                HStack(spacing: 10) {
+                    if let previous = navigation.previous {
+                        Button(LocalizedStringKey(navigation.offline ? "reader.comic.volume.offline.previous" : "reader.comic.volume.previous")) {
+                            Task { await comic.switchVolume?(previous, false) }
+                        }.frame(minHeight: 44)
+                    }
+                    Spacer(minLength: 0)
+                    if let next = navigation.next {
+                        if atEnd && (next.hasProgress || next.percent == nil) {
+                            Button("reader.comic.volume.start") { Task { await comic.switchVolume?(next, true) } }.frame(minHeight: 44)
+                        }
+                        let label = atEnd && next.hasProgress ? "reader.comic.volume.resume" :
+                            (navigation.offline ? "reader.comic.volume.offline.next" : "reader.comic.volume.next")
+                        Button(LocalizedStringKey(label)) { Task { await comic.switchVolume?(next, false) } }
+                            .fontWeight(.semibold).frame(minHeight: 44)
+                    }
+                }
+            }.font(.subheadline).accessibilityIdentifier("reader.comic.volumes")
+        }
+    }
+}
+
+private struct ComicBookmarkTicks: View {
+    let bookmarks: [IosReaderBookmarkRecord]
+    let total: Int
+    let color: Color
+
+    var body: some View {
+        GeometryReader { geometry in
+            ForEach(bookmarks) { bookmark in
+                if let index = bookmark.comicPageIndex {
+                    let fraction = total > 1 ? CGFloat(index) / CGFloat(total - 1) : CGFloat(bookmark.percent / 100)
+                    Capsule().fill(color).frame(width: 3, height: 8)
+                        .position(x: 14 + max(0, geometry.size.width - 28) * fraction, y: geometry.size.height / 2 - 7)
+                }
+            }
+        }
+    }
+}
+
 struct IosReaderControls<Session: IosReaderControlSession>: View {
     @Environment(\.systemColorScheme) private var systemColorScheme
     @Environment(\.scenePhase) private var scenePhase
@@ -60,6 +138,13 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
             : session.controlAdjacentChapters.next
     }
 
+    private func canTurn(_ side: ErmaoShared.ReaderPhysicalHorizontalSide) -> Bool {
+        if let comic = session as? IosComicReaderSession {
+            return comic.navigator?.canTurn(forward: physicalTurn(side) == .next) == true
+        }
+        return session.controlMorphology != .reflowable || (side == .left ? leftChapter : rightChapter) != nil
+    }
+
     private func activate(_ side: ErmaoShared.ReaderPhysicalHorizontalSide) async {
         if session.controlMorphology == .reflowable {
             guard let chapter = side == .left ? leftChapter : rightChapter else { return }
@@ -109,6 +194,22 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                     Text(session.chapterTitle ?? session.displayTitle).font(.headline).lineLimit(1)
                     if session.chapterTitle != nil { Text(session.displayTitle).font(.caption).foregroundStyle(palette.secondary).lineLimit(1) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
+                if let comic = session as? IosComicReaderSession,
+                   comic.preferences.comicFlow == .paginated, comic.preferences.comicSpread == .double {
+                    let format = comic.singlePageMarked ? String(localized: "reader.comic.pair.undo") : String(localized: "reader.comic.pair.single")
+                    Button { comic.toggleSinglePage() } label: {
+                        Text(verbatim: String(format: format, locale: .current, comic.pageIndex + 1))
+                            .font(.subheadline).frame(minHeight: 44)
+                    }.accessibilityIdentifier("reader.comic.pairing")
+                }
+                if let comic = session as? IosComicReaderSession {
+                    Button { comic.startAutomatic() } label: {
+                        Image(systemName: "play.fill").frame(width: 44, height: 44)
+                    }.accessibilityLabel(Text("reader.comic.turn.start"))
+                    Button { comic.openTools() } label: {
+                        Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+                    }.accessibilityLabel(Text("reader.comic.tools"))
+                }
                 if let owner = (session as? IosReflowableReaderSession)?.comfort {
                     Button { owner.autoPanel = true } label: {
                         PanelIcon(symbol: "timer")
@@ -131,7 +232,14 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                 if let reader = session as? IosReflowableReaderSession, let speech = reader.speech {
                     ReaderSpeechButton(speech: speech, palette: palette, toggle: reader.toggleSpeech)
                 }
-                if session.controlMorphology == .comic { Spacer().frame(width: .iosMinimumTouchTarget) }
+                if session.controlMorphology == .comic {
+                    Button { Task { await session.toggleCurrentBookmark() } } label: {
+                        PanelIcon(symbol: session.currentBookmarkActive ? "bookmark.fill" : "bookmark")
+                    }
+                    .accessibilityLabel(session.currentBookmarkActive ? Text("reader.bookmark.remove.current") : Text("reader.bookmark.add.current"))
+                    .accessibilityIdentifier("reader.bookmark.quick")
+                    .disabled(!session.controlReady)
+                }
                 if session.controlMorphology == .pdf {
                     Button { session.zoomControl(-1) } label: { PanelIcon(symbol: "minus.magnifyingglass") }
                         .accessibilityLabel(Text("reader.pdf.zoom.out"))
@@ -142,7 +250,16 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                 }
             }.padding(.horizontal, 8).background(palette.surface)
             Spacer(minLength: 0)
+            if sliderIsEditing, let comic = session as? IosComicReaderSession, comic.pageCount > 0 {
+                let index = Int((sliderValue * Double(comic.pageCount - 1)).rounded())
+                ComicPagePreview(comic: comic, index: index, palette: palette)
+                    .frame(width: 146, height: 190)
+                    .allowsHitTesting(false)
+            }
             VStack(spacing: 8) {
+                if !sliderIsEditing, let comic = session as? IosComicReaderSession, let navigation = comic.volumes {
+                    ComicVolumeBar(comic: comic, navigation: navigation)
+                }
                 if navigationFailed {
                     Text("reader.navigation.failed")
                         .foregroundStyle(.red)
@@ -153,7 +270,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                         PanelIcon(symbol: "chevron.left")
                     }.accessibilityLabel(Text(LocalizedStringKey(progressControlLabel(.left))))
                         .accessibilityIdentifier(progressControlLabel(.left))
-                        .disabled(session.controlMorphology == .reflowable && leftChapter == nil)
+                        .disabled(!canTurn(.left))
                     Slider(value: $sliderValue, in: 0 ... 1) { editing in
                         sliderIsEditing = editing
                         guard !editing else { return }
@@ -172,6 +289,12 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                         }
                     }
                     .tint(palette.accent)
+                    .overlay {
+                        if let comic = session as? IosComicReaderSession {
+                            ComicBookmarkTicks(bookmarks: session.bookmarks, total: comic.pageCount, color: palette.foreground)
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
                     .disabled(!session.canSeekControlProgress)
                     .accessibilityLabel(Text("reader.progress"))
                     .accessibilityIdentifier("reader.progress")
@@ -196,7 +319,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                         PanelIcon(symbol: "chevron.right")
                     }.accessibilityLabel(Text(LocalizedStringKey(progressControlLabel(.right))))
                         .accessibilityIdentifier(progressControlLabel(.right))
-                        .disabled(session.controlMorphology == .reflowable && rightChapter == nil)
+                        .disabled(!canTurn(.right))
                 }
                 panelTabs
             }.padding(.horizontal, 16).padding(.vertical, 8).background(palette.surface)
@@ -220,11 +343,18 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
             progressSeek?.cancel()
             progressSeek = nil
         }
+        .onChange(of: session.preferences) { _, value in
+            if session is IosComicReaderSession { editor.syncLayout(value) }
+        }
         .onChange(of: editor.draft.keepScreenAwake) { _, value in UIApplication.shared.isIdleTimerDisabled = value }
         .sheet(isPresented: Binding(
             get: { session.activeControlPanel != nil },
             set: { if !$0 { session.activeControlPanel = nil } }
         ), onDismiss: {
+            if let comic = session as? IosComicReaderSession {
+                comic.presentPendingBookmarkPreview()
+                if comic.pageTarget != nil { return }
+            }
             focusedPanel = trigger
             keyboardPanel = trigger
         }) {

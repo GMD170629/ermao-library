@@ -60,6 +60,12 @@
     ]
   },
   "comic": {
+    "COMIC_PASSWORD_REQUIRED": [
+      422
+    ],
+    "COMIC_PASSWORD_INVALID": [
+      422
+    ],
     "ARCHIVE_PAGE_MISSING": [
       404
     ],

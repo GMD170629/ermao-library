@@ -93,6 +93,9 @@ tasks.withType<Test>().configureEach {
         "readerSafetyReportPath",
         readerSafetyReport.get().asFile.absolutePath,
     )
+    inputs.files(rootProject.fileTree("../../packages/reader-contracts/fixtures") {
+        include("comic-*.json")
+    }).withPropertyName("readerComicFixtures")
     systemProperty(
         "readerComicSemanticsFixturePath",
         rootProject.layout.projectDirectory.dir(

@@ -18,7 +18,7 @@ final class IosArchiveCore: @unchecked Sendable {
     private var handle: OpaquePointer?
     let pages: [IosArchiveCorePage]
 
-    init(fileURL: URL) throws {
+    init(fileURL: URL, password: String? = nil) throws {
         let values = try fileURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true else {
             throw IosArchiveCoreFailure(stableCode: "ARCHIVE_OPEN_FAILED", detail: "Archive file is missing")
@@ -32,7 +32,13 @@ final class IosArchiveCore: @unchecked Sendable {
             maximum_expanded_bytes: ErmaoShared.PublicKt.readerSafetyComicExpandedMaxBytes()
         )
         let result = fileURL.withUnsafeFileSystemRepresentation { path in
-            path.map { ermao_archive_open($0, limits, &opened, &error) } ?? 0
+            guard let path else { return Int32(0) }
+            if let password {
+                return password.withCString {
+                    ermao_archive_open_with_password(path, $0, limits, &opened, &error)
+                }
+            }
+            return ermao_archive_open(path, limits, &opened, &error)
         }
         guard result == 1, let opened else { throw Self.failure(error) }
         handle = opened

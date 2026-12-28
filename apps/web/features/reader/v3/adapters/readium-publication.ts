@@ -367,7 +367,7 @@ async function openEpub(
   signal?: AbortSignal
 ): Promise<ReadiumPublication> {
   const reader = new ZipReader(new BlobReader(blob), { strictness: 'strict', checkOverlappingEntry: true });
-  const objectUrls = new Set<string>();
+  const objectUrls = new Map<string, string>();
   try {
     const rawEntries = await reader.getEntries({ strictness: 'strict', filenameValidation: 'strict' });
     const archive = await preflightEpubArchiveEntries(rawEntries, signal);
@@ -511,7 +511,7 @@ async function openEpub(
           nextAncestors.add(path);
           const bytes = await resourceBytes(path, nextAncestors);
           const url = URL.createObjectURL(new Blob([Uint8Array.from(bytes).buffer], { type: item.type }));
-          objectUrls.add(url);
+          objectUrls.set(url, item.type);
           return url;
         } catch (cause) {
           if (cause instanceof ReaderSafetyPolicyError && cause.action === 'BLOCK_RESOURCE') {
@@ -614,13 +614,14 @@ async function openEpub(
       toc: authoredToc,
       directory,
       extraResources,
+      assetTypes: objectUrls,
       onClose: () => {
-        for (const url of objectUrls) URL.revokeObjectURL(url);
+        for (const url of objectUrls.keys()) URL.revokeObjectURL(url);
         void reader.close().catch(() => undefined);
       }
     });
   } catch (cause) {
-    for (const url of objectUrls) URL.revokeObjectURL(url);
+    for (const url of objectUrls.keys()) URL.revokeObjectURL(url);
     await reader.close().catch(() => undefined);
     throw cause;
   }

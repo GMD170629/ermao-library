@@ -209,7 +209,7 @@ internal enum IosEpubChapterProjection {
         return result.toLinks()
     }
 
-    private static func parseXML(
+    static func parseXML(
         _ data: Data,
         onStart: @escaping (String, [String: String]) -> Void,
         onText: @escaping (String) -> Void = { _ in },
@@ -262,7 +262,7 @@ internal enum IosEpubChapterProjection {
         return fragment.map { "\(path)#\($0)" } ?? path
     }
 
-    private static func resolveURL(basePath: String, raw: String) -> AnyURL? {
+    static func resolveURL(basePath: String, raw: String) -> AnyURL? {
         guard URL(string: raw)?.scheme == nil else { return nil }
         guard let relative = RelativeURL(epubHREF: raw) else { return nil }
         if basePath.isEmpty {

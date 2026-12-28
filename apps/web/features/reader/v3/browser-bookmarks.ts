@@ -3,11 +3,11 @@ import { currentReaderServerIdentity } from '../../../lib/reader/v5-storage';
 import { currentAuthorizationVersion, currentUserId } from '../../../lib/user-preferences';
 import { fetchReaderBookmarks, fetchReaderBootstrap, saveReaderBookmarks, type ReaderBootstrap } from './api';
 import { ReaderBookmarkSync, parseBookmarkRecord, type BookmarkSnapshot } from './bookmark-sync';
-import { isTextBookmark, readerBookmarkStorageKey, type ReaderBookmark } from './bookmarks';
+import { isTextBookmark, readerBookmarkStorageKey, type ComicBookmarkResolver, type ReaderBookmark } from './bookmarks';
 
 export function browserBookmarkSync(
   bootstrap: ReaderBootstrap, notify: (snapshot: BookmarkSnapshot) => void,
-  supports?: (position: ReaderBookmark['position']) => boolean
+  supports?: (position: ReaderBookmark['position']) => boolean, resolvePage?: ComicBookmarkResolver
 ) {
   const { userId, source, resource: { id } } = bootstrap;
   const original = source.kind === 'reflowable' ? source.originalResource : null;
@@ -18,13 +18,14 @@ export function browserBookmarkSync(
     original?.assetId ?? bootstrap.primaryAsset?.id, original?.assetVersion ?? bootstrap.comicRevision
   ]);
   const sync = new ReaderBookmarkSync({
-    read: () => localStorage.getItem(key),
+    resolvePage,
+    read: () => localStorage.getItem(key) ?? localStorage.getItem(resourceKey),
     supported: original ? (item) => isTextBookmark(item) && (!supports || supports(item.position)) : undefined,
     write: (data) => {
       localStorage.setItem(key, data);
     },
     fetch: (signal) => fetchReaderBookmarks(id, format, signal),
-    save: (bookmarks, signal) => saveReaderBookmarks(id, format, bookmarks, signal),
+    save: (bookmarks, etag, signal) => saveReaderBookmarks(id, format, bookmarks, etag, signal),
     online: () => navigator.onLine,
     exclusive: navigator.locks ? async (signal, run) => { await navigator.locks.request(key, { signal }, run); } : undefined
   }, notify);

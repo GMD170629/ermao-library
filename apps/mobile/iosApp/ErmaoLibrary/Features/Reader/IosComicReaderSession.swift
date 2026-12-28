@@ -5,6 +5,36 @@ import Foundation
 import SwiftUI
 import UIKit
 
+extension ErmaoShared.ComicPageIndex {
+    func chapterLocation(for page: IosCbzPage) -> [String: JSONValue] {
+        guard page.imageHref != nil else { return [:] }
+        return [
+            ErmaoShared.ImageBookChapter.shared.progressionKey: .double(
+                chapterProgression(pageIndex: Int32(page.pageIndex))
+            )
+        ]
+    }
+
+    func pageReference(for locator: Locator) -> ErmaoShared.ComicPageReference? {
+        if !ErmaoShared.ImageBookChapter.shared.isImage(mediaType: locator.mediaType.string) {
+            return resolveChapter(href: locator.href.string, progression: locator.locations.progression ?? 0)
+        }
+        return resolve(href: locator.href.string, position: Int32(exactly: locator.locations.position ?? 0) ?? 0)
+    }
+}
+
+struct IosComicPageTarget: Identifiable {
+    let id = UUID()
+    let index: Int
+    var region: ErmaoShared.ComicPageRegion? = nil
+    var jump = false
+}
+
+struct IosComicOriginal: Sendable {
+    let data: Data
+    let mediaType: String
+}
+
 @MainActor
 final class IosComicReaderSession: NSObject, ObservableObject {
     private let navigationQueue = IosReaderNavigationQueue()
@@ -19,10 +49,25 @@ final class IosComicReaderSession: NSObject, ObservableObject {
     @Published var activeControlPanel: IosReaderPanel?
     @Published private(set) var preferences: IosReaderPreferences
 
+    @Published var pageTarget: IosComicPageTarget?
+    private var pendingBookmarkPreview: IosComicPageTarget?
+    @Published private(set) var automatic = false
+    @Published private(set) var volumes: ErmaoShared.ComicVolumeNavigation?
+    var bookTitle: String?
+    var download: (@MainActor ([String]) async -> Bool)?
+    var setCover: (@MainActor (IosComicOriginal) async throws -> Bool)?
+    private var volumeOrigin: ErmaoShared.ComicVolumeNavigation?
+    private var volumeClientID: String?
+    private let delivery: ErmaoShared.ComicPageDelivery?
+    var switchVolume: (@MainActor (ErmaoShared.ComicVolume, Bool) async -> Void)?
     let resourceID: String
     let displayTitle: String
     let pages: [IosCbzPage]
+    let archiveSections: [ErmaoShared.ComicArchiveSection]
+    let bookmarkOwner: IosReaderBookmarks?
+    private let pageLookup: ErmaoShared.ComicPageIndex
 
+    private let archivePassword: String?
     private let managedStore: IosManagedPublicationStore
     private let progressStore: any ErmaoShared.ReaderPositionSyncingStore
     private let progressCoordination: IosReaderProgressSessionCoordination?
@@ -33,21 +78,34 @@ final class IosComicReaderSession: NSObject, ObservableObject {
     private let publishProgressUpdate: @MainActor (ErmaoShared.ReaderProgressPresentationUpdate) -> Void
     private let deviceIdentity: IosReaderDeviceIdentity
     private let remoteSource: ErmaoShared.RemoteComicReaderSource?
-    private let comicPageServer: (any ErmaoShared.ComicPageServerPort)?
+    private var comicPageServer: (any ErmaoShared.ComicPageServerPort)? { delivery }
     private let preferencesStore: IosReaderPreferencesStore
+    private var landscape = false
     private var openedPublication: IosOpenedReadiumPublication?
     private let progressCapture = IosReaderProgressCapture()
     private var didOpen = false
+    var changeLayout: (() async throws -> Bool)?
+    private let imageBook: IosImageBook?
+
+    var imageLocator: Locator? {
+        guard imageBook != nil, pages.indices.contains(pageIndex) else { return nil }
+        return navigator?.currentLocation ?? locator(for: pages[pageIndex])
+    }
 
     init(
         resourceID: String,
         displayTitle: String,
         pages: [IosCbzPage],
+        archivePassword: String? = nil,
+        imageBook: IosImageBook? = nil,
         preferences: IosReaderPreferences,
         preferencesStore: IosReaderPreferencesStore,
         managedStore: IosManagedPublicationStore,
         progressStore: any ErmaoShared.ReaderPositionSyncingStore,
         progressCoordination: IosReaderProgressSessionCoordination? = nil,
+        bookmarkStore: IosReaderBookmarkStore? = nil,
+        bookmarkSyncPort: ErmaoShared.ReaderBookmarkSyncPort? = nil,
+        bookmarkSyncTarget: ErmaoShared.ReaderBookmarkSyncTarget? = nil,
         remoteSnapshot: ErmaoShared.ReaderProgressSnapshotV5?,
         initialTarget: (any ErmaoShared.ReaderNavigationTarget)? = nil,
         namespaceKey: String,
@@ -60,6 +118,19 @@ final class IosComicReaderSession: NSObject, ObservableObject {
         self.resourceID = resourceID
         self.displayTitle = displayTitle
         self.pages = pages
+        archiveSections = ErmaoShared.ComicArchiveOrder.companion.sections(titles: pages.map { $0.title ?? "" })
+        self.archivePassword = archivePassword
+        self.imageBook = imageBook
+        let lookup = ErmaoShared.ComicPageIndex(readingOrder: pages.map(\.resourceHref))
+        self.pageLookup = lookup
+        bookmarkOwner = IosReaderBookmarks(
+            store: bookmarkStore, port: bookmarkSyncPort, target: bookmarkSyncTarget,
+            resolveComicPage: { position in
+                guard let locator = try? ReadiumSwiftLocatorMapper().locator(from: position.locator) else { return nil }
+                if imageBook != nil, !ErmaoShared.ImageBookChapter.shared.isImage(mediaType: locator.mediaType.string) { return nil }
+                return lookup.pageReference(for: locator)
+            }
+        )
         self.preferences = preferences
         self.preferencesStore = preferencesStore
         self.managedStore = managedStore
@@ -72,10 +143,155 @@ final class IosComicReaderSession: NSObject, ObservableObject {
         self.publishProgressUpdate = publishProgressUpdate
         self.deviceIdentity = deviceIdentity
         self.remoteSource = remoteSource
-        self.comicPageServer = comicPageServer
+        self.delivery = comicPageServer.map { ErmaoShared.ComicPageDelivery(upstream: $0) }
+        super.init()
+        bookmarkOwner?.changed = { [weak self] in self?.objectWillChange.send() }
+        bookmarkOwner?.storageFailed = { [weak self] in self?.presentationError = .persistenceFailed }
     }
 
     var pageCount: Int { pages.count }
+    var atEnd: Bool { navigator?.atEnd == true }
+    var singlePageMarked: Bool { preferencesStore.singlePages.contains(pageIndex) }
+
+    func bindVolumes(_ origin: ErmaoShared.ComicVolumeNavigation, clientID: String) async {
+        volumeOrigin = origin
+        volumeClientID = clientID
+        await refreshVolumes()
+    }
+
+    private func refreshVolumes() async {
+        guard let volumeOrigin, let volumeClientID else { return }
+        let filtered = volumeOrigin.filtered(skipRead: preferences.comicSkipRead,
+                                             skipDuplicates: preferences.comicSkipDuplicates)
+        volumes = filtered
+        while !Task.isCancelled, volumes === filtered,
+              let identity = filtered.pendingProgressIdentity(clientId: volumeClientID),
+              let database = try? IosReaderLocalDatabase(identity: identity) {
+            do { try await filtered.readAdjacentProgress(store: database) }
+            catch { await database.close(); break }
+            await database.close()
+        }
+        if !Task.isCancelled, volumes === filtered { objectWillChange.send() }
+    }
+
+    private func keepPreferences(_ updated: IosReaderPreferences) async {
+        let refresh = updated.comicSkipRead != preferences.comicSkipRead ||
+            updated.comicSkipDuplicates != preferences.comicSkipDuplicates
+        preferences = updated
+        if refresh { await refreshVolumes() }
+    }
+
+    func openTools(index: Int? = nil, jump: Bool = false) {
+        automatic = false
+        activeControlPanel = nil
+        pageTarget = IosComicPageTarget(index: index ?? pageIndex, jump: jump)
+    }
+
+    // SwiftUI can present the next sheet once the bookmark list has actually dismissed.
+    func presentPendingBookmarkPreview() {
+        guard let preview = pendingBookmarkPreview else { return }
+        pendingBookmarkPreview = nil
+        guard phase == .reading, pageIndex == preview.index else { return }
+        pageTarget = preview
+    }
+
+    func startAutomatic() {
+        activeControlPanel = nil
+        controlsVisible = false
+        automatic = true
+    }
+
+    func pauseAutomatic() {
+        automatic = false
+        controlsVisible = true
+    }
+
+    func runAutomatic() async {
+        guard automatic else { return }
+        var last = CACurrentMediaTime()
+        var elapsed = 0.0
+        while automatic, !Task.isCancelled, phase == .reading, let navigator {
+            do { try await Task.sleep(nanoseconds: preferences.comicFlow == .scrolled ? 16_666_667 : 50_000_000) }
+            catch { return }
+            guard automatic, !Task.isCancelled else { return }
+            let now = CACurrentMediaTime()
+            defer { last = now }
+            if navigator.currentPageFailed { pauseAutomatic(); return }
+            guard navigator.readyForAutomaticReading else { continue }
+            if preferences.comicFlow == .scrolled {
+                let distance = CGFloat(now - last) * CGFloat(preferences.comicScrollSpeed)
+                if !navigator.scrollAutomatically(distance: distance) { pauseAutomatic(); return }
+            } else {
+                elapsed += now - last
+                if elapsed >= Double(preferences.comicTurnSeconds) {
+                    elapsed = 0
+                    guard await navigator.goForward(animated: preferences.comicPageTurnAnimation == "slide") else {
+                        pauseAutomatic()
+                        return
+                    }
+                }
+            }
+        }
+    }
+
+    func isOriginal(_ index: Int) -> Bool {
+        preferences.comicImageVariant == "original" || remoteSource == nil ||
+            navigator?.originalIndex == index || delivery?.wasFallback(index: Int32(index)) == true
+    }
+
+    func original(_ index: Int) async throws -> IosComicOriginal {
+        guard pages.indices.contains(index), let navigator else { throw IosReaderFailure(code: .resourceMissing) }
+        if let remoteSource, let comicPageServer {
+            let result = try await comicPageServer.read(source: remoteSource, pageIndex: Int32(index), variant: .original)
+            guard let content = result as? ErmaoShared.ComicPageReadResultContent else {
+                if let failure = result as? ErmaoShared.ComicPageReadResultFailure {
+                    let code = IosReaderFailureCode(sharedCode: failure.readerError.code)
+                    if code == .publicationChanged || code == .unauthorized || code == .forbidden {
+                        navigator.stopPageRequests()
+                        phase = .failed(code)
+                        pageTarget = nil
+                    }
+                    throw IosReaderFailure(code: code)
+                }
+                throw IosReaderFailure(code: .engineError)
+            }
+            return IosComicOriginal(data: content.bytes.foundationData(), mediaType: content.mediaType)
+        }
+        return IosComicOriginal(data: try await navigator.readPageData(index), mediaType: pages[index].mediaType)
+    }
+
+    func showOriginal(_ index: Int) async throws -> Bool {
+        if isOriginal(index) { return true }
+        guard let navigator else { return false }
+        let data = try await original(index)
+        return try await navigator.showOriginal(data: data.data, index: index)
+    }
+
+    func saveRegion(_ region: ErmaoShared.ComicPageRegion, index: Int) -> Bool {
+        guard pages.indices.contains(index), region.valid else { return false }
+        let page = pages[index]
+        let offset = index == pageIndex ? navigator?.currentLocation?.locations.progression ?? 0 : 0
+        let exact = locator(for: page, offset: offset, fragments: [region.fragment()])
+        guard let position = makePosition(page: page, locator: exact)?.position else { return false }
+        let label = String(format: String(localized: "reader.comic.page.format"), locale: .current, index + 1)
+        return bookmarkOwner?.saveRegion(position, label: label) == true
+    }
+
+    private func configure(_ navigator: IosComicNavigatorViewController) {
+        navigator.delivery = delivery
+        navigator.bookTitle = bookTitle ?? displayTitle
+        navigator.volumeTitle = displayTitle
+        navigator.layoutChanged = { [weak self] in self?.objectWillChange.send() }
+        navigator.delegate = self
+    }
+
+    func toggleSinglePage() {
+        guard let navigator, preferencesStore.toggleSingle(pageIndex) else {
+            presentationError = .persistenceFailed
+            return
+        }
+        navigator.setSinglePages(preferencesStore.singlePages)
+    }
     var supportsComicQuality: Bool { remoteSource != nil }
     var progress: Double { navigator?.currentProgress ?? (pages.count <= 1 ? 1 : Double(pageIndex) / Double(pages.count - 1)) }
     var pageLabel: String {
@@ -87,7 +303,9 @@ final class IosComicReaderSession: NSObject, ObservableObject {
         didOpen = true
         do {
             let opened: IosOpenedReadiumPublication
-            if let remoteSource {
+            if let imageBook {
+                opened = IosOpenedReadiumPublication(publication: imageBook.publication, close: {})
+            } else if let remoteSource {
                 guard let comicPageServer else { throw IosReaderFailure(code: .networkUnavailable) }
                 opened = try openRemotePublication(source: remoteSource, server: comicPageServer, preferences: preferences)
             } else {
@@ -95,35 +313,43 @@ final class IosComicReaderSession: NSObject, ObservableObject {
                     resourceID: resourceID,
                     namespace: namespaceKey
                 )
-                guard [.cbz, .zip, .cbr, .rar, .imagedir].contains(managed.sourceFormat) else {
+                guard [.cbz, .zip, .cbr, .rar, .cb7, .sevenz, .imagedir].contains(managed.sourceFormat) else {
                     throw IosReaderFailure(code: .comicArchiveFormatUnsupported)
                 }
                 if managed.sourceFormat == .imagedir {
                     opened = try IosImageDirectoryPublicationFactory().open(managed, pageTitleHints: pages)
                 } else {
-                    opened = try await IosCbzPublicationFactory().open(managed, pageTitleHints: pages)
+                    opened = try await IosCbzPublicationFactory().open(managed, pageTitleHints: pages, password: archivePassword)
                 }
             }
-            let local = try? await progressStore.load(resourceId: resourceID)
-            let initialPage = try await restorePage(
-                local: local,
-                remote: remoteSnapshot
-            )
-            let initial = initialPage.map(locator(for:))
+            openedPublication = opened
+            let (initialPage, restoredSnapshot, offset) = try await restorePage()
+            if offset > 0, let resolved = preferencesStore.startAtLine(offset, landscape: landscape) {
+                preferences = resolved
+            }
+            let initial = initialPage.map { locator(for: $0, offset: offset) }
             let navigator = try IosComicNavigatorViewController(
                 publication: opened.publication,
                 pages: pages,
                 initialLocation: initial,
-                preferences: preferences
+                preferences: preferences, singlePages: preferencesStore.singlePages
             )
-            navigator.delegate = self
-            openedPublication = opened
+            if let restoredSnapshot {
+                do {
+                    try await progressCoordination?.rememberRestoredPosition(restoredSnapshot)
+                } catch {
+                    presentationError = .persistenceFailed
+                }
+            }
+            configure(navigator)
             self.navigator = navigator
             progressCoordination?.noticeHandler = { [weak self] snapshot in
                 self?.setRemoteProgress(snapshot)
             }
             pageIndex = initialPage?.pageIndex ?? 0
             phase = .reading
+            bookmarkOwner?.start()
+            progressCoordination?.bookmarksRefresh = { [weak self] in self?.bookmarkOwner?.refresh() }
             if remoteSource == nil {
                 progressCoordination?.beginDeferredSynchronization()
             } else {
@@ -141,25 +367,50 @@ final class IosComicReaderSession: NSObject, ObservableObject {
     }
 
     func goPrevious() async { _ = await navigator?.goBackward(animated: preferences.comicPageTurnAnimation == "slide") }
-    func goNext() async { _ = await navigator?.goForward(animated: preferences.comicPageTurnAnimation == "slide") }
+    func goNext() async {
+        guard let navigator else { return }
+        if !(await navigator.goForward(animated: preferences.comicPageTurnAnimation == "slide")), progress >= 1 {
+            showControls()
+        }
+    }
 
-    func applyPreferences(_ updated: IosReaderPreferences) async -> Bool {
-        guard canApplyControlPreferences(updated) else { return false }
-        if updated.comicImageVariant != preferences.comicImageVariant {
-            return await replaceRemotePublication(for: updated)
+    func setLandscape(_ value: Bool) async {
+        guard value != landscape else { return }
+        landscape = value
+        let updated = preferencesStore.load(landscape: value)
+        guard updated != preferences else { return }
+        if let navigator, !(await navigator.applyPreferences(updated)) { return }
+        guard value == landscape else { return }
+        await keepPreferences(updated)
+    }
+
+    func resetPreferences() async -> IosReaderPreferences? {
+        let updated = preferencesStore.load(landscape: landscape, restoringDefaults: true)
+        guard await applyPreferences(updated, restoringDefaults: true) else { return nil }
+        navigator?.setSinglePages([])
+        return updated
+    }
+
+    func applyPreferences(_ updated: IosReaderPreferences, restoringDefaults: Bool = false) async -> Bool {
+        guard restoringDefaults || canApplyControlPreferences(updated) else { return false }
+        if supportsComicQuality && updated.comicImageVariant != preferences.comicImageVariant {
+            return await replaceRemotePublication(for: updated, restoringDefaults: restoringDefaults)
         }
         if let navigator {
             guard await navigator.applyPreferences(updated) else { return false }
         }
-        guard preferencesStore.save(updated) else { return false }
-        preferences = updated
+        guard preferencesStore.save(updated, landscape: landscape, restoringDefaults: restoringDefaults) else {
+            _ = await navigator?.applyPreferences(preferences)
+            return false
+        }
+        await keepPreferences(updated)
         return true
     }
 
     /// A remote image variant changes the bytes returned by every Readium
     /// Resource. Reopen the publication as one transaction so no old request
     /// can populate the new renderer's cache or remain in flight.
-    private func replaceRemotePublication(for updated: IosReaderPreferences) async -> Bool {
+    private func replaceRemotePublication(for updated: IosReaderPreferences, restoringDefaults: Bool) async -> Bool {
         guard let remoteSource,
               let comicPageServer,
               let oldNavigator = navigator,
@@ -180,8 +431,9 @@ final class IosComicReaderSession: NSObject, ObservableObject {
                 publication: opened.publication,
                 pages: pages,
                 initialLocation: currentLocation,
-                preferences: updated
+                preferences: updated, singlePages: restoringDefaults ? [] : preferencesStore.singlePages
             )
+            replacementNavigator.delivery = delivery
             guard await replacementNavigator.prepareCurrentPresentation() else {
                 throw IosReaderFailure(code: .comicArchiveOpenFailed)
             }
@@ -191,21 +443,31 @@ final class IosComicReaderSession: NSObject, ObservableObject {
             return false
         }
 
-        guard preferencesStore.save(updated) else {
+        guard preferencesStore.save(updated, landscape: landscape, restoringDefaults: restoringDefaults) else {
             replacementNavigator.close()
             await replacementPublication?.close()
             return false
         }
 
-        replacementNavigator.delegate = self
+        configure(replacementNavigator)
         openedPublication = replacementPublication
         navigator = replacementNavigator
-        preferences = updated
+        await keepPreferences(updated)
         pageIndex = replacementNavigator.currentPageIndex
         oldNavigator.delegate = nil
         oldNavigator.close()
         await oldPublication.close()
         return true
+    }
+
+    func preview(page index: Int) async -> UIImage? {
+        guard let navigator, pages.indices.contains(index), !Task.isCancelled else { return nil }
+        if let remoteSource {
+            guard let data = try? await comicPageServer?.preview(source: remoteSource, pageIndex: Int32(index)),
+                  !Task.isCancelled else { return nil }
+            return try? await navigator.preview(index, remote: data.foundationData())
+        }
+        return try? await navigator.preview(index)
     }
 
     func goToPage(_ index: Int) async -> Bool {
@@ -223,9 +485,53 @@ final class IosComicReaderSession: NSObject, ObservableObject {
         return true
     }
 
+    var currentBookmarkActive: Bool {
+        bookmarks.contains { $0.comicPageIndex == pageIndex }
+    }
+
+    func toggleCurrentBookmark() async {
+        navigator?.captureContinuousPosition()
+        guard let locator = navigator?.currentLocation,
+              let match = pageLookup.pageReference(for: locator),
+              Int(match.pageIndex) == pageIndex,
+              let page = page(for: locator),
+              let position = makePosition(page: page, locator: locator)?.position
+        else {
+            presentationError = .persistenceFailed
+            return
+        }
+        bookmarkOwner?.toggle(
+            id: match.bookmarkId, position: position,
+            label: String(format: String(localized: "reader.comic.page.format"), locale: .current, pageIndex + 1)
+        )
+    }
+
+    func goToBookmark(id: String) async -> Bool {
+        guard let bookmark = bookmarkOwner?.bookmark(id: id),
+              let exact = try? ReadiumSwiftLocatorMapper().locator(from: bookmark.position.locator),
+              let page = page(for: exact),
+              let navigator,
+              await navigator.go(to: locator(for: page, offset: exact.locations.progression ?? 0),
+                                 animated: preferences.comicPageTurnAnimation == "slide"),
+              navigator.currentPageIndex == page.pageIndex
+        else { return false }
+        if let area = ErmaoShared.ComicPageRegion.companion.fromFragments(fragments: exact.locations.fragments) {
+            let preview = IosComicPageTarget(index: page.pageIndex, region: area)
+            if activeControlPanel == .bookmarks {
+                pendingBookmarkPreview = preview
+            } else {
+                pageTarget = preview
+            }
+        }
+        dismissRemoteProgressNotice()
+        return true
+    }
+
     func showControls() { controlsVisible = true }
     func dismissPresentationError() { presentationError = nil }
     func enterBackground() async {
+        automatic = false
+        navigator?.captureContinuousPosition()
         phase = .background
         await flushProgress()
         try? await progressStore.retryPendingUpload()
@@ -234,6 +540,7 @@ final class IosComicReaderSession: NSObject, ObservableObject {
 
     func becomeActive() {
         if phase == .background { phase = .reading }
+        if progressCoordination == nil { bookmarkOwner?.refresh() }
         Task {
             if let progressCoordination {
                 await progressCoordination.recoverPendingAndCheckRemote()
@@ -245,12 +552,18 @@ final class IosComicReaderSession: NSObject, ObservableObject {
     }
 
     func close() async throws {
+        automatic = false
+        pendingBookmarkPreview = nil
+        pageTarget = nil
+        delivery?.present(indices: [])
         guard phase != .closed else { return }
+        navigator?.captureContinuousPosition()
         phase = .closing
+        bookmarkOwner?.close()
         await progressCapture.flush(waitForSynchronization: false)
         try? await progressStore.retryPendingUpload()
         try? await progressStore.awaitPendingUpload()
-        progressCoordination?.close()
+        if imageBook == nil { progressCoordination?.close() }
         navigator?.delegate = nil
         navigator?.close()
         navigator = nil
@@ -263,56 +576,53 @@ final class IosComicReaderSession: NSObject, ObservableObject {
         await progressCapture.flush()
     }
 
-    private func restorePage(
-        local: ErmaoShared.ReaderPositionLocalState?,
-        remote: ErmaoShared.ReaderProgressSnapshotV5?
-    ) async throws -> IosCbzPage? {
+    private func restorePage() async throws -> (IosCbzPage?, ErmaoShared.ReaderProgressSnapshotV5?, Double) {
+        if let imageBook { return (pages[imageBook.initialPage], nil, imageBook.initialOffset) }
         if let initialTarget {
             guard let target = initialTarget as? ErmaoShared.ReaderNavigationTargetComic,
                   let page = pages.first(where: { $0.pageIndex == Int(target.pageIndex) && $0.resourceHref == target.resourceHref })
             else { throw IosReaderFailure(code: .locationRestoreFailed) }
-            return page
+            return (page, nil, 0)
         }
         let pending = (try? await progressStore.syncState())?.pending
         let opaque: ErmaoShared.ReaderOpaqueLocator?
+        var restoredSnapshot: ErmaoShared.ReaderProgressSnapshotV5?
         if let pending, pending.resourceId == resourceID {
-            opaque = local?.position.locator
-        } else if let remote {
-            opaque = remote.position.locator
+            opaque = pending.position.locator
+        } else if let remoteSnapshot {
+            opaque = remoteSnapshot.position.locator
+            restoredSnapshot = remoteSnapshot
         } else if progressCoordination == nil || progressCoordination?.allowsConfirmedLocalRestore == true {
-            opaque = local?.position.locator
+            opaque = try? await progressStore.load(resourceId: resourceID)?.position.locator
         } else {
             opaque = nil
         }
-        guard let opaque,
-              let locator = try? ReadiumSwiftLocatorMapper().locator(from: opaque),
+        guard let opaque else { return (nil, nil, 0) }
+        guard let locator = try? ReadiumSwiftLocatorMapper().locator(from: opaque),
               let page = page(for: locator)
-        else { return nil }
-        guard pages.indices.contains(page.pageIndex),
-              pages[page.pageIndex].resourceHref == page.resourceHref else {
-            return nil
-        }
-        return page
+        else { throw IosReaderFailure(code: .locationRestoreFailed) }
+        return (page, restoredSnapshot, locator.locations.progression ?? 0)
     }
 
-    private func locator(for page: IosCbzPage) -> Locator {
+    private func locator(for page: IosCbzPage, offset: Double = 0, fragments: [String] = []) -> Locator {
         Locator(
             href: AnyURL(string: page.resourceHref)!,
             mediaType: MediaType(page.mediaType)!,
             title: String(page.pageIndex + 1),
             locations: Locator.Locations(
-                progression: 0,
+                fragments: fragments,
+                progression: offset,
                 totalProgression: pages.count <= 1 ? 1 : Double(page.pageIndex) / Double(pages.count - 1),
-                position: page.pageIndex + 1
+                position: page.pageIndex + 1,
+                otherLocations: pageLookup.chapterLocation(for: page)
             )
         )
     }
 
     private func page(for locator: Locator) -> IosCbzPage? {
-        let href = locator.href.removingQuery().removingFragment().string
-        guard let index = pages.firstIndex(where: { $0.resourceHref == href }),
-              pages[index].pageIndex == index
-        else { return nil }
+        guard let match = pageLookup.pageReference(for: locator) else { return nil }
+        let index = Int(match.pageIndex)
+        guard pages.indices.contains(index), pages[index].pageIndex == index else { return nil }
         return pages[index]
     }
 
@@ -395,7 +705,7 @@ final class IosComicReaderSession: NSObject, ObservableObject {
         }
         remoteProgressActionFailed = false
         guard await navigator.go(
-            to: locator(for: target),
+            to: locator(for: target, offset: exact.locations.progression ?? 0),
             animated: preferences.comicPageTurnAnimation == "slide"
         ) else {
             remoteProgressActionFailed = true
@@ -436,7 +746,13 @@ final class IosComicReaderSession: NSObject, ObservableObject {
             pages: pages,
             server: server,
             imageVariant: variant,
-            onFailure: { [weak self] failure in self?.presentationError = failure.code }
+            onFailure: { [weak self] failure in
+                guard let self, self.phase != .closing, self.phase != .closed else { return }
+                if failure.code == .publicationChanged || failure.code == .unauthorized || failure.code == .forbidden {
+                    self.navigator?.stopPageRequests()
+                    self.phase = .failed(failure.code)
+                }
+            }
         )
     }
 }
@@ -451,12 +767,28 @@ extension IosComicReaderSession: IosComicNavigatorDelegate {
     }
 
     func comicNavigator(_ navigator: IosComicNavigatorViewController, didTapAt point: CGPoint) {
-        let width = max(1, self.navigator?.view.bounds.width ?? UIScreen.main.bounds.width)
-        routeControlTap(fraction: point.x / width)
+        guard activeControlPanel == nil, pageTarget == nil else { return }
+        if automatic { pauseAutomatic(); return }
+        let size = navigator.view.bounds.size
+        let action = ErmaoShared.ComicTapZones.shared.action(
+            x: Double(point.x / max(1, size.width)), y: Double(point.y / max(1, size.height)),
+            layout: preferences.comicTapLayout, zones: preferences.tapZones.rawValue, rtl: preferences.comicDirection == .rtl,
+            vertical: preferences.comicFlow == .paginated && preferences.comicVerticalPaging
+        )
+        switch action {
+        case "next": Task { await goNext() }
+        case "previous": Task { await goPrevious() }
+        default: controlsVisible = true
+        }
     }
 
     func comicNavigator(_ navigator: IosComicNavigatorViewController, didRequest navigation: IosComicNavigationRequest) {
+        automatic = false
         switch navigation {
+        case .tools(let index): openTools(index: index)
+        case .jump:
+            guard activeControlPanel == nil, pageTarget == nil else { return }
+            openTools(jump: true)
         case .escape:
             activeControlPanel = nil
             controlsVisible = true

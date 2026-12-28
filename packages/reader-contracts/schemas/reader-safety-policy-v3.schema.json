@@ -101,7 +101,7 @@
     },
     "formatId": {
       "type": "string",
-      "pattern": "^[A-Z][A-Z0-9_]{1,31}$",
+      "pattern": "^(?:[A-Z][A-Z0-9_]{1,31}|7Z)$",
       "not": {
         "const": "KINDLE"
       }

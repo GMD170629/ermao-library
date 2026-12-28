@@ -106,6 +106,19 @@ function snapshot(upload: ReaderV5ProgressUpload, revision: number, mutationId =
   };
 }
 
+test('a downloaded volume restores an acknowledged page without querying the network and keeps direct targets first', async () => {
+  const storage = new TestV5Storage();
+  const coordinator = new ReaderV5ProgressSyncCoordinator(storage, async upload => ({
+    acceptedMutationId: upload.request.mutationId, acceptedRevision: 2, currentSnapshot: snapshot(upload, 2)
+  }), { queryTransport: async () => { throw new Error('offline'); } });
+  await coordinator.saveNow({ ...identity, position });
+  await coordinator.flushNow();
+  const input = { identity, directPosition: null, serverSnapshot: null, offlineCopy: true, signal: new AbortController().signal };
+  assert.deepEqual(await coordinator.resolveStartupProgress(input), { source: 'offline-copy', position, serverSnapshot: null });
+  assert.equal((await coordinator.resolveStartupProgress({ ...input, hasDirectTarget: true })).source, 'direct-target');
+  await assert.rejects(coordinator.resolveStartupProgress({ ...input, offlineCopy: false }), /offline/);
+});
+
 test('v5 coalesces latest full position and sends no baseRevision', async () => {
   const storage = new TestV5Storage();
   const sent: ReaderV5ProgressUpload[] = [];
@@ -137,7 +150,13 @@ test('immediate save commits exact position and outbox before a held network ack
     assert.equal(exact.capturedAtEpochMillis, 123);
     assert.deepEqual(exact.position, position);
     assert.deepEqual((await storage.getV5Progress(exact))?.position, position);
-    assert.deepEqual((await storage.getV5PendingProgressForIdentity(exact))?.position, position);
+    const signal = new AbortController().signal;
+    const pending = await coordinator.readPendingProgress(identity, signal);
+    assert.deepEqual(pending?.position, position);
+    assert.equal(await coordinator.readPendingProgress({ ...identity, bookId: 'other-book' }, signal), null);
+    assert.equal(await coordinator.readPendingProgress({ ...identity, userId: 'other-reader' }, signal), null);
+    assert.equal(await coordinator.readPendingProgress({ ...identity, resourceId: 'prior-volume' }, signal), null);
+    assert.deepEqual(await storage.getV5PendingProgressForIdentity(exact), pending);
     assert.equal(exact.revision, 0, 'local durability must not claim an unreceived server ACK');
   } finally {
     releaseUpload();

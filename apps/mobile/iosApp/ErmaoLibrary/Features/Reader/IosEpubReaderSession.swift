@@ -174,6 +174,21 @@ struct IosReaderPreferences: Codable, Equatable, Sendable {
     var comicDirection = IosComicDirection.ltr
     var comicSpread = IosComicSpread.single
     var comicFlow = IosComicFlow.paginated
+    var comicWidePageMode = "whole"
+    var comicTrimMargins = false
+    var comicVerticalPaging = false
+    var comicStripInset = 0
+    var comicStripGap = 0
+    var comicTapLayout = "edges"
+    var comicTurnSeconds = 8
+    var comicScrollSpeed = 36
+    var comicBrightness = 100
+    var comicContrast = 100
+    var comicWhiteBalance = false
+    var comicSharpen = false
+    var comicDescreen = false
+    var comicSkipRead = false
+    var comicSkipDuplicates = false
     var comicCoverSingle = false
     var comicPageGap = 0
     var comicZoom = 1.0
@@ -341,7 +356,53 @@ final class IosReaderPreferencesStore: @unchecked Sendable {
         key = Self.key(serverIdentity: serverIdentity, userID: userID)
     }
 
-    func load() -> IosReaderPreferences {
+    private var comic: ErmaoShared.ComicBookPreferences?
+    private var bookKey = ""
+
+    func bindComic(bookID: String, resourceID: String, access: ReaderComicAccess?, localDirection: String? = nil) {
+        let scope = ErmaoShared.ComicBookPreferences(
+            resourceId: resourceID, declaredDirection: access?.readingDirection ?? localDirection,
+            hasManifest: access != nil || localDirection != nil
+        )
+        comic = scope
+        bookKey = "\(key).comic.\(bookID)"
+        let payload = defaults.string(forKey: bookKey)
+        let updated = scope.rememberDeclaration(payload: payload)
+        if payload != updated { defaults.set(updated, forKey: bookKey) }
+    }
+
+    func unbindComic() {
+        comic = nil
+        bookKey = ""
+    }
+
+    func startAtLine(_ offset: Double, landscape: Bool) -> IosReaderPreferences? {
+        guard let comic else { return nil }
+        comic.startAtLine(offset: offset)
+        return load(landscape: landscape)
+    }
+
+    var singlePages: [Int] {
+        comic?.singlePages(payload: defaults.string(forKey: bookKey)).map { Int($0.intValue) } ?? []
+    }
+
+    func toggleSingle(_ index: Int) -> Bool {
+        guard let comic else { return false }
+        let updated = comic.toggleSingle(payload: defaults.string(forKey: bookKey), pageIndex: Int32(index))
+        defaults.set(updated, forKey: bookKey)
+        return defaults.string(forKey: bookKey) == updated
+    }
+
+    func load(landscape: Bool = false, restoringDefaults: Bool = false) -> IosReaderPreferences {
+        let device = restoringDefaults ? IosReaderPreferences() : loadDefaults()
+        guard let comic, let saved = try? ReaderPreferencesJson.shared.decode(payload: device.canonicalJSON()) else { return device }
+        let current = defaults.string(forKey: bookKey)
+        let payload = restoringDefaults ? comic.resetRecord(payload: current) : current
+        let value = comic.read(defaults: saved, payload: payload, landscape: landscape)
+        return (try? IosReaderPreferences(canonicalJSON: ReaderPreferencesJson.shared.encode(preferences: value))) ?? device
+    }
+
+    private func loadDefaults() -> IosReaderPreferences {
         guard let data = defaults.data(forKey: key),
               let source = String(data: data, encoding: .utf8),
               let canonical = ReaderPreferencesJson.shared.canonicalizeOrNull(payload: source),
@@ -354,8 +415,27 @@ final class IosReaderPreferencesStore: @unchecked Sendable {
     }
 
     @discardableResult
-    func save(_ preferences: IosReaderPreferences) -> Bool {
-        guard let canonical = try? preferences.canonicalJSON() else { return false }
+    func save(_ preferences: IosReaderPreferences, landscape: Bool = false, restoringDefaults: Bool = false) -> Bool {
+        guard var canonical = try? preferences.canonicalJSON() else { return false }
+        if restoringDefaults {
+            guard let reset = try? IosReaderPreferences().canonicalJSON() else { return false }
+            canonical = reset
+            if let comic {
+                let record = comic.resetRecord(payload: defaults.string(forKey: bookKey))
+                defaults.set(record, forKey: bookKey)
+                guard defaults.string(forKey: bookKey) == record else { return false }
+            }
+        } else if let comic {
+            guard let device = try? ReaderPreferencesJson.shared.decode(payload: loadDefaults().canonicalJSON()),
+                  let updated = try? ReaderPreferencesJson.shared.decode(payload: canonical) else { return false }
+            let payload = defaults.string(forKey: bookKey)
+            let next = comic.update(defaults: device, payload: payload, landscape: landscape, updated: updated)
+            if next != payload {
+                defaults.set(next, forKey: bookKey)
+                guard defaults.string(forKey: bookKey) == next else { return false }
+            }
+            canonical = ReaderPreferencesJson.shared.encode(preferences: comic.devicePreferences(defaults: device, updated: updated))
+        }
         let data = Data(canonical.utf8)
         defaults.set(data, forKey: key)
         return defaults.data(forKey: key) == data
@@ -374,9 +454,8 @@ final class IosReaderPreferencesStore: @unchecked Sendable {
     }
 
     func reset() -> IosReaderPreferences {
-        let preferences = IosReaderPreferences()
-        save(preferences)
-        return preferences
+        save(IosReaderPreferences(), restoringDefaults: true)
+        return load()
     }
 
     static func clearNamespace(
@@ -388,6 +467,13 @@ final class IosReaderPreferencesStore: @unchecked Sendable {
         defaults.removeObject(forKey: key)
         defaults.removeObject(forKey: key + ".layers")
         IosReaderStyleFiles(namespace: key).clear()
+        removeComicRecords(key: key, defaults: defaults)
+    }
+
+    private static func removeComicRecords(key: String, defaults: UserDefaults) {
+        for scoped in defaults.dictionaryRepresentation().keys where scoped.hasPrefix("\(key).comic.") {
+            defaults.removeObject(forKey: scoped)
+        }
     }
 
     private static func key(serverIdentity: String, userID: String) -> String {
@@ -397,16 +483,10 @@ final class IosReaderPreferencesStore: @unchecked Sendable {
     }
 }
 
-struct IosReaderBookmarkRecord: Codable, Equatable, Identifiable, Sendable {
-    let id: String
-    let positionDocument: String
-    let label: String
-    let createdAt: String
-
+extension IosReaderBookmarkRecord {
     var position: ErmaoShared.ReaderPositionReport? {
         try? ErmaoShared.PublicKt.createReaderPositionReportJson().decode(payload: positionDocument)
     }
-    var percent: Double { position?.presentation.displayPercent ?? 0 }
     var chapter: String? { position?.presentation.chapter?.title }
     var excerpt: String? {
         guard let raw = position?.locator.canonicalJson, let locator = try? Locator(jsonString: raw) else { return nil }
@@ -418,105 +498,6 @@ struct IosReaderBookmarkRecord: Codable, Equatable, Identifiable, Sendable {
         if let value = format.date(from: createdAt) { return value }
         format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return format.date(from: createdAt)
-    }
-}
-
-private struct IosReaderBookmarkState: Codable, Equatable {
-    var bookmarks: [IosReaderBookmarkRecord] = []
-    var pending: [IosReaderBookmarkRecord]?
-
-    private struct Item: Decodable {
-        var record: IosReaderBookmarkRecord?
-        init(from decoder: Decoder) throws { record = try? IosReaderBookmarkRecord(from: decoder) }
-    }
-
-    init(bookmarks: [IosReaderBookmarkRecord] = [], pending: [IosReaderBookmarkRecord]? = nil) {
-        self.bookmarks = bookmarks
-        self.pending = pending
-    }
-
-    init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        bookmarks = (try? values.decode([Item].self, forKey: .bookmarks))?.compactMap(\.record) ?? []
-        // A partial replacement must never be uploaded as a complete set.
-        pending = try? values.decode([IosReaderBookmarkRecord].self, forKey: .pending)
-    }
-}
-
-final class IosReaderBookmarkStore: @unchecked Sendable {
-    private let defaults: UserDefaults
-    private let key: String
-    let notes: IosReaderNoteStorage
-
-    static func accountPrefix(_ server: String, _ user: String) -> String {
-        let digest = SHA256.hash(data: Data("\(server)\0\(user)".utf8)).map { String(format: "%02x", $0) }.joined()
-        return "reader.bookmarks.v5.\(digest)."
-    }
-
-    init(
-        serverIdentity: String,
-        userID: String,
-        resourceID: String,
-        authorizationVersion: Int64 = 0,
-        defaults: UserDefaults = .standard
-    ) {
-        self.defaults = defaults
-        let resourceDigest = SHA256.hash(data: Data(resourceID.utf8)).map { String(format: "%02x", $0) }.joined()
-        key = Self.accountPrefix(serverIdentity, userID) + resourceDigest
-        notes = IosReaderNoteStorage(serverIdentity: serverIdentity, userID: userID,
-                                     authorizationVersion: authorizationVersion, defaults: defaults)
-    }
-
-    func visited(edition: String) -> Set<String> {
-        Set(defaults.stringArray(forKey: key + ".visits." + edition) ?? [])
-    }
-
-    func saveVisited(_ ids: Set<String>, edition: String) {
-        defaults.set(Array(ids), forKey: key + ".visits." + edition)
-    }
-
-    fileprivate func load() -> IosReaderBookmarkState {
-        guard let data = defaults.data(forKey: key),
-              let state = try? JSONDecoder().decode(IosReaderBookmarkState.self, from: data)
-        else { return IosReaderBookmarkState() }
-        return state
-    }
-
-    @discardableResult
-    fileprivate func save(_ state: IosReaderBookmarkState) -> Bool {
-        guard let data = try? JSONEncoder().encode(state) else { return false }
-        defaults.set(data, forKey: key)
-        return defaults.data(forKey: key) == data
-    }
-
-    static func clearNamespace(
-        serverIdentity: String,
-        userID: String,
-        defaults: UserDefaults = .standard
-    ) {
-        let prefix = accountPrefix(serverIdentity, userID)
-        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
-            defaults.removeObject(forKey: key)
-        }
-    }
-}
-
-private final class IosReaderBookmarkRemote: @unchecked Sendable {
-    private let port: ErmaoShared.ReaderBookmarkSyncPort
-    private let target: ErmaoShared.ReaderBookmarkSyncTarget
-
-    init(port: ErmaoShared.ReaderBookmarkSyncPort, target: ErmaoShared.ReaderBookmarkSyncTarget) {
-        self.port = port
-        self.target = target
-    }
-
-    func load() async throws -> ErmaoShared.ReaderBookmarkSyncResponse {
-        try await port.load(target: target)
-    }
-
-    func replace(_ bookmarks: [IosReaderBookmarkRecord]) async throws -> ErmaoShared.ReaderBookmarkSyncResponse {
-        let outgoing = try bookmarks.map(IosReflowableReaderSession.sharedBookmark)
-        return try await port.replace(target: target, bookmarks: outgoing)
     }
 }
 
@@ -615,8 +596,9 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     private var heldLocator: Locator?
     private var anchorVerification: Task<Void, Never>?
     private var initialAnchor: ErmaoShared.ReaderPositionReport?
-    @Published private(set) var bookmarks: [IosReaderBookmarkRecord] = []
-    @Published private(set) var bookmarkSyncPending = false
+    private let bookmarkStore: IosReaderBookmarkStore?
+    let bookmarkOwner: IosReaderBookmarks?
+    var bookmarks: [IosReaderBookmarkRecord] { bookmarkOwner?.records.filter(supportsBookmark) ?? [] }
     @Published var controlsVisible = false {
         didSet { if controlsVisible { comfort?.pause() } }
     }
@@ -643,8 +625,6 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     private let mapper: ReadiumSwiftLocatorMapper
     private let deviceIdentity: IosReaderDeviceIdentity
     private let preferencesStore: IosReaderPreferencesStore?
-    private let bookmarkStore: IosReaderBookmarkStore?
-    private let bookmarkRemote: IosReaderBookmarkRemote?
     private let initialTarget: (any ErmaoShared.ReaderNavigationTarget)?
     private(set) var pendingLaunchTargetPayload: String?
     private let remoteSnapshot: ErmaoShared.ReaderProgressSnapshotV5?
@@ -665,8 +645,12 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     private var openedPublication: IosOpenedReadiumPublication?
     private let progressCapture = IosReaderProgressCapture()
     private var latestLocationChange: Locator?
+    private var returningChapter: Locator?
+    // A settled ebook viewport can cover several pictures in the same chapter.
+    private var restoredImage: Locator?
+    var imageBookFactory: ((IosImageBook) -> IosComicReaderSession)?
+    var changeLayout: (() async throws -> Bool)?
     private var remoteProgressSnapshot: ErmaoShared.ReaderProgressSnapshotV5?
-    private var bookmarkSyncTask: Task<Void, Never>?
     private var trackingUserMovement = false
     private var unreadableResources: [String: Bool] = [:]
     private var didOpen = false
@@ -714,11 +698,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         self.notePort = bookmarkSyncPort?.notes
         self.noteSource = noteSource
         self.initialNoteID = initialNoteID
-        bookmarkRemote = if let bookmarkSyncPort, let bookmarkSyncTarget {
-            IosReaderBookmarkRemote(port: bookmarkSyncPort, target: bookmarkSyncTarget)
-        } else {
-            nil
-        }
+        bookmarkOwner = IosReaderBookmarks(store: bookmarkStore, port: bookmarkSyncPort, target: bookmarkSyncTarget)
         self.remoteSnapshot = remoteSnapshot
         self.initialTarget = initialTarget
         pendingLaunchTargetPayload = initialTarget.map { ErmaoShared.PublicKt.encodeReaderLaunchTarget(target: $0) }
@@ -730,15 +710,54 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         self.runtime = runtime
         self.mapper = mapper
         self.deviceIdentity = deviceIdentity
-        // Validate each bookmark against this publication after the SDK opens it.
+        super.init()
+        bookmarkOwner?.changed = { [weak self] in self?.objectWillChange.send() }
+        bookmarkOwner?.storageFailed = { [weak self] in self?.presentationError = .persistenceFailed }
     }
 
-    deinit {
-        bookmarkSyncTask?.cancel()
+    func imageBookSession() async throws -> IosComicReaderSession? {
+        guard let publication, let imageBookFactory,
+              let book = try await IosImageBook.inspect(publication, current: restoredImage ?? navigator?.currentLocation)
+        else { return nil }
+        try openedPublication?.checkForSafetyFailure()
+        try Task.checkCancellation()
+        guard phase == .reading else { throw CancellationError() }
+        speech?.stop()
+        await progressCapture.flush(waitForSynchronization: false)
+        try Task.checkCancellation()
+        guard phase == .reading else { throw CancellationError() }
+        phase = .background
+        activeControlPanel = nil
+        controlsVisible = false
+        return imageBookFactory(book)
+    }
+
+    private func rememberImage(_ locator: Locator) {
+        restoredImage = ErmaoShared.ImageBookChapter.shared.isImage(mediaType: locator.mediaType.string) ? locator : nil
+        if restoredImage != nil { trackingUserMovement = false }
+    }
+
+    func resumeEbook(at image: Locator?) {
+        preferencesStore?.unbindComic()
+        progressCoordination?.noticeHandler = { [weak self] snapshot in self?.setRemoteProgress(snapshot) }
+        progressCoordination?.bookmarksRefresh = { [weak self] in self?.bookmarkOwner?.refresh() }
+        bookmarkOwner?.refresh()
+        if let image {
+            rememberImage(image)
+            returningChapter = IosImageBook.ebookLocator(image)
+        }
+        phase = .reading
+        trackingUserMovement = false
     }
 
     func open() async {
-        guard !didOpen else { return }
+        if didOpen {
+            if let target = returningChapter, let navigator {
+                returningChapter = nil
+                if await navigator.go(to: target, options: .none) == false { presentationError = .locationRestoreFailed }
+            }
+            return
+        }
         didOpen = true
         phase = .opening
         do {
@@ -802,10 +821,6 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
             // Navigator construction can perform the first content read on a background queue.
             try openedPublication.checkForSafetyFailure()
             self.publication = publication
-            if let local = bookmarkStore?.load() {
-                bookmarks = local.bookmarks.filter(supportsBookmark)
-                bookmarkSyncPending = local.pending?.allSatisfy(supportsBookmark) == true
-            }
             if supportsTextDirectionPreferences {
                 let modified = try? managed.fileURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
                 edition = [managed.assetID ?? resourceID, String(managed.byteCount),
@@ -849,7 +864,8 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
             phase = .reading
             trackingUserMovement = initialTarget != nil
             pendingLaunchTargetPayload = nil
-            startBookmarkSynchronization()
+            bookmarkOwner?.start()
+            progressCoordination?.bookmarksRefresh = { [weak self] in self?.bookmarkOwner?.refresh() }
             textTools?.bind()
             if let initial { reflectLocation(initial) }
             progressCoordination?.beginDeferredSynchronization()
@@ -1434,64 +1450,50 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         guard let locator = heldLocator ?? latestLocationChange,
               !(await isUnreadablePage(locator))
         else { return }
-        let positionDocument: String
         do {
             let captured = await textTools?.quoted(locator, selected: false)
             let position = try makePosition(from: captured?.0 ?? locator).position
-            positionDocument = ErmaoShared.PublicKt.createReaderPositionReportJson()
-                .encode(position: position)
-        }
-        catch {
+            guard let id = currentBookmarkID(locator) ?? bookmarkID(locator) else { throw IosReaderFailure(code: .persistenceFailed) }
+            let label = currentChapter(for: locator)?.title ?? chapterTitle ?? locator.title ?? displayTitle
+            let added = bookmarkOwner?.bookmark(id: id) == nil
+            bookmarkOwner?.toggle(id: id, position: position, label: String(label.prefix(500)))
+            if (bookmarkOwner?.bookmark(id: id) != nil) == added { offerBookmarkUndo(added: added) }
+        } catch {
             presentationError = .persistenceFailed
-            return
         }
-        guard let id = currentBookmarkID(locator) ?? bookmarkID(locator) else {
-            presentationError = .persistenceFailed
-            return
-        }
-        let next: [IosReaderBookmarkRecord]
-        if bookmarks.contains(where: { $0.id == id }) {
-            next = bookmarks.filter { $0.id != id }
-        } else {
-            next = bookmarks + [IosReaderBookmarkRecord(
-                id: id,
-                positionDocument: positionDocument,
-                label: String((currentChapter(for: locator)?.title ?? chapterTitle ?? locator.title ?? displayTitle).prefix(500)),
-                createdAt: ISO8601DateFormatter().string(from: Date())
-            )]
-        }
-        commitBookmarkMutation(next, offerUndo: true)
     }
 
-    func renameBookmark(id: String, label: String) -> Bool {
-        let name = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, name.utf16.count <= 500, let index = bookmarks.firstIndex(where: { $0.id == id }) else { return false }
-        var next = bookmarks
-        let item = next[index]
-        next[index] = IosReaderBookmarkRecord(id: id, positionDocument: item.positionDocument, label: name, createdAt: item.createdAt)
-        commitBookmarkMutation(next)
-        return bookmarks.contains { $0.id == id && $0.label == name }
+    private func offerBookmarkUndo(added: Bool) {
+        let message = added ? String(localized: "reader.bookmark.added") : String(localized: "reader.bookmark.removed")
+        quickActionFeedback.presentQuickAction(
+            message: message, id: "undo", title: "common.undo", systemImage: "arrow.uturn.backward"
+        ) { [weak self] in self?.bookmarkOwner?.undo() }
     }
 
     func removeBookmark(id: String) {
-        guard bookmarks.contains(where: { $0.id == id }) else { return }
-        commitBookmarkMutation(bookmarks.filter { $0.id != id }, offerUndo: true)
+        guard let bookmarkOwner, bookmarkOwner.bookmark(id: id) != nil else { return }
+        bookmarkOwner.remove(id: id)
+        if bookmarkOwner.bookmark(id: id) == nil { offerBookmarkUndo(added: false) }
+    }
+
+    func renameBookmark(id: String, label: String) -> Bool {
+        quickActionFeedback.clear()
+        return bookmarkOwner?.rename(id: id, name: label) == true
     }
 
     @discardableResult
     func goToBookmark(id: String) async -> Bool {
-        guard let record = bookmarks.first(where: { $0.id == id }),
-              let publication, let navigator
+        guard let position = bookmarkOwner?.bookmark(id: id)?.position,
+              let publication, let navigator,
+              let original = try? mapper.locator(from: position.locator),
+              publication.linkWithHREF(original.href) != nil
         else { return false }
-        guard let position = try? ErmaoShared.PublicKt.createReaderPositionReportJson()
-            .decode(payload: record.positionDocument),
-              let exact = try? mapper.locator(from: position.locator),
-              publication.linkWithHREF(exact.href) != nil
-        else { return false }
+        let exact = IosImageBook.ebookLocator(original)
         if let textTools {
             guard await previewText(exact) else { return false }
             if exact.text.highlight != nil { textTools.focus(exact) }
             textTools.hideControls()
+            rememberImage(original)
             return true
         }
         return await navigationQueue.enqueue { [weak self] in
@@ -1499,7 +1501,9 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
             return await self.performJump(.direct) {
                 self.beginUserNavigation()
                 guard await navigator.go(to: exact, options: self.navigationOptions) else { return false }
-                return await self.verifyNavigation(to: exact, in: navigator)
+                guard await self.verifyNavigation(to: exact, in: navigator) else { return false }
+                self.rememberImage(original)
+                return true
             }
         }
     }
@@ -1552,6 +1556,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         comfort?.restoreReadingBrightness()
         comfort?.publishDevice()
         textTools?.synchronize()
+        if progressCoordination == nil { bookmarkOwner?.refresh() }
         Task {
             if let progressCoordination {
                 await progressCoordination.recoverPendingAndCheckRemote()
@@ -1639,7 +1644,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         noteLaunch?.cancel()
         textTools?.close()
         textTools = nil
-        bookmarkSyncTask?.cancel()
+        bookmarkOwner?.close()
         await progressCapture.flush(waitForSynchronization: false)
         try? await progressStore.retryPendingUpload()
         try? await progressStore.awaitPendingUpload()
@@ -1691,7 +1696,8 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
                !locator.locations.fragments.isEmpty || locator.locations["cssSelector"]?.string != nil {
                 initialAnchor = selected
             }
-            return locator
+            rememberImage(locator)
+            return IosImageBook.ebookLocator(locator)
         } catch {
             if supportsTextDirectionPreferences { failedRestore(selected, target: nil) }
             return nil
@@ -1765,32 +1771,6 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         return value as? Bool == true
     }
 
-    private func commitBookmarkMutation(_ next: [IosReaderBookmarkRecord], offerUndo: Bool = false) {
-        guard let bookmarkStore else { return }
-        let ordered = next.sorted(by: Self.bookmarkOrder)
-        guard bookmarkStore.save(IosReaderBookmarkState(bookmarks: ordered, pending: ordered)) else {
-            presentationError = .persistenceFailed
-            return
-        }
-        let previous = bookmarks
-        bookmarks = ordered
-        if offerUndo {
-            let message = ordered.count > previous.count
-                ? String(localized: "reader.bookmark.added")
-                : String(localized: "reader.bookmark.removed")
-            quickActionFeedback.presentQuickAction(
-                message: message, id: "undo", title: "common.undo", systemImage: "arrow.uturn.backward"
-            ) { [weak self] in
-                self?.commitBookmarkMutation(previous)
-            }
-        } else {
-            quickActionFeedback.clear()
-        }
-        bookmarkSyncPending = true
-        bookmarkSyncTask?.cancel()
-        bookmarkSyncTask = Task { [weak self] in await self?.flushBookmarkOutbox() }
-    }
-
     private func supportsBookmark(_ value: IosReaderBookmarkRecord) -> Bool {
         guard !value.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               value.id.utf16.count <= 5000, value.date != nil,
@@ -1802,79 +1782,12 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         return publication.readingOrder.firstIndexWithHREF(presented.removingFragment()) == index
     }
 
-    private func startBookmarkSynchronization() {
-        guard bookmarkStore != nil, bookmarkRemote != nil else { return }
-        bookmarkSyncTask?.cancel()
-        bookmarkSyncTask = Task { [weak self] in
-            await self?.refreshBookmarksFromServer()
-            guard !Task.isCancelled else { return }
-            await self?.flushBookmarkOutbox()
-        }
-    }
-
-    private func refreshBookmarksFromServer() async {
-        guard let bookmarkStore, let bookmarkRemote else { return }
-        guard let response = try? await bookmarkRemote.load(),
-              response.succeeded
-        else { return }
-        let local = bookmarkStore.load()
-        guard local.pending?.allSatisfy(supportsBookmark) != true, !Task.isCancelled else { return }
-        let merged = response.bookmarks.map(Self.localBookmark).filter(supportsBookmark).sorted(by: Self.bookmarkOrder)
-        bookmarkStore.save(IosReaderBookmarkState(bookmarks: merged, pending: nil))
-        bookmarks = merged
-    }
-
-    private func flushBookmarkOutbox() async {
-        guard let bookmarkStore, let bookmarkRemote else { return }
-        while !Task.isCancelled {
-            let before = bookmarkStore.load()
-            guard let pending = before.pending, pending.allSatisfy(supportsBookmark) else { return }
-            guard let response = try? await bookmarkRemote.replace(pending),
-                  response.succeeded else { return }
-            let latest = bookmarkStore.load()
-            guard latest.pending == pending else { continue }
-            let acknowledged = response.bookmarks.map(Self.localBookmark).filter(supportsBookmark).sorted(by: Self.bookmarkOrder)
-            bookmarkStore.save(IosReaderBookmarkState(bookmarks: acknowledged, pending: nil))
-            bookmarks = acknowledged
-            bookmarkSyncPending = false
-            return
-        }
-    }
-
     private func bookmarkID(_ locator: Locator) -> String? {
         guard let opaque = try? mapper.opaqueLocator(from: locator) else { return nil }
         let digest = SHA256.hash(data: Data(opaque.canonicalJson.utf8))
             .map { String(format: "%02x", $0) }
             .joined()
         return "reader-v5:\(digest)"
-    }
-
-    nonisolated fileprivate static func sharedBookmark(
-        _ value: IosReaderBookmarkRecord
-    ) throws -> ErmaoShared.ReaderBookmark {
-        ErmaoShared.ReaderBookmark(
-            id: value.id,
-            position: try ErmaoShared.PublicKt.createReaderPositionReportJson()
-                .decode(payload: value.positionDocument),
-            label: value.label,
-            createdAt: value.createdAt
-        )
-    }
-
-    private static func localBookmark(_ value: ErmaoShared.ReaderBookmark) -> IosReaderBookmarkRecord {
-        IosReaderBookmarkRecord(
-            id: value.id,
-            positionDocument: ErmaoShared.PublicKt.createReaderPositionReportJson()
-                .encode(position: value.position),
-            label: value.label,
-            createdAt: value.createdAt
-        )
-    }
-
-    private static func bookmarkOrder(_ lhs: IosReaderBookmarkRecord, _ rhs: IosReaderBookmarkRecord) -> Bool {
-        if lhs.percent != rhs.percent { return lhs.percent < rhs.percent }
-        if lhs.createdAt != rhs.createdAt { return lhs.createdAt < rhs.createdAt }
-        return lhs.id < rhs.id
     }
 
     private func locationChanged(_ locator: Locator) {
@@ -1894,6 +1807,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         }
         if controlReady && journey.writable && (trackingUserMovement || visited.isEmpty) { markRead(locator) }
         guard changed, heldLocator == nil, trackingUserMovement, controlReady, speech?.active != true else { return }
+        restoredImage = nil
         recordPosition(locator)
     }
 
@@ -1905,6 +1819,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     }
 
     private func recordPosition(_ locator: Locator) {
+        guard restoredImage == nil else { return }
         guard journey.writable, footnote == nil else { return }
         markRead(locator)
         progressCapture.record { [weak self] synchronize in
@@ -1958,11 +1873,12 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     func returnToResumeAlternative() async {
         guard !visit.consulting, !visit.pending, let snapshot = remoteProgressSnapshot,
               let navigator,
-              let locator = try? mapper.locator(from: snapshot.position.locator)
+              let original = try? mapper.locator(from: snapshot.position.locator)
         else {
             resumeActionFailed = true
             return
         }
+        let locator = IosImageBook.ebookLocator(original)
         resumeActionFailed = false
         guard await performJump(.remote, { await navigator.go(to: locator, options: self.navigationOptions) }) else {
             resumeActionFailed = true
@@ -1974,6 +1890,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
             capturedAtEpochMillis: snapshot.capturedAtEpochMillis,
             position: snapshot.position
         )
+        rememberImage(original)
         trackingUserMovement = false
         heldLocator = locator
         latestLocationChange = locator

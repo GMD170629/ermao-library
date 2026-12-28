@@ -6,6 +6,7 @@ import SwiftUI
 @MainActor
 protocol IosReaderControlSession: ObservableObject {
     var controlMorphology: ErmaoShared.ReaderMorphology { get }
+    var changeLayout: (() async throws -> Bool)? { get }
     /// Concrete renderer capabilities; morphology alone is not evidence that
     /// a control is implemented by the native reader.
     var controlCapabilities: ErmaoShared.ReaderCapabilities { get }
@@ -25,6 +26,7 @@ protocol IosReaderControlSession: ObservableObject {
     /// This is read-only so the sheet cannot manufacture selection state.
     var currentNavigationEntryID: String? { get }
     var controlAdjacentChapters: IosReaderAdjacentChapters { get }
+    var bookmarkOwner: IosReaderBookmarks? { get }
     var bookmarks: [IosReaderBookmarkRecord] { get }
     var bookmarkSyncPending: Bool { get }
     var currentBookmarkActive: Bool { get }
@@ -55,15 +57,19 @@ enum IosReaderPanel: String, Identifiable {
 }
 
 extension IosReaderControlSession {
+    var changeLayout: (() async throws -> Bool)? { nil }
     var chapterTitle: String? { nil }
     var controlNavigationReady: Bool { controlReady }
     var currentNavigationEntryID: String? { nil }
-    var bookmarks: [IosReaderBookmarkRecord] { [] }
+    var bookmarkOwner: IosReaderBookmarks? { nil }
+    var bookmarks: [IosReaderBookmarkRecord] { bookmarkOwner?.records ?? [] }
     var controlAdjacentChapters: IosReaderAdjacentChapters { IosReaderAdjacentChapters() }
-    var bookmarkSyncPending: Bool { false }
+    var bookmarkSyncPending: Bool { bookmarkOwner?.pending ?? false }
     var currentBookmarkActive: Bool { false }
+    var canUndoControlBookmark: Bool { bookmarkOwner?.canUndo ?? false }
+    func undoControlBookmark() { bookmarkOwner?.undo() }
     func toggleCurrentBookmark() async {}
-    func removeBookmark(id: String) {}
+    func removeBookmark(id: String) { bookmarkOwner?.remove(id: id) }
     func goToBookmark(id: String) async -> Bool { false }
     func zoomControl(_ direction: Int) {}
 
@@ -202,6 +208,7 @@ final class IosReaderPreferenceEditor: ObservableObject {
     }
     private var committed: IosReaderPreferences
     private var pending: IosReaderPreferences?
+    private var pendingReset: (@MainActor () async -> IosReaderPreferences?)?
     private var writer: Task<Void, Never>?
     private let apply: @MainActor (IosReaderPreferences) async -> Bool
 
@@ -218,9 +225,27 @@ final class IosReaderPreferenceEditor: ObservableObject {
     func change(_ mutation: (inout IosReaderPreferences) -> Void) {
         mutation(&draft)
         pending = draft
+        writePending()
+    }
+
+    private func writePending() {
         guard writer == nil else { return }
         writer = Task { [self] in
-            while let requested = pending {
+            while pendingReset != nil || pending != nil {
+                if let reset = pendingReset {
+                    pendingReset = nil
+                    if let restored = await reset() {
+                        committed = restored
+                        if pending == nil { draft = restored }
+                        applyFailed = false
+                    } else {
+                        pending = nil
+                        draft = committed
+                        applyFailed = true
+                    }
+                    continue
+                }
+                guard let requested = pending else { break }
                 pending = nil
                 if await apply(requested) {
                     committed = requested
@@ -244,6 +269,12 @@ final class IosReaderPreferenceEditor: ObservableObject {
 
     func flush() async { await writer?.value }
 
+    func syncLayout(_ value: IosReaderPreferences) {
+        guard writer == nil else { return }
+        draft = value
+        committed = value
+    }
+
     func changeSetting(_ setting: ReaderSettingDefinition, value: String) {
         do {
             let updated = try draft.changing(setting, value: value)
@@ -251,7 +282,12 @@ final class IosReaderPreferenceEditor: ObservableObject {
         } catch { applyFailed = true }
     }
 
-    func reset() { change { $0 = $0.resettingReadingSettings() } }
+    func reset(using reset: (@MainActor () async -> IosReaderPreferences?)? = nil) {
+        guard let reset else { change { $0 = $0.resettingReadingSettings() }; return }
+        pending = nil
+        pendingReset = reset
+        writePending()
+    }
 }
 
 extension IosReaderPreferences {
@@ -310,6 +346,21 @@ extension IosReaderPreferences {
             (comicFlow != previous.comicFlow, .readingmode),
             (comicSpread != previous.comicSpread, .spread),
             (comicPageGap != previous.comicPageGap, .comicpagegap),
+            (comicWidePageMode != previous.comicWidePageMode, .comicwidepage),
+            (comicVerticalPaging != previous.comicVerticalPaging, .comicverticalpaging),
+            (comicStripInset != previous.comicStripInset, .comicstripinset),
+            (comicStripGap != previous.comicStripGap, .comicstripgap),
+            (comicTapLayout != previous.comicTapLayout, .comictaplayout),
+            (comicTurnSeconds != previous.comicTurnSeconds, .comicturnseconds),
+            (comicScrollSpeed != previous.comicScrollSpeed, .comicscrollspeed),
+            (comicBrightness != previous.comicBrightness, .comicbrightness),
+            (comicContrast != previous.comicContrast, .comiccontrast),
+            (comicWhiteBalance != previous.comicWhiteBalance, .comicwhitebalance),
+            (comicSharpen != previous.comicSharpen, .comicsharpen),
+            (comicDescreen != previous.comicDescreen, .comicdescreen),
+            (comicSkipRead != previous.comicSkipRead, .comicskipread),
+            (comicSkipDuplicates != previous.comicSkipDuplicates, .comicskipduplicates),
+            (comicTrimMargins != previous.comicTrimMargins, .comictrimmargins),
             (comicCoverSingle != previous.comicCoverSingle, .comiccoversingle),
             (pdfZoom != previous.pdfZoom, .pdfzoom),
             (pdfFit != previous.pdfFit, .pdffit),
@@ -326,6 +377,21 @@ extension IosReaderPreferences {
     private static let wireFields: [String: String] = [
         "appearance.theme": "theme",
         "appearance.themeMode": "themeMode",
+        "comic.widePageMode": "comicWidePageMode",
+        "comic.verticalPaging": "comicVerticalPaging",
+        "comic.stripInset": "comicStripInset",
+        "comic.stripGap": "comicStripGap",
+        "comic.tapLayout": "comicTapLayout",
+        "comic.turnSeconds": "comicTurnSeconds",
+        "comic.scrollSpeed": "comicScrollSpeed",
+        "comic.brightness": "comicBrightness",
+        "comic.contrast": "comicContrast",
+        "comic.whiteBalance": "comicWhiteBalance",
+        "comic.sharpen": "comicSharpen",
+        "comic.descreen": "comicDescreen",
+        "comic.skipRead": "comicSkipRead",
+        "comic.skipDuplicates": "comicSkipDuplicates",
+        "comic.trimMargins": "comicTrimMargins",
         "comic.coverSingle": "comicCoverSingle",
         "comic.direction": "comicDirection",
         "comic.flow": "comicFlow",

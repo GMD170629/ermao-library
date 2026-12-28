@@ -159,12 +159,12 @@ def test_incompatible_bookmarks_do_not_hide_other_items_or_trigger_writes() -> N
     now = datetime.now(UTC)
     session = MagicMock(spec=Session)
     session.execute.return_value.tuples.return_value = [
-        ("old-shape", "{}", locator, "old", now),
-        ("old-anchor", presentation, "[]", "old", now),
-        ("current", presentation, locator, "Chapter", now),
+        ("row-old-shape", "old-shape", "{}", locator, "old", now),
+        ("row-old-anchor", "old-anchor", presentation, "[]", "old", now),
+        ("row-current", "current", presentation, locator, "Chapter", now),
     ]
     records = SqlAlchemyReaderV5Repository(session).list_v5_bookmarks("u", "r")
-    valid = _bookmark_models(records)
+    valid = _bookmark_models(list(records.bookmarks))
     assert [item.id for item in valid] == ["current"]
     assert valid[0].position.locator == position["locator"]
     session.execute.assert_called_once()

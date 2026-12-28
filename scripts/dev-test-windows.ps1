@@ -112,7 +112,7 @@ finally {
 Write-Host "Preparing the PDF.js worker..."
 Push-Location $RootDirectory
 try {
-    Invoke-Pnpm --filter "@shuku/web" exec node scripts/prepare-pdfjs-worker.mjs
+    Invoke-Pnpm --filter "@shuku/web" exec node scripts/prepare-reader-assets.mjs
     if ($LASTEXITCODE -ne 0) { throw "PDF.js worker preparation failed with exit code $LASTEXITCODE." }
 }
 finally {

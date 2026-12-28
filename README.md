@@ -16,9 +16,11 @@
 - **换个设备，接着上次读**：登录同一服务器，同步阅读与收听进度；电脑和手机都能通过浏览器访问，也有 Android 客户端。
 - **用喜欢的阅读器看书**：配置邮件后发送 EPUB、PDF 到 Kindle；启用 OPDS 后，兼容阅读器可浏览和下载藏书（不同步第三方阅读进度）。
 
-常见格式：电子书 EPUB、MOBI、AZW3、TXT 等，PDF，漫画 CBZ/CBR、ZIP/RAR 图片包，有声书 M4B、MP3、FLAC 等。导入支持不等于每台设备都能播放；音频不转码，播放取决于设备解码能力，不支持带 DRM 的文件。
+常见格式：电子书 EPUB、MOBI、AZW3、TXT 等，PDF，漫画 CBZ、CBR、CB7 和 ZIP、RAR、7z 图片包，有声书 M4B、MP3、FLAC 等。导入支持不等于每台设备都能播放；音频不转码，播放取决于设备解码能力，不支持带 DRM 的文件。
 
 [下载 Android APK / fnOS 安装包](https://github.com/GMD170629/ermao-library/releases) · [fnOS 说明](deploy/fnos/README.md)。iOS 暂无 IPA 发布包。
+
+长按漫画页可逐格阅读，也可以框选文字，识别后复制或翻译。Android 使用 [Google 翻译](https://cloud.google.com/translate)在设备上翻译，首次使用可能需要下载语言包。浏览器和 iOS 优先使用设备提供的翻译功能。选择在浏览器中打开 Google 翻译时，才会将选中的文字发送给 Google。
 
 ## Docker 安装
 

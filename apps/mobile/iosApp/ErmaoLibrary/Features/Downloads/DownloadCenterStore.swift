@@ -211,6 +211,21 @@ final class DownloadCenterStore: ObservableObject {
         start(resourceID: resourceID)
     }
 
+    /// Reader bootstrap has already resolved accessible resources in reading order.
+    func enqueueVolumes(_ resourceIDs: [String], context: ContentRequestContext) -> Bool {
+        guard isCurrent(context), !resourceIDs.isEmpty else { return false }
+        var queued = true
+        for id in resourceIDs where runningTasks[id] == nil {
+            if let record = record(for: id), record.namespace == context.namespaceKey {
+                let current = managementResource(for: record)
+                if current.queuedOrDownloaded { continue }
+                guard current.enqueueAction != nil else { queued = false; continue }
+            }
+            if start(resourceID: id) == nil { queued = false }
+        }
+        return queued
+    }
+
     func readerCoordinator(context: ContentRequestContext) async throws -> ReaderLaunchCoordinator {
         guard isCurrent(context) else { throw ManagedDownloadTransferError.unauthorized }
         return try await transfer.readerCoordinator(context: context, repository: repository) { [weak self] record in

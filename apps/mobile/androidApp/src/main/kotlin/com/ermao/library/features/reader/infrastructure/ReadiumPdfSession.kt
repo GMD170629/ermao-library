@@ -404,6 +404,8 @@ internal class ReadiumPdfSession(
         persistPreferences(supported)
         _preferences.value = supported
     }
+    override fun refreshBookmarks() = bookmarkCoordinator.refresh()
+
     override fun toggleCurrentBookmark(): ReaderBookmarkChange? =
         bookmarkCoordinator.toggleCurrentBookmark()
 

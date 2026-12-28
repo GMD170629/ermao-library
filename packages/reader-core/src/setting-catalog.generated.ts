@@ -84,9 +84,11 @@ export const READER_SETTINGS_CATALOG = {
       "textSpread"
     ],
     "paginatedComic": [
+      "comicVerticalPaging",
       "comicSpread",
       "comicDirection",
       "comicFit",
+      "comicWidePage",
       "comicCoverSingle",
       "comicPageGap"
     ],
@@ -955,6 +957,59 @@ export const READER_SETTINGS_CATALOG = {
         }
       }
     ],
+    "READER_COMIC_WIDE_PAGE_OPTIONS": [
+      {
+        "value": "whole",
+        "label": {
+          "zh-CN": "整图",
+          "en-US": "Whole page"
+        }
+      },
+      {
+        "value": "ltr",
+        "label": {
+          "zh-CN": "先左后右",
+          "en-US": "Left half first"
+        }
+      },
+      {
+        "value": "rtl",
+        "label": {
+          "zh-CN": "先右后左",
+          "en-US": "Right half first"
+        }
+      }
+    ],
+    "READER_COMIC_TAP_LAYOUT_OPTIONS": [
+      {
+        "value": "edges",
+        "label": {
+          "zh-CN": "边缘",
+          "en-US": "Edges"
+        }
+      },
+      {
+        "value": "left",
+        "label": {
+          "zh-CN": "左手 L 形",
+          "en-US": "Left L"
+        }
+      },
+      {
+        "value": "right",
+        "label": {
+          "zh-CN": "右手 L 形",
+          "en-US": "Right L"
+        }
+      },
+      {
+        "value": "grid",
+        "label": {
+          "zh-CN": "九宫格",
+          "en-US": "Grid"
+        }
+      }
+    ],
     "READER_COMIC_DIRECTION_OPTIONS": [
       {
         "value": "ltr",
@@ -1786,6 +1841,251 @@ export const READER_SETTINGS_CATALOG = {
       "sheet": "layout"
     },
     {
+      "id": "comicVerticalPaging",
+      "label": {
+        "zh-CN": "纵向逐页翻动",
+        "en-US": "Vertical page turns"
+      },
+      "section": "layout",
+      "path": "comic.verticalPaging",
+      "control": "ComicVerticalPaging",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": null,
+      "sheet": "layout"
+    },
+    {
+      "id": "comicStripInset",
+      "label": {
+        "zh-CN": "条漫两侧留白",
+        "en-US": "Strip side margins"
+      },
+      "section": "comicAppearance",
+      "path": "comic.stripInset",
+      "control": "ComicStripInset",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": [
+        0,
+        64,
+        2
+      ],
+      "sheet": "comicAppearance"
+    },
+    {
+      "id": "comicStripGap",
+      "label": {
+        "zh-CN": "条漫上下页距",
+        "en-US": "Strip page gap"
+      },
+      "section": "comicAppearance",
+      "path": "comic.stripGap",
+      "control": "ComicStripGap",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": [
+        0,
+        80,
+        2
+      ],
+      "sheet": "comicAppearance"
+    },
+    {
+      "id": "comicTapLayout",
+      "label": {
+        "zh-CN": "漫画点击区域",
+        "en-US": "Comic tap layout"
+      },
+      "section": "turning",
+      "path": "comic.tapLayout",
+      "control": "ComicTapLayout",
+      "kind": "choice",
+      "options": "READER_COMIC_TAP_LAYOUT_OPTIONS",
+      "formats": [
+        "comic"
+      ],
+      "limits": null,
+      "sheet": "turning"
+    },
+    {
+      "id": "comicTurnSeconds",
+      "label": {
+        "zh-CN": "自动翻页间隔（秒）",
+        "en-US": "Page turn interval (s)"
+      },
+      "section": "turning",
+      "path": "comic.turnSeconds",
+      "control": "ComicTurnSeconds",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": [
+        1,
+        120,
+        1
+      ],
+      "sheet": "turning"
+    },
+    {
+      "id": "comicScrollSpeed",
+      "label": {
+        "zh-CN": "自动滚动速度（每秒像素）",
+        "en-US": "Scroll speed (px/s)"
+      },
+      "section": "turning",
+      "path": "comic.scrollSpeed",
+      "control": "ComicScrollSpeed",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": [
+        5,
+        300,
+        1
+      ],
+      "sheet": "turning"
+    },
+    {
+      "id": "comicBrightness",
+      "label": {
+        "zh-CN": "画面亮度（%）",
+        "en-US": "Image brightness (%)"
+      },
+      "section": "comicAppearance",
+      "path": "comic.brightness",
+      "control": "ComicBrightness",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": [
+        10,
+        180,
+        5
+      ],
+      "sheet": "comicAppearance"
+    },
+    {
+      "id": "comicContrast",
+      "label": {
+        "zh-CN": "画面对比度（%）",
+        "en-US": "Image contrast (%)"
+      },
+      "section": "comicAppearance",
+      "path": "comic.contrast",
+      "control": "ComicContrast",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": [
+        20,
+        220,
+        5
+      ],
+      "sheet": "comicAppearance"
+    },
+    {
+      "id": "comicWhiteBalance",
+      "label": {
+        "zh-CN": "校正泛黄纸色",
+        "en-US": "Neutralize yellow paper"
+      },
+      "section": "comicImage",
+      "path": "comic.whiteBalance",
+      "control": "ComicWhiteBalance",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": null,
+      "sheet": "advanced"
+    },
+    {
+      "id": "comicSharpen",
+      "label": {
+        "zh-CN": "锐化线条",
+        "en-US": "Sharpen lines"
+      },
+      "section": "comicImage",
+      "path": "comic.sharpen",
+      "control": "ComicSharpen",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": null,
+      "sheet": "advanced"
+    },
+    {
+      "id": "comicDescreen",
+      "label": {
+        "zh-CN": "减轻网纹",
+        "en-US": "Reduce moiré"
+      },
+      "section": "comicImage",
+      "path": "comic.descreen",
+      "control": "ComicDescreen",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": null,
+      "sheet": "advanced"
+    },
+    {
+      "id": "comicSkipRead",
+      "label": {
+        "zh-CN": "换卷时跳过已读完的卷",
+        "en-US": "Skip finished volumes"
+      },
+      "section": "operations",
+      "path": "comic.skipRead",
+      "control": "ComicSkipRead",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": null,
+      "sheet": "advanced"
+    },
+    {
+      "id": "comicSkipDuplicates",
+      "label": {
+        "zh-CN": "换卷时跳过重复卷号",
+        "en-US": "Skip duplicate volume numbers"
+      },
+      "section": "operations",
+      "path": "comic.skipDuplicates",
+      "control": "ComicSkipDuplicates",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": null,
+      "sheet": "advanced"
+    },
+    {
       "id": "comicSpread",
       "label": {
         "zh-CN": "模式",
@@ -1830,6 +2130,40 @@ export const READER_SETTINGS_CATALOG = {
       "control": "ComicFit",
       "kind": "choice",
       "options": "READER_COMIC_IMAGE_FIT_OPTIONS",
+      "formats": [
+        "comic"
+      ],
+      "limits": null,
+      "sheet": "layout"
+    },
+    {
+      "id": "comicWidePage",
+      "label": {
+        "zh-CN": "宽图阅读",
+        "en-US": "Wide pages"
+      },
+      "section": "layout",
+      "path": "comic.widePageMode",
+      "control": "ComicWidePage",
+      "kind": "choice",
+      "options": "READER_COMIC_WIDE_PAGE_OPTIONS",
+      "formats": [
+        "comic"
+      ],
+      "limits": null,
+      "sheet": "layout"
+    },
+    {
+      "id": "comicTrimMargins",
+      "label": {
+        "zh-CN": "自动裁去黑白边",
+        "en-US": "Trim black and white margins"
+      },
+      "section": "layout",
+      "path": "comic.trimMargins",
+      "control": "ComicTrimMargins",
+      "kind": "toggle",
+      "options": null,
       "formats": [
         "comic"
       ],
@@ -2579,9 +2913,24 @@ export function readerSettingValue(preferences: ReaderPreferences, id: ReaderSet
     case "textFlow": return String(preferences.epub.flow);
     case "textSpread": return String(preferences.epub.spreadMode);
     case "comicFlow": return String(preferences.comic.flow);
+    case "comicVerticalPaging": return String(preferences.comic.verticalPaging);
+    case "comicStripInset": return String(preferences.comic.stripInset);
+    case "comicStripGap": return String(preferences.comic.stripGap);
+    case "comicTapLayout": return String(preferences.comic.tapLayout);
+    case "comicTurnSeconds": return String(preferences.comic.turnSeconds);
+    case "comicScrollSpeed": return String(preferences.comic.scrollSpeed);
+    case "comicBrightness": return String(preferences.comic.brightness);
+    case "comicContrast": return String(preferences.comic.contrast);
+    case "comicWhiteBalance": return String(preferences.comic.whiteBalance);
+    case "comicSharpen": return String(preferences.comic.sharpen);
+    case "comicDescreen": return String(preferences.comic.descreen);
+    case "comicSkipRead": return String(preferences.comic.skipRead);
+    case "comicSkipDuplicates": return String(preferences.comic.skipDuplicates);
     case "comicSpread": return String(preferences.comic.spreadMode);
     case "comicDirection": return String(preferences.comic.direction);
     case "comicFit": return String(preferences.comic.imageFit);
+    case "comicWidePage": return String(preferences.comic.widePageMode);
+    case "comicTrimMargins": return String(preferences.comic.trimMargins);
     case "comicCoverSingle": return String(preferences.comic.coverSingle);
     case "comicPageGap": return String(preferences.comic.pageGap);
     case "pdfFit": return String(preferences.pdf.fit);
@@ -2652,9 +3001,24 @@ export function changeReaderSetting(preferences: ReaderPreferences, id: ReaderSe
     case "textFlow": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, flow: value } });
     case "textSpread": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, spreadMode: value } });
     case "comicFlow": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, flow: value } });
+    case "comicVerticalPaging": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, verticalPaging: value === 'true' } });
+    case "comicStripInset": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, stripInset: Number(value) } });
+    case "comicStripGap": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, stripGap: Number(value) } });
+    case "comicTapLayout": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, tapLayout: value } });
+    case "comicTurnSeconds": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, turnSeconds: Number(value) } });
+    case "comicScrollSpeed": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, scrollSpeed: Number(value) } });
+    case "comicBrightness": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, brightness: Number(value) } });
+    case "comicContrast": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, contrast: Number(value) } });
+    case "comicWhiteBalance": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, whiteBalance: value === 'true' } });
+    case "comicSharpen": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, sharpen: value === 'true' } });
+    case "comicDescreen": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, descreen: value === 'true' } });
+    case "comicSkipRead": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, skipRead: value === 'true' } });
+    case "comicSkipDuplicates": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, skipDuplicates: value === 'true' } });
     case "comicSpread": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, spreadMode: value } });
     case "comicDirection": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, direction: value } });
     case "comicFit": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, imageFit: value } });
+    case "comicWidePage": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, widePageMode: value } });
+    case "comicTrimMargins": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, trimMargins: value === 'true' } });
     case "comicCoverSingle": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, coverSingle: value === 'true' } });
     case "comicPageGap": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, pageGap: Number(value) } });
     case "pdfFit": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, fit: value } });

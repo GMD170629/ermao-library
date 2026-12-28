@@ -25,6 +25,16 @@ data class DownloadManagementResource(
     val actions: Set<DownloadManagementAction>,
 ) {
     val selectable: Boolean get() = actions.any { it != DownloadManagementAction.Open }
+    val queuedOrDownloaded: Boolean
+        get() = status == DownloadManagementStatus.Completed || status == DownloadManagementStatus.Queued ||
+            status == DownloadManagementStatus.Downloading
+
+    /** A reader's "download next volumes" request never pauses, removes or opens a book. */
+    val enqueueAction: DownloadManagementAction?
+        get() = primaryAction?.takeIf {
+            it == DownloadManagementAction.Download || it == DownloadManagementAction.Resume || it == DownloadManagementAction.Retry
+        }
+
     val primaryAction: DownloadManagementAction?
         get() = listOf(
             DownloadManagementAction.Open, DownloadManagementAction.Download,

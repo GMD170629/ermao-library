@@ -279,12 +279,18 @@ class KtorReaderBootstrapGatewayTest {
 
         var comicManifestRequests = 0
         val comicContent = assertIs<Content>(
-            gateway(comicBootstrap()) { comicManifestRequests += 1 }.load(request()),
+            gateway(comicBootstrap().replace(
+                """"availableResources":[]""",
+                """"availableResources":[{"id":"resource-2","bookId":"book-1","sourceNodeId":"node-2","title":"Volume 2","resourceIndex":2.0,"sortOrder":1,"format":"CBZ","readerType":"comic","pageCount":42,"chapterCount":null,"durationMs":null,"trackCount":null,"progress":50.0,"resourceCompleted":false,"lastReadAt":"2026-12-01T10:00:00Z"}]""",
+            )) { comicManifestRequests += 1 }.load(request()),
         ).value
         assertEquals(ReaderFormat.Comic, comicContent.target.sourceFormat)
         assertEquals("pages/0", comicContent.comicPages.single().resourceHref)
         assertEquals("/api/reader/v5/resources/resource-1/comic/manifest", comicContent.comicAccess?.manifestApiPath)
         assertEquals(COMIC_REVISION, comicContent.comicAccess?.revision)
+        assertEquals("rtl", comicContent.comicAccess?.readingDirection)
+        assertEquals(50.0, comicContent.availableResources.single().progress)
+        assertEquals("2026-12-01T10:00:00Z", comicContent.availableResources.single().lastReadAt)
         assertEquals(1, comicManifestRequests)
     }
 
@@ -504,7 +510,7 @@ class KtorReaderBootstrapGatewayTest {
         const val PDF_UNITS = """"units":[$PDF_UNIT]"""
         const val COMIC_UNITS = """"units":[{"id":"comic-page-1","index":0,"title":"Page 1","href":"pages/0","assetId":"asset-1","startMs":null,"endMs":null,"durationMs":null,"metadata":{"pageIndex":0}}]"""
         const val COMIC_REVISION = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-        const val COMIC_MANIFEST = """{"schemaVersion":2,"revision":"$COMIC_REVISION","kind":"comic","resourceId":"resource-1","sourceFormat":"cbz","pageCount":1,"readingOrder":[{"pageIndex":0,"resourceHref":"pages/0","title":"Page 1","mediaType":"image/jpeg","width":1200,"height":1800,"sizeBytes":1234}]}"""
+        const val COMIC_MANIFEST = """{"schemaVersion":2,"readingDirection":"rtl","revision":"$COMIC_REVISION","kind":"comic","resourceId":"resource-1","sourceFormat":"cbz","pageCount":1,"readingOrder":[{"pageIndex":0,"resourceHref":"pages/0","title":"Page 1","mediaType":"image/jpeg","width":1200,"height":1800,"sizeBytes":1234}]}"""
         const val IMAGE_DIRECTORY_MANIFEST = """{"schemaVersion":2,"revision":"$COMIC_REVISION","kind":"comic","resourceId":"resource-1","sourceFormat":"image_dir","pageCount":1,"readingOrder":[{"pageIndex":0,"resourceHref":"pages/0","title":"Page 1","mediaType":"image/png","width":1200,"height":1800,"sizeBytes":1234}]}"""
         const val REFLOWABLE_PUBLICATION = """"publication":null"""
         const val COMIC_PUBLICATION = """"publication":{"kind":"comic","manifestUrl":"/api/reader/v5/resources/resource-1/comic/manifest","pageUrlTemplate":"/api/reader/v5/resources/resource-1/comic/pages/{pageIndex}","imageVariants":["original","data-saver"]}"""

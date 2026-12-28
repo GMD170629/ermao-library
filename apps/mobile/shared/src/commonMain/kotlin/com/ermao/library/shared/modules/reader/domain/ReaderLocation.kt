@@ -38,10 +38,13 @@ data class PdfReaderLocation(
 data class ComicReaderLocation(
     val resourceHref: String,
     val pageIndex: Int,
+    /** Top of the viewport as a fraction of this image's rendered height. */
+    val progression: Double = 0.0,
 ) : ReaderLocation {
     init {
         require(resourceHref.isNotBlank()) { "Comic resource href is blank" }
         require(pageIndex >= 0) { "Comic page index is negative" }
+        require(progression in 0.0..1.0)
     }
 }
 

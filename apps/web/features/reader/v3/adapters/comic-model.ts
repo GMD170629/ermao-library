@@ -1,7 +1,8 @@
 import { comicVisualSpreadPages } from '../../../../lib/comic-reading-order';
-import { READER_SAFETY_RULES, READER_SAFETY_RULE_IDS } from '@shuku/reader-core';
+import { READER_SAFETY_RULES, READER_SAFETY_RULE_IDS, type ReaderPreferences } from '@shuku/reader-core';
 import type { ReaderSafetyFailure } from '../security/reader-safety-policy';
 
+export const COMIC_RESOURCE_CHANGED = READER_SAFETY_RULES[READER_SAFETY_RULE_IDS.COMIC_MANIFEST_REVISION].errorCode;
 const COMIC_RESOURCE_CORRUPT = READER_SAFETY_RULES[READER_SAFETY_RULE_IDS.COMIC_RESOURCE_INTEGRITY].errorCode;
 const PUBLICATION_CORRUPT = READER_SAFETY_RULES[READER_SAFETY_RULE_IDS.EPUB_RESOURCE_INTEGRITY].errorCode;
 const COMIC_RESOURCE_LIMIT = READER_SAFETY_RULES[READER_SAFETY_RULE_IDS.COMIC_PAGE_MAX_COUNT].errorCode;
@@ -29,6 +30,7 @@ export function comicSafetyPlaceholderMessage(code: ReaderSafetyFailure['code'])
 export type ComicPageMeta = {
   pageIndex: number;
   resourceHref?: string;
+  chapterProgression?: number;
   title?: string;
   mimeType?: string;
   width?: number | null;
@@ -39,6 +41,37 @@ export type ComicPageMeta = {
 
 export type ComicImageFit = 'width' | 'height' | 'contain' | 'original';
 export type ComicPairingPolicy = 'paired-from-first' | 'cover-single';
+
+export type ComicSlice = 'whole' | 'left' | 'right';
+export type ComicDisplayUnit = { anchor: number; pages: number[]; visualPages: number[]; slice: ComicSlice };
+
+/** Presentation stops can share a physical page. Progress, bookmarks and links always use its original index. */
+export function comicDisplayLayout(
+  ordered: number[],
+  preferences: Pick<ReaderPreferences['comic'], 'flow' | 'spreadMode' | 'direction' | 'coverSingle' | 'widePageMode'> | undefined,
+  wide: ReadonlySet<number>, singles: ReadonlySet<number>
+) {
+  const mode = preferences?.flow === 'paginated' ? preferences.spreadMode : 'single';
+  const wideMode = preferences?.flow === 'paginated' ? preferences.widePageMode : 'whole';
+  const direction = preferences?.direction ?? 'ltr';
+  const coverSingle = preferences?.coverSingle ?? false;
+  const units: ComicDisplayUnit[] = [];
+  const firstUnit: number[] = [];
+  const standalone = (page: number) => wide.has(page) || singles.has(page) || coverSingle && page === ordered[0];
+  for (let index = 0; index < ordered.length;) {
+    const anchor = ordered[index];
+    const pair = mode === 'double' && index + 1 < ordered.length && !standalone(anchor) && !standalone(ordered[index + 1]);
+    const pages = pair ? [anchor, ordered[index + 1]] : [anchor];
+    const visualPages = comicVisualSpreadPages(pages, direction);
+    for (const page of pages) firstUnit[page] = units.length;
+    if (wideMode !== 'whole' && wide.has(anchor)) {
+      units.push({ anchor, pages, visualPages, slice: wideMode === 'ltr' ? 'left' : 'right' });
+      units.push({ anchor, pages, visualPages, slice: wideMode === 'ltr' ? 'right' : 'left' });
+    } else units.push({ anchor, pages, visualPages, slice: 'whole' });
+    index += pages.length;
+  }
+  return { units, firstUnit };
+}
 
 export function comicPageSlotSizing(mode: 'single' | 'double') {
   const width = mode === 'double' ? '50%' : '100%';

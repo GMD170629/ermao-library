@@ -21,7 +21,7 @@ from app.modules.reader.application.dto import (
 )
 from app.modules.reader.application.ports import ReaderClock, ReaderUnitOfWork
 from app.modules.reader.application.v5_dto import (
-    ReaderV5BookmarkDto,
+    ReaderV5BookmarkCollectionDto,
     ReaderV5BookmarkInputDto,
     ReaderV5BootstrapDto,
     ReaderV5MutationDto,
@@ -99,6 +99,7 @@ class ReplaceBookmarksV5Command:
     resource_id: str
     access_scope: ReaderAccessScope
     bookmarks: tuple[ReaderV5BookmarkInputDto, ...]
+    expected_revisions: frozenset[str] | None = None
 
     def __post_init__(self) -> None:
         if len(self.bookmarks) > 500:
@@ -461,13 +462,13 @@ class ResourceReaderV5Service:
         user_id: str,
         resource_id: str,
         access_scope: ReaderAccessScope,
-    ) -> list[ReaderV5BookmarkDto]:
+    ) -> ReaderV5BookmarkCollectionDto:
         self._require_context(resource_id, access_scope)
         return self._repository.list_v5_bookmarks(user_id, resource_id)
 
     def replace_bookmarks(
         self, command: ReplaceBookmarksV5Command
-    ) -> list[ReaderV5BookmarkDto]:
+    ) -> ReaderV5BookmarkCollectionDto | None:
         self._require_context(command.resource_id, command.access_scope)
         stored = tuple(
             ReaderV5StoredBookmarkDto(
@@ -484,7 +485,11 @@ class ResourceReaderV5Service:
                 resource_id=command.resource_id,
                 bookmarks=stored,
                 updated_at=_aware_utc(self._clock.now()),
+                expected_revisions=command.expected_revisions,
             )
+            if bookmarks is None:
+                self._unit_of_work.rollback()
+                return None
             self._unit_of_work.commit()
         except Exception as _caught_error:
             capture_exception(_caught_error)

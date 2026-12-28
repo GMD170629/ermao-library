@@ -239,7 +239,7 @@ done
 ) &
 CHILD_PIDS="$CHILD_PIDS $!"
 
-pnpm --filter @shuku/web exec node scripts/prepare-pdfjs-worker.mjs
+pnpm --filter @shuku/web exec node scripts/prepare-reader-assets.mjs
 
 if [ "$WEB_MODE" = "start" ]; then
   pnpm --filter @shuku/web exec next start -H 127.0.0.1 -p "$NEXT_INTERNAL_PORT" &

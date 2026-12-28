@@ -1,6 +1,7 @@
+import { openReaderVolume } from '../offline-comic';
 import { currentAuthorizationVersion, currentUserId } from '../../../../lib/user-preferences';
 import { emitReaderDebug } from '../../../../lib/reader/debug';
-import { decodeReaderOpening, fetchReaderBootstrap, readerOpening, ReaderBootstrapError, type ReaderBootstrap } from '../api';
+import { decodeReaderOpening, readerOpening, ReaderBootstrapError, type ReaderBootstrap } from '../api';
 import { BrowserPublicationStore, browserPublicationNamespace, type OriginalDownloadProgress } from './browser-publication-store';
 import { originalIdentity } from './indexeddb-publication-storage';
 import { originalPublicationStorage } from './publication-storage-runtime';
@@ -28,8 +29,8 @@ export async function offlineReaderOpenings(signal: AbortSignal) {
   return entries;
 }
 
-export async function readerBootstrapForOpening(resourceId: string, signal: AbortSignal) {
-  try { return await fetchReaderBootstrap(resourceId, signal); }
+export async function readerBootstrapForOpening(resourceId: string, signal: AbortSignal, password?: string) {
+  try { return await openReaderVolume(resourceId, signal, password); }
   catch (error) {
     signal.throwIfAborted();
     // A server denial or malformed response must never become permission to open a cached resource.

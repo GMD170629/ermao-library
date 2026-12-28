@@ -141,7 +141,7 @@ class ReaderRarInstrumentedTest {
                 assertEquals(2, archive.pages.size)
                 assertTrue(archive.readPage(0).isNotEmpty())
             }
-            val pages = CbzReadiumPublicationFactory().indexPages(original)
+            val pages = CbzReadiumPublicationFactory().index(original).pages
             assertEquals(2, pages.size)
             assertEquals(pages.indices.map { "pages/$it" }, pages.map { it.resourceHref })
         }

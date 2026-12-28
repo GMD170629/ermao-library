@@ -6,18 +6,42 @@ import com.ermao.library.shared.core.network.ApiResult
 import com.ermao.library.shared.core.network.AppErrorKind
 import com.ermao.library.shared.modules.reader.application.ComicPageReadResult
 import com.ermao.library.shared.modules.reader.application.ComicPageServerPort
+import com.ermao.library.shared.modules.reader.domain.ComicArchivePassword
 import com.ermao.library.shared.modules.reader.domain.ReaderComicImageVariant
 import com.ermao.library.shared.modules.reader.domain.ReaderSafetyBudgetName
 import com.ermao.library.shared.modules.reader.domain.ReaderSafetyPolicy
 import com.ermao.library.shared.modules.reader.domain.ReaderSafetyRuleId
 import com.ermao.library.shared.modules.reader.domain.RemoteComicReaderSource
 import com.ermao.library.shared.modules.servers.domain.ServerProfile
+import io.ktor.http.encodeURLPathPart
+import kotlin.io.encoding.Base64
+
+internal fun ComicArchivePassword?.comicHeaders(): Map<String, String> = this?.let {
+    mapOf("X-Comic-Password" to Base64.Default.encode(it.value.encodeToByteArray()))
+}.orEmpty()
 
 class KtorComicPageServerPort internal constructor(
     private val profile: ServerProfile,
     private val createClient: (ServerProfile) -> ApiClient,
 ) : ComicPageServerPort {
     constructor(profile: ServerProfile, clients: ApiClientFactory) : this(profile, clients::create)
+
+    override suspend fun preview(source: RemoteComicReaderSource, pageIndex: Int): ByteArray? {
+        if (pageIndex !in source.pages.indices) return null
+        if (source.comicPassword != null) {
+            return (read(source, pageIndex, ReaderComicImageVariant.DataSaver) as? ComicPageReadResult.Content)?.bytes
+        }
+        return withClient { client ->
+            when (val response = client.loadAuthenticatedBinary(
+                apiPath = "/api/resources/${source.resourceId.encodeURLPathPart()}/previews/$pageIndex",
+                queryParameters = mapOf("v" to listOf(source.revision)),
+                maximumBytes = ReaderSafetyPolicy.budget(ReaderSafetyBudgetName.COMIC_PAGE_MAX_BYTES).toInt(),
+            )) {
+                is ApiResult.Success -> response.value.bytes
+                is ApiResult.Failure -> null
+            }
+        }
+    }
 
     override suspend fun read(
         source: RemoteComicReaderSource,
@@ -30,6 +54,7 @@ class KtorComicPageServerPort internal constructor(
         val path = source.pageApiPathTemplate.replace("{pageIndex}", pageIndex.toString())
         when (val result = client.loadAuthenticatedBinary(
             apiPath = path,
+            requestHeaders = source.comicPassword.comicHeaders(),
             maximumBytes = ReaderSafetyPolicy.budget(ReaderSafetyBudgetName.COMIC_PAGE_MAX_BYTES).toInt(),
             queryParameters = mapOf(
                 "imageVariant" to listOf(variant.wireValue),

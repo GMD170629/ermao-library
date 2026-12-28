@@ -65,6 +65,21 @@ export const DEFAULT_READER_PREFERENCES: Readonly<ReaderPreferences> = Object.fr
     zoom: 1,
     pageWidth: 1350,
     flow: 'paginated',
+    widePageMode: 'whole',
+    verticalPaging: false,
+    stripInset: 0,
+    stripGap: 0,
+    tapLayout: 'edges',
+    turnSeconds: 8,
+    scrollSpeed: 36,
+    brightness: 100,
+    contrast: 100,
+    whiteBalance: false,
+    sharpen: false,
+    descreen: false,
+    skipRead: false,
+    skipDuplicates: false,
+    trimMargins: false,
     coverSingle: false,
     pageGap: 0
   }),
@@ -186,7 +201,9 @@ export function normalizeReaderPreferences(value: unknown, base: Readonly<Reader
   assertOnlyKeys(epub, ['readingProgression', 'writingMode', 'fontSize', 'lineHeight', 'pageWidth', 'fontFamily', 'fontWeight', 'letterSpacing', 'pageMargin', 'spreadMode', 'pageTurnAnimation', 'flow', 'typography', 'optimization', 'design', 'personal', 'comfort'], 'epub');
   assertOnlyKeys(epubTypography, ['paragraphIndent', 'paragraphSpacing', 'textAlign', 'preservePublisherStyles'], 'epub.typography');
   assertOnlyKeys(epubOptimization, ['enabled', 'deduplicateIndent', 'indentUnindented'], 'epub.optimization');
-  assertOnlyKeys(comic, ['direction', 'spreadMode', 'pageTurnAnimation', 'imageFit', 'imageVariant', 'zoom', 'pageWidth', 'flow', 'coverSingle', 'pageGap'], 'comic');
+  assertOnlyKeys(comic, ['direction', 'spreadMode', 'pageTurnAnimation', 'imageFit', 'imageVariant', 'zoom', 'pageWidth', 'flow', 'widePageMode', 'trimMargins',
+    'verticalPaging', 'stripInset', 'stripGap', 'tapLayout', 'turnSeconds', 'scrollSpeed',
+    'brightness', 'contrast', 'whiteBalance', 'sharpen', 'descreen', 'skipRead', 'skipDuplicates', 'coverSingle', 'pageGap'], 'comic');
   assertOnlyKeys(pdf, ['zoom', 'pageWidth', 'fit', 'flow', 'rotation', 'cropMargins'], 'pdf');
   const fallback = clonePreferences(base);
   const speech = record(source.speech);
@@ -274,6 +291,21 @@ export function normalizeReaderPreferences(value: unknown, base: Readonly<Reader
       zoom: clamp(comic.zoom, 0.6, 2.4, fallback.comic.zoom),
       pageWidth: clamp(comic.pageWidth, 600, 1350, fallback.comic.pageWidth, 0),
       flow: normalizeComicFlow(comic.flow, fallback.comic.flow),
+      widePageMode: choice(comic.widePageMode, ['whole', 'ltr', 'rtl'], fallback.comic.widePageMode),
+      verticalPaging: boolean(comic.verticalPaging, fallback.comic.verticalPaging),
+      stripInset: clamp(comic.stripInset, 0, 64, fallback.comic.stripInset, 0),
+      stripGap: clamp(comic.stripGap, 0, 80, fallback.comic.stripGap, 0),
+      tapLayout: choice(comic.tapLayout, ['edges', 'left', 'right', 'grid'], fallback.comic.tapLayout),
+      turnSeconds: clamp(comic.turnSeconds, 1, 120, fallback.comic.turnSeconds, 0),
+      scrollSpeed: clamp(comic.scrollSpeed, 5, 300, fallback.comic.scrollSpeed, 0),
+      brightness: clamp(comic.brightness, 10, 180, fallback.comic.brightness, 0),
+      contrast: clamp(comic.contrast, 20, 220, fallback.comic.contrast, 0),
+      whiteBalance: boolean(comic.whiteBalance, fallback.comic.whiteBalance),
+      sharpen: boolean(comic.sharpen, fallback.comic.sharpen),
+      descreen: boolean(comic.descreen, fallback.comic.descreen),
+      skipRead: boolean(comic.skipRead, fallback.comic.skipRead),
+      skipDuplicates: boolean(comic.skipDuplicates, fallback.comic.skipDuplicates),
+      trimMargins: boolean(comic.trimMargins, fallback.comic.trimMargins),
       coverSingle: boolean(comic.coverSingle, fallback.comic.coverSingle),
       pageGap: choice(comic.pageGap, [0, 8, 16, 24] as const, fallback.comic.pageGap)
     },

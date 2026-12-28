@@ -173,6 +173,9 @@ val syncReaderAssets by tasks.registering(Sync::class) {
 
 val syncReaderTestAssets by tasks.registering(Sync::class) {
     from(rootProject.layout.projectDirectory.file("../../packages/reader-contracts/fixtures/txt-decoding-v2.json"))
+    from(rootProject.layout.projectDirectory.dir("../../packages/reader-contracts/fixtures/comic-containers")) {
+        into("comic-containers")
+    }
     for (format in listOf("epub", "mobi", "comics", "pdf")) {
         from(rootProject.layout.projectDirectory.dir("../../test-data/library/$format")) {
             // Corpus documentation is not a runtime asset and has duplicate names.
@@ -200,6 +203,13 @@ tasks.named("preBuild") {
 }
 
 dependencies {
+    implementation(libs.avif.coder)
+    implementation(libs.mlkit.latin)
+    implementation(libs.mlkit.chinese)
+    implementation(libs.mlkit.japanese)
+    implementation(libs.mlkit.korean)
+    implementation(libs.mlkit.translate)
+    implementation(libs.kotlinx.coroutines.gms)
     implementation(libs.zxing.core)
     implementation(libs.camera.camera2)
     implementation(libs.camera.lifecycle)

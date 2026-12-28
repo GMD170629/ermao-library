@@ -73,7 +73,8 @@ final class KmpAudioBootstrapGateway: AudioBootstrapGateway, AudioSessionConfigu
         let request = ErmaoShared.ReaderBootstrapRequest(
             profile: session.sharedProfile,
             namespace: session.sharedNamespace,
-            resourceId: resourceID
+            resourceId: resourceID,
+            comicPassword: nil
         )
         let result = try await ErmaoShared.LoadAudioPublication(gateway: gateway).execute(
             request: request

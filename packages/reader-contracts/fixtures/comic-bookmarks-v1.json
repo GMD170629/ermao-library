@@ -1,0 +1,10 @@
+{
+  "cases": [
+    { "id": "delete-offline", "local": [2], "pending": [18], "remote": [2, 18], "expected": [2] },
+    { "id": "last-deletion", "local": [], "pending": [18], "remote": [18], "expected": [] },
+    { "id": "keep-other-device-additions", "local": [2], "pending": [18], "remote": [2, 18, 33], "expected": [2, 33] },
+    { "id": "no-stale-resurrection", "local": [2, 18], "pending": [], "remote": [2], "expected": [2] },
+    { "id": "add-during-initial-load", "local": [18], "pending": [18], "remote": [33, 2], "expected": [2, 18, 33] },
+    { "id": "keep-other-device-deletions", "local": [2, 18], "pending": [18], "remote": [33], "expected": [18, 33] }
+  ]
+}

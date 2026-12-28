@@ -105,7 +105,7 @@ function isLargeReaderPayload(pathname) {
   return /\/api\/assets\/[^/]+(?:\/(stream|audio))?$/.test(pathname)
     || /\/api\/audio\/[^/]+/.test(pathname)
     || /\/api\/resources\/[^/]+\/pages\/[^/]+$/.test(pathname)
-    || /\.(cbz|zip|epub|pdf|m4b|m4a|mp3|aac|ogg|opus|flac|wav)$/i.test(pathname);
+    || /\.(cbz|zip|cbr|rar|cb7|7z|epub|pdf|m4b|m4a|mp3|aac|ogg|opus|flac|wav)$/i.test(pathname);
 }
 
 function isStaticAsset(pathname) {
@@ -139,7 +139,6 @@ function shouldBypass(request) {
   if (withoutBasePath(url.pathname).startsWith('/api/reader/')) return true;
   if (isLargeReaderPayload(url.pathname)) return true;
   if (isReaderFont(url.pathname)) return true;
-  if (/\.(cbz|zip|epub|pdf|m4b|m4a|mp3|aac|ogg|opus|flac|wav)$/i.test(url.pathname)) return true;
   return false;
 }
 
@@ -171,12 +170,37 @@ async function cacheFirst(request, cacheName) {
   return response;
 }
 
+// Only explicitly pinned reader shells may be used for a cold start.
+// Publication bytes stay in the account-scoped reader database.
+async function preparedComicShell(url) {
+  const path = withoutBasePath(url.pathname);
+  const asset = path.startsWith('/_next/static/');
+  const reader = /^\/reader\/[^/]+\/?$/.test(path);
+  const names = privateCacheNamespace
+    ? [privateCacheName('offline-comic')]
+    : (await caches.keys()).filter(name => name.startsWith(PRIVATE_CACHE_PREFIX) && name.endsWith('-offline-comic'));
+  for (const name of names) {
+    if (!await caches.has(name)) continue;
+    const cache = await caches.open(name);
+    const key = asset ? url.href : reader ? url.pathname.replace(/\/$/, '') : withBasePath('/offline');
+    const response = await cache.match(key, { ignoreVary: true });
+    if (response) return response;
+    if (reader) {
+      const offline = await cache.match(withBasePath('/offline'), { ignoreVary: true });
+      if (offline) return offline;
+    }
+  }
+  return null;
+}
+
 async function networkFirstPage(request) {
   const cache = await caches.open(SHELL_CACHE);
   try {
     return await fetch(request);
   } catch {
     const url = new URL(request.url);
+    const comic = await preparedComicShell(url);
+    if (comic) return comic;
     const path = withoutBasePath(url.pathname);
     if (request.mode === 'navigate' && path.startsWith('/reader/')) {
       // Hydrate the public shell under its own pathname. AppShell renders a
@@ -303,9 +327,15 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  if (shouldBypass(event.request)) return;
-
   const url = new URL(event.request.url);
+  // A local production install keeps the existing network-only behavior
+  // while connected. Its explicit offline copy also works on localhost.
+  if (event.request.method === 'GET' && isSameOrigin(url) && isLocalDevelopmentHost(url.hostname)
+    && (event.request.mode === 'navigate' || withoutBasePath(url.pathname).startsWith('/_next/static/'))) {
+    event.respondWith(fetch(event.request).catch(async () => await preparedComicShell(url) || Response.error()));
+    return;
+  }
+  if (shouldBypass(event.request)) return;
   if (SHELL_URLS.includes(url.pathname) && (withoutBasePath(url.pathname).startsWith('/vendor/') ||
       withoutBasePath(url.pathname) === '/images/reader-quote-art-v1.jpg')) {
     event.respondWith(cacheFirst(event.request, SHELL_CACHE));
@@ -313,7 +343,8 @@ self.addEventListener('fetch', (event) => {
   }
   if (isStaticAsset(url.pathname)) {
     event.respondWith(caches.open(SHELL_CACHE).then((shell) => shell.match(event.request))
-      .then((cached) => cached || cacheFirst(event.request, STATIC_CACHE)));
+      .then((cached) => cached || cacheFirst(event.request, STATIC_CACHE))
+      .catch(async () => await preparedComicShell(url) || Response.error()));
     return;
   }
   if (isCoverRequest(url.pathname)) {

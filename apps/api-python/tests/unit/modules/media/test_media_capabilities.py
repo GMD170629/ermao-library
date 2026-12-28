@@ -128,7 +128,14 @@ def test_canonical_publication_mime_replaces_conflicting_stored_mime() -> None:
 
 @pytest.mark.parametrize(
     ("filename", "expected"),
-    [("001.JPG", "image/jpeg"), ("002.png", "image/png"), ("003.webp", "image/webp")],
+    [
+        ("001.JPG", "image/jpeg"),
+        ("002.png", "image/png"),
+        ("003.webp", "image/webp"),
+        ("004.avif", "image/avif"),
+        ("005.HEIC", "image/heic"),
+        ("006.heif", "image/heif"),
+    ],
 )
 def test_image_directory_page_mime_comes_from_original_page(
     filename: str,
@@ -145,13 +152,25 @@ def test_image_directory_page_mime_comes_from_original_page(
     )
 
 
-def test_comic_page_rejects_mime_outside_generated_allowlist() -> None:
+def test_comic_page_preserves_supported_avif_metadata() -> None:
     assert (
         resolve_asset_mime_type(
             resource_format="IMAGE_DIR",
             asset_role="PAGE",
             filename="page.avif",
             stored_mime_type="image/avif",
+        )
+        == "image/avif"
+    )
+
+
+def test_comic_page_rejects_mime_outside_generated_allowlist() -> None:
+    assert (
+        resolve_asset_mime_type(
+            resource_format="IMAGE_DIR",
+            asset_role="PAGE",
+            filename="page.jxl",
+            stored_mime_type="image/jxl",
         )
         == "application/octet-stream"
     )

@@ -9,7 +9,7 @@ import {
 test('reader format registry is the single supported visual format matrix', () => {
   assert.deepEqual(
     READER_FORMAT_CAPABILITIES.map((entry) => entry.sourceFormat),
-    ['epub', 'mobi', 'azw', 'azw3', 'prc', 'txt', 'fb2', 'cbz', 'zip', 'cbr', 'rar', 'image_dir', 'pdf']
+    ['epub', 'mobi', 'azw', 'azw3', 'prc', 'txt', 'fb2', 'cbz', 'zip', 'cbr', 'rar', 'cb7', '7z', 'image_dir', 'pdf']
   );
   assert.equal(readerFormatCapability('txt').readerKind, 'reflowable');
   for (const format of ['epub', 'mobi', 'azw', 'azw3', 'prc', 'txt', 'fb2'] as const) {
@@ -27,6 +27,11 @@ test('format parsing is case insensitive and includes comic archive aliases', ()
   assert.equal(parseSupportedReaderSourceFormat('ZIP'), 'zip');
   assert.equal(parseSupportedReaderSourceFormat('cbr'), 'cbr');
   assert.equal(parseSupportedReaderSourceFormat('rar'), 'rar');
+  for (const format of ['7z', 'cb7'] as const) {
+    assert.equal(parseSupportedReaderSourceFormat(format.toUpperCase()), format);
+    assert.equal(readerFormatCapability(format).readerKind, 'comic');
+    assert.equal(readerFormatCapability(format).deliveryMode, 'STREAM');
+  }
   assert.equal(parseSupportedReaderSourceFormat('FB2'), 'fb2');
   assert.equal(parseSupportedReaderSourceFormat('IMAGE_DIR'), 'image_dir');
   for (const value of ['', null]) {

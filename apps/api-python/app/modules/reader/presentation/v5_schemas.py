@@ -265,6 +265,11 @@ class ReaderV5NotFoundError(HttpContractError[ReaderV5ErrorBody]):
     body_model = ReaderV5ErrorBody
 
 
+class ReaderV5BookmarksChangedError(HttpContractError[ReaderV5ErrorBody]):
+    status_code = 412
+    body_model = ReaderV5ErrorBody
+
+
 class ReaderV5ValidationError(HttpContractError[ReaderV5ErrorBody]):
     status_code = 422
     body_model = ReaderV5ErrorBody
@@ -278,6 +283,7 @@ class ReaderV5MutationReuseError(HttpContractError[ReaderV5MutationReuseBody]):
 __all__ = [
     "OpaqueLocator",
     "ReaderV5Bookmark",
+    "ReaderV5BookmarksChangedError",
     "ReaderV5BookmarksData",
     "ReaderV5BookmarksReplaceRequest",
     "ReaderV5BookmarksResponse",

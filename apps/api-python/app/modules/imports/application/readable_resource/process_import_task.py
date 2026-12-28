@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
+from app.contracts.comic_formats import COMIC_ARCHIVE_FORMATS
 from app.contracts.local_metadata import (
     LocalMetadataSource,
     filename_source_order,
@@ -619,7 +620,7 @@ class ProcessReadableResourceImportTask:
             if o.source == "EMBEDDED"
         )
         if (
-            context.resource.format in {"CBZ", "ZIP", "CBR", "RAR"}
+            context.resource.format in COMIC_ARCHIVE_FORMATS
             and self._covers is not None
             and not cover_state.protected
             and not any(candidate.cover is not None for candidate in embedded)

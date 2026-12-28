@@ -9,6 +9,7 @@ from pathlib import Path
 from sqlalchemy import false, select, true
 from sqlalchemy.orm import Session
 
+from app.contracts.comic_formats import COMIC_ARCHIVE_FORMATS
 from app.core.config import Settings
 from app.core.exception_diagnostics import capture_exception, record_exception
 from app.core.library_lifecycle import active_library
@@ -105,7 +106,7 @@ class FilesystemResourcePreview:
             if asset is None:
                 raise ResourcePreviewNotFoundError
             return PageImageSource(resource_format, asset[0], None)
-        if resource_format in {"CBZ", "ZIP", "CBR", "RAR"}:
+        if resource_format in COMIC_ARCHIVE_FORMATS:
             self._db.expunge_all()
             self._db.close()
             index = self._page_index.read(resource_id)

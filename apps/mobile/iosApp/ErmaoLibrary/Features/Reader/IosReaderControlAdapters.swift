@@ -99,8 +99,11 @@ extension IosComicReaderSession: IosReaderControlSession {
         }
     }
     func applyControlPreferences(_ updated: IosReaderPreferences) async -> Bool { await applyPreferences(updated) }
-    var canSeekControlProgress: Bool { controlReady && pageCount > 1 }
-    func seekControlProgress(_ progress: Double) async -> Bool { await goToPage(Int((progress * Double(max(0, pageCount - 1))).rounded())) }
+    var canSeekControlProgress: Bool { controlReady && (pageCount > 1 || navigator?.canSeekInImage == true) }
+    func seekControlProgress(_ progress: Double) async -> Bool {
+        if pageCount == 1 { return navigator?.seekInImage(progress) ?? false }
+        return await goToPage(Int((progress * Double(max(0, pageCount - 1))).rounded()))
+    }
     func goToTOCEntry(_ entry: IosReaderTocEntry) async -> Bool {
         guard let index = Int(entry.id) else { return false }
         return await goToPage(index)

@@ -60,7 +60,7 @@ class ReaderPreferenceSubmissionTest {
         override fun dismissResumeNotice() = Unit
         override fun returnToResumeNotice(): Boolean = error("Settings must not restore progress")
         override fun toggleCurrentBookmark(): ReaderBookmarkChange? = null
-        override fun removeBookmark(id: String) = Unit
+        override fun removeBookmark(id: String) = false
         override fun goToBookmark(id: String): Boolean = error("Settings must not open bookmarks")
         override suspend fun flush() = Unit
         override suspend fun close() = Unit

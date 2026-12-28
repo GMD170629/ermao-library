@@ -86,6 +86,14 @@ class ReaderSafetyPolicyContractTests(unittest.TestCase):
         self.assertEqual(
             "application/vnd.amazon.ebook", formats["AZW3"]["canonicalMimeType"]
         )
+        for name, mime in (("CB7", "application/x-cb7"), ("7Z", "application/x-7z-compressed")):
+            with self.subTest(format=name):
+                self.assertEqual("COMIC", formats[name]["morphology"])
+                self.assertEqual("STREAM", formats[name]["deliveryMode"])
+                self.assertEqual(f".{name.lower()}", formats[name]["extension"])
+                self.assertEqual(mime, formats[name]["canonicalMimeType"])
+                self.assertIn("application/x-7z-compressed", formats[name]["acceptedMimeTypes"])
+                self.assertEqual(["BACKEND", "WEB", "ANDROID", "IOS"], formats[name]["requiredConsumers"])
         self.assertEqual([], formats["IMAGE_DIR"]["acceptedMimeTypes"])
         self.assertEqual(
             ["BACKEND", "WEB", "ANDROID", "IOS"],
@@ -99,6 +107,9 @@ class ReaderSafetyPolicyContractTests(unittest.TestCase):
                 ".png": "image/png",
                 ".gif": "image/gif",
                 ".webp": "image/webp",
+                ".avif": "image/avif",
+                ".heic": "image/heic",
+                ".heif": "image/heif",
             },
             comic["pageMimeTypesByExtension"],
         )
@@ -112,6 +123,9 @@ class ReaderSafetyPolicyContractTests(unittest.TestCase):
                 "image/png": ".png",
                 "image/gif": ".gif",
                 "image/webp": ".webp",
+                "image/avif": ".avif",
+                "image/heic": ".heic",
+                "image/heif": ".heif",
             },
             self.policy["profiles"]["reflowable"]["embeddedImageExtensionsByMimeType"],
         )

@@ -71,6 +71,7 @@ final class IosReaderProgressSessionCoordination: ObservableObject {
     }
     var onConnection: (() -> Void)?
     var noticeHandler: ((ErmaoShared.ReaderProgressSnapshotV5?) -> Void)?
+    var bookmarksRefresh: (() -> Void)?
 
     let runtime: ErmaoShared.ReaderPositionSyncRuntime
     // A failed query is distinct from a successful, empty server snapshot.
@@ -130,6 +131,7 @@ final class IosReaderProgressSessionCoordination: ObservableObject {
         isClosed = true
         lifecycleTask?.cancel()
         lifecycleTask = nil
+        bookmarksRefresh = nil
         networkMonitor.cancel()
         runtime.close()
     }
@@ -160,6 +162,7 @@ final class IosReaderProgressSessionCoordination: ObservableObject {
     func recoverPendingAndCheckRemote() async {
         guard !isClosed, !Task.isCancelled else { return }
         startNetworkMonitorIfNeeded()
+        bookmarksRefresh?()
         try? await runtime.store.retryPendingUpload()
         try? await runtime.store.awaitPendingUpload()
         guard !isClosed, !Task.isCancelled else { return }
@@ -179,6 +182,10 @@ final class IosReaderProgressSessionCoordination: ObservableObject {
     func dismissRemoteNotice() {
         runtime.coordinator.dismissRemotePositionNotice()
         remoteSnapshot = nil
+    }
+
+    func rememberRestoredPosition(_ snapshot: ErmaoShared.ReaderProgressSnapshotV5) async throws {
+        try await runtime.coordinator.rememberRestoredPosition(snapshot: snapshot, currentClientId: clientID)
     }
 
     func acceptRemote(

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import datetime
+from hashlib import sha256
 from typing import Literal, cast
 
 from sqlalchemy import case, delete, func, select, update
@@ -31,6 +32,7 @@ from app.modules.reader.application.dto import (
     ReaderResourceDto,
 )
 from app.modules.reader.application.v5_dto import (
+    ReaderV5BookmarkCollectionDto,
     ReaderV5BookmarkDto,
     ReaderV5ChapterDto,
     ReaderV5MutationDto,
@@ -169,6 +171,32 @@ def _annotation_record(
             locator=OpaqueLocator.from_serialized(fields["locator"]),
             summary_json=note,
         ),
+    )
+
+
+def _bookmark_revision(row_ids: Iterable[str]) -> str:
+    # Whole-set replacement issues new row IDs. The empty set also has a stable version.
+    return sha256("\n".join(sorted(row_ids)).encode()).hexdigest()
+
+
+def _bookmark_collection(
+    rows: Sequence[ReaderBookmarkV5],
+) -> ReaderV5BookmarkCollectionDto:
+    return ReaderV5BookmarkCollectionDto(
+        bookmarks=tuple(_bookmark_dto(row) for row in rows),
+        revision=_bookmark_revision(row.id for row in rows),
+    )
+
+
+def _bookmark_dto(bookmark: ReaderBookmarkV5) -> ReaderV5BookmarkDto:
+    return ReaderV5BookmarkDto(
+        bookmark_id=bookmark.bookmark_id,
+        position=_position_dto(
+            presentation_json=bookmark.presentation_json,
+            locator_json=bookmark.locator_json,
+        ),
+        label=bookmark.label,
+        created_at=bookmark.bookmark_created_at,
     )
 
 
@@ -740,9 +768,10 @@ class SqlAlchemyReaderV5Repository:
 
     def list_v5_bookmarks(
         self, user_id: str, resource_id: str
-    ) -> list[ReaderV5BookmarkDto]:
+    ) -> ReaderV5BookmarkCollectionDto:
         rows = self._session.execute(
             select(
+                ReaderBookmarkV5.id,
                 ReaderBookmarkV5.bookmark_id,
                 ReaderBookmarkV5.presentation_json,
                 ReaderBookmarkV5.locator_json,
@@ -759,7 +788,9 @@ class SqlAlchemyReaderV5Repository:
             )
         ).tuples()
         bookmarks: list[ReaderV5BookmarkDto] = []
-        for key, presentation, locator, label, created in rows:
+        ids: list[str] = []
+        for row_id, key, presentation, locator, label, created in rows:
+            ids.append(row_id)
             try:
                 bookmark = ReaderV5BookmarkDto(
                     bookmark_id=key,
@@ -775,7 +806,9 @@ class SqlAlchemyReaderV5Repository:
                 capture_exception(error, level="debug")
                 continue
             bookmarks.append(bookmark)
-        return bookmarks
+        return ReaderV5BookmarkCollectionDto(
+            bookmarks=tuple(bookmarks), revision=_bookmark_revision(ids)
+        )
 
     def replace_v5_bookmarks(
         self,
@@ -784,28 +817,36 @@ class SqlAlchemyReaderV5Repository:
         resource_id: str,
         bookmarks: tuple[ReaderV5StoredBookmarkDto, ...],
         updated_at: datetime,
-    ) -> list[ReaderV5BookmarkDto]:
-        self._session.execute(
-            delete(ReaderBookmarkV5).where(
-                ReaderBookmarkV5.user_id == user_id,
-                ReaderBookmarkV5.resource_id == resource_id,
+        expected_revisions: frozenset[str] | None,
+    ) -> ReaderV5BookmarkCollectionDto | None:
+        remove = delete(ReaderBookmarkV5).where(
+            ReaderBookmarkV5.user_id == user_id,
+            ReaderBookmarkV5.resource_id == resource_id,
+        )
+        if expected_revisions is None:
+            self._session.execute(remove)
+        else:
+            # Compare the actual rows replaced by this write, without a SELECT/write race.
+            prior_ids = self._session.scalars(
+                remove.returning(ReaderBookmarkV5.id)
+            ).all()
+            if _bookmark_revision(prior_ids) not in expected_revisions:
+                return None
+        rows = [
+            ReaderBookmarkV5(
+                user_id=user_id,
+                resource_id=resource_id,
+                bookmark_id=bookmark.bookmark_id,
+                locator_json=bookmark.stored_position.locator.serialized,
+                presentation_json=bookmark.stored_position.presentation_json,
+                label=bookmark.label,
+                bookmark_created_at=bookmark.created_at,
+                created_at=updated_at,
+                updated_at=updated_at,
             )
-        )
-        self._session.add_all(
-            [
-                ReaderBookmarkV5(
-                    user_id=user_id,
-                    resource_id=resource_id,
-                    bookmark_id=bookmark.bookmark_id,
-                    locator_json=bookmark.stored_position.locator.serialized,
-                    presentation_json=bookmark.stored_position.presentation_json,
-                    label=bookmark.label,
-                    bookmark_created_at=bookmark.created_at,
-                    created_at=updated_at,
-                    updated_at=updated_at,
-                )
-                for bookmark in bookmarks
-            ]
-        )
+            for bookmark in bookmarks
+        ]
+        self._session.add_all(rows)
         self._session.flush()
-        return self.list_v5_bookmarks(user_id, resource_id)
+        rows.sort(key=lambda row: (row.bookmark_created_at, row.bookmark_id))
+        return _bookmark_collection(rows)

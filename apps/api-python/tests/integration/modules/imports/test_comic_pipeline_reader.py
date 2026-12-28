@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import base64
+import shutil
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
 
+import py7zr
 import pytest
+import pyzipper
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import func, select
@@ -44,6 +47,9 @@ _ONE_PIXEL_PNG = base64.b64decode(
 
 def _write_cbz(path: Path) -> None:
     with ZipFile(path, "w") as archive:
+        archive.writestr(
+            "ComicInfo.xml", "<ComicInfo><Manga>YesAndRightToLeft</Manga></ComicInfo>"
+        )
         archive.writestr("001.png", _ONE_PIXEL_PNG)
         archive.writestr("002.png", _ONE_PIXEL_PNG)
 
@@ -85,7 +91,7 @@ def _login(client: TestClient, db_session: Session) -> None:
     assert response.status_code == 200, response.text
 
 
-@pytest.mark.parametrize("source_format", ["cbz", "zip"])
+@pytest.mark.parametrize("source_format", ["cbz", "zip", "cb7", "7z"])
 def test_scan_import_comic_archive_is_readable_end_to_end(
     client: TestClient,
     db_session: Session,
@@ -100,7 +106,16 @@ def test_scan_import_comic_archive_is_readable_end_to_end(
     library.root_path = str(root)
     db_session.commit()
     source = root / f"sample.{source_format}"
-    _write_cbz(source)
+    if source_format in {"cb7", "7z"}:
+        inner = BytesIO()
+        with ZipFile(inner, "w") as child:
+            child.writestr("10.png", _other_png())
+            child.writestr("2.png", _ONE_PIXEL_PNG)
+        with py7zr.SevenZipFile(source, "w") as archive_7z:
+            archive_7z.writestr(inner.getvalue(), "第2话.cbz")
+            archive_7z.writestr(b"<ComicInfo><Manga>YesAndRightToLeft</Manga></ComicInfo>", "ComicInfo.xml")
+    else:
+        _write_cbz(source)
     if source_format == "zip":
         with ZipFile(source, "a") as archive:
             archive.writestr("README.txt", "Text attachment, not a comic page.")
@@ -158,7 +173,12 @@ def test_scan_import_comic_archive_is_readable_end_to_end(
     assert manifest["schemaVersion"] == 2
     assert manifest["kind"] == "comic"
     assert manifest["sourceFormat"] == source_format
+    assert manifest["readingDirection"] == "rtl"
     assert len(manifest["readingOrder"]) == 2
+    if source_format in {"7z", "cb7"}:
+        assert [page["title"] for page in manifest["readingOrder"]] == [
+            "第2话.cbz!/2.png", "第2话.cbz!/10.png",
+        ]
     assert manifest["revision"].startswith("sha256:")
 
     stale_response = client.get(
@@ -174,7 +194,14 @@ def test_scan_import_comic_archive_is_readable_end_to_end(
     assert page_response.status_code == 200, page_response.text
     assert page_response.headers["x-comic-revision"] == manifest["revision"]
     assert page_response.headers["content-type"].startswith("image/")
-    assert page_response.content
+    assert page_response.content == _ONE_PIXEL_PNG
+    if source_format in {"cb7", "7z"}:
+        second = client.get(
+            f"/api/reader/v5/resources/{resource.id}/comic/pages/1",
+            params={"revision": manifest["revision"]},
+        )
+        assert second.status_code == 200
+        assert second.content == _other_png()
     assert source.read_bytes() == original
 
     for index in range(2):
@@ -195,9 +222,14 @@ def test_scan_import_comic_archive_is_readable_end_to_end(
     )
     assert legacy_manifest.status_code == 200
     assert len(legacy_manifest.json()["data"]["readingOrder"]) == 2
+    assert legacy_manifest.json()["data"]["readingDirection"] == "rtl"
 
-    with ZipFile(source, "a") as archive:
-        archive.writestr("updated.txt", "source changed")
+    if source_format in {"cb7", "7z"}:
+        with py7zr.SevenZipFile(source, "a") as archive_7z:
+            archive_7z.writestr(b"source changed", "updated.txt")
+    else:
+        with ZipFile(source, "a") as archive:
+            archive.writestr("updated.txt", "source changed")
     pipeline.continue_import.execute(ContinueLibraryImport("test-library"))
     _drain_worker(pipeline)
     db_session.expire_all()
@@ -211,6 +243,95 @@ def test_scan_import_comic_archive_is_readable_end_to_end(
     )
     assert changed_manifest.status_code == 200
     assert changed_manifest.json()["data"]["revision"] != manifest["revision"]
+
+
+def test_nested_cb7_serves_avif_heic_originals_and_portable_pages(
+    client: TestClient, db_session: Session, test_settings: Settings, tmp_path: Path,
+) -> None:
+    library = db_session.get(Library, "test-library")
+    assert library is not None
+    root = tmp_path / "modern"
+    root.mkdir()
+    library.root_path = str(root)
+    db_session.commit()
+    fixture = Path(__file__).resolve().parents[6] / "packages/reader-contracts/fixtures/comic-containers"
+    (root / "nested.cb7").write_bytes((fixture / "nested.cb7").read_bytes())
+    pipeline = build_readable_resource_pipeline(db_session, test_settings)
+    pipeline.continue_import.execute(ContinueLibraryImport("test-library"))
+    _drain_worker(pipeline)
+    db_session.expire_all()
+    resource = db_session.scalar(select(LibraryReadableResource))
+    assert resource is not None and resource.import_state == "READY"
+    url = f"/api/reader/v5/resources/{resource.id}/comic"
+    _login(client, db_session)
+    manifest = client.get(url + "/manifest").json()["data"]
+    assert [p["mediaType"] for p in manifest["readingOrder"]] == [
+        "image/avif", "image/heic", "image/png",
+    ]
+    for index, mime in enumerate(("image/avif", "image/heic")):
+        params = {"revision": manifest["revision"]}
+        original = client.get(f"{url}/pages/{index}", params=params)
+        assert original.status_code == 200 and original.headers["content-type"] == mime
+        portable = client.get(f"{url}/pages/{index}", params={**params, "portable": "true"})
+        assert portable.status_code == 200 and portable.headers["content-type"] == "image/png"
+        assert portable.headers["x-comic-revision"] == manifest["revision"]
+        with Image.open(BytesIO(original.content)) as page, Image.open(BytesIO(portable.content)) as png:
+            assert page.size == png.size
+            assert page.convert("RGB").getpixel((0, 0)) == png.convert("RGB").getpixel((0, 0))
+
+
+@pytest.mark.parametrize("extension", [
+    "cbz",
+    pytest.param("cbr", marks=pytest.mark.skipif(
+        not (shutil.which("unar") or shutil.which("unrar")), reason="Requires the RAR runtime"
+    )),
+])
+def test_encrypted_archive_needs_per_request_password_even_after_unlock(
+    client: TestClient, db_session: Session, test_settings: Settings, tmp_path: Path, extension: str,
+) -> None:
+    library = db_session.get(Library, "test-library")
+    assert library is not None
+    root = tmp_path / "protected"
+    root.mkdir()
+    library.root_path = str(root)
+    db_session.commit()
+    source = root / f"volume.{extension}"
+    if extension == "cbr":
+        fixture = Path(__file__).resolve().parents[6] / "packages/reader-contracts/fixtures/comic-containers"
+        source.write_bytes((fixture / "locked.cbr").read_bytes())
+        password = b"reader-fixture"
+        size = (96, 120)
+    else:
+        password = "翻页🔖".encode()
+        size = (1, 1)
+        with pyzipper.AESZipFile(source, "w", encryption=pyzipper.WZ_AES) as archive:
+            archive.setpassword(password)
+            archive.writestr("1.png", _ONE_PIXEL_PNG)
+    pipeline = build_readable_resource_pipeline(db_session, test_settings)
+    pipeline.continue_import.execute(ContinueLibraryImport("test-library"))
+    _drain_worker(pipeline)
+    db_session.expire_all()
+    resource = db_session.scalar(select(LibraryReadableResource))
+    assert resource is not None and resource.import_state == "READY"
+    url = f"/api/reader/v5/resources/{resource.id}/comic"
+    _login(client, db_session)
+    assert client.get(url + "/manifest").json()["error"]["code"] == "COMIC_PASSWORD_REQUIRED"
+    wrong = client.get(url + "/manifest", headers={"X-Comic-Password": "YmFk"})
+    assert wrong.json()["error"]["code"] == "COMIC_PASSWORD_INVALID"
+    headers = {"X-Comic-Password": base64.b64encode(password).decode()}
+    response = client.get(url + "/manifest", headers=headers)
+    assert response.status_code == 200, response.text
+    assert "no-store" in response.headers["cache-control"]
+    revision = response.json()["data"]["revision"]
+    for variant in ("original", "data-saver"):
+        params = {"revision": revision, "imageVariant": variant}
+        page = client.get(url + "/pages/0", params=params, headers=headers)
+        assert page.status_code == 200
+        assert "no-store" in page.headers["cache-control"]
+        assert Image.open(BytesIO(page.content)).size == size
+        locked = client.get(url + "/pages/0", params=params)
+        assert locked.json()["error"]["code"] == "COMIC_PASSWORD_REQUIRED"
+    assert client.get(url + "/manifest").json()["error"]["code"] == "COMIC_PASSWORD_REQUIRED"
 
 
 def test_comic_sidecar_cover_skips_archive_image_then_recovers_when_removed(

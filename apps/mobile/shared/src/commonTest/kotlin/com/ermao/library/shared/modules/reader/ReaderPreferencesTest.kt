@@ -12,12 +12,60 @@ class ReaderPreferencesTest {
         assertEquals(listOf("brightness", "fontSize", "theme"), rows.filter { it.section == "top" }.map { it.id })
         assertEquals(listOf("autoRead", "inputBindings"),
             rows.filter { it.section == "turning" && it.sheet.isEmpty() }.map { it.id })
-        assertEquals("turning", rows.single { it.id == "epubAnimation" }.sheet)
+        for (id in listOf("epubAnimation", "comicAnimation", "comicTapLayout", "comicTurnSeconds", "comicScrollSpeed")) {
+            assertEquals("turning", rows.single { it.id == id }.sheet)
+        }
         assertEquals("textAppearance", rows.single { it.id == "quickFontSize" }.sheet)
         assertEquals("", rows.single { it.id == "eInk" }.sheet)
         val advanced = ReaderSettingsCatalog.androidSections.filter { it.advanced }.map { it.id }
         assertEquals(setOf("advanced"), rows.filter { it.section in advanced }.map { it.sheet }.toSet())
-        assertEquals(ReaderSettingsCatalog.settings, rows.filterNot { it.id == "eInk" })
+        val androidOnly = rows.filter { it.id in setOf("eInk", "comicFlashOnTurn") }
+        assertEquals(2, androidOnly.size)
+        assertEquals(ReaderSettingsCatalog.settings, rows - androidOnly.toSet())
+    }
+
+    @Test
+    fun comicLayoutsArePerOrientationWhileOverridesArePerBookAndPairingIsPerVolume() {
+        val defaults = ReaderPreferences()
+        val first = ComicBookPreferences("first", "rtl", true)
+        val second = ComicBookPreferences("second", "ltr", true)
+        val offline = ComicBookPreferences("first", null, false)
+        val declared = first.rememberDeclaration(null)
+        offline.startAtLine(0.42)
+        val resumed = offline.read(defaults, declared, false)
+        assertEquals(ReaderReadingMode.ContinuousScroll, resumed.comic.flow)
+        val paged = offline.update(defaults, declared, false, resumed.copy(comic = resumed.comic.copy(flow = ReaderReadingMode.Paged)))
+        assertEquals(ReaderReadingMode.Paged, offline.read(defaults, paged, true).comic.flow)
+        offline.startAtLine(0.0)
+        val initial = first.read(defaults, declared, false)
+        assertEquals(ReaderComicDirection.RightToLeft, initial.comic.direction)
+        assertEquals(initial, offline.read(defaults, declared, false))
+        val edited = initial.copy(comic = initial.comic.copy(
+            spreadMode = ReaderComicSpreadMode.Double,
+            imageFit = ReaderComicImageFit.Contain,
+            widePageMode = ReaderComicWidePageMode.RightFirst,
+            trimMargins = true,
+        ))
+        val landscape = first.update(defaults, declared, true, edited)
+        assertEquals(edited, first.read(defaults, landscape, true))
+        val portrait = first.read(defaults, landscape, false)
+        assertEquals(defaults.comic.spreadMode, portrait.comic.spreadMode)
+        assertEquals(defaults.comic.imageFit, portrait.comic.imageFit)
+        assertTrue(portrait.comic.trimMargins)
+        assertEquals(ReaderComicDirection.LeftToRight, second.read(defaults, landscape, true).comic.direction)
+        val manual = first.update(defaults, landscape, false, portrait.copy(
+            comic = portrait.comic.copy(direction = ReaderComicDirection.LeftToRight),
+        ))
+        val corrected = first.toggleSingle(manual, 14)
+        assertEquals(listOf(14), first.singlePages(corrected))
+        assertEquals(emptyList(), second.singlePages(corrected))
+        assertEquals(emptyList(), first.singlePages(first.toggleSingle(corrected, 14)))
+        assertEquals(ReaderComicDirection.LeftToRight, offline.read(defaults, corrected, true).comic.direction)
+        val reset = first.resetRecord(corrected)
+        assertEquals(initial, offline.read(defaults, reset, true))
+        assertEquals(emptyList(), first.singlePages(reset))
+        assertEquals(defaults, first.devicePreferences(defaults, edited))
+        assertEquals(defaults, offline.read(defaults, ComicBookPreferences("first", null, true).rememberDeclaration(reset), true))
     }
 
     @Test

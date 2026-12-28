@@ -5,6 +5,8 @@ import Foundation
 struct IosCbzPage: Equatable, Sendable {
     let pageIndex: Int
     let resourceHref: String
+    // An image-only ebook keeps the spine href as its cross-device locator.
+    let imageHref: String?
     let mediaType: String
     let width: Int?
     let height: Int?
@@ -16,10 +18,12 @@ struct IosCbzPage: Equatable, Sendable {
         mediaType: String,
         width: Int?,
         height: Int?,
-        title: String? = nil
+        title: String? = nil,
+        imageHref: String? = nil
     ) {
         self.pageIndex = pageIndex
         self.resourceHref = resourceHref
+        self.imageHref = imageHref
         self.mediaType = mediaType
         self.width = width
         self.height = height
@@ -34,31 +38,46 @@ enum IosCbzError: Error, Equatable, Sendable {
     case limitExceeded
 }
 
-/// Fail-closed metadata from the shared ZIP/RAR/RAR5 native archive core.
+/// Metadata from the shared ZIP/RAR/7z archive core.
 struct IosCbzArchiveIndex: Sendable {
     let pages: [IosCbzPage]
+    let sourceIndices: [Int]
+    let readingDirection: String?
 
-    init(fileURL: URL) throws {
+    init(fileURL: URL, pageTitleHints: [IosCbzPage] = [], readDirection: Bool = true, password: String? = nil) throws {
         let core: IosArchiveCore
         do {
-            core = try IosArchiveCore(fileURL: fileURL)
+            core = try IosArchiveCore(fileURL: fileURL, password: password)
         } catch let failure as IosArchiveCoreFailure {
             throw iosArchiveReaderFailure(failure)
         }
         defer { core.close() }
-        let mappedPages = core.pages.compactMap { page -> IosCbzPage? in
-            guard let mediaType = Self.imageMediaType(page.path) else { return nil }
+        try self.init(core: core, pageTitleHints: pageTitleHints, readDirection: readDirection)
+    }
+
+    fileprivate init(core: IosArchiveCore, pageTitleHints: [IosCbzPage], readDirection: Bool) throws {
+        let order = ErmaoShared.ComicArchiveOrder(paths: core.pages.map(\.path))
+        let indices = order.pageIndices.map { Int($0.intValue) }
+        guard !indices.isEmpty else { throw IosCbzError.invalidArchive }
+        sourceIndices = indices
+        pages = indices.enumerated().map { index, sourceIndex in
+            let page = core.pages[sourceIndex]
             return IosCbzPage(
-                pageIndex: page.index,
-                resourceHref: "pages/\(page.index)",
-                mediaType: mediaType,
+                pageIndex: index,
+                resourceHref: "pages/\(index)",
+                mediaType: Self.imageMediaType(page.path) ?? "image/*",
                 width: nil,
                 height: nil,
-                title: page.path.split(separator: "/").last.map(String.init)
+                title: ErmaoShared.ComicArchiveOrder.companion.pageTitle(
+                    path: page.path, hint: pageTitleHints.indices.contains(index) ? pageTitleHints[index].title : nil
+                )
             )
         }
-        guard !mappedPages.isEmpty else { throw IosCbzError.invalidArchive }
-        pages = mappedPages
+        if readDirection, let source = order.comicInfoIndex, let data = try? core.readPage(at: Int(source.intValue)) {
+            readingDirection = order.readingDirection(xml: String(decoding: data, as: UTF8.self))
+        } else {
+            readingDirection = nil
+        }
     }
 
     func requireCanonicalPages(_ candidate: [IosCbzPage]) throws {
@@ -77,38 +96,27 @@ struct IosCbzArchiveIndex: Sendable {
 
 @MainActor
 struct IosCbzPublicationFactory {
-    func open(_ managed: IosManagedPublication, pageTitleHints: [IosCbzPage]) async throws -> IosOpenedReadiumPublication {
-        guard [.cbz, .zip, .cbr, .rar].contains(managed.sourceFormat) else {
+    func open(_ managed: IosManagedPublication, pageTitleHints: [IosCbzPage], password: String? = nil) async throws -> IosOpenedReadiumPublication {
+        guard [.cbz, .zip, .cbr, .rar, .cb7, .sevenz].contains(managed.sourceFormat) else {
             throw IosReaderFailure(code: .comicArchiveFormatUnsupported)
         }
         let core: IosArchiveCore
         do {
-            core = try IosArchiveCore(fileURL: managed.fileURL)
+            core = try IosArchiveCore(fileURL: managed.fileURL, password: password)
         } catch let failure as IosArchiveCoreFailure {
             throw iosArchiveReaderFailure(failure)
         } catch {
             throw IosReaderFailure(code: .comicArchiveOpenFailed, underlyingError: error as NSError)
         }
-        let localPages = core.pages.compactMap { page -> IosCbzPage? in
-            guard let mediaType = IosCbzArchiveIndex.imageMediaType(page.path) else { return nil }
-            return IosCbzPage(
-                pageIndex: page.index,
-                resourceHref: "pages/\(page.index)",
-                mediaType: mediaType,
-                width: nil,
-                height: nil,
-                title: pageTitleHints.indices.contains(page.index)
-                    ? pageTitleHints[page.index].title
-                    : page.path.split(separator: "/").last.map(String.init)
-            )
-        }
-        guard !localPages.isEmpty else {
-            core.close()
-            throw IosReaderFailure(code: .comicArchiveCorrupt)
-        }
+        let localPages: [IosCbzPage]
         let container: IosArchiveComicContainer
         do {
-            container = try IosArchiveComicContainer(core: core, pages: localPages)
+            let index = try IosCbzArchiveIndex(core: core, pageTitleHints: pageTitleHints, readDirection: false)
+            localPages = index.pages
+            container = try IosArchiveComicContainer(core: core, index: index)
+        } catch IosCbzError.invalidArchive {
+            core.close()
+            throw IosReaderFailure(code: .comicArchiveCorrupt)
         } catch {
             core.close()
             throw IosReaderFailure(code: .comicArchiveOpenFailed, underlyingError: error as NSError)
@@ -162,12 +170,14 @@ private final class IosArchiveComicContainer: Container, @unchecked Sendable {
     let sourceURL: AbsoluteURL? = nil
     let entries: Set<AnyURL>
     private let core: IosArchiveCore
-    private let pageByHref: [String: IosCbzPage]
+    private let sourceIndexByHref: [String: Int]
 
-    init(core: IosArchiveCore, pages: [IosCbzPage]) throws {
+    init(core: IosArchiveCore, index: IosCbzArchiveIndex) throws {
         self.core = core
-        pageByHref = Dictionary(uniqueKeysWithValues: pages.map { ($0.resourceHref, $0) })
-        entries = try Set(pages.map { page in
+        sourceIndexByHref = Dictionary(uniqueKeysWithValues: index.pages.map {
+            ($0.resourceHref, index.sourceIndices[$0.pageIndex])
+        })
+        entries = try Set(index.pages.map { page in
             guard let url = AnyURL(string: page.resourceHref) else {
                 throw IosReaderFailure(code: .invalidResponse)
             }
@@ -176,10 +186,10 @@ private final class IosArchiveComicContainer: Container, @unchecked Sendable {
     }
 
     subscript(url: any URLConvertible) -> (any ReadiumShared.Resource)? {
-        guard let page = pageByHref[url.anyURL.string] else { return nil }
+        guard let sourceIndex = sourceIndexByHref[url.anyURL.string] else { return nil }
         return DataResource { [core] in
             do {
-                let bytes = try core.readPage(at: page.pageIndex)
+                let bytes = try core.readPage(at: sourceIndex)
                 return .success(bytes)
             } catch let failure as IosArchiveCoreFailure {
                 // Preserve archive-core's stable detector outcome through the Readium resource

@@ -3,11 +3,11 @@
   "version": "1.9.1",
   "private": true,
   "scripts": {
-    "predev": "node scripts/prepare-pdfjs-worker.mjs",
+    "predev": "node scripts/prepare-reader-assets.mjs",
     "dev": "next dev --webpack -H 0.0.0.0 -p 3000",
-    "predev:ios": "node scripts/prepare-pdfjs-worker.mjs",
+    "predev:ios": "node scripts/prepare-reader-assets.mjs",
     "dev:ios": "next dev --webpack -H 0.0.0.0 -p 3000",
-    "prebuild": "node scripts/verify-chapters-wasm.mjs && node scripts/prepare-pdfjs-worker.mjs",
+    "prebuild": "node scripts/verify-chapters-wasm.mjs && node scripts/prepare-reader-assets.mjs",
     "build": "next build",
     "start": "next start -p 3000",
     "start:ios": "next start -H 0.0.0.0 -p 3000",
@@ -40,6 +40,12 @@
     "@readium/navigator": "2.8.2",
     "@readium/shared": "2.4.0",
     "@shuku/reader-core": "workspace:*",
+    "@tesseract.js-data/chi_sim": "1.0.0",
+    "@tesseract.js-data/chi_tra": "1.0.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/jpn": "1.0.0",
+    "@tesseract.js-data/jpn_vert": "1.0.0",
+    "@tesseract.js-data/kor": "1.0.0",
     "@zip.js/zip.js": "2.8.61",
     "lucide-react": "^0.451.0",
     "next": "16.2.12",
@@ -49,7 +55,9 @@
     "react-dom": "19.2.8",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
-    "sharp": "^0.35.3"
+    "sharp": "^0.35.3",
+    "tesseract.js": "7.0.0",
+    "tesseract.js-core": "7.0.0"
   },
   "devDependencies": {
     "@playwright/test": "1.61.1",

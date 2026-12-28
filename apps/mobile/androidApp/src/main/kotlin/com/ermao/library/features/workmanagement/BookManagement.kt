@@ -542,3 +542,11 @@ private fun stageError(state: ManagementSessionState): Int = if (state.error?.co
     "Refresh" -> R.string.management_refresh_failed
     else -> R.string.management_operation_failed
 }
+
+/** Use the management photo importer for reader formats the cover endpoint cannot store directly. */
+internal suspend fun readResourceCover(resolver: android.content.ContentResolver, uri: android.net.Uri):
+    com.ermao.library.shared.modules.workmanagement.CoverUpload? {
+    val result = com.ermao.library.features.workmanagement.infrastructure.AndroidCoverSelectionReader(resolver)
+        .readPhoto(uri)
+    return (result as? com.ermao.library.features.workmanagement.infrastructure.CoverSelectionResult.Ready)?.upload
+}

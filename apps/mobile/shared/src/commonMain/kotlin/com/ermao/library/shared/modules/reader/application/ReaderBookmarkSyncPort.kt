@@ -7,6 +7,7 @@ data class ReaderBookmarkSyncResponse(
     val succeeded: Boolean,
     val bookmarks: List<ReaderBookmark> = emptyList(),
     val failureCode: String? = null,
+    val etag: String? = null,
 ) {
     init {
         require(succeeded == (failureCode == null))
@@ -23,5 +24,6 @@ interface ReaderBookmarkSyncPort {
     suspend fun replace(
         target: ReaderBookmarkSyncTarget,
         bookmarks: List<ReaderBookmark>,
+        ifMatch: String? = null,
     ): ReaderBookmarkSyncResponse
 }

@@ -154,14 +154,17 @@ final class IosReaderComposition: ObservableObject {
     fileprivate let downloads: DownloadCenterStore?
     fileprivate let contentClient: (any ContentClient)?
     fileprivate let coverCache: AuthenticatedCoverCache?
+    private let workManagement: (any ErmaoShared.WorkManagementRepository)?
 
     init(
         cookieStore: KeychainCookiePayloadStore,
         completedDownloads: any CompletedDownloadProviding,
         downloads: DownloadCenterStore? = nil,
         contentClient: (any ContentClient)? = nil,
-        coverCache: AuthenticatedCoverCache? = nil
+        coverCache: AuthenticatedCoverCache? = nil,
+        workManagement: (any ErmaoShared.WorkManagementRepository)? = nil
     ) throws {
+        self.workManagement = workManagement
         self.cookieStore = cookieStore
         self.completedDownloads = completedDownloads
         self.downloads = downloads
@@ -261,7 +264,8 @@ final class IosReaderComposition: ObservableObject {
 
     fileprivate func bootstrap(
         _ request: IosReaderLaunchRequest,
-        streamDescriptor: DownloadDescriptor? = nil
+        streamDescriptor: DownloadDescriptor? = nil,
+        comicPassword: String? = nil
     ) async throws -> IosReaderSession {
         let namespace = ErmaoShared.PublicKt.createReaderSyncNamespace(
             serverIdentity: request.context.serverIdentity,
@@ -308,7 +312,8 @@ final class IosReaderComposition: ObservableObject {
         let bootstrapRequest = ErmaoShared.ReaderBootstrapRequest(
             profile: profile,
             namespace: namespace,
-            resourceId: request.resourceID
+            resourceId: request.resourceID,
+            comicPassword: opensVerifiedLocalArtifact ? nil : comicPassword.map { ErmaoShared.ComicArchivePassword(value: $0) }
         )
         let result: ErmaoShared.ReaderBootstrapResult?
         let bootstrapFailure: IosReaderFailure?
@@ -468,6 +473,44 @@ final class IosReaderComposition: ObservableObject {
             cookieStore: cookieStore,
             profile: profile
         )
+        let bookmarkSyncTarget = ErmaoShared.ReaderBookmarkSyncTarget(
+            serverIdentity: request.context.serverIdentity,
+            resourceId: source.resourceId
+        )
+        func makeComic(pages: [IosCbzPage], localDirection: String?, imageBook: IosImageBook? = nil) -> IosComicReaderSession {
+            preferencesStore.bindComic(
+                bookID: request.bookID, resourceID: request.resourceID, access: onlineBootstrap?.comicAccess,
+                localDirection: localDirection
+            )
+            return IosComicReaderSession(
+                resourceID: source.resourceId,
+                displayTitle: source.displayTitle,
+                pages: pages,
+                archivePassword: opensVerifiedLocalArtifact ? comicPassword : nil,
+                imageBook: imageBook,
+                preferences: preferencesStore.load(),
+                preferencesStore: preferencesStore,
+                managedStore: managedStore,
+                progressStore: progressStore,
+                progressCoordination: progressCoordination,
+                bookmarkStore: bookmarkStore,
+                bookmarkSyncPort: bookmarkSyncPort,
+                bookmarkSyncTarget: bookmarkSyncTarget,
+                remoteSnapshot: sessionRemoteSnapshot,
+                initialTarget: ErmaoShared.PublicKt.decodeReaderLaunchTarget(payload: request.initialTargetPayload),
+                namespaceKey: request.context.namespaceKey,
+                bookID: request.bookID,
+                publishProgressUpdate: { ReaderProgressPresentationCenter.shared.publish($0) },
+                deviceIdentity: deviceIdentity,
+                remoteSource: source as? ErmaoShared.RemoteComicReaderSource,
+                comicPageServer: source is ErmaoShared.RemoteComicReaderSource
+                    ? IosCompositionKt.createIosComicPageServerPort(
+                        cookieStore: cookieStore,
+                        profile: profile
+                    )
+                    : nil
+            )
+        }
         if exactSourceFormat.readerFormat == .comic {
             let serverPages: [IosCbzPage] = if let onlineBootstrap, !onlineBootstrap.comicPages.isEmpty {
                 onlineBootstrap.comicPages.map {
@@ -493,41 +536,54 @@ final class IosReaderComposition: ObservableObject {
                 } ?? []
             }
             let pages: [IosCbzPage]
+            let localDirection: String?
             if source is ErmaoShared.RemoteComicReaderSource {
                 guard !serverPages.isEmpty else {
                     throw IosReaderFailure(code: .resourceMissing)
                 }
                 pages = serverPages
+                localDirection = nil
             } else {
-                pages = try await localComicPages(
+                (pages, localDirection) = try await localComicPages(
                     resourceID: source.resourceId,
                     namespace: request.context.namespaceKey,
-                    serverHints: serverPages
+                    serverHints: serverPages,
+                    readDirection: onlineBootstrap?.comicAccess?.readingDirection == nil,
+                    password: comicPassword
                 )
             }
-            return .comic(IosComicReaderSession(
-                resourceID: source.resourceId,
-                displayTitle: source.displayTitle,
-                pages: pages,
-                preferences: preferencesStore.load(),
-                preferencesStore: preferencesStore,
-                managedStore: managedStore,
-                progressStore: progressStore,
-                progressCoordination: progressCoordination,
-                remoteSnapshot: sessionRemoteSnapshot,
-                initialTarget: ErmaoShared.PublicKt.decodeReaderLaunchTarget(payload: request.initialTargetPayload),
-                namespaceKey: request.context.namespaceKey,
-                bookID: request.bookID,
-                publishProgressUpdate: { ReaderProgressPresentationCenter.shared.publish($0) },
-                deviceIdentity: deviceIdentity,
-                remoteSource: source as? ErmaoShared.RemoteComicReaderSource,
-                comicPageServer: source is ErmaoShared.RemoteComicReaderSource
-                    ? IosCompositionKt.createIosComicPageServerPort(
-                        cookieStore: cookieStore,
-                        profile: profile
+            let comic = makeComic(pages: pages, localDirection: localDirection)
+            let denied = (result as? ErmaoShared.ReaderBootstrapResultFailure)?.recoverable == false
+            let copies = downloads?.records.filter { $0.namespace == request.context.namespaceKey }
+                .compactMap(\.verifiedSharedArtifact) ?? []
+            let volumes = ErmaoShared.ComicVolumeNavigation(
+                namespace: request.context.downloadRequestContext.namespace_, bookId: request.bookID,
+                resourceId: request.resourceID, available: denied ? [] : onlineBootstrap?.availableResources,
+                artifacts: copies
+            )
+            await comic.bindVolumes(volumes, clientID: localIdentity.clientId)
+            try Task.checkCancellation()
+            comic.bookTitle = onlineBootstrap?.book.title ??
+                downloads?.records.first { $0.namespace == request.context.namespaceKey && $0.resourceID == request.resourceID }?.bookTitle
+            if let downloads {
+                comic.download = { [weak downloads] ids in
+                    downloads?.enqueueVolumes(ids, context: request.context) == true
+                }
+            }
+            if let workManagement {
+                comic.setCover = { [weak self] image in
+                    guard let self, self.downloads?.isCurrent(request.context) != false else { return false }
+                    let upload = try await image.coverUpload()
+                    try Task.checkCancellation()
+                    guard self.downloads?.isCurrent(request.context) != false else { return false }
+                    let result = try await workManagement.uploadCover(
+                        context: request.context.bookManagementContext, bookId: request.bookID,
+                        resourceId: request.resourceID, upload: upload
                     )
-                    : nil
-            ))
+                    return !(result is ErmaoShared.WorkManagementResultFailure)
+                }
+            }
+            return .comic(comic)
         }
         if exactSourceFormat == .pdf {
             let pageTitleHints = if let onlineBootstrap, !onlineBootstrap.pdfPages.isEmpty {
@@ -585,10 +641,7 @@ final class IosReaderComposition: ObservableObject {
             preferencesStore: preferencesStore,
             bookmarkStore: bookmarkStore,
             bookmarkSyncPort: bookmarkSyncPort,
-            bookmarkSyncTarget: ErmaoShared.ReaderBookmarkSyncTarget(
-                serverIdentity: request.context.serverIdentity,
-                resourceId: source.resourceId
-            ),
+            bookmarkSyncTarget: bookmarkSyncTarget,
             remoteSnapshot: sessionRemoteSnapshot,
             initialTarget: ErmaoShared.PublicKt.decodeReaderLaunchTarget(payload: request.initialTargetPayload),
             speechSession: TtsSession(readerSessionId: UUID().uuidString, namespace: namespace,
@@ -601,6 +654,9 @@ final class IosReaderComposition: ObservableObject {
             publishProgressUpdate: { ReaderProgressPresentationCenter.shared.publish($0) },
             deviceIdentity: deviceIdentity
         )
+        if exactSourceFormat.supportsImageBook {
+            reader.imageBookFactory = { book in makeComic(pages: book.pages, localDirection: nil, imageBook: book) }
+        }
         reader.speechChanged = { [weak self, weak reader] in
             guard let reader else { return }
             self?.playbackChanged(reader, request: request)
@@ -639,7 +695,7 @@ final class IosReaderComposition: ObservableObject {
     /// Keep download/validation capability separate from actual reader capability.
     private static func hasCompleteReaderEngine(for sourceFormat: ErmaoShared.ReaderSourceFormat) -> Bool {
         switch sourceFormat {
-        case .epub, .mobi, .azw, .azw3, .prc, .txt, .fb2, .cbz, .zip, .cbr, .rar, .imagedir, .pdf:
+        case .epub, .mobi, .azw, .azw3, .prc, .txt, .fb2, .cbz, .zip, .cbr, .rar, .cb7, .sevenz, .imagedir, .pdf:
             true
         default:
             false
@@ -651,7 +707,7 @@ final class IosReaderComposition: ObservableObject {
         case .epub: "epub-package:1"
         case .txt: "ermao-chapters:1"
         case .fb2: "shuku-fb2-parser-v1"
-        case .cbz, .zip, .cbr, .rar: "libarchive-3.8.9:zip-rar-rar5-read-only"
+        case .cbz, .zip, .cbr, .rar, .cb7, .sevenz: "libarchive-3.8.9+7zip-26.06:read-only"
         case .imagedir: "original-page-set-v1"
         case .pdf: "pdf:source-v1"
         default: IosMobiBook.parserIdentifier
@@ -663,7 +719,7 @@ final class IosReaderComposition: ObservableObject {
         case .epub: "shuku-epub-locator-dom-v5"
         case .txt: "shuku-txt-publication-v3"
         case .fb2: "shuku-fb2-publication-v2"
-        case .cbz, .zip, .cbr, .rar: "shuku-comic-pages-v1"
+        case .cbz, .zip, .cbr, .rar, .cb7, .sevenz: "shuku-comic-pages-v2"
         case .imagedir: "shuku-image-dir-pages-v1"
         case .pdf: "shuku-pdf-pages-v1"
         default: IosMobiPublicationIdentity.normalizationIdentifier
@@ -673,8 +729,10 @@ final class IosReaderComposition: ObservableObject {
     private func localComicPages(
         resourceID: String,
         namespace: String,
-        serverHints: [IosCbzPage]
-    ) async throws -> [IosCbzPage] {
+        serverHints: [IosCbzPage],
+        readDirection: Bool,
+        password: String?
+    ) async throws -> ([IosCbzPage], String?) {
         let publication = try await managedStore.resolve(
             resourceID: resourceID,
             namespace: namespace
@@ -684,7 +742,7 @@ final class IosReaderComposition: ObservableObject {
                 directory: publication.fileURL,
                 expectedResourceID: resourceID
             ).pages
-            return localPages.enumerated().map { index, page in
+            let pages = localPages.enumerated().map { index, page in
                 IosCbzPage(
                     pageIndex: page.pageIndex,
                     resourceHref: page.resourceHref,
@@ -694,19 +752,13 @@ final class IosReaderComposition: ObservableObject {
                     title: serverHints.indices.contains(index) ? serverHints[index].title : page.title
                 )
             }
+            return (pages, nil)
         }
         do {
-            let localPages = try IosCbzArchiveIndex(fileURL: publication.fileURL).pages
-            return localPages.enumerated().map { index, page in
-                IosCbzPage(
-                    pageIndex: page.pageIndex,
-                    resourceHref: page.resourceHref,
-                    mediaType: page.mediaType,
-                    width: page.width,
-                    height: page.height,
-                    title: serverHints.indices.contains(index) ? serverHints[index].title : nil
-                )
-            }
+            let index = try IosCbzArchiveIndex(
+                fileURL: publication.fileURL, pageTitleHints: serverHints, readDirection: readDirection, password: password
+            )
+            return (index.pages, index.readingDirection)
         } catch IosCbzError.limitExceeded {
             throw IosReaderFailure(code: .comicOutOfMemoryRisk)
         } catch IosCbzError.encrypted {
@@ -740,6 +792,9 @@ final class IosReaderBootstrapHost: ObservableObject {
     private var request: IosReaderLaunchRequest
     private var volumeTask: Task<Void, Never>?
     private var preparingVolume = false
+    private var comicPassword: String?
+    private var layoutReader: IosReflowableReaderSession?
+    var rejectedPassword: Bool { comicPassword != nil }
     private unowned let composition: IosReaderComposition
     private var started = false
     private static let logger = Logger(subsystem: "com.ermao.library", category: "MobileReader")
@@ -771,6 +826,7 @@ final class IosReaderBootstrapHost: ObservableObject {
         composition.didStart(self)
         if let retained = composition.reattach(request) {
             attachVolumes(to: retained)
+            bindImageBook(retained)
             state = .ready(.reflowable(retained))
             return
         }
@@ -829,7 +885,9 @@ final class IosReaderBootstrapHost: ObservableObject {
     }
 
     private func open(_ request: IosReaderLaunchRequest) async throws {
-        let session = try await composition.bootstrap(request, streamDescriptor: streamDescriptor)
+        let session = try await composition.bootstrap(
+            request, streamDescriptor: streamDescriptor, comicPassword: comicPassword
+        )
         if Task.isCancelled {
             await close(session)
             throw CancellationError()
@@ -856,8 +914,65 @@ final class IosReaderBootstrapHost: ObservableObject {
             if case .failed(let code) = phase { throw IosReaderFailure(code: code) }
         }
         if !preparingVolume, case .reflowable(let reader) = session { attachVolumes(to: reader) }
+        if case .comic(let comic) = session {
+            comic.switchVolume = { [weak self, weak comic] volume, fromStart in
+                guard let self, let comic else { return }
+                await self.changeVolume(from: comic, to: volume, fromStart: fromStart)
+            }
+        }
+        if case .reflowable(let reader) = session { bindImageBook(reader) }
         state = .ready(session)
     }
+
+    private func bindImageBook(_ reader: IosReflowableReaderSession) {
+        guard reader.imageBookFactory != nil else { return }
+        reader.changeLayout = { [weak self, weak reader] in
+            guard let self, let reader, !closed,
+                  case .ready(.reflowable(let current)) = state, current === reader else { throw CancellationError() }
+            guard let comic = try await reader.imageBookSession() else { return false }
+            guard !closed else { try await comic.close(); throw CancellationError() }
+            layoutReader = reader
+            comic.changeLayout = { [weak self, weak comic] in
+                guard let self, let comic, let reader = layoutReader, !closed,
+                      case .ready(.comic(let visible)) = state, comic === visible else { throw CancellationError() }
+                let image = comic.imageLocator
+                try await comic.close()
+                guard !closed else { throw CancellationError() }
+                reader.resumeEbook(at: image)
+                layoutReader = nil
+                state = .ready(.reflowable(reader))
+                return true
+            }
+            state = .ready(.comic(comic))
+            return true
+        }
+    }
+
+    private func changeVolume(from current: IosComicReaderSession, to volume: ErmaoShared.ComicVolume, fromStart: Bool) async {
+        guard !closed, case .ready(.comic(let visible)) = state, visible === current,
+              let navigation = current.volumes,
+              volume.resourceId == navigation.previous?.resourceId || volume.resourceId == navigation.next?.resourceId,
+              let downloads = composition.downloads, downloads.isCurrent(request.context) else { return }
+        let record = navigation.offline ? downloads.records.first {
+            $0.namespace == request.context.namespaceKey && $0.resourceID == volume.resourceId &&
+                $0.verifiedSharedArtifact?.localReference == volume.artifact?.localReference
+        } : nil
+        let target = volume.target(fromStart: fromStart).map { ErmaoShared.PublicKt.encodeReaderLaunchTarget(target: $0) }
+        state = .loading
+        await close(.comic(current))
+        guard !closed, downloads.isCurrent(request.context) else { return }
+        request = IosReaderLaunchRequest(
+            context: request.context, bookID: request.bookID, resourceID: volume.resourceId,
+            displayTitle: volume.title, managedDownloadRecordID: record?.id, initialTargetPayload: target
+        )
+        localRequest = nil
+        comicPassword = nil
+        streamDescriptor = nil
+        missingArtifactRebuildAttempted = false
+        started = false
+        await start()
+    }
+
 
     private func attachVolumes(to reader: IosReflowableReaderSession) {
         guard reader.supportsTextDirectionPreferences, !request.bookID.isEmpty,
@@ -921,7 +1036,12 @@ final class IosReaderBootstrapHost: ObservableObject {
         do {
             switch session {
             case .reflowable(let value): try await value.close()
-            case .comic(let value): try await value.close()
+            case .comic(let value):
+                try await value.close()
+                if let reader = layoutReader {
+                    layoutReader = nil
+                    try await reader.close()
+                }
             case .pdf(let value): try await value.close()
             }
         } catch {
@@ -1018,6 +1138,7 @@ final class IosReaderBootstrapHost: ObservableObject {
         volumeTask?.cancel()
         await volumeTask?.value
         volumeTask = nil
+        comicPassword = nil
         transitionTask?.cancel()
         await transitionTask?.value
         transitionTask = nil
@@ -1029,8 +1150,19 @@ final class IosReaderBootstrapHost: ObservableObject {
         composition.didClose(self)
     }
 
+    func unlock(_ password: String) async {
+        guard case .failure(.comicArchiveEncrypted) = state, !password.isEmpty else { return }
+        comicPassword = password
+        await retry()
+    }
+
     func retry() async {
         guard !closed else { return }
+        if case .ready(.comic(let comic)) = state {
+            state = .loading
+            await close(.comic(comic))
+            guard !closed else { return }
+        }
         state = .loading
         do { try await open(localRequest ?? request) }
         catch is CancellationError { await shutdown() }
@@ -1073,6 +1205,8 @@ struct IosReaderBootstrapView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @StateObject private var host: IosReaderBootstrapHost
+    @State private var archivePassword = ""
+    @FocusState private var passwordFocused: Bool
 
     init(request: IosReaderLaunchRequest, composition: IosReaderComposition) {
         _host = StateObject(wrappedValue: composition.makeHost(request: request))
@@ -1122,10 +1256,27 @@ struct IosReaderBootstrapView: View {
                     IosReflowableReaderView(session: value, onRetry: { Task { await host.retry() } })
                         .id(value.resourceID)
                 case .comic(let value):
-                    IosComicReaderView(session: value, onRetry: { Task { await host.retry() } })
+                    IosComicReaderView(session: value, onRetry: { Task { await host.retry() } }).id(value.resourceID)
                 case .pdf(let value):
                     IosPdfReaderView(session: value, onRetry: { Task { await host.retry() } })
                 }
+            case .failure(.comicArchiveEncrypted):
+                VStack(spacing: 16) {
+                    Image(systemName: "lock").font(.largeTitle)
+                    Text("reader.comic.unlock").font(.headline)
+                    Text(LocalizedStringKey(host.rejectedPassword ? "reader.comic.password.error" : "reader.comic.password.hint"))
+                        .multilineTextAlignment(.center)
+                    SecureField("reader.comic.password", text: $archivePassword)
+                        .focused($passwordFocused).textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("comic-password")
+                        .onSubmit { unlock() }
+                    Button("reader.comic.unlock", action: unlock)
+                        .buttonStyle(.borderedProminent).disabled(archivePassword.isEmpty)
+                        .accessibilityIdentifier("comic-unlock")
+                    Button("common.close") { dismiss() }
+                }
+                .padding(24)
+                .onAppear { passwordFocused = true }
             case .failure(let code):
                 VStack(spacing: 16) {
                     Image(systemName: "exclamationmark.triangle").font(.largeTitle)
@@ -1141,5 +1292,11 @@ struct IosReaderBootstrapView: View {
         }
         .task { await host.start() }
         .onDisappear { Task { await host.shutdown() } }
+    }
+
+    private func unlock() {
+        let password = archivePassword
+        archivePassword = ""
+        Task { await host.unlock(password) }
     }
 }

@@ -41,6 +41,7 @@ from app.infrastructure.comic_archives import (
     ComicArchiveMultiVolumeError,
     open_comic_archive,
 )
+from app.infrastructure.comic_images import needs_portable_image, portable_comic_image
 from app.schemas.responses import fail
 
 logger = logging.getLogger(__name__)
@@ -1401,6 +1402,40 @@ def small_cover_response(
     return _small_cover_response(path, request, user_id, settings)
 
 
+def _comic_memory_response(
+    data: bytes, media_type: str | None, name: str, modified: float,
+    request: Request, user_id: str, *, portable: bool,
+) -> Response:
+    # Decrypted bytes are scoped to the request. Neither thumbnails nor
+    # data-saver pages from this path enter the persistent variant cache.
+    request.state.user_id = user_id
+    variant = COMIC_PAGE_ORIGINAL_VARIANT
+    if _comic_page_image_variant(request) == COMIC_PAGE_DATA_SAVER_VARIANT:
+        reduced = _comic_page_webp_bytes(data)
+        if reduced is not None:
+            data = reduced
+            name = _webp_page_name(name)
+            media_type = COMIC_PAGE_DATA_SAVER_MEDIA_TYPE
+            variant = COMIC_PAGE_DATA_SAVER_VARIANT
+    if portable and needs_portable_image(media_type):
+        try:
+            data = portable_comic_image(data)
+        except (OSError, ValueError, UnidentifiedImageError) as error:
+            capture_exception(error)
+            return _reader_policy_error(
+                ReaderSafetyRuleId.COMIC_PAGE_DECODE_FAILURE, "无法读取此页", status_code=422
+            )
+        media_type = "image/png"
+        name = Path(name).with_suffix(".png").name
+    return _with_comic_page_variant_header(
+        _bytes_response(
+            data, request, media_type or "application/octet-stream", name,
+            mtime=modified, extra=f"{name}:{variant}",
+        ),
+        variant,
+    )
+
+
 def send_comic_page_file(
     path: Path | None,
     request: Request,
@@ -1409,7 +1444,17 @@ def send_comic_page_file(
     media_type: str | None = None,
     route: str = "volume-page",
     asset_id: str | None = None,
+    *, portable: bool = False,
 ) -> Response:
+    if portable and needs_portable_image(media_type):
+        loaded = _read_regular_file(path)
+        if loaded is None:
+            return fail("页面不存在", status_code=404)
+        resolved, stat, data = loaded
+        return _comic_memory_response(
+            data, media_type, resolved.name, stat.st_mtime, request, user_id,
+            portable=True,
+        )
     return _send_comic_page_file(
         path,
         request,
@@ -1430,7 +1475,27 @@ def send_comic_page_zip_entry(
     media_type: str | None = None,
     route: str = "volume-page-zip",
     asset_id: str | None = None,
+    *, password: str | None = None, portable: bool = False,
 ) -> Response:
+    if password or (portable and needs_portable_image(media_type)):
+        resolved = _revalidate_regular_file(archive_path)
+        if resolved is None or not entry_name:
+            return fail("页面不存在", status_code=404)
+        try:
+            with open_comic_archive(resolved, password=password) as archive:
+                data = archive.read(entry_name)
+        except ComicArchiveEncryptedError as error:
+            capture_exception(error, persist=False)
+            return fail("密码不正确，请重试", status_code=422, code="COMIC_PASSWORD_INVALID")
+        except (KeyError, OSError, ComicArchiveError) as error:
+            capture_exception(error)
+            return _reader_policy_error(
+                ReaderSafetyRuleId.COMIC_PAGE_DECODE_FAILURE, "无法读取此页", status_code=422
+            )
+        return _comic_memory_response(
+            data, media_type, Path(entry_name).name, resolved.stat().st_mtime,
+            request, user_id, portable=portable,
+        )
     return _send_comic_page_zip_entry(
         archive_path,
         entry_name,

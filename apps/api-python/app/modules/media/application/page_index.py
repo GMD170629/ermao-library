@@ -6,8 +6,9 @@ import hashlib
 import json
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Literal, Protocol
 
+from app.contracts.comic_formats import COMIC_ARCHIVE_FORMATS
 from app.core.natural_sort import natural_sort_key
 
 
@@ -44,6 +45,8 @@ class ResourcePageSource:
     sort_key: str | None
     mtime_ns: int = 0
     ctime_ns: int = 0
+    reading_direction: Literal["ltr", "rtl"] | None = None
+    password_required: bool = False
 
 
 @dataclass(frozen=True)
@@ -84,7 +87,8 @@ class ResolvedResourcePageIndex:
 
 class ComicArchivePageReader(Protocol):
     def read(
-        self, resource_id: str, source: ResourcePageSource
+        self, resource_id: str, source: ResourcePageSource,
+        *, password: str | None = None, verify_password: bool = False,
     ) -> tuple[tuple[ResourcePageUnit, ...], ResourcePageSource]: ...
 
 
@@ -101,15 +105,17 @@ class ReadOnlyResourcePageIndex:
     def execute(
         self,
         projection: ResourcePageIndexProjection,
+        *, password: str | None = None, verify_password: bool = False,
     ) -> ResolvedResourcePageIndex:
         sources = projection.sources
         if (
-            projection.resource_format in {"CBZ", "ZIP", "CBR", "RAR"}
+            projection.resource_format in COMIC_ARCHIVE_FORMATS
             and (archive_source := projection.comic_source()) is not None
             and self._archive_pages is not None
         ):
             pages, current_source = self._archive_pages.read(
-                projection.resource_id, archive_source
+                projection.resource_id, archive_source,
+                password=password, verify_password=verify_password,
             )
             sources = tuple(
                 current_source if source.id == current_source.id else source

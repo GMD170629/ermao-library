@@ -7,8 +7,10 @@ import {
   type ReaderCommand
 } from '@shuku/reader-core';
 import { ComicReaderAdapter } from './comic-adapter';
+import { comicPageResolver } from './comic-locator';
 import { readerSafetyFailure } from '../security/reader-safety-policy';
 import comicFixture from '../../../../../../packages/reader-contracts/fixtures/reader-v5/comic.json';
+import comicLocators from '../../../../../../packages/reader-contracts/fixtures/comic-locator-v1.json';
 
 const COMIC_REVISION = `sha256:${'a'.repeat(64)}`;
 
@@ -442,6 +444,61 @@ test('comic navigation promotes immediately while the native image is still load
   assert.deepEqual(locationPages, [1]);
   adapter.dispose();
 });
+
+for (const sample of comicLocators.cases) {
+  test(`comic startup and bookmark jumps resolve the same physical page · ${sample.id}`, async () => {
+    const { pageCount } = comicLocators;
+    const initialPages = Array.from({ length: pageCount }, (_, pageIndex) => ({
+      pageIndex, resourceHref: `pages/${pageIndex}`, mimeType: 'image/jpeg', width: 600, height: 900
+    }));
+    const resolvePage = comicPageResolver(initialPages);
+    const adapter = new ComicReaderAdapter({
+      container: new FakeElement(new FakeDocument()) as unknown as HTMLElement,
+      revision: COMIC_REVISION,
+      initialPages,
+      resolvePage
+    });
+    const signal = new AbortController().signal;
+    const position = {
+      locator: {
+        href: sample.href, type: 'image/jpeg',
+        locations: { progression: 0, ...(sample.position ? { position: sample.position } : {}) }
+      },
+      // An unrelated page label and percent must never drive a restore.
+      presentation: comicFixture.position.presentation
+    };
+    assert.equal(resolvePage(position)?.bookmarkId ?? null, sample.bookmarkId);
+    const changes: number[] = [];
+    adapter.subscribe((event) => {
+      if (event.type === 'location-changed' && event.location.kind === 'comic') changes.push(event.location.pageIndex);
+    });
+    try {
+      const opening = adapter.open({
+        sessionId: 'comic-session', operation: operation(1, 'bootstrap'), signal,
+        source: {
+          bookId: 'book-1', kind: 'comic', sourceFormat: 'cbz', comicManifestUrl: '/manifest',
+          comicPageUrlTemplate: '/pages/{pageIndex}', contentUrl: '/comic', resourceId: 'resource-1', totalPages: pageCount
+        },
+        initialLocation: null, initialPosition: position, preferences: DEFAULT_READER_PREFERENCES
+      });
+      if (sample.pageIndex === null) {
+        await assert.rejects(opening, /LOCATION_RESTORE_FAILED/);
+        const retry = await adapter.execute({ type: 'retry' }, { operation: operation(2), signal });
+        assert.equal(retry.accepted, false);
+        assert.deepEqual(changes, []);
+        return;
+      }
+      await opening;
+      assert.deepEqual(changes, [sample.pageIndex]);
+      await adapter.execute({ type: 'first' }, { operation: operation(2), signal });
+      const result = await adapter.execute({ type: 'go-to-position', position }, { operation: operation(3), signal });
+      assert.equal(result.accepted, true);
+      assert.equal(adapter.getViewModel().currentPage, sample.pageIndex);
+    } finally {
+      adapter.dispose();
+    }
+  });
+}
 
 test('comic adapter restores the standard one-based Locator position without presentation fallback', async () => {
   const ownerDocument = new FakeDocument();

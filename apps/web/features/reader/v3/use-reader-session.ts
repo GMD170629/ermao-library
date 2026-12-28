@@ -239,7 +239,8 @@ export function useReaderSession({
       // but neither is a user navigation and neither may become a mutation.
       if (
         event.type === 'location-changed'
-        && event.operation.kind !== 'preferences'
+        && event.cause !== 'layout'
+        && (event.operation.kind !== 'preferences' || event.cause === 'scroll')
         && (event.operation.kind !== 'bootstrap' || adapterReady)
       ) {
         if (event.position) callbacksRef.current.onLocationChange(event.location, event.percent, event.position);

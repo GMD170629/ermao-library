@@ -94,6 +94,8 @@ _EXTENSIONS = frozenset(
         "cbr",
         "zip",
         "rar",
+        "cb7",
+        "7z",
         "mp3",
         "m4a",
         "m4b",

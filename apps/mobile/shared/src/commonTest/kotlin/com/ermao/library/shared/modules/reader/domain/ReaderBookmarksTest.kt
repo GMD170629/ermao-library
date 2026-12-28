@@ -38,17 +38,22 @@ class ReaderBookmarksTest {
     }
 
     @Test
-    fun remoteCollectionMergesOnlyWithoutPendingLocalChanges() {
-        assertEquals(listOf(first, second), mergeReaderBookmarks(listOf(first), listOf(second), false))
-        assertEquals(listOf(first), mergeReaderBookmarks(listOf(first), listOf(second), true))
+    fun pendingEditsOverrideOnlyTheAffectedRemoteEntries() {
+        val remote = listOf(first, second)
+        val removed = ReaderBookmarkSnapshot(emptyList(), listOf(first.id))
+        assertEquals(listOf(second), removed.reconcile(remote).bookmarks)
+        val added = ReaderBookmarkSnapshot(listOf(first), listOf(first.id))
+        assertEquals(remote, added.reconcile(listOf(second)).bookmarks)
+        val confirmed = ReaderBookmarkSnapshot(remote)
+        assertEquals(listOf(second), confirmed.reconcile(listOf(second)).bookmarks)
     }
 
     @Test
-    fun newerMutationReplacesWholePendingSnapshot() {
-        assertEquals(
-            listOf(second),
-            replacePendingReaderBookmarkSnapshot(listOf(first), listOf(second)),
-        )
+    fun oldPendingSnapshotIsACompleteReplacementEvenWhenEmpty() {
+        for (entries in listOf(listOf(second), emptyList())) {
+            val pending = ReaderBookmarkSnapshot(entries, pendingIds = null)
+            assertEquals(pending, pending.reconcile(listOf(first)))
+        }
     }
 
     @Test

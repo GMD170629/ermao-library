@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ermao_archive_jni LANGUAGES C)
+project(ermao_archive_jni LANGUAGES C CXX)
 
 set(ERMAO_ARCHIVE_CORE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../../native/archive-core")
 set(ERMAO_ARCHIVE_BUILD_TESTS OFF CACHE BOOL "" FORCE)

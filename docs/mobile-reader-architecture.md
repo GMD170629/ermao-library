@@ -192,6 +192,15 @@ it, the client reports `LOCATION_RESTORE_FAILED` and does not repair or overwrit
 the saved value. A newer remote write never moves an already open Reader; it is
 considered on the next entry.
 
+For comics, restoration and bookmark jumps use the same physical page lookup.
+Match the Locator href in the active reading order after removing the query and
+fragment. When the link no longer matches, a valid one-based
+`locations.position` may identify the page. This also supports Android Readium
+links containing only `locations.progression`. The layout direction, spread
+and displayed percentage do not determine the target. An unsuccessful lookup
+leaves the saved position intact. Restoring a server snapshot records its
+revision locally without publishing a new position.
+
 ## 9. Local persistence
 
 Reader v5 uses a new local persistence namespace. No v4 progress, pending
@@ -576,6 +585,147 @@ and can be saved as a separate note. The library list omits Locators. Opening a
 note loads its resource and checks the source edition before placing a mark.
 A changed edition leaves the original quote and comment available for reading,
 export and an explicit search for the passage.
+
+Bookmarks use the Reader v5 `ReaderPositionReport`. Local state is isolated by
+`serverIdentity + userId + resourceId + assetId + contentFingerprint`. The engine
+Locator and its independent presentation travel together. Each comic page has
+one bookmark identity derived from its reading-order href and zero-based index.
+Different Locator encodings for the same page resolve to that identity. See
+`packages/reader-contracts/fixtures/comic-locator-v1.json` and
+`packages/reader-contracts/fixtures/comic-bookmarks-v1.json`.
+
+Before uploading, persist the local collection and the IDs changed on this
+device together. An ID can remain pending after its bookmark is removed, even
+when the collection is empty. A fresh GET supplies all untouched entries. Apply
+local changes only to the pending IDs so a stale cache cannot restore a remote
+deletion. The mobile clients share this behavior in KMP. A legacy mobile
+snapshot with a pending whole set but no per-ID history retains its original
+replacement semantics until acknowledged.
+
+GET and PUT return a collection ETag. Send it in `If-Match` on the next
+whole-set PUT. A 412 response leaves the server collection unchanged. Reload
+the collection, reapply pending edits and retry. Older clients can still PUT
+without a precondition. With an older server, refresh before writing when
+possible. Keep one write in flight per reader and clear pending state only for
+the snapshot it acknowledged. Offline edits remain visible as pending until
+synchronization succeeds.
+
+### Comic layout, previews and volume changes
+
+The device preference namespace also holds per-book comic overrides. Volumes
+of a book share flow, manual direction, wide-page treatment and margin trimming.
+Portrait and landscape have independent spread and fit settings. Forced single
+pages belong to the volume. Reset clears the current book's overrides along
+with the existing device reset. Direction falls back to the volume's explicit
+ComicInfo declaration, then the device default. On first resume inside a long
+image, a reader with no book override can start continuous scrolling without
+persisting that choice.
+
+The page index, reading-order href and bookmark ID refer to the original image.
+A wide-page half, a cropped region or a forced single changes only presentation.
+KMP maps logical indices to archive entries before the native decoder reads
+bytes. Both native readers and the service use the cases in
+`packages/reader-contracts/fixtures/comic-archive-v1.json`. The Web and KMP
+layout and scroll cases live in `comic-presentation-v1.json` in the same directory.
+
+In continuous mode the Locator's local progression is the visible top edge
+within the displayed image divided by the image height. Restore it after
+measurement. The display percentage accounts for the visible viewport so a
+single tall image reaches completion at its bottom. Resizing, restoring and
+previewing a page do not publish reading progress. Only a committed selection
+changes the current location. Online previews use the versioned preview
+endpoint. A local publication reads previews from its own page resources.
+
+Adjacent volumes follow the authorized same-book comic order. Offline native
+sessions use verified downloads from the active account. Lookahead checks the
+next volume's pending progress online or its local position offline. When
+skipping finished volumes it also checks the preceding candidate and advances
+past completed neighbours. Only declared resource indices identify duplicate
+volumes. Filtering keeps the full contents list intact. Downloading subsequent
+volumes uses the same order and the account download manager. Lookahead never
+opens the volume or writes progress. Continue uses normal startup priority and
+Start from beginning explicitly targets original page zero.
+
+### Comic page tools and reading controls
+
+Vertical paging keeps a discrete display unit. Continuous strips use their
+own inset and gap. A long-image step uses the shared viewport fraction, and
+backwards navigation to a preceding image may target a local progression of
+1 before dimensions are known. Clamp the displayed offset to the last visible
+screen after measurement. A temporary pair keeps both sides of an existing
+spread. Neither a swapped pair nor a page effect changes the archive order.
+
+Tap layouts and source rectangles use the shared examples in
+`packages/reader-contracts/fixtures/comic-enhancements-v1.json`. A local
+selection refines the page's existing bookmark. It stores a normalized source
+rectangle as `xywh=percent:x,y,width,height` in the Readium Locator's
+`locations.fragments`. The bookmark ID and creation time stay stable across
+renaming and reselection. Closing the focused view returns to the source
+page. The v5 service continues to transport the opaque Locator.
+
+Auto reading starts only on user action. Wait for the visible page or spread,
+pause for failed pages, touch or backgrounding, and stop at the end. A saver
+response may already contain the original. Use the delivered variant and
+share the original across current-page actions. During rapid paging, give
+the current display priority over adjacent preloads, release off-screen
+requests and reject stale callbacks. Display corrections affect page pixels
+only. Saving and sharing use the original. Cover changes use the existing
+resource cover operation after confirmation.
+
+### Panels, recognition and translation
+
+Guided reading and text selection use the whole source image, including both
+sides of a split page. A panel is a normalized rectangle on its physical page.
+The detector uses horizontal and vertical gutters, follows the current reading
+direction within rows and returns the whole page if there is no clear split.
+See `packages/reader-contracts/fixtures/comic-panels-v1.json`. Leaving a panel
+keeps its page. A panel step within the same image does not create a new page.
+
+Web uses locally served Tesseract assets. Android uses ML Kit and iOS uses
+Vision. Recognition operates on the selected pixels. Readers can edit and
+copy the result. Translation uses the device provider when available. Only
+the explicit external translation action opens the selected text in a browser.
+The image and recognized text stay out of progress and bookmarks.
+
+### Image-only EPUB and MOBI
+
+The existing ebook entry opens the protected publication. On request, inspect
+its reading order for visible text and referenced images. A comic session
+borrows the publication and uses its original image resources. Returning to
+the ebook releases the comic navigator. No server-side comic rendition or
+second download is required.
+
+A picture Locator uses the original spine href, image media type and one-based
+physical `locations.position`. Several pictures can share the same href.
+`locations.progression` remains the reading line within that image.
+`locations.chapterProgression` is the zero-based ordinal within its chapter
+divided by the number of images in that chapter. Only the latter value is used
+to position the reflowable navigator. Keep the exact picture through initial
+layout and reflow until a real navigation occurs. KMP and Web use the cases in
+`packages/reader-contracts/fixtures/comic-image-books-v1.json`.
+
+### Archives and offline volumes
+
+Scan, manifest and page requests cover CBZ/ZIP, CBR/RAR and CB7/7z. Nested
+archives have a natural page order and a child-volume title separated by
+`!/`. The Locator stays `pages/{index}`. A ZIP or RAR password belongs to one
+reader opening. Online manifest and page requests send its base64-encoded
+UTF-8 bytes in `X-Comic-Password`. Never put it in a URL or the position.
+API responses distinguish a missing password from a rejected one. The native
+clients open downloaded originals through the same archive core. The iOS build
+links the core and registered codecs built from source by CMake. The sample
+archives in `packages/reader-contracts/fixtures/comic-containers` are shared
+by the service, native archive tests and device readers.
+
+The page endpoint supports `portable=true` for AVIF/HEIC/HEIF display. Page
+actions that need original bytes use the unconverted image. A Web offline
+copy is opt-in and belongs to the current server, user, authorization epoch,
+resource and revision. Stage the manifest and verified images in IndexedDB.
+A protected volume stores encrypted bytes. Publish only a complete copy.
+The Service Worker caches the reader shell and static assets separately.
+Only a prepared shell supports cold startup. Explicit server denials remain
+authoritative. After reconnect, the usual Reader v5 queue synchronizes local
+changes. Removing a copy leaves progress and bookmarks intact.
 
 ## 14. EPUB progress recovery and detail projection
 

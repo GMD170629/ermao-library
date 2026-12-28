@@ -9,10 +9,12 @@ import {
   type ReaderPositionReport
 } from '@shuku/reader-core';
 import { ReaderActionSheet } from '../ui/reader-action-sheet';
-import { LoaderCircle, RotateCcw } from 'lucide-react';
+import { LoaderCircle, LockKeyhole, RotateCcw, X } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { readerVolumes, useReaderVolumes } from './use-reader-volumes';
 import { useReaderJourney, type ReaderJourneyControls } from './use-reader-journey';
+import { emitReaderDebug, getReaderRuntime } from '../../../lib/reader';
+import { currentReaderServerIdentity } from '../../../lib/reader/v5-storage';
 import { readerSpeech } from './reader-speech';
 import type { ReadiumWebReaderAdapter } from './adapters/readium-adapter';
 import { useSyncExternalStore, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -22,6 +24,9 @@ import { pdfChapterTargets } from './direct-page-target';
 import { useReaderNotebook } from './use-reader-notebook';
 import { useReaderBookmarks } from './use-reader-bookmarks';
 import { readerBookmarkId, removeReaderBookmark, toggleReaderBookmark, type ReaderBookmark } from './bookmarks';
+import type { ComicReaderAdapter } from './adapters/comic-adapter';
+import { IMAGE_BOOK_TEMPLATE, type ImageBook } from './adapters/image-book';
+import { comicPageResolver } from './adapters/comic-locator';
 import { flattenReadiumNavigationEntries } from './adapters/readium-navigation';
 import { locationExtra, locationProgress, preferencesToReaderSettings, readerSettingsToPreferences } from './presentation';
 import { useReaderSession } from './use-reader-session';
@@ -29,6 +34,8 @@ import { isReaderInteractiveAdapter, type ReaderAdapterInputIntent } from './ada
 import { I18nText } from '@/i18n/provider';
 import { useI18n as useAttributeI18n } from '@/i18n/provider';
 import { projectReadiumEffectivePreferences } from './adapters/readium-presentation';
+import { COMIC_RESOURCE_CHANGED } from './adapters/comic-model';
+import { readComicSinglePages, toggleComicSinglePage } from '../../../lib/reader-device-preferences';
 import { currentAuthorizationVersion } from '../../../lib/user-preferences';
 import {
   OriginalPublicationStoreError,
@@ -44,6 +51,7 @@ type ReaderEngineRuntimeProps = {
   effectivePreferences: ReaderPreferences;
   onPreferencesChange: (preferences: ReaderPreferences) => void;
   onResetPreferences: () => void | Promise<void>;
+  onChangeLayout?: (book: ImageBook | null, position: ReaderPositionReport | null) => void;
   onPositionChange: (position: ReaderPositionReport) => void;
   onBack: () => void;
   onRetry: () => void;
@@ -77,6 +85,8 @@ function bootstrapNavigationItems(bootstrap: ReaderBootstrap, pageCount: number 
 }
 
 function readerErrorMessage(code: string | undefined, translate: (source: string) => string) {
+  if (code === COMIC_RESOURCE_CHANGED) return translate('本卷内容已更新，请刷新卷册。');
+  if (code === 'LOCATION_RESTORE_FAILED') return translate('无法恢复上次的阅读位置。原进度已保留，请重试。');
   if (code === 'UNAUTHORIZED') return translate('在线阅读失败：登录凭据已失效。');
   if (code === 'FORBIDDEN') return translate('在线阅读失败：服务器拒绝访问。');
   if (code === 'PUBLICATION_NOT_FOUND' || code === 'PUBLICATION_RESOURCE_NOT_FOUND') return translate('服务器未提供所请求的阅读资源。');
@@ -163,6 +173,7 @@ export function ReaderEngineRuntime({
   effectivePreferences,
   onPreferencesChange,
   onResetPreferences,
+  onChangeLayout,
   onPositionChange,
   onBack,
   onRetry,
@@ -191,6 +202,39 @@ export function ReaderEngineRuntime({
   noteRef.current = beginNote;
   useEffect(() => { onExploring?.(Boolean(visit.origin || footnote)); }, [onExploring, visit.origin, footnote]);
   const [adapter, setAdapter] = useState<ReaderAdapter | null>(null);
+  const comicScope = useMemo(() => ({ bookId: bootstrap.resource.bookId, resourceId: bootstrap.resource.id }),
+    [bootstrap.resource.bookId, bootstrap.resource.id]);
+  const [initialSingles] = useState(() => bootstrap.readerType === 'comic' ? readComicSinglePages(bootstrap.userId, comicScope) : []);
+  const resolvePage = useMemo(() => bootstrap.readerType === 'comic' ? comicPageResolver(bootstrap.pages) : undefined,
+    [bootstrap.readerType, bootstrap.pages]);
+  const [singlePages, setSinglePages] = useState(initialSingles);
+  useEffect(() => {
+    if (bootstrap.readerType !== 'comic' || !adapter || !('setSinglePages' in adapter) || typeof adapter.setSinglePages !== 'function') return;
+    const apply = adapter.setSinglePages.bind(adapter);
+    const sync = () => {
+      const updated = readComicSinglePages(bootstrap.userId, comicScope);
+      setSinglePages(updated);
+      apply(updated);
+    };
+    window.addEventListener('storage', sync);
+    window.addEventListener('shuku:reader-device-preferences-changed', sync);
+    return () => {
+      window.removeEventListener('storage', sync);
+      window.removeEventListener('shuku:reader-device-preferences-changed', sync);
+    };
+  }, [adapter, bootstrap.readerType, bootstrap.userId, comicScope]);
+
+  const toggleSingle = useCallback((page: number) => {
+    if (!adapter || !('setSinglePages' in adapter) || typeof adapter.setSinglePages !== 'function') return;
+    try {
+      const updated = toggleComicSinglePage(bootstrap.userId, comicScope, page);
+      setSinglePages(updated);
+      adapter.setSinglePages(updated);
+    } catch {
+      onStorageWarning(i18nAttribute('无法在本机保存组页方式，请检查浏览器存储空间。'));
+    }
+  }, [adapter, bootstrap.userId, comicScope, i18nAttribute, onStorageWarning]);
+
   const [adapterLoadErrorCode, setAdapterLoadErrorCode] = useState('');
   const [passwordReason, setPasswordReason] = useState<'need-password' | 'incorrect-password' | null>(null);
   const [password, setPassword] = useState('');
@@ -278,11 +322,18 @@ export function ReaderEngineRuntime({
         created = adapterModule.createComicAdapter({
           container,
           revision: bootstrap.comicRevision,
+          pageUrl: bootstrap.source.kind === 'reflowable'
+            ? (_, index) => IMAGE_BOOK_TEMPLATE.replace('{pageIndex}', String(index)) : undefined,
+          request: bootstrap.comicRequest,
+          singlePages: initialSingles,
+          titles: { book: bootstrap.book.title, volume: bootstrap.resource.title },
+          resolvePage,
           onInputIntent: handleAdapterInputIntent,
-          onEndOfResource: openNextResource,
+          onEndOfResource: () => shellEventsRef.current?.showControls(),
           initialPages: bootstrap.pages.map((page) => ({
             pageIndex: page.pageIndex,
             resourceHref: page.resourceHref,
+            chapterProgression: page.chapterProgression,
             title: page.title ?? undefined,
             mimeType: page.mimeType ?? undefined,
             width: page.width ?? undefined,
@@ -324,7 +375,7 @@ export function ReaderEngineRuntime({
       if (created) void created.dispose();
       container.replaceChildren();
     };
-  }, [bootstrap, container, onOriginalProgress, journey]);
+  }, [bootstrap, container, onOriginalProgress, journey, i18nAttribute, onStorageWarning, resolvePage, initialSingles]);
 
   const session = useReaderSession({
     adapter,
@@ -345,8 +396,8 @@ export function ReaderEngineRuntime({
     }
   });
   const ready = session.state.lifecycle === 'ready';
-  const { bookmarks, persistBookmarks, status: bookmarkStatus, undoBookmark, retryBookmarks } = useReaderBookmarks(
-    bootstrap, bootstrap.readerType !== 'reflowable' || ready, readium?.supportsBookmark
+  const { bookmarks: rawBookmarks, persistBookmarks, status: bookmarkStatus, undoBookmark, retryBookmarks } = useReaderBookmarks(
+    bootstrap, bootstrap.readerType !== 'reflowable' || ready, readium?.supportsBookmark, resolvePage
   );
   useEffect(() => {
     if (!ready || !originalReady) return;
@@ -356,6 +407,43 @@ export function ReaderEngineRuntime({
   useEffect(() => {
     if (ready && !preparing && bootstrap.initialPosition) remember(bootstrap.initialPosition);
   }, [ready, preparing, bootstrap.initialPosition, remember]);
+  const [checkingImages, setCheckingImages] = useState(false);
+  const [layoutMessage, setLayoutMessage] = useState('');
+  const inspection = useRef<AbortController | null>(null);
+  useEffect(() => () => { inspection.current?.abort(); }, [adapter]);
+  const layoutAction = onChangeLayout && bootstrap.source.kind === 'reflowable'
+    && ['epub', 'mobi', 'azw', 'azw3', 'prc'].includes(bootstrap.source.sourceFormat)
+    ? {
+        busy: checkingImages,
+        message: layoutMessage,
+        switchLayout: async () => {
+          if (!ready || inspection.current) return;
+          if (bootstrap.readerType === 'comic') {
+            onChangeLayout(null, session.state.position);
+            return;
+          }
+          if (!readium) return;
+          const controller = new AbortController();
+          inspection.current = controller;
+          setCheckingImages(true);
+          setLayoutMessage('');
+          try {
+            const book = await readium.imageBook(controller.signal);
+            if (controller.signal.aborted) { book?.release(); return; }
+            if (!book) {
+              setLayoutMessage(i18nAttribute('这本书不是纯图片书，已保留电子书布局。'));
+              return;
+            }
+            if (readerSpeech.current()?.resourceId === bootstrap.resource.id) readerSpeech.stop();
+            onChangeLayout(book, session.state.position);
+          } catch {
+            if (!controller.signal.aborted) setLayoutMessage(i18nAttribute('无法读取书中图片，请重试。'));
+          } finally {
+            inspection.current = null;
+            if (!controller.signal.aborted) setCheckingImages(false);
+          }
+        }
+      } : undefined;
   const toggleSpeech = useCallback(() => {
     if (journey.state.origin) return;
     if (speech?.status === 'paused') readerSpeech.resume();
@@ -464,16 +552,16 @@ export function ReaderEngineRuntime({
   const bookmarkPosition = useMemo(() => currentPosition && ready && readium?.reflowable
     ? readium.bookmarkPosition(currentPosition) : currentPosition, [ready, readium, currentPosition]);
   const existingBookmark = useMemo(() => {
-    const currentId = readerBookmarkId(currentPosition);
-    const sentenceId = readerBookmarkId(bookmarkPosition);
+    const currentId = readerBookmarkId(currentPosition, resolvePage);
+    const sentenceId = readerBookmarkId(bookmarkPosition, resolvePage);
     const here = currentPosition?.presentation;
-    return bookmarks.find(({ position }) => {
-      const id = readerBookmarkId(position);
-      return id === currentId || id === sentenceId || (readium?.reflowable && here?.currentHref &&
+    return rawBookmarks.find(({ position }) => {
+      const id = readerBookmarkId(position, resolvePage);
+      return (id !== null && (id === currentId || id === sentenceId)) || (readium?.reflowable && here?.currentHref &&
         here.currentHref.split('#')[0] === position.presentation.currentHref?.split('#')[0] &&
         Math.abs(here.totalProgression - position.presentation.totalProgression) < 0.0001);
     });
-  }, [bookmarkPosition, bookmarks, currentPosition, readium]);
+  }, [bookmarkPosition, rawBookmarks, currentPosition, readium, resolvePage]);
   const currentPercent = currentPosition?.presentation.displayPercent
     ?? (session.state.location ? session.state.percent : bootstrap.progressPercent);
   const progress = locationProgress(session.state.location ?? bootstrap.initialLocation, currentPercent, totalHint);
@@ -486,7 +574,7 @@ export function ReaderEngineRuntime({
     visit.origin?.presentation.displayPercent ?? currentPercent, offlineReady, onSelectResource);
   const adjacent = navigation ? readerVolumes(bootstrap) : bootstrap.availableResources;
   const currentResourceIndex = adjacent.findIndex((resource) => resource.id === bootstrap.resource.id);
-  const hasNextResource = currentResourceIndex >= 0 && currentResourceIndex < adjacent.length - 1;
+  const hasNextResource = bootstrap.readerType !== 'comic' && currentResourceIndex >= 0 && currentResourceIndex < adjacent.length - 1;
   nextPromptRef.current = navigation ? (hasNextResource ? volumes.showNext : () => undefined) : null;
   const adapterCapabilities = session.state.capabilities ?? bootstrap.capabilities;
   const effectiveCapabilities = hasNextResource && !adapterCapabilities.canGoNext
@@ -508,56 +596,98 @@ export function ReaderEngineRuntime({
     }
     return bootstrapNavigationItems(bootstrap, totalHint);
   }, [bootstrap, session.state.navigationItems, totalHint]);
+  const bookmarks = useMemo(() => rawBookmarks.map((entry) => {
+    const page = resolvePage?.(entry.position);
+    if (!page) return entry;
+    const pageLabel = i18nAttribute('第 {value0} 页', { value0: page.pageIndex + 1 });
+    const name = /^(?:第\s*\d+\s*页|Page\s+\d+)$/i.test(entry.label) ? '' : entry.label;
+    return { ...entry, label: pageLabel, comicName: name, comicIndex: page.pageIndex };
+  }), [rawBookmarks, i18nAttribute, resolvePage]);
+
   const currentBookmarkLabel = useMemo(() => {
     if (currentLocation?.kind === 'comic') {
-      return bootstrap.resource.title ? `${bootstrap.resource.title} · ${progress.label}` : progress.label;
+      return i18nAttribute('第 {value0} 页', { value0: currentLocation.pageIndex + 1 });
     }
     if (currentLocation?.kind !== 'reflowable') return progress.label;
     const chapterKey = session.state.position?.presentation.chapter?.navigationKey;
     const chapter = chapterKey ? items.find((item) => item.navigationKey === chapterKey) : null;
     return chapter ? `${chapter.title} · ${formatNumber(progress.percent, { maximumFractionDigits: 1 })}%` : progress.label;
-  }, [bootstrap.resource.title, currentLocation, items, progress.label, progress.percent, session.state.position, formatNumber]);
+  }, [currentLocation, items, progress.label, progress.percent, session.state.position, formatNumber, i18nAttribute]);
 
   const toggleCurrentBookmark = useCallback(() => {
-    if (!bookmarkPosition) return;
-    persistBookmarks((current) => existingBookmark ? removeReaderBookmark(current, existingBookmark.id)
+    if (!bookmarkPosition) return false;
+    return persistBookmarks((current) => existingBookmark ? removeReaderBookmark(current, existingBookmark.id)
       : toggleReaderBookmark(current, {
         position: bookmarkPosition,
         label: currentBookmarkLabel,
         createdAt: new Date().toISOString()
-      }));
-  }, [currentBookmarkLabel, bookmarkPosition, existingBookmark, persistBookmarks]);
+      }, resolvePage));
+  }, [currentBookmarkLabel, bookmarkPosition, existingBookmark, persistBookmarks, resolvePage]);
 
   const removeBookmark = useCallback((id: string) => {
-    persistBookmarks((current) => removeReaderBookmark(current, id));
+    return persistBookmarks((current) => removeReaderBookmark(current, id));
   }, [persistBookmarks]);
 
   const jumpToBookmark = useCallback(async (bookmark: ReaderBookmark) => {
     const command = { type: 'go-to-position', position: bookmark.position } as const;
-    if (readium?.reflowable) await jump('consult', command);
-    else await execute(command);
+    if (readium?.reflowable) return jump('consult', command);
+    return execute(command);
   }, [execute, readium, jump]);
 
   const controls: ReaderControls = useMemo(() => ({
+    zoomAt: adapter && 'zoomAt' in adapter && typeof adapter.zoomAt === 'function' ? adapter.zoomAt.bind(adapter) : undefined,
     next: () => execute({ type: 'next' }),
     prev: () => execute({ type: 'previous' }),
     jumpToProgress: (percent) => execute({ type: 'go-to-progress', progression: Math.max(0, Math.min(1, percent / 100)) }),
     jumpToHref: (href) => execute({ type: 'go-to-href', href }),
     jumpToIndex: (index) => execute({ type: 'go-to-index', index })
-  }), [execute]);
+  }), [execute, adapter]);
+
+  const readPendingPercent = useCallback(async (resourceId: string, signal: AbortSignal) => {
+    try {
+      const pending = await getReaderRuntime().progress.readPendingProgress({
+        serverIdentity: currentReaderServerIdentity(), userId: bootstrap.userId, bookId: bootstrap.book.id, resourceId
+      }, signal);
+      return pending?.position.presentation.displayPercent ?? null;
+    } catch (error) {
+      if (!signal.aborted) emitReaderDebug('warning', i18nAttribute('无法读取下一卷的本机进度，已显示书库进度'), { resourceId, error });
+      return null;
+    }
+  }, [bootstrap.book.id, bootstrap.userId, i18nAttribute]);
 
   const resourceNavigation: ReaderResourceNavigation = useMemo(() => ({
-    resourceSections: bootstrap.availableResources.map((resource) => ({
-      id: resource.id,
-      title: resource.title,
-      pageCount: bootstrap.readerType === 'reflowable'
-        ? resource.id === bootstrap.resource.id
-          ? items.filter((item) => Boolean(item.href)).length
-          : resource.chapterCount ?? 0
-        : resource.pageCount ?? 0
+    readPendingPercent,
+    markedPages: new Set(bookmarks.flatMap((entry) => {
+      const match = resolvePage?.(entry.position);
+      return match ? [match.pageIndex] : [];
     })),
+    skipRead: runtimePreferences.comic.skipRead,
+    skipDuplicates: runtimePreferences.comic.skipDuplicates,
+    singlePages,
+    toggleSingle,
+    atComicEnd: bootstrap.readerType === 'comic' && Boolean(session.state.capabilities) && !adapterCapabilities.canGoNext,
+    resourceSections: bootstrap.availableResources
+      .filter((resource) => bootstrap.readerType !== 'comic' || (resource.readerType === 'comic' && resource.bookId === bootstrap.resource.bookId))
+      .sort((a, b) => a.sortOrder - b.sortOrder || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      .map((resource) => ({
+        number: resource.resourceIndex,
+        progress: resource.progress,
+        hasProgress: Boolean(resource.lastReadAt) || resource.progress > 0 || resource.resourceCompleted,
+        completed: resource.resourceCompleted,
+        id: resource.id,
+        title: resource.title,
+        pageCount: bootstrap.readerType === 'reflowable'
+          ? resource.id === bootstrap.resource.id
+            ? items.filter((item) => Boolean(item.href)).length
+            : resource.chapterCount ?? 0
+          : resource.pageCount ?? 0
+      })),
     pages: items,
     currentResourceId: bootstrap.resource.id,
+    comicRequest: bootstrap.comicRequest,
+    comicPageUrlTemplate: bootstrap.source.kind === 'comic' ? bootstrap.source.comicPageUrlTemplate
+      : bootstrap.readerType === 'comic' ? IMAGE_BOOK_TEMPLATE : undefined,
+    revision: bootstrap.comicRevision,
     loading: false,
     onSelectResource,
     onSelectItem: (item) => {
@@ -567,7 +697,7 @@ export function ReaderEngineRuntime({
       }
       void execute({ type: 'go-to-index', index: item.index });
     }
-  }), [bootstrap, items, onSelectResource, execute]);
+  }), [bootstrap, items, bookmarks, resolvePage, runtimePreferences.comic.skipRead, runtimePreferences.comic.skipDuplicates, readPendingPercent, onSelectResource, execute, adapterCapabilities.canGoNext, session.state.capabilities, singlePages, toggleSingle]);
 
   function submitPassword(event: FormEvent) {
     event.preventDefault();
@@ -599,6 +729,7 @@ export function ReaderEngineRuntime({
           ? { ...mapped, appearance: { ...mapped.appearance, theme: preferences.appearance.theme } }
           : mapped);
       }}
+      layoutAction={layoutAction}
       onResetSettings={onResetPreferences}
       interactionBlocked={interactionBlocked}
       horizontalPaging={horizontalPaging}
@@ -617,6 +748,21 @@ export function ReaderEngineRuntime({
       bookmarks={bookmarks}
       canBookmark={Boolean(currentLocation && currentPosition)}
       onToggleBookmark={toggleCurrentBookmark}
+      comicTools={bootstrap.readerType === 'comic' && adapter && 'pageInfo' in adapter ? {
+        reader: adapter as ComicReaderAdapter,
+        offline: bootstrap.offlineComic,
+        bookId: bootstrap.book.id,
+        resourceId: bootstrap.resource.id,
+        volume: bootstrap.resource.title || bootstrap.book.title,
+        rename: (id, name) => persistBookmarks((entries) => entries.map((entry) => entry.id === id ? { ...entry, label: name.trim() } : entry)),
+        saveRegion: (position, label) => persistBookmarks((entries) => {
+          const id = resolvePage?.(position)?.bookmarkId;
+          if (!id) return entries;
+          const existing = entries.find((entry) => entry.id === id);
+          const entry = existing ? { ...existing, position } : { id, position, label: label.slice(0, 500), createdAt: new Date().toISOString() };
+          return [...removeReaderBookmark(entries, id), entry];
+        })
+      } : undefined}
       onJumpBookmark={jumpToBookmark}
       onRemoveBookmark={removeBookmark}
     >
@@ -679,7 +825,7 @@ export function ReaderEngineRuntime({
                     <button type="button" onClick={onBack} className="min-h-11 rounded-xl bg-white/10 px-3 text-sm">{
                       i18nAttribute("返回书库")
                     }</button>
-                    <button type="button" onClick={onRetry} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 text-sm"><RotateCcw size={16} /><I18nText>重试</I18nText></button>
+                    <button type="button" onClick={onRetry} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 text-sm"><RotateCcw size={16} />{session.state.error?.code === COMIC_RESOURCE_CHANGED ? i18nAttribute('刷新卷册') : i18nAttribute('重试')}</button>
                   </div>
                 </div>
               </div>

@@ -18,7 +18,7 @@ enum ManagedDownloadReaderType: String, Codable, Hashable, Sendable {
         switch format.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
         case "EPUB", "MOBI", "AZW", "AZW3", "PRC", "FB2", "TXT": return .reflowable
         case "PDF": return .pdf
-        case "COMIC", "CBR", "CBZ", "RAR", "ZIP": return .comic
+        case "COMIC", "CBR", "CBZ", "RAR", "ZIP", "CB7", "7Z": return .comic
         case "AUDIO", "AUDIOBOOK", "M4B", "M4A", "MP3": return .audio
         default: return nil
         }

@@ -49,8 +49,11 @@ _read_only_page_index = ReadOnlyResourcePageIndex(FilesystemComicArchivePageRead
 
 def resolve_read_only_resource_page_index(
     projection: ResourcePageIndexProjection,
+    *, password: str | None = None, verify_password: bool = False,
 ) -> ResolvedResourcePageIndex:
-    return _read_only_page_index.execute(projection)
+    return _read_only_page_index.execute(
+        projection, password=password, verify_password=verify_password
+    )
 
 
 def resource_page_index_query(db: Session) -> SqlAlchemyResourcePageIndexQuery:

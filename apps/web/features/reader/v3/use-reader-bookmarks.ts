@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReaderBootstrap } from './api';
 import { ReaderBookmarkSync, type BookmarkSnapshot } from './bookmark-sync';
-import type { ReaderBookmark } from './bookmarks';
+import type { ComicBookmarkResolver, ReaderBookmark } from './bookmarks';
 import { browserBookmarkSync } from './browser-bookmarks';
 
-export function useReaderBookmarks(bootstrap: ReaderBootstrap, enabled: boolean, supports?: (position: ReaderBookmark['position']) => boolean) {
+export function useReaderBookmarks(bootstrap: ReaderBootstrap, enabled: boolean, supports?: (position: ReaderBookmark['position']) => boolean, resolvePage?: ComicBookmarkResolver) {
   const [snapshot, setSnapshot] = useState<BookmarkSnapshot>({ bookmarks: [], status: 'saved' });
   const owner = useRef<ReaderBookmarkSync | null>(null);
   useEffect(() => {
     if (!enabled) return;
-    const { key, sync } = browserBookmarkSync(bootstrap, setSnapshot, supports);
+    const { key, sync } = browserBookmarkSync(bootstrap, setSnapshot, supports, resolvePage);
     owner.current = sync;
     const refresh = () => { if (document.visibilityState === 'visible') void sync.sync(); };
     const stop = () => { sync.stop(); owner.current = null; };
@@ -26,9 +26,9 @@ export function useReaderBookmarks(bootstrap: ReaderBootstrap, enabled: boolean,
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('shuku:private-data-clearing', stop);
     };
-  }, [bootstrap, enabled, supports]);
+  }, [bootstrap, enabled, supports, resolvePage]);
 
-  const persistBookmarks = useCallback((update: (entries: ReaderBookmark[]) => ReaderBookmark[]) => owner.current?.edit(update), []);
+  const persistBookmarks = useCallback((update: (entries: ReaderBookmark[]) => ReaderBookmark[]) => owner.current?.edit(update) ?? false, []);
   return {
     ...snapshot, persistBookmarks,
     undoBookmark: () => owner.current?.undo(),

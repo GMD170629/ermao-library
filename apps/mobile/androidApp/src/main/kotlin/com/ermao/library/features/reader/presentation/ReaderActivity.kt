@@ -23,6 +23,7 @@ import androidx.fragment.app.commitNow
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import com.ermao.library.features.reader.application.ReaderScreenController
+import com.ermao.library.features.reader.application.physicalTurn
 import com.ermao.library.features.reader.infrastructure.AndroidReaderDeviceIdentity
 import com.ermao.library.features.reader.infrastructure.AndroidReaderV5Database
 import com.ermao.library.features.reader.infrastructure.AndroidReaderV5LocalStore
@@ -32,6 +33,7 @@ import com.ermao.library.features.reader.infrastructure.AndroidReaderPublication
 import com.ermao.library.features.reader.infrastructure.AndroidReaderCapabilities
 import com.ermao.library.features.reader.infrastructure.AndroidReaderNavigatorSession
 import com.ermao.library.features.reader.infrastructure.AndroidReaderNavigationCache
+import com.ermao.library.features.reader.infrastructure.AndroidImageBook
 import com.ermao.library.features.reader.infrastructure.AndroidReadiumRuntime
 import com.ermao.library.features.reader.infrastructure.ReaderOpenFailure
 import com.ermao.library.features.reader.infrastructure.ReadiumEpubSession
@@ -57,6 +59,8 @@ import com.ermao.library.shared.modules.reader.BootstrapReaderPublication
 import com.ermao.library.shared.modules.reader.LocalFirstReaderPositionStore
 import com.ermao.library.shared.modules.reader.ReaderBootstrapRequest
 import com.ermao.library.shared.modules.reader.ReaderBootstrapContent
+import com.ermao.library.shared.modules.reader.ComicVolume
+import com.ermao.library.shared.modules.reader.ComicVolumeNavigation
 import com.ermao.library.shared.modules.reader.ReaderBootstrapFailure
 import com.ermao.library.shared.modules.reader.ReaderComicPage
 import com.ermao.library.shared.modules.reader.ReaderPdfPage
@@ -72,11 +76,8 @@ import com.ermao.library.shared.modules.reader.ReaderProgressSnapshotV5
 import com.ermao.library.shared.modules.reader.ReaderSyncNamespace
 import com.ermao.library.shared.modules.reader.ReaderTapZones
 import com.ermao.library.shared.modules.reader.ReaderMorphology
-import com.ermao.library.shared.modules.reader.ReaderReadingProgression
-import com.ermao.library.shared.modules.reader.ReaderComicDirection
 import com.ermao.library.shared.modules.reader.ReaderPhysicalHorizontalSide
 import com.ermao.library.shared.modules.reader.ReaderPageTurnDirection
-import com.ermao.library.shared.modules.reader.ReaderNavigationPolicy
 import com.ermao.library.shared.modules.reader.ReaderPublicationBootstrapContent
 import com.ermao.library.shared.modules.reader.ReaderPublicationBootstrapFailure
 import com.ermao.library.ErmaoLibraryApplication
@@ -93,6 +94,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
+import com.ermao.library.features.reader.application.ComicPageActions
+import com.ermao.library.features.reader.application.ComicOriginal
+import com.ermao.library.shared.modules.workmanagement.BookManagementContext
+import com.ermao.library.shared.modules.workmanagement.CoverUpload
+import com.ermao.library.shared.modules.workmanagement.domain.WorkManagementResult
+import com.ermao.library.shared.modules.reader.ComicTapZones
+import com.ermao.library.shared.modules.reader.ReaderComicDirection
+import com.ermao.library.shared.modules.reader.ReaderReadingMode
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
@@ -109,8 +120,14 @@ class ReaderActivity : AppCompatActivity() {
     private var volumes by mutableStateOf<ReaderVolumes?>(null)
     private var previousVolume: android.os.ResultReceiver? = null
     private var controller by mutableStateOf<ReaderScreenController?>(null)
+    private var comicBookTitle = ""
+    private var comicResource: Pair<String, String>? = null
+    private var comicVolumes by mutableStateOf<ComicVolumeNavigation?>(null)
     private var opening by mutableStateOf(true)
     private var openError by mutableStateOf<ReaderError?>(null)
+    private var comicPassword: String? = null
+    private var layoutFactory: (suspend (AndroidReaderNavigatorSession) -> AndroidReaderNavigatorSession?)? = null
+    private var layoutNotice by mutableStateOf<Int?>(null)
     private var readerTitle by mutableStateOf("")
     private var controlsVisible by mutableStateOf(false)
     private var searchRequested by mutableStateOf(false)
@@ -174,35 +191,45 @@ class ReaderActivity : AppCompatActivity() {
         val source = runCatching { intent.readerSourceOrNull() }.getOrNull()
         val managedRequest = runCatching { intent.managedDownloadRequestOrNull() }.getOrNull()
         val serverRequest = runCatching { intent.serverReaderRequestOrNull() }.getOrNull()
-        if (source != null) {
-            readerTitle = source.displayTitle
-            session = createSession(
-                source,
-                createLocalOnlyProgressStore(source),
-                preferencesStore = if (source.sourceFormat?.isReflowable == true) localReaderPreferences(applicationContext) else null,
-                startupPositionSource = ReaderStartupPositionSource.LocalOnly,
-                comicPages = intent.comicPagesOrEmpty(),
-                pdfPages = intent.pdfPagesOrEmpty(),
-                pageCount = intent.getIntExtra(EXTRA_PAGE_COUNT, -1).takeIf { it > 0 },
-                bookmarkStore = AndroidReaderBookmarkStore(
-                    applicationContext,
-                    ReaderSyncNamespace(LOCAL_READER_SERVER, LOCAL_READER_USER, 0),
-                    source.resourceId,
-                ),
-            )
-        } else if (managedRequest != null) {
+        fun openLocalReader() {
             openJob = lifecycleScope.launch {
                 try {
-                    openManagedDownload(managedRequest)
+                    if (source != null) {
+                        readerTitle = source.displayTitle
+                        val localSession = createSession(
+                            source,
+                            createLocalOnlyProgressStore(source),
+                            preferencesStore = if (source.sourceFormat?.isComic == true || source.sourceFormat?.supportsImageBook == true) AndroidReaderPreferencesStore(
+                                applicationContext, LOCAL_READER_SERVER, LOCAL_READER_USER,
+                            ) else null,
+                            startupPositionSource = ReaderStartupPositionSource.LocalOnly,
+                            comicPages = intent.comicPagesOrEmpty(),
+                            pdfPages = intent.pdfPagesOrEmpty(),
+                            pageCount = intent.getIntExtra(EXTRA_PAGE_COUNT, -1).takeIf { it > 0 },
+                            bookmarkStore = AndroidReaderBookmarkStore(
+                                applicationContext,
+                                ReaderSyncNamespace(LOCAL_READER_SERVER, LOCAL_READER_USER, 0),
+                                source.resourceId,
+                            ),
+                        )
+                        session = localSession
+                        prepareSession(localSession)
+                    } else {
+                        openManagedDownload(checkNotNull(managedRequest))
+                    }
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (failure: ReaderOpenFailure) {
-                    showOpenError(failure.readerError.code)
+                    LOGGER.log(Level.WARNING, "reader_local_launch_failed", failure)
+                    showOpenError(failure.readerError)
                 } catch (failure: Exception) {
                     LOGGER.log(Level.WARNING, "reader_local_launch_failed", failure)
                     showOpenError(ReaderErrorCode.ReaderEngineError)
                 }
             }
+        }
+        if (source != null || managedRequest != null) {
+            openLocalReader()
         } else if (serverRequest != null) {
             openJob = lifecycleScope.launch {
                 try {
@@ -229,7 +256,24 @@ class ReaderActivity : AppCompatActivity() {
         setContent {
             val transition = downloadTransition
             val downloads = launchDownloads
-            if (transition != null && downloads != null) {
+            if (openError?.code == ReaderErrorCode.ComicArchiveEncrypted) {
+                ComicPasswordDialog(
+                    invalid = comicPassword != null,
+                    onDismiss = ::closeReader,
+                    unlock = { password ->
+                        comicPassword = password
+                        if (serverRequest != null) {
+                            retryServerReader(serverRequest)
+                        } else {
+                            opening = true
+                            openError = null
+                            session?.release()
+                            session = null
+                            openLocalReader()
+                        }
+                    },
+                )
+            } else if (transition != null && downloads != null) {
                 val records by downloads.recordsByResource.collectAsState()
                 val failures by downloads.failureByResource.collectAsState()
                 ReaderDownloadTransition(
@@ -251,6 +295,13 @@ class ReaderActivity : AppCompatActivity() {
                 initialNoteId = intent.getStringExtra(EXTRA_NOTE_ID),
                 onNoteHandled = { intent.removeExtra(EXTRA_NOTE_ID) },
                 controller = controller,
+                comicVolumes = comicVolumes,
+                onSwitchVolume = ::switchComicVolume,
+                onChangeLayout = if (controller != null && layoutFactory != null) ::switchImageBookLayout else null,
+                layoutNotice = layoutNotice,
+                onComicDownloads = ::downloadComicVolumes,
+                onComicCover = comicResource?.let { ::setComicCover },
+                loadComicPreview = { index -> session?.comicPreview(index) },
                 opening = opening,
                 openError = openError,
                 controlsVisible = controlsVisible,
@@ -268,10 +319,6 @@ class ReaderActivity : AppCompatActivity() {
                 },
             )
             }
-        }
-
-        if (source != null) {
-            openJob = lifecycleScope.launch { prepareSession(checkNotNull(session)) }
         }
     }
 
@@ -299,9 +346,20 @@ class ReaderActivity : AppCompatActivity() {
         if (readerSelectionMode == mode) readerSelectionMode = null
     }
 
+    override fun onPause() {
+        (controller as? ComicPageActions)?.setAutoReading(false)
+        super.onPause()
+    }
+
     private val edgeLight by lazy { EdgeLightGesture(this) }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val comic = controller as? ComicPageActions
+        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN && comic?.autoReading?.value == true) {
+            comic.setAutoReading(false)
+            controlsVisible = true
+            return true
+        }
         val reader = controller
         val comfort = reader?.comfort
         if (comfort != null && edgeLight.handle(
@@ -351,11 +409,19 @@ class ReaderActivity : AppCompatActivity() {
             reader.comfort?.pause()
         }
         val interaction = reader.preferences.value.interaction
+        val comic = reader as? ComicPageActions
+        comic?.setAutoReading(false)
         val handled = when (event.keyCode) {
             KeyEvent.KEYCODE_F -> if ((event.isCtrlPressed || event.isMetaPressed) && reader.textTools != null) {
                 searchRequested = true
                 true
             } else false
+            KeyEvent.KEYCODE_G -> if (comic != null && !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed) {
+                comic.openPageTools(jump = true)
+                true
+            } else false
+            KeyEvent.KEYCODE_DPAD_UP -> comic != null && interaction.keyboardPageTurn && reader.goPrevious()
+            KeyEvent.KEYCODE_DPAD_DOWN -> comic != null && interaction.keyboardPageTurn && reader.goNext()
             KeyEvent.KEYCODE_ESCAPE -> {
                 if (!controlsVisible) controlsVisible = true
                 true
@@ -371,6 +437,21 @@ class ReaderActivity : AppCompatActivity() {
             else -> false
         }
         return if (handled) true else super.dispatchKeyEvent(event)
+    }
+
+    private fun routeComicTap(x: Float, y: Float) {
+        if (readerPanelVisible || readerSelectionMode != null) return
+        val reader = controller ?: return
+        val prefs = reader.preferences.value
+        when (ComicTapZones.action(
+            x.toDouble(), y.toDouble(), prefs.comic.tapLayout.wireValue, prefs.interaction.tapZones.wireValue,
+            prefs.comic.direction == ReaderComicDirection.RightToLeft,
+            prefs.comic.verticalPaging && prefs.comic.flow == ReaderReadingMode.Paged,
+        )) {
+            "next" -> reader.goNext()
+            "previous" -> reader.goPrevious()
+            else -> controlsVisible = true
+        }
     }
 
     private fun routeReaderTap(horizontalFraction: Float) {
@@ -397,24 +478,11 @@ class ReaderActivity : AppCompatActivity() {
         side: ReaderPhysicalHorizontalSide,
         reversed: Boolean = false,
     ): Boolean {
-        val preferences = reader.preferences.value
-        val progression = when {
-            reader.morphology == ReaderMorphology.Comic &&
-                reader.capabilities.comic.supportsDirection -> {
-                when (preferences.comic.direction) {
-                    ReaderComicDirection.LeftToRight -> ReaderReadingProgression.LeftToRight
-                    ReaderComicDirection.RightToLeft -> ReaderReadingProgression.RightToLeft
-                }
-            }
-            reader.morphology == ReaderMorphology.Reflowable &&
-                reader.capabilities.supportsReadingProgression -> preferences.epub.readingProgression
-            else -> ReaderReadingProgression.LeftToRight
-        }
         val effectiveSide = if (!reversed) side else when (side) {
             ReaderPhysicalHorizontalSide.Left -> ReaderPhysicalHorizontalSide.Right
             ReaderPhysicalHorizontalSide.Right -> ReaderPhysicalHorizontalSide.Left
         }
-        return when (ReaderNavigationPolicy.physicalHorizontalPageTurn(effectiveSide, progression)) {
+        return when (reader.physicalTurn(effectiveSide)) {
             ReaderPageTurnDirection.Previous -> reader.goPrevious()
             ReaderPageTurnDirection.Next -> reader.goNext()
         }
@@ -452,6 +520,7 @@ class ReaderActivity : AppCompatActivity() {
     }
 
     private suspend fun recoverPendingProgressAndCheckRemote() {
+        session?.refreshBookmarks()
         progressRecoveryMutex.withLock {
             runCatching { syncingProgressStore?.retryPendingUpload() }
             runCatching { syncingProgressStore?.awaitPendingUpload() }
@@ -460,6 +529,7 @@ class ReaderActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        comicPassword = null
         accountObservation?.cancel()
         if (isChangingConfigurations) downloadObservation?.cancel() else cancelLaunchDownload()
         openJob?.cancel()
@@ -598,7 +668,10 @@ class ReaderActivity : AppCompatActivity() {
         val serverGateway = createAndroidReaderBootstrapGateway(applicationContext)
         val bootstrapper = BootstrapReaderPublication(bootstrapGateway = serverGateway)
         when (val result = bootstrapper.execute(
-            ReaderBootstrapRequest(authenticated.profile, namespace, request.resourceId),
+            ReaderBootstrapRequest(
+                authenticated.profile, namespace, request.resourceId,
+                comicPassword?.let { com.ermao.library.shared.modules.reader.ComicArchivePassword(it) },
+            ),
         )) {
             is ReaderPublicationBootstrapFailure -> {
                 LOGGER.log(
@@ -625,6 +698,16 @@ class ReaderActivity : AppCompatActivity() {
                 ) {
                     showOpenError(ReaderErrorCode.UnsupportedFormat)
                     return
+                }
+                if (result.bootstrap.resource.sourceFormat.isComic) {
+                    comicBookTitle = result.bootstrap.book.title
+                    comicResource = result.bootstrap.book.bookId to request.resourceId
+                    val downloadNamespace = downloads.requestContext.namespace
+                    comicVolumes = ComicVolumeNavigation(
+                        downloadNamespace, result.bootstrap.resource.bookId, request.resourceId,
+                        result.bootstrap.availableResources,
+                        (application as ErmaoLibraryApplication).sharedDownloadCatalog.listArtifacts(downloadNamespace),
+                    )
                 }
                 var sessionProgressStore: ReaderPositionSyncingStore = NonBlockingReaderPositionStore
                 var startupRemoteSnapshot = result.bootstrap.remoteSnapshot
@@ -702,6 +785,7 @@ class ReaderActivity : AppCompatActivity() {
                     initialTarget = request.initialTarget,
                     startupPositionSource = startupPositionSource,
                     comicPages = result.bootstrap.comicPages,
+                    comicAccess = result.bootstrap.comicAccess,
                     pdfPages = result.bootstrap.pdfPages,
                     pageCount = result.bootstrap.pageCount,
                     namespace = namespace,
@@ -814,10 +898,11 @@ class ReaderActivity : AppCompatActivity() {
         }
         val privateIdentity = activeSession.identity.namespace
         launchNamespace = privateIdentity
-        val artifact = application.sharedDownloadCatalog.listArtifacts(
+        val artifacts = application.sharedDownloadCatalog.listArtifacts(
             com.ermao.library.shared.modules.downloads.DownloadNamespace(privateIdentity.serverIdentity,
                 privateIdentity.userId, privateIdentity.authorizationVersion),
-        ).firstOrNull { it.identity.resourceId == request.resourceId && it.identity.assetId == request.assetId &&
+        )
+        val artifact = artifacts.firstOrNull { it.identity.resourceId == request.resourceId && it.identity.assetId == request.assetId &&
             it.localReference == request.localReference }
         if (artifact == null) {
             if (!rebuildMissingManagedArtifact(request)) showOpenError(ReaderErrorCode.ResourceMissing)
@@ -884,6 +969,13 @@ class ReaderActivity : AppCompatActivity() {
         val pageCount: Int? = cachedNavigation?.pageCount
         // Verified Downloads are a local entry. Progress synchronization runs after opening.
         val progressSetup = createBestEffortManagedProgressStore(activeSession, request, source, exactSourceFormat)
+        if (exactSourceFormat.isComic) {
+            comicBookTitle = artifact.descriptor.bookTitle
+            comicResource = request.bookId to request.resourceId
+            comicVolumes = ComicVolumeNavigation(
+                artifact.identity.namespace, request.bookId, request.resourceId, progressSetup.availableComics, artifacts,
+            )
+        }
         readerTitle = source.displayTitle
         session = createSession(
             source,
@@ -909,6 +1001,7 @@ class ReaderActivity : AppCompatActivity() {
             initialTarget = request.initialTarget,
             startupPositionSource = progressSetup.startupPositionSource,
             comicPages = comicPages,
+            comicAccess = progressSetup.comicAccess,
             pdfPages = pdfPages,
             pageCount = pageCount,
             localPageSetDirectory = localFile.takeIf { isOriginalPageSet },
@@ -990,6 +1083,8 @@ class ReaderActivity : AppCompatActivity() {
         val store: ReaderPositionSyncingStore,
         val startupPositionSource: ReaderStartupPositionSource,
         val remoteSnapshot: ReaderProgressSnapshotV5?,
+        val availableComics: List<com.ermao.library.shared.modules.reader.ReaderBootstrapResource>? = null,
+        val comicAccess: com.ermao.library.shared.modules.reader.ReaderComicAccess? = null,
     )
 
     private suspend fun createOfflineManagedProgressStore(
@@ -1021,27 +1116,48 @@ class ReaderActivity : AppCompatActivity() {
         progressEtag = readerProgressEtag(durableState.confirmedRevision)
 
         var serverUnavailable = false
+        var availableComics: List<com.ermao.library.shared.modules.reader.ReaderBootstrapResource>? = null
+        var comicAccess: com.ermao.library.shared.modules.reader.ReaderComicAccess? = null
         val remoteSnapshot = try {
-            // A managed local artifact does not have a bootstrap snapshot. Ask
-            // for the body unconditionally so an unchanged response cannot
-            // accidentally look like the empty/start state.
-            when (val result = progressServer.load(target, null)) {
-                is PositionQueryResult.Current -> {
-                    progressEtag = result.etag ?: progressEtag
-                    result.snapshot
+            // Comic bootstrap carries both the current snapshot and the authorized volume list.
+            if (sourceFormat.isComic) {
+                when (val result = createAndroidReaderBootstrapGateway(applicationContext).load(
+                    ReaderBootstrapRequest(activeSession.profile, namespace, request.resourceId),
+                )) {
+                    is ReaderBootstrapContent -> {
+                        availableComics = result.value.availableResources
+                        comicAccess = result.value.comicAccess
+                        result.value.remoteSnapshot?.also { progressEtag = readerProgressEtag(it.revision) }
+                    }
+                    is ReaderBootstrapFailure -> {
+                        serverUnavailable = result.recoverable
+                        if (!result.recoverable) availableComics = emptyList()
+                        null
+                    }
                 }
-                is PositionQueryResult.Unchanged -> {
-                    progressEtag = result.etag ?: progressEtag
-                    null
-                }
-                is PositionQueryResult.Failure -> {
-                    serverUnavailable = result.recoverable
-                    null
+            } else {
+                // A managed local artifact does not have a bootstrap snapshot. Ask
+                // for the body unconditionally so an unchanged response cannot
+                // accidentally look like the empty/start state.
+                when (val result = progressServer.load(target, null)) {
+                    is PositionQueryResult.Current -> {
+                        progressEtag = result.etag ?: progressEtag
+                        result.snapshot
+                    }
+                    is PositionQueryResult.Unchanged -> {
+                        progressEtag = result.etag ?: progressEtag
+                        null
+                    }
+                    is PositionQueryResult.Failure -> {
+                        serverUnavailable = result.recoverable
+                        null
+                    }
                 }
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
+            serverUnavailable = true
             null
         }
         coordinator.beginSession(snapshot = remoteSnapshot)
@@ -1061,6 +1177,8 @@ class ReaderActivity : AppCompatActivity() {
         if (durableState.pending != null) coordinator.retryPending(target)
         return ManagedProgressStoreSetup(
             store = syncingStore,
+            availableComics = availableComics,
+            comicAccess = comicAccess,
             startupPositionSource = startupPositionSource,
             remoteSnapshot = remoteSnapshot.takeIf {
                 startupPositionSource != ReaderStartupPositionSource.LocalPending
@@ -1179,7 +1297,44 @@ class ReaderActivity : AppCompatActivity() {
         }
     }
 
-    private fun createSession(
+    private fun switchImageBookLayout() {
+        val current = session ?: return
+        val create = layoutFactory ?: return
+        if (openJob?.isActive == true || closing) return
+        openJob = lifecycleScope.launch {
+            layoutNotice = com.ermao.library.R.string.reader_comic_checking_images
+            try {
+                val next = create(current)
+                if (next == null) {
+                    layoutNotice = com.ermao.library.R.string.reader_comic_not_image_book
+                    return@launch
+                }
+                if (!isLaunchCurrent() || closing || current !== session) {
+                    next.release()
+                    return@launch
+                }
+                current.flush()
+                if (current is ReadiumEpubSession) {
+                    if (current.speech?.display?.value?.active == true) current.stopTts()
+                    current.detachNavigator()
+                } else current.release()
+                controller = null
+                opening = true
+                controlsVisible = false
+                navigatorAttachment.resetSession()
+                session = next
+                layoutNotice = null
+                prepareSession(next)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                LOGGER.log(Level.WARNING, "reader_image_book_open_failed", error)
+                layoutNotice = com.ermao.library.R.string.reader_comic_image_book_failed
+            }
+        }
+    }
+
+    private suspend fun createSession(
         source: ReaderSource,
         progressStore: ReaderPositionSyncingStore,
         remoteSnapshot: ReaderProgressSnapshotV5? = null,
@@ -1192,6 +1347,7 @@ class ReaderActivity : AppCompatActivity() {
         initialTarget: com.ermao.library.shared.modules.reader.ReaderNavigationTarget? = null,
         startupPositionSource: ReaderStartupPositionSource = ReaderStartupPositionSource.Start,
         comicPages: List<ReaderComicPage> = emptyList(),
+        comicAccess: com.ermao.library.shared.modules.reader.ReaderComicAccess? = null,
         pdfPages: List<ReaderPdfPage> = emptyList(),
         pageCount: Int? = null,
         comicPageServer: ComicPageServerPort? = null,
@@ -1215,10 +1371,13 @@ class ReaderActivity : AppCompatActivity() {
                 throw ReaderOpenFailure(ReaderError(ReaderErrorCode.UnsupportedFormat), cause = error)
             }
         }
-        if (sourceFormat.isComic) {
+        layoutFactory = null
+        layoutNotice = null
+        suspend fun comic(imageBook: AndroidImageBook? = null): ReadiumComicSession {
+            var declaredDirection = comicAccess?.readingDirection
             val publicationStore = AndroidReaderPublicationStore(applicationContext, namespace, completedPublication)
             val readium = AndroidReadiumRuntime(applicationContext)
-            val sessionPages = if (source is LocalReaderSource) {
+            val sessionPages = imageBook?.pages ?: if (source is LocalReaderSource) {
                 if (source.sourceFormat == ReaderSourceFormat.ImageDir) {
                     com.ermao.library.features.reader.infrastructure.ImageDirectoryReadiumPublicationFactory()
                         .indexPages(
@@ -1226,9 +1385,15 @@ class ReaderActivity : AppCompatActivity() {
                             source.resourceId,
                         )
                 } else {
-                    val file = publicationStore.resolve(source)
-                    com.ermao.library.features.reader.infrastructure.CbzReadiumPublicationFactory()
-                        .indexPages(file, comicPages)
+                    val index = withContext(Dispatchers.IO) {
+                        com.ermao.library.features.reader.infrastructure.CbzReadiumPublicationFactory()
+                            .index(
+                                publicationStore.resolve(source), comicPages,
+                                readDirection = declaredDirection == null, password = comicPassword,
+                            )
+                    }
+                    declaredDirection = declaredDirection ?: index.readingDirection
+                    index.pages
                 }
             } else {
                 comicPages
@@ -1236,10 +1401,20 @@ class ReaderActivity : AppCompatActivity() {
             if (sessionPages.isEmpty()) {
                 throw ReaderOpenFailure(ReaderError(ReaderErrorCode.CorruptFile))
             }
+            preferencesStore?.bindComic(
+                source.bookId ?: source.resourceId, source.resourceId, declaredDirection,
+                comicAccess != null || declaredDirection != null,
+                resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE,
+            )
             return ReadiumComicSession(
+                bookTitle = comicBookTitle.ifBlank { source.displayTitle },
                 source = source,
                 canonicalPages = sessionPages,
-                onUnhandledTap = ::routeReaderTap,
+                imageBook = imageBook,
+                archivePassword = if (source is LocalReaderSource) comicPassword else null,
+                onVolumeEnd = { controlsVisible = true },
+                bookPreferences = preferencesStore,
+                onUnhandledTap = ::routeComicTap,
                 publicationStore = publicationStore,
                 localPageSetDirectory = localPageSetDirectory,
                 progressStore = progressStore,
@@ -1247,12 +1422,22 @@ class ReaderActivity : AppCompatActivity() {
                 readium = readium,
                 comicPageServer = comicPageServer,
                 remoteSnapshot = remoteSnapshot,
-                initialTarget = initialTarget,
+                initialTarget = imageBook?.let { book ->
+                    val page = book.pages[book.initialPage]
+                    com.ermao.library.shared.modules.reader.ReaderNavigationTargetComic(page.pageIndex, page.resourceHref)
+                } ?: initialTarget,
                 startupPositionSource = startupPositionSource,
                 progressCoordinator = progressCoordinator,
                 initialPreferences = runCatching { preferencesStore?.load() }.getOrNull()
                     ?: com.ermao.library.shared.modules.reader.ReaderPreferences(),
-                persistPreferences = { persist(it) },
+                persistPreferences = { updated, reset ->
+                    if (reset && preferencesStore != null) {
+                        preferencesStore.reset()
+                        playback.preferencesChanged(playbackNamespace, updated.speech)
+                    } else {
+                        persist(updated)
+                    }
+                },
                 bookmarkStore = requireNotNull(bookmarkStore) {
                     "Reader bookmark store is missing for comic session"
                 },
@@ -1263,6 +1448,7 @@ class ReaderActivity : AppCompatActivity() {
                     .readerProgressPresentationCenter::publish,
             )
         }
+        if (sourceFormat.isComic) return comic()
         if (sourceFormat == ReaderSourceFormat.Pdf) {
             return ReadiumPdfSession(
                 source = source,
@@ -1292,7 +1478,7 @@ class ReaderActivity : AppCompatActivity() {
         }
         val localSource = source as? LocalReaderSource
             ?: throw ReaderOpenFailure(ReaderError(ReaderErrorCode.UnsupportedFormat))
-        return ReadiumEpubSession(
+        fun ebook(layoutPosition: org.readium.r2.shared.publication.Locator? = null) = ReadiumEpubSession(
             descriptor = descriptor,
             playbackNamespace = playbackNamespace,
             returnIntent = Intent(intent).apply {
@@ -1309,7 +1495,8 @@ class ReaderActivity : AppCompatActivity() {
             preferencesMapper = ReadiumPreferencesMapper(resources),
             styleAssets = preferencesStore?.styleAssets,
             remoteSnapshot = remoteSnapshot,
-            initialTarget = initialTarget,
+            layoutPosition = layoutPosition,
+            initialTarget = if (layoutPosition == null) initialTarget else null,
             startupPositionSource = startupPositionSource,
             progressCoordinator = progressCoordinator,
             initialPreferences = runCatching { preferencesStore?.load() }.getOrNull()
@@ -1324,6 +1511,19 @@ class ReaderActivity : AppCompatActivity() {
             publishProgressUpdate = (application as ErmaoLibraryApplication)
                 .readerProgressPresentationCenter::publish,
         )
+        if (sourceFormat.supportsImageBook) {
+            layoutFactory = { current ->
+                when (current) {
+                    is ReadiumEpubSession -> current.imageBook()?.let { comic(it) }
+                    is ReadiumComicSession -> {
+                        preferencesStore?.unbindComic()
+                        ebook(current.imageLocator())
+                    }
+                    else -> null
+                }
+            }
+        }
+        return ebook()
     }
 
     private fun createLocalOnlyProgressStore(source: ReaderSource): ReaderPositionSyncingStore {
@@ -1373,6 +1573,15 @@ class ReaderActivity : AppCompatActivity() {
                 closeReader()
             } else if (isLaunchCurrent()) finishVolumeChange(RESULT_OK)
         }
+        comicVolumes?.let { all ->
+            lifecycleScope.launch {
+                prepared.session.preferences.map { it.comic.skipRead to it.comic.skipDuplicates }
+                    .distinctUntilChanged().collectLatest { (skipRead, skipDuplicates) ->
+                        val filtered = all.filtered(skipRead, skipDuplicates).withNextProgress()
+                        if (controller === prepared.session) comicVolumes = filtered
+                    }
+            }
+        }
         if (listenRequested) {
             listenRequested = false
             controlsVisible = true
@@ -1383,7 +1592,70 @@ class ReaderActivity : AppCompatActivity() {
         lifecycleScope.launch { recoverPendingProgressAndCheckRemote() }
     }
 
-    private fun closeReader() {
+    private suspend fun ComicVolumeNavigation.withNextProgress(): ComicVolumeNavigation {
+        val clientId = AndroidReaderDeviceIdentity(applicationContext).stableDeviceId()
+        while (true) {
+            val identity = pendingProgressIdentity(clientId) ?: return this
+            val database = AndroidReaderV5Database(applicationContext, identity)
+            try {
+                readAdjacentProgress(database)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                LOGGER.log(Level.WARNING, "reader_adjacent_volume_progress_unavailable", error)
+                return this
+            } finally {
+                database.close()
+            }
+        }
+    }
+
+    private suspend fun downloadComicVolumes(count: Int): Boolean {
+        val app = application as ErmaoLibraryApplication
+        val current = app.mobileRuntime.currentSession as? AppSession.Authenticated ?: return false
+        val requested = comicVolumes?.downloadable?.take(count).orEmpty()
+        if (!isLaunchCurrent() || requested.isEmpty()) return false
+        val downloads = app.accountDownloads(current)
+        var queued = true
+        for (volume in requested) {
+            if (!isLaunchCurrent()) return false
+            if (!downloads.enqueueVolume(volume.resourceId)) queued = false
+        }
+        return queued
+    }
+
+    private suspend fun setComicCover(image: ComicOriginal): Boolean {
+        val app = application as ErmaoLibraryApplication
+        val current = app.mobileRuntime.currentSession as? AppSession.Authenticated ?: return false
+        val (bookId, resourceId) = comicResource ?: return false
+        if (!isLaunchCurrent()) return false
+        val upload = if (image.mediaType in CoverUpload.SUPPORTED_COVER_MIME_TYPES &&
+            image.bytes.size <= CoverUpload.MAXIMUM_COVER_BYTES
+        ) CoverUpload("cover.${image.extension}", image.mediaType, image.bytes)
+        else com.ermao.library.features.workmanagement.readResourceCover(contentResolver, image.shareUri(this)) ?: return false
+        if (!isLaunchCurrent()) return false
+        return app.workManagementRepository.uploadCover(
+            BookManagementContext(current.profile, current.identity.namespace), bookId, resourceId, upload,
+        ) is WorkManagementResult.Content
+    }
+
+    private fun switchComicVolume(volume: ComicVolume, fromStart: Boolean) {
+        val navigation = comicVolumes ?: return
+        if (!isLaunchCurrent() || (volume != navigation.previous && volume != navigation.next)) return
+        val profile = intent.getStringExtra(EXTRA_SERVER_PROFILE_ID) ?: return
+        val local = volume.artifact?.takeIf { navigation.offline }
+        val next = if (local != null) {
+            createManagedDownloadIntent(
+                this, profile, local.identity.bookId, volume.resourceId, local.identity.assetId, volume.title,
+                local.localReference, local.descriptor.format, initialTarget = volume.target(fromStart),
+            )
+        } else createServerIntent(this, profile, volume.resourceId, volume.target(fromStart))
+        finishReader(next)
+    }
+
+    private fun closeReader() = finishReader(null)
+
+    private fun finishReader(next: Intent?) {
         if (closing) return
         closing = true
         if (previousVolume != null) finishVolumeChange(RESULT_CANCELED)
@@ -1393,6 +1665,10 @@ class ReaderActivity : AppCompatActivity() {
             try {
                 runCatching { session?.close() }
                 runCatching { retryPendingUploadWithinLifecycleBudget() }
+                if (next != null && !isFinishing && !isDestroyed &&
+                    ((application as ErmaoLibraryApplication).mobileRuntime.currentSession as? AppSession.Authenticated)
+                        ?.identity?.namespace == launchNamespace
+                ) startActivity(next)
             } finally {
                 finish()
             }
@@ -1482,6 +1758,7 @@ class ReaderActivity : AppCompatActivity() {
             localReference: String,
             sourceFormat: String,
             mode: ReaderLaunchMode = ReaderLaunchMode.Read,
+            initialTarget: com.ermao.library.shared.modules.reader.ReaderNavigationTarget? = null,
         ): Intent {
             require(
                 profileId.isNotBlank() && bookId.isNotBlank() && resourceId.isNotBlank() && assetId.isNotBlank() &&
@@ -1496,6 +1773,7 @@ class ReaderActivity : AppCompatActivity() {
                 .putExtra(EXTRA_ASSET_ID, assetId)
                 .putExtra(EXTRA_TITLE, displayTitle)
                 .putExtra(EXTRA_MANAGED_LOCAL_REFERENCE, localReference)
+                .putExtra("reader.initialTarget", initialTarget?.let { com.ermao.library.shared.modules.reader.encodeReaderLaunchTarget(it) })
                 .putExtra(EXTRA_SOURCE_FORMAT, sourceFormat.trim().lowercase())
                 .addFlags(if (context is android.app.Activity) 0 else Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -1549,6 +1827,7 @@ class ReaderActivity : AppCompatActivity() {
                 assetId = checkNotNull(getStringExtra(EXTRA_ASSET_ID)),
                 displayTitle = checkNotNull(getStringExtra(EXTRA_TITLE)),
                 localReference = localReference,
+                initialTarget = com.ermao.library.shared.modules.reader.decodeReaderLaunchTarget(getStringExtra("reader.initialTarget")),
                 sourceFormat = checkNotNull(getStringExtra(EXTRA_SOURCE_FORMAT))
                     .also { check(it.isSupportedManagedSourceFormat()) },
             )
@@ -1577,7 +1856,7 @@ class ReaderActivity : AppCompatActivity() {
 private fun String.isSupportedManagedSourceFormat(): Boolean =
     trim().uppercase() in setOf(
         "EPUB", "MOBI", "AZW", "AZW3", "PRC", "TXT", "FB2",
-        "CBZ", "ZIP", "CBR", "RAR", "IMAGE_DIR", "PDF",
+        "CBZ", "ZIP", "CBR", "RAR", "CB7", "7Z", "IMAGE_DIR", "PDF",
     )
 
 private fun readerProgressEtag(revision: Long): String = "\"reader-v5-progress-$revision\""

@@ -1,7 +1,12 @@
 package com.ermao.library.features.reader.infrastructure
 
 import com.ermao.library.archive.infrastructure.ArchiveCore
+import com.ermao.library.archive.infrastructure.ArchiveCoreException
 import com.ermao.library.archive.infrastructure.ArchiveCorePage
+import com.ermao.library.shared.modules.reader.ComicArchiveOrder
+import com.ermao.library.shared.modules.reader.ReaderError
+import com.ermao.library.shared.modules.reader.readerErrorCodeForFailure
+import com.ermao.library.shared.modules.reader.readerSafetyComicArchiveDetectorFailure
 import com.ermao.library.shared.modules.reader.ReaderComicPage
 import com.ermao.library.shared.modules.reader.readerSafetyComicExpandedMaxBytes
 import com.ermao.library.shared.modules.reader.readerSafetyComicPageMaxBytes
@@ -25,17 +30,36 @@ import org.readium.r2.shared.util.data.ReadError
 import org.readium.r2.shared.util.mediatype.MediaType
 import org.readium.r2.shared.util.resource.Resource
 
-/** Opens original ZIP/RAR/RAR5 comics through the bounded native archive core. */
+/** Opens original ZIP/RAR/7z comics through the bounded native archive core. */
 internal class CbzReadiumPublicationFactory {
-    fun indexPages(file: File, pageHints: List<ReaderComicPage> = emptyList()): List<ReaderComicPage> =
-        openArchive(file).use { archive -> indexPages(archive, pageHints) }
+    data class Index(val pages: List<ReaderComicPage>, val readingDirection: String?)
 
-    fun open(file: File, title: String, pageHints: List<ReaderComicPage>): Publication {
-        val archive = openArchive(file)
+    fun index(
+        file: File,
+        pageHints: List<ReaderComicPage> = emptyList(),
+        readDirection: Boolean = true,
+        password: String? = null,
+    ): Index = openArchive(file, password).use { archive ->
+        val order = ComicArchiveOrder(archive.pages.map { it.path })
+        val direction = order.comicInfoIndex?.takeIf { readDirection }?.let { index ->
+            try {
+                order.readingDirection(archive.readPage(index).decodeToString())
+            } catch (error: ArchiveCoreException) {
+                android.util.Log.w("ComicReader", "Could not read the optional ComicInfo declaration", error)
+                null
+            }
+        }
+        Index(indexPages(archive, order, pageHints), direction)
+    }
+
+    fun open(file: File, title: String, pageHints: List<ReaderComicPage>, password: String? = null): Publication {
+        val archive = openArchive(file, password)
         try {
-            val localPages = indexPages(archive, pageHints)
-            val resources = archive.pages.associate { page ->
-                requireNotNull(Url("pages/${page.index}")) to ArchivePageResource(archive, page)
+            val order = ComicArchiveOrder(archive.pages.map { it.path })
+            val localPages = indexPages(archive, order, pageHints)
+            val resources = localPages.associate { page ->
+                val source = archive.pages[order.pageIndices[page.pageIndex]]
+                requireNotNull(Url(page.resourceHref)) to ArchivePageResource(archive, source)
             }
             val readingOrder = localPages.mapIndexed { index, page ->
                 Link(
@@ -73,8 +97,10 @@ internal class CbzReadiumPublicationFactory {
 
     private fun indexPages(
         archive: ArchiveCore,
+        order: ComicArchiveOrder,
         pageHints: List<ReaderComicPage>,
-    ): List<ReaderComicPage> = archive.pages.mapNotNull { page ->
+    ): List<ReaderComicPage> = order.pageIndices.mapIndexed { index, sourceIndex ->
+        val page = archive.pages[sourceIndex]
         val extension = page.path.substringAfterLast('.', missingDelimiterValue = "")
             .lowercase(Locale.ROOT)
             .takeIf(String::isNotEmpty)
@@ -83,20 +109,33 @@ internal class CbzReadiumPublicationFactory {
         // capability; unfamiliar metadata must still reach it as a generic image.
         val mediaType = extension?.let(::readerSafetyComicPageMimeType) ?: "image/*"
         ReaderComicPage(
-            pageIndex = page.index,
-            resourceHref = "pages/${page.index}",
+            pageIndex = index,
+            resourceHref = "pages/$index",
             mediaType = mediaType,
-            title = pageHints.getOrNull(page.index)?.title ?: page.path.substringAfterLast('/'),
+            title = ComicArchiveOrder.pageTitle(page.path, pageHints.getOrNull(index)?.title),
         )
     }
 
-    private fun openArchive(file: File): ArchiveCore = ArchiveCore.open(
-        file = file,
-        maximumEntries = readerSafetyComicPageMaxCount().toInt(),
-        maximumPageBytes = readerSafetyComicPageMaxBytes(),
-        maximumExpandedBytes = readerSafetyComicExpandedMaxBytes(),
-    )
-
+    private fun openArchive(file: File, password: String?): ArchiveCore = try {
+        ArchiveCore.open(
+            file = file,
+            maximumEntries = readerSafetyComicPageMaxCount().toInt(),
+            maximumPageBytes = readerSafetyComicPageMaxBytes(),
+            maximumExpandedBytes = readerSafetyComicExpandedMaxBytes(),
+            password = password,
+        )
+    } catch (error: ArchiveCoreException) {
+        val failure = readerSafetyComicArchiveDetectorFailure(error.stableCode)
+        throw ReaderOpenFailure(
+            ReaderError(
+                code = readerErrorCodeForFailure(failure?.errorCode ?: error.stableCode, recoverable = false),
+                safeContext = failure?.let {
+                    mapOf("ruleId" to it.ruleId, "errorCode" to it.errorCode)
+                }.orEmpty(),
+            ),
+            cause = error,
+        )
+    }
 }
 
 private class ArchivePageResource(

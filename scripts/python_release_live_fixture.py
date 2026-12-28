@@ -946,7 +946,7 @@ def main() -> int:
 
         _run_logged_step(
             "next-prepare",
-            ["node", "scripts/prepare-pdfjs-worker.mjs"],
+            ["node", "scripts/prepare-reader-assets.mjs"],
             cwd=WEB_ROOT,
             env=runtime_env,
             log_path=artifact_dir / "next-prepare.log",

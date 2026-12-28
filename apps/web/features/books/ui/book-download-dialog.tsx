@@ -12,7 +12,7 @@ import { downloadOriginalFiles } from './download-original-files';
 function resourceIcon(format: ResourceFormat | null, mimeType = '') {
   if (mimeType.startsWith('audio/') || ['AUDIO', 'MP3', 'M4A', 'M4B', 'AUDIOBOOK_DIR'].includes(format ?? '')) return FileAudio;
   if (mimeType.startsWith('image/') || format === 'IMAGE_DIR') return FileImage;
-  if (['CBZ', 'CBR', 'RAR', 'ZIP', 'COMIC'].includes(format ?? '')) return FileArchive;
+  if (['CBZ', 'CBR', 'RAR', 'ZIP', 'CB7', '7Z', 'COMIC'].includes(format ?? '')) return FileArchive;
   if (['EPUB', 'MOBI', 'AZW', 'AZW3', 'PRC', 'FB2'].includes(format ?? '')) return BookOpen;
   if (format === 'PDF' || format === 'TXT' || mimeType.startsWith('text/')) return FileText;
   return File;

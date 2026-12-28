@@ -2,8 +2,8 @@
   "schemaVersion": 3,
   "normalization": "shuku-epub-locator-dom-v5",
   "policyId": "shuku.reader-safety",
-  "policyVersion": 6,
-  "policyDigest": "cf2c0b8659c64a2f4e027ce688953edf563350e107b6413e739452e94eba3f29",
+  "policyVersion": 7,
+  "policyDigest": "bbe920206e86ffec4eb7cb0a81f298f34634c46874c96a637fa7eec9d72708e1",
   "readingOrder": [
     {
       "href": "OPS/chapter.xhtml",

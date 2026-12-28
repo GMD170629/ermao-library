@@ -1,6 +1,7 @@
 package com.ermao.library.features.reader.infrastructure
 
 import androidx.test.core.app.ApplicationProvider
+import com.ermao.library.shared.modules.reader.ReaderBookmarkSnapshot
 import com.ermao.library.shared.modules.reader.ReaderOpaqueLocator
 import com.ermao.library.shared.modules.reader.ReaderPositionPresentation
 import com.ermao.library.shared.modules.reader.ReaderPositionReport
@@ -16,6 +17,26 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 
 @RunWith(AndroidJUnit4::class)
 class AndroidReaderBookmarkCoordinatorInstrumentedTest {
+    @Test
+    fun pendingLastDeletionSurvivesReloadUntilItIsConfirmed() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val namespace = ReaderSyncNamespace("bookmark-test-${UUID.randomUUID()}", "user", 0)
+        val resourceId = "comic-${UUID.randomUUID()}"
+        fun store() = AndroidReaderBookmarkStore(context, namespace, resourceId)
+        try {
+            val deleted = ReaderBookmarkSnapshot(pendingIds = listOf("comic:position:pages/17:17"))
+            assertTrue(store().save(deleted))
+            assertEquals(deleted, store().load())
+            val legacy = ReaderBookmarkSnapshot(pendingIds = null)
+            assertTrue(store().save(legacy))
+            assertEquals(legacy, store().load())
+            assertTrue(store().save(ReaderBookmarkSnapshot()))
+            assertEquals(ReaderBookmarkSnapshot(), store().load())
+        } finally {
+            AndroidReaderBookmarkStore.clearNamespace(context, namespace)
+        }
+    }
+
     @Test
     fun persistsReloadsNavigatesAndDeletesAComicPosition() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -48,7 +69,7 @@ class AndroidReaderBookmarkCoordinatorInstrumentedTest {
             assertTrue(change!!.added)
             assertEquals(1, first.bookmarks.value.size)
             assertEquals(1, store.load().bookmarks.size)
-            assertEquals(null, store.load().pending)
+            assertEquals(emptyList<String>(), store.load().pendingIds)
 
             val reloaded = AndroidReaderBookmarkCoordinator(
                 bookmarkStore = store,

@@ -83,6 +83,21 @@ class ReaderPositionSyncCoordinator(
         _remotePositionNotices.value = null
     }
 
+    /** Cache a successful restore for offline use without publishing it as new movement. */
+    suspend fun rememberRestoredPosition(snapshot: ReaderProgressSnapshotV5, currentClientId: String) {
+        val durable = stateStore.loadPositionSyncState()
+        if (durable.pending != null || durable.confirmedRevision > snapshot.revision) return
+        acceptRemotePosition(
+            ReaderPositionLocalState(
+                resourceId = snapshot.resourceId,
+                clientId = currentClientId,
+                capturedAtEpochMillis = snapshot.capturedAtEpochMillis,
+                position = snapshot.position,
+            ),
+            snapshot,
+        )
+    }
+
     /** Saves a selected remote report after the SDK accepted its opaque locator. */
     suspend fun acceptRemotePosition(
         position: ReaderPositionLocalState,

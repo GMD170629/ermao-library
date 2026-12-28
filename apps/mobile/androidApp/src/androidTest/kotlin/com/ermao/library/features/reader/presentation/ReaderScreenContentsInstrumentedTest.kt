@@ -152,7 +152,7 @@ class ReaderScreenContentsInstrumentedTest {
         compose.onNodeWithText("1", substring = false).assertIsDisplayed()
         compose.onNodeWithText("0", substring = false).assertDoesNotExist()
         compose.onNodeWithText(
-            instrumentation.targetContext.getString(R.string.reader_comic_toc_detail, 1, 1, 1000),
+            instrumentation.targetContext.getString(R.string.reader_comic_toc_detail, 1, 1000),
         ).assertIsDisplayed()
         val lastPageLabel = java.text.NumberFormat.getIntegerInstance().format(1000)
         compose.onNodeWithText(lastPageLabel, substring = false).assertDoesNotExist()
@@ -1280,7 +1280,7 @@ class ReaderScreenContentsInstrumentedTest {
             preferenceState.value = updated
         }
         override fun toggleCurrentBookmark(): ReaderBookmarkChange? = null
-        override fun removeBookmark(id: String) = Unit
+        override fun removeBookmark(id: String) = false
         override fun goToBookmark(id: String) = false
         override suspend fun flush() = Unit
         override suspend fun close() = Unit

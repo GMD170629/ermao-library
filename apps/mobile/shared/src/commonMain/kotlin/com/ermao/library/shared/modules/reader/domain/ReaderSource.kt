@@ -26,6 +26,8 @@ enum class ReaderSourceFormat(
     Zip("zip", ReaderFormat.Comic, ReaderSafetyFormat.ZIP),
     Cbr("cbr", ReaderFormat.Comic, ReaderSafetyFormat.CBR),
     Rar("rar", ReaderFormat.Comic, ReaderSafetyFormat.RAR),
+    Cb7("cb7", ReaderFormat.Comic, ReaderSafetyFormat.CB7),
+    SevenZ("7z", ReaderFormat.Comic, ReaderSafetyFormat.SEVEN_Z),
     ImageDir("image_dir", ReaderFormat.Comic, ReaderSafetyFormat.IMAGE_DIR),
     Pdf("pdf", ReaderFormat.Pdf, ReaderSafetyFormat.PDF),
     Audio("audio", ReaderFormat.Audio, ReaderSafetyFormat.AUDIO),
@@ -41,11 +43,14 @@ enum class ReaderSourceFormat(
     ;
 
     val fileKind: String
-        get() = policyFormat.name
+        get() = policyFormat.wireValue
 
     val isComic: Boolean
         get() = ReaderSafetyPolicy.formats.getValue(policyFormat).morphology ==
             ReaderSafetyMorphology.COMIC
+
+    val supportsImageBook: Boolean
+        get() = this == Epub || readerFormat == ReaderFormat.Mobi
 
     val isReflowable: Boolean
         get() = ReaderSafetyPolicy.formats.getValue(policyFormat).morphology ==
@@ -169,6 +174,12 @@ data class RemoteComicPage(
     }
 }
 
+/** Only live during a reader launch. This value is not a navigation hint, a
+ * download attribute, a query parameter or part of a diagnostic string. */
+class ComicArchivePassword(val value: String) {
+    override fun toString(): String = "ComicArchivePassword"
+}
+
 /** Online comic access backed by canonical Reader resource page endpoints. */
 data class RemoteComicReaderSource(
     override val resourceId: String,
@@ -182,6 +193,7 @@ data class RemoteComicReaderSource(
     /** Strong server revision advertised by the v4 comic manifest. */
     val revision: String,
     val pages: List<RemoteComicPage>,
+    val comicPassword: ComicArchivePassword? = null,
 ) : ReaderSource {
     override val format: ReaderFormat = ReaderFormat.Comic
 

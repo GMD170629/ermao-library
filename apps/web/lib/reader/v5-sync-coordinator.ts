@@ -179,8 +179,19 @@ export class ReaderV5ProgressSyncCoordinator {
     ]);
   }
 
+  /** Look ahead without starting a session, refreshing the snapshot or uploading. */
+  async readPendingProgress(identity: Omit<ReaderV5ProgressIdentity, 'clientId'>, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const clientId = await this.storage.getClientId();
+    signal.throwIfAborted();
+    const pending = await this.storage.getV5PendingProgressForIdentity({ ...identity, clientId });
+    signal.throwIfAborted();
+    return pending;
+  }
+
   /** Read pending before querying: an ACK may have retired it since bootstrap. */
   async resolveStartupProgress(input: {
+    offlineCopy?: boolean;
     identity: Omit<ReaderV5ProgressIdentity, 'clientId'>;
     hasDirectTarget?: boolean;
     offline?: boolean;
@@ -194,16 +205,15 @@ export class ReaderV5ProgressSyncCoordinator {
     if (initial.source === 'direct-target') {
       return { ...initial, serverSnapshot: input.serverSnapshot };
     }
-    const clientId = await this.storage.getClientId();
-    signal.throwIfAborted();
-    const pending = await this.storage.getV5PendingProgressForIdentity({ ...input.identity, clientId });
-    signal.throwIfAborted();
+    const pending = await this.readPendingProgress(input.identity, signal);
     let serverSnapshot = input.serverSnapshot;
-    if (!pending && input.offline) {
+    if (!pending && (input.offline || input.offlineCopy)) {
+      const clientId = await this.storage.getClientId();
+      signal.throwIfAborted();
       const exact = await this.storage.getV5Progress({ ...input.identity, clientId });
       signal.throwIfAborted();
       if (exact && (!serverSnapshot || exact.revision >= serverSnapshot.revision)) {
-        return { position: exact.position, source: 'local-saved', serverSnapshot };
+        return { position: exact.position, source: input.offlineCopy ? 'offline-copy' : 'local-saved', serverSnapshot };
       }
     } else if (!pending) {
       if (!this.queryTransport) throw new Error('READER_PROGRESS_QUERY_UNAVAILABLE');

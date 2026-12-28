@@ -1,4 +1,5 @@
 [versions]
+mlkit-text = "16.0.1"
 camera = "1.4.2"
 agp = "9.1.1"
 kotlin = "2.4.10"
@@ -27,6 +28,13 @@ android-min-sdk = "26"
 android-target-sdk = "37"
 
 [libraries]
+mlkit-latin = { module = "com.google.mlkit:text-recognition", version.ref = "mlkit-text" }
+mlkit-chinese = { module = "com.google.mlkit:text-recognition-chinese", version.ref = "mlkit-text" }
+mlkit-japanese = { module = "com.google.mlkit:text-recognition-japanese", version.ref = "mlkit-text" }
+mlkit-korean = { module = "com.google.mlkit:text-recognition-korean", version.ref = "mlkit-text" }
+mlkit-translate = { module = "com.google.mlkit:translate", version = "17.0.3" }
+kotlinx-coroutines-gms = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-play-services", version.ref = "kotlinx-coroutines" }
+avif-coder = { module = "io.github.awxkee:avif-coder", version = "3.0.2" }
 zxing-core = { module = "com.google.zxing:core", version = "3.4.1" }
 camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camera" }
 camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camera" }

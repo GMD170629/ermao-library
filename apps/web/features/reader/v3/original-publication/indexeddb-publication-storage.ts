@@ -13,6 +13,25 @@ const METADATA = 'metadata';
 const CHUNKS = 'chunks';
 const SESSION_KEY = 'session';
 
+// Explicitly pinned comics share the account transaction and deletion path
+// with originals. They have their own keys, outside automatic file eviction.
+export type ComicBytes = { bytes: ArrayBuffer; iv?: Uint8Array<ArrayBuffer> };
+export type StoredComicPage = { type: string; display: ComicBytes; original?: ComicBytes };
+export type ComicVolume = {
+  id: string;
+  resourceId: string;
+  title: string;
+  revision: string;
+  pages: number;
+  bytes: number;
+  count: number;
+  salt?: Uint8Array<ArrayBuffer>;
+  owner: OriginalStoreSession;
+  coldStart: boolean;
+};
+const comicKey = (resourceId: string) => 'comic:' + resourceId;
+const pendingKey = (resourceId: string) => 'comic-download:' + resourceId;
+
 type ArtifactRecord = {
   key: string;
   namespace: string;
@@ -165,6 +184,95 @@ export class IndexedDbPublicationStorage implements OriginalStoragePort {
   private async remove(tx: IDBTransaction, id: string): Promise<void> {
     await request(tx.objectStore(CHUNKS).delete(IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER])));
     await request(tx.objectStore(METADATA).delete(id));
+  }
+
+  async currentSession(): Promise<OriginalStoreSession | null> {
+    await this.transition;
+    return this.transaction('readonly', async tx => {
+      const stored = await request(tx.objectStore(METADATA).get(SESSION_KEY));
+      return stored && typeof stored.namespace === 'string' && stored.namespace && typeof stored.epoch === 'string'
+        ? { namespace: stored.namespace, epoch: stored.epoch } : null;
+    });
+  }
+
+  async comics(owner: OriginalStoreSession, resourceId?: string): Promise<ComicVolume[]> {
+    return this.transaction('readonly', async tx => {
+      await this.authorize(tx, owner);
+      const range = resourceId ? IDBKeyRange.only(comicKey(resourceId)) : IDBKeyRange.bound('comic:', 'comic;');
+      const rows: (ComicVolume & { key: string })[] = await request(tx.objectStore(METADATA).getAll(range));
+      return rows.filter(row => row.owner?.epoch === owner.epoch && row.owner.namespace === owner.namespace
+        && row.key === comicKey(row.resourceId) && row.count === row.pages && row.pages > 0);
+    });
+  }
+
+  async startComic(input: Omit<ComicVolume, 'count' | 'bytes' | 'id' | 'coldStart'>): Promise<ComicVolume> {
+    return this.transaction('readwrite', async tx => {
+      await this.authorize(tx, input.owner);
+      const metadata = tx.objectStore(METADATA);
+      const key = pendingKey(input.resourceId);
+      const previous: ComicVolume | undefined = await request(metadata.get(key));
+      if (previous) await this.remove(tx, previous.id);
+      const staged = { ...input, id: 'comic-body:' + uniqueId(), count: 0, bytes: 0, coldStart: false };
+      await request(metadata.put({ ...staged, key }));
+      return staged;
+    });
+  }
+
+  async appendComic(volume: ComicVolume, index: number, page: StoredComicPage, signal: AbortSignal): Promise<number> {
+    return this.transaction('readwrite', async tx => {
+      await this.authorize(tx, volume.owner);
+      const metadata = tx.objectStore(METADATA);
+      const record: ComicVolume | undefined = await request(metadata.get(pendingKey(volume.resourceId)));
+      if (!record || record.id !== volume.id || index !== record.count || index >= record.pages) throw aborted();
+      const size = page.display.bytes.byteLength + (page.original?.bytes.byteLength ?? 0);
+      if (!size) throw new OriginalPublicationStoreError('ORIGINAL_CACHE_IO');
+      await request(tx.objectStore(CHUNKS).add({ artifact: record.id, index: index + 1, page }));
+      record.count += 1;
+      record.bytes += size;
+      await request(metadata.put(record));
+      return record.bytes;
+    }, signal);
+  }
+
+  async publishComic(volume: ComicVolume, snapshot: ComicBytes, coldStart: boolean, signal: AbortSignal): Promise<ComicVolume> {
+    return this.transaction('readwrite', async tx => {
+      await this.authorize(tx, volume.owner);
+      const metadata = tx.objectStore(METADATA);
+      const key = comicKey(volume.resourceId);
+      const pending = pendingKey(volume.resourceId);
+      const record: ComicVolume | undefined = await request(metadata.get(pending));
+      if (!record || record.id !== volume.id || record.count !== record.pages || !record.count) throw aborted();
+      const old: ComicVolume | undefined = await request(metadata.get(key));
+      await request(tx.objectStore(CHUNKS).add({ artifact: record.id, index: 0, snapshot }));
+      const published = { ...record, key, coldStart, bytes: record.bytes + snapshot.bytes.byteLength };
+      await request(metadata.put(published));
+      await request(metadata.delete(pending));
+      if (old) await this.remove(tx, old.id);
+      return published;
+    }, signal);
+  }
+
+  async comicData(volume: ComicVolume, index: number): Promise<{ snapshot?: ComicBytes; page?: StoredComicPage }> {
+    return this.transaction('readonly', async tx => {
+      await this.authorize(tx, volume.owner);
+      const stored = await request(tx.objectStore(CHUNKS).get([volume.id, index]));
+      if (!stored || stored.artifact !== volume.id || stored.index !== index) {
+        throw new OriginalPublicationStoreError('ORIGINAL_CACHE_IO');
+      }
+      return stored;
+    });
+  }
+
+  async removeComic(volume: ComicVolume, pending = false): Promise<void> {
+    await this.transaction('readwrite', async tx => {
+      await this.authorize(tx, volume.owner);
+      const metadata = tx.objectStore(METADATA);
+      const key = pending ? pendingKey(volume.resourceId) : comicKey(volume.resourceId);
+      const record: ComicVolume | undefined = await request(metadata.get(key));
+      if (record?.id !== volume.id) return;
+      await this.remove(tx, volume.id);
+      await request(metadata.delete(key));
+    });
   }
 
   async read(session: OriginalStoreSession, descriptor: OriginalPublicationDescriptor): Promise<Blob | null> {

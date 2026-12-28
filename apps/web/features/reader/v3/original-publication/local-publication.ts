@@ -17,6 +17,8 @@ export type ReadiumPublication = Readonly<{
   publication: Publication;
   positions: Locator[];
   positionLengths: readonly number[];
+  assetTypes?: ReadonlyMap<string, string>;
+  chapterHrefs?: ReadonlyMap<string, string>;
   close: () => void;
 }>;
 
@@ -155,6 +157,8 @@ export function createLocalPublication(input: Readonly<{
     size?: number;
     read: () => Promise<Uint8Array>;
   }>[];
+  assetTypes?: ReadonlyMap<string, string>;
+  chapterHrefs?: ReadonlyMap<string, string>;
   onClose?: () => void;
 }>): ReadiumPublication {
   const readingOrder = input.readingOrder.map((item) => ({
@@ -223,6 +227,8 @@ export function createLocalPublication(input: Readonly<{
   });
   return {
     publication, positions: positionsFor(input.readingOrder),
+    chapterHrefs: input.chapterHrefs,
+    assetTypes: input.assetTypes,
     positionLengths: input.readingOrder.map((item) => item.positionLength), close
   };
 }

@@ -5,28 +5,20 @@ import androidx.core.content.edit
 import com.ermao.library.shared.createAndroidReaderBookmarkSyncPort
 import com.ermao.library.shared.modules.auth.domain.AppSession
 import com.ermao.library.shared.modules.reader.ReaderNoteShelf
+import com.ermao.library.shared.modules.reader.ReaderBookmark
+import com.ermao.library.shared.modules.reader.ReaderBookmarkSnapshot
+import com.ermao.library.shared.modules.reader.ReaderBookmarkStore
+import com.ermao.library.shared.modules.reader.ReaderPositionReportJson
 import com.ermao.library.shared.modules.reader.ReaderSyncNamespace
 import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class AndroidReaderBookmarkRecord(
-    val id: String,
-    val positionJson: String,
-    val label: String,
-    val createdAt: String,
-)
-
-internal data class AndroidReaderBookmarkState(
-    val bookmarks: List<AndroidReaderBookmarkRecord> = emptyList(),
-    val pending: List<AndroidReaderBookmarkRecord>? = null,
-)
-
 internal class AndroidReaderBookmarkStore(
     context: Context,
     namespace: ReaderSyncNamespace,
     resourceId: String,
-) {
+) : ReaderBookmarkStore {
     private val preferences = context.getSharedPreferences(
         "reader_bookmarks_v5_${sha256(readerAccountStorageKey(namespace))}",
         Context.MODE_PRIVATE,
@@ -36,6 +28,7 @@ internal class AndroidReaderBookmarkStore(
     private val key = listOf(namespace.stableKey, resourceId)
         .joinToString("\u0000")
         .sha256()
+    private val positionJson = ReaderPositionReportJson()
 
     fun visited(edition: String): Set<String> =
         preferences.getStringSet("$key:visited:$edition", emptySet()).orEmpty().toSet()
@@ -44,64 +37,51 @@ internal class AndroidReaderBookmarkStore(
         preferences.edit { putStringSet("$key:visited:$edition", chapters) }
     }
 
-    fun load(): AndroidReaderBookmarkState {
-        val stored = try {
-            preferences.getString(key, null)
-        } catch (_: ClassCastException) {
-            // An incompatible preference is neither a bookmark nor an empty replacement.
-            null
+    override fun load(): ReaderBookmarkSnapshot {
+        val stored = try { preferences.getString(key, null) } catch (_: ClassCastException) { null }
+        val root = stored?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return ReaderBookmarkSnapshot()
+        val pendingIds = root.optJSONArray("pendingIds")
+        val records = root.optJSONArray("bookmarks") ?: return ReaderBookmarkSnapshot()
+        val bookmarks = (0 until records.length()).mapNotNull { index ->
+            runCatching {
+                val item = records.getJSONObject(index)
+                ReaderBookmark(
+                    id = item.getString("id"),
+                    position = positionJson.decode(item.getJSONObject("position").toString()),
+                    label = item.getString("label"),
+                    createdAt = item.getString("createdAt"),
+                )
+            }.getOrNull()
         }
-        return stored?.let(::decode) ?: AndroidReaderBookmarkState()
-    }
-
-    fun save(state: AndroidReaderBookmarkState) {
-        val encodedState = encode(state)
-        preferences.edit(commit = true) { putString(key, encodedState) }
-        check(preferences.getString(key, null) == encodedState) {
-            "Unable to atomically save reader bookmarks"
-        }
-    }
-
-    private fun encode(state: AndroidReaderBookmarkState): String = JSONObject()
-        .put("bookmarks", records(state.bookmarks))
-        .put("pending", state.pending?.let(::records) ?: JSONObject.NULL)
-        .toString()
-
-    private fun decode(raw: String): AndroidReaderBookmarkState = runCatching {
-        val root = JSONObject(raw)
-        AndroidReaderBookmarkState(
-            bookmarks = parseRecords(root.optJSONArray("bookmarks")),
-            pending = root.optJSONArray("pending")?.let { array ->
-                parseRecords(array).takeIf { it.size == array.length() }
+        return ReaderBookmarkSnapshot(
+            bookmarks = bookmarks,
+            pendingIds = when {
+                bookmarks.size != records.length() -> emptyList()
+                pendingIds != null -> List(pendingIds.length()) { pendingIds.getString(it) }
+                !root.isNull("pending") -> null // Before per-ID edits, pending was an entire replacement.
+                else -> emptyList()
             },
         )
-    }.getOrDefault(AndroidReaderBookmarkState())
+    }
 
-    private fun records(values: List<AndroidReaderBookmarkRecord>) = JSONArray().apply {
-        values.forEach { value ->
-            put(JSONObject()
+    override fun save(snapshot: ReaderBookmarkSnapshot): Boolean {
+        if (snapshot.bookmarks.isEmpty() && !snapshot.hasPending) {
+            return preferences.edit().remove(key).commit()
+        }
+        val records = JSONArray()
+        snapshot.bookmarks.forEach { value ->
+            records.put(JSONObject()
                 .put("id", value.id)
-                .put("position", JSONObject(value.positionJson))
+                .put("position", JSONObject(positionJson.encode(value.position)))
                 .put("label", value.label)
                 .put("createdAt", value.createdAt))
         }
-    }
-
-    private fun parseRecords(array: JSONArray?): List<AndroidReaderBookmarkRecord> = buildList {
-        if (array == null) return@buildList
-        repeat(array.length()) { index ->
-            val item = array.optJSONObject(index) ?: return@repeat
-            val id = item.opt("id") as? String ?: return@repeat
-            val label = item.opt("label") as? String ?: return@repeat
-            val createdAt = item.opt("createdAt") as? String ?: return@repeat
-            val position = item.optJSONObject("position")?.toString() ?: return@repeat
-            add(AndroidReaderBookmarkRecord(
-                id = id,
-                positionJson = position,
-                label = label,
-                createdAt = createdAt,
-            ))
-        }
+        val encoded = JSONObject()
+            .put("bookmarks", records)
+            .put("pendingIds", snapshot.pendingIds?.let(::JSONArray))
+            .put("pending", if (snapshot.pendingIds == null) records else JSONObject.NULL)
+            .toString()
+        return preferences.edit().putString(key, encoded).commit()
     }
 
     companion object {

@@ -36,6 +36,7 @@ class KtorReaderBookmarkSyncPort internal constructor(
     override suspend fun replace(
         target: ReaderBookmarkSyncTarget,
         bookmarks: List<ReaderBookmark>,
+        ifMatch: String?,
     ): ReaderBookmarkSyncResponse = execute(
         target,
         ApiMethod.Put,
@@ -44,12 +45,14 @@ class KtorReaderBookmarkSyncPort internal constructor(
                 bookmarks = bookmarks.map(ReaderBookmark::toWire),
             ),
         ),
+        ifMatch,
     )
 
     private suspend fun execute(
         target: ReaderBookmarkSyncTarget,
         method: ApiMethod,
         requestBody: String?,
+        ifMatch: String? = null,
     ): ReaderBookmarkSyncResponse {
         require(target.serverIdentity == profile.serverIdentity) {
             "Reader bookmark operation belongs to another server"
@@ -63,6 +66,7 @@ class KtorReaderBookmarkSyncPort internal constructor(
                     queryParameters = emptyMap(),
                     responseDeserializer = ReaderBookmarksDataWire.serializer(),
                     requestBody = requestBody,
+                    headers = if (ifMatch == null) emptyMap() else mapOf("If-Match" to ifMatch),
                 ),
             )) {
                 is ApiResult.Success -> runCatching {
@@ -73,6 +77,7 @@ class KtorReaderBookmarkSyncPort internal constructor(
                                 readerV5ServerWireJson.decodeFromJsonElement(ReaderBookmarkWire.serializer(), item).toDomain()
                             }.getOrNull()
                         },
+                        etag = result.metadata.firstHeader("ETag"),
                     )
                 }.getOrElse {
                     ReaderBookmarkSyncResponse(

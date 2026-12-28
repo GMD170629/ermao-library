@@ -277,7 +277,7 @@ def _strip_volume_suffix(value: str) -> tuple[str, float | None]:
 
 def _clean_title(value: str) -> str:
     cleaned = re.sub(
-        r"\.(?:epub|cbz|zip|pdf|m4b|m4a|mp3)$",
+        r"\.(?:epub|cbz|zip|cbr|rar|cb7|7z|pdf|m4b|m4a|mp3)$",
         "",
         value,
         flags=re.IGNORECASE,

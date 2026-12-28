@@ -4,6 +4,7 @@ node_modules
 .next
 apps/web/.next-codex/
 apps/web/public/vendor/pdfjs/
+apps/web/public/vendor/reader-ocr/
 apps/web/test-results/
 apps/web/playwright-report/
 apps/web/playwright.codex.config.ts
@@ -63,6 +64,7 @@ docs/testing/resource-import-acceptance.md
 /build/
 packages/reader-core/native/chapters/build*/
 apps/web/.chapters-wasm-build/
+apps/mobile/native/archive-core/Frameworks/ErmaoArchiveCore.xcframework/
 /NUL/
 classes.jar
 # Android PDFium acceptance artifacts are repository inputs and are tracked via Git LFS.

@@ -8,6 +8,7 @@ import com.ermao.library.shared.modules.reader.domain.ReaderSourceFormat
 import com.ermao.library.shared.modules.reader.domain.readerErrorCodeForFailure
 import com.ermao.library.shared.modules.reader.domain.ReaderSource
 import com.ermao.library.shared.modules.reader.domain.RemoteByteRangeReaderSource
+import com.ermao.library.shared.modules.reader.domain.ComicArchivePassword
 import com.ermao.library.shared.modules.reader.domain.RemoteComicReaderSource
 import com.ermao.library.shared.modules.reader.domain.ReaderSyncNamespace
 import com.ermao.library.shared.modules.reader.domain.isValidComicRevision
@@ -17,6 +18,7 @@ data class ReaderBootstrapRequest(
     val profile: ServerProfile,
     val namespace: ReaderSyncNamespace,
     val resourceId: String,
+    val comicPassword: ComicArchivePassword? = null,
 ) {
     init {
         require(profile.serverIdentity == namespace.serverIdentity)
@@ -35,7 +37,10 @@ data class ReaderBootstrapResource(
     val durationMillis: Long? = null,
     val trackCount: Int? = null,
     val chapterCount: Int? = null,
-    val progressPercent: Double = 0.0,
+    val progress: Double = 0.0,
+    val resourceCompleted: Boolean = false,
+    val lastReadAt: String? = null,
+    val resourceIndex: Double? = null,
 ) {
     init {
         require(resourceId.isNotBlank())
@@ -47,9 +52,12 @@ data class ReaderBootstrapResource(
         }
         require(durationMillis == null || durationMillis >= 0)
         require(trackCount == null || trackCount >= 0)
+        require(progress in 0.0..100.0)
+        require(resourceIndex?.isFinite() != false)
         require(chapterCount == null || chapterCount >= 0)
-        require(progressPercent in 0.0..100.0)
     }
+
+    val progressPercent: Double get() = if (resourceCompleted) 100.0 else progress
 }
 
 /** Book identity and display metadata retained by the resource-first bootstrap. */
@@ -184,8 +192,10 @@ data class ReaderComicAccess(
     val pageApiPathTemplate: String,
     val imageVariants: Set<String>,
     val revision: String,
+    val readingDirection: String? = null,
 ) {
     init {
+        require(readingDirection == null || readingDirection == "ltr" || readingDirection == "rtl")
         require(manifestApiPath.startsWith("/api/") && '#' !in manifestApiPath)
         require(pageApiPathTemplate.startsWith("/api/") && "{pageIndex}" in pageApiPathTemplate)
         require(imageVariants == setOf("original", "data-saver"))
@@ -284,6 +294,7 @@ class BootstrapReaderPublication(
                     sourceFormat = bootstrap.resource.sourceFormat,
                     manifestApiPath = access.manifestApiPath,
                     pageApiPathTemplate = access.pageApiPathTemplate,
+                    comicPassword = request.comicPassword,
                     revision = access.revision,
                     pages = bootstrap.comicPages.map {
                         com.ermao.library.shared.modules.reader.domain.RemoteComicPage(

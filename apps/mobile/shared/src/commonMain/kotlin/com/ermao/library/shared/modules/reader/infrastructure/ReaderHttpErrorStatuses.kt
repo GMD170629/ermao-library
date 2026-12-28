@@ -26,6 +26,8 @@ internal object ReaderHttpErrorStatuses {
         "PUBLICATION_RESOURCE_TOO_LARGE" to setOf(413),
     )
     val comic: Map<String, Set<Int>> = mapOf(
+        "COMIC_PASSWORD_REQUIRED" to setOf(422),
+        "COMIC_PASSWORD_INVALID" to setOf(422),
         "ARCHIVE_PAGE_MISSING" to setOf(404),
         "ARCHIVE_ENCRYPTED" to setOf(404),
         "ARCHIVE_PART_MISSING" to setOf(404),

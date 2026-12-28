@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import replace
+from pathlib import Path
 from zipfile import ZipFile
 
 from app.modules.media.application.page_index import (
@@ -74,6 +76,28 @@ def test_page_index_revision_is_stable_and_changes_with_asset_version() -> None:
 
     assert repeated.revision == first.revision
     assert changed.revision != first.revision
+
+
+def test_archive_page_numbers_and_direction_match_mobile(tmp_path: Path) -> None:
+    fixture = json.loads(
+        (Path(__file__).resolve().parents[6] / "packages/reader-contracts/fixtures/comic-archive-v1.json")
+        .read_text(encoding="utf-8")
+    )
+    reader = FilesystemComicArchivePageReader()
+    for index, case in enumerate(fixture["cases"]):
+        archive = tmp_path / f"fixture-{index}.cbz"
+        with ZipFile(archive, "w") as output:
+            for path in fixture["paths"]:
+                output.writestr(path, case["xml"] if path == "ComicInfo.xml" else b"attachment")
+        source = replace(
+            _page_source("asset-1", archive.name, legacy_sort_order=0),
+            role="PRIMARY",
+            source_root=str(tmp_path),
+        )
+        pages, resolved = reader.read("comic-1", source)
+        assert [page.href for page in pages] == fixture["pages"]
+        assert resolved.reading_direction == case["direction"]
+        assert reader.read("comic-1", source) == (pages, resolved)
 
 
 def test_archive_pages_are_resolved_on_demand_and_invalidated_by_source_change(

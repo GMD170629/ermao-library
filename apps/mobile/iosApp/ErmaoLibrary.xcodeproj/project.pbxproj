@@ -113,6 +113,7 @@
 		B25000000000000000000250 /* IosEpubArchiveSafetyPreflight.swift in Sources */ = {isa = PBXBuildFile; fileRef = F25000000000000000000250 /* IosEpubArchiveSafetyPreflight.swift */; };
 		B25100000000000000000251 /* IosReaderSafetyFailureSink.swift in Sources */ = {isa = PBXBuildFile; fileRef = F25100000000000000000251 /* IosReaderSafetyFailureSink.swift */; };
 		B07900000000000000000079 /* IosEpubReaderSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F07900000000000000000079 /* IosEpubReaderSession.swift */; };
+		B07900000000000000000B01 /* IosReaderBookmarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = F07900000000000000000B01 /* IosReaderBookmarks.swift */; };
 		B0DE000000000000000000DE /* IosReaderSpeech.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0DE000000000000000000DE /* IosReaderSpeech.swift */; };
 		B08000000000000000000080 /* IosEpubReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F08000000000000000000080 /* IosEpubReaderView.swift */; };
 		B08400000000000000000084 /* IosReaderLocalDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = F08400000000000000000084 /* IosReaderLocalDatabase.swift */; };
@@ -127,6 +128,8 @@
 		B18000000000000000000180 /* IosCbzPublicationFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18000000000000000000180 /* IosCbzPublicationFactory.swift */; };
 		B18100000000000000000181 /* IosComicReaderSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18100000000000000000181 /* IosComicReaderSession.swift */; };
 		B18200000000000000000182 /* IosComicReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18200000000000000000182 /* IosComicReaderView.swift */; };
+		B65100000000000000000651 /* IosImageBook.swift in Sources */ = {isa = PBXBuildFile; fileRef = F65100000000000000000651 /* IosImageBook.swift */; };
+		B65000000000000000000650 /* IosComicTextTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = F65000000000000000000650 /* IosComicTextTools.swift */; };
 		B20000000000000000000200 /* IosComicNavigatorViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000200 /* IosComicNavigatorViewController.swift */; };
 		B18300000000000000000183 /* CbzPublicationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18300000000000000000183 /* CbzPublicationTests.swift */; };
 		B18400000000000000000184 /* IosPdfReaderSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18400000000000000000184 /* IosPdfReaderSession.swift */; };
@@ -139,6 +142,7 @@
 		B19500000000000000000195 /* IosFb2PublicationFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = F19400000000000000000194 /* IosFb2PublicationFactory.swift */; };
 		B19600000000000000000196 /* IosImageDirectoryPublicationFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = F19600000000000000000196 /* IosImageDirectoryPublicationFactory.swift */; };
 		B19700000000000000000197 /* IosArchiveCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F19700000000000000000197 /* IosArchiveCore.swift */; };
+		B65200000000000000000652 /* comic-containers in Resources */ = {isa = PBXBuildFile; fileRef = F65200000000000000000652 /* comic-containers */; };
 		B19800000000000000000198 /* reader-pages.cbr in Resources */ = {isa = PBXBuildFile; fileRef = F19800000000000000000198 /* reader-pages.cbr */; };
 		B19900000000000000000199 /* reader-pages.rar in Resources */ = {isa = PBXBuildFile; fileRef = F19900000000000000000199 /* reader-pages.rar */; };
 		B19100000000000000000191 /* ShukuPdfium.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = F19100000000000000000191 /* ShukuPdfium.xcframework */; };
@@ -349,6 +353,7 @@
 		F25000000000000000000250 /* IosEpubArchiveSafetyPreflight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosEpubArchiveSafetyPreflight.swift; sourceTree = "<group>"; };
 		F25100000000000000000251 /* IosReaderSafetyFailureSink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderSafetyFailureSink.swift; sourceTree = "<group>"; };
 		F07900000000000000000079 /* IosEpubReaderSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosEpubReaderSession.swift; sourceTree = "<group>"; };
+		F07900000000000000000B01 /* IosReaderBookmarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderBookmarks.swift; sourceTree = "<group>"; };
 		F0DE000000000000000000DE /* IosReaderSpeech.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderSpeech.swift; sourceTree = "<group>"; };
 		F08000000000000000000080 /* IosEpubReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosEpubReaderView.swift; sourceTree = "<group>"; };
 		F08400000000000000000084 /* IosReaderLocalDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderLocalDatabase.swift; sourceTree = "<group>"; };
@@ -363,6 +368,8 @@
 		F18000000000000000000180 /* IosCbzPublicationFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosCbzPublicationFactory.swift; sourceTree = "<group>"; };
 		F18100000000000000000181 /* IosComicReaderSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosComicReaderSession.swift; sourceTree = "<group>"; };
 		F18200000000000000000182 /* IosComicReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosComicReaderView.swift; sourceTree = "<group>"; };
+		F65100000000000000000651 /* IosImageBook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosImageBook.swift; sourceTree = "<group>"; };
+		F65000000000000000000650 /* IosComicTextTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosComicTextTools.swift; sourceTree = "<group>"; };
 		F20000000000000000000200 /* IosComicNavigatorViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosComicNavigatorViewController.swift; sourceTree = "<group>"; };
 		F18300000000000000000183 /* CbzPublicationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CbzPublicationTests.swift; sourceTree = "<group>"; };
 		F18400000000000000000184 /* IosPdfReaderSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosPdfReaderSession.swift; sourceTree = "<group>"; };
@@ -375,6 +382,7 @@
 		F19400000000000000000194 /* IosFb2PublicationFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosFb2PublicationFactory.swift; sourceTree = "<group>"; };
 		F19600000000000000000196 /* IosImageDirectoryPublicationFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosImageDirectoryPublicationFactory.swift; sourceTree = "<group>"; };
 		F19700000000000000000197 /* IosArchiveCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosArchiveCore.swift; sourceTree = "<group>"; };
+		F65200000000000000000652 /* comic-containers */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "comic-containers"; path = "../../../packages/reader-contracts/fixtures/comic-containers"; sourceTree = SOURCE_ROOT; };
 		F19800000000000000000198 /* reader-pages.cbr */ = {isa = PBXFileReference; lastKnownFileType = file; name = "reader-pages.cbr"; path = "../../../test-data/library/comics/reader-pages.cbr"; sourceTree = SOURCE_ROOT; };
 		F19900000000000000000199 /* reader-pages.rar */ = {isa = PBXFileReference; lastKnownFileType = file; name = "reader-pages.rar"; path = "../../../test-data/library/comics/reader-pages.rar"; sourceTree = SOURCE_ROOT; };
 		F08700000000000000000087 /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.text-based-dylib-definition; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
@@ -562,6 +570,7 @@
 				F08900000000000000000089 /* MobiCoreTests.swift */,
 				F16000000000000000000160 /* MobiPublicationFactoryTests.swift */,
 				F18300000000000000000183 /* CbzPublicationTests.swift */,
+				F65200000000000000000652 /* comic-containers */,
 				F19800000000000000000198 /* reader-pages.cbr */,
 				F19900000000000000000199 /* reader-pages.rar */,
 				F18700000000000000000187 /* PdfReaderTests.swift */,
@@ -790,6 +799,7 @@
 				F25000000000000000000250 /* IosEpubArchiveSafetyPreflight.swift */,
 				F25100000000000000000251 /* IosReaderSafetyFailureSink.swift */,
 				F07900000000000000000079 /* IosEpubReaderSession.swift */,
+				F07900000000000000000B01 /* IosReaderBookmarks.swift */,
 				F0DE000000000000000000DE /* IosReaderSpeech.swift */,
 				F08000000000000000000080 /* IosEpubReaderView.swift */,
 				C01200000000000000010001 /* IosReaderStyleLibrary.swift */,
@@ -824,6 +834,8 @@
 				F18000000000000000000180 /* IosCbzPublicationFactory.swift */,
 				F18100000000000000000181 /* IosComicReaderSession.swift */,
 				F18200000000000000000182 /* IosComicReaderView.swift */,
+				F65100000000000000000651 /* IosImageBook.swift */,
+				F65000000000000000000650 /* IosComicTextTools.swift */,
 				F20000000000000000000200 /* IosComicNavigatorViewController.swift */,
 				F18400000000000000000184 /* IosPdfReaderSession.swift */,
 				F18500000000000000000185 /* IosPdfReaderView.swift */,
@@ -1061,6 +1073,7 @@
 				B11000000000000000000110 /* negative-truncated.mobi in Resources */,
 				B11100000000000000000111 /* negative-corrupt-record-offset.mobi in Resources */,
 				B11200000000000000000112 /* negative-pseudo.mobi in Resources */,
+				B65200000000000000000652 /* comic-containers in Resources */,
 				B19800000000000000000198 /* reader-pages.cbr in Resources */,
 				B19900000000000000000199 /* reader-pages.rar in Resources */,
 			);
@@ -1093,10 +1106,12 @@
 			);
 			outputPaths = (
 				"$(SRCROOT)/../build/generated/design-tokens/swift/GeneratedDesignTokens.swift",
+				"$(BUILT_PRODUCTS_DIR)/libErmaoArchiveCore.a",
+				"$(BUILT_PRODUCTS_DIR)/libErmaoComicCodecs.a",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\ncd \"$SRCROOT/..\"\npython3 iosApp/verify_readium.py\n./gradlew --configure-on-demand :generateDesignTokens :shared:embedAndSignAppleFrameworkForXcode\n";
+			shellScript = "set -euo pipefail\ncd \"$SRCROOT/..\"\npython3 iosApp/verify_readium.py\nsh native/archive-core/scripts/build_ios_library.sh\n./gradlew --configure-on-demand :generateDesignTokens :shared:embedAndSignAppleFrameworkForXcode\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -1183,6 +1198,7 @@
 				B25000000000000000000250 /* IosEpubArchiveSafetyPreflight.swift in Sources */,
 				B25100000000000000000251 /* IosReaderSafetyFailureSink.swift in Sources */,
 				B07900000000000000000079 /* IosEpubReaderSession.swift in Sources */,
+				B07900000000000000000B01 /* IosReaderBookmarks.swift in Sources */,
 				B0DE000000000000000000DE /* IosReaderSpeech.swift in Sources */,
 				B08000000000000000000080 /* IosEpubReaderView.swift in Sources */,
 				C01100000000000000010001 /* IosReaderStyleLibrary.swift in Sources */,
@@ -1214,6 +1230,8 @@
 				B18000000000000000000180 /* IosCbzPublicationFactory.swift in Sources */,
 				B18100000000000000000181 /* IosComicReaderSession.swift in Sources */,
 				B18200000000000000000182 /* IosComicReaderView.swift in Sources */,
+				B65100000000000000000651 /* IosImageBook.swift in Sources */,
+				B65000000000000000000650 /* IosComicTextTools.swift in Sources */,
 				B20000000000000000000200 /* IosComicNavigatorViewController.swift in Sources */,
 				B18400000000000000000184 /* IosPdfReaderSession.swift in Sources */,
 				B18500000000000000000185 /* IosPdfReaderView.swift in Sources */,
@@ -1360,7 +1378,15 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.9.1;
-				OTHER_LDFLAGS = ("$(inherited)", "-liconv");
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"$(BUILT_PRODUCTS_DIR)/libErmaoArchiveCore.a",
+					"-Wl,-force_load,$(BUILT_PRODUCTS_DIR)/libErmaoComicCodecs.a",
+					"-lc++",
+					"-liconv",
+					"-lz",
+					"-llzma",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.ermao.library;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = iphoneos;
@@ -1394,7 +1420,15 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.9.1;
-				OTHER_LDFLAGS = ("$(inherited)", "-liconv");
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"$(BUILT_PRODUCTS_DIR)/libErmaoArchiveCore.a",
+					"-Wl,-force_load,$(BUILT_PRODUCTS_DIR)/libErmaoComicCodecs.a",
+					"-lc++",
+					"-liconv",
+					"-lz",
+					"-llzma",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.ermao.library;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = iphoneos;

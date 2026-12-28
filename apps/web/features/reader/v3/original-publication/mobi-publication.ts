@@ -100,7 +100,7 @@ export async function openMobiPublication(
 ): Promise<ReadiumPublication> {
   if (!MOBI_FORMATS.includes(format)) throw new Error('MOBI_FORMAT_INVALID');
   const client = new MobiWorkerClient(signal);
-  const objectUrls = new Set<string>();
+  const objectUrls = new Map<string, string>();
   try {
     const opened = await client.open(blob, `publication.${format}`);
     if (opened.readingOrder.length === 0 || new Set(opened.readingOrder).size !== opened.readingOrder.length) {
@@ -193,7 +193,7 @@ export async function openMobiPublication(
           throw cause;
         }
         const url = URL.createObjectURL(new Blob([Uint8Array.from(bytes).buffer], { type: resource.mediaType }));
-        objectUrls.add(url);
+        objectUrls.set(url, resource.mediaType);
         return url;
       })();
       assetUrls.set(resourceIndex, pending);
@@ -244,14 +244,20 @@ export async function openMobiPublication(
           size: resource.decodedLength,
           read: () => readPreparedResource(resource.index)
         })),
+      // Native Readium uses the libmobi part names. Keep the Web navigator's
+      // internal links private when creating cross-device comic positions.
+      chapterHrefs: new Map(opened.readingOrder.map(index => [
+        safeInternalHref(index), resourceByIndex.get(index)!.sourceName
+      ])),
+      assetTypes: objectUrls,
       onClose: () => {
-        for (const url of objectUrls) URL.revokeObjectURL(url);
+        for (const url of objectUrls.keys()) URL.revokeObjectURL(url);
         void client.close().catch(() => client.terminate());
       }
     });
   } catch (cause) {
     client.terminate();
-    for (const url of objectUrls) URL.revokeObjectURL(url);
+    for (const url of objectUrls.keys()) URL.revokeObjectURL(url);
     throw cause;
   }
 }

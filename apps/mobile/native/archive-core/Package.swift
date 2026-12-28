@@ -9,9 +9,8 @@ let package = Package(
         .library(name: "ErmaoArchiveCore", targets: ["ErmaoArchiveCore"]),
     ],
     targets: [
-        .binaryTarget(
-            name: "ErmaoArchiveCore",
-            path: "Frameworks/ErmaoArchiveCore.xcframework"
-        ),
+        // Xcode builds the implementation from this same source tree. This
+        // module publishes the C declarations, never a stale binary snapshot.
+        .systemLibrary(name: "ErmaoArchiveCore", path: "include"),
     ]
 )

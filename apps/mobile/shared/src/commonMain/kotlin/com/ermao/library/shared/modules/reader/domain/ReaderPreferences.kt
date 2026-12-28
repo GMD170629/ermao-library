@@ -88,6 +88,21 @@ enum class ReaderComicDirection(val wireValue: String) {
 }
 
 @Serializable
+enum class ReaderComicWidePageMode(val wireValue: String) {
+    @SerialName("whole") Whole("whole"),
+    @SerialName("ltr") LeftFirst("ltr"),
+    @SerialName("rtl") RightFirst("rtl"),
+}
+
+@Serializable
+enum class ReaderComicTapLayout(val wireValue: String) {
+    @SerialName("edges") Edges("edges"),
+    @SerialName("left") Left("left"),
+    @SerialName("right") Right("right"),
+    @SerialName("grid") Grid("grid"),
+}
+
+@Serializable
 enum class ReaderComicSpreadMode(val wireValue: String) {
     @SerialName("single") Single("single"),
     @SerialName("double") Double("double"),
@@ -275,11 +290,33 @@ data class ReaderComicPreferences(
     val flow: ReaderReadingMode = ReaderReadingMode.Paged,
     val coverSingle: Boolean = false,
     val pageGap: Int = 0,
+    val widePageMode: ReaderComicWidePageMode = ReaderComicWidePageMode.Whole,
+    val trimMargins: Boolean = false,
+    val verticalPaging: Boolean = false,
+    val stripInset: Int = 0,
+    val stripGap: Int = 0,
+    val tapLayout: ReaderComicTapLayout = ReaderComicTapLayout.Edges,
+    val turnSeconds: Int = 8,
+    val scrollSpeed: Int = 36,
+    val brightness: Int = 100,
+    val contrast: Int = 100,
+    val whiteBalance: Boolean = false,
+    val sharpen: Boolean = false,
+    val descreen: Boolean = false,
+    val skipRead: Boolean = false,
+    val skipDuplicates: Boolean = false,
+    val flashOnTurn: Boolean = false,
 ) {
     init {
         require(zoom.isFinite() && zoom in 0.6..2.4)
         require(pageWidth in 600..1350)
         require(pageGap in setOf(0, 8, 16, 24))
+        require(stripInset in 0..64)
+        require(stripGap in 0..80)
+        require(turnSeconds in 1..120)
+        require(scrollSpeed in 5..300)
+        require(brightness in 10..180)
+        require(contrast in 20..220)
     }
 }
 

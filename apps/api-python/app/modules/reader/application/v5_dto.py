@@ -235,6 +235,12 @@ class ReaderV5BookmarkDto:
 
 
 @dataclass(frozen=True, slots=True)
+class ReaderV5BookmarkCollectionDto:
+    bookmarks: tuple[ReaderV5BookmarkDto, ...]
+    revision: str
+
+
+@dataclass(frozen=True, slots=True)
 class ReaderV5ReadingStatusDto:
     resource_id: str
     status: Literal["UNREAD", "FINISHED"]

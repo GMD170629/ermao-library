@@ -139,8 +139,9 @@ function ReaderVoiceSelect({ value, change }: {
     }))}/>;
 }
 
-export function ReaderPreferencesPanel({ comfort, open, userId, speechAvailable, panel, settings, readerType, dark, updateSettings, onResetSettings, keepControlsOpen, pageWidthMaximum, mobilePageWidth, wakeLockSupported, canZoom, supportedControls: adapterSupportedControls }: {
+export function ReaderPreferencesPanel({ layoutAction, comfort, open, userId, speechAvailable, panel, settings, readerType, dark, updateSettings, onResetSettings, keepControlsOpen, pageWidthMaximum, mobilePageWidth, wakeLockSupported, canZoom, supportedControls: adapterSupportedControls }: {
   userId: string;
+  layoutAction?: { busy: boolean; message: string; switchLayout: () => Promise<void> };
   comfort: ReadingComfort; open: (page: ComfortPage) => void;
   speechAvailable: boolean; panel: 'appearance' | 'settings'; settings: ReaderSettings; readerType: ReaderKind; dark: boolean;
   updateSettings: (value: Partial<ReaderSettings>) => void;
@@ -324,6 +325,17 @@ export function ReaderPreferencesPanel({ comfort, open, userId, speechAvailable,
 
   return <>
     <div data-reader-settings={readerType} data-pwa-scroll="true" className="mt-2 min-h-0 flex-1 space-y-3 overflow-auto overscroll-contain">
+      {panel === 'settings' && layoutAction ? <div className="shuku-reader-control-border rounded-2xl border">
+        <button type="button" disabled={layoutAction.busy} onClick={() => void layoutAction.switchLayout()}
+          className="flex min-h-14 w-full items-center gap-3 px-4 disabled:opacity-70">
+          <BookOpen size={18} />
+          {layoutAction.busy ? t('正在检查书中图片…') : readerType === 'comic' ? t('切换到电子书布局') : t('切换到漫画布局')}
+        </button>
+        {layoutAction.message ? <p role="status" className="px-4 pb-3 text-sm">{layoutAction.message}</p> : null}
+      </div> : null}
+      {panel === 'settings' && readerType === 'comic' && (
+        <p className="px-3 text-xs opacity-75">{t('漫画设置只用于本书。横竖屏分别记住组页和适配。')}</p>
+      )}
       {Array.from(groups, ([id, rows]) => <div key={id} className="reader-setting-group">{rows}</div>)}
     </div>
     {sheet && <ReaderActionSheet kind="preferences" title={title(sheet)} parent={parent} backLabel={backLabel} close={() => setSheet(undefined)}>

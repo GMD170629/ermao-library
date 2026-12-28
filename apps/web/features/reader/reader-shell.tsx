@@ -9,8 +9,8 @@ import {
 import { ReaderPreferencesPanel } from './ui/reader-preferences-panel';
 
 import type { SpeechStatus } from './v3/reader-speech';
-import { Timer, Menu, Headphones, Pause, WifiOff, BookOpen, BookImage, Bookmark, FileText, Highlighter, ChevronLeft, ChevronRight, Pencil, Search, ListTree, NotebookPen, Palette, Settings, Trash2, Undo2, X } from 'lucide-react';
-import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type SyntheticEvent } from 'react';
+import { Ellipsis, Play, Timer, Menu, Headphones, Pause, WifiOff, BookOpen, BookImage, Bookmark, FileText, Highlighter, ChevronLeft, ChevronRight, Pencil, Search, ListTree, NotebookPen, Palette, Settings, Trash2, Undo2, X } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type SyntheticEvent } from 'react';
 import { cn } from '../../components/ui/cn';
 import { ResourceSelect } from '../../components/ui/resource-select';
 import { useI18n } from '../../i18n/provider';
@@ -35,7 +35,7 @@ import { NoteEditor, SelectionToolbar } from './ui/reader-note-editor';
 import { ReaderNotes } from './ui/reader-notes';
 import { bookmarkExcerpt, type ReaderBookmark } from './v3/bookmarks';
 import type { ReaderInteractionPolicy } from './v3/adapters/reader-interaction';
-import { hasActiveTextSelection, isReaderControlTarget, isReaderKeyboardControlTarget, ReaderKeyboardNavigationController, readerKeyIntent, readerPinchZoom, readerPointerIntentInViewport, readerSwipeIntent, type ReaderInputIntent } from './v3/input-router';
+import { hasActiveTextSelection, isReaderControlTarget, isReaderKeyboardControlTarget, ReaderKeyboardNavigationController, readerKeyIntent, readerPinchZoom, comicTapIntent, readerPointerIntentInViewport, readerSwipeIntent, type ReaderInputIntent } from './v3/input-router';
 import {
   MOBILE_READER_VIEWPORT_MAXIMUM,
   readerPageWidthSliderMaximum
@@ -43,6 +43,11 @@ import {
 import { I18nText } from '@/i18n/provider';
 import { useI18n as useAttributeI18n } from '@/i18n/provider';
 import { ReaderControlNavButton, ReaderSegmentedControl, ReaderSlider } from './ui/reader-control-primitives';
+import { ComicPageTools, type ComicPageTarget, type ComicTools } from './ui/comic-page-tools';
+import { comicBookmarkRegion } from './v3/adapters/comic-locator';
+import { useComicAutoReading } from './ui/comic-auto-reading';
+import { ComicImageFilters, comicImageFilter } from './ui/comic-image-filters';
+import { ComicPageGrid, ComicPreview } from './ui/comic-page-preview';
 import { createScreenWakeLockController, readerWakeLockPort } from './screen-wake-lock';
 
 type ComicDirection = ReaderPreferences['comic']['direction'];
@@ -66,6 +71,7 @@ export type ReaderProgress = {
 };
 
 export type ReaderControls = {
+  zoomAt?: (x: number, y: number) => void;
   next: () => Promise<boolean>;
   prev: () => Promise<boolean>;
   jumpToProgress: (value: number) => Promise<boolean>;
@@ -117,6 +123,21 @@ export type ReaderSettings = {
   imageFit: ComicImageFit;
   imageVariant: ComicImageVariant;
   comicFlow: ReaderPreferences['comic']['flow'];
+  comicWidePageMode: ReaderPreferences['comic']['widePageMode'];
+  comicVerticalPaging: boolean;
+  comicStripInset: number;
+  comicStripGap: number;
+  comicTapLayout: ReaderPreferences['comic']['tapLayout'];
+  comicTurnSeconds: number;
+  comicScrollSpeed: number;
+  comicBrightness: number;
+  comicContrast: number;
+  comicWhiteBalance: boolean;
+  comicSharpen: boolean;
+  comicDescreen: boolean;
+  comicSkipRead: boolean;
+  comicSkipDuplicates: boolean;
+  comicTrimMargins: boolean;
   comicCoverSingle: boolean;
   comicPageGap: ReaderPreferences['comic']['pageGap'];
   pdfFit: PdfFit;
@@ -127,6 +148,7 @@ export type ReaderSettings = {
 
 export type ReaderShellEvents = {
   enterImmersive: () => void;
+  showControls: () => void;
   toggleControls: () => void;
   escape: () => void;
   shouldIgnoreInteraction: (target: EventTarget | null) => boolean;
@@ -147,6 +169,7 @@ type ReaderShellProps = {
   readingDirection?: ComicDirection;
   onBack: () => void;
   onSettingsChange: (settings: ReaderSettings) => void;
+  layoutAction?: { busy: boolean; message: string; switchLayout: () => Promise<void> };
   onResetSettings?: () => void | Promise<void>;
   interactionBlocked?: boolean;
   horizontalPaging?: ReaderInteractionPolicy['horizontalPaging'];
@@ -157,14 +180,15 @@ type ReaderShellProps = {
   onRenameBookmark?: (id: string, label: string) => void;
   bookmarkActive?: boolean;
   currentBookmarkId?: string | null;
-  bookmarks?: ReaderBookmark[];
+  bookmarks?: Array<ReaderBookmark & { comicName?: string; comicIndex?: number }>;
+  comicTools?: ComicTools;
   bookmarkStatus?: BookmarkSyncStatus;
   onUndoBookmark?: () => void;
   onRetryBookmarks?: () => void;
   canBookmark?: boolean;
-  onToggleBookmark?: () => void;
-  onJumpBookmark?: (bookmark: ReaderBookmark) => void | Promise<void>;
-  onRemoveBookmark?: (id: string) => void;
+  onToggleBookmark?: () => boolean;
+  onJumpBookmark?: (bookmark: ReaderBookmark) => Promise<boolean>;
+  onRemoveBookmark?: (id: string) => boolean;
   children: ReactNode | ((events: ReaderShellEvents) => ReactNode);
 };
 
@@ -179,11 +203,21 @@ export type ReaderNavigationItem = {
 
 export type ReaderResourceNavigation = {
   volumes?: ReaderVolumes;
-  resourceSections: Array<{ id: string; title: string; pageCount: number }>;
+  markedPages?: ReadonlySet<number>;
+  skipRead?: boolean;
+  skipDuplicates?: boolean;
+  resourceSections: Array<{ id: string; title: string; number?: number | null; pageCount: number; hasProgress?: boolean; progress?: number; completed?: boolean }>;
+  atComicEnd?: boolean;
+  readPendingPercent: (resourceId: string, signal: AbortSignal) => Promise<number | null>;
+  singlePages?: number[];
+  toggleSingle?: (page: number) => void;
   pages: ReaderNavigationItem[];
   currentResourceId: string;
+  revision?: string | null;
+  comicRequest?: import('./v3/comic-request').ComicRequest;
+  comicPageUrlTemplate?: string;
   loading: boolean;
-  onSelectResource: (resourceId: string) => void;
+  onSelectResource: (resourceId: string, pageIndex?: number) => void;
   onSelectItem: (item: ReaderNavigationItem) => void;
 };
 
@@ -194,10 +228,6 @@ type ReaderPanel = 'toc' | 'bookmarks' | 'notes' | 'appearance' | 'settings';
 
 function clampPercent(value: number) {
   return Math.max(0, Math.min(100, Math.round(value)));
-}
-
-function progressPageLabel(progress: ReaderProgress) {
-  return progress.total ? `第 ${progress.page} 页 / 共 ${progress.total} 页` : `第 ${progress.page} 页`;
 }
 
 function bookmarkDateLabel(createdAt: string, locale: string) {
@@ -276,8 +306,8 @@ function remainingTimeLabel(seconds: number, locale: string) {
     : `${hours} hr${remainder ? ` ${remainder} min` : ''} left`;
 }
 
-export function ReaderShell({ userId, offlineReady, speechNotice, speech, readerType, progress, progressExtra = {}, controls, settings, capabilities = null, readingDirection, onBack, onSettingsChange, onResetSettings, interactionBlocked = false, horizontalPaging = 'shell-discrete', navigationItems, resourceNavigation, journey, textTools, onRenameBookmark, bookmarkActive = false, currentBookmarkId = null, bookmarks = [], bookmarkStatus = 'saved', onUndoBookmark, onRetryBookmarks, canBookmark = false, onToggleBookmark, onJumpBookmark, onRemoveBookmark, children }: ReaderShellProps) {
-  const { t: i18nAttribute } = useAttributeI18n();
+export function ReaderShell({ layoutAction, comicTools, userId, offlineReady, speechNotice, speech, readerType, progress, progressExtra = {}, controls, settings, capabilities = null, readingDirection, onBack, onSettingsChange, onResetSettings, interactionBlocked = false, horizontalPaging = 'shell-discrete', navigationItems, resourceNavigation, journey, textTools, onRenameBookmark, bookmarkActive = false, currentBookmarkId = null, bookmarks = [], bookmarkStatus = 'saved', onUndoBookmark, onRetryBookmarks, canBookmark = false, onToggleBookmark, onJumpBookmark, onRemoveBookmark, children }: ReaderShellProps) {
+  const { t: i18nAttribute, formatNumber } = useAttributeI18n();
   const { locale } = useI18n();
   const controlsVisibleRef = useRef(false);
   const controlsRef = useRef<ReaderControls | null>(null);
@@ -321,7 +351,11 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
     setDetail('search');
   }
   const actions = useTextTools(textTools, journey, detail === 'search', openSearch, enterImmersive);
-  const [bookmarkNotice, setBookmarkNotice] = useState<{ text: string } | null>(null);
+  const [bookmarkNotice, setBookmarkNotice] = useState<{ text: string; failed?: boolean } | null>(null);
+  const [comicTarget, setComicTarget] = useState<ComicPageTarget | null>(null);
+  const filterId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const auto = useComicAutoReading(settings, comicTools, controlsRef, suppressClickUntilRef);
+  const hasComicTools = Boolean(comicTools);
   const [clockTime, setClockTime] = useState(() => new Date());
   const [readerViewportWidth, setReaderViewportWidth] = useState(1350);
   const wakeLockPort = typeof navigator === 'undefined' ? null : readerWakeLockPort(navigator);
@@ -332,9 +366,11 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
     || left.createdAt.localeCompare(right.createdAt)
   ));
   const [scrubTip, setScrubTip] = useState<{ left: number; top: number; value: number } | null>(null);
+  const bookmarkPanel = readerType === 'comic' ? 'bookmarks' : 'notes';
+  const bookmarkTabLabel = readerType === 'comic' ? i18nAttribute("书签") : i18nAttribute("笔记");
   const [progressScrubPercent, setProgressScrubPercent] = useState<number | null>(null);
   const visibleBookmarks = bookmarkSearch && textTools ? orderedBookmarks.filter((bookmark) =>
-    [bookmark.label, bookmarkExcerpt(bookmark), bookmark.position.presentation.chapter?.title].some((part) =>
+    [bookmark.label, bookmark.comicName, bookmarkExcerpt(bookmark), bookmark.position.presentation.chapter?.title].some((part) =>
       part?.toLocaleLowerCase().includes(bookmarkSearch.trim().toLocaleLowerCase()))) : orderedBookmarks;
   const dark = isDarkReaderTheme(settings.theme);
   const themeSurface = readerType === 'reflowable' ? readerTextSurface(settings.theme, settings.personal) : readerThemeSurfaces[settings.theme];
@@ -351,13 +387,15 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
   const nextChapter = currentNavigationIndex >= 0 && currentNavigationIndex < chapterNavigationItems.length - 1
     ? chapterNavigationItems[currentNavigationIndex + 1] ?? null
     : null;
-  const currentNavigationTitle = currentNavigationItem?.title ?? null;
-  const currentNavigationLabel = currentNavigationTitle;
+  const currentNavigationLabel = readerType === 'comic' ? null : currentNavigationItem?.title ?? null;
+  const pageLabel = progress.total
+    ? i18nAttribute('第 {value0} 页 / 共 {value1} 页', { value0: formatNumber(progress.page), value1: formatNumber(progress.total) })
+    : i18nAttribute('第 {value0} 页', { value0: formatNumber(progress.page) });
   const locationLabel = readerType === 'reflowable' ? logicalLocationLabel(progressExtra) : null;
   const percentLabel = `${precisePercent(progress.percent, readerType, locale)}%`;
   const positionLabel = readerType === 'reflowable'
     ? (currentNavigationLabel ?? locationLabel ?? progress.position)
-    : progressPageLabel(progress);
+    : pageLabel;
   const remainingSectionSeconds = secondsValue(progressExtra.remainingSectionSeconds);
   const remainingLabel = readerType === 'reflowable'
     ? (remainingSectionSeconds === null ? null : remainingTimeLabel(remainingSectionSeconds, locale))
@@ -378,7 +416,8 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
             ? (remainingLabel ?? percentLabel)
             : positionLabel;
   const clockLabel = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(clockTime);
-  const progressDetail = [currentNavigationLabel, locationLabel, selectedProgressLabel].filter(Boolean).join(' · ');
+  const progressDetail = readerType === 'comic' ? pageLabel
+    : [currentNavigationLabel, locationLabel, selectedProgressLabel].filter(Boolean).join(' · ');
   const readerDirection: ComicDirection = readingDirection ?? (readerType === 'comic' ? settings.comicDirection : 'ltr');
   const leftDirection = readerPhysicalHorizontalPageTurn('left', readerDirection);
   const rightDirection = readerPhysicalHorizontalPageTurn('right', readerDirection);
@@ -512,18 +551,24 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
 
   function toggleBookmark(dismissPanel = true) {
     if (!canBookmark || !onToggleBookmark) return;
+    if (!onToggleBookmark()) return;
     if (dismissPanel) dismissPanelWithoutFocusRestore();
-    onToggleBookmark();
     setBookmarkNotice({ text: bookmarkActive ? i18nAttribute('已移除当前书签') : i18nAttribute('已添加当前书签') });
     keepControlsOpen();
   }
 
-  async function jumpToBookmark(bookmark: ReaderBookmark) {
+  async function jumpToBookmark(bookmark: ReaderBookmark & { comicIndex?: number }) {
     if (!onJumpBookmark) return;
-    await onJumpBookmark(bookmark);
+    if (await onJumpBookmark(bookmark) === false) {
+      setBookmarkNotice({ failed: true, text: i18nAttribute('无法打开这条书签，已保留当前阅读位置。') });
+      return;
+    }
+    setBookmarkNotice(null);
     if (textTools) { actions.endMatch(); enterImmersive(); return; }
     closePanel();
     keepControlsOpen();
+    const area = comicBookmarkRegion(bookmark.position);
+    if (comicTools && area && bookmark.comicIndex !== undefined) setComicTarget({ mode: 'focus', index: bookmark.comicIndex, area });
   }
 
   function toggleControls() {
@@ -554,7 +599,10 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
   }
 
   async function goNext() {
-    if (capabilitiesRef.current?.canGoNext === false) return;
+    if (capabilitiesRef.current?.canGoNext === false) {
+      if (readerType === 'comic') keepControlsOpen();
+      return;
+    }
     await controlsRef.current?.next();
   }
 
@@ -590,6 +638,7 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
     const value = pendingProgressJumpRef.current;
     clearPendingProgressJump();
     if (value === null) return;
+    if (readerType === 'comic') setProgressScrubPercent(null);
     void controlsRef.current?.jumpToProgress(value);
   }
 
@@ -606,9 +655,43 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
   }
   handleInputIntentRef.current = handleInputIntent;
 
+  const pendingComicTap = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  function cancelComicTap() {
+    if (pendingComicTap.current) clearTimeout(pendingComicTap.current.timer);
+    pendingComicTap.current = null;
+  }
+  useEffect(() => () => cancelComicTap(), [panel, progress.page]);
   function handleReaderTap(clientX: number, clientY: number) {
+    const previous = pendingComicTap.current;
+    if (readerType === 'comic' && controlsRef.current?.zoomAt) {
+      cancelComicTap();
+      if (previous && Math.hypot(clientX - previous.x, clientY - previous.y) <= 36) {
+        controlsRef.current.zoomAt(clientX, clientY);
+        return;
+      }
+      pendingComicTap.current = {
+        x: clientX, y: clientY,
+        timer: setTimeout(() => {
+          pendingComicTap.current = null;
+          invokeReaderTap(clientX, clientY);
+        }, 260)
+      };
+      return;
+    }
+    invokeReaderTap(clientX, clientY);
+  }
+
+  function invokeReaderTap(clientX: number, clientY: number) {
     const bounds = readerViewportRef.current?.getBoundingClientRect();
     if (!bounds) return;
+    const current = settingsRef.current;
+    if (readerType === 'comic') {
+      void handleInputIntent(comicTapIntent(
+        (clientX - bounds.left) / bounds.width, (clientY - bounds.top) / bounds.height, current.comicTapLayout,
+        current.tapZones, readerDirectionRef.current === 'rtl', current.comicVerticalPaging && current.comicFlow !== 'scrolled'
+      ));
+      return;
+    }
     if (contentTap(comfort.input, null, (clientX - bounds.left) / bounds.width, (clientY - bounds.top) / bounds.height)) return;
     void handleInputIntent(readerPointerIntentInViewport(clientX, clientY, bounds, readerDirectionRef.current, settingsRef.current.tapZones));
   }
@@ -643,7 +726,13 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
   useEffect(() => {
     const keyboardNavigation = keyboardNavigationRef.current;
     function onKeyDown(event: KeyboardEvent) {
-      if (event.defaultPrevented || document.querySelector('dialog[data-reader-control][open]')) return;
+      if (event.defaultPrevented || document.querySelector('dialog[data-reader-control][open],dialog[data-comic-tools][open]')) return;
+      if (hasComicTools && event.key.toLowerCase() === 'g' && !event.ctrlKey && !event.altKey && !event.metaKey &&
+        !isInteractionBlocked() && !isReaderKeyboardControlTarget(event.target, event.key) && !event.repeat) {
+        event.preventDefault();
+        setComicTarget({ mode: 'page', index: progress.page - 1 });
+        return;
+      }
       const intent = readerKeyIntent(event, readerDirectionRef.current, {
         keyboardPageTurn: settingsRef.current.keyboardPageTurn,
         volumeKeyPageTurn: settingsRef.current.volumeKeyPageTurn
@@ -674,7 +763,50 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
       window.removeEventListener('keyup', onKeyUp);
       keyboardNavigation.reset();
     };
-  }, []);
+  }, [hasComicTools, progress.page]);
+
+  useEffect(() => {
+    const root = readerViewportRef.current;
+    if (!hasComicTools || !root || panel || comicTarget || interactionBlocked) return;
+    let timer = 0;
+    let x = 0, y = 0;
+    const cancel = () => window.clearTimeout(timer);
+    const start = (event: PointerEvent) => {
+      cancel();
+      if (!event.isPrimary || event.button !== 0 || isReaderControlTarget(event.target)) return;
+      const page = (event.target as Element)?.closest<HTMLElement>('[data-comic-page-index],[data-comic-continuous-page]');
+      const index = Number(page?.dataset.comicPageIndex ?? page?.dataset.comicContinuousPage ?? progress.page - 1);
+      x = event.clientX;
+      y = event.clientY;
+      timer = window.setTimeout(() => {
+        cancelComicTap();
+        touchRef.current.singleTouch = false;
+        suppressClickUntilRef.current = Date.now() + 700;
+        setComicTarget({ mode: 'tools', index });
+      }, 480);
+    };
+    const move = (event: PointerEvent) => { if (Math.hypot(event.clientX - x, event.clientY - y) > 9) cancel(); };
+    const menu = (event: globalThis.MouseEvent) => {
+      if (isReaderControlTarget(event.target)) return;
+      event.preventDefault();
+      cancel();
+      const page = (event.target as Element)?.closest<HTMLElement>('[data-comic-page-index],[data-comic-continuous-page]');
+      setComicTarget({ mode: 'tools', index: Number(page?.dataset.comicPageIndex ?? page?.dataset.comicContinuousPage ?? progress.page - 1) });
+    };
+    root.addEventListener('pointerdown', start, true);
+    root.addEventListener('contextmenu', menu);
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', cancel, true);
+    window.addEventListener('pointercancel', cancel, true);
+    return () => {
+      cancel();
+      root.removeEventListener('pointerdown', start, true);
+      root.removeEventListener('contextmenu', menu);
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', cancel, true);
+      window.removeEventListener('pointercancel', cancel, true);
+    };
+  }, [hasComicTools, panel, comicTarget, interactionBlocked, progress.page]);
 
   useEffect(() => {
     if (!panel) return;
@@ -791,33 +923,42 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
       setScrubTip(null);
       flushPendingProgressJump();
     }
-    return <ReaderSlider
-      aria-label={i18nAttribute("阅读进度")}
-      min={0} max={100} step={0.1}
-      value={scrubTip?.value ?? progressScrubPercent ?? clampPercent(progress.percent)}
-      disabled={!controls || capabilities?.canJumpToProgress === false}
-      onPointerDown={(event) => {
-        if (!event.isPrimary || event.button !== 0) return;
-        event.currentTarget.setPointerCapture(event.pointerId);
-        preview(event.currentTarget);
-        keepControlsOpen();
-      }}
-      onChange={(event) => {
-        if (scrubTip) {
+    return <div className={cn("relative flex items-center", layout)}>
+      <ReaderSlider
+        aria-label={i18nAttribute("阅读进度")}
+        min={0} max={100} step={0.1}
+        value={scrubTip?.value ?? progressScrubPercent ?? clampPercent(progress.percent)}
+        disabled={!controls || capabilities?.canJumpToProgress === false}
+        onPointerDown={(event) => {
+          if (!event.isPrimary || event.button !== 0) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
           preview(event.currentTarget);
-          clearPendingProgressJump();
-          pendingProgressJumpRef.current = event.currentTarget.valueAsNumber;
-        } else {
-          void jumpToPercent(event.currentTarget.valueAsNumber, true);
-        }
-        keepControlsOpen();
-      }}
-      onPointerUp={finish}
-      onPointerCancel={() => { setScrubTip(null); clearPendingProgressJump(); }}
-      onLostPointerCapture={finish}
-      onBlur={finish}
-      className={layout}
-    />;
+          keepControlsOpen();
+        }}
+        onChange={(event) => {
+          if (scrubTip) {
+            preview(event.currentTarget);
+            clearPendingProgressJump();
+            pendingProgressJumpRef.current = event.currentTarget.valueAsNumber;
+          } else {
+            void jumpToPercent(event.currentTarget.valueAsNumber, true);
+          }
+          keepControlsOpen();
+        }}
+        onPointerUp={finish}
+        onPointerCancel={() => { setScrubTip(null); clearPendingProgressJump(); }}
+        onLostPointerCapture={finish}
+        onBlur={finish}
+        className="h-full w-full"
+      />
+      {readerType === 'comic' && resourceNavigation?.markedPages?.size ? (
+        <span className="pointer-events-none absolute inset-x-2 top-0 h-1" aria-hidden="true">
+          {Array.from(resourceNavigation.markedPages, (page) => <span key={page} data-comic-marker={page}
+            className="absolute h-1.5 w-1 -translate-x-1/2 rounded-full bg-current"
+            style={{ left: (page / Math.max(1, resourceNavigation.pages.length - 1)) * 100 + '%' }} />)}
+        </span>
+      ) : null}
+    </div>;
   }
 
   function updateSettings(next: Partial<ReaderSettings>) {
@@ -837,6 +978,8 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
       data-reader-horizontal-paging={horizontalPaging}
       style={{
         backgroundColor: themeSurface.background,
+        '--shuku-reader-surface': themeSurface.background,
+        '--comic-image-filter': readerType === 'comic' ? comicImageFilter(settings, filterId) : undefined,
         ...(autoBar ? { '--reader-footer-height': '3.25rem' } : {}),
         '--reader-action-surface': panelBackground,
         '--shuku-reading-paper': themeSurface.background,
@@ -858,6 +1001,10 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
         style={{ left: scrubTip.left, top: scrubTip.top - 8, background: 'var(--visual-reader-canvas)', color: 'var(--visual-reader-text-primary)' }}>
         {Math.round(scrubTip.value).toLocaleString(locale)}%
       </span>}
+      {readerType === 'comic' && <ComicImageFilters settings={settings} id={filterId} />}
+      {comicTarget && comicTools && progress.total != null && <ComicPageTools tools={comicTools} target={comicTarget}
+        total={progress.total} jump={(index) => controls?.jumpToIndex?.(index) ?? Promise.resolve(false)}
+        close={() => { setComicTarget(null); keepControlsOpen(); }} />}
       <div
         className="relative flex h-full min-h-0 flex-col overflow-clip"
         style={{
@@ -870,6 +1017,11 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
       }}
       onTouchStart={(event) => {
         if (isInteractionBlocked() || shouldIgnoreReaderInteraction(event.target)) return;
+        if (readerType === 'comic' && auto.pauseTouch.current) {
+          auto.pauseTouch.current = false;
+          touchRef.current.singleTouch = false;
+          return;
+        }
         if (readerType === 'pdf' && event.touches.length === 2) {
           touchRef.current.singleTouch = false;
           const [first, second] = [event.touches[0], event.touches[1]];
@@ -882,6 +1034,7 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
           return;
         }
         if (event.touches.length !== 1) {
+          cancelComicTap();
           touchRef.current.singleTouch = false;
           return;
         }
@@ -951,7 +1104,7 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
         aria-hidden={panel ? true : undefined}
         {...inertWhen(Boolean(panel) && readerType !== 'reflowable')}
       >
-        {typeof children === 'function' ? children({ enterImmersive, toggleControls, escape: closePanelOrImmersive, shouldIgnoreInteraction: shouldIgnoreReaderInteraction, isInteractionBlocked }) : children}
+        {typeof children === 'function' ? children({ enterImmersive, showControls: keepControlsOpen, toggleControls, escape: closePanelOrImmersive, shouldIgnoreInteraction: shouldIgnoreReaderInteraction, isInteractionBlocked }) : children}
       </main>
 
       {textTools && comfort.brightness < 1 && <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[9] bg-black"
@@ -1016,7 +1169,7 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
           {speechNotice || (bookmarkNotice
             ? (bookmarkSaveFailed ? i18nAttribute('书签没有保存到本机') : bookmarkNotice.text)
             : i18nAttribute('返回原位置'))}
-          {!speechNotice && bookmarkNotice && onUndoBookmark ? (
+          {!speechNotice && bookmarkNotice && !bookmarkNotice.failed && onUndoBookmark ? (
             <button type="button" className={noticeActionClass}
               aria-label={i18nAttribute('撤销')} title={i18nAttribute('撤销')}
               onClick={() => { onUndoBookmark(); setBookmarkNotice(null); }}><Undo2 size={19} aria-hidden="true" /></button>
@@ -1031,6 +1184,9 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
         </div>
       ) : null}
 
+      {readerType === 'comic' && scrubTip && resourceNavigation?.pages.length ? (
+        <ComicPreview navigation={resourceNavigation} index={Math.round(scrubTip.value / 100 * (resourceNavigation.pages.length - 1))} />
+      ) : null}
       {panel ? (
         <div
           aria-hidden="true"
@@ -1076,9 +1232,43 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
           {readerType === 'reflowable' && <span data-reader-network className="hidden px-1" role="img" aria-label={i18nAttribute('当前网络不可用')} title={i18nAttribute('当前网络不可用')}>
             <WifiOff size={16} aria-hidden />
           </span>}
-          <span className="pointer-events-none min-w-0 flex-1 truncate px-1 text-center text-sm font-medium md:invisible">
-            {currentNavigationLabel ?? progressPageLabel(progress)}
-          </span>
+          {comicTools && <button
+            type="button"
+            disabled={!canBookmark || !onToggleBookmark}
+            onClick={() => toggleBookmark()}
+            className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition active:scale-[0.97] disabled:opacity-40', dark ? 'hover:bg-white/10' : 'hover:bg-stone-900/5', bookmarkActive ? 'shuku-reader-accent-text' : '')}
+            aria-label={bookmarkActive ? i18nAttribute("快速移除当前书签") : i18nAttribute("快速添加书签")}
+            aria-pressed={bookmarkActive}
+          >
+            <Bookmark size={19} fill={bookmarkActive ? 'currentColor' : 'none'} />
+          </button>}
+          {comicTools ? (
+            <button type="button" data-comic-auto="" aria-label={auto.running ? i18nAttribute('暂停自动阅读') : i18nAttribute('开始自动阅读')}
+              className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-current/5"
+              onClick={() => { auto.setRunning(!auto.running); if (!auto.running) enterImmersive(); }}>
+              {auto.running ? <Pause size={18} /> : <Play size={18} />}
+            </button>
+          ) : null}
+          {readerType === 'comic' && settings.comicMode === 'double' && settings.comicFlow === 'paginated' && resourceNavigation?.toggleSingle ? (
+            <button type="button" className="min-h-11 flex-1 truncate text-center text-sm font-medium" data-comic-pairing=""
+              onClick={() => resourceNavigation.toggleSingle?.(progress.page - 1)}>
+              {resourceNavigation.singlePages?.includes(progress.page - 1)
+                ? i18nAttribute('恢复第 {value0} 页配对', { value0: progress.page })
+                : i18nAttribute('第 {value0} 页单独显示', { value0: progress.page })}
+            </button>
+          ) : comicTools ? (
+            <button type="button" className="min-h-11 min-w-0 flex-1 truncate px-1 text-center text-sm font-medium tabular-nums"
+              onClick={() => setComicTarget({ mode: 'page', index: progress.page - 1 })}
+              aria-label={i18nAttribute('跳转到页码')}>{pageLabel}</button>
+          ) : (
+            <span className={cn("pointer-events-none absolute truncate px-2 text-center text-sm font-medium md:hidden", speech ? "inset-x-24" : "inset-x-12")}>
+              {currentNavigationLabel ?? pageLabel}
+            </span>
+          )}
+          {comicTools ? (
+            <button type="button" aria-label={i18nAttribute('本页操作')} className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-current/5"
+              onClick={() => setComicTarget({ mode: 'tools', index: progress.page - 1 })}><Ellipsis size={20} /></button>
+          ) : null}
           {textTools && <button type="button" className="flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-current/5"
             data-reader-panel-trigger="search" aria-label={i18nAttribute('搜索本书')} onClick={(event) => {
               event.currentTarget.focus({ preventScroll: true });
@@ -1139,7 +1329,7 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
           aria-modal={panel ? 'true' : undefined}
           aria-labelledby={panel ? 'reader-panel-title' : undefined}
           tabIndex={panel ? -1 : undefined}
-          className={cn('shuku-reader-console-surface shuku-reader-control-border relative mx-auto flex h-full flex-col overflow-clip rounded-[var(--visual-component-reader-controls-outer-radius)] border shadow-[0_8px_28px_rgba(75,54,31,0.10)] md:rounded-[1.35rem]', readerBottomControlsMaxWidth, panel && 'pointer-events-auto')}
+          className={cn('shuku-reader-console-surface shuku-reader-control-border relative mx-auto flex h-full flex-col rounded-[var(--visual-component-reader-controls-outer-radius)] border shadow-[0_8px_28px_rgba(75,54,31,0.10)] md:rounded-[1.35rem]', readerBottomControlsMaxWidth, (panel || readerType !== 'comic') && 'overflow-clip', panel && 'pointer-events-auto')}
           style={{ '--shuku-reader-surface': panelBackground, backgroundColor: panelBackground } as CSSProperties}
           data-reader-console-surface="true"
           data-reader-panel={panel ?? undefined}
@@ -1254,7 +1444,8 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
                     <LookupField value={bookmarkSearch} update={setBookmarkSearch} label={i18nAttribute('搜索书签、章节或原文')}/>}
                   {bookmarkStatus !== 'saved' ? (
                     <div role="status" className="flex min-h-11 items-center justify-between gap-2 text-xs">
-                      {bookmarkStatus === 'pending' ? i18nAttribute('正在同步书签…')
+                      {comicTools && (bookmarkStatus === 'failed' || bookmarkStatus === 'offline') ? i18nAttribute('已保存到本机，待同步')
+                        : bookmarkStatus === 'pending' ? i18nAttribute('正在同步书签…')
                         : bookmarkStatus === 'offline' ? i18nAttribute('书签已保存在本机，联网后同步')
                         : bookmarkStatus === 'storage-error' ? i18nAttribute('书签未能保存到本机，请检查可用空间后重试')
                         : i18nAttribute('书签同步失败，请重试')}
@@ -1268,6 +1459,7 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
                     onClick={() => toggleBookmark(false)}
                     className="reader-list-action shrink-0 self-center"
                     aria-label={bookmarkActive ? i18nAttribute("移除当前位置书签") : i18nAttribute("添加当前位置书签")}
+                    aria-pressed={bookmarkActive}
                   >
                     <Bookmark size={16} fill={bookmarkActive ? 'currentColor' : 'none'} />
                     {bookmarkActive ? i18nAttribute("移除当前位置") : i18nAttribute("添加当前位置")}
@@ -1291,13 +1483,13 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
                               <button
                                 type="button"
                                 onClick={() => { void jumpToBookmark(bookmark); }}
-                                aria-current={active ? 'location' : undefined}
+                                aria-current={active ? (comicTools ? 'page' : 'location') : undefined}
                                 className="flex min-w-0 flex-1 items-start gap-2.5 py-2.5 pl-3.5 text-left hover:bg-current/5"
                                 aria-label={i18nAttribute("跳转到书签：{value0}", { value0: bookmark.label })}
                               >
                                 <Bookmark aria-hidden className={cn('reader-list-icon mt-0.5', active && 'shuku-reader-accent-text')}/>
                                 <span className="min-w-0 flex-1">
-                                  <span className={cn('block truncate', active && 'shuku-reader-accent-text')}>{bookmark.label}</span>
+                                  <span className={cn('block truncate', active && 'shuku-reader-accent-text')}>{bookmark.comicName ? [bookmark.label, bookmark.comicName].join(" · ") : bookmark.label}</span>
                                   {excerpt && excerpt !== bookmark.label.trim() && <span className="line-clamp-2 text-sm leading-6 opacity-80">{excerpt}</span>}
                                   <span className="reader-list-meta mt-1 flex flex-wrap items-center gap-x-2">
                                     {textTools && bookmark.position.presentation.chapter?.title && !bookmark.label.includes(bookmark.position.presentation.chapter.title)
@@ -1308,8 +1500,8 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
                                   </span>
                                 </span>
                               </button>
-                              {textTools && onRenameBookmark && <button type="button" className="flex w-11 shrink-0 items-center justify-center rounded-xl hover:bg-current/5"
-                                aria-label={i18nAttribute('重命名书签')} onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setRename({ id: bookmark.id, label: bookmark.label }); }}><Pencil size={15}/></button>}
+                              {(textTools || comicTools) && onRenameBookmark && <button type="button" className="flex w-11 shrink-0 items-center justify-center rounded-xl hover:bg-current/5"
+                                aria-label={i18nAttribute('重命名书签')} onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setRename({ id: bookmark.id, label: bookmark.comicName ?? bookmark.label }); }}><Pencil size={15}/></button>}
                               {onRemoveBookmark ? (
                                 <button
                                   type="button"
@@ -1332,7 +1524,7 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
               {textTools && panel === 'notes' && notesTab === 'annotations' && <ReaderNotes tools={textTools} actions={actions}/>}
 
               {panel === 'appearance' || panel === 'settings' ? (
-                <ReaderPreferencesPanel key={panel} comfort={comfort} open={setDetail} userId={userId} speechAvailable={Boolean(speech)} panel={panel} settings={settings} readerType={readerType} dark={dark}
+                <ReaderPreferencesPanel layoutAction={layoutAction} key={panel} comfort={comfort} open={setDetail} userId={userId} speechAvailable={Boolean(speech)} panel={panel} settings={settings} readerType={readerType} dark={dark}
                   updateSettings={updateSettings} onResetSettings={onResetSettings} keepControlsOpen={keepControlsOpen}
                   pageWidthMaximum={pageWidthMaximum} mobilePageWidth={mobilePageWidth} wakeLockSupported={wakeLockSupported}
                   canZoom={capabilities?.canZoom !== false} supportedControls={capabilities?.supportedControls} />
@@ -1341,6 +1533,9 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
             </div>
           ) : null}
 
+          {readerType === 'comic' && !panel && resourceNavigation && controlsVisible && !scrubTip ? (
+            <ComicVolumeBar key={resourceNavigation.currentResourceId} navigation={resourceNavigation} onContents={(button) => togglePanel('toc', button)} />
+          ) : null}
           {/* The shrinking panel must hand touches back to the page outside the remaining controls. */}
           <div className="shuku-reader-console-home shuku-reader-console-bar pointer-events-auto flex min-w-0 shrink-0" data-reader-console-controls="true">
           <div className="flex min-w-0 flex-1 flex-col md:hidden">
@@ -1373,15 +1568,15 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
             <div data-reader-console-nav="true" className="shuku-reader-control-border grid min-h-[4.75rem] grid-cols-4 border-t px-2 py-1">
               <ReaderControlNavButton icon={ListTree} label={i18nAttribute("目录")} selected={panel === 'toc'} expanded={panel === 'toc'} panelTrigger="toc" onClick={(event) => togglePanel('toc', event.currentTarget)} dark={dark} />
               <ReaderControlNavButton
-                icon={NotebookPen}
-                label={i18nAttribute("笔记")}
+                icon={readerType === 'comic' ? Bookmark : NotebookPen}
+                label={bookmarkTabLabel}
                 active={bookmarkActive}
-                selected={panel === 'notes'}
-                expanded={panel === 'notes'}
-                panelTrigger="notes"
+                selected={panel === bookmarkPanel}
+                expanded={panel === bookmarkPanel}
+                panelTrigger={bookmarkPanel}
                 onClick={(event) => {
                   setNotesTab('bookmarks');
-                  togglePanel('notes', event.currentTarget);
+                  togglePanel(bookmarkPanel, event.currentTarget);
                 }}
                 dark={dark}
               />
@@ -1394,14 +1589,14 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
             {readerType !== 'reflowable' || navItems.length > 0 || resourceNavigation ? (
               <ReaderControlNavButton layout="dock" icon={ListTree} label={i18nAttribute("目录")} selected={panel === 'toc'} expanded={panel === 'toc'} panelTrigger="toc" onClick={(event) => togglePanel('toc', event.currentTarget)} dark={dark} />
             ) : null}
-            <ReaderControlNavButton layout="dock" icon={NotebookPen} label={i18nAttribute("笔记")} active={bookmarkActive} selected={panel === 'notes'} expanded={panel === 'notes'} panelTrigger="notes" onClick={(event) => { setNotesTab('bookmarks'); togglePanel('notes', event.currentTarget); }} dark={dark} />
+            <ReaderControlNavButton layout="dock" icon={readerType === 'comic' ? Bookmark : NotebookPen} label={bookmarkTabLabel} active={bookmarkActive} selected={panel === bookmarkPanel} expanded={panel === bookmarkPanel} panelTrigger={bookmarkPanel} onClick={(event) => { setNotesTab('bookmarks'); togglePanel(bookmarkPanel, event.currentTarget); }} dark={dark} />
             <div className="min-w-0 flex-1 items-center gap-2 px-2 md:flex lg:px-4">
             <button type="button" aria-label={i18nAttribute(leftChapterLabel)} data-reader-chapter-target={leftChapter?.href ?? leftChapter?.index} disabled={!canNavigateFromConsole(leftDirection, leftChapter)} onClick={() => { void navigateFromConsole(leftDirection, leftChapter); }} className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition active:scale-[0.97] disabled:opacity-35', dark ? 'hover:bg-white/10' : 'hover:bg-stone-900/5')}>
               <ChevronLeft size={20} />
             </button>
             <div className="min-w-0 flex-1">
               <div className="mb-0.5 flex items-center justify-between gap-3 text-[11px] opacity-60">
-                <span className="truncate">{currentNavigationLabel ?? locationLabel ?? progressPageLabel(progress)}</span>
+                <span className="truncate">{currentNavigationLabel ?? locationLabel ?? pageLabel}</span>
                 <span className="shrink-0 tabular-nums">{precisePercent(progress.percent, readerType, locale)}%</span>
               </div>
               {progressSlider('h-6 w-full min-w-0')}
@@ -1423,9 +1618,72 @@ export function ReaderShell({ userId, offlineReady, speechNotice, speech, reader
   );
 }
 
+function ComicVolumeBar({ navigation, onContents }: {
+  navigation: ReaderResourceNavigation;
+  onContents: (button: HTMLButtonElement) => void;
+}) {
+  const { t } = useAttributeI18n();
+  const index = navigation.resourceSections.findIndex((resource) => resource.id === navigation.currentResourceId);
+  const [pending, setPending] = useState<ReadonlyMap<string, number | null>>(() => new Map());
+  function adjacent(step: number) {
+    if (index < 0) return undefined;
+    for (let cursor = index + step; navigation.resourceSections[cursor]; cursor += step) {
+      const candidate = navigation.resourceSections[cursor];
+      const progress = pending.get(candidate.id);
+      if (navigation.skipRead && (candidate.completed || (progress ?? 0) >= 100)) continue;
+      if (navigation.skipDuplicates && candidate.number != null && candidate.number === navigation.resourceSections[index].number) continue;
+      return progress == null ? candidate : { ...candidate, hasProgress: true, progress, completed: progress >= 100 };
+    }
+    return undefined;
+  }
+  const previous = adjacent(-1);
+  const next = adjacent(1);
+  const { atComicEnd: end, readPendingPercent, skipRead } = navigation;
+  const previousId = skipRead && previous && !pending.has(previous.id) ? previous.id : undefined;
+  const nextId = (skipRead || end) && next && !pending.has(next.id) ? next.id : undefined;
+  useEffect(() => {
+    if (!nextId && !previousId) return;
+    const controller = new AbortController();
+    async function check() {
+      const updates = new Map<string, number | null>();
+      for (const id of [nextId, previousId]) {
+        if (id) updates.set(id, await readPendingPercent(id, controller.signal));
+        if (controller.signal.aborted) return;
+      }
+      setPending((entries) => new Map([...entries, ...updates]));
+    }
+    void check();
+    return () => controller.abort();
+  }, [nextId, previousId, readPendingPercent]);
+  if (!previous && !next && !end) return null;
+  const status = next?.completed ? t('已读完') : next?.hasProgress
+    ? t('已读 {value0}%', { value0: Math.round(next.progress ?? 0) }) : t('未读');
+  return (
+    <div className="shuku-reader-control-border pointer-events-auto absolute inset-x-0 bottom-full mb-2 rounded-2xl border bg-[var(--shuku-reader-surface)] px-3 text-sm shadow-md" data-reader-volumes="">
+      {end ? (
+        <div className="flex items-center justify-between gap-2 pt-2">
+          <div className="min-w-0">
+            <p className="truncate font-medium">{next ? next.title : index >= 0 && index < navigation.resourceSections.length - 1 ? t('没有符合条件的下一卷') : t('已到最后一卷')}</p>
+            {next ? <p className="text-xs opacity-70">{status} · {t('在线阅读')}</p> : null}
+          </div>
+          <button type="button" className="min-h-11 shrink-0 px-2" onClick={(event) => onContents(event.currentTarget)}>{t('返回目录')}</button>
+        </div>
+      ) : null}
+      <div className="flex items-center justify-between gap-2">
+        {previous ? <button type="button" title={previous.title} className="min-h-11 px-1" onClick={() => navigation.onSelectResource(previous.id)}>{t('上一卷')}</button> : null}
+        {next ? <div className="ml-auto flex items-center gap-2">
+          {end && next.hasProgress ? <button type="button" className="min-h-11 px-2" onClick={() => navigation.onSelectResource(next.id, 0)}>{t('从头读')}</button> : null}
+          <button type="button" title={next.title} className="min-h-11 px-2 font-semibold" onClick={() => navigation.onSelectResource(next.id)}>
+            {end && next.hasProgress ? t('继续下一卷') : t('下一卷')}
+          </button>
+        </div> : null}
+      </div>
+    </div>
+  );
+}
+
 function ResourceNavigationPanel({ navigation, readerType, activeItemKey, dark, onJumpItem }: { navigation: ReaderResourceNavigation; readerType: ReaderKind; activeItemKey: string | null; dark: boolean; onJumpItem: (item: ReaderNavigationItem) => void }) {
   const { t: i18nAttribute } = useAttributeI18n();
-  const { locale } = useI18n();
   const showResources = navigation.resourceSections.length > 1;
   const idleText = navigation.loading ? '正在切换...' : null;
   const isComic = readerType === 'comic';
@@ -1474,10 +1732,14 @@ function ResourceNavigationPanel({ navigation, readerType, activeItemKey, dark, 
         </ResourceNavigationGroup>
       ) : null}
 
-      <ResourceNavigationGroup title={isComic ? (showResources ? i18nAttribute("当前资源页码") : i18nAttribute("页码")) : (showResources ? i18nAttribute("当前资源章节") : i18nAttribute("章节"))}>
+      <ResourceNavigationGroup title={isComic ? (showResources ? i18nAttribute("页码") : null) : (showResources ? i18nAttribute("当前资源章节") : i18nAttribute("章节"))}>
         {navigation.pages.length === 0 ? <div className="py-6 text-sm opacity-60">{isComic ? i18nAttribute("暂无可跳转页码") : i18nAttribute("暂无可跳转章节")}</div> : null}
-        <div className={isComic ? 'grid grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-3' : 'reader-setting-group'}>
-          {navigation.pages.map((item) => (
+        {isComic ? (
+          <ComicPageGrid navigation={navigation} dark={dark} onJump={onJumpItem}
+            current={navigation.pages.find((item) => navigationItemKey(item) === activeItemKey)?.index ?? 0} />
+        ) : (
+        <div className="space-y-1">
+          {navigation.pages.map((item, itemIndex) => (
             <button
               key={item.navigationKey ?? navigationItemKey(item)}
               type="button"
@@ -1485,28 +1747,24 @@ function ResourceNavigationPanel({ navigation, readerType, activeItemKey, dark, 
               disabled={navigation.loading || (!isComic && !item.href)}
               onClick={() => onJumpItem(item)}
               className={cn(
-                'disabled:cursor-wait disabled:opacity-60',
-                isComic ? 'reader-list-title min-h-11 rounded-xl px-2 tabular-nums' : 'reader-setting-row',
-                activeItemKey && navigationItemKey(item) === activeItemKey ? 'shuku-reader-accent-selected' : isComic ? 'reader-setting-group hover:bg-current/10' : 'hover:bg-current/5'
+                'flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition active:scale-[0.99] disabled:cursor-wait disabled:opacity-60',
+                activeItemKey && navigationItemKey(item) === activeItemKey ? 'shuku-reader-accent-solid' : dark ? 'shuku-reader-control-border border bg-white/[0.05] hover:bg-white/10' : 'shuku-reader-control-border border bg-white/55 hover:bg-white/80'
               )}
-              style={isComic ? undefined : { paddingInlineStart: `${0.75 + Math.min(6, item.level ?? 0) * 0.75}rem` }}
+              style={{ paddingInlineStart: `${0.75 + Math.min(6, item.level ?? 0) * 0.75}rem` }}
               data-reader-navigation-level={item.level ?? 0}
             >
-              {isComic ? new Intl.NumberFormat(locale).format(item.index + 1) : (
-                <>
-                  <FileText aria-hidden className="reader-list-icon"/>
+              <span className="w-9 shrink-0 tabular-nums opacity-60">{itemIndex + 1}</span>
                   <span className="line-clamp-2">{item.title}</span>
-                </>
-              )}
             </button>
           ))}
         </div>
+        )}
       </ResourceNavigationGroup>
     </div>
   );
 }
 
-function ResourceNavigationGroup({ title, children }: { title: string; children: ReactNode }) {
+function ResourceNavigationGroup({ title, children }: { title: string | null; children: ReactNode }) {
   return (
     <section className="mb-3">
       <h3 className="reader-list-meta mb-1.5 px-1">{title}</h3>

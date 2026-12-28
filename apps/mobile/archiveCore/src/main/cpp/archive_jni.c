@@ -59,7 +59,8 @@ Java_com_ermao_library_archive_infrastructure_ArchiveCoreNative_open(
     jbyteArray path,
     jint maximum_entries,
     jlong maximum_page_bytes,
-    jlong maximum_expanded_bytes
+    jlong maximum_expanded_bytes,
+    jbyteArray password
 ) {
     ermao_archive_limits limits;
     ermao_archive_error error = {{0}, {0}};
@@ -86,8 +87,27 @@ Java_com_ermao_library_archive_infrastructure_ArchiveCoreNative_open(
     }
     (*env)->GetByteArrayRegion(env, path, 0, path_length, (jbyte *)utf8_path);
     utf8_path[path_length] = '\0';
-    if (memchr(utf8_path, '\0', (size_t)path_length) != NULL ||
-        !ermao_archive_open(utf8_path, limits, &archive, &error)) {
+    jsize length = password ? (*env)->GetArrayLength(env, password) : 0;
+    char *secret = NULL;
+    if (length > 0) {
+        secret = calloc((size_t)length + 1, 1);
+        if (secret == NULL) {
+            free(utf8_path);
+            strcpy(error.code, "ARCHIVE_OUT_OF_MEMORY");
+            strcpy(error.message, "Unable to open archive");
+            throw_error(env, &error);
+            return 0;
+        }
+        (*env)->GetByteArrayRegion(env, password, 0, length, (jbyte *)secret);
+    }
+    int ok = memchr(utf8_path, '\0', (size_t)path_length) == NULL &&
+        ermao_archive_open_with_password(utf8_path, secret, limits, &archive, &error);
+    if (secret) {
+        volatile char *bytes = secret;
+        for (jsize i = 0; i < length; ++i) bytes[i] = 0;
+        free(secret);
+    }
+    if (!ok) {
         free(utf8_path);
         if (error.code[0] == '\0') {
             strcpy(error.code, "ARCHIVE_ARGUMENT_INVALID");

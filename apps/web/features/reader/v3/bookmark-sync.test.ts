@@ -29,13 +29,13 @@ function fixture() {
       state.raw = raw;
     },
     online: () => state.online,
-    fetch: async () => { state.reads++; return state.remote; },
+    fetch: async () => { state.reads++; return { bookmarks: state.remote, etag: '"server"' }; },
     save: async (items) => {
       state.writes.push(items);
       await wait?.();
       if (state.fail) throw new TypeError('offline');
       state.remote = items;
-      return items;
+      return { bookmarks: items, etag: '"next"' };
     }
   }, (next) => { state.snapshot = next; });
   return { state, open };
@@ -59,7 +59,7 @@ test('offline empty bookmark set survives close, reopen, failed PUT and a later 
   assert.ok(parseBookmarkRecord(state.raw)?.pending);
   state.fail = false;
   await second.sync();
-  assert.equal(state.reads, 1);
+  assert.equal(state.reads, 3); // Reconcile other devices on reopen and retry.
   assert.deepEqual(state.writes, [[], []]);
   assert.equal(parseBookmarkRecord(state.raw)?.pending, null);
   assert.deepEqual(state.remote, []);

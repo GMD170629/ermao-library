@@ -1,21 +1,29 @@
-"""Format-aware archive reading for comic ZIP and RAR containers."""
+"""Format-aware, read-only access to comic containers and nested volumes."""
 
 from __future__ import annotations
 
+import io
 import logging
+import lzma
 import math
 import re
 import shutil
 import stat
 import zipfile
-from dataclasses import dataclass
+from contextlib import ExitStack
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import BinaryIO, Literal, Self, TypeAlias, cast
 from xml.etree import ElementTree
 
+import pyzipper  # type: ignore[import-untyped]
+
 # rarfile has no published typing metadata; ComicArchive is the typed adapter boundary.
 import rarfile  # type: ignore[import-not-found,import-untyped]
+from py7zr.exceptions import ArchiveError as SevenZipError
+from py7zr.exceptions import PasswordRequired
 
+from app.contracts.comic_formats import COMIC_ARCHIVE_EXTENSIONS
 from app.contracts.reader_safety_policy_generated import (
     READER_SAFETY_FORMATS,
     ReaderSafetyAction,
@@ -37,6 +45,8 @@ from app.infrastructure.archive_integrity import (
 from app.infrastructure.bounded_inspection import (
     ZipInspectionReader,
 )
+from app.infrastructure.comic_images import needs_portable_image, portable_comic_image
+from app.infrastructure.seven_zip_comic import SevenZipComic
 from app.modules.imports.application.comic_types import (
     ComicArchiveInspection,
     ComicInfoMetadata,
@@ -191,6 +201,10 @@ def _ignored_entry(name: str) -> bool:
     )
 
 
+def _is_comic_info(name: str) -> bool:
+    return _canonical_entry_name(name).rsplit("/", 1)[-1].casefold() == "comicinfo.xml"
+
+
 def _split_tags(value: str | None) -> list[str]:
     return [tag.strip() for tag in re.split(r"[,，;]", value or "") if tag.strip()]
 
@@ -250,7 +264,7 @@ class _ComicArchiveValidation:
     quarantined_entries: frozenset[str]
 
 
-ArchiveImplementation: TypeAlias = zipfile.ZipFile | rarfile.RarFile
+ArchiveImplementation: TypeAlias = zipfile.ZipFile | rarfile.RarFile | SevenZipComic | pyzipper.AESZipFile
 
 
 class ComicArchiveStream:
@@ -299,7 +313,7 @@ class ComicArchiveStream:
                 "漫画压缩包条目校验失败",
                 optional=True,
             ) from exc
-        except zipfile.BadZipFile as exc:
+        except (zipfile.BadZipFile, pyzipper.BadZipFile) as exc:
             capture_exception(exc, persist=False)
             raise _comic_integrity_error(
                 "漫画压缩包条目校验失败",
@@ -308,11 +322,16 @@ class ComicArchiveStream:
 
 
 class ComicArchive:
-    """Small ZIP-like facade over ``zipfile`` and ``rarfile``."""
+    """A virtual path crosses an archive boundary at each `!/` separator."""
 
-    def __init__(self, path: Path, *, source: BinaryIO | None = None) -> None:
+    def __init__(
+        self, path: Path, *, source: BinaryIO | None = None, password: str | None = None
+    ) -> None:
         self.path = path
-        self._archive = self._open(path, source)
+        self._password = password
+        self._children = ExitStack()
+        self._child: tuple[str, ComicArchive] | None = None
+        self._archive = self._open(path, source, password)
         self._canonical_entries: dict[str, list] = {}
         for info in self._archive.infolist():
             if _safe_entry_name(info.filename):
@@ -321,12 +340,29 @@ class ComicArchive:
                 ).append(info)
 
     @staticmethod
-    def _open(path: Path, source: BinaryIO | None = None) -> ArchiveImplementation:
+    def _open(
+        path: Path, source: BinaryIO | None, password: str | None
+    ) -> ArchiveImplementation:
+        if path.suffix.lower() in {".cb7", ".7z"}:
+            try:
+                return SevenZipComic(source if source is not None else path, password)
+            except PasswordRequired as exc:
+                capture_exception(exc, persist=False)
+                raise _comic_capability_error("7z 漫画压缩包需要密码", ComicArchiveEncryptedError) from exc
+            except (SevenZipError, lzma.LZMAError, ValueError, EOFError) as exc:
+                capture_exception(exc, persist=False)
+                if password:
+                    raise _comic_capability_error("无法解锁漫画压缩包", ComicArchiveEncryptedError) from exc
+                raise _comic_policy_error(
+                    ReaderSafetyRuleId.COMIC_ARCHIVE_STRUCTURE, "7z 漫画压缩包已损坏"
+                ) from exc
         if path.suffix.lower() in {".cbr", ".rar"}:
             archive: rarfile.RarFile | None = None
             try:
                 archive = rarfile.RarFile(source if source is not None else path)
-                if archive.needs_password():
+                if archive.needs_password() and password:
+                    archive.setpassword(password)
+                elif archive.needs_password():
                     archive.close()
                     raise _comic_capability_error(
                         "RAR 漫画压缩包需要密码",
@@ -374,8 +410,12 @@ class ComicArchive:
                     "RAR 漫画压缩包已损坏或不受支持",
                 ) from exc
         try:
+            if password:
+                encrypted_zip = pyzipper.AESZipFile(source if source is not None else path)
+                encrypted_zip.setpassword(password.encode("utf-8"))
+                return encrypted_zip
             return zipfile.ZipFile(source if source is not None else path)
-        except zipfile.BadZipFile as exc:
+        except (zipfile.BadZipFile, pyzipper.BadZipFile) as exc:
             capture_exception(exc, persist=False)
             raise _comic_policy_error(
                 ReaderSafetyRuleId.COMIC_ARCHIVE_STRUCTURE,
@@ -389,13 +429,38 @@ class ComicArchive:
         self.close()
 
     def close(self) -> None:
+        self._children.close()
         self._archive.close()
+        self._child = None
+        self._password = None
 
     def infolist(self) -> list[ComicArchiveEntry]:
         # Directory facts only; local headers are checked when a member is opened.
         return [self._entry(info) for info in self._archive.infolist()]
 
+    def _member(self, name: str) -> tuple[ComicArchive, str]:
+        # Real filenames containing the separator still address their own entry.
+        if "!/" not in name or _canonical_entry_name(name) in self._canonical_entries:
+            return self, name
+        prefix, _, child_path = name.partition("!/")
+        if Path(prefix).suffix.lower() not in COMIC_ARCHIVE_EXTENSIONS:
+            return self, name
+        if self._child is None or self._child[0] != prefix:
+            self._children.close()
+            self._child = None
+            child = self._children.enter_context(self._open_child(prefix))
+            self._child = (prefix, child)
+        return self._child[1]._member(child_path)
+
+    def _open_child(self, name: str) -> ComicArchive:
+        return ComicArchive(
+            Path(name), source=io.BytesIO(self.read(name)), password=self._password
+        )
+
     def getinfo(self, name: str) -> ComicArchiveEntry:
+        archive, member = self._member(name)
+        if archive is not self:
+            return replace(archive.getinfo(member), filename=name)
         try:
             self._raise_if_ambiguous(name)
             return self._entry(self._archive.getinfo(name))
@@ -407,6 +472,9 @@ class ComicArchive:
         self, entry: str | ComicArchiveEntry, mode: Literal["r"] = "r"
     ) -> ComicArchiveStream:
         name = entry.filename if isinstance(entry, ComicArchiveEntry) else entry
+        archive, member = self._member(name)
+        if archive is not self:
+            return archive.open(member, mode)
         try:
             self._raise_if_ambiguous(name)
             source = cast(BinaryIO, self._archive.open(name, mode))
@@ -439,7 +507,7 @@ class ComicArchive:
                 "漫画压缩包条目校验失败",
                 optional=True,
             ) from exc
-        except zipfile.BadZipFile as exc:
+        except (zipfile.BadZipFile, pyzipper.BadZipFile) as exc:
             capture_exception(exc, persist=False)
             raise _comic_integrity_error(
                 "漫画压缩包条目校验失败",
@@ -486,47 +554,79 @@ class ComicArchive:
             checksum=int(info.CRC) if info.CRC is not None else None,
             directory=info.is_dir(),
             compressed_size=int(getattr(info, "compress_size", info.file_size)),
-            encrypted=bool(flag_bits & 0x1),
+            encrypted=(
+                bool(info.needs_password()) if hasattr(info, "needs_password")
+                else bool(flag_bits & 0x1)
+            ),
             unix_mode=(external_attr >> 16) & 0xFFFF,
         )
 
 
-def open_comic_archive(path: Path) -> ComicArchive:
-    return ComicArchive(path)
+def open_comic_archive(path: Path, *, password: str | None = None) -> ComicArchive:
+    return ComicArchive(path, password=password)
+
+
+def _readable_members(
+    archive: ComicArchive, *, verify_password: bool
+) -> list[ComicArchiveEntry]:
+    entries = archive.infolist()
+    validation = _validate_comic_entries(entries)
+    result: list[ComicArchiveEntry] = []
+    for entry in entries:
+        name = entry.filename
+        if entry.is_dir() or not _safe_entry_name(name) or _ignored_entry(name):
+            continue
+        canonical = _canonical_entry_name(name)
+        if canonical in validation.quarantined_entries or canonical in validation.integrity_entries:
+            continue
+        if entry.encrypted and not _is_comic_info(name):
+            if not archive._password:
+                raise _comic_capability_error("漫画压缩包需要密码", ComicArchiveEncryptedError)
+            if verify_password:
+                # Check a protected member before reporting a successful unlock.
+                # A later corrupt page remains a per-page failure.
+                with archive.open(entry) as stream:
+                    stream.read(1)
+                verify_password = False
+        if Path(name).suffix.lower() not in COMIC_ARCHIVE_EXTENSIONS:
+            result.append(entry)
+            continue
+        try:
+            with archive._open_child(name) as child:
+                members = _readable_members(child, verify_password=verify_password)
+                result.extend(
+                    replace(member, filename=f"{name}!/{member.filename}")
+                    for member in members
+                )
+        except ComicArchiveEncryptedError as error:
+            capture_exception(error, persist=False)
+            raise
+        except (ComicArchiveError, OSError, ValueError) as error:
+            # An unreadable subarchive must not remove other readable volumes.
+            capture_exception(error)
+    return result
 
 
 def inspect_comic_archive(
-    path: Path, original_name: str | None = None, *, include_cover: bool = True
+    path: Path,
+    original_name: str | None = None,
+    *,
+    include_cover: bool = True,
+    read_rar_metadata: bool = False,
+    password: str | None = None,
+    verify_password: bool = False,
 ) -> ComicArchiveInspection:
     fmt = path.suffix.lower().removeprefix(".")
     with (
         ZipInspectionReader(path) as source,
-        ComicArchive(path, source=source) as archive,
+        ComicArchive(path, source=source, password=password) as archive,
     ):
-        all_entries = archive.infolist()
-        validation = _validate_comic_entries(all_entries)
-        entries = [
-            info
-            for info in all_entries
-            if not info.is_dir() and _safe_entry_name(info.filename)
-        ]
+        entries = _readable_members(archive, verify_password=verify_password)
+        validation = _validate_comic_entries(entries)
         images = [
-            info
-            for info in entries
-            if not _ignored_entry(info.filename)
-            and Path(info.filename).name.casefold() != "comicinfo.xml"
-            and _canonical_entry_name(info.filename)
-            not in validation.quarantined_entries
-        ]
-        if not images:
-            raise _comic_integrity_error(
-                "漫画压缩包没有可读取的完整页面", optional=False
-            )
-        # Findings already proven by the directory need no payload reads.
-        images = [
-            info
-            for info in images
-            if _canonical_entry_name(info.filename) not in validation.integrity_entries
+            info for info in entries
+            if not _is_comic_info(info.filename)
+            and _canonical_entry_name(info.filename) not in validation.integrity_entries
         ]
         if not images:
             raise _comic_integrity_error(
@@ -538,14 +638,18 @@ def inspect_comic_archive(
         comic_info_entry = next(
             (
                 info
-                for info in entries
-                if info.filename.lower().endswith("comicinfo.xml")
+                for info in sorted(entries, key=lambda item: (item.filename.count("!/"), natural_sort_key(item.filename)))
+                if _is_comic_info(info.filename)
+                and _canonical_entry_name(info.filename) not in validation.quarantined_entries
+                and _canonical_entry_name(info.filename) not in validation.integrity_entries
             ),
             None,
         )
         comic_info: ComicInfoMetadata | None = None
-        if comic_info_entry is not None and not isinstance(
-            archive._archive, rarfile.RarFile
+        # Import only needs the RAR directory. An open reader can also use the
+        # optional direction declaration without extracting any page images.
+        if comic_info_entry is not None and (
+            read_rar_metadata or not isinstance(archive._archive, rarfile.RarFile)
         ):
             try:
                 comic_info = parse_comic_info(
@@ -560,7 +664,8 @@ def inspect_comic_archive(
         pages: list[ComicPageInspection] = [
             {
                 "index": index + 1,
-                "title": f"第 {index + 1} 页",
+                # Nested member names also identify the entry points in the comic TOC.
+                "title": info.filename if "!/" in info.filename else f"第 {index + 1} 页",
                 "entryPath": info.filename,
                 "mediaType": _comic_page_mime_type(info.filename)
                 or "application/octet-stream",
@@ -605,6 +710,8 @@ def inspect_comic_archive(
             try:
                 with archive.open(cover_entry) as stream:
                     cover_content = stream.read()
+                    if needs_portable_image(cover["mediaType"]):
+                        cover_content = portable_comic_image(cover_content)
             except (ComicArchiveError, OSError, ValueError) as error:
                 capture_exception(error, persist=False)
                 record_exception(logging.getLogger(__name__), "infrastructure.comic_archives.inspect_comic_archive.failed", error)
@@ -700,6 +807,9 @@ def parse_comic_info(xml: str) -> ComicInfoMetadata:
         "Summary",
         "Writer",
         "Penciller",
+        "Manga",
+        "ReadingDirection",
+        "PageProgressionDirection",
         "Publisher",
         "Genre",
         "Tags",

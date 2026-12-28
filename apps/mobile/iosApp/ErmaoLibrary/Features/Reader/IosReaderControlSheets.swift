@@ -118,6 +118,143 @@ struct ReaderChapterToggle: View {
     }
 }
 
+private struct ComicThumbnail: View {
+    let comic: IosComicReaderSession
+    let index: Int
+    @State private var image: UIImage?
+    @State private var loaded = false
+
+    var body: some View {
+        ZStack {
+            if let image { Image(uiImage: image).resizable().scaledToFit() }
+            else if loaded { Text("reader.comic.no.preview").font(.caption) }
+            else { ProgressView() }
+        }
+        .task(id: index) {
+            image = nil
+            loaded = false
+            let value = await comic.preview(page: index)
+            guard !Task.isCancelled else { return }
+            image = value
+            loaded = true
+        }
+    }
+}
+
+struct ComicPagePreview: View {
+    let comic: IosComicReaderSession
+    let index: Int
+    let palette: ReaderPalette
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ComicThumbnail(comic: comic, index: index).frame(maxWidth: .infinity, maxHeight: .infinity)
+            Text(String(format: String(localized: "reader.comic.preview"), locale: .current, index + 1))
+                .font(.caption.monospacedDigit())
+        }
+        .padding(8)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
+        .shadow(color: .black.opacity(0.2), radius: 8)
+        .accessibilityIdentifier("reader.comic.preview")
+    }
+}
+
+private struct ComicPageGrid: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var comic: IosComicReaderSession
+    let palette: ReaderPalette
+    @GestureState private var peek: Int?
+    @State private var pending: Int?
+    @State private var failed = false
+
+    private func jump(_ index: Int) {
+        guard pending == nil else { return }
+        pending = index
+        failed = false
+        Task {
+            if await comic.goToPage(index) { dismiss() }
+            else { failed = true }
+            pending = nil
+        }
+    }
+
+    var body: some View {
+        VStack {
+            if failed { Text("reader.navigation.failed").foregroundStyle(.red) }
+            if !comic.archiveSections.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(comic.archiveSections, id: \.firstPage) { child in
+                            Button {
+                                jump(Int(child.firstPage))
+                            } label: {
+                                Label(child.name, systemImage: "archivebox")
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(pending != nil)
+                            .accessibilityHint(Text(String(format: String(localized: "reader.comic.page.format"),
+                                locale: .current, Int(child.firstPage) + 1)))
+                        }
+                    }
+                }
+            }
+            Text("reader.comic.peek.hint").font(.caption).foregroundStyle(palette.secondary)
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 8)], spacing: 8) {
+                    ForEach(comic.pages.indices, id: \.self) { index in
+                        let active = index == comic.pageIndex
+                        VStack(spacing: 4) {
+                            Color.clear.aspectRatio(0.75, contentMode: .fit)
+                                .overlay { ComicThumbnail(comic: comic, index: index) }
+                                .overlay(alignment: .topTrailing) {
+                                    if comic.bookmarks.contains(where: { $0.comicPageIndex == index }) {
+                                        Image(systemName: "bookmark.fill").padding(4).foregroundStyle(palette.accent)
+                                            .background(palette.surface, in: RoundedRectangle(cornerRadius: 5))
+                                    }
+                                }
+                            Text((index + 1).formatted()).font(.caption.monospacedDigit())
+                        }
+                        .padding(5)
+                        .background(active ? palette.accent.opacity(0.15) : palette.foreground.opacity(0.05),
+                                    in: RoundedRectangle(cornerRadius: 10))
+                        .overlay {
+                            if active { RoundedRectangle(cornerRadius: 10).stroke(palette.accent, lineWidth: 2) }
+                        }
+                        .contentShape(Rectangle())
+                        .gesture(
+                            LongPressGesture(minimumDuration: 0.35)
+                                .sequenced(before: DragGesture(minimumDistance: 0))
+                                .exclusively(before: TapGesture())
+                                .updating($peek) { value, state, _ in
+                                    if case .first(.second(true, _)) = value { state = index }
+                                }
+                                .onEnded { value in
+                                    if case .second = value { jump(index) }
+                                }
+                        )
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(String(format: String(localized: "reader.comic.page.format"), locale: .current, index + 1)))
+                        .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
+                        .accessibilityAction { jump(index) }
+                        .accessibilityValue(comic.bookmarks.contains { $0.comicPageIndex == index }
+                            ? Text("reader.comic.bookmark.marked") : Text(""))
+                        .accessibilityIdentifier("reader.comic.thumbnail.\(index)")
+                        .id(String(index))
+                    }
+                }
+                .padding(2)
+            }
+        }
+        .padding(.horizontal)
+        .overlay {
+            if let peek {
+                ComicPagePreview(comic: comic, index: peek, palette: palette)
+                    .padding(8).allowsHitTesting(false)
+            }
+        }
+    }
+}
+
 struct ReaderTOCSheet<Session: IosReaderControlSession>: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var session: Session
@@ -130,6 +267,16 @@ struct ReaderTOCSheet<Session: IosReaderControlSession>: View {
     @FocusState private var editing: Bool
 
     var body: some View {
+        if let comic = session as? IosComicReaderSession {
+            ComicPageGrid(comic: comic, palette: palette)
+                .background(palette.background.ignoresSafeArea())
+                .readerActionSheet("reader.toc", palette: palette, closeIdentifier: "reader.panel.done")
+        } else {
+            entriesList
+        }
+    }
+
+    private var entriesList: some View {
         let entries = session.controlContents
         let visible = query.isEmpty ? entries : entries.filter { $0.title.localizedCaseInsensitiveContains(query) }
         ScrollViewReader { proxy in
@@ -221,7 +368,7 @@ struct ReaderBookmarkList: View {
 
     var body: some View {
         let visible = bookmarks.filter {
-            query.isEmpty || [$0.label, $0.chapter ?? "", $0.excerpt ?? ""].contains { $0.localizedCaseInsensitiveContains(query) }
+            query.isEmpty || [$0.displayLabel, $0.chapter ?? "", $0.excerpt ?? ""].contains { $0.localizedCaseInsensitiveContains(query) }
         }
         VStack(spacing: 0) {
             if !bookmarks.isEmpty || toggle != nil || !query.isEmpty {
@@ -255,13 +402,13 @@ struct ReaderBookmarkList: View {
 
     private func row(_ mark: IosReaderBookmarkRecord) -> some View {
         let excerpt = mark.excerpt?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let label = mark.label.trimmingCharacters(in: .whitespacesAndNewlines)
+        let label = mark.displayLabel.trimmingCharacters(in: .whitespacesAndNewlines)
         return HStack(spacing: .spaceHalf) {
             Button { editing = false; goTo(mark.id) } label: {
                 HStack(alignment: .top, spacing: .space1Half) {
                     ReaderSettingIcon(symbol: "bookmark", tint: palette.secondary)
                     VStack(alignment: .leading, spacing: .spaceHalf) {
-                        Text(verbatim: mark.label).font(.system(size: labelSize)).lineLimit(2)
+                        Text(verbatim: mark.displayLabel).font(.system(size: labelSize)).lineLimit(2)
                         if let excerpt, !excerpt.isEmpty, excerpt != label {
                             Text(verbatim: excerpt).font(.system(size: valueSize)).lineLimit(3)
                         }
@@ -304,6 +451,8 @@ struct ReaderBookmarkList: View {
 }
 
 struct ReaderNotesSheet<Session: IosReaderControlSession>: View {
+    @State private var renaming: IosReaderBookmarkRecord?
+    @State private var bookmarkName = ""
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var session: Session
     let palette: ReaderPalette
@@ -314,7 +463,12 @@ struct ReaderNotesSheet<Session: IosReaderControlSession>: View {
         VStack(spacing: .space1) {
             if navigationFailed { Text("reader.navigation.failed").font(.footnote).foregroundStyle(.red) }
             ReaderBookmarkList(bookmarks: session.bookmarks, pending: session.bookmarkSyncPending,
-                               palette: palette, query: $query, goTo: { id in
+                               palette: palette, query: $query, current: session.currentBookmarkActive,
+                               toggle: { Task { await session.toggleCurrentBookmark() } },
+                               rename: { mark in
+                                   bookmarkName = mark.comicName ?? ""
+                                   renaming = mark
+                               }, goTo: { id in
                 Task {
                     if await session.goToBookmark(id: id) { dismiss() }
                     else { navigationFailed = true }
@@ -323,6 +477,18 @@ struct ReaderNotesSheet<Session: IosReaderControlSession>: View {
         }
         .padding(.top, .space1Half)
         .background(palette.background.ignoresSafeArea())
+        .alert("reader.comic.bookmark.rename", isPresented: Binding(
+            get: { renaming != nil }, set: { if !$0 { renaming = nil } }
+        ), presenting: renaming) { bookmark in
+            TextField("reader.comic.bookmark.name", text: $bookmarkName)
+            Button("reader.comic.bookmark.save") {
+                if let comic = session as? IosComicReaderSession,
+                   comic.bookmarkOwner?.rename(id: bookmark.id, name: bookmarkName) != true {
+                    comic.bookmarkOwner?.storageFailed?()
+                }
+            }.disabled(bookmarkName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("reader.comic.cancel", role: .cancel) {}
+        }
         .readerActionSheet("reader.bookmarks", palette: palette, closeIdentifier: "reader.panel.done")
     }
 }
@@ -488,6 +654,8 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
     let palette: ReaderPalette
     let panel: String
     let wideViewport: Bool
+    @State private var checkingImages = false
+    @State private var layoutMessage: LocalizedStringKey?
     var sheet = ""
     @State private var destination: ReaderPreferenceDestination?
     @State private var showingDevices = false
@@ -536,6 +704,37 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
             if editor.applyFailed || preferences == nil {
                 Text("reader.preferences.apply.failed").foregroundStyle(.red).accessibilityIdentifier("reader.preferences.failure")
             }
+            if panel == "settings", let change = session.changeLayout {
+                        Button {
+                            checkingImages = true
+                        } label: {
+                            if checkingImages {
+                                ProgressView("reader.comic.checking.images")
+                            } else if session.controlMorphology == .comic {
+                                Label("reader.comic.switch.ebook", systemImage: "book")
+                            } else {
+                                Label("reader.comic.switch.comic", systemImage: "rectangle.split.2x1")
+                            }
+                        }
+                        .disabled(checkingImages || !session.controlReady)
+                        .accessibilityIdentifier("reader.image.book.layout")
+                        .task(id: checkingImages) {
+                            guard checkingImages else { return }
+                            defer { checkingImages = false }
+                            layoutMessage = nil
+                            do {
+                                if try await change() == false { layoutMessage = "reader.comic.not.image.book" }
+                            } catch is CancellationError {
+                                return
+                            } catch {
+                                layoutMessage = "reader.comic.image.book.failed"
+                            }
+                        }
+                        if let layoutMessage { Text(layoutMessage).foregroundStyle(palette.secondary) }
+                    }
+                    if panel == "settings", session.controlMorphology == .comic {
+                        Text("reader.comic.layout.note").font(.footnote).foregroundStyle(palette.secondary)
+                    }
             ForEach(groups) { group in
                 Section {
                     ForEach(group.rows, id: \.definition.id) { row in
@@ -581,7 +780,13 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
                     }
             }
             if let reset = ReaderSettingsCatalog.shared.settings.first(where: { $0.id == "reset" }) {
-                Button(role: .destructive) { editor.reset() } label: {
+                Button(role: .destructive) {
+                    if let comic = session as? IosComicReaderSession {
+                        editor.reset { await comic.resetPreferences() }
+                    } else {
+                        editor.reset()
+                    }
+                } label: {
                     ReaderSettingLabel(title: Text(LocalizedStringKey(reset.key)), symbol: settingSymbol(reset.id), palette: palette)
                         .frame(maxWidth: .infinity, minHeight: CGFloat(ReaderSettingMetrics.settingRowHeight), alignment: .leading)
                         .contentShape(Rectangle())

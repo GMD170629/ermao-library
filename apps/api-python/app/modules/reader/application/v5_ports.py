@@ -16,7 +16,7 @@ from app.modules.reader.application.dto import (
     ReaderResourceDto,
 )
 from app.modules.reader.application.v5_dto import (
-    ReaderV5BookmarkDto,
+    ReaderV5BookmarkCollectionDto,
     ReaderV5MutationDto,
     ReaderV5ProgressDto,
     ReaderV5ReadingStatusDto,
@@ -129,7 +129,7 @@ class ReaderV5Repository(AnnotationRepository, Protocol):
 
     def list_v5_bookmarks(
         self, user_id: str, resource_id: str
-    ) -> list[ReaderV5BookmarkDto]: ...
+    ) -> ReaderV5BookmarkCollectionDto: ...
 
     def replace_v5_bookmarks(
         self,
@@ -138,4 +138,7 @@ class ReaderV5Repository(AnnotationRepository, Protocol):
         resource_id: str,
         bookmarks: tuple[ReaderV5StoredBookmarkDto, ...],
         updated_at: datetime,
-    ) -> list[ReaderV5BookmarkDto]: ...
+        expected_revisions: frozenset[str] | None,
+    ) -> ReaderV5BookmarkCollectionDto | None:
+        """Return None for a stale collection. The caller must roll back."""
+        ...

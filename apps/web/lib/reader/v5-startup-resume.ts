@@ -3,7 +3,7 @@ import type { ReaderV5PendingMutation, ReaderV5ProgressSnapshot } from './v5-wir
 
 export type V5StartupResumeDecision = {
   position: ReaderPositionReport | null;
-  source: 'direct-target' | 'local-pending' | 'local-saved' | 'server' | 'start';
+  source: 'direct-target' | 'local-pending' | 'local-saved' | 'offline-copy' | 'server' | 'start';
 };
 
 /** v5 startup is an explicit priority, never a timestamp/revision merge. */

@@ -55,6 +55,7 @@ export function createStandardReaderLocator(input: {
   progression: number;
   totalProgression: number;
   timeSeconds?: number;
+  chapterProgression?: number;
 }): ReaderOpaqueLocator {
   return {
     href: input.href,
@@ -63,6 +64,7 @@ export function createStandardReaderLocator(input: {
       position: Math.max(1, Math.trunc(input.position)),
       progression: Math.max(0, Math.min(1, input.progression)),
       totalProgression: Math.max(0, Math.min(1, input.totalProgression)),
+      ...(input.chapterProgression === undefined ? {} : { chapterProgression: input.chapterProgression }),
       ...(input.timeSeconds === undefined ? {} : { time: Math.max(0, input.timeSeconds) })
     }
   };

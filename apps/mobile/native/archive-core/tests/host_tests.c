@@ -381,6 +381,36 @@ cleanup:
     return ok;
 }
 
+static int verify_protected(const char *path) {
+    ermao_archive *archive = NULL;
+    ermao_archive_error error = {{0}, {0}};
+    ermao_archive_limits limits = {
+        ERMAO_READER_SAFETY_COMIC_PAGE_MAX_COUNT,
+        ERMAO_READER_SAFETY_COMIC_PAGE_MAX_BYTES,
+        ERMAO_READER_SAFETY_COMIC_EXPANDED_MAX_BYTES,
+    };
+    unsigned char image[4096];
+    size_t written = 0;
+    const char *name;
+    int64_t length;
+    int ok = 0;
+    if (ermao_archive_open(path, limits, &archive, &error) ||
+        strcmp(error.code, "COMIC_PASSWORD_REQUIRED")) goto done;
+    if (ermao_archive_open_with_password(path, "wrong", limits, &archive, &error) ||
+        strcmp(error.code, "COMIC_PASSWORD_INVALID")) goto done;
+    if (!ermao_archive_open_with_password(path, "reader-fixture", limits, &archive, &error) ||
+        ermao_archive_page_count(archive) != 1 ||
+        !ermao_archive_page_info(archive, 0, &name, &length, &error) ||
+        length < 8 || length > (int64_t)sizeof(image) ||
+        !ermao_archive_read_page(archive, 0, image, (size_t)length, &written, &error) ||
+        written != (size_t)length || memcmp(image, "\x89PNG", 4)) goto done;
+    ok = 1;
+done:
+    if (!ok) fprintf(stderr, "cannot unlock %s: %s %s\n", path, error.code, error.message);
+    ermao_archive_close(archive);
+    return ok;
+}
+
 int main(int argc, char **argv) {
     int index;
     if (!verify_resource_isolation()) return 1;
@@ -392,7 +422,9 @@ int main(int argc, char **argv) {
     for (index = 1; index < argc; index++) {
         if (strstr(argv[index], "good-plus-symlink.zip") != NULL &&
             !verify_symlink_isolated(argv[index])) return 1;
-        if (!verify_archive(argv[index])) return 1;
+        if (strstr(argv[index], "locked.cb")) {
+            if (!verify_protected(argv[index])) return 1;
+        } else if (!verify_archive(argv[index])) return 1;
     }
     return 0;
 }

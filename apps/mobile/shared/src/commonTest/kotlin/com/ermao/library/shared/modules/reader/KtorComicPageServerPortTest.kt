@@ -29,6 +29,23 @@ import kotlin.test.assertIs
 
 class KtorComicPageServerPortTest {
     @Test
+    fun previewUsesOnlyTheVersionedResourceThumbnailAndSkipsMissingPages() = runBlocking {
+        var requests = 0
+        val port = port { request ->
+            requests++
+            assertEquals("/api/resources/resource-1/previews/0", request.url.encodedPath)
+            assertEquals(REVISION, request.url.parameters["v"])
+            respond(
+                byteArrayOf(1, 2, 3), HttpStatusCode.OK,
+                headersOf(HttpHeaders.ContentType, "image/webp"),
+            )
+        }
+        assertEquals(null, port.preview(source(), 1))
+        assertEquals(listOf<Byte>(1, 2, 3), port.preview(source(), 0)?.toList())
+        assertEquals(1, requests)
+    }
+
+    @Test
     fun sendsManifestRevisionOnEveryPageRequestAndChecksResponseRevision() = runBlocking {
         val port = port { request ->
             assertEquals("/api/reader/v5/resources/resource-1/comic/pages/0", request.url.encodedPath)
@@ -106,6 +123,32 @@ class KtorComicPageServerPortTest {
             ApiClient(profile, HttpClient(MockEngine(handler)), Json { ignoreUnknownKeys = false })
         },
     )
+
+    @Test
+    fun currentPageSharesOriginalAndRejectsExpiredWindowWhileNeighbourRemainsSaver() = runBlocking {
+        val requests = mutableListOf<Pair<Int, ReaderComicImageVariant>>()
+        val saver = ReaderComicImageVariant.DataSaver
+        val original = ReaderComicImageVariant.Original
+        val server = object : ComicPageServerPort {
+            override suspend fun read(source: RemoteComicReaderSource, pageIndex: Int, variant: ReaderComicImageVariant): ComicPageReadResult {
+                requests += pageIndex to variant
+                return ComicPageReadResult.Content(pageIndex, "image/png", if (pageIndex == 1) original else variant, byteArrayOf(5))
+            }
+        }
+        val delivery = com.ermao.library.shared.modules.reader.application.ComicPageDelivery(server)
+        val source = source().copy(pages = (0..2).map { RemoteComicPage(it, "pages/$it", "image/png", 500, 800) })
+        delivery.present(listOf(0, 1))
+        delivery.read(source, 0, saver)
+        delivery.read(source, 0, original)
+        delivery.read(source, 0, original)
+        delivery.read(source, 1, saver)
+        assertEquals(true, delivery.wasFallback(1))
+        delivery.read(source, 1, original)
+        delivery.present(listOf(1, 2))
+        assertEquals(false, delivery.hasOriginal(0))
+        delivery.read(source, 2, saver)
+        assertEquals(listOf(0 to saver, 0 to original, 1 to saver, 2 to saver), requests)
+    }
 
     private fun source() = RemoteComicReaderSource(
         resourceId = "resource-1",

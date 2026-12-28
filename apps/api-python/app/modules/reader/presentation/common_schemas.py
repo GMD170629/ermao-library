@@ -35,6 +35,8 @@ ReaderSourceFormat = Literal[
     "zip",
     "cbr",
     "rar",
+    "cb7",
+    "7z",
     "image_dir",
     "pdf",
     "audio",
@@ -169,10 +171,11 @@ class ReaderComicManifestData(ReaderCommonWireModel):
     kind: Literal["comic"] = "comic"
     resource_id: str = Field(alias="resourceId", min_length=1)
     revision: str = Field(min_length=71, max_length=71)
-    source_format: Literal["cbz", "zip", "cbr", "rar", "image_dir"] = Field(
+    source_format: Literal["cbz", "zip", "cbr", "rar", "cb7", "7z", "image_dir"] = Field(
         alias="sourceFormat"
     )
     page_count: int = Field(alias="pageCount", gt=0)
+    reading_direction: Literal["ltr", "rtl"] | None = Field(None, alias="readingDirection")
     reading_order: list[ReaderComicManifestPage] = Field(alias="readingOrder")
 
     @model_validator(mode="after")

@@ -1,0 +1,12 @@
+{
+  "pageCount": 42,
+  "cases": [
+    { "id": "android-link", "href": "pages/17", "pageIndex": 17, "bookmarkId": "comic:position:pages/17:17" },
+    { "id": "ios-and-web", "href": "pages/17", "position": 18, "pageIndex": 17, "bookmarkId": "comic:position:pages/17:17" },
+    { "id": "decorated-link", "href": "pages/17?variant=original#xywh=0,0,1,1", "pageIndex": 17, "bookmarkId": "comic:position:pages/17:17" },
+    { "id": "link-before-spread", "href": "pages/17", "position": 17, "pageIndex": 17, "bookmarkId": "comic:position:pages/17:17" },
+    { "id": "legacy-number", "href": "pages/0042.jpg", "position": 42, "pageIndex": 41, "bookmarkId": "comic:position:pages/41:41" },
+    { "id": "unknown-link", "href": "pages/missing", "pageIndex": null, "bookmarkId": null },
+    { "id": "out-of-range-number", "href": "pages/missing", "position": 43, "pageIndex": null, "bookmarkId": null }
+  ]
+}

@@ -132,6 +132,23 @@ export function readerPointerIntent(
   return 'toggle-controls';
 }
 
+export function comicTapIntent(
+  x: number, y: number, layout: 'edges' | 'left' | 'right' | 'grid',
+  zones: ReaderInputPreferences['tapZones'], rtl: boolean, vertical: boolean
+): ReaderInputIntent {
+  if (zones === 'disabled' || !(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return 'toggle-controls';
+  const column = x < 0.33 ? -1 : x > 0.67 ? 1 : 0;
+  const row = y < 0.33 ? -1 : y > 0.67 ? 1 : 0;
+  const horizontal = rtl ? -column : column;
+  let turn = vertical ? row : horizontal;
+  if (layout === 'left' || layout === 'right') {
+    const thumb = layout === 'left' ? -1 : 1;
+    turn = row > 0 || column === thumb ? 1 : row < 0 || column === -thumb ? -1 : 0;
+  } else if (layout === 'grid') turn = row || horizontal;
+  if (!turn) return 'toggle-controls';
+  return (turn > 0) !== (zones === 'reversed') ? 'next' : 'previous';
+}
+
 export function readerPointerIntentInViewport(
   clientX: number,
   clientY: number,

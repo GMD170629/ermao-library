@@ -60,6 +60,7 @@ class KtorReaderBootstrapGateway internal constructor(
                         is ReaderBootstrapPreflight.Content -> when (val manifest = loadComicManifest(
                             client,
                             preflight.comicAccess,
+                            request.comicPassword.comicHeaders(),
                         )) {
                             is ComicManifestLoad.Failure -> ReaderBootstrapResult.Failure(
                                 manifest.code,
@@ -85,10 +86,11 @@ class KtorReaderBootstrapGateway internal constructor(
     private suspend fun loadComicManifest(
         client: ApiClient,
         access: ReaderPublicationAccessWire?,
+        headers: Map<String, String>,
     ): ComicManifestLoad {
         if (access == null) return ComicManifestLoad.Content(null)
         return when (val result = client.execute(
-            ApiRequest(ApiMethod.Get, requireNotNull(access.manifestUrl), JsonObject.serializer()),
+            ApiRequest(ApiMethod.Get, requireNotNull(access.manifestUrl), JsonObject.serializer(), headers = headers),
         )) {
             is ApiResult.Failure -> ComicManifestLoad.Failure(
                 result.error.code,
@@ -207,6 +209,7 @@ class KtorReaderBootstrapGateway internal constructor(
                 pageApiPathTemplate = requireNotNull(access.pageUrlTemplate),
                 imageVariants = access.imageVariants.toSet(),
                 revision = manifest.revision,
+                readingDirection = manifest.readingDirection?.takeIf { it == "ltr" || it == "rtl" },
             )
         }
         val comicPages = if (exactSourceFormat.isComic) {
@@ -265,10 +268,13 @@ class KtorReaderBootstrapGateway internal constructor(
                     sourceFormat = exactSourceFormat,
                     assetId = primaryAsset.id.takeUnless { exactSourceFormat == ReaderSourceFormat.ImageDir },
                     sortOrder = resource.sortOrder,
+                    resourceIndex = resource.resourceIndex,
                     durationMillis = resource.durationMs,
                     trackCount = resource.trackCount,
                     chapterCount = resource.chapterCount,
-                    progressPercent = if (resource.resourceCompleted) 100.0 else resource.progress,
+                    progress = resource.progress,
+                    resourceCompleted = resource.resourceCompleted,
+                    lastReadAt = resource.lastReadAt,
                 ),
                 book = ReaderBootstrapBook(
                     bookId = book.id,
@@ -287,10 +293,13 @@ class KtorReaderBootstrapGateway internal constructor(
                             sourceFormat = availableFormat,
                             assetId = null,
                             sortOrder = available.sortOrder,
+                            resourceIndex = available.resourceIndex,
                             durationMillis = available.durationMs,
                             trackCount = available.trackCount,
                             chapterCount = available.chapterCount,
-                            progressPercent = if (available.resourceCompleted) 100.0 else available.progress,
+                            progress = available.progress,
+                            resourceCompleted = available.resourceCompleted,
+                            lastReadAt = available.lastReadAt,
                         )
                     },
                 assets = orderedAssets.map { asset ->
@@ -485,6 +494,7 @@ private data class ReaderComicManifestWire(
     val sourceFormat: String,
     val pageCount: Int,
     val readingOrder: List<ReaderComicManifestPageWire>,
+    val readingDirection: String? = null,
 )
 
 @Serializable

@@ -54,6 +54,8 @@ class ComicReaderSemanticsTest {
         )
         assertEquals(3, runtime.plan.currentPageIndex)
         assertEquals(2, runtime.plan.anchorPageIndex)
+        assertEquals(2, runtime.plan.temporarySpreadStart(2))
+        assertEquals(2, runtime.plan.temporarySpreadStart(3))
 
         val restored = runtime.dispatch(
             ComicNavigationCommand.RestoreLocation(ComicReaderLocation("pages/3", 3)),
@@ -64,6 +66,8 @@ class ComicReaderSemanticsTest {
         val changed = runtime.update(preferences = ReaderComicPreferences())
         assertEquals(3, changed.currentPageIndex)
         assertEquals(3, changed.anchorPageIndex)
+        assertEquals(3, changed.temporarySpreadStart(3))
+        assertEquals(3, changed.temporarySpreadStart(4))
     }
 
     @Test
@@ -129,6 +133,7 @@ class ComicReaderSemanticsTest {
             pdfFit = false,
             comic = ReaderComicCapabilities(supportsFit = true, supportsPageGap = true),
         )
+        assertEquals(true, capabilities.supportsBookmarks)
         val setting = ReaderSettingsCatalog.settings.first { it.id == "comicPageGap" }
         val fitSetting = ReaderSettingsCatalog.settings.first { it.id == "comicFit" }
         val single = ReaderPreferences(comic = ReaderComicPreferences(

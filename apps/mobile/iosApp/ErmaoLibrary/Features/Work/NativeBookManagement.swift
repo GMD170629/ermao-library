@@ -112,9 +112,7 @@ final class NativeBookManagementStore: ObservableObject {
         cache: AuthenticatedCoverCache
     ) {
         self.context = context; self.contentClient = contentClient; self.cache = cache; self.canManage = canManage
-        let sharedContext = ErmaoShared.PublicKt.createWorkManagementContext(profileId: context.profileID,
-            displayName: context.profileDisplayName, baseUrl: context.baseURL, serverIdentity: context.serverIdentity,
-            acceptsInsecureTls: context.acceptsInsecureTLS, userId: context.userID, authorizationVersion: context.authorizationVersion)
+        let sharedContext = context.bookManagementContext
         session = ErmaoShared.BookManagementSession(repository: repository, context: sharedContext, canManage: canManage,
             newOperationId: Self.makeOperationID)
         state = session.current
@@ -1079,5 +1077,14 @@ struct OptionalManagementCover: ViewModifier {
     let target: NativeManagementTarget?
     @ViewBuilder func body(content: Content) -> some View {
         if let target { content.bookManagementMenu(target) } else { content }
+    }
+}
+
+extension ContentRequestContext {
+    var bookManagementContext: ErmaoShared.BookManagementContext {
+        ErmaoShared.PublicKt.createWorkManagementContext(
+            profileId: profileID, displayName: profileDisplayName, baseUrl: baseURL, serverIdentity: serverIdentity,
+            acceptsInsecureTls: acceptsInsecureTLS, userId: userID, authorizationVersion: authorizationVersion
+        )
     }
 }

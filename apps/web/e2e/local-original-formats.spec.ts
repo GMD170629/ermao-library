@@ -295,6 +295,128 @@ for (const invalid of [
   });
 }
 
+for (const format of ['epub', 'mobi'] as const) {
+  test(`image-only ${format} switches layouts, pairs pages and splits the wide image in reading order`, async ({ page }) => {
+    const fixture = fixtures.find(item => item.format === format)!;
+    const bytes = await readFile(resolve(process.cwd(), '../../packages/reader-contracts/fixtures/comic-containers/pictures.' + format));
+    const requests: string[] = [];
+    await installFixtureRoutes(page, fixture, bytes, requests);
+    await page.setViewportSize({ width: 933, height: 512 });
+    await page.goto('/reader/' + format + '-local-resource');
+    await revealReaderControls(page);
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    await button('阅读设置').click();
+    await button('切换到漫画布局').click();
+    const comic = page.locator('[data-comic-view="true"]');
+    const slot = (pageIndex: number) => comic.locator('[data-comic-page-index="' + pageIndex + '"]');
+    await expect(slot(0)).toBeVisible();
+    if (!await button('阅读设置').isVisible()) await comic.click();
+    await button('阅读设置').click();
+    const option = (group: string, name: string) => page.getByRole('group', { name: group, exact: true })
+      .getByRole('button', { name, exact: true }).click();
+    await option('方向', '左至右');
+    await option('模式', '双页');
+    await option('宽图阅读', '先左后右');
+    await button('关闭面板').click();
+    await expect(slot(1)).toBeVisible();
+    await page.keyboard.press('ArrowRight');
+    await expect(slot(2)).toHaveAttribute('data-comic-slice', 'left');
+    await page.keyboard.press('ArrowRight');
+    await expect(slot(2)).toHaveAttribute('data-comic-slice', 'right');
+    const saved = page.waitForResponse(response => {
+      const request = response.request();
+      return response.url().endsWith('/progress') && request.method() !== 'GET'
+        && request.postDataJSON()?.position?.presentation?.page?.number === 4;
+    });
+    await page.keyboard.press('ArrowRight');
+    await expect(slot(3)).toBeVisible();
+    const snapshot = (await (await saved).json()).data.currentSnapshot;
+    expect(snapshot.position.locator.locations).toMatchObject({
+      position: 4, chapterProgression: format === 'mobi' ? 0.75 : 0
+    });
+    if (!await button('阅读设置').isVisible()) await comic.click();
+    await button('阅读设置').click();
+    await button('切换到电子书布局').click();
+    await visibleReaderFrame(page);
+    await revealReaderControls(page);
+    await button('阅读设置').click();
+    await button('切换到漫画布局').click();
+    await expect(slot(3)).toBeVisible();
+    expect(requests.filter(path => path === '/api/assets/' + format + '-local-asset')).toHaveLength(1);
+    expect(requests.filter(path => path.includes('/comic/'))).toEqual([]);
+
+    // A new session starts in ebook mode with the server's physical page.
+    await page.route('**/bootstrap', route => {
+      const response = bootstrap(fixture, bytes.byteLength);
+      return route.fulfill({ json: { ...response, data: { ...response.data, progressSnapshot: snapshot } } });
+    });
+    await page.route('**/progress', route => route.request().method() === 'GET'
+      ? route.fulfill({ json: { ok: true, data: { schemaVersion: 5, progressSnapshot: snapshot } } }) : route.fallback());
+    await page.reload();
+    await visibleReaderFrame(page);
+    await revealReaderControls(page);
+    await button('阅读设置').click();
+    await button('切换到漫画布局').click();
+    await expect(slot(3)).toBeVisible();
+  });
+}
+
+test('image-only EPUB keeps the Android page during reflow and releases it on a real turn', async ({ page }) => {
+  const fixture = fixtures[0];
+  const bytes = await readFile(resolve(process.cwd(), '../../packages/reader-contracts/fixtures/comic-containers/pictures.epub'));
+  await installFixtureRoutes(page, fixture, bytes, []);
+  const href = 'OPS/chapters/1.xhtml';
+  const snapshot = {
+    schemaVersion: 5, revision: 3, clientId: 'android-test', mutationId: 'a701a823-411e-4d57-96e4-9b053c076487',
+    capturedAtEpochMillis: Date.now() - 1000, receivedAtEpochMillis: Date.now(),
+    position: {
+      locator: { href, type: 'image/png', locations: { chapterProgression: 0, position: 2, progression: 0 } },
+      presentation: { displayPercent: 33, totalProgression: 0.33, currentHref: href, chapter: null,
+        page: { number: 2, total: 4 }, playback: null }
+    }
+  };
+  const writes: string[] = [];
+  await page.route('**/bootstrap', route => {
+    const response = bootstrap(fixture, bytes.byteLength);
+    return route.fulfill({ json: { ...response, data: { ...response.data, progressSnapshot: snapshot } } });
+  });
+  await page.route('**/progress', route => {
+    const request = route.request();
+    if (request.method() === 'GET') return route.fulfill({ json: { ok: true, data: { schemaVersion: 5, progressSnapshot: snapshot } } });
+    writes.push(request.postDataJSON().position.locator.href);
+    return route.fallback();
+  });
+  await page.goto('/reader/epub-local-resource');
+  await revealReaderControls(page);
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await click('阅读设置');
+  await click('切换到漫画布局');
+  const comic = page.locator('[data-comic-view="true"]');
+  await expect(comic.locator('[data-comic-page-index="1"]')).toBeVisible();
+  if (!await page.getByRole('button', { name: '阅读设置', exact: true }).isVisible()) await comic.click();
+  await click('阅读设置');
+  await click('切换到电子书布局');
+  await visibleReaderFrame(page);
+  await revealReaderControls(page);
+  expect(writes).toEqual([]);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => writes.at(-1)).toBe('OPS/chapters/0.xhtml');
+  expect(writes).not.toContain(href);
+});
+
+test('image-only layout keeps authored text in ebook layout', async ({ page }) => {
+  const fixture = fixtures[0];
+  const bytes = await readFile(resolve(process.cwd(), '../..', fixture.path));
+  await installFixtureRoutes(page, fixture, bytes, []);
+  await page.goto('/reader/epub-local-resource');
+  await revealReaderControls(page);
+  await page.getByRole('button', { name: '阅读设置', exact: true }).click();
+  await page.getByRole('button', { name: '切换到漫画布局', exact: true }).click();
+  await expect(page.getByText('这本书不是纯图片书，已保留电子书布局。')).toBeVisible();
+  await expect(page.locator('[data-comic-view]')).toHaveCount(0);
+  await visibleReaderFrame(page);
+});
+
 for (const format of ['txt', 'mobi'] as const) {
   test(`${format.toUpperCase()} WASM digest mismatch fails closed in HTTP and secure contexts`, async ({ page }) => {
     const fixture = fixtures.find((item) => item.format === format);

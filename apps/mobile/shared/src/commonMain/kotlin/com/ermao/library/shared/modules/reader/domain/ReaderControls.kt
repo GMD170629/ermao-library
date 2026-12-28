@@ -11,7 +11,10 @@ enum class ReaderControl {
     PublisherStyles, SmartOptimization, TextDesign,
     DeduplicateIndent, IndentUnindented, ProgressStyle, Clock, KeepAwake,
     TapZones, Swipe, CommandAnimation, Keyboard, VolumeKeys,
-    ComicZoom, ComicFit, ComicQuality, ComicDirection, ComicCoverSingle, ComicPageGap, PdfZoom, PdfFit, PdfRotation, PdfCrop,
+    ComicVerticalPaging, ComicStripInset, ComicStripGap, ComicTapLayout, ComicTurnSeconds, ComicScrollSpeed,
+    ComicBrightness, ComicContrast, ComicWhiteBalance, ComicSharpen, ComicDescreen,
+    ComicSkipRead, ComicSkipDuplicates, ComicFlashOnTurn,
+    ComicZoom, ComicFit, ComicQuality, ComicDirection, ComicWidePage, ComicTrimMargins, ComicCoverSingle, ComicPageGap, PdfZoom, PdfFit, PdfRotation, PdfCrop,
 }
 
 enum class ReaderControlAvailability {
@@ -57,11 +60,22 @@ private fun ReaderCapabilities.supportsDeclaredControl(control: ReaderControl): 
     ReaderControl.CommandAnimation -> supportsPageTurnAnimation
     ReaderControl.Keyboard -> supportsKeyboardPageTurn
     ReaderControl.VolumeKeys -> supportsVolumeKeyPageTurn
+    ReaderControl.ComicVerticalPaging, ReaderControl.ComicStripInset, ReaderControl.ComicStripGap,
+    ReaderControl.ComicTurnSeconds, ReaderControl.ComicScrollSpeed -> comic.supportsFit && supportsReadingMode
+    ReaderControl.ComicTapLayout -> comic.supportsFit && supportsTapZones
+    ReaderControl.ComicBrightness,
+    ReaderControl.ComicContrast,
+    ReaderControl.ComicWhiteBalance,
+    ReaderControl.ComicSharpen,
+    ReaderControl.ComicDescreen,
+    ReaderControl.ComicSkipRead,
+    ReaderControl.ComicSkipDuplicates,
+    ReaderControl.ComicFlashOnTurn -> comic.supportsFit
     ReaderControl.ComicDirection -> comic.supportsDirection || supportsComicDirection
     ReaderControl.ComicCoverSingle -> comic.supportsCoverSingle || supportsComicCoverSingle
     ReaderControl.ComicPageGap -> comic.supportsPageGap || supportsComicPageGap
     ReaderControl.ComicZoom -> comic.supportsZoom
-    ReaderControl.ComicFit -> comic.supportsFit
+    ReaderControl.ComicFit, ReaderControl.ComicWidePage, ReaderControl.ComicTrimMargins -> comic.supportsFit
     ReaderControl.ComicQuality -> comic.supportsQuality
     ReaderControl.PdfZoom -> supportsPdfZoomPreference
     ReaderControl.PdfFit -> supportsPdfFit

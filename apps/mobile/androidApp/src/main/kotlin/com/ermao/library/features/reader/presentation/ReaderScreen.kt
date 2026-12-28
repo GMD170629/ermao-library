@@ -52,8 +52,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.absolutePadding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -71,6 +71,13 @@ import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.MoreVert
+import com.ermao.library.features.reader.application.ComicPageActions
+import com.ermao.library.features.reader.application.ComicOriginal
+import com.ermao.library.shared.modules.reader.ReaderComicDirection
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -170,6 +177,8 @@ import com.ermao.library.features.reader.application.ReaderTocNode
 import com.ermao.library.features.reader.application.flattenTableOfContents
 import com.ermao.library.features.reader.application.resolveAdjacentChapters
 import com.ermao.library.shared.modules.reader.ComicReaderLocation
+import com.ermao.library.shared.modules.reader.ComicVolume
+import com.ermao.library.shared.modules.reader.ComicVolumeNavigation
 import com.ermao.library.shared.modules.reader.PdfReaderLocation
 import com.ermao.library.shared.modules.reader.ReaderBookmark
 import com.ermao.library.features.reader.application.ReaderExcerptRequest
@@ -181,6 +190,7 @@ import com.ermao.library.shared.modules.reader.ReaderControl
 import com.ermao.library.shared.modules.reader.ReaderControlAvailability
 import com.ermao.library.shared.modules.reader.ReaderError
 import com.ermao.library.shared.modules.reader.ReaderErrorCode
+import com.ermao.library.shared.modules.reader.ReaderSafetyErrorCode
 import com.ermao.library.shared.modules.reader.ReaderLocation
 import com.ermao.library.shared.modules.reader.ReaderMorphology
 import com.ermao.library.shared.modules.reader.ReaderNavigationCompleted
@@ -188,7 +198,10 @@ import com.ermao.library.shared.modules.reader.ReaderPanel
 import com.ermao.library.shared.modules.reader.ReaderPreferences
 import com.ermao.library.shared.modules.reader.ReaderStyleLibrary
 import com.ermao.library.shared.modules.reader.ReaderProgressStyle
-import com.ermao.library.shared.modules.reader.ReaderReadingProgression
+import com.ermao.library.features.reader.application.physicalTurn
+import com.ermao.library.shared.modules.reader.ReaderReadingMode
+import com.ermao.library.shared.modules.reader.ReaderPageTurnDirection
+import com.ermao.library.shared.modules.reader.ReaderPhysicalHorizontalSide
 import com.ermao.library.shared.modules.reader.ReaderSettingDefinition
 import com.ermao.library.shared.modules.reader.ReaderSettingState
 import com.ermao.library.features.reader.ReadAloud
@@ -233,12 +246,19 @@ internal fun ReaderScreen(
     onClose: () -> Unit,
     onRetryOpen: (() -> Unit)? = null,
     onNavigatorContainerReady: () -> Unit,
+    loadComicPreview: ComicPreviewLoader = { null },
+    comicVolumes: ComicVolumeNavigation? = null,
+    onSwitchVolume: (ComicVolume, Boolean) -> Unit = { _, _ -> },
+    onComicDownloads: suspend (Int) -> Boolean = { false },
+    onComicCover: (suspend (ComicOriginal) -> Boolean)? = null,
     onPanelVisibilityChange: (Boolean) -> Unit = {},
     volumes: ReaderVolumes? = null,
     searchRequested: Boolean = false,
     searchHandled: () -> Unit = {},
     initialNoteId: String? = null,
     onNoteHandled: () -> Unit = {},
+    onChangeLayout: (() -> Unit)? = null,
+    layoutNotice: Int? = null,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val navigationMutex = remember(controller) { Mutex() }
@@ -274,7 +294,7 @@ internal fun ReaderScreen(
         supportsVolumeKeys = true,
         supportsCustomFonts = false,
     )
-    var panel by remember { mutableStateOf<ReaderPanel?>(null) }
+    var panel by remember(controller) { mutableStateOf<ReaderPanel?>(null) }
     var panelTrigger by remember { mutableStateOf<ReaderPanel?>(null) }
     val panelFocus = remember { ReaderPanel.entries.associateWith { FocusRequester() } }
     val morphology = controller?.morphology ?: ReaderMorphology.Reflowable
@@ -343,8 +363,17 @@ internal fun ReaderScreen(
     ) == ReaderControlAvailability.Available
     val inputMode = LocalInputModeManager.current
     val focusManager = LocalFocusManager.current
-    LaunchedEffect(panel, detail, editor != null) {
-        onPanelVisibilityChange(panel != null || editor != null || detail != null)
+    val comic = controller as? ComicPageActions
+    val comicTarget = comic?.pageTarget?.collectAsStateWithLifecycle()?.value
+    val markedPages = remember(bookmarks) { bookmarks.mapNotNull { it.comicPage?.pageIndex }.toSet() }
+    if (comic != null && comicTarget != null) {
+        androidx.compose.runtime.key(comic, comicTarget) {
+            ComicPageTools(comic, comicTarget, title, preferences.comic.direction == ReaderComicDirection.RightToLeft,
+                comicVolumes?.downloadable?.size ?: 0, onComicDownloads, onComicCover)
+        }
+    }
+    LaunchedEffect(panel, comicTarget, detail, editor != null) {
+        onPanelVisibilityChange(panel != null || comicTarget != null || editor != null || detail != null)
         if (editor != null || detail != null) return@LaunchedEffect
         // Back restores the trigger. Opening another tool must not leave that trigger highlighted.
         if (controlsVisible && (panel == null || inputMode.inputMode == InputMode.Keyboard)) {
@@ -384,6 +413,7 @@ internal fun ReaderScreen(
     }
     val bookmarkAddedMessage = stringResource(R.string.reader_bookmark_added)
     val bookmarkRemovedMessage = stringResource(R.string.reader_bookmark_removed)
+    val bookmarkFailure = stringResource(R.string.reader_bookmark_failed)
     val undoLabel = stringResource(R.string.undo_action)
     val seekFailedMessage = stringResource(R.string.reader_progress_seek_failed)
     val navigationFailedMessage = stringResource(R.string.reader_navigation_failed)
@@ -436,8 +466,10 @@ internal fun ReaderScreen(
     }
     val toggleBookmark: () -> Unit = {
         controller?.let { activeController ->
-            val change = activeController.toggleCurrentBookmark() ?: return@let
-            showBookmarkUndo(if (change.added) bookmarkAddedMessage else bookmarkRemovedMessage) {
+            val change = activeController.toggleCurrentBookmark()
+            if (change == null) {
+                coroutineScope.launch { snackbarHostState.showFeedback(bookmarkFailure, OperationFeedbackKind.Failure) }
+            } else showBookmarkUndo(if (change.added) bookmarkAddedMessage else bookmarkRemovedMessage) {
                 activeController.undoBookmarkChange(change)
             }
         }
@@ -630,6 +662,11 @@ internal fun ReaderScreen(
             }
             ReaderControlsVisibility(controlsVisible, preferences) {
                 ReaderControlOverlay(
+                    bookmarks = bookmarks,
+                    onToggleBookmark = toggleCurrentBookmark,
+                    comicVolumes = comicVolumes,
+                    onSwitchVolume = onSwitchVolume,
+                    loadComicPreview = loadComicPreview,
                     title = title,
                     controller = controller,
                     location = currentLocation,
@@ -641,6 +678,8 @@ internal fun ReaderScreen(
                     panelContent = { positioningReady ->
                         when (panel) {
                             ReaderPanel.Contents -> ReaderContentsPanel(
+                                markedPages = markedPages,
+                                loadComicPreview = loadComicPreview,
                                 state = contentsState,
                                 navigation = controller?.textNavigation,
                                 tools = tools,
@@ -679,9 +718,11 @@ internal fun ReaderScreen(
                                 onOpen = ::visitAnnotation,
                                 onEdit = { id, value -> editor = ReaderExcerptRequest(ReaderExcerptAction.Edit, value, id) },
                                 onRename = { id, name -> controller?.renameBookmark(id, name) == true },
+                                comic = comic,
                                 capabilities = capabilities,
                                 morphology = morphology,
                                 bookmarks = bookmarks,
+                                currentLocation = currentLocation,
                                 bookmarkActive = currentBookmark(bookmarks, currentLocation),
                                 syncPending = bookmarkSyncPending,
                                 navigationFailed = navigationFailed,
@@ -692,8 +733,10 @@ internal fun ReaderScreen(
                                 },
                                 onRemove = { bookmarkId ->
                                     controller?.let { activeController ->
-                                        activeController.removeBookmark(bookmarkId)
-                                        showBookmarkUndo(bookmarkRemovedMessage) {
+                                        val removed = activeController.removeBookmark(bookmarkId)
+                                        if (!removed) {
+                                            coroutineScope.launch { snackbarHostState.showFeedback(bookmarkFailure, OperationFeedbackKind.Failure) }
+                                        } else showBookmarkUndo(bookmarkRemovedMessage) {
                                             activeController.undoBookmarkRemoval(bookmarkId)
                                         }
                                     }
@@ -705,6 +748,8 @@ internal fun ReaderScreen(
                             ReaderPanel.Settings -> ReaderPreferencePanel(
                                 controller = controller,
                                 speech = controller?.speech,
+                                onChangeLayout = onChangeLayout,
+                                layoutNotice = layoutNotice,
                                 panel = panel ?: ReaderPanel.Settings,
                                 preferences = preferences,
                                 morphology = controller?.morphology ?: ReaderMorphology.Reflowable,
@@ -714,6 +759,11 @@ internal fun ReaderScreen(
                                 detail = detail, open = { detail = it },
                                 onUpdate = { updated -> coroutineScope.launch { applyUpdate(updated) } },
                                 applyDevice = applyUpdate,
+                                onReset = {
+                                    coroutineScope.launch {
+                                        preferencesFailure = controller?.resetPreferences() as? ReaderCommandRejected
+                                    }
+                                },
                                 onDismiss = { panel = null },
                             )
                             null -> Unit
@@ -890,6 +940,11 @@ private fun ReaderResumeNoticeCard(
 
 @Composable
 private fun ReaderControlOverlay(
+    bookmarks: List<ReaderBookmark>,
+    onToggleBookmark: () -> Unit,
+    comicVolumes: ComicVolumeNavigation?,
+    onSwitchVolume: (ComicVolume, Boolean) -> Unit,
+    loadComicPreview: ComicPreviewLoader,
     title: String,
     controller: ReaderScreenController?,
     location: ReaderLocation?,
@@ -968,6 +1023,22 @@ private fun ReaderControlOverlay(
                         Icon(Icons.Default.Timer, stringResource(R.string.reader_comfort_auto))
                     }
                 }
+                if (location is ComicReaderLocation && controller != null &&
+                    preferences.comic.flow == ReaderReadingMode.Paged &&
+                    preferences.comic.spreadMode == com.ermao.library.shared.modules.reader.ReaderComicSpreadMode.Double
+                ) {
+                    val singles = controller.comicSingles?.collectAsStateWithLifecycle()?.value.orEmpty()
+                    val marked = location.pageIndex in singles
+                    var failed by remember(location.pageIndex) { mutableStateOf(false) }
+                    TextButton(
+                        onClick = { failed = !controller.toggleComicSingle(location.pageIndex) },
+                        modifier = Modifier.testTag("reader-comic-pairing"),
+                    ) {
+                        Text(if (failed) stringResource(R.string.reader_preferences_save_failed) else stringResource(
+                            if (marked) R.string.reader_comic_pair_undo else R.string.reader_comic_pair_single, location.pageIndex + 1,
+                        ))
+                    }
+                }
                 if (speechPhase != null) {
                     val preparing = speechPhase == TtsPlaybackState.Ready || speechPhase == TtsPlaybackState.Starting
                     val playing = speechPhase == TtsPlaybackState.Playing
@@ -996,10 +1067,43 @@ private fun ReaderControlOverlay(
                         }
                     }
                 }
+                if (controller is ComicPageActions) {
+                    val active by controller.autoReading.collectAsStateWithLifecycle()
+                    IconButton({
+                        controller.setAutoReading(!active)
+                        if (!active) { onDismissPanel(); onHide() }
+                    }) {
+                        Icon(if (active) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            stringResource(if (active) R.string.reader_comic_turn_pause else R.string.reader_comic_turn_start))
+                    }
+                    IconButton({ controller.openPageTools() }) {
+                        Icon(Icons.Filled.MoreVert, stringResource(R.string.reader_comic_tools))
+                    }
+                }
+                run {
+                    val activeBookmark = currentBookmark(bookmarks, location)
+                    IconButton(
+                        onClick = onToggleBookmark,
+                        enabled = location != null && controller?.capabilities?.supportsBookmarks == true,
+                        modifier = Modifier.semantics { selected = activeBookmark },
+                    ) {
+                        Icon(
+                            if (activeBookmark) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                            stringResource(when {
+                                controller?.morphology != ReaderMorphology.Comic -> R.string.reader_bookmark
+                                activeBookmark -> R.string.reader_comic_bookmark_remove_current
+                                else -> R.string.reader_comic_bookmark_add_current
+                            }),
+                            tint = if (activeBookmark) colors.actionAccent else androidx.compose.material3.LocalContentColor.current,
+                        )
+                    }
+                }
             }
         }
 
         ReaderBottomConsole(
+            comicVolumes, onSwitchVolume,
+            bookmarks, loadComicPreview,
             controller,
             location,
             presentationProgress,
@@ -1019,6 +1123,10 @@ private fun ReaderControlOverlay(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ReaderBottomConsole(
+    comicVolumes: ComicVolumeNavigation?,
+    onSwitchVolume: (ComicVolume, Boolean) -> Unit,
+    bookmarks: List<ReaderBookmark>,
+    loadComicPreview: ComicPreviewLoader,
     controller: ReaderScreenController?,
     currentLocation: ReaderLocation?,
     presentationProgress: Double?,
@@ -1059,31 +1167,37 @@ private fun ReaderBottomConsole(
         pendingSeekOrigin = null
     }
     val progressDescription = stringResource(R.string.reader_progress_slider)
-    val seekEnabled = controller != null && currentLocation != null && totalProgression != null
-    val reflowableRtl = controller?.morphology == ReaderMorphology.Reflowable &&
-        controller.capabilities.supportsReadingProgression &&
-        preferences.epub.readingProgression == ReaderReadingProgression.RightToLeft
+    val comicStart = controller?.atComicStart?.collectAsStateWithLifecycle()?.value ?: false
+    val comicEnd = controller?.atComicEnd?.collectAsStateWithLifecycle()?.value ?: (currentLocation is ComicReaderLocation && totalProgression == 1.0)
+    val seekEnabled = controller != null && currentLocation != null && totalProgression != null &&
+        (currentLocation !is ComicReaderLocation || controller.tableOfContents.size > 1 ||
+            (preferences.comic.flow == ReaderReadingMode.ContinuousScroll && !(comicStart && comicEnd)))
+    val rtl = controller?.physicalTurn(ReaderPhysicalHorizontalSide.Left, preferences) == ReaderPageTurnDirection.Next
     val reflowable = controller?.morphology == ReaderMorphology.Reflowable
-    val leftChapter = if (reflowableRtl) adjacentChapters.next else adjacentChapters.previous
-    val rightChapter = if (reflowableRtl) adjacentChapters.previous else adjacentChapters.next
+    val leftChapter = if (rtl) adjacentChapters.next else adjacentChapters.previous
+    val rightChapter = if (rtl) adjacentChapters.previous else adjacentChapters.next
     val goLeft: () -> Unit = {
-        if (reflowable) leftChapter?.let(onNavigateChapter) else controller?.goPrevious()
+        if (reflowable) leftChapter?.let(onNavigateChapter)
+        else if (rtl) controller.goNext() else controller?.goPrevious()
     }
     val goRight: () -> Unit = {
-        if (reflowable) rightChapter?.let(onNavigateChapter) else controller?.goNext()
+        if (reflowable) rightChapter?.let(onNavigateChapter)
+        else if (rtl) controller.goPrevious() else controller?.goNext()
     }
-    val leftDescription = when {
-        !reflowable -> R.string.reader_previous
-        reflowableRtl -> R.string.reader_next_chapter
-        else -> R.string.reader_previous_chapter
+    val previousDescription = if (reflowable) R.string.reader_previous_chapter else R.string.reader_previous
+    val nextDescription = if (reflowable) R.string.reader_next_chapter else R.string.reader_next
+    val leftDescription = if (rtl) nextDescription else previousDescription
+    val rightDescription = if (rtl) previousDescription else nextDescription
+    val leftEnabled = controller != null && when {
+        reflowable -> leftChapter != null
+        rtl -> !comicEnd
+        else -> !comicStart
     }
-    val rightDescription = when {
-        !reflowable -> R.string.reader_next
-        reflowableRtl -> R.string.reader_previous_chapter
-        else -> R.string.reader_next_chapter
+    val rightEnabled = controller != null && when {
+        reflowable -> rightChapter != null
+        rtl -> !comicStart
+        else -> !comicEnd
     }
-    val leftEnabled = controller != null && (!reflowable || leftChapter != null)
-    val rightEnabled = controller != null && (!reflowable || rightChapter != null)
 
     val navigationTabs: @Composable () -> Unit = {
         Row(
@@ -1100,8 +1214,8 @@ private fun ReaderBottomConsole(
                 selected = panel == ReaderPanel.Contents,
             ) { onPanel(ReaderPanel.Contents) }
             ReaderNavAction(
-                Icons.Outlined.EditNote,
-                R.string.reader_notes,
+                if (controller?.morphology == ReaderMorphology.Comic) Icons.Outlined.Bookmark else Icons.Outlined.EditNote,
+                if (controller?.morphology == ReaderMorphology.Comic) R.string.reader_bookmarks else R.string.reader_notes,
                 "reader-notes",
                 focusRequester = panelFocus.getValue(ReaderPanel.Bookmarks),
                 selected = panel == ReaderPanel.Bookmarks,
@@ -1200,6 +1314,12 @@ private fun ReaderBottomConsole(
                         }
                         ReaderSlider(
                             value = sliderProgress,
+                            marks = if (currentLocation is ComicReaderLocation) bookmarks.mapNotNull { bookmark ->
+                                bookmark.comicPage?.pageIndex?.let { index ->
+                                    val last = controller?.tableOfContents.orEmpty().lastIndex
+                                    if (last > 0) index.toFloat() / last else (bookmark.displayPercent / 100).toFloat()
+                                }
+                            } else emptyList(),
                             showPercentage = dragging,
                             tipTheme = tipTheme,
                             onDragCancelled = {
@@ -1246,6 +1366,20 @@ private fun ReaderBottomConsole(
                 HorizontalDivider(color = colors.divider)
                 navigationTabs()
             }
+        }
+        if (panel == null && !dragging && currentLocation is ComicReaderLocation && comicVolumes != null) {
+            ComicVolumeBar(
+                comicVolumes, comicEnd, onSwitchVolume, { onPanel(ReaderPanel.Contents) },
+                Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp).padding(bottom = compactHeight + 8.dp),
+            )
+        }
+        if (dragging && currentLocation is ComicReaderLocation && controller != null && controller.tableOfContents.isNotEmpty()) {
+            val page = (sliderProgress * controller.tableOfContents.lastIndex).roundToInt()
+            ComicPreviewCard(
+                page, loadComicPreview,
+                Modifier.align(Alignment.BottomCenter).padding(bottom = compactHeight + 8.dp)
+                    .width(148.dp).height(minOf(maxHeight * 0.36f, 222.dp)),
+            )
         }
     }
 }
@@ -1313,6 +1447,7 @@ internal fun ReaderSlider(
     tipTheme: ReaderCustomTheme? = null,
     onDragCancelled: (() -> Unit)? = null,
     compact: Boolean = false,
+    marks: List<Float> = emptyList(),
 ) {
     val thumbSize = if (compact) 14.dp else 18.dp
     val colors = WarmPageThemeValues.colors
@@ -1419,6 +1554,11 @@ internal fun ReaderSlider(
                     .fillMaxHeight()
                     .background(if (enabled) colors.actionAccent else colors.divider, CircleShape),
             )
+        }
+        marks.forEach { mark ->
+            Box(Modifier.align(Alignment.CenterStart)
+                .offset(x = trackWidth * mark.coerceIn(0f, 1f) + thumbSize / 2 - 2.dp, y = (-7).dp)
+                .size(4.dp, 8.dp).background(colors.textPrimary, CircleShape))
         }
         Surface(
             modifier = Modifier
@@ -1547,6 +1687,69 @@ private fun progressLabel(preferences: ReaderPreferences, location: ReaderLocati
     }
 }
 
+@Composable
+private fun ComicVolumeBar(
+    navigation: ComicVolumeNavigation,
+    atEnd: Boolean,
+    onSwitch: (ComicVolume, Boolean) -> Unit,
+    onContents: () -> Unit,
+    modifier: Modifier,
+) {
+    val previous = navigation.previous
+    val next = navigation.next
+    if (!atEnd && previous == null && next == null) return
+    val colors = WarmPageThemeValues.colors
+    Surface(
+        modifier = modifier.fillMaxWidth().testTag("reader-comic-volumes"),
+        color = colors.surfaceRaised, contentColor = colors.textPrimary,
+        shape = RoundedCornerShape(WarmPageThemeValues.radii.task),
+    ) {
+        Column(Modifier.padding(horizontal = 8.dp)) {
+            if (atEnd) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 6.dp)) {
+                        Text(
+                            next?.title ?: stringResource(if (navigation.offline) R.string.reader_comic_volume_offline_last else R.string.reader_comic_volume_last),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        if (next != null) {
+                            val status = when {
+                                next.completed -> stringResource(R.string.reader_comic_volume_completed)
+                                next.percent == null -> null
+                                next.hasProgress -> stringResource(R.string.reader_comic_volume_read, next.percent!!)
+                                else -> stringResource(R.string.reader_comic_volume_unread)
+                            }
+                            val availability = stringResource(if (next.downloaded) R.string.reader_comic_volume_downloaded else R.string.reader_comic_volume_online)
+                            Text(listOfNotNull(status, availability).joinToString(" · "), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    TextButton(onClick = onContents) { Text(stringResource(R.string.reader_comic_volume_contents)) }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (previous != null) {
+                    TextButton(onClick = { onSwitch(previous, false) }) {
+                        Text(stringResource(if (navigation.offline) R.string.reader_comic_volume_offline_previous else R.string.reader_comic_volume_previous))
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if (next != null) {
+                    if (atEnd && (next.hasProgress || next.percent == null)) {
+                        TextButton(onClick = { onSwitch(next, true) }) { Text(stringResource(R.string.reader_comic_volume_start)) }
+                    }
+                    TextButton(onClick = { onSwitch(next, false) }) {
+                        Text(stringResource(when {
+                            atEnd && next.hasProgress -> R.string.reader_comic_volume_resume
+                            navigation.offline -> R.string.reader_comic_volume_offline_next
+                            else -> R.string.reader_comic_volume_next
+                        }))
+                    }
+                }
+            }
+        }
+    }
+}
+
 internal fun readerTotalProgression(
     location: ReaderLocation?,
     lastPageIndex: Int,
@@ -1578,6 +1781,8 @@ private fun ReaderPreferencePanel(
     detail: ReaderDetail?, open: (ReaderDetail?) -> Unit,
     controller: ReaderScreenController?,
     speech: ReadAloud?,
+    onChangeLayout: (() -> Unit)?,
+    layoutNotice: Int?,
     panel: ReaderPanel,
     preferences: ReaderPreferences,
     morphology: ReaderMorphology,
@@ -1586,6 +1791,7 @@ private fun ReaderPreferencePanel(
     failure: ReaderCommandRejected?,
     applyDevice: suspend (ReaderPreferences) -> Boolean,
     onUpdate: (ReaderPreferences) -> Unit,
+    onReset: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val comfort = controller?.comfort
@@ -1650,6 +1856,29 @@ private fun ReaderPreferencePanel(
                 color = MaterialTheme.colorScheme.onErrorContainer,
             )
         }
+        val layoutControls: @Composable () -> Unit = {
+            if (panel == ReaderPanel.Settings && onChangeLayout != null) {
+                val checking = layoutNotice == R.string.reader_comic_checking_images
+                OutlinedButton(
+                    onClick = onChangeLayout,
+                    enabled = !checking,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = READER_ANDROID_TOUCH_TARGET)
+                        .testTag("reader-image-book-layout"),
+                ) {
+                    Text(stringResource(when {
+                        checking -> R.string.reader_comic_checking_images
+                        morphology == ReaderMorphology.Comic -> R.string.reader_comic_switch_ebook
+                        else -> R.string.reader_comic_switch_comic
+                    }))
+                }
+                if (layoutNotice != null && !checking) {
+                    Text(stringResource(layoutNotice), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            if (morphology == ReaderMorphology.Comic && panel == ReaderPanel.Settings) {
+                Text(stringResource(R.string.reader_comic_layout_note), style = MaterialTheme.typography.bodySmall)
+            }
+        }
         val render: @Composable (ReaderSettingDefinition) -> Unit = { setting ->
             val label = if (chinese) setting.chinese else setting.english
             val state = settingState(setting)
@@ -1690,7 +1919,7 @@ private fun ReaderPreferencePanel(
                     onChange = { onUpdate(setting.change(preferences, it)) },
                     speech = requireNotNull(speech),
                 )
-                else -> ReaderCatalogSetting(setting, preferences, state, negativeLetterSpacingEnabled, chinese, onUpdate)
+                else -> ReaderCatalogSetting(setting, preferences, state, negativeLetterSpacingEnabled, chinese, onUpdate, onReset.takeIf { morphology == ReaderMorphology.Comic })
             }
         }
         Column(
@@ -1704,6 +1933,7 @@ private fun ReaderPreferencePanel(
                     style = theme.typography.caption, color = theme.colors.textSecondary)
             }
             showFailure()
+            layoutControls()
             groups.forEach { (group, settings) ->
                 ReaderSettingGroup(Modifier.testTag("reader-setting-section-card-$group")) {
                     if (group == "reset" && comfort?.devices != null) {
@@ -1817,6 +2047,7 @@ private fun ReaderCatalogSetting(
     negativeLetterSpacingEnabled: Boolean,
     chinese: Boolean,
     onUpdate: (ReaderPreferences) -> Unit,
+    onReset: (() -> Unit)?,
 ) {
     val theme = WarmPageThemeValues
     val label = if (chinese) setting.chinese else setting.english
@@ -1842,7 +2073,7 @@ private fun ReaderCatalogSetting(
         when (setting.kind) {
             "action" -> ReaderSettingAction(
                 setting.id, label, Modifier.testTag("reader-setting-control-${setting.id}"), enabled = available,
-            ) { change("") }
+            ) { if (setting.id == "reset" && onReset != null) onReset() else change("") }
             "toggle" -> {
                 val checked = value == "true" || value == "system"
                 ReaderCompactToggle(
@@ -2341,9 +2572,11 @@ private fun ReaderNotesPanel(
     onOpen: (String, com.ermao.library.shared.modules.reader.ReaderAnnotation) -> Unit,
     onEdit: (String, com.ermao.library.shared.modules.reader.ReaderAnnotation) -> Unit,
     onRename: (String, String) -> Boolean,
+    comic: ComicPageActions?,
     capabilities: ReaderCapabilities,
     morphology: ReaderMorphology,
     bookmarks: List<ReaderBookmark>,
+    currentLocation: ReaderLocation?,
     bookmarkActive: Boolean,
     syncPending: Boolean,
     navigationFailed: Boolean,
@@ -2353,10 +2586,14 @@ private fun ReaderNotesPanel(
     snackbarHostState: SnackbarHostState,
     onDismiss: () -> Unit,
 ) {
+    var editing by remember { mutableStateOf<ReaderBookmark?>(null) }
+    editing?.let { bookmark ->
+        RenameComicBookmark(bookmark.comicName.orEmpty(), { comic?.renameBookmark(bookmark.id, it) == true }) { editing = null }
+    }
     var selectedTab by remember { mutableStateOf("bookmarks") }
     val noteState = tools?.notes?.collectAsStateWithLifecycle()?.value
     ReaderPanelWorkspace(
-        title = R.string.reader_notes,
+        title = if (morphology == ReaderMorphology.Comic) R.string.reader_bookmarks else R.string.reader_notes,
         onDismiss = onDismiss,
         snackbarHostState = snackbarHostState,
     ) {
@@ -2385,6 +2622,48 @@ private fun ReaderNotesPanel(
                         }
                         ReaderPanelEmpty(Icons.Outlined.Bookmark, R.string.reader_bookmarks_empty,
                             R.string.reader_bookmarks_empty_hint)
+                    } else if (morphology == ReaderMorphology.Comic) {
+                    Column(
+                        Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        bookmarks.forEach { bookmark ->
+                            val active = bookmark.isCurrent(currentLocation)
+                            Surface(
+                                color = if (active) MaterialTheme.colorScheme.primaryContainer else WarmPageThemeValues.colors.surfaceRaised,
+                                shape = RoundedCornerShape(WarmPageThemeValues.radii.control),
+                                border = BorderStroke(1.dp, WarmPageThemeValues.colors.divider),
+                            ) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedButton({ onJump(bookmark.id) }, Modifier.weight(1f).semantics { selected = active }) {
+                                        Icon(if (active) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                                        Column(Modifier.fillMaxWidth()) {
+                                            val page = bookmark.comicPage
+                                            Text(
+                                                bookmark.comicName ?: if (page != null) stringResource(R.string.reader_comic_page, page.pageIndex + 1) else bookmark.label,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                if (page != null && bookmark.comicName != null)
+                                                    stringResource(R.string.reader_comic_page, page.pageIndex + 1) else
+                                                    stringResource(R.string.reader_progress_percent, bookmark.displayPercent.toInt()),
+                                                style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        }
+                                    }
+                                    if (comic != null && bookmark.comicPage != null) {
+                                        IconButton({ editing = bookmark }) {
+                                            Icon(Icons.Default.Edit, stringResource(R.string.reader_comic_bookmark_rename))
+                                        }
+                                    }
+                                    IconButton({ onRemove(bookmark.id) }) {
+                                        Icon(Icons.Default.Delete, stringResource(R.string.reader_bookmark_remove))
+                                    }
+                                }
+                            }
+                        }
+                    }
                     } else {
                         ReaderBookmarkList(tools, bookmarks, onJump, onRename, onRemove) {
                             ReaderPanelTool(bookmarkLabel, if (bookmarkActive) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
@@ -2423,6 +2702,8 @@ private fun ReaderNotesTabs(
 @Composable
 private fun ReaderContentsPanel(
     tools: com.ermao.library.features.reader.application.ReaderTextTools?,
+    markedPages: Set<Int>,
+    loadComicPreview: ComicPreviewLoader,
     state: ReaderContentsLoadState,
     navigation: com.ermao.library.features.reader.application.ReaderTextNavigation?,
     volumes: ReaderVolumes?,
@@ -2455,7 +2736,6 @@ private fun ReaderContentsPanel(
         morphology == ReaderMorphology.Comic && currentLocation is ComicReaderLocation ->
             stringResource(
                 R.string.reader_comic_toc_detail,
-                currentLocation.pageIndex + 1,
                 currentLocation.pageIndex + 1,
                 readyState?.entries?.size ?: 0,
             )
@@ -2511,6 +2791,13 @@ private fun ReaderContentsPanel(
                     pendingEntryId, navigationFailed, onSelect, volumes,
                     readerTotalProgression(currentLocation, state.entries.lastIndex, presentationProgress)?.times(100.0),
                     tools?.notes?.collectAsStateWithLifecycle()?.value?.book)
+            } else if (morphology == ReaderMorphology.Comic && state.entries.isNotEmpty()) {
+                if (navigationFailed) Text(stringResource(R.string.reader_navigation_failed), color = MaterialTheme.colorScheme.error)
+                ComicPageGrid(
+                    entries = state.entries, current = (currentLocation as? ComicReaderLocation)?.pageIndex ?: 0,
+                    enabled = pendingEntryId == null, loader = loadComicPreview, onSelect = onSelect,
+                    markedPages = markedPages,
+                )
             } else {
                 LazyColumn(
                     Modifier.fillMaxWidth().weight(1f).testTag(READER_CONTENTS_LIST_TEST_TAG),
@@ -2653,18 +2940,17 @@ private fun ReaderSheetHeader(
     }
 }
 
-private fun currentBookmark(bookmarks: List<ReaderBookmark>, location: ReaderLocation?): Boolean {
-    return bookmarks.any { bookmark ->
-        val presentation = bookmark.position.presentation
-        when (location) {
-            is ReflowReaderLocation ->
-                presentation.isTextBookmarkAt(location.resourceKey, location.totalProgression ?: location.progression ?: 0.0)
-            is ComicReaderLocation ->
-                presentation.page?.number == location.pageIndex + 1 &&
-                    presentation.currentHref?.substringBefore('#') == location.resourceHref.substringBefore('#')
-            is PdfReaderLocation -> presentation.page?.number == location.pageIndex + 1
-            else -> false
-        }
+private fun currentBookmark(bookmarks: List<ReaderBookmark>, location: ReaderLocation?): Boolean =
+    bookmarks.any { it.isCurrent(location) }
+
+private fun ReaderBookmark.isCurrent(location: ReaderLocation?): Boolean {
+    val presentation = position.presentation
+    return when (location) {
+        is ReflowReaderLocation ->
+            presentation.isTextBookmarkAt(location.resourceKey, location.totalProgression ?: location.progression ?: 0.0)
+        is ComicReaderLocation -> comicPage?.pageIndex == location.pageIndex
+        is PdfReaderLocation -> presentation.page?.number == location.pageIndex + 1
+        else -> false
     }
 }
 
@@ -2743,6 +3029,8 @@ private fun KeepScreenAwake(enabled: Boolean) {
     onClose: () -> Unit,
     onRetryOpen: (() -> Unit)?,
 ) {
+    val expiredComic = error.code == ReaderErrorCode.PublicationChanged &&
+        error.safeContext["code"] == ReaderSafetyErrorCode.COMIC_RESOURCE_CHANGED.name
     val message = when (error.code) {
         ReaderErrorCode.UnsupportedFormat -> R.string.reader_error_unsupported
         ReaderErrorCode.CorruptFile -> R.string.reader_error_corrupt
@@ -2752,7 +3040,7 @@ private fun KeepScreenAwake(enabled: Boolean) {
         ReaderErrorCode.SecurityRejected -> R.string.reader_error_security
         ReaderErrorCode.ResourceMissing -> R.string.reader_error_missing
         ReaderErrorCode.PublicationUnavailable -> R.string.reader_error_publication_unavailable
-        ReaderErrorCode.PublicationChanged -> R.string.reader_error_publication_changed
+        ReaderErrorCode.PublicationChanged -> if (expiredComic) R.string.reader_comic_changed else R.string.reader_error_publication_changed
         ReaderErrorCode.Unauthorized -> R.string.reader_error_unauthorized
         ReaderErrorCode.Forbidden -> R.string.reader_error_forbidden
         ReaderErrorCode.InvalidResponse -> R.string.reader_error_invalid_response
@@ -2804,7 +3092,7 @@ private fun KeepScreenAwake(enabled: Boolean) {
             }
             Spacer(Modifier.height(20.dp))
             onRetryOpen?.let { retry ->
-                Button(retry) { Text(stringResource(R.string.reader_retry_open)) }
+                Button(retry) { Text(stringResource(if (expiredComic) R.string.reader_comic_reload else R.string.reader_retry_open)) }
             }
             Button(onClose) { Text(stringResource(R.string.reader_close)) }
         }

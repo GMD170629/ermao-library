@@ -27,6 +27,9 @@ sealed interface ComicPageReadResult {
 }
 
 interface ComicPageServerPort {
+    /** A thumbnail never opens the target page or mutates a reading session. */
+    suspend fun preview(source: RemoteComicReaderSource, pageIndex: Int): ByteArray? = null
+
     suspend fun read(
         source: RemoteComicReaderSource,
         pageIndex: Int,

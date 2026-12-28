@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 internal interface AndroidReaderNavigatorSession : ReaderScreenController {
     suspend fun prepare(classLoader: ClassLoader): Fragment
     fun bind(scope: CoroutineScope)
+    fun refreshBookmarks() = Unit
+    suspend fun comicPreview(pageIndex: Int): android.graphics.Bitmap? = null
     fun release()
 }
 

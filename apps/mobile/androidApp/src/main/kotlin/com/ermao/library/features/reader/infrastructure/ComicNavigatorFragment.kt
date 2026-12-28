@@ -3,16 +3,21 @@ package com.ermao.library.features.reader.infrastructure
 import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import com.radzivon.bartoshyk.avif.coder.Coder
+import com.radzivon.bartoshyk.avif.coder.PreferredColorConfig
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.rememberScrollable2DState
 import androidx.compose.foundation.gestures.scrollable2D
-import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,6 +36,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.ermao.library.features.reader.application.ComicPageActions
+import com.ermao.library.shared.modules.reader.ComicImageTreatment
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.material3.CircularProgressIndicator
@@ -51,11 +69,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import com.ermao.library.shared.modules.reader.ComicPageRegion
+import com.ermao.library.shared.modules.reader.ComicScrollPosition
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import com.ermao.library.shared.modules.reader.ComicEdgePan
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
@@ -80,15 +107,10 @@ import com.ermao.library.shared.modules.reader.ReaderError
 import com.ermao.library.shared.modules.reader.ReaderErrorCode
 import com.ermao.library.shared.modules.reader.ReaderLocation
 import com.ermao.library.shared.modules.reader.ReaderPreferences
-import com.ermao.library.shared.modules.reader.comicNormalizePage
 import com.ermao.library.shared.modules.reader.comicNavigationGoToIndex
 import com.ermao.library.shared.modules.reader.comicNavigationGoToProgress
 import com.ermao.library.shared.modules.reader.comicNavigationNext
 import com.ermao.library.shared.modules.reader.comicNavigationPrevious
-import com.ermao.library.shared.modules.reader.comicOrderedPages
-import com.ermao.library.shared.modules.reader.comicSpreadPages
-import com.ermao.library.shared.modules.reader.comicSpreadStarts
-import com.ermao.library.shared.modules.reader.comicVisualPages
 import com.ermao.library.shared.modules.reader.readerSafetyComicPageMaxBytes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -106,36 +128,80 @@ import kotlin.math.roundToInt
 
 internal class ComicNavigatorFragment : Fragment() {
     private var publication: Publication? = null
+    private var imageLinks: List<org.readium.r2.shared.publication.Link>? = null
     private var pages: List<ReaderComicPage> = emptyList()
     private var onError: (ReaderError) -> Unit = {}
-    private var onUnhandledTap: (Float) -> Unit = {}
+    private var revisionExpired = false
+    private var onUnhandledTap: (Float, Float) -> Unit = { _, _ -> }
+    private lateinit var actions: ComicPageActions
+    private lateinit var bookTitle: String
+    private lateinit var volumeTitle: String
+    private var onWindow: (List<Int>) -> Unit = {}
+    private val pageFrames = mutableMapOf<Pair<Int, String>, Rect>()
+    private val temporary = MutableStateFlow<Pair<Int, Bitmap>?>(null)
+    val originalIndex: Int? get() = temporary.value?.first
+    private val boundary = MutableStateFlow<Pair<Long, Double>?>(null)
+    private enum class PageState { Ready, Failed }
+    private val settled = MutableStateFlow<Map<Int, PageState>>(emptyMap())
+
+    suspend fun showOriginal(index: Int, bytes: ByteArray): Boolean {
+        val current = publication ?: return false
+        val image = withContext(Dispatchers.Default) {
+            decodeComicBitmap(bytes, resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        }
+        if (publication !== current || index !in pageFrames.keys.map { it.first }) return false
+        temporary.value = index to image
+        return true
+    }
+
+    private fun toolsAt(point: Offset) {
+        val page = pageFrames.entries.firstOrNull { it.value.contains(point) }?.key?.first
+        actions.openPageTools(page ?: focusedPageIndex)
+    }
 
     private val preferenceState = MutableStateFlow(ReaderPreferences())
     private val _presentation = MutableStateFlow<Presentation?>(null)
     val presentation: StateFlow<Presentation?> = _presentation.asStateFlow()
     val currentProgress: Double
-        get() = _presentation.value?.plan?.progress ?: 0.0
+        get() = _presentation.value?.progress ?: 0.0
+    private var pageOffset = 0.0
+    private var scrollPosition: ComicScrollPosition? = null
     private val _currentLocation = MutableStateFlow<ReaderLocation?>(null)
     val currentLocation: StateFlow<ReaderLocation?> = _currentLocation.asStateFlow()
     private var runtime: ComicReaderRuntime? = null
     private var viewport = ComicViewport(width = 600, height = 800, wide = false)
     private var focusedPageIndex = 0
+    private val decodedPages = mutableMapOf<Int, Bitmap>()
+    private val pageLoads = mutableMapOf<Int, Mutex>()
 
     fun configure(
         publication: Publication,
         pages: List<ReaderComicPage>,
         preferences: ReaderPreferences,
         initialPageIndex: Int,
-        onUnhandledTap: (Float) -> Unit,
+        onUnhandledTap: (Float, Float) -> Unit,
+        actions: ComicPageActions,
+        bookTitle: String,
+        volumeTitle: String,
+        onWindow: (List<Int>) -> Unit,
         onError: (ReaderError) -> Unit,
+        singlePages: List<Int> = emptyList(),
+        initialOffset: Double = 0.0,
+        imageLinks: List<org.readium.r2.shared.publication.Link>? = null,
     ) {
         check(runtime == null) { "Comic navigator is already configured" }
         require(pages.isNotEmpty()) { "Comic navigator requires pages" }
+        this.imageLinks = imageLinks
         this.publication = publication
         this.pages = pages
         focusedPageIndex = initialPageIndex.coerceIn(0, pages.lastIndex)
+        pageOffset = initialOffset
         this.onError = onError
         this.onUnhandledTap = onUnhandledTap
+        this.actions = actions
+        this.bookTitle = bookTitle
+        this.volumeTitle = volumeTitle
+        this.onWindow = onWindow
         preferenceState.value = preferences
         runtime = ComicReaderRuntime(
             ComicPresentationInput(
@@ -147,11 +213,29 @@ internal class ComicNavigatorFragment : Fragment() {
                 reducedMotion = !preferences.readerAnimationsEnabled(ValueAnimator.areAnimatorsEnabled()),
             ),
         )
-        publishPlan(requireNotNull(runtime).plan)
+        val wide = pages.filter { (it.width ?: 0) > (it.height ?: Int.MAX_VALUE) }.map { it.pageIndex }
+        publishPlan(requireNotNull(runtime).setPageGroups(wide, singlePages))
+    }
+
+    fun setSinglePages(pages: List<Int>) {
+        publishPlan(requireNotNull(runtime).setSinglePages(pages))
+    }
+
+    private fun imageReady(pageIndex: Int, bitmap: Bitmap) {
+        val current = runtime ?: return
+        if (bitmap.width > bitmap.height) {
+            val old = current.plan
+            val grouped = current.recordWidePage(pageIndex)
+            if (old.units != grouped.units) publishPlan(grouped)
+        }
     }
 
     fun updatePreferences(preferences: ReaderPreferences) {
         val current = checkNotNull(runtime) { "Comic navigator is not configured" }
+        if (preferenceState.value.comic.flow != preferences.comic.flow) {
+            pageOffset = 0.0
+            scrollPosition = null
+        }
         preferenceState.value = preferences
         val updated = current.update(
             preferences = preferences.comic,
@@ -164,6 +248,10 @@ internal class ComicNavigatorFragment : Fragment() {
     fun replacePublication(publication: Publication, preferences: ReaderPreferences) {
         checkNotNull(runtime) { "Comic navigator is not configured" }
         this.publication = publication
+        decodedPages.clear()
+        pageLoads.clear()
+        temporary.value = null
+        settled.value = emptyMap()
         updatePreferences(preferences)
     }
 
@@ -180,28 +268,35 @@ internal class ComicNavigatorFragment : Fragment() {
         publishPlan(current.update(viewport = viewport, reducedMotion = reducedMotion))
     }
 
-    fun goBackward(animated: Boolean): Boolean = dispatch(
-        comicNavigationPrevious(),
-        animated,
-    )
+    fun goBackward(animated: Boolean): Boolean = turn(forward = false, animated)
 
-    fun goForward(animated: Boolean): Boolean = dispatch(
-        comicNavigationNext(),
-        animated,
-    )
+    fun goForward(animated: Boolean): Boolean = turn(forward = true, animated)
 
-    fun goTo(pageIndex: Int, animated: Boolean): Boolean = dispatch(
-        comicNavigationGoToIndex(pageIndex),
-        animated,
-    )
+    private fun turn(forward: Boolean, animated: Boolean): Boolean {
+        val position = scrollPosition
+        if (position != null && position.canScroll(forward)) {
+            val target = position.nextOffset(forward)
+            val moved = (target - position.withinPage) * position.height / position.viewport
+            val line = if (forward) 1.0 - moved else -moved
+            boundary.value = System.nanoTime() to line.coerceIn(0.0, 1.0)
+            return goTo(focusedPageIndex, animated = false, offset = target)
+        }
+        return dispatch(if (forward) comicNavigationNext() else comicNavigationPrevious(), animated,
+            offset = if (!forward && position != null) 1.0 else 0.0)
+    }
 
-    fun goToProgress(progression: Double, animated: Boolean): Boolean = dispatch(
-        comicNavigationGoToProgress(progression),
-        animated,
-    )
+    fun goTo(pageIndex: Int, animated: Boolean, offset: Double = 0.0): Boolean =
+        dispatch(comicNavigationGoToIndex(pageIndex), animated, offset)
+
+    fun goToProgress(progression: Double, animated: Boolean): Boolean =
+        dispatch(comicNavigationGoToProgress(progression), animated, if (pages.size == 1) progression * (scrollPosition?.extent ?: 0.0) else 0.0)
 
     fun release() {
         publication = null
+        decodedPages.clear()
+        pageLoads.clear()
+        temporary.value = null
+        settled.value = emptyMap()
         pages = emptyList()
         runtime = null
         _presentation.value = null
@@ -220,51 +315,90 @@ internal class ComicNavigatorFragment : Fragment() {
         }
     }
 
-    private fun dispatch(command: ComicNavigationCommand, animated: Boolean): Boolean {
+    private fun dispatch(command: ComicNavigationCommand, animated: Boolean, offset: Double = 0.0): Boolean {
         val current = runtime ?: return false
         val result = current.dispatch(command)
+        val nextOffset = if (result.plan.flow == com.ermao.library.shared.modules.reader.ReaderReadingMode.ContinuousScroll) offset else 0.0
+        val moved = result.moved || (command != comicNavigationNext() && command != comicNavigationPrevious() && pageOffset != nextOffset)
+        if (!moved) return false
+        // Publish the new reading line and its percentage together. The lazy list's
+        // remeasurement runs after the location observer has saved this navigation.
+        scrollPosition = scrollPosition?.takeIf { focusedPageIndex == result.plan.currentPageIndex }?.let {
+            ComicScrollPosition(nextOffset * it.height, it.height, it.viewport)
+        }
         focusedPageIndex = result.plan.currentPageIndex
-        publishPlan(result.plan, animated && result.moved, navigate = result.moved)
-        return result.moved
+        pageOffset = nextOffset
+        publishPlan(result.plan, animated, navigate = true)
+        return true
     }
 
     private fun publishPlan(next: ComicPresentationPlan, animated: Boolean = false, navigate: Boolean = false) {
-        _presentation.value = Presentation(next, animated, scrollTarget = next.anchorPageIndex.takeIf { navigate })
+        if (originalIndex !in next.logicalPageIndices) temporary.value = null
+        onWindow(next.cachePageIndices)
+        val retained = next.cachePageIndices.toSet()
+        if (settled.value.keys.any { it !in retained }) settled.value = settled.value.filterKeys { it in retained }
+        decodedPages.keys.retainAll(retained)
+        pageLoads.keys.retainAll(retained)
         val pageIndex = focusedPageIndex.takeIf { it in next.logicalPageIndices } ?: next.anchorPageIndex
+        val continuous = next.flow == com.ermao.library.shared.modules.reader.ReaderReadingMode.ContinuousScroll
+        val progress = if (continuous) {
+            scrollPosition?.progress(pageIndex, pages.size) ?: (pageIndex + pageOffset) / pages.size
+        } else next.progress
+        _presentation.value = Presentation(
+            next, animated, scrollTarget = next.anchorPageIndex.takeIf { navigate }, targetOffset = pageOffset,
+            progress = progress,
+            position = scrollPosition,
+        )
         focusedPageIndex = pageIndex
         val page = pages.getOrNull(pageIndex) ?: return
         _currentLocation.value = com.ermao.library.shared.modules.reader.ComicReaderLocation(
             resourceHref = page.resourceHref,
             pageIndex = page.pageIndex,
+            progression = pageOffset,
         )
     }
 
-    private fun onVisiblePage(pageIndex: Int) {
+    private fun onVisibleUnit(index: Int, offset: Double = 0.0) {
         val current = runtime ?: return
-        val normalized = comicNormalizePage(
-            comicOrderedPages(pages.size),
-            pageIndex,
-            current.plan.spreadMode,
-            current.plan.pairingPolicy,
-        )
-        if (normalized != current.plan.anchorPageIndex) {
-            publishPlan(current.dispatch(comicNavigationGoToIndex(normalized)).plan)
-        } else {
-            val visiblePageIndex = focusedPageIndex.takeIf { it in current.plan.logicalPageIndices } ?: normalized
-            focusedPageIndex = visiblePageIndex
-            val page = pages.getOrNull(visiblePageIndex) ?: return
-            _currentLocation.value = com.ermao.library.shared.modules.reader.ComicReaderLocation(
-                resourceHref = page.resourceHref,
-                pageIndex = page.pageIndex,
-            )
+        if (index == current.plan.unitIndex) return
+        val result = current.navigateToUnit(index)
+        if (result.moved) {
+            focusedPageIndex = result.plan.currentPageIndex
+            pageOffset = offset
+            publishPlan(result.plan)
         }
+    }
+
+    private fun recordScroll(index: Int, position: ComicScrollPosition, userScroll: Boolean) {
+        if (userScroll) {
+            scrollPosition = position
+            onVisibleUnit(index, position.withinPage)
+        }
+        val state = _presentation.value ?: return
+        if (state.plan.currentPageIndex != index) return
+        scrollPosition = position
+        _presentation.value = state.copy(
+            progress = position.progress(index, pages.size),
+            position = position,
+        )
+        if (!userScroll || pageOffset == position.withinPage) return
+        pageOffset = position.withinPage
+        val current = _currentLocation.value as? com.ermao.library.shared.modules.reader.ComicReaderLocation ?: return
+        _currentLocation.value = current.copy(progression = pageOffset)
     }
 
     data class Presentation(
         val plan: ComicPresentationPlan,
         val animated: Boolean,
         val scrollTarget: Int?,
-    )
+        val targetOffset: Double = 0.0,
+        val progress: Double,
+        val position: ComicScrollPosition?,
+    ) {
+        val atStart: Boolean get() = !plan.canTurn(false, position)
+        val atEnd: Boolean get() = !plan.canTurn(true, position) &&
+            (plan.flow != com.ermao.library.shared.modules.reader.ReaderReadingMode.ContinuousScroll || position != null)
+    }
 
     companion object {
         private const val MAX_DECODE_DIMENSION_PX = 8192
@@ -280,9 +414,6 @@ internal class ComicNavigatorFragment : Fragment() {
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("comic-viewport")
-                .pointerInput(fragment) {
-                    detectTapGestures { point -> fragment.onUnhandledTap(point.x / size.width.coerceAtLeast(1)) }
-                }
                 .background(Color.Transparent),
         ) {
             val width = maxWidth.value.toInt().coerceAtLeast(1)
@@ -292,10 +423,24 @@ internal class ComicNavigatorFragment : Fragment() {
             LaunchedEffect(width, height, wide, reducedMotion) {
                 fragment.updateViewport(width, height, wide, reducedMotion)
             }
-            val units = remember(fragment.pages, currentPlan.spreadMode, currentPlan.pairingPolicy, currentPlan.direction) {
-                layoutUnits(fragment.pages, currentPlan)
+            val units = remember(fragment.pages, currentPlan.units) {
+                currentPlan.units.map { unit ->
+                    RenderUnit(unit.anchor, unit.visualPages.map { fragment.pages[it] }, unit.slice)
+                }
             }
             if (units.isEmpty()) return@BoxWithConstraints
+            val playing by actions.autoReading.collectAsState()
+            val paged = currentPlan.flow == com.ermao.library.shared.modules.reader.ReaderReadingMode.Paged
+            val finished by settled.collectAsState()
+            val visibleReady = currentPlan.logicalPageIndices.all { finished[it] == PageState.Ready }
+            val visibleFailure = currentPlan.logicalPageIndices.any { finished[it] == PageState.Failed }
+            LaunchedEffect(playing, paged, visibleReady, visibleFailure, currentPlan.unitIndex, preferences.comic.turnSeconds) {
+                if (playing && visibleFailure) actions.setAutoReading(false)
+                else if (playing && paged && visibleReady) {
+                    delay(preferences.comic.turnSeconds * 1000L)
+                    if (actions.autoReading.value && !goForward(currentPlan.animatePageTurn)) actions.setAutoReading(false)
+                }
+            }
             when (currentPlan.flow) {
                 com.ermao.library.shared.modules.reader.ReaderReadingMode.Paged -> key(units) {
                     // Keep the pager's count, item keys and remembered position
@@ -315,32 +460,41 @@ internal class ComicNavigatorFragment : Fragment() {
                         presentation = currentPresentation,
                     )
             }
+            val mark by boundary.collectAsState()
+            LaunchedEffect(mark) {
+                if (mark != null) {
+                    delay(850)
+                    boundary.value = null
+                }
+            }
+            if (!paged && mark != null) {
+                Box(Modifier.offset(y = maxHeight * requireNotNull(mark).second.toFloat())
+                    .fillMaxWidth().height(2.dp).background(androidx.compose.material3.MaterialTheme.colorScheme.primary)
+                    .testTag("comic-reading-line"))
+            }
+            var prior by remember { mutableIntStateOf(currentPlan.unitIndex) }
+            var flash by remember { mutableStateOf<Color?>(null) }
+            LaunchedEffect(currentPlan.unitIndex, preferences.comic.flashOnTurn, paged) {
+                val changed = prior != currentPlan.unitIndex
+                prior = currentPlan.unitIndex
+                flash = null
+                if (paged && changed && preferences.comic.flashOnTurn) {
+                    flash = Color.Black
+                    delay(70)
+                    flash = Color.White
+                    delay(70)
+                    flash = null
+                }
+            }
+            flash?.let { Box(Modifier.fillMaxSize().background(it).testTag("comic-ink-refresh")) }
         }
     }
 
     private data class RenderUnit(
         val anchorPageIndex: Int,
         val pages: List<ReaderComicPage>,
+        val slice: String,
     )
-
-    private fun layoutUnits(
-        pages: List<ReaderComicPage>,
-        plan: ComicPresentationPlan,
-    ): List<RenderUnit> {
-        val ordered = comicOrderedPages(pages.size)
-        val starts = comicSpreadStarts(ordered, plan.spreadMode, plan.pairingPolicy)
-        return starts.map { anchor ->
-            val logical = comicSpreadPages(ordered, anchor, plan.spreadMode, plan.pairingPolicy)
-            val visual = comicVisualPages(
-                ordered,
-                anchor,
-                plan.spreadMode,
-                plan.direction,
-                plan.pairingPolicy,
-            )
-            RenderUnit(anchor, visual.mapNotNull { pages.getOrNull(it) }.takeIf { it.isNotEmpty() } ?: logical.mapNotNull { pages.getOrNull(it) })
-        }
-    }
 
     @OptIn(ExperimentalFoundationApi::class)
     @Composable
@@ -351,8 +505,10 @@ internal class ComicNavigatorFragment : Fragment() {
         animated: Boolean,
         preferences: ReaderPreferences,
     ) {
-        val currentUnit = units.indexOfFirst { it.pages.any { page -> page.pageIndex == plan.anchorPageIndex } }
-            .coerceAtLeast(0)
+        val currentUnit = plan.unitIndex
+        val vertical = preferences.comic.verticalPaging
+        val completed by fragment.settled.collectAsState()
+        val prefetch = if (plan.logicalPageIndices.all { it in completed }) 1 else 0
         val pagerState = rememberPagerState(
             initialPage = currentUnit,
             pageCount = { units.size },
@@ -362,24 +518,29 @@ internal class ComicNavigatorFragment : Fragment() {
         }
         var translationX by remember(plan.zoom, plan.imageVariant) { mutableFloatStateOf(0f) }
         var translationY by remember(plan.zoom, plan.imageVariant) { mutableFloatStateOf(0f) }
-        LaunchedEffect(plan.anchorPageIndex) {
+        LaunchedEffect(currentUnit) {
             // A paginated pinch belongs only to the current page/spread.
             totalScale = plan.zoom.toFloat()
             translationX = 0f
             translationY = 0f
         }
-        LaunchedEffect(units, plan.anchorPageIndex, plan.imageFit, plan.zoom, plan.pageGap, animated) {
-            val target = units.indexOfFirst { it.pages.any { page -> page.pageIndex == plan.anchorPageIndex } }
-                .coerceAtLeast(0)
-            if (pagerState.currentPage != target) {
-                if (animated && plan.animatePageTurn) pagerState.animateScrollToPage(target)
-                else pagerState.scrollToPage(target)
+        LaunchedEffect(pagerState, units, currentUnit, plan.imageFit, plan.zoom, plan.pageGap, animated) {
+            // A cancelled animation can settle on an intermediate page. Finish
+            // the requested jump before accepting viewport reports, as in continuous mode.
+            if (pagerState.currentPage != currentUnit || pagerState.currentPageOffsetFraction != 0f) {
+                launch {
+                    if (animated && plan.animatePageTurn) pagerState.animateScrollToPage(currentUnit)
+                    else pagerState.scrollToPage(currentUnit)
+                }.join()
             }
-        }
-        LaunchedEffect(pagerState, units) {
             snapshotFlow { pagerState.settledPage }
                 .distinctUntilChanged()
-                .collectLatest { index -> units.getOrNull(index)?.let { fragment.onVisiblePage(it.anchorPageIndex) } }
+                .collectLatest { index ->
+                    // A newer command may already be published before recomposition cancels this observer.
+                    if (fragment.presentation.value?.plan?.unitIndex == currentUnit) {
+                        fragment.onVisibleUnit(index)
+                    }
+                }
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
@@ -395,9 +556,11 @@ internal class ComicNavigatorFragment : Fragment() {
                 translationY = (translationY + panChange.y).coerceIn(-maxY, maxY)
                 return Offset(translationX, translationY) - previous
             }
-            val transformableState = rememberTransformableState { _, zoomChange, panChange, _ ->
-                totalScale = comicTotalScaleAfterGesture(totalScale, zoomChange)
-                panBy(panChange)
+            fun zoomAt(focus: Offset, scale: Float, pan: Offset = Offset.Zero) {
+                val ratio = scale / totalScale
+                val center = Offset(viewportWidthPx / 2, viewportHeightPx / 2)
+                totalScale = scale
+                panBy(pan + (center + Offset(translationX, translationY) - focus) * (ratio - 1f))
             }
             val viewportPan = rememberScrollable2DState { delta ->
                 // This scroller is inside the scaled layer, like its image children.
@@ -406,17 +569,49 @@ internal class ComicNavigatorFragment : Fragment() {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .transformable(
-                        state = transformableState,
-                        // Let native nested scrolling arbitrate one-finger movement;
-                        // transformable would take it before an overflowing image.
-                        canPan = { false },
-                        lockRotationOnZoomPan = true,
-                    ),
+                    .pointerInput(currentUnit, plan.zoom, plan.imageVariant, viewportWidthPx, viewportHeightPx) {
+                        detectTapGestures(
+                            onDoubleTap = { zoomAt(it, if (totalScale > 1f) 1f else 2f) },
+                            onLongPress = fragment::toolsAt,
+                            onTap = { fragment.onUnhandledTap(it.x / viewportWidthPx, it.y / size.height.coerceAtLeast(1)) },
+                        )
+                    }
+                    .pointerInput(currentUnit, plan, vertical, preferences.interaction.swipePageTurn, viewportWidthPx) {
+                        if (!preferences.interaction.swipePageTurn) return@pointerInput
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            if (totalScale <= 1.0001f) return@awaitEachGesture
+                            val limit = (if (vertical) viewportHeightPx else viewportWidthPx) * (totalScale - 1f) / 2
+                            val movement = if (vertical) translationY else translationX
+                            val left = movement >= limit - 1
+                            val right = movement <= 1 - limit
+                            if (!left && !right) return@awaitEachGesture
+                            while (true) {
+                                val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull()
+                                    ?: break // Never turn a page with a pinch or a remaining finger.
+                                val drag = change.position - down.position
+                                val delta = if (vertical) Offset(drag.y, drag.x) else drag
+                                if (delta.getDistance() > viewConfiguration.touchSlop &&
+                                    !ComicEdgePan.outward(delta.x.toDouble(), delta.y.toDouble(), left, right)
+                                ) break
+                                if (!change.pressed) {
+                                    if (kotlin.math.abs(delta.x) >= 48.dp.toPx() &&
+                                        change.uptimeMillis - down.uptimeMillis <= 900 &&
+                                        ComicEdgePan.outward(delta.x.toDouble(), delta.y.toDouble(), left, right)
+                                    ) {
+                                        val next = (delta.x > 0) == (!vertical && plan.direction == ReaderComicDirection.RightToLeft)
+                                        if (next) fragment.goForward(true) else fragment.goBackward(true)
+                                    }
+                                    break
+                                }
+                            }
+                        }
+                    }
+                    .comicPinch(plan.zoom, plan.imageVariant) { focus, zoomChange, panChange ->
+                        zoomAt(focus, comicTotalScaleAfterGesture(totalScale, zoomChange), panChange)
+                    },
             ) {
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier
+                val pagerModifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
                             scaleX = totalScale
@@ -424,15 +619,10 @@ internal class ComicNavigatorFragment : Fragment() {
                             this.translationX = translationX
                             this.translationY = translationY
                         }
-                        .scrollable2D(viewportPan, enabled = totalScale > 1.0001f),
-                    // Once enlarged, one-finger movement pans the spread instead
-                    // of leaking through to page navigation.
-                    userScrollEnabled = preferences.interaction.swipePageTurn && totalScale <= 1.0001f,
-                    beyondViewportPageCount = 1,
-                    pageSpacing = 0.dp,
-                    reverseLayout = plan.direction == ReaderComicDirection.RightToLeft,
-                    key = { index -> units[index].anchorPageIndex },
-                ) { index ->
+                        .scrollable2D(viewportPan, enabled = totalScale > 1.0001f)
+                val swipe = preferences.interaction.swipePageTurn && totalScale <= 1.0001f
+                val pageKey: (Int) -> Any = { "${units[it].anchorPageIndex}-${units[it].slice}" }
+                val render: @Composable (Int) -> Unit = { index ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         ComicRenderUnit(
                             fragment = fragment,
@@ -441,6 +631,14 @@ internal class ComicNavigatorFragment : Fragment() {
                             modifier = Modifier.width(plan.effectivePageWidth.dp),
                         )
                     }
+                }
+                if (vertical) {
+                    VerticalPager(state = pagerState, modifier = pagerModifier, userScrollEnabled = swipe,
+                        beyondViewportPageCount = prefetch, key = pageKey) { render(it) }
+                } else {
+                    HorizontalPager(state = pagerState, modifier = pagerModifier, userScrollEnabled = swipe,
+                        beyondViewportPageCount = prefetch, key = pageKey,
+                        reverseLayout = plan.direction == ReaderComicDirection.RightToLeft) { render(it) }
                 }
             }
         }
@@ -455,19 +653,47 @@ internal class ComicNavigatorFragment : Fragment() {
         val plan = presentation.plan
         // Continuous mode always has exactly one image per list item.
         val listState = rememberLazyListState(initialFirstVisibleItemIndex = plan.anchorPageIndex)
-        LaunchedEffect(listState, units, presentation.scrollTarget) {
+        LaunchedEffect(listState, units, presentation.scrollTarget, presentation.targetOffset, plan.effectivePageWidth) {
             // A visible-page update is progress, never an instruction to align its
             // top. Observe only after a requested jump, so intermediate pages
             // cannot cancel it. A finger can still interrupt the child scroll.
             presentation.scrollTarget?.let { target ->
                 launch {
+                    if (target == fragment.focusedPageIndex && presentation.targetOffset > 0 && listState.mostVisibleItemIndex() == target) return@launch
                     if (presentation.animated && plan.animatePageTurn) listState.animateScrollToItem(target)
                     else listState.scrollToItem(target)
                 }.join()
             }
-            snapshotFlow { listState.mostVisibleItemIndex() }
-                .distinctUntilChanged()
-                .collectLatest { index -> units.getOrNull(index)?.let { fragment.onVisiblePage(it.anchorPageIndex) } }
+            var active = false
+            var restoredHeight = 0
+            snapshotFlow {
+                val index = listState.mostVisibleItemIndex()
+                val info = listState.layoutInfo
+                val item = info.visibleItemsInfo.firstOrNull { it.index == index }
+                val viewport = info.viewportEndOffset - info.viewportStartOffset
+                if (item == null || viewport <= 0) null else VisibleComicPage(
+                    index, info.viewportStartOffset - item.offset, item.size, viewport, listState.isScrollInProgress,
+                )
+            }.collect { item ->
+                if (item == null) return@collect
+                val userScroll = item.moving || active
+                active = item.moving
+                if (userScroll) restoredHeight = item.height
+                val offset = fragment.pageOffset
+                if (!userScroll && item.index == fragment.focusedPageIndex && item.height != restoredHeight &&
+                    item.height > item.viewport && offset > 0.0
+                ) {
+                    restoredHeight = item.height
+                    val target = (item.height * offset).roundToInt().coerceAtMost(item.height - item.viewport)
+                    if (kotlin.math.abs(item.offset - target) > 1) {
+                        listState.scrollToItem(item.index, target)
+                        return@collect
+                    }
+                }
+                fragment.recordScroll(item.index, ComicScrollPosition(
+                    item.offset.toDouble(), item.height.toDouble(), item.viewport.toDouble(),
+                ), userScroll)
+            }
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val viewportWidth = maxWidth.value.roundToInt().coerceAtLeast(1)
@@ -476,24 +702,70 @@ internal class ComicNavigatorFragment : Fragment() {
                 mutableFloatStateOf(plan.zoom.toFloat())
             }
             val horizontalScrollState = remember(plan.zoom, plan.imageVariant) { ScrollState(0) }
-            val transformableState = rememberTransformableState { _, zoomChange, _, _ ->
-                totalScale = comicTotalScaleAfterGesture(totalScale, zoomChange)
-            }
             val baseStreamWidth = minOf(viewportWidth, plan.effectivePageWidth).coerceAtLeast(1)
+            val density = LocalDensity.current
+            val playing by actions.autoReading.collectAsState()
+            val prefs by preferenceState.collectAsState()
+            val loaded by settled.collectAsState()
+            val visibleReady = loaded[plan.currentPageIndex] == PageState.Ready
+            LaunchedEffect(playing, listState, prefs.comic.scrollSpeed, totalScale, visibleReady) {
+                if (!playing || !visibleReady) return@LaunchedEffect
+                val velocity = prefs.comic.scrollSpeed * density.density / totalScale
+                var previous = withFrameNanos { it }
+                while (actions.autoReading.value) {
+                    val time = withFrameNanos { it }
+                    if (!listState.canScrollForward) {
+                        actions.setAutoReading(false)
+                        break
+                    }
+                    val distance = velocity * ((time - previous) / 1_000_000_000f)
+                    previous = time
+                    listState.scrollBy(distance)
+                    val info = listState.layoutInfo
+                    val index = listState.mostVisibleItemIndex()
+                    val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: continue
+                    fragment.recordScroll(index, ComicScrollPosition(
+                        (info.viewportStartOffset - item.offset).toDouble(), item.size.toDouble(),
+                        (info.viewportEndOffset - info.viewportStartOffset).toDouble(),
+                    ), userScroll = true)
+                }
+            }
+            val streamWidthPx = with(density) { baseStreamWidth.dp.toPx() }
+            val viewportWidthPx = with(density) { maxWidth.toPx() }
+            var horizontalTarget by remember(horizontalScrollState) { mutableStateOf<Float?>(null) }
+            fun zoomAt(focus: Offset, scale: Float, pan: Offset = Offset.Zero) {
+                val before = maxOf(viewportWidthPx, streamWidthPx * totalScale)
+                val after = maxOf(viewportWidthPx, streamWidthPx * scale)
+                val left = horizontalTarget ?: horizontalScrollState.value.toFloat()
+                horizontalTarget = (after / 2 + (left + focus.x - before / 2) * scale / totalScale - focus.x - pan.x)
+                    .coerceIn(0f, (after - viewportWidthPx).coerceAtLeast(0f))
+                listState.dispatchRawDelta(focus.y / totalScale - (focus.y + pan.y) / scale)
+                totalScale = scale
+            }
+            LaunchedEffect(horizontalTarget, horizontalScrollState.maxValue) {
+                val target = horizontalTarget?.roundToInt() ?: return@LaunchedEffect
+                horizontalScrollState.scrollTo(target)
+                if (target <= horizontalScrollState.maxValue + 1) horizontalTarget = null
+            }
             val scaledWidth = (baseStreamWidth * totalScale).roundToInt()
                 .coerceAtLeast(viewportWidth)
             val logicalHeight = (viewportHeight / totalScale).roundToInt().coerceAtLeast(1)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .pointerInput(horizontalScrollState, streamWidthPx, viewportWidthPx) {
+                        detectTapGestures(
+                            onDoubleTap = { zoomAt(it, if (totalScale > 1f) 1f else 2f) },
+                            onLongPress = fragment::toolsAt,
+                            onTap = { fragment.onUnhandledTap(it.x / viewportWidthPx, it.y / size.height.coerceAtLeast(1)) },
+                        )
+                    }
+                    .comicPinch(plan.zoom, plan.imageVariant) { focus, zoomChange, panChange ->
+                        zoomAt(focus, comicTotalScaleAfterGesture(totalScale, zoomChange), panChange)
+                    }
                     .horizontalScroll(
                         state = horizontalScrollState,
                         enabled = scaledWidth > viewportWidth,
-                    )
-                    .transformable(
-                        state = transformableState,
-                        canPan = { false },
-                        lockRotationOnZoomPan = true,
                     ),
             ) {
                 Box(
@@ -553,6 +825,7 @@ internal class ComicNavigatorFragment : Fragment() {
                 ComicPageImage(
                     fragment = fragment,
                     page = page,
+                    slice = unit.slice,
                     plan = plan,
                     modifier = if (unit.pages.size > 1) Modifier.weight(1f) else Modifier.fillMaxWidth(),
                 )
@@ -564,29 +837,47 @@ internal class ComicNavigatorFragment : Fragment() {
     private fun ComicPageImage(
         fragment: ComicNavigatorFragment,
         page: ReaderComicPage,
+        slice: String,
         plan: ComicPresentationPlan,
         modifier: Modifier,
     ) {
         val density = LocalDensity.current
         var loadError by remember(page.pageIndex, plan.imageVariant) { mutableStateOf<ReaderError?>(null) }
         var attempt by remember(page.pageIndex, plan.imageVariant) { mutableIntStateOf(0) }
-        val bitmap by androidx.compose.runtime.produceState<Bitmap?>(
+        val frameKey = page.pageIndex to slice
+        DisposableEffect(frameKey) { onDispose { pageFrames.remove(frameKey) } }
+        val overlay by temporary.collectAsState()
+        val loaded by settled.collectAsState()
+        val canRequest = plan.flow != com.ermao.library.shared.modules.reader.ReaderReadingMode.Paged ||
+            page.pageIndex in plan.logicalPageIndices || page.pageIndex in loaded ||
+            plan.logicalPageIndices.all { it in loaded }
+        val normal by androidx.compose.runtime.produceState<Bitmap?>(
             null,
             fragment.publication,
             page.pageIndex,
             plan.imageVariant,
             attempt,
+            canRequest,
         ) {
+            if (!canRequest) return@produceState
             val opened = fragment.publication ?: return@produceState
+            if (fragment.revisionExpired) return@produceState
             value = null
             loadError = null
             value = try {
-                loadComicPageBitmap(
-                    opened,
-                    page,
-                    with(density) { plan.decodeMaxWidth.dp.roundToPx() },
-                    with(density) { plan.decodeMaxHeight.dp.roundToPx() },
-                )
+                pageLoads.getOrPut(page.pageIndex) { Mutex() }.withLock {
+                    decodedPages[page.pageIndex] ?: loadComicPageBitmap(
+                        opened, page,
+                        with(density) { plan.decodeMaxWidth.dp.roundToPx() },
+                        with(density) { plan.decodeMaxHeight.dp.roundToPx() },
+                    ).also { image ->
+                        currentCoroutineContext().ensureActive()
+                        if (publication === opened && page.pageIndex in runtime?.plan?.cachePageIndices.orEmpty()) {
+                            decodedPages[page.pageIndex] = image
+                            imageReady(page.pageIndex, image)
+                        }
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: ReaderOpenFailure) {
@@ -600,18 +891,29 @@ internal class ComicNavigatorFragment : Fragment() {
                 null
             }
         }
+        val bitmap = overlay?.takeIf { it.first == page.pageIndex }?.second ?: normal
         val failure = loadError
+        LaunchedEffect(page.pageIndex, failure, normal, plan.cachePageIndices) {
+            if ((normal != null || failure != null) && page.pageIndex in runtime?.plan?.cachePageIndices.orEmpty()) {
+                val state = if (failure == null) PageState.Ready else PageState.Failed
+                settled.value = settled.value + (page.pageIndex to state)
+            }
+        }
         val pageMessage = when (failure?.code) {
             ReaderErrorCode.ComicPageDecodeFailed -> R.string.reader_error_comic_page_decode
             ReaderErrorCode.ComicOutOfMemoryRisk -> R.string.reader_error_comic_memory
-            else -> null
+            null, ReaderErrorCode.PublicationChanged, ReaderErrorCode.Unauthorized, ReaderErrorCode.Forbidden -> null
+            else -> R.string.reader_comic_load_failed
         }
-        // Prefetch cannot replace the reader with an error for an off-screen page.
-        if (failure != null && pageMessage == null && page.pageIndex in plan.logicalPageIndices) {
-            LaunchedEffect(failure) { fragment.onError(failure) }
+        if (failure != null && pageMessage == null) {
+            LaunchedEffect(failure) {
+                if (failure.code == ReaderErrorCode.PublicationChanged) fragment.revisionExpired = true
+                fragment.onError(failure)
+            }
         }
         BoxWithConstraints(
             modifier = modifier
+                .onGloballyPositioned { pageFrames[frameKey] = it.boundsInRoot() }
                 .clip(RectangleShape)
                 // Keep the initial scroll anchor while images are decoding. Spinner-sized
                 // placeholders can collapse the whole list and clamp it back to page one.
@@ -627,16 +929,56 @@ internal class ComicNavigatorFragment : Fragment() {
                 if (pageMessage == null) {
                     CircularProgressIndicator()
                 } else {
-                    FilledTonalButton(onClick = { attempt++ }) {
-                        androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(stringResource(pageMessage), textAlign = TextAlign.Center)
-                            Text(stringResource(R.string.retry_action))
+                    val details = stringResource(R.string.reader_comic_issue_details, bookTitle, volumeTitle,
+                        page.pageIndex + 1, failure?.safeContext?.get("code") ?: failure?.code?.wireValue.orEmpty())
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(stringResource(pageMessage), textAlign = TextAlign.Center)
+                        FilledTonalButton(onClick = {
+                            settled.value = settled.value - page.pageIndex
+                            attempt++
+                        }) {
+                            Text(stringResource(R.string.reader_comic_retry, page.pageIndex + 1))
                         }
+                        androidx.compose.material3.TextButton(onClick = {
+                            val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(bookTitle, details))
+                            android.widget.Toast.makeText(context, R.string.reader_comic_copy_issue_done, android.widget.Toast.LENGTH_SHORT).show()
+                        }) { Text(stringResource(R.string.reader_comic_copy_issue)) }
                     }
                 }
                 return@BoxWithConstraints
             }
             val image = requireNotNull(bitmap)
+            val preferences = fragment.preferenceState.collectAsState().value.comic
+            val trim = preferences.trimMargins
+            val treatment = remember(preferences.brightness, preferences.contrast, preferences.whiteBalance,
+                preferences.sharpen, preferences.descreen) { ComicImageTreatment(preferences) }
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val filtered by key(image) {
+                androidx.compose.runtime.produceState(image, image, treatment.sharpen, treatment.descreen) {
+                    value = if (treatment.sharpen || treatment.descreen) {
+                        try {
+                            withContext(Dispatchers.Default) { image.filterComicLines(treatment) }
+                        } catch (_: OutOfMemoryError) {
+                            currentCoroutineContext().ensureActive()
+                            if (page.pageIndex in runtime?.plan?.logicalPageIndices.orEmpty()) {
+                                android.widget.Toast.makeText(context, R.string.reader_comic_filter_memory, android.widget.Toast.LENGTH_LONG).show()
+                            }
+                            image
+                        }
+                    } else image
+                }
+            }
+            val color = remember(treatment) { treatment.colorFilter() }
+            val region by androidx.compose.runtime.produceState(ComicPageRegion.Full, image, trim) {
+                value = if (trim) withContext(Dispatchers.Default) { sampleComicPage(image) { gray, width, height -> ComicPageRegion.detect(gray, width, height) } } else ComicPageRegion.Full
+            }
+            val area = region.slice(slice)
+            val x = (image.width * area.left).toInt().coerceIn(0, image.width - 1)
+            val y = (image.height * area.top).toInt().coerceIn(0, image.height - 1)
+            val sourceWidth = (kotlin.math.ceil(image.width * area.right).toInt() - x).coerceAtLeast(1)
+            val sourceHeight = (kotlin.math.ceil(image.height * area.bottom).toInt() - y).coerceAtLeast(1)
             val viewportWidthPx = constraints.maxWidth.coerceAtLeast(1)
             val viewportHeightPx = if (constraints.hasBoundedHeight) {
                 constraints.maxHeight.coerceAtLeast(1)
@@ -644,7 +986,8 @@ internal class ComicNavigatorFragment : Fragment() {
                 with(density) { plan.decodeMaxHeight.dp.roundToPx() }.coerceAtLeast(1)
             }
             val imageSize = imageSizeFor(
-                image = image,
+                sourceWidth = sourceWidth,
+                sourceHeight = sourceHeight,
                 fit = plan.imageFit,
                 viewportWidthPx = viewportWidthPx,
                 viewportHeightPx = viewportHeightPx,
@@ -663,8 +1006,11 @@ internal class ComicNavigatorFragment : Fragment() {
                 // ContinuousComic supplies unbounded height: its LazyColumn already
                 // owns vertical movement, so no nested vertical scroller is installed.
                 Image(
-                    bitmap = image.asImageBitmap(),
-                    contentDescription = null,
+                    colorFilter = color,
+                    painter = remember(filtered, x, y, sourceWidth, sourceHeight) {
+                        BitmapPainter(filtered.asImageBitmap(), IntOffset(x, y), IntSize(sourceWidth, sourceHeight))
+                    },
+                    contentDescription = stringResource(R.string.reader_comic_page, page.pageIndex + 1),
                     contentScale = ContentScale.FillBounds,
                     modifier = imageModifier.requiredSize(
                         width = with(density) { imageSize.first.toDp() },
@@ -675,13 +1021,21 @@ internal class ComicNavigatorFragment : Fragment() {
         }
     }
 
+    suspend fun preview(page: ReaderComicPage): Bitmap? =
+        publication?.let { loadComicPageBitmap(it, page, 480, 480) }
+
     private suspend fun loadComicPageBitmap(
         publication: Publication,
         page: ReaderComicPage,
         maxWidthPx: Int,
         maxHeightPx: Int,
     ): Bitmap = withContext(Dispatchers.IO) {
-        val link = publication.readingOrder.getOrNull(page.pageIndex)
+        decodeComicBitmap(readBytes(page, publication), maxWidthPx, maxHeightPx)
+    }
+
+    suspend fun readBytes(page: ReaderComicPage, publication: Publication = requireNotNull(this.publication)): ByteArray =
+        withContext(Dispatchers.IO) {
+        val link = (imageLinks ?: publication.readingOrder).getOrNull(page.pageIndex)
             ?: error("Comic page is outside the publication reading order")
         val resource = publication.get(link)
             ?: error("Comic page resource is missing")
@@ -692,17 +1046,33 @@ internal class ComicNavigatorFragment : Fragment() {
         }
         require(bytes.isNotEmpty()) { "Comic page resource is empty" }
         require(bytes.size.toLong() <= readerSafetyComicPageMaxBytes()) { "Comic page exceeds safety budget" }
+        bytes
+    }
+
+    fun decodeComicBitmap(bytes: ByteArray, maxWidthPx: Int, maxHeightPx: Int): Bitmap {
+        val extended = if (bytes.size >= 12 && bytes.decodeToString(4, 8) == "ftyp") {
+            Coder().takeIf { it.isSupportedImage(bytes) }
+        } else null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Comic page image bounds are invalid" }
+        val size = extended?.getSize(bytes)
+        if (size == null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val width = size?.width ?: bounds.outWidth
+        val height = size?.height ?: bounds.outHeight
+        require(width > 0 && height > 0) { "Comic page image bounds are invalid" }
         val target = maxOf(maxWidthPx, maxHeightPx).coerceIn(1, MAX_DECODE_DIMENSION_PX)
         var sample = 1
         while (
-            bounds.outWidth / sample > target * 2 ||
-            bounds.outHeight / sample > target * 2
+            width / sample > target * 2 ||
+            height / sample > target * 2
         ) {
             sample = (sample * 2).coerceAtMost(MAX_DECODE_DIMENSION_PX)
             if (sample == MAX_DECODE_DIMENSION_PX) break
+        }
+        if (extended != null) {
+            return extended.decodeSampled(
+                bytes, (width / sample).coerceAtLeast(1), (height / sample).coerceAtLeast(1),
+                PreferredColorConfig.RGBA_8888,
+            )
         }
         val decoded = BitmapFactory.decodeByteArray(
             bytes,
@@ -713,16 +1083,17 @@ internal class ComicNavigatorFragment : Fragment() {
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             },
         )
-        decoded ?: error("Comic page image could not be decoded")
+        return decoded ?: error("Comic page image could not be decoded")
     }
 
     private fun imageSizeFor(
-        image: Bitmap,
+        sourceWidth: Int,
+        sourceHeight: Int,
         fit: ReaderComicImageFit,
         viewportWidthPx: Int,
         viewportHeightPx: Int,
     ): Pair<Int, Int> {
-        val aspect = image.width.toFloat() / image.height.toFloat().coerceAtLeast(1f)
+        val aspect = sourceWidth.toFloat() / sourceHeight.toFloat().coerceAtLeast(1f)
         return when (fit) {
             ReaderComicImageFit.Width -> {
                 val width = viewportWidthPx
@@ -739,14 +1110,16 @@ internal class ComicNavigatorFragment : Fragment() {
             ReaderComicImageFit.Original -> {
                 val shrink = minOf(
                     1f,
-                    viewportWidthPx.toFloat() / image.width.coerceAtLeast(1),
-                    viewportHeightPx.toFloat() / image.height.coerceAtLeast(1),
+                    viewportWidthPx.toFloat() / sourceWidth.coerceAtLeast(1),
+                    viewportHeightPx.toFloat() / sourceHeight.coerceAtLeast(1),
                 )
-                (image.width * shrink).toInt().coerceAtLeast(1) to
-                    (image.height * shrink).toInt().coerceAtLeast(1)
+                (sourceWidth * shrink).toInt().coerceAtLeast(1) to
+                    (sourceHeight * shrink).toInt().coerceAtLeast(1)
             }
         }
     }
+
+    private data class VisibleComicPage(val index: Int, val offset: Int, val height: Int, val viewport: Int, val moving: Boolean)
 
     private fun androidx.compose.foundation.lazy.LazyListState.mostVisibleItemIndex(): Int {
         val viewportStart = layoutInfo.viewportStartOffset
@@ -756,6 +1129,33 @@ internal class ComicNavigatorFragment : Fragment() {
             val visibleEnd = minOf(item.offset + item.size, viewportEnd)
             (visibleEnd - visibleStart).coerceAtLeast(0)
         }?.index ?: firstVisibleItemIndex
+    }
+}
+
+// Consume a multi-touch gesture before the pager/list sees the fingers
+// moving in opposite directions. A remaining finger cannot start a turn.
+@Composable
+private fun Modifier.comicPinch(
+    baseZoom: Double,
+    variant: com.ermao.library.shared.modules.reader.ReaderComicImageVariant,
+    transform: (Offset, Float, Offset) -> Unit,
+): Modifier {
+    val onTransform by androidx.compose.runtime.rememberUpdatedState(transform)
+    return pointerInput(baseZoom, variant) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var pinch = false
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.changes.count { it.pressed } >= 2) {
+                    pinch = true
+                    if (event.changes.count { it.pressed && it.previousPressed } >= 2) {
+                        onTransform(event.calculateCentroid(useCurrent = false), event.calculateZoom(), event.calculatePan())
+                    }
+                }
+                if (pinch) event.changes.forEach { it.consume() }
+            } while (event.changes.any { it.pressed })
+        }
     }
 }
 

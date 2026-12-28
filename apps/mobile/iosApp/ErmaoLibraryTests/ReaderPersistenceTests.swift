@@ -394,6 +394,64 @@ final class ReaderPersistenceTests: XCTestCase {
         XCTAssertNil(store.loadLayers())
     }
 
+    func testComicLayoutTracksBookOrientationAndDeclaredDirectionWithoutLosingOtherBooks() throws {
+        let suite = "comic-profile-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func store(book: String = "book", volume: String = "one", direction: String? = nil) -> IosReaderPreferencesStore {
+            let result = IosReaderPreferencesStore(serverIdentity: "fixture", userID: "user", defaults: defaults)
+            let access = direction.map {
+                ErmaoShared.ReaderComicAccess(
+                    manifestApiPath: "/api/reader/v5/resources/one/comic/manifest",
+                    pageApiPathTemplate: "/api/reader/v5/resources/one/comic/pages/{pageIndex}",
+                    imageVariants: ["original", "data-saver"], revision: "sha256:" + String(repeating: "a", count: 64),
+                    readingDirection: $0
+                )
+            }
+            result.bindComic(bookID: book, resourceID: volume, access: access)
+            return result
+        }
+        let bound = store(direction: "rtl")
+        var changed = bound.load(landscape: true)
+        XCTAssertEqual(changed.comicDirection, .rtl)
+        changed.comicTrimMargins = true
+        changed.comicWidePageMode = "rtl"
+        changed.comicVerticalPaging = true
+        changed.comicStripInset = 16
+        changed.comicStripGap = 8
+        changed.comicTapLayout = "grid"
+        changed.comicTurnSeconds = 12
+        changed.comicScrollSpeed = 48
+        changed.comicBrightness = 80
+        changed.comicContrast = 115
+        changed.comicWhiteBalance = true
+        changed.comicSharpen = true
+        changed.comicDescreen = true
+        changed.comicSkipRead = true
+        changed.comicSkipDuplicates = true
+        changed.comicSpread = .double
+        changed.comicImageFit = "contain"
+        XCTAssertTrue(bound.save(changed, landscape: true))
+        XCTAssertTrue(bound.toggleSingle(14))
+        let offline = store()
+        XCTAssertEqual(offline.load(landscape: true), changed)
+        XCTAssertEqual(offline.singlePages, [14])
+        XCTAssertEqual(offline.load().comicSpread, .single)
+        XCTAssertEqual(offline.load().comicImageFit, "width")
+        XCTAssertEqual(offline.load().comicWidePageMode, "rtl")
+        XCTAssertTrue(offline.load().comicTrimMargins)
+        XCTAssertTrue(store(volume: "two").singlePages.isEmpty)
+        let other = store(book: "other")
+        XCTAssertEqual(other.load(landscape: true), IosReaderPreferences())
+        XCTAssertTrue(other.toggleSingle(5))
+        changed.comicDirection = .ltr
+        XCTAssertTrue(offline.save(changed, landscape: true))
+        XCTAssertEqual(store(direction: "rtl").load().comicDirection, .ltr)
+        XCTAssertEqual(bound.reset().comicDirection, .rtl)
+        XCTAssertTrue(bound.singlePages.isEmpty)
+        XCTAssertEqual(other.singlePages, [5])
+    }
+
     func testReaderPreferencesMatchWebDefaultsAndPersistPerServerUser() {
         let suite = "reader-preferences-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

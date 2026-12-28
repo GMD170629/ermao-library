@@ -28,6 +28,14 @@ int ermao_archive_open(
     ermao_archive_error *error
 );
 
+int ermao_archive_open_with_password(
+    const char *path,
+    const char *password,
+    ermao_archive_limits limits,
+    ermao_archive **result,
+    ermao_archive_error *error
+);
+
 size_t ermao_archive_page_count(const ermao_archive *archive);
 
 int ermao_archive_page_info(

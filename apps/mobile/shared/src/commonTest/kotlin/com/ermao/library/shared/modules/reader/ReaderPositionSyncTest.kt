@@ -1,5 +1,11 @@
 package com.ermao.library.shared.modules.reader
 
+import com.ermao.library.shared.modules.downloads.CompletedDownloadArtifact
+import com.ermao.library.shared.modules.downloads.DownloadDescriptor
+import com.ermao.library.shared.modules.downloads.DownloadIdentity
+import com.ermao.library.shared.modules.downloads.DownloadNamespace
+import com.ermao.library.shared.modules.downloads.DownloadReaderType
+import com.ermao.library.shared.modules.downloads.DownloadSource
 import com.ermao.library.shared.modules.reader.application.ReaderPositionPushResult
 import com.ermao.library.shared.modules.reader.application.ReaderPositionQueryResult
 import com.ermao.library.shared.modules.reader.application.ReaderPositionServerPort
@@ -16,6 +22,117 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class ReaderPositionSyncTest {
+    @Test
+    fun comicVolumeLookaheadUsesOnlyAuthorizedNeighborsAndDoesNotWriteProgress() = runBlocking {
+        val namespace = DownloadNamespace("server", "user", 1)
+        fun copy(id: String, order: Int, owner: DownloadNamespace = namespace) = CompletedDownloadArtifact(
+            DownloadDescriptor(
+                identity = DownloadIdentity(owner, "book-1", id, "asset-$id"), bookTitle = "Book", bookAuthor = null,
+                coverApiPath = null, resourceTitle = id, format = "cbz", readerType = DownloadReaderType.Comic,
+                source = DownloadSource("/api/assets/asset-$id", "application/zip", 10), resourceSortOrder = order,
+            ),
+            "managed/$id", 10, 42,
+        )
+        val artifacts = listOf(
+            copy("resource-1", 3), copy("other-user", 2, namespace.copy(userId = "bob")),
+            copy("current", 1), copy("previous", 0),
+        )
+        val current = ReaderBootstrapResource("current", "Volume 1", "book-1", ReaderSourceFormat.Cbz)
+        val next = current.copy(resourceId = "resource-1", sortOrder = 3, progress = 50.0, displayTitle = "Volume 2")
+        val listed = listOf(
+            next, current, current.copy(resourceId = "other-book", bookId = "book-2", sortOrder = 1),
+            current.copy(resourceId = "other-format", sourceFormat = ReaderSourceFormat.Epub, sortOrder = 2),
+        )
+        val numbered = listOf(
+            current.copy(resourceIndex = 1.0),
+            next.copy(resourceId = "duplicate", sortOrder = 1, resourceIndex = 1.0),
+            next.copy(resourceId = "finished", sortOrder = 2, resourceIndex = 2.0, resourceCompleted = true),
+            next.copy(resourceIndex = 3.0),
+            next.copy(resourceId = "another", sortOrder = 4, resourceIndex = 3.0),
+            next.copy(resourceId = "special", sortOrder = 5),
+            next.copy(resourceId = "afterword", sortOrder = 6),
+        )
+        val order = ComicVolumeNavigation(namespace, "book-1", "current", numbered, artifacts)
+        val filtered = order.filtered(skipRead = true, skipDuplicates = true)
+        assertEquals("duplicate", order.next?.resourceId)
+        assertEquals("resource-1", filtered.next?.resourceId)
+        assertEquals(listOf("special", "afterword"), filtered.downloadable.map { it.resourceId })
+        assertEquals("duplicate", filtered.filtered(false, false).next?.resourceId)
+        val online = ComicVolumeNavigation(namespace, "book-1", "current", listed, artifacts)
+        assertEquals(null, online.previous)
+        assertEquals("Volume 2", online.next?.title)
+        assertEquals(true, online.next?.downloaded)
+        assertEquals(ReaderNavigationTargetComic(0, "pages/0"), online.next?.target(true))
+        assertEquals(null, online.next?.target(false))
+        val state = FakeStore().apply { value = local(1234) }
+        online.readAdjacentProgress(state)
+        assertEquals(50, online.next?.percent)
+        val offline = ComicVolumeNavigation(namespace, "book-1", "current", null, artifacts)
+        assertEquals("previous", offline.previous?.resourceId)
+        assertEquals("resource-1", offline.pendingProgressIdentity("android-client")?.resourceId)
+        offline.readAdjacentProgress(state)
+        assertEquals(25, offline.next?.percent)
+        assertEquals(true, offline.next?.hasProgress)
+        val pending = ReaderProgressMutationV5(
+            "resource-1", "android-client", "0b65b4fd-29d3-4a33-8c61-3a286a31d81f", 1234, report(),
+        )
+        state.commitPositionAndPending(local(1234), pending)
+        val refreshed = online.filtered(false, false)
+        refreshed.readAdjacentProgress(state)
+        assertEquals(25, refreshed.next?.percent)
+        assertEquals(null, refreshed.pendingProgressIdentity("android-client"))
+        assertEquals(pending, state.state.pending)
+        assertEquals(local(1234), state.value)
+
+        val done = report().let { it.copy(presentation = it.presentation.copy(displayPercent = 100.0, totalProgression = 1.0)) }
+        state.commitPositionAndPending(local(1235).copy(position = done), pending.copy(position = done))
+        filtered.readAdjacentProgress(state)
+        assertEquals("special", filtered.next?.resourceId)
+        assertEquals("special", filtered.pendingProgressIdentity("android-client")?.resourceId)
+        filtered.readAdjacentProgress(FakeStore())
+        assertEquals(null, filtered.pendingProgressIdentity("android-client"))
+        val localOnly = offline.filtered(skipRead = true, skipDuplicates = false)
+        localOnly.readAdjacentProgress(state)
+        assertEquals(null, localOnly.next)
+        assertEquals("previous", localOnly.pendingProgressIdentity("android-client")?.resourceId)
+        localOnly.readAdjacentProgress(FakeStore())
+        assertEquals("previous", localOnly.previous?.resourceId)
+        assertEquals(null, localOnly.pendingProgressIdentity("android-client"))
+        assertEquals(null, ComicVolumeNavigation(namespace, "book-1", "current", emptyList(), artifacts).next)
+        val last = ComicVolumeNavigation(namespace, "book-1", "resource-1", listed, artifacts)
+        assertEquals(null, last.next)
+        assertEquals("current", last.previous?.resourceId)
+        val unread = ComicVolumeNavigation(namespace, "book-1", "current", listOf(current, next.copy(progress = 0.0)), emptyList())
+        assertEquals(false, unread.next?.hasProgress)
+        assertEquals(false, unread.next?.downloaded)
+    }
+
+    @Test
+    fun remembersTheOriginalRestoredReportWithoutUploadingOrOverwritingNewerWork() = runBlocking {
+        val store = FakeStore()
+        val coordinator = ReaderPositionSyncCoordinator(store, object : ReaderPositionServerPort {
+            override suspend fun push(upload: ReaderPositionUpload): ReaderPositionPushResult =
+                error("Restoring an existing position must not upload a mutation")
+
+            override suspend fun load(target: ReaderProgressSyncTarget, etag: String?): ReaderPositionQueryResult =
+                error("The snapshot has already been loaded")
+        }, this)
+        val original = snapshot("58a3ac3c-52d0-41ed-9c85-0524b532f25b", revision = 3)
+        coordinator.rememberRestoredPosition(original, "android-client")
+        assertEquals(local(original.capturedAtEpochMillis), store.value)
+        assertEquals(ReaderPositionDurableState(confirmedRevision = 3), store.state)
+
+        coordinator.rememberRestoredPosition(original.copy(revision = 2, capturedAtEpochMillis = 0), "android-client")
+        assertEquals(local(original.capturedAtEpochMillis), store.value)
+        val pending = ReaderProgressMutationV5(
+            "resource-1", "android-client", "f4743f84-16dc-4202-ab50-729e4d036d16", 2_000, report(),
+        )
+        store.commitPositionAndPending(local(2_000), pending)
+        coordinator.rememberRestoredPosition(original.copy(revision = 4), "android-client")
+        assertEquals(local(2_000), store.value)
+        assertEquals(pending, store.state.pending)
+    }
+
     @Test
     fun durableStateCodecKeepsPendingMutation() {
         val mutation = ReaderProgressMutationV5(

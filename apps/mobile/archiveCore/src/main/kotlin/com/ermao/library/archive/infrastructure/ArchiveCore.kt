@@ -53,6 +53,7 @@ class ArchiveCore private constructor(
             maximumEntries: Int,
             maximumPageBytes: Long,
             maximumExpandedBytes: Long,
+            password: String? = null,
         ): ArchiveCore {
             val canonical = file.canonicalFile
             require(canonical.isFile) { "Archive file is missing" }
@@ -63,6 +64,7 @@ class ArchiveCore private constructor(
                     maximumEntries,
                     maximumPageBytes,
                     maximumExpandedBytes,
+                    password?.encodeToByteArray(),
                 ),
             )
         }
@@ -78,6 +80,7 @@ private object ArchiveCoreNative {
         maximumEntries: Int,
         maximumPageBytes: Long,
         maximumExpandedBytes: Long,
+        passwordUtf8: ByteArray?,
     ): Long
     external fun close(handle: Long)
     external fun pageCount(handle: Long): Int

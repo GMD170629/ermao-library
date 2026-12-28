@@ -237,6 +237,15 @@ class DownloadActionsViewModel(
         availableResourceIds = if (available) setOf(resourceId) else emptySet(),
     ).single()
 
+    /** Reader order comes from the book, which may differ from the management sheet's ID order. */
+    suspend fun enqueueVolume(resourceId: String): Boolean {
+        val resource = projectManagementResource(resourceId, latestRecord(resourceId), available = true)
+        if (resource.queuedOrDownloaded) return true
+        val action = resource.enqueueAction ?: return false
+        return executeApplicableAction(action, resourceId).outcome == DownloadManagementOutcome.Accepted ||
+            isActive(resourceId)
+    }
+
     suspend fun executeManagementActions(
         action: DownloadManagementAction,
         selectedResourceIds: Set<String>,

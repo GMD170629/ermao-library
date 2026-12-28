@@ -1,12 +1,21 @@
 package com.ermao.library.features.reader.infrastructure
 
-import com.ermao.library.archive.infrastructure.ArchiveCoreException
+import com.ermao.library.features.reader.application.applyReaderPreferenceChange
 import com.ermao.library.features.reader.application.ReaderBookmarkChange
 import com.ermao.library.features.reader.application.ReaderResumeNotice
 import com.ermao.library.features.reader.application.ReaderStartupPositionSource
 import com.ermao.library.shared.modules.reader.ReaderMorphology
 import com.ermao.library.shared.modules.reader.ComicReaderLocation
+import com.ermao.library.shared.modules.reader.ComicPageIndex
+import com.ermao.library.shared.modules.reader.ComicPageReference
 import com.ermao.library.shared.modules.reader.LocalReaderSource
+import com.ermao.library.features.reader.application.ComicOriginal
+import com.ermao.library.features.reader.application.ComicPageActions
+import com.ermao.library.features.reader.application.ComicPageTarget
+import com.ermao.library.shared.modules.reader.ComicPageRegion
+import com.ermao.library.shared.modules.reader.ReaderComicImageVariant
+import com.ermao.library.shared.modules.reader.ComicPageDelivery
+import com.ermao.library.shared.modules.reader.application.ComicPageReadResult
 import com.ermao.library.shared.modules.reader.RemoteComicReaderSource
 import com.ermao.library.shared.modules.reader.ReaderSource
 import com.ermao.library.shared.modules.reader.ComicPageServerPort
@@ -33,9 +42,10 @@ import com.ermao.library.shared.modules.reader.ReaderControl
 import com.ermao.library.shared.modules.reader.changedReaderControls
 import com.ermao.library.shared.modules.reader.createReaderProgressPresentationUpdate
 import com.ermao.library.shared.modules.reader.readerErrorCodeForFailure
-import com.ermao.library.shared.modules.reader.readerSafetyComicArchiveDetectorFailure
 import java.io.FileNotFoundException
 import java.io.File
+import java.util.logging.Level
+import java.util.logging.Logger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -51,9 +61,14 @@ import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.Locator
 
 internal class ReadiumComicSession(
+    private val bookTitle: String,
     private val source: ReaderSource,
     private val canonicalPages: List<ReaderComicPage>,
-    private val onUnhandledTap: (Float) -> Unit,
+    private val archivePassword: String? = null,
+    private val imageBook: AndroidImageBook? = null,
+    private val onUnhandledTap: (Float, Float) -> Unit,
+    private val onVolumeEnd: () -> Unit = {},
+    private val bookPreferences: AndroidReaderPreferencesStore? = null,
     private val publicationStore: AndroidReaderPublicationStore,
     private val localPageSetDirectory: File? = null,
     private val progressStore: ReaderPositionSyncingStore,
@@ -65,14 +80,88 @@ internal class ReadiumComicSession(
     private val startupPositionSource: ReaderStartupPositionSource = ReaderStartupPositionSource.Start,
     private val progressCoordinator: ReaderPositionSyncCoordinator? = null,
     initialPreferences: ReaderPreferences = ReaderPreferences(),
-    private val persistPreferences: (ReaderPreferences) -> Unit = {},
+    private val persistPreferences: (ReaderPreferences, Boolean) -> Unit,
     private val bookmarkStore: AndroidReaderBookmarkStore,
     private val bookmarkSyncPort: ReaderBookmarkSyncPort? = null,
     private val bookmarkSyncTarget: ReaderBookmarkSyncTarget? = null,
     private val nowEpochMillis: () -> Long = System::currentTimeMillis,
     private val presentationNamespaceKey: String? = null,
     private val publishProgressUpdate: (ReaderProgressPresentationUpdate) -> Unit = {},
-) : AndroidReaderNavigatorSession {
+) : AndroidReaderNavigatorSession, ComicPageActions {
+    private val delivery = comicPageServer?.let(::ComicPageDelivery)
+    private val target = MutableStateFlow<ComicPageTarget?>(null)
+    private val automatic = MutableStateFlow(false)
+    override val pageTarget = target.asStateFlow()
+    override val autoReading = automatic.asStateFlow()
+    override val pageCount get() = canonicalPages.size
+    override fun setAutoReading(enabled: Boolean) { automatic.value = enabled }
+
+    override fun openPageTools(index: Int?, jump: Boolean) {
+        val page = index ?: (_currentLocation.value as? ComicReaderLocation)?.pageIndex ?: return
+        if (page !in canonicalPages.indices) return
+        setAutoReading(false)
+        target.value = ComicPageTarget(page, jump = jump)
+    }
+
+    override fun closePageTools() { target.value = null }
+
+    override fun jumpToPage(index: Int): Boolean {
+        val page = canonicalPages.getOrNull(index) ?: return false
+        return goTo(page.toLocation()) || (navigator?.currentLocation?.value as? ComicReaderLocation)?.pageIndex == index
+    }
+
+    override fun temporarySpreadStart(index: Int) =
+        navigator?.presentation?.value?.plan?.temporarySpreadStart(index) ?: index
+
+    override fun isOriginal(index: Int): Boolean =
+        source !is RemoteComicReaderSource || _preferences.value.comic.imageVariant == ReaderComicImageVariant.Original ||
+            navigator?.originalIndex == index || delivery?.wasFallback(index) == true
+
+    override suspend fun original(index: Int): ComicOriginal {
+        val page = canonicalPages[index]
+        if (source !is RemoteComicReaderSource) {
+            return ComicOriginal(requireNotNull(navigator).readBytes(page), page.mediaType)
+        }
+        return when (val result = requireNotNull(delivery).read(source, index, ReaderComicImageVariant.Original)) {
+            is ComicPageReadResult.Content -> ComicOriginal(result.bytes, result.mediaType)
+            is ComicPageReadResult.Failure -> {
+                when (result.readerError.code) {
+                    ReaderErrorCode.PublicationChanged, ReaderErrorCode.Unauthorized, ReaderErrorCode.Forbidden -> {
+                        closePageTools()
+                        _contentError.value = result.readerError
+                    }
+                    else -> Unit
+                }
+                throw ReaderOpenFailure(result.readerError)
+            }
+        }
+    }
+
+    override suspend fun renderOriginal(index: Int, width: Int, height: Int): android.graphics.Bitmap {
+        val data = original(index)
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            requireNotNull(navigator).decodeComicBitmap(data.bytes, width, height)
+        }
+    }
+
+    override suspend fun showOriginal(index: Int): Boolean {
+        if (isOriginal(index)) return true
+        val image = original(index)
+        return navigator?.showOriginal(index, image.bytes) == true
+    }
+
+    override fun saveRegion(index: Int, region: ComicPageRegion): Boolean {
+        val page = canonicalPages.getOrNull(index) ?: return false
+        if (!region.valid) return false
+        val locator = locatorForPage(index) ?: return false
+        val area = locator.copy(locations = locator.locations.copy(fragments = listOf(region.fragment())))
+        val position = (_currentLocation.value as? ComicReaderLocation)?.takeIf { it.pageIndex == index }
+        val report = positionReport(area, position ?: page.toLocation(), if (position != null) _presentationProgress.value else null)
+        return bookmarkCoordinator.saveRegion(report, tableOfContents.getOrNull(index)?.title ?: (index + 1).toString())
+    }
+
+    override fun renameBookmark(id: String, label: String): Boolean = bookmarkCoordinator.renameBookmark(id, label)
+
     override val morphology = ReaderMorphology.Comic
     override val capabilities = ReaderCapabilities(
         canGoPrevious = true,
@@ -122,6 +211,27 @@ internal class ReadiumComicSession(
     override val currentLocation: StateFlow<ReaderLocation?> = _currentLocation.asStateFlow()
     private val _presentationProgress = MutableStateFlow<Double?>(null)
     override val presentationProgress: StateFlow<Double?> = _presentationProgress.asStateFlow()
+    private val singlePages = MutableStateFlow(bookPreferences?.singlePages().orEmpty())
+    override val comicSingles = singlePages.asStateFlow()
+    private val volumeStart = MutableStateFlow(true)
+    override val atComicStart = volumeStart.asStateFlow()
+    private val volumeEnd = MutableStateFlow(false)
+    override val atComicEnd = volumeEnd.asStateFlow()
+
+    override fun toggleComicSingle(pageIndex: Int): Boolean {
+        val current = navigator ?: return false
+        val store = bookPreferences ?: return false
+        if (pageIndex !in canonicalPages.indices) return false
+        return try {
+            singlePages.value = store.toggleSingle(pageIndex)
+            current.setSinglePages(singlePages.value)
+            true
+        } catch (error: RuntimeException) {
+            Logger.getLogger("MobileReader").log(Level.WARNING, "comic_pairing_save_failed", error)
+            false
+        }
+    }
+
     private val _preferences = MutableStateFlow(initialPreferences)
     override val preferences: StateFlow<ReaderPreferences> = _preferences.asStateFlow()
     private val _resumeNotice = MutableStateFlow<ReaderResumeNotice?>(null)
@@ -137,8 +247,7 @@ internal class ReadiumComicSession(
     private var presentationJob: Job? = null
     private var sessionScope: CoroutineScope? = null
     private var lastPersistedLocation: ComicReaderLocation? = null
-    private var lastPersistedPercent: Double? = null
-    private var lastObservedLocator: Locator? = null
+    private val pageIndex = ComicPageIndex(canonicalPages.map { it.resourceHref })
     private var remoteTarget: ReaderProgressSnapshotV5? = null
     private var prepared = false
     private val saveMutex = Mutex()
@@ -150,6 +259,11 @@ internal class ReadiumComicSession(
         currentPosition = ::currentBookmarkPosition,
         bookmarkLabel = ::currentBookmarkLabel,
         bookmarkId = ::bookmarkId,
+        resolveComicPage = { position ->
+            if (imageBook == null || com.ermao.library.shared.modules.reader.ImageBookChapter.isImage(locatorFrom(position)?.mediaType.toString())) {
+                resolvePage(position)
+            } else null
+        },
         navigateToPosition = ::navigateToBookmarkPosition,
         nowEpochMillis = nowEpochMillis,
     )
@@ -162,7 +276,7 @@ internal class ReadiumComicSession(
         check(!prepared) { "Reader session is already prepared" }
         prepared = true
         val opened = try {
-            when (source) {
+            imageBook?.publication ?: when (source) {
                 is LocalReaderSource -> {
                     if (source.sourceFormat == com.ermao.library.shared.modules.reader.ReaderSourceFormat.ImageDir) {
                         ImageDirectoryReadiumPublicationFactory().open(
@@ -176,16 +290,18 @@ internal class ReadiumComicSession(
                             com.ermao.library.shared.modules.reader.ReaderSourceFormat.Zip,
                             com.ermao.library.shared.modules.reader.ReaderSourceFormat.Cbr,
                             com.ermao.library.shared.modules.reader.ReaderSourceFormat.Rar,
+                            com.ermao.library.shared.modules.reader.ReaderSourceFormat.Cb7,
+                            com.ermao.library.shared.modules.reader.ReaderSourceFormat.SevenZ,
                             )
                         ) {
                             throw ReaderOpenFailure(ReaderError(ReaderErrorCode.ComicArchiveFormatUnsupported))
                         }
                         val file = publicationStore.resolve(source)
-                        CbzReadiumPublicationFactory().open(file, source.displayTitle, canonicalPages)
+                        CbzReadiumPublicationFactory().open(file, source.displayTitle, canonicalPages, archivePassword)
                     }
                 }
                 is RemoteComicReaderSource -> RemoteComicReadiumPublicationFactory(
-                    requireNotNull(comicPageServer) { "Comic page server is missing" },
+                    requireNotNull(delivery) { "Comic page server is missing" },
                 ).open(source, _preferences.value.comic.imageVariant)
                 else -> throw IllegalArgumentException("Comic source is unsupported")
             }
@@ -204,19 +320,6 @@ internal class ReadiumComicSession(
                 ),
                 cause = error,
             )
-        } catch (error: ArchiveCoreException) {
-            val safetyFailure = readerSafetyComicArchiveDetectorFailure(error.stableCode)
-            throw ReaderOpenFailure(
-                ReaderError(
-                    code = safetyFailure?.let { failure ->
-                        readerErrorCodeForFailure(failure.errorCode, recoverable = false)
-                    } ?: readerErrorCodeForFailure(error.stableCode, recoverable = false),
-                    safeContext = safetyFailure?.let { failure ->
-                        mapOf("ruleId" to failure.ruleId, "errorCode" to failure.errorCode)
-                    }.orEmpty(),
-                ),
-                cause = error,
-            )
         } catch (error: IllegalArgumentException) {
             val code = if (source is LocalReaderSource) {
                 ReaderErrorCode.ComicArchiveCorrupt
@@ -230,7 +333,7 @@ internal class ReadiumComicSession(
         val explicitPage = initialTarget?.let { target ->
             val comic = target as? com.ermao.library.shared.modules.reader.ReaderNavigationTargetComic
             canonicalPages.firstOrNull { it.pageIndex == comic?.pageIndex && it.resourceHref == comic.resourceHref }
-                ?: throw ReaderOpenFailure(ReaderError(ReaderErrorCode.LocationRestoreFailed))
+                ?: restoreFailure()
         }
         val localPosition = if (
             initialTarget == null &&
@@ -244,38 +347,70 @@ internal class ReadiumComicSession(
         } else {
             null
         }
+        val restoredSnapshot = remoteSnapshot?.takeIf {
+            initialTarget == null && startupPositionSource == ReaderStartupPositionSource.ServerSnapshot
+        }
         val restorePage = when {
             explicitPage != null -> explicitPage
-            localPosition != null -> pageForPosition(localPosition.position)
-            startupPositionSource == ReaderStartupPositionSource.ServerSnapshot && remoteSnapshot != null ->
-                pageForPosition(remoteSnapshot.position)
+            localPosition != null -> pageForPosition(localPosition.position) ?: restoreFailure()
+            restoredSnapshot != null -> pageForPosition(restoredSnapshot.position) ?: restoreFailure()
+            startupPositionSource == ReaderStartupPositionSource.LocalPending -> restoreFailure()
             else -> null
         }
-        if (localPosition != null && restorePage != null) {
-            val location = restorePage.toLocation()
-            _currentLocation.value = location
-            lastPersistedLocation = location
-            lastPersistedPercent = localPosition.position.presentation.displayPercent
+        val resume = localPosition?.position ?: restoredSnapshot?.position
+        val restoredOffset = imageBook?.let { readingOffset(it.initialOffset, opening = true) }
+            ?: offsetForPosition(resume, opening = true)
+        // An image-book layout switch uses an explicit page to mount the
+        // navigator. It restores the existing position, just like a cold open.
+        if (restorePage != null && (explicitPage == null || imageBook != null)) {
+            lastPersistedLocation = restorePage.toLocation().copy(progression = restoredOffset)
+            _currentLocation.value = lastPersistedLocation
         }
         tableOfContents = canonicalPages.map { page ->
             ReaderTocEntry(
                 title = page.title ?: (page.pageIndex + 1).toString(),
                 location = page.toLocation(),
-                id = page.resourceHref,
+                id = if (imageBook == null) page.resourceHref else "image-${page.pageIndex}",
                 index = page.pageIndex,
             )
         }
         return ComicNavigatorFragment().also {
             it.configure(
                 publication = opened,
+                imageLinks = imageBook?.images,
                 pages = canonicalPages,
                 preferences = _preferences.value,
                 initialPageIndex = restorePage?.pageIndex ?: 0,
+                singlePages = singlePages.value,
+                initialOffset = restoredOffset,
                 onUnhandledTap = onUnhandledTap,
+                actions = this,
+                bookTitle = bookTitle,
+                volumeTitle = source.displayTitle,
+                onWindow = { indices -> delivery?.present(indices) },
                 onError = { _contentError.value = it },
             )
             navigator = it
+            if (restoredSnapshot != null) {
+                try {
+                    progressCoordinator?.rememberRestoredPosition(restoredSnapshot, deviceIdentity.stableDeviceId())
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Logger.getLogger("MobileReader").log(Level.WARNING, "comic_restore_cache_failed", error)
+                }
+            }
         }
+    }
+
+    override suspend fun comicPreview(pageIndex: Int): android.graphics.Bitmap? {
+        val page = canonicalPages.getOrNull(pageIndex) ?: return null
+        return if (source is RemoteComicReaderSource) {
+            val bytes = comicPageServer?.preview(source, pageIndex) ?: return null
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                navigator?.decodeComicBitmap(bytes, 480, 480)
+            }
+        } else navigator?.preview(page)
     }
 
     override fun bind(scope: CoroutineScope) {
@@ -286,7 +421,9 @@ internal class ReadiumComicSession(
         bookmarkCoordinator.bind(scope)
         presentationJob = scope.launch {
             currentNavigator.presentation.collectLatest { current ->
-                _presentationProgress.value = current?.plan?.progress
+                _presentationProgress.value = current?.progress
+                volumeStart.value = current?.atStart == true
+                volumeEnd.value = current?.atEnd == true
             }
         }
         progressCoordinator?.let { coordinator ->
@@ -302,7 +439,6 @@ internal class ReadiumComicSession(
             currentNavigator.currentLocation.collect { locationValue ->
                 val location = locationValue as? ComicReaderLocation ?: return@collect
                 val locator = locatorForPage(location.pageIndex) ?: return@collect
-                lastObservedLocator = locator
                 _currentLocation.value = location
                 val presentationProgress = currentNavigator.currentProgress
                 persist(locator, location, presentationProgress)
@@ -317,7 +453,10 @@ internal class ReadiumComicSession(
 
     override fun goNext(): Boolean {
         dismissResumeNotice()
-        return navigator?.goForward(animated = navigationAnimationsEnabled()) ?: false
+        val current = navigator ?: return false
+        if (current.goForward(animated = navigationAnimationsEnabled())) return true
+        if (volumeEnd.value) onVolumeEnd()
+        return false
     }
 
     override fun goTo(location: ReaderLocation): Boolean {
@@ -326,7 +465,7 @@ internal class ReadiumComicSession(
             ?.takeIf { it.resourceHref == comic.resourceHref }
         ?: return false
         dismissResumeNotice()
-        return navigator?.goTo(page.pageIndex, animated = navigationAnimationsEnabled()) ?: false
+        return navigator?.goTo(page.pageIndex, animated = navigationAnimationsEnabled(), offset = comic.progression) ?: false
     }
 
     override fun goToTotalProgression(totalProgression: Double): Boolean {
@@ -351,28 +490,38 @@ internal class ReadiumComicSession(
             _resumeActionFailed.value = true
             return false
         }
-        val moved = runCatching {
-            navigator?.goTo(page.pageIndex, animated = navigationAnimationsEnabled()) == true
-        }.getOrDefault(false)
+        val currentNavigator = navigator ?: return false
+        val location = page.toLocation().copy(progression = offsetForPosition(snapshot.position))
+        val previous = lastPersistedLocation
+        lastPersistedLocation = location
+        val moved = currentNavigator.currentLocation.value == location ||
+            currentNavigator.goTo(page.pageIndex, animated = navigationAnimationsEnabled(), offset = location.progression)
         if (!moved) {
+            lastPersistedLocation = previous
             _resumeActionFailed.value = true
             return false
         }
         sessionScope?.launch {
-            runCatching {
-                progressCoordinator?.acceptRemotePosition(
-                    ReaderPositionLocalState(
-                        resourceId = source.resourceId,
-                        clientId = deviceIdentity.stableDeviceId(),
-                        capturedAtEpochMillis = snapshot.capturedAtEpochMillis,
-                        position = snapshot.position,
-                    ),
-                    snapshot,
-                )
+            try {
+                saveMutex.withLock {
+                    if (currentNavigator.currentLocation.value != location) return@withLock
+                    progressCoordinator?.acceptRemotePosition(
+                        ReaderPositionLocalState(
+                            resourceId = source.resourceId,
+                            clientId = deviceIdentity.stableDeviceId(),
+                            capturedAtEpochMillis = snapshot.capturedAtEpochMillis,
+                            position = snapshot.position,
+                        ),
+                        snapshot,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Logger.getLogger("MobileReader").log(Level.WARNING, "comic_remote_position_failed", error)
+                _resumeActionFailed.value = true
             }
         }
-        lastPersistedLocation = page.toLocation()
-        lastPersistedPercent = snapshot.position.presentation.displayPercent
         remoteTarget = null
         _resumeNotice.value = null
         return true
@@ -396,16 +545,22 @@ internal class ReadiumComicSession(
         }
     }
 
-    override fun updatePreferences(updated: ReaderPreferences) {
+    override suspend fun resetPreferences() = applyReaderPreferenceChange {
+        changePreferences(bookPreferences?.defaultPreferences() ?: ReaderPreferences(), reset = true)
+    }
+
+    override fun updatePreferences(updated: ReaderPreferences) = changePreferences(updated, reset = false)
+
+    private fun changePreferences(updated: ReaderPreferences, reset: Boolean) {
         val previous = _preferences.value
-        if (previous == updated) return
+        if (!reset && previous == updated) return
         val currentNavigator = navigator
         val currentPublication = publication
         val replacementPublication = if (
             source is RemoteComicReaderSource && previous.comic.imageVariant != updated.comic.imageVariant
         ) {
             RemoteComicReadiumPublicationFactory(
-                requireNotNull(comicPageServer) { "Comic page server is missing" },
+                requireNotNull(delivery) { "Comic page server is missing" },
             ).open(source, updated.comic.imageVariant)
         } else {
             null
@@ -417,7 +572,11 @@ internal class ReadiumComicSession(
             currentNavigator?.updatePreferences(updated)
         }
         try {
-            persistPreferences(updated)
+            persistPreferences(updated, reset)
+            if (reset && bookPreferences != null) {
+                singlePages.value = emptyList()
+                currentNavigator?.setSinglePages(emptyList())
+            }
             _preferences.value = updated
             if (replacementPublication != null) currentPublication?.close()
         } catch (error: RuntimeException) {
@@ -431,6 +590,8 @@ internal class ReadiumComicSession(
             throw error
         }
     }
+
+    override fun refreshBookmarks() = bookmarkCoordinator.refresh()
 
     override fun toggleCurrentBookmark(): ReaderBookmarkChange? =
         bookmarkCoordinator.toggleCurrentBookmark()
@@ -446,7 +607,7 @@ internal class ReadiumComicSession(
     override fun goToBookmark(id: String): Boolean = bookmarkCoordinator.goToBookmark(id)
 
     override suspend fun flush() {
-        (_currentLocation.value as? ComicReaderLocation)?.let { location ->
+        ((navigator?.currentLocation?.value ?: _currentLocation.value) as? ComicReaderLocation)?.let { location ->
             val locator = locatorForPage(location.pageIndex) ?: return@let
             persist(locator, location, navigator?.currentProgress)
         }
@@ -461,6 +622,9 @@ internal class ReadiumComicSession(
     }
 
     override fun release() {
+        setAutoReading(false)
+        closePageTools()
+        delivery?.present(emptyList())
         locationJob?.cancel()
         locationJob = null
         presentationJob?.cancel()
@@ -469,13 +633,15 @@ internal class ReadiumComicSession(
         sessionScope = null
         navigator?.release()
         navigator = null
-        publication?.close()
+        if (imageBook != null) imageBook.release() else publication?.close()
         publication = null
         remoteTarget = null
     }
 
-    private fun canonicalPage(resourceHref: String, pageIndex: Int): ReaderComicPage? =
-        canonicalPages.getOrNull(pageIndex)?.takeIf { it.resourceHref == resourceHref }
+    private fun restoreFailure(): Nothing {
+        release()
+        throw ReaderOpenFailure(ReaderError(ReaderErrorCode.LocationRestoreFailed))
+    }
 
     private fun ReaderComicPage.toLocation() = ComicReaderLocation(
         resourceHref = resourceHref,
@@ -490,24 +656,45 @@ internal class ReadiumComicSession(
         null
     }
 
+    fun imageLocator(): Locator? = currentBookmarkPosition()?.let(::locatorFrom)
+
     private fun locatorForPage(pageIndex: Int): Locator? {
+        if (imageBook != null) return imageBook.locator(pageIndex, this.pageIndex)
         val opened = publication ?: return null
         val link = opened.readingOrder.getOrNull(pageIndex) ?: return null
         return opened.locatorFromLink(link)
     }
 
-    private fun pageForPosition(position: ReaderPositionReport): ReaderComicPage? {
-        val locator = runCatching {
-            Locator.fromJSON(org.json.JSONObject(position.locator.canonicalJson))
-        }.getOrNull() ?: return null
-        val href = locator.href.toString().substringBefore('#')
-        return canonicalPages.firstOrNull { it.resourceHref == href }
-            ?: locator.locations.position?.minus(1)?.let { canonicalPages.getOrNull(it) }
+    private fun locatorFrom(position: ReaderPositionReport): Locator? = runCatching {
+        Locator.fromJSON(org.json.JSONObject(position.locator.canonicalJson))
+    }.getOrNull()
+
+    private fun offsetForPosition(position: ReaderPositionReport?, opening: Boolean = false): Double {
+        val locator = position?.let(::locatorFrom) ?: return 0.0
+        if (imageBook != null && !com.ermao.library.shared.modules.reader.ImageBookChapter.isImage(locator.mediaType.toString())) return 0.0
+        return readingOffset(locator.locations.progression ?: 0.0, opening)
     }
+
+    private fun readingOffset(offset: Double, opening: Boolean): Double {
+        if (!offset.isFinite() || offset <= 0.0 || offset > 1.0) return 0.0
+        if (opening && bookPreferences != null) _preferences.value = bookPreferences.startAtLine(offset)
+        return if (_preferences.value.comic.flow == com.ermao.library.shared.modules.reader.ReaderReadingMode.ContinuousScroll) offset else 0.0
+    }
+
+    private fun resolvePage(position: ReaderPositionReport): ComicPageReference? {
+        val locator = locatorFrom(position) ?: return null
+        if (imageBook != null && !com.ermao.library.shared.modules.reader.ImageBookChapter.isImage(locator.mediaType.toString())) {
+            return pageIndex.resolveChapter(locator.href.toString(), locator.locations.progression ?: 0.0)
+        }
+        return pageIndex.resolve(locator.href.toString(), locator.locations.position ?: 0)
+    }
+
+    private fun pageForPosition(position: ReaderPositionReport): ReaderComicPage? =
+        resolvePage(position)?.let { canonicalPages[it.pageIndex] }
 
     private fun currentBookmarkPosition(): ReaderPositionReport? {
         val location = _currentLocation.value as? ComicReaderLocation ?: return null
-        val locator = lastObservedLocator ?: locatorForPage(location.pageIndex) ?: return null
+        val locator = locatorForPage(location.pageIndex) ?: return null
         return positionReport(locator, location, _presentationProgress.value)
     }
 
@@ -518,35 +705,15 @@ internal class ReadiumComicSession(
         }?.title ?: source.displayTitle
     }
 
-    private fun bookmarkId(position: ReaderPositionReport): String {
-        val location = _currentLocation.value as? ComicReaderLocation
-        val pageIndex = position.presentation.page?.number?.minus(1) ?: location?.pageIndex
-        val href = position.presentation.currentHref ?: location?.resourceHref
-        return if (pageIndex == null || href.isNullOrBlank()) {
-            ""
-        } else {
-            "comic:position:${href.substringBefore('#')}:$pageIndex"
-        }
-    }
+    private fun bookmarkId(position: ReaderPositionReport): String = resolvePage(position)?.bookmarkId.orEmpty()
 
     private fun navigateToBookmarkPosition(position: ReaderPositionReport): Boolean {
-        val locator = runCatching {
-            Locator.fromJSON(org.json.JSONObject(position.locator.canonicalJson))
-        }.getOrNull() ?: return false
-        val locatorHref = locator.href.toString().substringBefore('#')
-        val presentedHref = position.presentation.currentHref?.substringBefore('#')
-        val presentationPage = position.presentation.page?.number?.minus(1)
-            ?.takeIf { it >= 0 }
-        val locatorPage = locator.locations.position?.minus(1)?.takeIf { it >= 0 }
-        if (presentationPage != null && locator.locations.position != null && locatorPage != presentationPage) {
-            return false
-        }
-        val pageIndex = presentationPage ?: locatorPage ?: return false
-        val page = canonicalPages.getOrNull(pageIndex) ?: return false
-        if (page.resourceHref != locatorHref || (presentedHref != null && page.resourceHref != presentedHref)) {
-            return false
-        }
-        return goTo(page.toLocation())
+        val page = pageForPosition(position) ?: return false
+        val target = page.toLocation().copy(progression = offsetForPosition(position))
+        if (target != navigator?.currentLocation?.value && !goTo(target)) return false
+        val region = ComicPageRegion.fromFragments(locatorFrom(position)?.locations?.fragments.orEmpty())
+        if (region != null) this.target.value = ComicPageTarget(page.pageIndex, region)
+        return true
     }
 
     private fun positionReport(
@@ -559,10 +726,15 @@ internal class ReadiumComicSession(
         } else {
             location.pageIndex.toDouble() / canonicalPages.lastIndex
         }).coerceIn(0.0, 1.0)
+        val exact = if (_preferences.value.comic.flow == com.ermao.library.shared.modules.reader.ReaderReadingMode.ContinuousScroll) {
+            locator.copy(locations = locator.locations.copy(
+                position = location.pageIndex + 1,
+                progression = location.progression,
+                totalProgression = progression,
+            ))
+        } else locator
         return ReaderPositionReport(
-            locator = com.ermao.library.shared.modules.reader.ReaderOpaqueLocator.parse(
-                locator.toJSON().toString(),
-            ),
+            locator = com.ermao.library.shared.modules.reader.ReaderOpaqueLocator.parse(exact.toJSON().toString()),
             presentation = ReaderPositionPresentation(
                 displayPercent = progression * 100.0,
                 totalProgression = progression,
@@ -582,12 +754,9 @@ internal class ReadiumComicSession(
         location: ComicReaderLocation,
         presentationProgress: Double?,
     ) = saveMutex.withLock {
+        // Physical identity and the image-relative reading line survive viewport changes.
+        if (lastPersistedLocation == location) return@withLock
         val capturedAt = nowEpochMillis()
-        val fallbackProgress = if (canonicalPages.size <= 1) 1.0 else {
-            location.pageIndex.toDouble() / canonicalPages.lastIndex
-        }
-        val percent = (presentationProgress ?: fallbackProgress).coerceIn(0.0, 1.0) * 100.0
-        if (lastPersistedLocation == location && lastPersistedPercent == percent) return@withLock
         val report = positionReport(locator, location, presentationProgress)
         val position = ReaderPositionLocalState(
             resourceId = source.resourceId,
@@ -603,7 +772,6 @@ internal class ReadiumComicSession(
             return@withLock
         }
         lastPersistedLocation = location
-        lastPersistedPercent = percent
         val namespace = presentationNamespaceKey ?: return@withLock
         val bookId = source.bookId ?: return@withLock
         publishProgressUpdate(

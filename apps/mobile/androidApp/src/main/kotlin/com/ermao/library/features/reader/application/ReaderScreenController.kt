@@ -1,5 +1,10 @@
 package com.ermao.library.features.reader.application
 
+import com.ermao.library.shared.modules.reader.ReaderComicDirection
+import com.ermao.library.shared.modules.reader.ReaderReadingProgression
+import com.ermao.library.shared.modules.reader.ReaderNavigationPolicy
+import com.ermao.library.shared.modules.reader.ReaderPageTurnDirection
+import com.ermao.library.shared.modules.reader.ReaderPhysicalHorizontalSide
 import com.ermao.library.shared.modules.reader.ReaderError
 import com.ermao.library.shared.modules.reader.ReaderCapabilities
 import com.ermao.library.shared.modules.reader.ReaderLocation
@@ -23,6 +28,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+
+internal inline fun applyReaderPreferenceChange(change: () -> Unit): ReaderCommandResult = try {
+    change()
+    ReaderCommandCompleted
+} catch (error: RuntimeException) {
+    ReaderCommandRejected(
+        if (error is ReaderPreferenceSaveFailure) "READER_PREFERENCES_SAVE_FAILED" else "READER_PREFERENCES_ENGINE_FAILED",
+        error,
+    )
+}
 
 internal data class ReaderResumeNotice(
     val capturedAtEpochMillis: Long,
@@ -55,6 +70,23 @@ internal interface ReaderStyleAssets {
     suspend fun remove(id: String)
 }
 
+internal fun ReaderScreenController.physicalTurn(
+    side: ReaderPhysicalHorizontalSide,
+    settings: ReaderPreferences = preferences.value,
+): ReaderPageTurnDirection {
+    val progression = when {
+        morphology == ReaderMorphology.Comic && capabilities.comic.supportsDirection ->
+            when (settings.comic.direction) {
+                ReaderComicDirection.LeftToRight -> ReaderReadingProgression.LeftToRight
+                ReaderComicDirection.RightToLeft -> ReaderReadingProgression.RightToLeft
+            }
+        morphology == ReaderMorphology.Reflowable && capabilities.supportsReadingProgression ->
+            settings.epub.readingProgression
+        else -> ReaderReadingProgression.LeftToRight
+    }
+    return ReaderNavigationPolicy.physicalHorizontalPageTurn(side, progression)
+}
+
 internal interface ReaderScreenController {
     val comfort: ReaderReadingComfort? get() = null
     val textNavigation: ReaderTextNavigation? get() = null
@@ -74,6 +106,10 @@ internal interface ReaderScreenController {
     val currentNavigationEntryId: StateFlow<String?>? get() = null
     /** Renderer-owned display progress when it cannot be inferred from the exact locator. */
     val presentationProgress: StateFlow<Double?>? get() = null
+    val comicSingles: StateFlow<List<Int>>? get() = null
+    val atComicStart: StateFlow<Boolean>? get() = null
+    val atComicEnd: StateFlow<Boolean>? get() = null
+    fun toggleComicSingle(pageIndex: Int): Boolean = false
     val preferences: StateFlow<ReaderPreferences>
     val contentError: StateFlow<ReaderError?>? get() = null
     val resumeNotice: StateFlow<ReaderResumeNotice?>
@@ -118,14 +154,12 @@ internal interface ReaderScreenController {
 
     fun updatePreferences(updated: ReaderPreferences)
 
+    suspend fun resetPreferences(): ReaderCommandResult =
+        applyPreferences(com.ermao.library.shared.modules.reader.resetReaderPreferences())
+
     suspend fun applyPreferences(updated: ReaderPreferences): ReaderCommandResult {
         if (!canApplyPreferences(updated)) return ReaderCommandRejected("READER_CONTROL_UNAVAILABLE")
-        return try {
-            updatePreferences(updated)
-            ReaderCommandCompleted
-        } catch (error: RuntimeException) {
-            ReaderCommandRejected(if (error is ReaderPreferenceSaveFailure) "READER_PREFERENCES_SAVE_FAILED" else "READER_PREFERENCES_ENGINE_FAILED", error)
-        }
+        return applyReaderPreferenceChange { updatePreferences(updated) }
     }
 
     fun canApplyPreferences(updated: ReaderPreferences): Boolean {
@@ -141,7 +175,7 @@ internal interface ReaderScreenController {
 
     fun undoBookmarkChange(change: ReaderBookmarkChange): Boolean = false
 
-    fun removeBookmark(id: String)
+    fun removeBookmark(id: String): Boolean
 
     fun undoBookmarkRemoval(id: String): Boolean = false
 

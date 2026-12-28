@@ -236,6 +236,8 @@ final class LocalizationTests: XCTestCase {
             "reader.progress",
             "reader.appearance",
             "reader.bookmark.quick",
+            "reader.bookmark.add.current",
+            "reader.bookmark.remove.current",
             "reader.bookmarks",
             "reader.bookmarks.pending",
             "reader.theme.day",

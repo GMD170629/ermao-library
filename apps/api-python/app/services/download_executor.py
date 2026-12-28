@@ -80,6 +80,7 @@ ALLOWED_EXTENSIONS = {
     ".cbz",
     ".zip",
     ".rar",
+    ".cb7",
     ".7z",
     ".torrent",
     *SUPPORTED_AUDIO_EXTS,

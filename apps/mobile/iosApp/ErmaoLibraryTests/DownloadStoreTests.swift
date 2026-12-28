@@ -82,6 +82,28 @@ final class DownloadStoreTests: XCTestCase {
         await store.cancelAllTransfers()
     }
 
+    func testComicVolumesJoinTheAccountQueueOnlyOnceAndRejectAnOldAccount() async throws {
+        let root = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let transfer = SuspendedReaderDownloadTransfer()
+        let store = DownloadCenterStore(repository: ManagedDownloadStore(rootDirectory: root), transfer: transfer)
+        let context = ContentRequestContext(profileID: "profile", profileDisplayName: "Books", serverIdentity: "server",
+                                            userID: "user", authorizationVersion: 1, baseURL: "https://books.example", acceptsInsecureTLS: false)
+        store.activate(context: context)
+        let volumes = ["vol-2", "vol-3", "vol-4"]
+        XCTAssertTrue(store.enqueueVolumes(volumes, context: context))
+        XCTAssertTrue(store.enqueueVolumes(volumes, context: context))
+        try await waitUntil { transfer.started == 3 }
+        XCTAssertEqual(store.activeManagementResourceIDs, Set(volumes))
+        await store.cancelAllTransfers()
+        let other = ContentRequestContext(profileID: "profile", profileDisplayName: "Books", serverIdentity: "server",
+                                         userID: "other", authorizationVersion: 1, baseURL: "https://books.example", acceptsInsecureTLS: false)
+        store.activate(context: other)
+        XCTAssertFalse(store.enqueueVolumes(volumes, context: context))
+        XCTAssertTrue(store.activeManagementResourceIDs.isEmpty)
+        await store.cancelAllTransfers()
+    }
+
     func testOriginalPageSetPublishesAsOneVerifiedDirectoryArtifact() async throws {
         let root = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -190,7 +212,8 @@ final class DownloadStoreTests: XCTestCase {
             manifestApiPath: "/api/resources/remote-image-directory/comic-manifest",
             pageApiPathTemplate: "/api/resources/remote-image-directory/comic-pages/{pageIndex}",
             revision: "sha256:\(String(repeating: "a", count: 64))",
-            pages: sourcePages
+            pages: sourcePages,
+            comicPassword: nil
         )
         let server = FixtureComicPageServer(pages: pages)
         let opened = try IosRemoteComicPublicationFactory().open(
@@ -1418,6 +1441,11 @@ private final class FixtureResourceBox: @unchecked Sendable {
 }
 
 private final class FixtureComicPageServer: ErmaoShared.ComicPageServerPort, @unchecked Sendable {
+    func preview(source: ErmaoShared.RemoteComicReaderSource, pageIndex: Int32) async throws -> KotlinByteArray? {
+        let result = try await read(source: source, pageIndex: pageIndex, variant: .original)
+        return (result as? ErmaoShared.ComicPageReadResultContent)?.bytes
+    }
+
     private let pages: [Data]
     private let requestLog = FixturePageRequestLog()
 

@@ -87,7 +87,115 @@ private data class ComicProgressCase(
     val pageIndex: Int,
 )
 
+@Serializable
+private data class ComicLocatorFixture(val pageCount: Int, val cases: List<ComicLocatorCase>)
+
+@Serializable
+private data class ComicLocatorCase(
+    val id: String,
+    val href: String,
+    val position: Int = 0,
+    val pageIndex: Int?,
+    val bookmarkId: String?,
+)
+
+@Serializable
+private data class ComicPresentationFixture(
+    val schemaVersion: Int,
+    val layouts: List<LayoutCase>,
+    val margins: List<MarginCase>,
+    val lines: List<LineCase>,
+)
+
+@Serializable
+private data class LayoutCase(
+    val id: String, val count: Int, val flow: ReaderReadingMode, val mode: ReaderComicSpreadMode,
+    val direction: ReaderComicDirection, val cover: Boolean, val wideMode: ReaderComicWidePageMode,
+    val wide: List<Int>, val singles: List<Int>, val visual: List<List<Int>>, val slices: List<String>,
+)
+
+@Serializable
+private data class MarginCase(val rows: List<String>, val slice: String, val expected: List<Double>)
+
+@Serializable
+private data class LineCase(
+    val height: Double, val viewport: Double, val top: Double, val page: Int, val count: Int,
+    val offset: Double, val progress: Double, val next: Double?, val previous: Double?,
+)
+
+@Serializable
+private data class ComicArchiveFixture(
+    val paths: List<String>,
+    val pages: List<String>,
+    val cases: List<Declaration>,
+) {
+    @Serializable
+    data class Declaration(val xml: String, val direction: String?)
+}
+
 class ComicReaderSemanticsFixtureTest {
+    @Test
+    fun archivePageNumbersAndDeclaredDirectionMatchTheServer() {
+        val fixture = Json.decodeFromString<ComicArchiveFixture>(fixtureText("comic-archive-v1.json"))
+        val order = ComicArchiveOrder(fixture.paths)
+        assertEquals(fixture.pages, order.pageIndices.map(fixture.paths::get))
+        assertEquals(fixture.paths.indexOf("ComicInfo.xml"), order.comicInfoIndex)
+        fixture.cases.forEach { assertEquals(it.direction, order.readingDirection(it.xml), it.xml) }
+    }
+
+    @Test
+    fun displayUnitsMarginsAndLongPageLinesAgreeWithWeb() {
+        val fixture = Json.decodeFromString<ComicPresentationFixture>(fixtureText("comic-presentation-v1.json"))
+        assertEquals(1, fixture.schemaVersion)
+        for (sample in fixture.layouts) {
+            val runtime = ComicReaderRuntime(ComicPresentationInput(
+                pageCount = sample.count,
+                preferences = ReaderComicPreferences(
+                    flow = sample.flow, spreadMode = sample.mode, direction = sample.direction,
+                    coverSingle = sample.cover, widePageMode = sample.wideMode,
+                ),
+                viewport = ComicViewport(1100, 800, true),
+            ))
+            val units = runtime.setPageGroups(sample.wide, sample.singles).units
+            assertEquals(sample.visual, units.map { it.visualPages }, sample.id)
+            assertEquals(sample.slices, units.map { it.slice }, sample.id)
+            for ((index, unit) in units.withIndex()) {
+                val plan = runtime.navigateToUnit(index).plan
+                assertEquals(index, plan.unitIndex, sample.id)
+                assertEquals(unit.logicalPages, plan.logicalPageIndices, sample.id)
+                assertEquals(units.getOrNull(index - 1)?.anchor, plan.previousAnchor, sample.id)
+                assertEquals(units.getOrNull(index + 1)?.anchor, plan.nextAnchor, sample.id)
+            }
+        }
+        for (sample in fixture.margins) {
+            val pixels = sample.rows.joinToString("").map {
+                when (it) { '.' -> 255; '#' -> 0; else -> 120 }.toByte()
+            }.toByteArray()
+            val area = ComicPageRegion.detect(pixels, sample.rows.first().length, sample.rows.size).slice(sample.slice)
+            assertEquals(sample.expected, listOf(area.left, area.top, area.right, area.bottom), sample.rows.first())
+        }
+        for (sample in fixture.lines) {
+            val line = ComicScrollPosition(sample.top, sample.height, sample.viewport)
+            assertEquals(sample.offset, line.withinPage, 1e-9)
+            assertEquals(sample.progress, line.progress(sample.page, sample.count), 1e-9)
+            for ((forward, value) in listOf(true to sample.next, false to sample.previous)) {
+                assertEquals(value != null, line.canScroll(forward))
+                if (value != null) assertEquals(value, line.nextOffset(forward), 1e-9)
+            }
+        }
+    }
+
+    @Test
+    fun progressAndBookmarksResolveTheSamePageAsWeb() {
+        val fixture = Json.decodeFromString<ComicLocatorFixture>(fixtureText("comic-locator-v1.json"))
+        val pages = ComicPageIndex(List(fixture.pageCount) { "pages/$it" })
+        fixture.cases.forEach { sample ->
+            val page = pages.resolve(sample.href, sample.position)
+            assertEquals(sample.pageIndex, page?.pageIndex, sample.id)
+            assertEquals(sample.bookmarkId, page?.bookmarkId, sample.id)
+        }
+    }
+
     @Test
     fun sharedRulesMatchVersionedCrossPlatformFixture() {
         val fixture = Json.decodeFromString<ComicSemanticsFixture>(fixtureText())
@@ -141,14 +249,14 @@ class ComicReaderSemanticsFixtureTest {
         }
     }
 
-    private fun fixtureText(): String {
+    private fun fixtureText(sibling: String? = null): String {
         val path = Path.of(
             requireNotNull(System.getProperty("readerComicSemanticsFixturePath")) {
                 "readerComicSemanticsFixturePath was not configured"
             },
         )
         require(Files.isRegularFile(path)) { "Comic semantics fixture does not exist: $path" }
-        return Files.readString(path)
+        return Files.readString(sibling?.let { path.resolveSibling(it) } ?: path)
     }
 }
 

@@ -1,0 +1,16 @@
+{
+  "readingOrder": ["cover.xhtml", "part00001.html", "part00001.html", "part00001.html", "end.xhtml"],
+  "pages": [
+    { "href": "cover.xhtml", "position": 3, "index": 0 },
+    { "href": "part00001.html", "position": 0, "index": 1 },
+    { "href": "part00001.html#fragment", "position": 3, "index": 2 },
+    { "href": "part00001.html", "position": 4, "index": 3 },
+    { "href": "part00001.html", "position": 5, "index": 1 },
+    { "href": "end.xhtml", "position": 0, "index": 4 }
+  ],
+  "chapters": [
+    { "href": "part00001.html", "progression": 0, "index": 1 },
+    { "href": "part00001.html", "progression": 0.49, "index": 2 },
+    { "href": "part00001.html", "progression": 1, "index": 3 }
+  ]
+}

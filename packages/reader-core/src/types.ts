@@ -207,6 +207,21 @@ export type ReaderPreferences = {
     zoom: number;
     pageWidth: number;
     flow: 'paginated' | 'scrolled';
+    widePageMode: 'whole' | 'ltr' | 'rtl';
+    trimMargins: boolean;
+    verticalPaging: boolean;
+    stripInset: number;
+    stripGap: number;
+    tapLayout: 'edges' | 'left' | 'right' | 'grid';
+    turnSeconds: number;
+    scrollSpeed: number;
+    brightness: number;
+    contrast: number;
+    whiteBalance: boolean;
+    sharpen: boolean;
+    descreen: boolean;
+    skipRead: boolean;
+    skipDuplicates: boolean;
     coverSingle: boolean;
     pageGap: 0 | 8 | 16 | 24;
   };
@@ -250,7 +265,7 @@ export type ReaderSource = ReaderSourceBase & (
   | {
       kind: 'comic';
       contentUrl: string;
-      sourceFormat: 'cbz' | 'zip' | 'cbr' | 'rar' | 'image_dir';
+      sourceFormat: 'cbz' | 'zip' | 'cbr' | 'rar' | 'cb7' | '7z' | 'image_dir';
       comicManifestUrl: string;
       comicPageUrlTemplate: string;
     }
@@ -321,7 +336,7 @@ export type ReaderAdapterEvent =
   | (ReaderAdapterEventBase & { type: 'capabilities-changed'; capabilities: ReaderCapabilities })
   | (ReaderAdapterEventBase & { type: 'metadata-changed'; totalPages: number | null })
   | (ReaderAdapterEventBase & { type: 'navigation-changed'; items: ReaderNavigationEntry[] })
-  | (ReaderAdapterEventBase & { type: 'location-changed'; location: ReaderLocation; percent: number; position?: ReaderPositionReport })
+  | (ReaderAdapterEventBase & { type: 'location-changed'; location: ReaderLocation; percent: number; position?: ReaderPositionReport; cause?: 'scroll' | 'layout' })
   | (ReaderAdapterEventBase & { type: 'phase-changed'; phase: 'loading-content' | 'loading-font' | 'generating-pagination' | 'rendering' | null })
   | (ReaderAdapterEventBase & { type: 'pagination-progress'; completed: number; total: number; percent: number })
   | (ReaderAdapterEventBase & { type: 'activity' })
