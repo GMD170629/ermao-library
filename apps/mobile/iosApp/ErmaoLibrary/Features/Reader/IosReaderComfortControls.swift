@@ -12,7 +12,6 @@ struct IosReaderComfortRow: View {
     let id: String
     let title: Text
     let palette: ReaderPalette
-    @State private var showingAuto = false
     @State private var showingBindings = false
     @State private var showingStatus = false
 
@@ -59,13 +58,7 @@ struct IosReaderComfortRow: View {
                 .accessibilityLabel(title)
             }
         case "autoRead":
-            ReaderSettingLink(title: title, symbol: "timer", palette: palette,
-                              value: Text(owner.scrolling ? "reader.comfort.continuous" : "reader.comfort.timed")) {
-                showingAuto = true
-            }
-            .sheet(isPresented: $showingAuto) {
-                ReaderAutoForm(owner: owner, palette: palette, fromSettings: true)
-            }
+            ReaderAutoLink(owner: owner, title: title, palette: palette)
         default: EmptyView()
         }
     }
@@ -372,10 +365,47 @@ private struct ReaderInputForm: View {
     }
 }
 
-private struct ReaderAutoForm: View {
+@MainActor
+protocol ReaderAutoOwner: ObservableObject {
+    var auto: IosReaderComfort.Auto { get }
+    var autoPanel: Bool { get set }
+    var speaking: Bool { get }
+    var scrolling: Bool { get }
+    var speed: Double { get }
+    var speedRange: ClosedRange<Double> { get }
+    var seconds: Double { get }
+    var remaining: TimeInterval { get }
+    func configureAuto(scroll: Bool, interval: Double, rate: Double) async -> Bool
+    func start()
+    func pause()
+    func stop()
+}
+
+extension IosReaderComfort: ReaderAutoOwner {
+    var speedRange: ClosedRange<Double> { 1 ... 150 }
+}
+
+struct ReaderAutoLink<Owner: ReaderAutoOwner>: View {
+    @ObservedObject var owner: Owner
+    let title: Text
+    let palette: ReaderPalette
+    @State private var showingAuto = false
+
+    var body: some View {
+        ReaderSettingLink(title: title, symbol: "timer", palette: palette,
+                          value: Text(owner.scrolling ? "reader.comfort.continuous" : "reader.comfort.timed")) {
+            showingAuto = true
+        }
+        .sheet(isPresented: $showingAuto) {
+            ReaderAutoForm(owner: owner, palette: palette, fromSettings: true)
+        }
+    }
+}
+
+struct ReaderAutoForm<Owner: ReaderAutoOwner>: View {
     @Environment(\.locale) private var locale
     @Environment(\.dismiss) private var dismiss
-    @ObservedObject var owner: IosReaderComfort
+    @ObservedObject var owner: Owner
     let palette: ReaderPalette
     @State private var scrolling: Bool
     @State private var interval: Double
@@ -385,7 +415,7 @@ private struct ReaderAutoForm: View {
 
     let fromSettings: Bool
 
-    init(owner: IosReaderComfort, palette: ReaderPalette, fromSettings: Bool = false) {
+    init(owner: Owner, palette: ReaderPalette, fromSettings: Bool = false) {
         self.fromSettings = fromSettings
         self.owner = owner
         self.palette = palette
@@ -415,12 +445,13 @@ private struct ReaderAutoForm: View {
                     ReaderSettingAmount(title: Text(scrolling ? "reader.comfort.speed" : "reader.comfort.interval"),
                                         symbol: scrolling ? "speedometer" : "timer", palette: palette,
                                         value: amountLabel, identifier: "reader.auto.amount",
-                                        canDecrease: amount > 1, canIncrease: amount < (scrolling ? 150 : 120)) { delta in
+                                        canDecrease: amount > (scrolling ? owner.speedRange.lowerBound : 1),
+                                        canIncrease: amount < (scrolling ? owner.speedRange.upperBound : 120)) { delta in
                         if scrolling { rate += Double(delta) } else { interval += Double(delta) }
                     }
                     Divider().overlay(palette.divider)
                     if scrolling {
-                        Slider(value: $rate, in: 1 ... 150, step: 1) { Text("reader.comfort.speed") }
+                        Slider(value: $rate, in: owner.speedRange, step: 1) { Text("reader.comfort.speed") }
                             .labelsHidden()
                             .controlSize(.small)
                             .accessibilityValue(Text(verbatim: amountLabel))
@@ -476,8 +507,8 @@ private struct ReaderAutoForm: View {
     }
 }
 
-struct IosReaderAutoBar: View {
-    @ObservedObject var owner: IosReaderComfort
+struct IosReaderAutoBar<Owner: ReaderAutoOwner>: View {
+    @ObservedObject var owner: Owner
     let palette: ReaderPalette
 
     var body: some View {

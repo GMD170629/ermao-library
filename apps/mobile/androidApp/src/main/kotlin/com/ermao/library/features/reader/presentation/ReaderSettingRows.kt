@@ -1,5 +1,14 @@
 package com.ermao.library.features.reader.presentation
 
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FileCopy
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.SaveAlt
+import androidx.compose.material.icons.outlined.PhotoSizeSelectActual
+import androidx.compose.material.icons.outlined.ViewColumn
+import androidx.compose.material.icons.outlined.Flip
+import androidx.compose.material.icons.outlined.FilterFrames
+import androidx.compose.material.icons.outlined.MoreTime
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -104,6 +113,18 @@ import com.ermao.library.ui.theme.WarmPageThemeValues
 
 // Only the illustration is platform-specific. Order, titles and availability come from the catalog.
 internal fun settingIcon(id: String): ImageVector = when (id) {
+    "comicOriginal" -> Icons.Outlined.PhotoSizeSelectActual
+    "comicTrimMargins" -> Icons.Outlined.CropFree
+    "comicText" -> Icons.Outlined.Translate
+    "comicWidePage" -> Icons.Outlined.ViewColumn
+    "comicSave" -> Icons.Outlined.SaveAlt
+    "comicCopy" -> Icons.Outlined.FileCopy
+    "comicShare" -> Icons.Outlined.Share
+    "comicDownload" -> Icons.Outlined.Download
+    "comicTapLayout" -> Icons.Outlined.TouchApp
+    "comicTurnSeconds" -> Icons.Outlined.MoreTime
+    "comicScrollSpeed" -> Icons.Outlined.Speed
+    "comicFlashOnTurn" -> Icons.Outlined.Contrast
     "bookmark" -> Icons.Outlined.Bookmark
     "brightness" -> Icons.Outlined.Brightness6
     "autoSpeed" -> Icons.Outlined.Speed

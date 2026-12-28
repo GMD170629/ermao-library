@@ -382,6 +382,10 @@ body:has([data-reader-shell='v3']) {
   opacity: 0.65;
 }
 
+[data-reader-kind='comic'] .shuku-reader-bottom-bleed:has([data-reader-auto]) {
+  background: var(--reader-action-surface);
+}
+
 [data-reader-kind='comic'] .shuku-reader-bottom-bleed :is(span, time),
 [data-reader-kind='pdf'] .shuku-reader-bottom-bleed :is(span, time) {
   padding: 0.125rem 0.375rem;
@@ -957,6 +961,12 @@ body:has([data-reader-shell='v3']) {
   border-radius: 1.5rem;
   background: var(--reader-action-surface);
   box-shadow: 0 24px 72px rgb(0 0 0 / 18%), 0 4px 12px rgb(0 0 0 / 6%);
+}
+
+@media (min-width: 640px) {
+  .reader-action-sheet:has([data-comic-preview]) {
+    width: min(96vw, 84rem);
+  }
 }
 
 .reader-action-sheet::backdrop {

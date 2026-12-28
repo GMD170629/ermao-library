@@ -12,6 +12,7 @@ import type { ReadingComfort } from '../v3/use-reading-comfort';
 import { DetailLink, ReaderSegmentedControl, ReaderSettingLabel, ReaderSlider, ReaderToggleRow } from './reader-control-primitives';
 
 const catalog = READER_SETTINGS_CATALOG.optionGroups;
+const comicSpeed = READER_SETTINGS_CATALOG.settings.find((entry) => entry.id === 'comicScrollSpeed')!.limits!;
 const hint = 'px-1 text-xs leading-5 opacity-75';
 
 export type ComfortPage = 'devices' | 'auto';
@@ -176,6 +177,7 @@ export function AutoReadPanel({ comfort, onStart, dark }: {
   const [scrolling, setScrolling] = useState(comfort.continuous);
   const [seconds, setSeconds] = useState(comfort.seconds);
   const [speed, setSpeed] = useState(comfort.speed);
+  const [minSpeed, maxSpeed] = comfort.comic ? comicSpeed : [1, 150];
   const value = scrolling ? speed : seconds;
   const setValue = scrolling ? setSpeed : setSeconds;
   const stepper = 'flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-current/5 disabled:opacity-35';
@@ -191,20 +193,20 @@ export function AutoReadPanel({ comfort, onStart, dark }: {
       <div className="reader-setting-row">
         <ReaderSettingLabel className="flex-1" icon={scrolling ? Gauge : Timer}>{title}</ReaderSettingLabel>
         <div className="-mr-3 flex items-center">
-          <button type="button" className={stepper} aria-label={t('减少')} disabled={value <= 1}
+          <button type="button" className={stepper} aria-label={t('减少')} disabled={value <= (scrolling ? minSpeed : 1)}
             onClick={() => setValue(value - 1)}><Minus size={15}/></button>
           <output className="reader-setting-value flex items-baseline gap-1" aria-label={title}>
             <span className="reader-list-title font-medium">{value.toLocaleString(locale)}</span>
             <span className="opacity-75">{scrolling ? t('像素 / 秒') : t('秒 / 页')}</span>
           </output>
-          <button type="button" className={stepper} aria-label={t('增加')} disabled={value >= (scrolling ? 150 : 120)}
+          <button type="button" className={stepper} aria-label={t('增加')} disabled={value >= (scrolling ? maxSpeed : 120)}
             onClick={() => setValue(value + 1)}><Plus size={15}/></button>
         </div>
       </div>
       <div className="reader-setting-row">
         {scrolling ? <div className="reader-setting-value flex min-h-11 w-full items-center gap-3">
           <span>{t('慢')}</span>
-          <ReaderSlider min={1} max={150} step={1} value={speed} className="h-11 min-w-0 flex-1" aria-label={title}
+          <ReaderSlider min={minSpeed} max={maxSpeed} step={1} value={speed} className="h-11 min-w-0 flex-1" aria-label={title}
             onChange={(event) => setSpeed(event.currentTarget.valueAsNumber)}/>
           <span>{t('快')}</span>
         </div> : <ReaderSegmentedControl ariaLabel={title} className="flex-1" value={String(seconds)} dark={dark}

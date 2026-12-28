@@ -59,8 +59,12 @@ import com.ermao.library.shared.modules.reader.BootstrapReaderPublication
 import com.ermao.library.shared.modules.reader.LocalFirstReaderPositionStore
 import com.ermao.library.shared.modules.reader.ReaderBootstrapRequest
 import com.ermao.library.shared.modules.reader.ReaderBootstrapContent
-import com.ermao.library.shared.modules.reader.ComicVolume
 import com.ermao.library.shared.modules.reader.ComicVolumeNavigation
+import com.ermao.library.shared.modules.reader.ComicVolumeOpening
+import com.ermao.library.shared.modules.reader.ComicReaderLocation
+import com.ermao.library.shared.modules.reader.ComicVolume
+import com.ermao.library.shared.modules.reader.ReaderNavigationTargetVolumeEdge
+import com.ermao.library.features.reader.application.AutoReading
 import com.ermao.library.shared.modules.reader.ReaderBootstrapFailure
 import com.ermao.library.shared.modules.reader.ReaderComicPage
 import com.ermao.library.shared.modules.reader.ReaderPdfPage
@@ -105,6 +109,7 @@ import com.ermao.library.shared.modules.reader.ComicTapZones
 import com.ermao.library.shared.modules.reader.ReaderComicDirection
 import com.ermao.library.shared.modules.reader.ReaderReadingMode
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -119,10 +124,15 @@ class ReaderActivity : AppCompatActivity() {
     private var listenRequested = false
     private var volumes by mutableStateOf<ReaderVolumes?>(null)
     private var previousVolume: android.os.ResultReceiver? = null
+    private var switchingVolume = false
     private var controller by mutableStateOf<ReaderScreenController?>(null)
     private var comicBookTitle = ""
     private var comicResource: Pair<String, String>? = null
     private var comicVolumes by mutableStateOf<ComicVolumeNavigation?>(null)
+    private var coverTask: Job? = null
+    private var nextCover: ComicVolumeOpening? = null
+    // An in-process handoff keeps compressed bytes out of the Intent parcel and survives a normal activity change.
+    private class PreparedCover(val value: ComicVolumeOpening) : android.os.Binder()
     private var opening by mutableStateOf(true)
     private var openError by mutableStateOf<ReaderError?>(null)
     private var comicPassword: String? = null
@@ -177,6 +187,18 @@ class ReaderActivity : AppCompatActivity() {
         previousVolume = androidx.core.content.IntentCompat.getParcelableExtra(
             intent, EXTRA_PREVIOUS_VOLUME, android.os.ResultReceiver::class.java,
         )
+        if (previousVolume != null && intent.getBooleanExtra(EXTRA_CONTINUOUS_VOLUME, false)) {
+            // Keep the old activity's last frame until the destination has
+            // content. A required download still owns its normal cancel UI.
+            val view = window.decorView
+            view.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    if (previousVolume != null && downloadTransition == null && !closing) return false
+                    view.viewTreeObserver.removeOnPreDrawListener(this)
+                    return true
+                }
+            })
+        }
         listenRequested = savedInstanceState == null &&
             intent.getStringExtra(EXTRA_MODE) == ReaderLaunchMode.Listen.name
         // Reader return intents (including MediaSession) never carry an autoplay request.
@@ -296,7 +318,7 @@ class ReaderActivity : AppCompatActivity() {
                 onNoteHandled = { intent.removeExtra(EXTRA_NOTE_ID) },
                 controller = controller,
                 comicVolumes = comicVolumes,
-                onSwitchVolume = ::switchComicVolume,
+                onComicVolume = { selectComicVolume(it) },
                 onChangeLayout = if (controller != null && layoutFactory != null) ::switchImageBookLayout else null,
                 layoutNotice = layoutNotice,
                 onComicDownloads = ::downloadComicVolumes,
@@ -347,19 +369,13 @@ class ReaderActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        (controller as? ComicPageActions)?.setAutoReading(false)
+        (controller as? ComicPageActions)?.automatic?.pause()
         super.onPause()
     }
 
     private val edgeLight by lazy { EdgeLightGesture(this) }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        val comic = controller as? ComicPageActions
-        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN && comic?.autoReading?.value == true) {
-            comic.setAutoReading(false)
-            controlsVisible = true
-            return true
-        }
         val reader = controller
         val comfort = reader?.comfort
         if (comfort != null && edgeLight.handle(
@@ -367,6 +383,10 @@ class ReaderActivity : AppCompatActivity() {
                 !readerPanelVisible && !controlsVisible && readerSelectionMode == null && reader.preferences.value.epub.comfort.edgeLight,
                 { screenLight(this) }, { super.dispatchTouchEvent(it) },
             )) return true
+        (reader as? ReadiumEpubSession)?.observeVolumeSwipe(
+            event, volumes != null && !readerPanelVisible && !controlsVisible && readerSelectionMode == null,
+            resources.displayMetrics.density,
+        )
         return super.dispatchTouchEvent(event)
     }
 
@@ -410,7 +430,7 @@ class ReaderActivity : AppCompatActivity() {
         }
         val interaction = reader.preferences.value.interaction
         val comic = reader as? ComicPageActions
-        comic?.setAutoReading(false)
+        comic?.automatic?.pause()
         val handled = when (event.keyCode) {
             KeyEvent.KEYCODE_F -> if ((event.isCtrlPressed || event.isMetaPressed) && reader.textTools != null) {
                 searchRequested = true
@@ -490,11 +510,12 @@ class ReaderActivity : AppCompatActivity() {
 
     override fun onStop() {
         controller?.comfort?.pause()
+        if (!switchingVolume) nextCover = null
         if (networkCallbackRegistered) {
             runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback) }
             networkCallbackRegistered = false
         }
-        if (!closing && !isChangingConfigurations) session?.let { readerSession ->
+        if (!closing && previousVolume == null && !isChangingConfigurations) session?.let { readerSession ->
             lifecycleScope.launch {
                 runCatching { readerSession.flush() }
                 runCatching { retryPendingUploadWithinLifecycleBudget() }
@@ -665,8 +686,10 @@ class ReaderActivity : AppCompatActivity() {
             namespace.userId,
             getSharedPreferences("reader-speech", MODE_PRIVATE),
         )
+        val prepared = (intent.getBundleExtra(EXTRA_VOLUME_COVER)?.getBinder("cover") as? PreparedCover)?.value
+        intent.removeExtra(EXTRA_VOLUME_COVER)
         val serverGateway = createAndroidReaderBootstrapGateway(applicationContext)
-        val bootstrapper = BootstrapReaderPublication(bootstrapGateway = serverGateway)
+        val bootstrapper = BootstrapReaderPublication(bootstrapGateway = prepared?.bootstrapGateway(serverGateway) ?: serverGateway)
         when (val result = bootstrapper.execute(
             ReaderBootstrapRequest(
                 authenticated.profile, namespace, request.resourceId,
@@ -707,7 +730,7 @@ class ReaderActivity : AppCompatActivity() {
                         downloadNamespace, result.bootstrap.resource.bookId, request.resourceId,
                         result.bootstrap.availableResources,
                         (application as ErmaoLibraryApplication).sharedDownloadCatalog.listArtifacts(downloadNamespace),
-                    )
+                    ).withCatalog(namespace)
                 }
                 var sessionProgressStore: ReaderPositionSyncingStore = NonBlockingReaderPositionStore
                 var startupRemoteSnapshot = result.bootstrap.remoteSnapshot
@@ -790,7 +813,8 @@ class ReaderActivity : AppCompatActivity() {
                     pageCount = result.bootstrap.pageCount,
                     namespace = namespace,
                     comicPageServer = (source as? RemoteComicReaderSource)?.let {
-                        createAndroidComicPageServerPort(applicationContext, authenticated.profile)
+                        val server = createAndroidComicPageServerPort(applicationContext, authenticated.profile)
+                        prepared?.pageServer(server) ?: server
                     },
                     remotePdfium = (source as? RemoteByteRangeReaderSource)?.let {
                         val rangeCache = PdfRangeMemory()
@@ -974,7 +998,7 @@ class ReaderActivity : AppCompatActivity() {
             comicResource = request.bookId to request.resourceId
             comicVolumes = ComicVolumeNavigation(
                 artifact.identity.namespace, request.bookId, request.resourceId, progressSetup.availableComics, artifacts,
-            )
+            ).withCatalog(ReaderSyncNamespace(readerNamespace.serverIdentity, readerNamespace.userId, readerNamespace.authorizationVersion))
         }
         readerTitle = source.displayTitle
         session = createSession(
@@ -1016,36 +1040,106 @@ class ReaderActivity : AppCompatActivity() {
         prepareSession(checkNotNull(session))
     }
 
-    // The current navigator stays alive until Readium confirms the other volume's first page.
+    private var textTurn: Job? = null
+    private fun turnTextVolume(forward: Boolean): Boolean {
+        val directory = volumes ?: return false
+        val current = controller ?: return false
+        if (!isLaunchCurrent()) return false
+        if (switchingVolume || textTurn?.isActive == true) return true
+        val automatic = current.comfort?.state?.value?.auto == AutoReading.Running
+        textTurn = lifecycleScope.launch {
+            directory.load()
+            if (controller !== current || !isLaunchCurrent()) return@launch
+            if (current is ReadiumEpubSession && !current.atVolumeEdge(forward)) return@launch
+            if (automatic && current.comfort?.state?.value?.auto != AutoReading.Running) return@launch
+            val volume = if (forward) directory.next else directory.previous
+            if (volume == null) current.comfort?.stop()
+            else directory.select(volume.id, ReaderNavigationTargetVolumeEdge(atEnd = !forward))
+        }
+        return true
+    }
+
+    private fun turnComicVolume(forward: Boolean): Boolean {
+        val volume = comicVolumes?.adjacent(forward) ?: return false
+        return selectComicVolume(volume, ReaderNavigationTargetVolumeEdge(atEnd = !forward))
+    }
+
+    private fun selectComicVolume(volume: ComicVolume, edge: ReaderNavigationTargetVolumeEdge? = null): Boolean {
+        val profile = intent.getStringExtra(EXTRA_SERVER_PROFILE_ID) ?: return false
+        val directory = comicVolumes ?: return false
+        if (directory.ordered.none { it.resourceId == volume.resourceId } ||
+            directory.ordered.getOrNull(directory.index)?.resourceId == volume.resourceId) return false
+        val local = volume.artifact
+        if (directory.offline && local == null) return false
+        val next = if (local != null) createManagedDownloadIntent(
+            this, profile, local.identity.bookId, volume.resourceId, local.identity.assetId, volume.title,
+            local.localReference, local.descriptor.format, initialTarget = edge,
+        ) else createServerIntent(this, profile, volume.resourceId, edge)
+        if (edge?.atEnd == false && local == null) {
+            nextCover?.takeIf { it.request.resourceId == volume.resourceId }?.let { opening ->
+                next.putExtra(EXTRA_VOLUME_COVER, Bundle().apply { putBinder("cover", PreparedCover(opening)) })
+            }
+        }
+        return launchVolume(next, edge != null)
+    }
+
     private fun openVolume(profileId: String, resourceId: String, target: com.ermao.library.shared.modules.reader.ReaderNavigationTarget?) {
-        if (!isLaunchCurrent()) return
+        launchVolume(createServerIntent(this, profileId, resourceId, target), target is ReaderNavigationTargetVolumeEdge)
+    }
+
+    // The old navigator remains usable when the candidate cannot load.
+    private fun launchVolume(next: Intent, continuous: Boolean): Boolean {
+        if (switchingVolume || previousVolume != null || !isLaunchCurrent()) return false
+        switchingVolume = true
+        val comic = controller as? ComicPageActions
+        val text = controller?.comfort?.state?.value
+        if (continuous) {
+            next.putExtra(EXTRA_CONTINUOUS_VOLUME, true)
+            if (comic?.automatic?.state?.value == AutoReading.Running || text?.auto == AutoReading.Running) {
+                next.putExtra(EXTRA_CONTINUE_AUTO, true)
+                if (text != null) {
+                    next.putExtra(EXTRA_AUTO_SCROLL, text.scrolling)
+                    next.putExtra(EXTRA_AUTO_SECONDS, text.seconds)
+                    next.putExtra(EXTRA_AUTO_SPEED, text.speed)
+                }
+            }
+        }
+        comic?.automatic?.stop()
+        controller?.comfort?.stop()
         val owner = java.lang.ref.WeakReference(this)
         val receiver = object : android.os.ResultReceiver(android.os.Handler(mainLooper)) {
             override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
                 val reader = owner.get()?.takeIf { !it.isDestroyed && !it.isFinishing } ?: return
+                reader.switchingVolume = false
                 if (resultCode == RESULT_OK) reader.closeReader()
-                else reader.volumes?.stayed(resultCode == RESULT_FIRST_USER)
+                else reader.volumes?.stayed(!continuous && resultCode == RESULT_FIRST_USER)
             }
         }
         lifecycleScope.launch {
             try {
                 session?.flush()
                 if (!isLaunchCurrent()) return@launch
-                startActivity(createServerIntent(this@ReaderActivity, profileId, resourceId, target)
-                    .putExtra(EXTRA_PREVIOUS_VOLUME, receiver))
+                next.putExtra(EXTRA_PREVIOUS_VOLUME, receiver)
+                if (continuous) startActivity(next, android.app.ActivityOptions.makeCustomAnimation(
+                    this@ReaderActivity, 0, 0,
+                ).toBundle()) else startActivity(next)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                switchingVolume = false
                 LOGGER.log(Level.WARNING, "reader_volume_open_failed", failure)
-                volumes?.stayed(true)
+                volumes?.stayed(!continuous)
             }
         }
+        return true
     }
 
     private fun finishVolumeChange(result: Int) {
         previousVolume?.send(result, null)
         previousVolume = null
         intent.removeExtra(EXTRA_PREVIOUS_VOLUME)
+        intent.removeExtra(EXTRA_CONTINUOUS_VOLUME)
+        window.decorView.invalidate()
     }
 
     private suspend fun rebuildMissingManagedArtifact(request: ManagedDownloadReaderRequest): Boolean {
@@ -1277,8 +1371,11 @@ class ReaderActivity : AppCompatActivity() {
 
     private fun showOpenError(error: ReaderError) {
         if (previousVolume != null) {
+            session?.release()
+            session = null
             finishVolumeChange(RESULT_FIRST_USER)
             closeReader()
+            return
         }
         opening = false
         openError = error
@@ -1412,9 +1509,9 @@ class ReaderActivity : AppCompatActivity() {
                 canonicalPages = sessionPages,
                 imageBook = imageBook,
                 archivePassword = if (source is LocalReaderSource) comicPassword else null,
-                onVolumeEnd = { controlsVisible = true },
                 bookPreferences = preferencesStore,
                 onUnhandledTap = ::routeComicTap,
+                onBoundary = ::turnComicVolume,
                 publicationStore = publicationStore,
                 localPageSetDirectory = localPageSetDirectory,
                 progressStore = progressStore,
@@ -1507,6 +1604,7 @@ class ReaderActivity : AppCompatActivity() {
             bookmarkSyncTarget = bookmarkSyncTarget,
             externalLinkHandler = ::openExternalLink,
             onUnhandledTap = ::routeReaderTap,
+            onBoundary = ::turnTextVolume,
             presentationNamespaceKey = namespaceKey,
             publishProgressUpdate = (application as ErmaoLibraryApplication)
                 .readerProgressPresentationCenter::publish,
@@ -1564,16 +1662,34 @@ class ReaderActivity : AppCompatActivity() {
         supportFragmentManager.commitNow {
             replace(READER_NAVIGATOR_CONTAINER_ID, prepared.navigator, NAVIGATOR_FRAGMENT_TAG)
         }
-        prepared.session.bind(lifecycleScope)
+        val incomingComic = (prepared.session as? ReadiumComicSession)?.takeIf { previousVolume != null }
+        if (incomingComic == null) prepared.session.bind(lifecycleScope)
         navigatorAttachment.markBound(prepared)
         controller = prepared.session
         if (previousVolume != null) lifecycleScope.launch {
-            if (prepared.session.textNavigation?.awaitFirstPage() == false) {
-                finishVolumeChange(RESULT_FIRST_USER)
-                closeReader()
-            } else if (isLaunchCurrent()) finishVolumeChange(RESULT_OK)
+            val ready = incomingComic?.awaitVisiblePages() ?: (prepared.session.textNavigation?.awaitFirstPage() != false)
+            if (!isLaunchCurrent() || controller !== prepared.session) return@launch
+            if (!ready) {
+                showOpenError(ReaderErrorCode.ReaderEngineError)
+                return@launch
+            }
+            incomingComic?.bind(lifecycleScope)
+            finishVolumeChange(RESULT_OK)
+            if (intent.getBooleanExtra(EXTRA_CONTINUE_AUTO, false)) {
+                intent.removeExtra(EXTRA_CONTINUE_AUTO)
+                if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                    incomingComic?.automatic?.start()
+                    prepared.session.comfort?.let { comfort ->
+                        comfort.start(intent.getBooleanExtra(EXTRA_AUTO_SCROLL, false),
+                            intent.getIntExtra(EXTRA_AUTO_SECONDS, comfort.state.value.seconds),
+                            intent.getFloatExtra(EXTRA_AUTO_SPEED, comfort.state.value.speed))
+                    }
+                }
+            }
         }
+        coverTask?.cancel()
         comicVolumes?.let { all ->
+            if (prepared.session is ReadiumComicSession && !all.offline) prepareCoverOnApproach(prepared.session)
             lifecycleScope.launch {
                 prepared.session.preferences.map { it.comic.skipRead to it.comic.skipDuplicates }
                     .distinctUntilChanged().collectLatest { (skipRead, skipDuplicates) ->
@@ -1590,6 +1706,40 @@ class ReaderActivity : AppCompatActivity() {
         opening = false
         downloadTransition = null
         lifecycleScope.launch { recoverPendingProgressAndCheckRemote() }
+    }
+
+    private fun prepareCoverOnApproach(reader: ReadiumComicSession) {
+        val book = comicResource?.first ?: return
+        val account = (application as ErmaoLibraryApplication).mobileRuntime.currentSession as? AppSession.Authenticated ?: return
+        val ns = account.identity.namespace
+        val scope = ReaderSyncNamespace(ns.serverIdentity, ns.userId, ns.authorizationVersion)
+        coverTask = lifecycleScope.launch {
+            // Restoring the saved page is not a user turn. Reuse a single request across the last two pages.
+            combine(reader.currentLocation.drop(1), reader.preferences, androidx.compose.runtime.snapshotFlow { comicVolumes }) {
+                    location, settings, directory ->
+                val page = (location as? ComicReaderLocation)?.pageIndex ?: return@combine null
+                directory?.coverCandidate(page, reader.pageCount)?.let { it.resourceId to settings.comic.imageVariant }
+            }.distinctUntilChanged().collectLatest { target ->
+                nextCover = null
+                if (target == null || !isLaunchCurrent() || controller !== reader || switchingVolume) return@collectLatest
+                val opening = ComicVolumeOpening(ReaderBootstrapRequest(account.profile, scope, target.first), book, target.second)
+                nextCover = opening
+                try {
+                    opening.prepare(createAndroidReaderBootstrapGateway(applicationContext),
+                        createAndroidComicPageServerPort(applicationContext, account.profile))
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    LOGGER.log(Level.FINE, "reader_volume_cover_unavailable", error)
+                }
+            }
+        }
+    }
+
+    private fun ComicVolumeNavigation.withCatalog(namespace: ReaderSyncNamespace): ComicVolumeNavigation {
+        if (offline) return withOfflineOrder(navigationCache.volumeSnapshot(namespace, snapshotKey))
+        navigationCache.saveVolumeSnapshot(namespace, snapshotKey, snapshot())
+        return this
     }
 
     private suspend fun ComicVolumeNavigation.withNextProgress(): ComicVolumeNavigation {
@@ -1639,23 +1789,7 @@ class ReaderActivity : AppCompatActivity() {
         ) is WorkManagementResult.Content
     }
 
-    private fun switchComicVolume(volume: ComicVolume, fromStart: Boolean) {
-        val navigation = comicVolumes ?: return
-        if (!isLaunchCurrent() || (volume != navigation.previous && volume != navigation.next)) return
-        val profile = intent.getStringExtra(EXTRA_SERVER_PROFILE_ID) ?: return
-        val local = volume.artifact?.takeIf { navigation.offline }
-        val next = if (local != null) {
-            createManagedDownloadIntent(
-                this, profile, local.identity.bookId, volume.resourceId, local.identity.assetId, volume.title,
-                local.localReference, local.descriptor.format, initialTarget = volume.target(fromStart),
-            )
-        } else createServerIntent(this, profile, volume.resourceId, volume.target(fromStart))
-        finishReader(next)
-    }
-
-    private fun closeReader() = finishReader(null)
-
-    private fun finishReader(next: Intent?) {
+    private fun closeReader() {
         if (closing) return
         closing = true
         if (previousVolume != null) finishVolumeChange(RESULT_CANCELED)
@@ -1665,10 +1799,6 @@ class ReaderActivity : AppCompatActivity() {
             try {
                 runCatching { session?.close() }
                 runCatching { retryPendingUploadWithinLifecycleBudget() }
-                if (next != null && !isFinishing && !isDestroyed &&
-                    ((application as ErmaoLibraryApplication).mobileRuntime.currentSession as? AppSession.Authenticated)
-                        ?.identity?.namespace == launchNamespace
-                ) startActivity(next)
             } finally {
                 finish()
             }
@@ -1679,7 +1809,13 @@ class ReaderActivity : AppCompatActivity() {
         private val LOGGER = Logger.getLogger("MobileReader")
         private const val NAVIGATOR_FRAGMENT_TAG = "reader-epub-navigator"
         private const val EXTRA_MODE = "reader.launch-mode"
+        private const val EXTRA_VOLUME_COVER = "reader.volume-cover"
         private const val EXTRA_PREVIOUS_VOLUME = "reader.previous-volume"
+        private const val EXTRA_CONTINUOUS_VOLUME = "reader.continuous-volume"
+        private const val EXTRA_CONTINUE_AUTO = "reader.continue-auto"
+        private const val EXTRA_AUTO_SCROLL = "reader.auto-scroll"
+        private const val EXTRA_AUTO_SECONDS = "reader.auto-seconds"
+        private const val EXTRA_AUTO_SPEED = "reader.auto-speed"
         private const val EXTRA_RESOURCE_ID = "reader.resource-id"
         private const val EXTRA_TITLE = "reader.title"
         private const val EXTRA_SOURCE_FORMAT = "reader.source-format"

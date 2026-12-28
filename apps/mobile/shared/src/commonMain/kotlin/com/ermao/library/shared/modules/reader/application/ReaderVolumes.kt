@@ -1,12 +1,38 @@
 package com.ermao.library.shared.modules.reader.application
 
+import com.ermao.library.shared.modules.library.BookContentReadingOrder
 import com.ermao.library.shared.modules.library.BookResourcePageQuery
 import com.ermao.library.shared.modules.library.ContentRepository
 import com.ermao.library.shared.modules.library.ContentRequestContext
 import com.ermao.library.shared.modules.library.ContentResult
 import com.ermao.library.shared.modules.library.ResourceReadingUnitsQuery
+import com.ermao.library.shared.modules.reader.domain.ReaderPageTurnDirection
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+
+/** Same input as readerSwipeIntent on the web, measured in logical pixels/points. */
+object ReaderVolumeSwipe {
+    fun direction(along: Double, across: Double, elapsedMs: Double, rtl: Boolean): ReaderPageTurnDirection? {
+        val distance = kotlin.math.abs(along)
+        if (elapsedMs > 900 || distance < 48 || distance <= kotlin.math.abs(across) * 1.15) return null
+        return if ((along < 0) != rtl) ReaderPageTurnDirection.Next else ReaderPageTurnDirection.Previous
+    }
+}
+
+/** Decimal volume numbers are authoritative. Unnumbered extras keep the detail order
+ * after the numbered volumes. A stable ID resolves otherwise identical entries. */
+internal fun <T> Iterable<T>.inReadingOrder(
+    number: (T) -> Double?, detail: (T) -> Int, title: (T) -> String, id: (T) -> String,
+    ranks: Map<String, Int>,
+): List<T> {
+    val ordered = sortedWith(compareBy<T> { number(it) ?: Double.POSITIVE_INFINITY }
+        .thenBy(detail).thenBy { title(it).lowercase() }.thenBy(id))
+    if (ranks.isEmpty()) return ordered
+    // Reorder only known slots within one exact volume number. Unvisited pages retain their positions.
+    val shown = ordered.filter { id(it) in ranks }
+        .sortedWith(compareBy<T> { number(it) ?: Double.POSITIVE_INFINITY }.thenBy { ranks[id(it)] }).iterator()
+    return ordered.map { if (id(it) in ranks) shown.next() else it }
+}
 
 @Serializable
 data class ReaderVolume(val id: String, val title: String, val progressPercent: Double)
@@ -51,7 +77,8 @@ class ReaderVolumeDirectory(
 
     @Throws(Exception::class)
     suspend fun volumes(cached: String?): ReaderVolumeList? {
-        val entries = linkedMapOf<String, ReaderVolume>()
+        data class Entry(val volume: ReaderVolume, val number: Double?, val order: Int)
+        val entries = linkedMapOf<String, Entry>()
         var page = 1
         while (true) {
             when (val result = repository.loadBookResources(context, BookResourcePageQuery(bookId, page, 100))) {
@@ -64,14 +91,22 @@ class ReaderVolumeDirectory(
                     if (data.bookId != bookId || data.page != page) return null
                     for (row in data.resources) {
                         if (row.bookId != bookId || row.hidden || row.readerType.lowercase() != "reflowable" || !row.readable) continue
-                        entries[row.id] = ReaderVolume(row.id, row.title, if (row.completed) 100.0 else row.progress)
+                        entries[row.id] = Entry(
+                            ReaderVolume(row.id, row.title, if (row.completed) 100.0 else row.progress),
+                            row.resourceIndex, row.sortOrder,
+                        )
                     }
                     if (!data.hasNext || data.resources.isEmpty()) break
                     page++
                 }
             }
         }
-        return ReaderVolumeList(bookId, entries.values.toList())
+        val account = context.namespace
+        val ordered = entries.values.inReadingOrder(
+            { it.number }, { it.order }, { it.volume.title }, { it.volume.id },
+            BookContentReadingOrder.ranks(account.serverIdentity, account.userId, account.authorizationVersion, bookId),
+        )
+        return ReaderVolumeList(bookId, ordered.map { it.volume })
     }
 
     @Throws(Exception::class)

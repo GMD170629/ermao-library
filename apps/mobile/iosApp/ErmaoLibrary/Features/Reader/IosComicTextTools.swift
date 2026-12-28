@@ -10,7 +10,8 @@ private enum ComicTextJob: Equatable {
 
 struct IosComicTextTools: View {
     let image: UIImage
-    let area: ErmaoShared.ComicPageRegion?
+    @Binding var area: ErmaoShared.ComicPageRegion?
+    let palette: ReaderPalette
     @Environment(\.locale) private var locale
     @Environment(\.openURL) private var openURL
     @State private var source = ""
@@ -45,49 +46,121 @@ struct IosComicTextTools: View {
         notice = "reader.comic.text.copied"
     }
 
+    private func languagePicker(_ title: LocalizedStringKey, _ value: Binding<String>) -> some View {
+        VStack(spacing: 0) {
+            Text(title).font(.caption).foregroundStyle(palette.secondary)
+            Picker(title, selection: value) {
+                ForEach(languages.supported, id: \.self) { tag in Text(name(tag)).tag(tag) }
+            }
+            .pickerStyle(.menu)
+            .tint(palette.accent)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var readLabel: LocalizedStringKey {
+        area == nil ? "reader.comic.text.page" : "reader.comic.text.area"
+    }
+
+    private var hasText: Bool {
+        !(result ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var actions: some View {
+        VStack(spacing: .space1) {
+            if result != nil {
+                ReaderActionRow(palette: palette) {
+                    if area != nil {
+                        Button { area = nil } label: {
+                            ReaderPanelToolLabel(title: "reader.comic.text.clear", symbol: "xmark")
+                        }
+                    }
+                    if hasText {
+                        Button { job = .read } label: {
+                            ReaderPanelToolLabel(title: readLabel, symbol: "text.viewfinder")
+                        }
+                    }
+                    if let result {
+                        Button { copy(result) } label: {
+                            ReaderPanelToolLabel(title: "reader.comic.text.copy", symbol: "doc.on.doc")
+                        }.disabled(!hasText)
+                    }
+                }
+            }
+            ReaderActionRow(palette: palette, prominent: true) {
+                Button {
+                    guard hasText, let result else { job = .read; return }
+                    clearTranslation()
+                    if source == target { translation = result }
+                    else { job = .translate }
+                } label: {
+                    ReaderPanelToolLabel(title: hasText ? "reader.comic.text.translate" : readLabel,
+                                         symbol: hasText ? "character.bubble" : "text.viewfinder")
+                }
+            }
+        }
+    }
+
     var body: some View {
         ScrollView {
-            VStack(spacing: 8) {
-                HStack {
-                    Picker("reader.comic.text.source", selection: $source) {
-                        ForEach(languages.supported, id: \.self) { tag in Text(name(tag)).tag(tag) }
-                    }
-                    Button { job = .read } label: {
-                        if area == nil { Text("reader.comic.text.page") }
-                        else { Text("reader.comic.text.area") }
-                    }.buttonStyle(.borderedProminent)
-                }
-                if let result {
-                    TextField("reader.comic.text.result", text: Binding(
-                        get: { self.result ?? "" },
-                        set: { self.result = $0; clearTranslation() }
-                    ), axis: .vertical)
-                    .lineLimit(1...4)
-                    .textFieldStyle(.roundedBorder)
-                    HStack {
-                        Button("reader.comic.text.copy") { copy(result) }.disabled(result.isEmpty)
-                        Picker("reader.comic.text.target", selection: $target) {
-                            ForEach(languages.supported, id: \.self) { tag in Text(name(tag)).tag(tag) }
+            VStack(spacing: .space1) {
+                if result == nil {
+                    Group {
+                        if area == nil {
+                            Text("reader.comic.text.hint").font(.footnote).foregroundStyle(palette.secondary)
+                        } else {
+                            Button { area = nil } label: {
+                                ReaderPanelToolLabel(title: "reader.comic.text.clear", symbol: "xmark")
+                            }.tint(palette.accent)
                         }
-                        Button("reader.comic.text.translate") {
-                            clearTranslation()
-                            if source == target { translation = result }
-                            else { job = .translate }
-                        }.buttonStyle(.borderedProminent).disabled(result.isEmpty)
+                    }.frame(minHeight: 44)
+                }
+                ReaderPanelGroup(palette: palette) {
+                    HStack(spacing: .space1) {
+                        languagePicker("reader.comic.text.source", $source)
+                        Image(systemName: "arrow.right").foregroundStyle(palette.secondary).accessibilityHidden(true)
+                        languagePicker("reader.comic.text.target", $target)
+                    }.padding(.vertical, .space1)
+                }
+                if result != nil {
+                    ReaderPanelGroup(palette: palette) {
+                        VStack(alignment: .leading, spacing: .spaceHalf) {
+                            Text("reader.comic.text.result").font(.caption).foregroundStyle(palette.secondary)
+                            TextField("reader.comic.text.result", text: Binding(
+                                get: { self.result ?? "" },
+                                set: { self.result = $0; clearTranslation() }
+                            ), axis: .vertical)
+                            .lineLimit(2...4)
+                            .textFieldStyle(.plain)
+                        }.padding(.vertical, .space1)
                     }
+                }
+                actions
+                if let result {
                     if !translation.isEmpty {
-                        Text(translation).textSelection(.enabled)
-                        Button("reader.comic.text.copy.translation") { copy(translation) }
+                        ReaderPanelGroup(palette: palette) {
+                            Text(translation).textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, .space1)
+                            ReaderActionRow(palette: palette) {
+                                Button { copy(translation) } label: {
+                                    ReaderPanelToolLabel(title: "reader.comic.text.copy.translation", symbol: "doc.on.doc")
+                                }
+                            }
+                        }
                     }
                     if fallback {
                         Text("reader.comic.text.external").font(.footnote)
-                        Button("reader.comic.text.browser") {
-                            let value = ErmaoShared.ComicTextBrowser.shared.translationUrl(
-                                text: result, source: source, target: target
-                            )
-                            guard let url = URL(string: value) else { notice = "reader.comic.text.browser.failed"; return }
-                            openURL(url) { accepted in
-                                if !accepted { notice = "reader.comic.text.browser.failed" }
+                        ReaderActionRow(palette: palette) {
+                            Button {
+                                let value = ErmaoShared.ComicTextBrowser.shared.translationUrl(
+                                    text: result, source: source, target: target
+                                )
+                                guard let url = URL(string: value) else { notice = "reader.comic.text.browser.failed"; return }
+                                openURL(url) { accepted in
+                                    if !accepted { notice = "reader.comic.text.browser.failed" }
+                                }
+                            } label: {
+                                ReaderPanelToolLabel(title: "reader.comic.text.browser", symbol: "safari")
                             }
                         }
                     }
@@ -110,7 +183,7 @@ struct IosComicTextTools: View {
             .disabled(job != nil)
             .padding(.horizontal)
         }
-        .frame(maxHeight: result == nil ? 100 : 260)
+        .frame(maxHeight: result == nil ? 210 : 380)
         .onAppear {
             if source.isEmpty { source = languages.source(locale: locale.identifier) }
         }

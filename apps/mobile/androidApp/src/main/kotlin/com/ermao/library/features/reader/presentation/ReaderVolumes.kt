@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
@@ -270,29 +269,10 @@ private fun VolumeChapter(title: String, depth: Int, enabled: Boolean, select: (
 }
 
 @Composable
-internal fun ReaderVolumePrompts(volumes: ReaderVolumes, atEnd: Boolean) {
-    var dismissed by remember(atEnd) { mutableStateOf(false) }
-    LaunchedEffect(volumes, atEnd) { if (atEnd) volumes.load() }
-    val next = volumes.next
+internal fun ReaderVolumeFailure(volumes: ReaderVolumes) {
     if (volumes.switchFailed) {
         AlertDialog(onDismissRequest = { volumes.switchFailed = false },
             text = { Text(stringResource(R.string.reader_toc_volume_failed)) },
             confirmButton = { TextButton(onClick = { volumes.switchFailed = false }) { Text(stringResource(R.string.reader_done)) } })
-    } else if (atEnd && !dismissed && next != null) {
-        ReaderActionSheet(stringResource(R.string.reader_toc_read_next), { dismissed = true }) {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(next.title, Modifier.weight(1f))
-                    VolumePreparation(volumes.downloads, next.id)
-                }
-                ReaderActionRow {
-                    ReaderActionButton(stringResource(R.string.reader_toc_stay), Icons.Default.Close) { dismissed = true }
-                    ReaderActionButton(stringResource(R.string.reader_toc_read_next), Icons.AutoMirrored.Filled.MenuBook, enabled = !volumes.switching) {
-                        dismissed = true
-                        volumes.select(next.id)
-                    }
-                }
-            }
-        }
     }
 }

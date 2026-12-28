@@ -73,6 +73,7 @@ type ReaderBootstrapAsset = Readonly<Pick<ReaderAssetSummary, 'id' | 'role' | 'm
 
 export type ReaderBootstrap = Readonly<{
   requestedChapterKey?: string;
+  volumeTurn?: import('./reader-volume-order').VolumeTurn;
   offlineAuthorizationVersion?: number;
   schemaVersion: 5;
   userId: string;

@@ -63,7 +63,7 @@ final class CbzPublicationTests: XCTestCase {
         let bookmarks = IosReaderBookmarkStore(
             serverIdentity: "fixture", userID: "user", resourceID: resource, defaults: defaults
         )
-        func open(_ href: String, line: Double = 0) async throws -> IosComicReaderSession {
+        func open(_ href: String, line: Double = 0, atEnd: Bool? = nil) async throws -> IosComicReaderSession {
             let opaque = try ErmaoShared.PublicKt.createReaderOpaqueLocator(
                 payloadJson: #"{"href":"\#(href)","type":"image/png","locations":{"progression":\#(line)}}"#
             )
@@ -85,7 +85,9 @@ final class CbzPublicationTests: XCTestCase {
                 resourceID: resource, displayTitle: "Comic", pages: pages, preferences: preferences.load(),
                 preferencesStore: preferences,
                 managedStore: store, progressStore: IosNonBlockingReaderProgressStore(),
-                bookmarkStore: bookmarks, remoteSnapshot: snapshot, namespaceKey: "fixture", bookID: "book",
+                bookmarkStore: bookmarks, remoteSnapshot: snapshot,
+                initialTarget: atEnd.map { ErmaoShared.ReaderNavigationTargetVolumeEdge(atEnd: $0) },
+                namespaceKey: "fixture", bookID: "book",
                 publishProgressUpdate: { _ in }, deviceIdentity: IosReaderDeviceIdentity(defaults: defaults)
             )
             await session.open()
@@ -106,12 +108,20 @@ final class CbzPublicationTests: XCTestCase {
 
         let region = ErmaoShared.ComicPageRegion(left: 0.25, top: 0.5, right: 0.75, bottom: 0.875)
         XCTAssertTrue(first.bookmarkOwner?.rename(id: saved.id, name: "Map") == true)
-        XCTAssertTrue(first.saveRegion(region, index: 1))
         XCTAssertEqual(first.bookmarks.count, 1)
         XCTAssertEqual(first.bookmarks.first?.label, "Map")
         XCTAssertEqual(first.bookmarks.first?.id, saved.id)
         try await first.close()
 
+        // Older readers saved a source rectangle in the locator of a normal page bookmark.
+        let legacyLocator = try ErmaoShared.PublicKt.createReaderOpaqueLocator(
+            payloadJson: #"{"href":"pages/1","type":"image/png","locations":{"position":2,"fragments":["xywh=percent:25,50,50,37.5"]}}"#
+        )
+        let legacy = ErmaoShared.ReaderBookmark(
+            id: saved.id, position: ErmaoShared.ReaderPositionReport(locator: legacyLocator, presentation: report.presentation),
+            label: "Map", createdAt: saved.createdAt, comicPage: nil
+        )
+        XCTAssertTrue(bookmarks.save(snapshot: ErmaoShared.ReaderBookmarkSnapshot(bookmarks: [legacy], pendingIds: [])))
         let second = try await open("pages/0")
         XCTAssertFalse(second.currentBookmarkActive)
         let jumped = await second.goToBookmark(id: saved.id)
@@ -142,6 +152,19 @@ final class CbzPublicationTests: XCTestCase {
         await second.toggleCurrentBookmark()
         XCTAssertTrue(second.bookmarks.isEmpty)
         try await second.close()
+
+        // An explicit volume turn supersedes a saved locator in the middle of this resource.
+        for atEnd in [false, true] {
+            let target = try await open("pages/1", atEnd: atEnd)
+            XCTAssertEqual(target.pageIndex, atEnd ? pages.count - 1 : 0)
+            let navigator = try XCTUnwrap(target.navigator)
+            var turns: [Bool] = []
+            navigator.turnVolume = { turns.append($0); return true }
+            if atEnd { await target.goNext() } else { await target.goPrevious() }
+            XCTAssertEqual(turns, [atEnd])
+            XCTAssertEqual(target.pageIndex, atEnd ? pages.count - 1 : 0)
+            try await target.close()
+        }
 
         let fromWeb = try await open("pages/1", line: 0.42)
         XCTAssertEqual(fromWeb.pageIndex, 1)

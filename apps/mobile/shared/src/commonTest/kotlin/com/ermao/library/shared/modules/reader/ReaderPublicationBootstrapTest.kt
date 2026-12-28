@@ -1,5 +1,6 @@
 package com.ermao.library.shared.modules.reader
 
+import com.ermao.library.shared.modules.reader.application.ComicPageReadResult
 import com.ermao.library.shared.modules.reader.application.ReaderBootstrapResult
 import com.ermao.library.shared.modules.reader.application.ReaderPublicationBootstrapResult
 import com.ermao.library.shared.modules.reader.application.ReaderBootstrapGateway
@@ -101,6 +102,58 @@ class ReaderPublicationBootstrapTest {
             ReaderBootstrapResult.Failure("NETWORK_UNAVAILABLE", true)
         }).execute(request())
         assertEquals("NETWORK_UNAVAILABLE", assertIs<ReaderPublicationBootstrapResult.Failure>(failure).failureCode)
+    }
+
+    @Test
+    fun forwardTurnUsesOneScopedManifestAndCoverWithoutStartingAReadingSession() = runBlocking {
+        val content = ReaderBootstrap(
+            target = ReaderProgressSyncTarget(namespace(), "book-1", "resource-1", ReaderFormat.Comic),
+            resource = ReaderBootstrapResource("resource-1", "Book", "book-1", ReaderSourceFormat.ImageDir),
+            remoteSnapshot = null, comicPages = listOf(ReaderComicPage(0, "pages/0", "image/png")),
+            comicAccess = ReaderComicAccess(
+                "/api/reader/v5/resources/resource-1/comic/manifest",
+                "/api/reader/v5/resources/resource-1/comic/pages/{pageIndex}", setOf("original", "data-saver"),
+                "sha256:" + "1".repeat(64),
+            ),
+        )
+        var manifests = 0
+        var pages = 0
+        val gateway = ReaderBootstrapGateway { target ->
+            manifests++
+            if (target == request()) ReaderBootstrapResult.Content(content)
+            else ReaderBootstrapResult.Failure("RESOURCE_MISSING", false)
+        }
+        val server = object : ComicPageServerPort {
+            override suspend fun read(
+                source: RemoteComicReaderSource, pageIndex: Int, variant: ReaderComicImageVariant,
+            ): ComicPageReadResult {
+                pages++
+                return ComicPageReadResult.Content(pageIndex, "image/png", variant, byteArrayOf(pages.toByte()))
+            }
+        }
+        val variant = ReaderComicImageVariant.Original
+        val warm = ComicVolumeOpening(request(), "book-1", variant)
+        warm.prepare(gateway, server)
+        val reader = BootstrapReaderPublication(warm.bootstrapGateway(gateway))
+        val next = assertIs<ReaderPublicationBootstrapResult.Content>(reader.execute(request()))
+        val source = assertIs<RemoteComicReaderSource>(next.source)
+        val cover = warm.pageServer(server)
+        assertEquals(1, (cover.read(source, 0, variant) as ComicPageReadResult.Content).bytes.single().toInt())
+        assertEquals(1, pages)
+        assertEquals(1, manifests)
+        cover.read(source, 0, variant)
+        assertEquals(2, pages)
+
+        warm.prepare(gateway, server)
+        val other = namespace().copy(userId = "other")
+        assertIs<ReaderPublicationBootstrapResult.Failure>(reader.execute(request().copy(namespace = other)))
+        cover.read(source.copy(namespace = other), 0, variant)
+        cover.read(source.copy(revision = "sha256:" + "2".repeat(64)), 0, variant)
+        cover.read(source, 0, ReaderComicImageVariant.DataSaver)
+        assertEquals(6, pages)
+        assertEquals(3, manifests)
+        ComicVolumeOpening(request(), "another-book", variant).prepare(gateway, server)
+        assertEquals(6, pages)
     }
 
     private fun request() = ReaderBootstrapRequest(profile(), namespace(), "resource-1")

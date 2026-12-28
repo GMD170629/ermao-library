@@ -5,7 +5,7 @@ import type { ComicTrackPage } from './comic-track';
 import { normalizeLocale } from '../../../../i18n/config';
 import { translateMessage } from '../../../../i18n/messages';
 import { continuousItemAtReadingLine } from './continuous-layout';
-import { createScrollViewportPlan } from './scroll-page-turn';
+import { bindScrollBoundaryInput, createScrollViewportPlan } from './scroll-page-turn';
 
 export type ComicContinuousView = {
   currentPage: number;
@@ -68,13 +68,15 @@ export class ComicContinuousController {
   private marker?: HTMLDivElement;
   private markerTimer?: ReturnType<typeof setTimeout>;
   private autoRemainder = 0;
+  private readonly input = new AbortController();
 
   constructor(
     container: HTMLElement,
     onCurrentPage: (page: number, offset: number) => void,
     onRetryPage: (page: number) => void,
     private readonly onMeasurement: () => void,
-    private readonly request?: import('../comic-request').ComicRequest
+    private readonly request?: import('../comic-request').ComicRequest,
+    onBoundary?: (forward: boolean) => void
   ) {
     this.container = container;
     this.document = container.ownerDocument;
@@ -94,6 +96,7 @@ export class ComicContinuousController {
       width: '100%'
     });
     this.root.addEventListener('scroll', this.handleScroll, { passive: true });
+    if (onBoundary) bindScrollBoundaryInput(this.root, this.input.signal, () => ({ root: this.root }), onBoundary);
     container.append(this.root);
     const IntersectionObserverConstructor = this.document.defaultView?.IntersectionObserver
       ?? globalThis.IntersectionObserver;
@@ -247,6 +250,7 @@ export class ComicContinuousController {
   }
 
   destroy() {
+    this.input.abort();
     clearTimeout(this.markerTimer);
     this.marker?.remove();
     for (const slot of this.slots.values()) releaseComicImage(slot.image);

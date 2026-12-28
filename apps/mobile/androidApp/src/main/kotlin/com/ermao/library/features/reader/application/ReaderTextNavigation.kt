@@ -18,7 +18,6 @@ internal interface ReaderTextNavigation {
     val footnote: StateFlow<ReaderFootnote?>
     val visited: StateFlow<Set<String>>
     val directories: Map<ReaderDirectory, List<ReaderTocNode>>
-    val endReached: StateFlow<Boolean>
 
     suspend fun awaitFirstPage(): Boolean
     suspend fun consult(entry: ReaderTocEntry): ReaderNavigationResult

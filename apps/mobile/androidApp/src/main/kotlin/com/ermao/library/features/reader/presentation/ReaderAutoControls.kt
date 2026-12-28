@@ -45,28 +45,30 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ermao.library.R
 import com.ermao.library.design.GeneratedDesignTokens.ReaderControls as Metrics
 import com.ermao.library.features.reader.application.AutoReading
-import com.ermao.library.features.reader.application.ReaderComfortState
-import com.ermao.library.features.reader.application.ReaderReadingComfort
 import com.ermao.library.shared.modules.reader.ReaderPreferences
 import com.ermao.library.shared.modules.reader.ReaderReadingMode
+import com.ermao.library.shared.modules.reader.ReaderSettingsCatalog
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 @Composable
 internal fun ReaderAutoSheet(
-    owner: ReaderReadingComfort, preferences: ReaderPreferences, speaking: Boolean,
-    apply: suspend (ReaderPreferences) -> Boolean, start: () -> Unit, parent: Int?, dismiss: () -> Unit,
+    preferences: ReaderPreferences, comic: Boolean, active: Boolean, speaking: Boolean,
+    initialScrolling: Boolean, initialSeconds: Int, initialSpeed: Int,
+    apply: suspend (ReaderPreferences) -> Boolean, start: (Boolean, Int, Int) -> Unit, parent: Int?, dismiss: () -> Unit,
 ) {
-    val current by owner.state.collectAsStateWithLifecycle()
-    val active = current.auto != AutoReading.Off
-    var scrolling by remember(owner) { mutableStateOf(if (active) current.scrolling else preferences.scrolls()) }
-    var seconds by remember(owner) { mutableStateOf(current.seconds) }
-    var speed by remember(owner) { mutableStateOf(current.speed.roundToInt()) }
+    var scrolling by remember { mutableStateOf(initialScrolling) }
+    var seconds by remember { mutableStateOf(initialSeconds) }
+    var speed by remember { mutableStateOf(initialSpeed) }
+    val speedRange = remember(comic) {
+        if (comic) ReaderSettingsCatalog.androidSettings.first { it.id == "comicScrollSpeed" }.let {
+            it.minimum.toInt()..it.maximum.toInt()
+        } else 1..150
+    }
     var applying by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val amount = if (scrolling) speed else seconds
@@ -77,13 +79,15 @@ internal fun ReaderAutoSheet(
         if (!applying) return@LaunchedEffect
         if (speaking) { applying = false; return@LaunchedEffect }
         val flow = if (scrolling) ReaderReadingMode.ContinuousScroll else ReaderReadingMode.Paged
-        if (preferences.epub.flow != flow && !apply(preferences.copy(epub = preferences.epub.copy(flow = flow)))) {
+        val next = if (comic) preferences.copy(comic = preferences.comic.copy(
+            flow = flow, turnSeconds = seconds, scrollSpeed = speed,
+        )) else preferences.copy(epub = preferences.epub.copy(flow = flow))
+        if (next != preferences && !apply(next)) {
             failed = true
             applying = false
             return@LaunchedEffect
         }
-        start()
-        owner.start(scrolling, seconds, speed.toFloat())
+        start(scrolling, seconds, speed)
     }
     ReaderActionSheet(stringResource(R.string.reader_comfort_auto), dismiss, parent,
         R.string.reader_auto_close, "reader-auto-close") {
@@ -103,7 +107,7 @@ internal fun ReaderAutoSheet(
                 ReaderSettingLine(if (scrolling) "autoSpeed" else "autoInterval", label, true, 178.dp) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
                         ReaderPanelIconButton(stringResource(R.string.reader_auto_less), Icons.Default.Remove,
-                            Modifier.testTag("reader-auto-less"), enabled = amount > 1) {
+                            Modifier.testTag("reader-auto-less"), enabled = amount > (if (scrolling) speedRange.first else 1)) {
                             if (scrolling) speed-- else seconds--
                         }
                         val value = java.text.NumberFormat.getIntegerInstance().format(amount)
@@ -112,7 +116,7 @@ internal fun ReaderAutoSheet(
                             style = WarmPageThemeValues.typography.label, fontSize = Metrics.SettingValueSize.sp,
                             color = colors.textPrimary, textAlign = TextAlign.Center)
                         ReaderPanelIconButton(stringResource(R.string.reader_auto_more), Icons.Default.Add,
-                            Modifier.testTag("reader-auto-more"), enabled = amount < (if (scrolling) 150 else 120)) {
+                            Modifier.testTag("reader-auto-more"), enabled = amount < (if (scrolling) speedRange.last else 120)) {
                             if (scrolling) speed++ else seconds++
                         }
                     }
@@ -122,7 +126,7 @@ internal fun ReaderAutoSheet(
                     if (scrolling) {
                         ReaderSlider(speed.toFloat(), { speed = it.roundToInt() }, null, true,
                             Modifier.fillMaxWidth().semantics { contentDescription = label }.testTag("reader-comfort-rate"),
-                            valueRange = 1f..150f, compact = true)
+                            valueRange = speedRange.first.toFloat()..speedRange.last.toFloat(), compact = true)
                     } else {
                         ReaderChoiceRow(
                             options = listOf(5, 10, 15, 20, 30).map { value ->
@@ -158,26 +162,27 @@ internal fun ReaderAutoSheet(
 }
 
 @Composable
-internal fun ReaderAutoBar(owner: ReaderReadingComfort, state: ReaderComfortState, adjust: () -> Unit) {
-    val running = state.auto == AutoReading.Running
-    var remaining by remember(owner, running, state.seconds) { mutableStateOf(owner.remainingMs()) }
-    LaunchedEffect(owner, running, state.scrolling, state.seconds) {
-        while (running && !state.scrolling) {
-            remaining = owner.remainingMs()
+internal fun ReaderAutoBar(
+    playback: AutoReading, scrolling: Boolean, seconds: Int, remainingMs: () -> Long,
+    toggle: () -> Unit, adjust: () -> Unit, stop: () -> Unit,
+) {
+    val running = playback == AutoReading.Running
+    var remaining by remember(playback, seconds) { mutableStateOf(remainingMs()) }
+    LaunchedEffect(playback, scrolling, seconds) {
+        while (running && !scrolling) {
+            remaining = remainingMs()
             delay(100)
         }
     }
     Column(Modifier.fillMaxWidth().testTag("reader-auto-bar")) {
-        if (!state.scrolling) LinearProgressIndicator(progress = { 1f - remaining / (state.seconds * 1000f) },
+        if (!scrolling) LinearProgressIndicator(progress = { 1f - remaining / (seconds * 1000f) },
             modifier = Modifier.fillMaxWidth().height(2.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             AutoBarAction("toggle", if (running) Icons.Default.Pause else Icons.Default.PlayArrow,
                 if (running) R.string.reader_auto_pause else R.string.reader_auto_resume,
-                if (running) R.string.reader_comfort_pause else R.string.reader_comfort_resume) {
-                if (running) owner.pause() else owner.start()
-            }
+                if (running) R.string.reader_comfort_pause else R.string.reader_comfort_resume, toggle)
             AutoBarAction("adjust", Icons.Default.Tune, R.string.reader_auto_adjust, onClick = adjust)
-            AutoBarAction("stop", Icons.Default.Stop, R.string.reader_auto_end, R.string.reader_comfort_stop, owner::stop)
+            AutoBarAction("stop", Icons.Default.Stop, R.string.reader_auto_end, R.string.reader_comfort_stop, stop)
         }
     }
 }

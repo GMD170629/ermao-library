@@ -135,6 +135,7 @@ internal fun ReaderBookmarkList(
     onJump: (String) -> Unit,
     onRename: (String, String) -> Boolean,
     onRemove: (String) -> Unit,
+    comicPage: Int? = null,
     action: @Composable () -> Unit,
 ) {
     val theme = WarmPageThemeValues
@@ -161,18 +162,22 @@ internal fun ReaderBookmarkList(
             ReaderPanelEmpty(Icons.Outlined.Search, R.string.reader_notes_no_bookmarks)
         }
         itemsIndexed(filtered, key = { _, item -> item.first.id }) { index, (bookmark, quote) ->
-            Column(Modifier.fillMaxWidth().readerGroupSurface(index == 0, index == filtered.lastIndex)) {
+            val page = bookmark.comicPage?.pageIndex
+            val active = page != null && comicPage == page
+            val number = page?.let { stringResource(R.string.reader_comic_page, it + 1) }
+            val title = if (number != null) bookmark.comicName ?: number else bookmark.label
+            Column(Modifier.fillMaxWidth().readerGroupSurface(index == 0, index == filtered.lastIndex, active)) {
                 if (index > 0) ReaderSettingDivider()
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Row(
-                        Modifier.weight(1f).clickable { onJump(bookmark.id) }
+                        Modifier.weight(1f).clickable { onJump(bookmark.id) }.semantics { if (page != null) selected = active }
                             .heightIn(min = Metrics.SettingRowHeight.dp).padding(theme.spacing.oneAndHalf),
                         horizontalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf),
                     ) {
                         Icon(Icons.Outlined.Bookmark, null, Modifier.padding(top = 2.dp).size(Metrics.SettingIconSize.dp),
-                            tint = theme.colors.textSecondary)
+                            tint = if (active) theme.colors.actionAccent else theme.colors.textSecondary)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(theme.spacing.half)) {
-                            Text(bookmark.label, style = theme.typography.callout, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(title, style = theme.typography.callout, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             val excerpt = quote.trim().takeUnless { it.isEmpty() || it == bookmark.label.trim() }
                             if (excerpt != null) Text(excerpt, style = theme.typography.label,
                                 color = theme.colors.textSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -183,12 +188,12 @@ internal fun ReaderBookmarkList(
                                 it == bookmark.label || it == excerpt
                             }
                             val progress = stringResource(R.string.reader_progress_percent, bookmark.displayPercent.toInt())
-                            Text(listOfNotNull(chapter, progress, date).joinToString(" · "),
+                            Text(listOfNotNull(number?.takeUnless { it == title }, chapter, progress, date).joinToString(" · "),
                                 style = theme.typography.caption, color = theme.colors.textSecondary)
                         }
                     }
-                    if (tools != null) ReaderPanelIconButton(
-                        stringResource(R.string.reader_notes_bookmark_rename), Icons.Default.Edit,
+                    if (tools != null || page != null) ReaderPanelIconButton(
+                        stringResource(if (page != null) R.string.reader_comic_bookmark_rename else R.string.reader_notes_bookmark_rename), Icons.Default.Edit,
                     ) { editing = bookmark }
                     ReaderPanelIconButton(stringResource(R.string.reader_bookmark_remove), Icons.Default.Delete) {
                         onRemove(bookmark.id)
@@ -198,14 +203,16 @@ internal fun ReaderBookmarkList(
         }
     }
     editing?.let { bookmark ->
-        var name by remember(bookmark) { mutableStateOf(bookmark.label) }
+        val comic = bookmark.comicPage != null
+        var name by remember(bookmark) { mutableStateOf(if (comic) bookmark.comicName.orEmpty() else bookmark.label) }
         var failed by remember { mutableStateOf(false) }
-        ReaderActionSheet(stringResource(R.string.reader_notes_bookmark_rename), { editing = null }, R.string.reader_notes) {
+        ReaderActionSheet(stringResource(if (comic) R.string.reader_comic_bookmark_rename else R.string.reader_notes_bookmark_rename),
+            { editing = null }, if (comic) R.string.reader_bookmarks else R.string.reader_notes) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
                 OutlinedTextField(name, { name = it; failed = false }, Modifier.fillMaxWidth(), singleLine = true, isError = failed,
-                    label = { Text(stringResource(R.string.reader_notes_bookmark_label)) },
+                    label = { Text(stringResource(if (comic) R.string.reader_comic_bookmark_name else R.string.reader_notes_bookmark_label)) },
                     supportingText = { if (failed) Text(stringResource(R.string.reader_notes_failure)) })
-                ReaderPanelTool(R.string.reader_notes_save, Icons.Outlined.Save, enabled = name.isNotBlank()) {
+                ReaderPanelTool(if (comic) R.string.reader_comic_bookmark_save else R.string.reader_notes_save, Icons.Outlined.Save, enabled = name.isNotBlank()) {
                     if (onRename(bookmark.id, name)) editing = null else failed = true
                 }
             }

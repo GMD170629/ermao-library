@@ -583,8 +583,9 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     @Published private(set) var visit: ErmaoShared.ReaderVisitState
     @Published private(set) var selectedAnchorID: String?
     @Published var footnote: IosReaderFootnote?
-    @Published var endReached = false
     @Published var volumes: IosReaderVolumes?
+    var turningVolume = false
+    private var volumeDrag: (point: CGPoint, time: TimeInterval, previous: Bool, next: Bool)?
 
     func loadVolumes() async {
         guard let volumes, volumes.list == nil else { return }
@@ -774,7 +775,12 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
             let saved = try? await progressStore.load(resourceId: resourceID)
             let initial: Locator?
             if let initialTarget {
-                if let target = initialTarget as? ErmaoShared.ReaderNavigationTargetChapter {
+                if let edge = initialTarget as? ErmaoShared.ReaderNavigationTargetVolumeEdge {
+                    guard let link = edge.atEnd ? publication.readingOrder.last : publication.readingOrder.first,
+                          let base = await publication.locate(link) else { throw IosReaderFailure(code: .locationRestoreFailed) }
+                    initial = Locator(href: base.href, mediaType: base.mediaType, title: base.title,
+                                      locations: .init(progression: edge.atEnd ? 1 : 0))
+                } else if let target = initialTarget as? ErmaoShared.ReaderNavigationTargetChapter {
                     let matches = navigation.filter {
                         $0.navigationKey == target.navigationKey &&
                             $0.href?.isEmpty == false
@@ -940,15 +946,33 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
                 if result == "boundary" { return await self.navigateAdjacentScrollResource(direction, navigator: navigator) }
                 return false
             }
+            let moved: Bool
             switch direction {
-            case .previous: return await navigator.goBackward(options: self.navigationOptions)
-            case .next:
-                let moved = await navigator.goForward(options: self.navigationOptions)
-                if !moved && !self.visit.consulting { self.endReached = true }
-                return moved
+            case .previous: moved = await navigator.goBackward(options: self.navigationOptions)
+            case .next: moved = await navigator.goForward(options: self.navigationOptions)
             default: return false
             }
+            if moved { return true }
+            return await self.turnVolume(forward: direction == .next)
         }
+    }
+
+    func atVolumeEdge(forward: Bool) -> Bool {
+        guard let navigator, let viewport = navigator.viewport,
+              let resource = forward ? viewport.resources.last : viewport.resources.first,
+              let index = navigator.publication.readingOrder.firstIndexWithHREF(resource.href) else { return false }
+        return forward
+            ? index == navigator.publication.readingOrder.count - 1 && resource.progression.upperBound >= 1
+            : index == 0 && resource.progression.lowerBound <= 0
+    }
+
+    private func turnVolume(forward: Bool) async -> Bool {
+        guard let volumes, !turningVolume, !visit.consulting, atVolumeEdge(forward: forward) else { return false }
+        await loadVolumes()
+        guard !Task.isCancelled, phase == .reading, !visit.consulting, atVolumeEdge(forward: forward),
+              let volume = forward ? volumes.next : volumes.previous else { return false }
+        volumes.choose(volume, target: ErmaoShared.ReaderNavigationTargetVolumeEdge(atEnd: !forward))
+        return turningVolume
     }
 
     private func advanceScrollViewport(
@@ -1023,9 +1047,8 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         guard let href = navigator.currentLocation?.href,
               let currentIndex = readingOrder.firstIndexWithHREF(href) else { return false }
         let targetIndex = currentIndex + (direction == .next ? 1 : -1)
-        if targetIndex >= readingOrder.count && !visit.consulting { endReached = true }
-        guard readingOrder.indices.contains(targetIndex),
-              let base = await navigator.publication.locate(readingOrder[targetIndex]) else { return false }
+        guard readingOrder.indices.contains(targetIndex) else { return await turnVolume(forward: direction == .next) }
+        guard let base = await navigator.publication.locate(readingOrder[targetIndex]) else { return false }
         let progression = ErmaoShared.ReaderNavigationPolicy.shared.adjacentResourceProgression(direction: direction)
         let target = Locator(
             href: base.href,
@@ -1352,10 +1375,30 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
 
     private func installControlNavigator(_ navigator: EPUBNavigatorViewController) {
         navigator.delegate = self
-        controlInputToken = navigator.addObserver(.drag(onStart: { [weak self] _ in
+        controlInputToken = navigator.addObserver(.drag(onStart: { [weak self] event in
             guard let self, self.activeControlPanel == nil, self.navigator?.currentSelection == nil else { return false }
             self.comfort?.pause()
             self.beginUserNavigation()
+            self.volumeDrag = (event.location, ProcessInfo.processInfo.systemUptime, self.atVolumeEdge(forward: false), self.atVolumeEdge(forward: true))
+            return false
+        }, onEnd: { [weak self] event in
+            guard let self, let drag = self.volumeDrag else { return false }
+            self.volumeDrag = nil
+            guard let navigator = self.navigator, navigator.currentSelection == nil, self.activeControlPanel == nil else { return false }
+            let vertical = navigator.presentation.scroll && self.preferences.writingMode != .vertical
+            let dx = event.location.x - drag.point.x
+            let dy = event.location.y - drag.point.y
+            guard let direction = ErmaoShared.ReaderVolumeSwipe.shared.direction(
+                along: Double(vertical ? dy : dx), across: Double(vertical ? dx : dy),
+                elapsedMs: (ProcessInfo.processInfo.systemUptime - drag.time) * 1000,
+                rtl: !vertical && self.preferences.readingProgression == .rtl
+            ) else { return false }
+            let forward = direction == .next
+            guard forward ? drag.next : drag.previous else { return false }
+            Task { [weak self] in _ = await self?.turnVolume(forward: forward) }
+            return false
+        }, onCancel: { [weak self] _ in
+            self?.volumeDrag = nil
             return false
         }))
         self.navigator = navigator
@@ -1659,8 +1702,8 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         phase = .closed
     }
 
-    func flushProgress() async {
-        await progressCapture.flush()
+    func flushProgress(waitForSynchronization: Bool = true) async {
+        await progressCapture.flush(waitForSynchronization: waitForSynchronization)
     }
 
     private func mergedNavigation() throws -> [IosReaderTocEntry] {
@@ -1856,7 +1899,6 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         chapterProbe?.cancel()
         heldLocator = nil
         selectedAnchorID = nil
-        endReached = false
         journey.userMoved()
         if speech?.active == true {
             followsSpeech = false

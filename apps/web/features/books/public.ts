@@ -11,3 +11,4 @@ export {
   resumeResourceForBook,
   type BookReadingStatus
 } from './model/book-action-menu';
+export { bookContentRanks } from './model/book-contents';

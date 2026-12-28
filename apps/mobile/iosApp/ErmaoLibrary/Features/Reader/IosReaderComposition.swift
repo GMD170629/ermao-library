@@ -265,7 +265,8 @@ final class IosReaderComposition: ObservableObject {
     fileprivate func bootstrap(
         _ request: IosReaderLaunchRequest,
         streamDescriptor: DownloadDescriptor? = nil,
-        comicPassword: String? = nil
+        comicPassword: String? = nil,
+        preparedCover: ErmaoShared.ComicVolumeOpening? = nil
     ) async throws -> IosReaderSession {
         let namespace = ErmaoShared.PublicKt.createReaderSyncNamespace(
             serverIdentity: request.context.serverIdentity,
@@ -273,7 +274,8 @@ final class IosReaderComposition: ObservableObject {
             authorizationVersion: request.context.authorizationVersion
         )
         let profile = readerProfile(request.context)
-        let gateway = IosCompositionKt.createIosReaderBootstrapGateway(cookieStore: cookieStore)
+        let upstream = IosCompositionKt.createIosReaderBootstrapGateway(cookieStore: cookieStore)
+        let gateway = preparedCover?.bootstrapGateway(fallback: upstream) ?? upstream
         var launchArtifact: CompletedDownloadFile?
         if let recordID = request.managedDownloadRecordID {
             guard let artifact = try await completedDownloads.completedFile(
@@ -482,6 +484,9 @@ final class IosReaderComposition: ObservableObject {
                 bookID: request.bookID, resourceID: request.resourceID, access: onlineBootstrap?.comicAccess,
                 localDirection: localDirection
             )
+            let pageServer = source is ErmaoShared.RemoteComicReaderSource
+                ? IosCompositionKt.createIosComicPageServerPort(cookieStore: cookieStore, profile: profile)
+                : nil
             return IosComicReaderSession(
                 resourceID: source.resourceId,
                 displayTitle: source.displayTitle,
@@ -503,12 +508,7 @@ final class IosReaderComposition: ObservableObject {
                 publishProgressUpdate: { ReaderProgressPresentationCenter.shared.publish($0) },
                 deviceIdentity: deviceIdentity,
                 remoteSource: source as? ErmaoShared.RemoteComicReaderSource,
-                comicPageServer: source is ErmaoShared.RemoteComicReaderSource
-                    ? IosCompositionKt.createIosComicPageServerPort(
-                        cookieStore: cookieStore,
-                        profile: profile
-                    )
-                    : nil
+                comicPageServer: pageServer.map { server in preparedCover?.pageServer(fallback: server) ?? server }
             )
         }
         if exactSourceFormat.readerFormat == .comic {
@@ -556,11 +556,33 @@ final class IosReaderComposition: ObservableObject {
             let denied = (result as? ErmaoShared.ReaderBootstrapResultFailure)?.recoverable == false
             let copies = downloads?.records.filter { $0.namespace == request.context.namespaceKey }
                 .compactMap(\.verifiedSharedArtifact) ?? []
-            let volumes = ErmaoShared.ComicVolumeNavigation(
+            var volumes = ErmaoShared.ComicVolumeNavigation(
                 namespace: request.context.downloadRequestContext.namespace_, bookId: request.bookID,
                 resourceId: request.resourceID, available: denied ? [] : onlineBootstrap?.availableResources,
                 artifacts: copies
             )
+            if volumes.offline {
+                volumes = volumes.withOfflineOrder(snapshot: navigationCache.volumeSnapshot(request.context, key: volumes.snapshotKey))
+            } else {
+                navigationCache.saveVolumeSnapshot(volumes.snapshot(), context: request.context, key: volumes.snapshotKey)
+            }
+            comic.prepareCover = { [cookieStore] resourceID, variant in
+                let target = ErmaoShared.ReaderBootstrapRequest(
+                    profile: profile, namespace: namespace, resourceId: resourceID, comicPassword: nil
+                )
+                let cover = ErmaoShared.ComicVolumeOpening(request: target, bookId: request.bookID, variant: variant)
+                let task = Task {
+                    do {
+                        let server = IosCompositionKt.createIosComicPageServerPort(cookieStore: cookieStore, profile: profile)
+                        try await cover.prepare(gateway: upstream, server: server)
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        Self.logger.debug("reader_volume_cover_unavailable \(String(describing: error))")
+                    }
+                }
+                return (cover, task)
+            }
             await comic.bindVolumes(volumes, clientID: localIdentity.clientId)
             try Task.checkCancellation()
             comic.bookTitle = onlineBootstrap?.book.title ??
@@ -792,6 +814,7 @@ final class IosReaderBootstrapHost: ObservableObject {
     private var request: IosReaderLaunchRequest
     private var volumeTask: Task<Void, Never>?
     private var preparingVolume = false
+    private var preparedCover: ErmaoShared.ComicVolumeOpening?
     private var comicPassword: String?
     private var layoutReader: IosReflowableReaderSession?
     var rejectedPassword: Bool { comicPassword != nil }
@@ -886,7 +909,7 @@ final class IosReaderBootstrapHost: ObservableObject {
 
     private func open(_ request: IosReaderLaunchRequest) async throws {
         let session = try await composition.bootstrap(
-            request, streamDescriptor: streamDescriptor, comicPassword: comicPassword
+            request, streamDescriptor: streamDescriptor, comicPassword: comicPassword, preparedCover: preparedCover
         )
         if Task.isCancelled {
             await close(session)
@@ -896,7 +919,7 @@ final class IosReaderBootstrapHost: ObservableObject {
             await close(session)
             throw CancellationError()
         }
-        if request.managedDownloadRecordID != nil {
+        if preparingVolume || request.managedDownloadRecordID != nil {
             let phase: IosReaderSessionPhase
             switch session {
             case .reflowable(let value): await value.open(); phase = value.phase
@@ -911,16 +934,12 @@ final class IosReaderBootstrapHost: ObservableObject {
                 await close(session)
                 throw CancellationError()
             }
-            if case .failed(let code) = phase { throw IosReaderFailure(code: code) }
-        }
-        if !preparingVolume, case .reflowable(let reader) = session { attachVolumes(to: reader) }
-        if case .comic(let comic) = session {
-            comic.switchVolume = { [weak self, weak comic] volume, fromStart in
-                guard let self, let comic else { return }
-                await self.changeVolume(from: comic, to: volume, fromStart: fromStart)
+            if case .failed(let code) = phase {
+                await close(session)
+                throw IosReaderFailure(code: code)
             }
         }
-        if case .reflowable(let reader) = session { bindImageBook(reader) }
+        if !preparingVolume { attachNavigation(to: session) }
         state = .ready(session)
     }
 
@@ -948,58 +967,85 @@ final class IosReaderBootstrapHost: ObservableObject {
         }
     }
 
-    private func changeVolume(from current: IosComicReaderSession, to volume: ErmaoShared.ComicVolume, fromStart: Bool) async {
-        guard !closed, case .ready(.comic(let visible)) = state, visible === current,
-              let navigation = current.volumes,
-              volume.resourceId == navigation.previous?.resourceId || volume.resourceId == navigation.next?.resourceId,
-              let downloads = composition.downloads, downloads.isCurrent(request.context) else { return }
-        let record = navigation.offline ? downloads.records.first {
-            $0.namespace == request.context.namespaceKey && $0.resourceID == volume.resourceId &&
-                $0.verifiedSharedArtifact?.localReference == volume.artifact?.localReference
-        } : nil
-        let target = volume.target(fromStart: fromStart).map { ErmaoShared.PublicKt.encodeReaderLaunchTarget(target: $0) }
-        state = .loading
-        await close(.comic(current))
-        guard !closed, downloads.isCurrent(request.context) else { return }
-        request = IosReaderLaunchRequest(
-            context: request.context, bookID: request.bookID, resourceID: volume.resourceId,
-            displayTitle: volume.title, managedDownloadRecordID: record?.id, initialTargetPayload: target
-        )
-        localRequest = nil
-        comicPassword = nil
-        streamDescriptor = nil
-        missingArtifactRebuildAttempted = false
-        started = false
-        await start()
+    private func attachNavigation(to session: IosReaderSession) {
+        switch session {
+        case .reflowable(let reader):
+            attachVolumes(to: reader)
+            bindImageBook(reader)
+        case .comic(let reader):
+            reader.openVolume = { [weak self, weak reader] volume, forward in
+                guard let self, let reader, case .ready(.comic(let active)) = state, reader === active,
+                      let volumes = reader.volumes, volumes.ordered.contains(where: { $0.resourceId == volume.resourceId }),
+                      let downloads = composition.downloads, downloads.isCurrent(request.context) else { return false }
+                let local = volume.artifact.flatMap { copy in
+                    downloads.records.first {
+                        $0.namespace == request.context.namespaceKey && $0.resourceID == volume.resourceId &&
+                            $0.verifiedSharedArtifact?.localReference == copy.localReference
+                    }
+                }
+                guard !volumes.offline || local != nil else { return false }
+                let payload = forward.map {
+                    ErmaoShared.PublicKt.encodeReaderLaunchTarget(target: ErmaoShared.ReaderNavigationTargetVolumeEdge(atEnd: !$0))
+                }
+                return changeVolume(to: IosReaderLaunchRequest(
+                    context: request.context, bookID: request.bookID, resourceID: volume.resourceId,
+                    displayTitle: volume.title, managedDownloadRecordID: local?.id, initialTargetPayload: payload
+                ))
+            }
+        case .pdf: break
+        }
     }
-
 
     private func attachVolumes(to reader: IosReflowableReaderSession) {
         guard reader.supportsTextDirectionPreferences, !request.bookID.isEmpty,
               let client = composition.contentClient as? any ReaderVolumeProviding,
               let downloads = composition.downloads else { return }
         reader.volumes = IosReaderVolumes(request: request, client: client, downloads: downloads,
-            cache: composition.navigationCache, open: { [weak self] target in self?.changeVolume(to: target) },
+            cache: composition.navigationCache, open: { [weak self] target in _ = self?.changeVolume(to: target) },
             cancel: { [weak self] in self?.volumeTask?.cancel() })
     }
 
-    private func changeVolume(to target: IosReaderLaunchRequest) {
+    private func changeVolume(to target: IosReaderLaunchRequest) -> Bool {
         guard !closed, volumeTask == nil, target.context.namespaceKey == request.context.namespaceKey,
-              target.bookID == request.bookID || target.noteID != nil, case .ready(.reflowable(let current)) = state,
-              current.volumes != nil || target.noteID != nil else { return }
-        let volumes = current.volumes
-        volumes?.switching = target.resourceID
-        volumes?.switchFailed = false
+              target.bookID == request.bookID || target.noteID != nil, case .ready(let current) = state,
+              target.resourceID != request.resourceID else { return false }
+        let edge = ErmaoShared.PublicKt.decodeReaderLaunchTarget(payload: target.initialTargetPayload)
+            as? ErmaoShared.ReaderNavigationTargetVolumeEdge
+        let automatic: Bool
+        switch current {
+        case .reflowable(let reader):
+            guard reader.volumes != nil || target.noteID != nil else { return false }
+            if edge == nil { reader.volumes?.switching = target.resourceID }
+            reader.volumes?.switchFailed = false
+            reader.turningVolume = true
+            automatic = reader.comfort?.auto == .running
+        case .comic(let reader):
+            reader.switchingVolume = true
+            automatic = reader.auto == .running
+        case .pdf: return false
+        }
         let candidate = composition.makeHost(request: target)
         candidate.preparingVolume = true
+        if case .comic(let reader) = current, edge?.atEnd == false, target.managedDownloadRecordID == nil,
+           reader.nextCover?.request.resourceId == target.resourceID {
+            candidate.preparedCover = reader.nextCover
+        }
         volumeTask = Task { [weak self] in
             guard let self else { return }
             defer {
-                volumes?.switching = nil
+                if case .reflowable(let reader) = current {
+                    reader.volumes?.switching = nil
+                    reader.turningVolume = false
+                }
+                if case .comic(let reader) = current { reader.switchingVolume = false }
                 volumeTask = nil
             }
             do {
-                try await candidate.prepareReaderLaunch()
+                if target.managedDownloadRecordID == nil {
+                    try await candidate.prepareReaderLaunch()
+                } else {
+                    try await candidate.open(target)
+                }
                 await withTaskCancellationHandler {
                     await candidate.transitionTask?.value
                 } onCancel: {
@@ -1007,29 +1053,55 @@ final class IosReaderBootstrapHost: ObservableObject {
                 }
                 try Task.checkCancellation()
                 guard !closed, composition.downloads?.isCurrent(target.context) == true,
-                      case .ready(.reflowable(let ready)) = candidate.state, ready.phase == .reading
-                else { throw IosReaderFailure(code: .readFailed) }
-                current.speech?.stop()
-                await current.flushProgress()
+                      case .ready(let next) = candidate.state else { throw IosReaderFailure(code: .readFailed) }
+                switch (current, next) {
+                case (.reflowable(let old), .reflowable(let ready)) where ready.phase == .reading:
+                    old.speech?.stop()
+                    await old.flushProgress(waitForSynchronization: false)
+                    guard old.phase == .reading, !automatic || old.comfort?.auto == .running else { throw CancellationError() }
+                    if let edge, !old.atVolumeEdge(forward: !edge.atEnd) { throw CancellationError() }
+                case (.comic(let old), .comic(let ready)) where ready.phase == .reading:
+                    await ready.setLandscape(old.isLandscape)
+                    guard await ready.navigator?.prepareCurrentPresentation() == true else { throw IosReaderFailure(code: .readFailed) }
+                    await old.flushProgress(waitForSynchronization: false)
+                    guard old.phase == .reading, !automatic || old.auto == .running else { throw CancellationError() }
+                    if let edge, old.navigator?.atVolumeEdge(forward: !edge.atEnd) != true { throw CancellationError() }
+                default: throw IosReaderFailure(code: .readFailed)
+                }
                 try Task.checkCancellation()
                 guard !closed, composition.downloads?.isCurrent(target.context) == true else { throw CancellationError() }
                 request = target
                 localRequest = candidate.localRequest
                 missingArtifactRebuildAttempted = candidate.missingArtifactRebuildAttempted
-                streamDescriptor = nil
+                streamDescriptor = candidate.streamDescriptor
+                comicPassword = nil
                 candidate.state = .loading
                 candidate.closed = true
-                attachVolumes(to: ready)
-                state = .ready(.reflowable(ready))
-                await close(.reflowable(current))
+                attachNavigation(to: next)
+                state = .ready(next)
+                if case .comic(let ready) = next {
+                    ready.recordVolumeArrival()
+                    if automatic { ready.start() }
+                } else if automatic, case .reflowable(let old) = current, case .reflowable(let ready) = next,
+                          let comfort = old.comfort {
+                    ready.comfort?.seconds = comfort.seconds
+                    ready.comfort?.speed = comfort.speed
+                    ready.comfort?.start()
+                }
+                await close(current)
             } catch {
                 await candidate.shutdown()
                 if !Task.isCancelled, !closed {
-                    if target.noteID != nil { current.textTools?.feedback(String(localized: "reader.notes.unknown_note")) }
-                    else { volumes?.switchFailed = true }
+                    if case .comic(let reader) = current, automatic, reader.auto == .running { reader.stop() }
+                    if case .reflowable(let reader) = current {
+                        if automatic, reader.comfort?.auto == .running { reader.comfort?.stop() }
+                        if target.noteID != nil { reader.textTools?.feedback(String(localized: "reader.notes.unknown_note")) }
+                        else if edge == nil { reader.volumes?.switchFailed = true }
+                    }
                 }
             }
         }
+        return true
     }
 
     private func close(_ session: IosReaderSession) async {
@@ -1205,6 +1277,7 @@ struct IosReaderBootstrapView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @StateObject private var host: IosReaderBootstrapHost
+    @Environment(\.colorScheme) private var colorScheme
     @State private var archivePassword = ""
     @FocusState private var passwordFocused: Bool
 
@@ -1261,22 +1334,7 @@ struct IosReaderBootstrapView: View {
                     IosPdfReaderView(session: value, onRetry: { Task { await host.retry() } })
                 }
             case .failure(.comicArchiveEncrypted):
-                VStack(spacing: 16) {
-                    Image(systemName: "lock").font(.largeTitle)
-                    Text("reader.comic.unlock").font(.headline)
-                    Text(LocalizedStringKey(host.rejectedPassword ? "reader.comic.password.error" : "reader.comic.password.hint"))
-                        .multilineTextAlignment(.center)
-                    SecureField("reader.comic.password", text: $archivePassword)
-                        .focused($passwordFocused).textFieldStyle(.roundedBorder)
-                        .accessibilityIdentifier("comic-password")
-                        .onSubmit { unlock() }
-                    Button("reader.comic.unlock", action: unlock)
-                        .buttonStyle(.borderedProminent).disabled(archivePassword.isEmpty)
-                        .accessibilityIdentifier("comic-unlock")
-                    Button("common.close") { dismiss() }
-                }
-                .padding(24)
-                .onAppear { passwordFocused = true }
+                archiveUnlock
             case .failure(let code):
                 VStack(spacing: 16) {
                     Image(systemName: "exclamationmark.triangle").font(.largeTitle)
@@ -1292,6 +1350,35 @@ struct IosReaderBootstrapView: View {
         }
         .task { await host.start() }
         .onDisappear { Task { await host.shutdown() } }
+    }
+
+    private var archiveUnlock: some View {
+        let theme = IosReaderPreferences().resolvedTheme(for: colorScheme == .dark ? .dark : .light)
+        let palette = ReaderPalette(theme: theme)
+        return VStack(spacing: .space2) {
+            SecureField("reader.comic.password", text: $archivePassword)
+                .focused($passwordFocused).textFieldStyle(.roundedBorder)
+                .accessibilityIdentifier("comic-password")
+                .onSubmit { unlock() }
+            Text(LocalizedStringKey(host.rejectedPassword ? "reader.comic.password.error" : "reader.comic.password.hint"))
+                .font(.footnote).foregroundStyle(host.rejectedPassword ? palette.danger : palette.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            ReaderActionRow(palette: palette) {
+                Button("reader.comic.cancel", systemImage: "xmark") { dismiss() }
+                Button("reader.comic.unlock", systemImage: "lock.open", action: unlock)
+                    .disabled(archivePassword.isEmpty)
+                    .accessibilityIdentifier("comic-unlock")
+            }
+        }
+        .padding()
+        .readerActionSheet("reader.comic.unlock", palette: palette, onClose: { dismiss() })
+        .background(palette.surface)
+        .clipShape(RoundedRectangle(cornerRadius: .space2))
+        .frame(maxWidth: 480)
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(palette.background.ignoresSafeArea())
+        .onAppear { passwordFocused = true }
     }
 
     private func unlock() {

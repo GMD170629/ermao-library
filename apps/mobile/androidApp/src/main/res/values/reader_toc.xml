@@ -30,8 +30,6 @@
     <string name="reader_toc_next_page">Preview next page</string>
     <string name="reader_toc_previous">Previous volume</string>
     <string name="reader_toc_next">Next volume</string>
-    <string name="reader_toc_read_next">Read next volume</string>
-    <string name="reader_toc_stay">Stay in this volume</string>
     <string name="reader_toc_work">Whole work</string>
     <string name="reader_toc_current_volume">Current volume</string>
     <string name="reader_toc_offline">On device</string>

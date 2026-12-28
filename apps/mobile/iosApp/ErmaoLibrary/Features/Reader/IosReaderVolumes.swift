@@ -254,11 +254,9 @@ private struct VolumePreparation: View {
     }
 }
 
-struct IosReaderVolumePrompts: View {
+struct IosReaderVolumeSwitchStatus: View {
     @ObservedObject var volumes: IosReaderVolumes
-    let atEnd: Bool
     let palette: ReaderPalette
-    @State private var prompt = false
 
     var body: some View {
         VStack {
@@ -271,28 +269,6 @@ struct IosReaderVolumePrompts: View {
                 }.padding(.horizontal).background(palette.surface, in: Capsule())
             }
         }
-        .task(id: atEnd) {
-            guard atEnd else { prompt = false; return }
-            await volumes.load()
-            if !Task.isCancelled, volumes.next != nil { prompt = true }
-        }
         .alert("reader.toc.volume_failed", isPresented: $volumes.switchFailed) { Button("common.ok") {} }
-        .sheet(isPresented: $prompt) {
-            if let next = volumes.next {
-                VStack(spacing: 16) {
-                    HStack {
-                        Text(next.title).font(.headline)
-                        VolumePreparation(downloads: volumes.downloads, request: volumes.request, id: next.id)
-                    }
-                    ReaderActionRow(palette: palette) {
-                        Button("reader.toc.stay", systemImage: "xmark", role: .cancel) { prompt = false }
-                        Button("reader.toc.read_next", systemImage: "book") { prompt = false; volumes.choose(next) }
-                            .buttonStyle(PanelActionStyle(palette: palette, prominent: true))
-                    }
-                }.padding()
-                    .readerActionSheet("reader.toc.read_next", palette: palette)
-                    .presentationDetents([.medium])
-            }
-        }
     }
 }

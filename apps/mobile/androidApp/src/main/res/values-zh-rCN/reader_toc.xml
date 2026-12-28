@@ -30,8 +30,6 @@
     <string name="reader_toc_next_page">查阅下一页</string>
     <string name="reader_toc_previous">上一卷</string>
     <string name="reader_toc_next">下一卷</string>
-    <string name="reader_toc_read_next">继续读下一卷</string>
-    <string name="reader_toc_stay">留在当前卷</string>
     <string name="reader_toc_work">整部作品</string>
     <string name="reader_toc_current_volume">当前卷</string>
     <string name="reader_toc_offline">已离线</string>

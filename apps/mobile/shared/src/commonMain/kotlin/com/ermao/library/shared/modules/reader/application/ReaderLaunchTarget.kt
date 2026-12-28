@@ -32,7 +32,7 @@ fun decodeReaderLaunchTarget(payload: String?): ReaderNavigationTarget? {
             is ReaderNavigationTarget.Comic -> target.takeIf {
                 it.pageIndex >= 0 && it.resourceHref.isNotBlank() && it.resourceHref.length <= 8192
             }
-            is ReaderNavigationTarget.Invalid -> target
+            is ReaderNavigationTarget.VolumeEdge, is ReaderNavigationTarget.Invalid -> target
         } ?: ReaderNavigationTarget.Invalid()
     } catch (_: SerializationException) {
         ReaderNavigationTarget.Invalid()

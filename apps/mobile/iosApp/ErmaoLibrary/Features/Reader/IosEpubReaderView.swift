@@ -32,8 +32,7 @@ struct IosReflowableReaderView: View {
                     }
                 }
                 if let volumes = session.volumes {
-                    IosReaderVolumePrompts(volumes: volumes, atEnd: session.endReached && !session.visit.consulting,
-                        palette: palette)
+                    IosReaderVolumeSwitchStatus(volumes: volumes, palette: palette)
                 }
                 if session.activeControlPanel == nil {
                     VStack(spacing: 0) {

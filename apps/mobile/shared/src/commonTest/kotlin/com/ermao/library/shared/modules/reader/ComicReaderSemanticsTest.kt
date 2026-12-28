@@ -54,8 +54,7 @@ class ComicReaderSemanticsTest {
         )
         assertEquals(3, runtime.plan.currentPageIndex)
         assertEquals(2, runtime.plan.anchorPageIndex)
-        assertEquals(2, runtime.plan.temporarySpreadStart(2))
-        assertEquals(2, runtime.plan.temporarySpreadStart(3))
+        assertEquals(listOf(2, 3), runtime.plan.logicalPageIndices)
 
         val restored = runtime.dispatch(
             ComicNavigationCommand.RestoreLocation(ComicReaderLocation("pages/3", 3)),
@@ -66,8 +65,7 @@ class ComicReaderSemanticsTest {
         val changed = runtime.update(preferences = ReaderComicPreferences())
         assertEquals(3, changed.currentPageIndex)
         assertEquals(3, changed.anchorPageIndex)
-        assertEquals(3, changed.temporarySpreadStart(3))
-        assertEquals(3, changed.temporarySpreadStart(4))
+        assertEquals(listOf(3), changed.logicalPageIndices)
     }
 
     @Test

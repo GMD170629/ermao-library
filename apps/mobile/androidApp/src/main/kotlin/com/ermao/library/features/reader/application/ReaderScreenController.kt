@@ -227,6 +227,7 @@ private fun ReaderLocation.matches(target: ReaderNavigationTarget): Boolean {
     is ReaderNavigationTargetComic -> (this as? ComicReaderLocation)?.let { location ->
         location.pageIndex == target.pageIndex && location.resourceHref == target.resourceHref
     } == true
+    is com.ermao.library.shared.modules.reader.ReaderNavigationTargetVolumeEdge,
     is ReaderNavigationTargetInvalid -> false
     is com.ermao.library.shared.modules.reader.ReaderNavigationTargetChapter -> false
     }

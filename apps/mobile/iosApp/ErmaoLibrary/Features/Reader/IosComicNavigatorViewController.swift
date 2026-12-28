@@ -53,10 +53,19 @@ final class IosComicNavigatorViewController: UIViewController {
     func canTurn(forward: Bool) -> Bool {
         plan.canTurn(forward: forward, position: scrollPosition)
     }
-    func temporarySpreadStart(_ index: Int) -> Int {
-        Int(plan.temporarySpreadStart(pageIndex: Int32(index)))
+    var turnVolume: ((Bool) -> Bool)?
+    private var dragEdges = (previous: false, next: false)
+    private var dragStarted: CFTimeInterval = 0
+
+    func atVolumeEdge(forward: Bool) -> Bool {
+        if let scroll = continuousScrollView {
+            let bottom = scroll.contentSize.height + scroll.contentInset.bottom - scroll.bounds.height
+            return forward ? scroll.contentOffset.y >= bottom - 0.5 : scroll.contentOffset.y <= -scroll.contentInset.top + 0.5
+        }
+        return plan.flow == .paged && !canTurn(forward: forward)
     }
-    var atEnd: Bool { !canTurn(forward: true) && (plan.flow != .continuousscroll || scrollPosition != nil) }
+
+    var atEnd: Bool { atVolumeEdge(forward: true) }
     var canSeekInImage: Bool { (scrollPosition?.extent ?? 0) > 0 }
     var layoutChanged: (() -> Void)?
     private var slices: [String] = []
@@ -109,7 +118,8 @@ final class IosComicNavigatorViewController: UIViewController {
         pages: [IosCbzPage],
         initialLocation: Locator?,
         preferences: IosReaderPreferences,
-        singlePages: [Int] = []
+        singlePages: [Int] = [],
+        startAtEnd: Bool = false
     ) throws {
         guard !pages.isEmpty else { throw IosComicNavigatorError.emptyPublication }
         self.publication = publication
@@ -144,6 +154,7 @@ final class IosComicNavigatorViewController: UIViewController {
         }
         self.plan = runtime.setPageGroups(wide: wide, singles: singlePages.map { KotlinInt(int: Int32($0)) })
         super.init(nibName: nil, bundle: nil)
+        if startAtEnd { self.plan = runtime.openAtVolumeEnd() }
         rebuildRenderUnits()
         updateCurrentLocation()
     }
@@ -358,6 +369,7 @@ final class IosComicNavigatorViewController: UIViewController {
     }
 
     func goBackward(animated: Bool = true) async -> Bool {
+        if atVolumeEdge(forward: false) { return turnVolume?(false) == true }
         if scrollInsidePage(forward: false) { return true }
         return applyNavigationResult(
             runtime.dispatch(command: ErmaoShared.PublicKt.comicNavigationPrevious()),
@@ -366,8 +378,8 @@ final class IosComicNavigatorViewController: UIViewController {
     }
 
     func goForward(animated: Bool = true) async -> Bool {
+        if atEnd { return turnVolume?(true) == true }
         if scrollInsidePage(forward: true) { return true }
-        guard !atEnd else { return false }
         return applyNavigationResult(
             runtime.dispatch(command: ErmaoShared.PublicKt.comicNavigationNext()),
             animated: animated
@@ -1019,16 +1031,6 @@ final class IosComicNavigatorViewController: UIViewController {
     }
 
     nonisolated private static func detectMargins(_ image: UIImage) async -> ErmaoShared.ComicPageRegion? {
-        await samplePage(image, panelDirection: nil)?.first
-    }
-
-    nonisolated static func detectPanels(_ image: UIImage, rtl: Bool) async -> [ErmaoShared.ComicPageRegion] {
-        await samplePage(image, panelDirection: rtl) ?? []
-    }
-
-    nonisolated private static func samplePage(
-        _ image: UIImage, panelDirection: Bool?
-    ) async -> [ErmaoShared.ComicPageRegion]? {
         guard let source = image.cgImage else { return nil }
         let edge = Int(ErmaoShared.ComicPageRegion.companion.SAMPLE_EDGE)
         let width = min(edge, source.width)
@@ -1043,10 +1045,7 @@ final class IosComicNavigatorViewController: UIViewController {
         guard let pixels = context.data else { return nil }
         guard let bytes = try? IosBinaryData.shared.bytes(data: Data(bytes: pixels, count: width * height)) else { return nil }
         let regions = ErmaoShared.ComicPageRegion.companion
-        if let rtl = panelDirection {
-            return regions.panels(gray: bytes, width: Int32(width), height: Int32(height), rtl: rtl)
-        }
-        return [regions.detect(gray: bytes, width: Int32(width), height: Int32(height))]
+        return regions.detect(gray: bytes, width: Int32(width), height: Int32(height))
     }
 
     private func presentationImage(_ index: Int, slice: String = "whole") -> UIImage? {
@@ -1368,7 +1367,30 @@ extension IosComicNavigatorViewController: UIScrollViewDelegate {
         updateCurrentPageFromVisibleItems()
     }
 
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        dragEdges = (false, false)
+        guard scrollView === collectionView || scrollView === continuousScrollView,
+              scrollView.panGestureRecognizer.numberOfTouches == 1, !scrollView.isZooming else { return }
+        dragStarted = CACurrentMediaTime()
+        dragEdges = (atVolumeEdge(forward: false), atVolumeEdge(forward: true))
+    }
+
+    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+        dragEdges = (false, false)
+    }
+
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        defer { dragEdges = (false, false) }
+        let delta = scrollView.panGestureRecognizer.translation(in: scrollView)
+        let down = vertical || scrollView === continuousScrollView
+        if let direction = ErmaoShared.ReaderVolumeSwipe.shared.direction(
+            along: Double(down ? delta.y : delta.x), across: Double(down ? delta.x : delta.y),
+            elapsedMs: (CACurrentMediaTime() - dragStarted) * 1000, rtl: reversedUnits
+        ) {
+            let forward = direction == .next
+            if forward ? dragEdges.next : dragEdges.previous,
+               atVolumeEdge(forward: forward), turnVolume?(forward) == true { return }
+        }
         if !decelerate { updateCurrentPageFromVisibleItems() }
     }
 

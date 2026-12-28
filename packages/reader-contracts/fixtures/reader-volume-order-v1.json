@@ -1,0 +1,14 @@
+{
+  "entries": [
+    { "id": "extra-b", "title": "Special B", "resourceIndex": null, "sortOrder": 0 },
+    { "id": "ten", "title": "Ten", "resourceIndex": 10, "sortOrder": 1 },
+    { "id": "second-copy", "title": "Copy", "resourceIndex": 2, "sortOrder": 8 },
+    { "id": "fraction", "title": "Two and a half", "resourceIndex": 2.5, "sortOrder": 2 },
+    { "id": "extra-a", "title": "Special A", "resourceIndex": null, "sortOrder": 0 },
+    { "id": "two", "title": "Two", "resourceIndex": 2, "sortOrder": 3 },
+    { "id": "zero", "title": "Prologue", "resourceIndex": 0, "sortOrder": 9 }
+  ],
+  "detailPages": [["extra-b", "second-copy", "ten"], ["extra-a", "two", "zero"]],
+  "detailOrder": ["zero", "second-copy", "two", "fraction", "ten", "extra-b", "extra-a"],
+  "order": ["zero", "two", "second-copy", "fraction", "ten", "extra-a", "extra-b"]
+}

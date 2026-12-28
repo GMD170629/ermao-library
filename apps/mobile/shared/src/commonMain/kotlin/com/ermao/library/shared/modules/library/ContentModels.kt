@@ -203,6 +203,32 @@ data class BookContentEntry(
     val isSourceFolder: Boolean get() = kind == "FOLDER" && !isDirectResource
 }
 
+/** Only the displayed directory provides tie-breaks. It never adds resources to a reader session. */
+object BookContentReadingOrder {
+    private data class Directory(
+        val namespace: PrivateDataNamespace, val book: String, val folder: String?, val sort: String, val pageSize: Int,
+    )
+    private data class Display(val directory: Directory, val pages: Map<Int, List<String>>)
+    private val display = kotlinx.coroutines.flow.MutableStateFlow<Display?>(null)
+
+    fun remember(
+        server: String, user: String, authorization: Long, book: String, folder: String?, sort: String,
+        page: Int, pageSize: Int, resourceIds: List<String>,
+    ) {
+        val directory = Directory(PrivateDataNamespace(server, user, authorization), book, folder, sort, pageSize)
+        val pages = display.value?.takeIf { it.directory == directory }?.pages.orEmpty()
+        display.value = Display(directory, pages + (page to resourceIds.toList()))
+    }
+
+    fun ranks(server: String, user: String, authorization: Long, book: String): Map<String, Int> {
+        val shown = display.value ?: return emptyMap()
+        if (shown.directory.book != book ||
+            shown.directory.namespace != PrivateDataNamespace(server, user, authorization)) return emptyMap()
+        return shown.pages.entries.sortedBy { it.key }.flatMap { it.value }.distinct()
+            .withIndex().associate { it.value to it.index }
+    }
+}
+
 data class BookContentsPage(
     val bookId: String,
     val currentSourceNodeId: String?,

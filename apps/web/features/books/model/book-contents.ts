@@ -82,3 +82,22 @@ export type MetadataIdentity = Readonly<{
   needsReview: boolean;
   reason: string;
 }>;
+
+// Keep only the most recently displayed directory. The reader still decides membership from its own bootstrap.
+let displayed: { key: string; user: string; book: string; pages: Map<number, string[]> } | undefined;
+
+export function rememberBookContentOrder(user: string, sort: BookContentSort,
+  page: Pick<BookContentsPage, 'bookId' | 'currentSourceNodeId' | 'pageSize' | 'page' | 'entries'>) {
+  const key = JSON.stringify([user, page.bookId, page.currentSourceNodeId, sort, page.pageSize]);
+  if (displayed?.key !== key) displayed = { key, user, book: page.bookId, pages: new Map() };
+  displayed.pages.set(page.page, page.entries.flatMap((entry) => entry.resourceId ? [entry.resourceId] : []));
+}
+
+export function bookContentRanks(user: string, book: string): ReadonlyMap<string, number> {
+  const ranks = new Map<string, number>();
+  if (!user || displayed?.user !== user || displayed.book !== book) return ranks;
+  for (const [, ids] of [...displayed.pages].sort(([a], [b]) => a - b)) {
+    for (const id of ids) if (!ranks.has(id)) ranks.set(id, ranks.size);
+  }
+  return ranks;
+}

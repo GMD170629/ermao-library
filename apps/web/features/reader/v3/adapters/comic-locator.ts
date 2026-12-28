@@ -31,18 +31,6 @@ export function comicBookmarkRegion(report: ReaderPositionReport): Region | null
   return { left, top, right: Math.min(1, left + width), bottom: Math.min(1, top + height) };
 }
 
-export function comicRegionPosition(report: ReaderPositionReport, region: Region): ReaderPositionReport {
-  const { left, top, right, bottom } = region;
-  const locations = parseStandardReaderLocator(report.locator)?.locations;
-  if (!locations || !(left >= 0 && top >= 0 && left < right && top < bottom && right <= 1 && bottom <= 1)) {
-    throw new Error('INVALID_COMIC_REGION');
-  }
-  const other = Array.isArray(locations.fragments)
-    ? locations.fragments.filter((value) => typeof value === 'string' && !value.startsWith(regionPrefix)) : [];
-  const fragments = [...other, regionPrefix + [left, top, right - left, bottom - top].map((n) => n * 100).join(',')];
-  return { ...report, locator: { ...report.locator, locations: { ...locations, fragments } } };
-}
-
 function pageHref(href: string) {
   return href.split(/[?#]/, 1)[0];
 }

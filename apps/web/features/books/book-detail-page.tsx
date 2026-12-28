@@ -48,7 +48,7 @@ import {
   singleReadableResourceForBook
 } from './book-detail';
 import { resourceDetailPageSize, type ResourceDetailPage } from './model/resource-detail';
-import type { BookContentLayout, BookContentSort, BookContentsPage } from './model/book-contents';
+import { rememberBookContentOrder, type BookContentLayout, type BookContentSort, type BookContentsPage } from './model/book-contents';
 import type { BookContentEntry } from './model/book-contents';
 import { currentPositionLabel } from './model/current-position-label';
 import { latestLocalV5Progress, localV5ProgressPercent, mergeLocalV5Progress } from './local-reader-progress';
@@ -193,6 +193,7 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
   const feedback = useToast();
   const { t } = useI18n();
   const session = useAppSession();
+  const userId = session?.user?.id;
   const audioPlayback = useAudioPlayback();
   const readerRuntime = getReaderRuntime();
   const canManage = session?.authorization?.canManageSystem === true;
@@ -282,13 +283,15 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
     setContentsError('');
     void fetchBookContents(bookId, contentSourceNodeId, contentSort, contentPage, controller.signal)
       .then((next) => {
+        if (controller.signal.aborted) return;
+        if (userId) rememberBookContentOrder(userId, contentSort, next);
         setContents(next);
         if (contentSourceNodeId && next.currentNode) setSelectedContentNode(next.currentNode);
       })
       .catch((reason) => { if (!controller.signal.aborted) setContentsError(reason instanceof Error ? reason.message : t('读取图书内容失败')); })
       .finally(() => { if (!controller.signal.aborted) setContentsLoading(false); });
     return () => controller.abort();
-  }, [bookId, contentPage, contentSort, contentSourceNodeId, contentsRevision, t]);
+  }, [bookId, contentPage, contentSort, contentSourceNodeId, contentsRevision, t, userId]);
 
   const resources = useMemo(() => book ? allVisibleResources(book) : [], [book]);
   const [localProgressByResource, setLocalProgressByResource] = useState<Record<string, ReaderV5PendingMutation>>({});
@@ -341,8 +344,7 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
     : displayedResources.find((resource) => resource.id === latestLocalProgress?.resourceId) ?? null;
   const bookCopy = bookResumeResource ? consumptionCopy(bookResumeResource.readerType) : null;
   useEffect(() => {
-    const userId = session?.user?.id;
-    if (!book || !userId) { pageCaptures.current = null; setLocalProgressByResource({}); return undefined; }
+      if (!book || !userId) { pageCaptures.current = null; setLocalProgressByResource({}); return undefined; }
     let active = true;
     const serverIdentity = currentReaderServerIdentity();
     const readableResources = book.resources.filter((resource) => !resource.hidden && resource.readable);
@@ -392,7 +394,7 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
       active = false;
       window.removeEventListener(READER_V5_PROGRESS_CHANGED_EVENT, handleProgressChanged);
     };
-  }, [book, readerRuntime.storage, session?.user?.id]);
+  }, [book, readerRuntime.storage, userId]);
   const requestedLocalPresentation = requestedResource
     ? localProgressByResource[requestedResource.id]?.position.presentation ?? null
     : null;

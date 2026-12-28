@@ -1,6 +1,40 @@
 package com.ermao.library.shared.modules.reader.domain
 
 import kotlin.math.floor
+import kotlin.time.TimeSource
+
+/** Only time spent looking at a ready spread counts towards its next turn. */
+class ComicTurnClock {
+    private var unit = -1
+    private var interval = 0
+    private var elapsed = 0L
+    private var started: TimeSource.Monotonic.ValueTimeMark? = null
+
+    private fun runningMs() = started?.elapsedNow()?.inWholeMilliseconds ?: 0L
+
+    fun remainingMs(seconds: Int): Long =
+        (seconds * 1000L - if (interval == seconds) elapsed + runningMs() else 0L).coerceAtLeast(0L)
+
+    fun begin(index: Int, seconds: Int): Long {
+        if (unit != index || interval != seconds) reset()
+        unit = index
+        interval = seconds
+        if (started == null) started = TimeSource.Monotonic.markNow()
+        return remainingMs(seconds)
+    }
+
+    fun pause() {
+        elapsed += runningMs()
+        started = null
+    }
+
+    fun reset() {
+        started = null
+        unit = -1
+        elapsed = 0L
+    }
+}
+
 
 /** The position stays relative to the image, independent of screen width and zoom. */
 class ComicScrollPosition(val offset: Double, val height: Double, val viewport: Double) {
@@ -152,11 +186,6 @@ data class ComicPresentationPlan(
         require(decodeMaxWidth > 0 && decodeMaxHeight > 0)
     }
 
-    /** Keep the visible spread when either side is pressed. A lone last page pairs backwards. */
-    fun temporarySpreadStart(pageIndex: Int): Int =
-        if (pageIndex in logicalPageIndices && logicalPageIndices.size == 2) logicalPageIndices.min()
-        else pageIndex.coerceIn(0, (pageCount - 2).coerceAtLeast(0))
-
     fun canTurn(forward: Boolean, position: ComicScrollPosition?): Boolean {
         val adjacent = if (forward) nextAnchor else previousAnchor
         return adjacent != null || (flow == ReaderReadingMode.ContinuousScroll && position?.canScroll(forward) == true)
@@ -262,6 +291,7 @@ private class ComicDisplayLayout(
 class ComicReaderRuntime(input: ComicPresentationInput) {
     private var inputState: ComicPresentationInput = input
 
+    private var keepLastUnit = false
     private var widePages = emptySet<Int>()
     private var singlePages = emptySet<Int>()
     private var layout = ComicDisplayLayout(input, widePages, singlePages)
@@ -305,6 +335,7 @@ class ComicReaderRuntime(input: ComicPresentationInput) {
     }
 
     private fun move(target: Int, unitIndex: Int?): ComicNavigationResult {
+        keepLastUnit = false
         val nextInput = inputState.copy(currentPageIndex = target)
         val nextPlan = comicPresentationPlan(nextInput, layout, unitIndex)
         val outcome = if (nextPlan.unitIndex == plan.unitIndex &&
@@ -322,6 +353,13 @@ class ComicReaderRuntime(input: ComicPresentationInput) {
     private fun canRestore(location: ComicReaderLocation): Boolean {
         val expectedHref = inputState.resourceHrefs.getOrNull(location.pageIndex) ?: return false
         return expectedHref == location.resourceHref
+    }
+
+    /** Archive dimensions may arrive after the page was restored. The final slice is still the landing point. */
+    fun openAtVolumeEnd(): ComicPresentationPlan {
+        dispatch(ComicNavigationCommand.Last)
+        keepLastUnit = true
+        return plan
     }
 
     fun setPageGroups(wide: List<Int>, singles: List<Int>): ComicPresentationPlan {
@@ -348,7 +386,7 @@ class ComicReaderRuntime(input: ComicPresentationInput) {
     private fun regroup(): ComicPresentationPlan {
         val slice = layout.units[plan.unitIndex].slice
         layout = ComicDisplayLayout(inputState, widePages, singlePages)
-        val index = layout.indexOf(plan.currentPageIndex, slice)
+        val index = if (keepLastUnit) layout.units.lastIndex else layout.indexOf(plan.currentPageIndex, slice)
         plan = comicPresentationPlan(inputState, layout, index)
         return plan
     }

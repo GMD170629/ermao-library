@@ -22,3 +22,9 @@ export function unlockedComicRequest(manifestUrl: string, password: string): Com
 export function portablePageType(type?: string | null) {
   return type === 'image/avif' || type === 'image/heic' || type === 'image/heif';
 }
+
+export function comicPageUrl(template: string, page: number, imageVariant: string, revision: string, retry = 0) {
+  const parameters = new URLSearchParams({ imageVariant, revision });
+  if (retry > 0) parameters.set('retry', String(retry));
+  return template.replace('{pageIndex}', encodeURIComponent(String(page))) + '?' + parameters;
+}

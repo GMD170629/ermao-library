@@ -57,7 +57,7 @@ import {
   resolveReadiumViewportPresentation
 } from './readium-presentation';
 import { epubStyleKey, resolveEpubStyle, type EpubFontResolution } from './epub-font';
-import { advanceScrollViewport, positionScrollResourceEdge } from './scroll-page-turn';
+import { advanceScrollViewport, bindScrollBoundaryInput, positionScrollResourceEdge } from './scroll-page-turn';
 import { imageChapterLocator } from './comic-locator';
 import { LOCATION_RESTORE_FAILED as STANDARD_LOCATION_RESTORE_FAILED } from '../../../../lib/reader/v5-locator';
 
@@ -113,11 +113,12 @@ export type ReadiumAdapterOptions = {
   initialHref?: string | null;
   initialChapterKey?: string;
   onInputIntent?: ReaderAdapterInputHandler;
+  onBoundary?: (forward: boolean) => void;
+  startAtEnd?: boolean;
   onUserMovement?: () => void;
   onPublicationReady?: () => Promise<void>;
   onFootnote?: (note: ReaderFootnote | null) => void;
   onRestoreFailure?: (position: ReaderPositionReport, excerpt?: string) => void;
-  onEndOfResource?: () => boolean | Promise<boolean>;
 };
 
 function callbackNavigation(run: (callback: (ok: boolean) => void) => void) {
@@ -438,7 +439,7 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
       requestedHref
     );
     this.startLocator = locatorAtStartup(startupTargets.start);
-    const startupLocator = locatorAtStartup(startupTargets.initial);
+    const startupLocator = this.options.startAtEnd ? opened.positions.at(-1) : locatorAtStartup(startupTargets.initial);
     const restoreInitial = requestedRestoreLocator
       ? opened.positions.find((position) => samePublicationResource(position.href, requestedRestoreLocator.href)) ?? null
       : startupLocator ?? opened.positions[0];
@@ -451,6 +452,13 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
       if (!restored) this.options.onRestoreFailure?.(context.initialPosition, requestedRestoreLocator?.text?.highlight);
       else this.heldPosition = context.initialPosition;
       this.assertActive(generation, context.signal);
+    } else if (this.options.startAtEnd) {
+      const last = opened.publication.readingOrder.items.at(-1);
+      if (!last || !await this.navigateToPosition(navigator, new Locator({
+        href: last.href, type: last.type ?? navigator.currentLocator.type, locations: new LocatorLocations({ progression: 1 })
+      }))) throw new Error(LOCATION_RESTORE_FAILED);
+      this.assertActive(generation, context.signal);
+      if (this.isScrollMode()) this.positionScrollEdge('previous');
     } else if (requestedHref && startupLocator) {
       // EpubNavigator can bootstrap its iframe at the publication start even
       // when a different initial Locator is provided. Re-issue the explicit
@@ -625,6 +633,14 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     this.options.container.dataset.readerInputBridge = 'ready';
     if (this.reflowable) bindComfortInputs(document, controller.signal, () => this.comfortInput?.());
     this.bindFramePointer(document, controller.signal);
+    bindScrollBoundaryInput(document, controller.signal, () => {
+      if (!this.isScrollMode() || !this.reflowable || !document.scrollingElement ||
+        this.currentContentDocument() !== document || hasActiveTextSelection(document.getSelection())) return;
+      return { root: document.scrollingElement, horizontal: this.preferences?.epub.writingMode === 'vertical',
+        rtl: this.preferences?.epub.readingProgression === 'rtl' };
+    }, (forward) => {
+      void this.options.onInputIntent?.({ type: 'command', command: { type: forward ? 'next' : 'previous' } });
+    });
     let selectionTimer: number | undefined;
     const updateSelection = () => {
       window.clearTimeout(selectionTimer);
@@ -882,12 +898,10 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
         accepted = result === 'moved'
           ? true
           : result === 'boundary' && await this.navigateAdjacentScrollResource(navigator, direction);
+      } else if (direction === 'next' ? !navigator.canGoForward : !navigator.canGoBackward) {
+        this.options.onBoundary?.(direction === 'next');
       } else if (direction === 'next') {
-        if (!navigator.canGoForward) accepted = await Promise.resolve(this.options.onEndOfResource?.() ?? false);
-        else {
-          accepted = await this.navigateWithCallback(navigator, (cb) => navigator.goForward(false, cb));
-          if (!accepted && !navigator.canGoForward) accepted = await Promise.resolve(this.options.onEndOfResource?.() ?? false);
-        }
+        accepted = await this.navigateWithCallback(navigator, (cb) => navigator.goForward(false, cb));
       } else {
         accepted = await this.navigateWithCallback(navigator, (cb) => navigator.goBackward(false, cb));
       }
@@ -933,9 +947,8 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     if (currentIndex < 0) return false;
     const target = readingOrder[currentIndex + (direction === 'next' ? 1 : -1)];
     if (!target) {
-      return direction === 'next'
-        ? Promise.resolve(this.options.onEndOfResource?.() ?? false)
-        : false;
+      this.options.onBoundary?.(direction === 'next');
+      return false;
     }
     const accepted = await this.navigateToPosition(
       navigator,

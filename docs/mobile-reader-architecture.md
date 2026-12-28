@@ -636,15 +636,29 @@ previewing a page do not publish reading progress. Only a committed selection
 changes the current location. Online previews use the versioned preview
 endpoint. A local publication reads previews from its own page resources.
 
-Adjacent volumes follow the authorized same-book comic order. Offline native
-sessions use verified downloads from the active account. Lookahead checks the
-next volume's pending progress online or its local position offline. When
-skipping finished volumes it also checks the preceding candidate and advances
-past completed neighbours. Only declared resource indices identify duplicate
-volumes. Filtering keeps the full contents list intact. Downloading subsequent
-volumes uses the same order and the account download manager. Lookahead never
-opens the volume or writes progress. Continue uses normal startup priority and
-Start from beginning explicitly targets original page zero.
+The reader orders authorized resources of the same book and reader type by
+their full numeric volume index, including zero and fractional values.
+Unnumbered items follow all numbered volumes. Within each tied group, the
+visible directory order fills the slots occupied by entries from that
+directory. Other slots retain their order by sort order, case-folded title
+and resource ID. Web and KMP share the [order examples](../packages/reader-contracts/fixtures/reader-volume-order-v1.json).
+Skipping finished volumes accounts for pending progress on forward turns
+and subsequent downloads. A backward turn can still reach a finished volume.
+Duplicate detection uses declared volume numbers. Neither setting hides
+directory entries.
+
+A fresh outward turn at a boundary enters the next volume at its first
+page or the previous volume at its last reading unit, including the last
+wide-page slice or the end of a strip. Automatic reading carries its mode,
+interval and speed across a successful turn. An explicit directory selection
+still uses the saved position of that volume. No end controls or prompts appear.
+
+Preparing the next comic cover does not open a progress session. The reader
+keeps the current page until the target is ready and commits each resource's
+position independently. The mobile navigation cache stores the ordered
+catalog per account and book so missing downloads cannot silently collapse
+a known gap. With no saved catalog the local reader uses verified copies.
+Subsequent downloads continue to use the account download manager.
 
 ### Comic page tools and reading controls
 
@@ -652,16 +666,16 @@ Vertical paging keeps a discrete display unit. Continuous strips use their
 own inset and gap. A long-image step uses the shared viewport fraction, and
 backwards navigation to a preceding image may target a local progression of
 1 before dimensions are known. Clamp the displayed offset to the last visible
-screen after measurement. A temporary pair keeps both sides of an existing
-spread. Neither a swapped pair nor a page effect changes the archive order.
+screen after measurement. Page tools operate on the selected physical
+page. Regular spread layout and page effects preserve archive order.
 
 Tap layouts and source rectangles use the shared examples in
-`packages/reader-contracts/fixtures/comic-enhancements-v1.json`. A local
-selection refines the page's existing bookmark. It stores a normalized source
-rectangle as `xywh=percent:x,y,width,height` in the Readium Locator's
-`locations.fragments`. The bookmark ID and creation time stay stable across
-renaming and reselection. Closing the focused view returns to the source
-page. The v5 service continues to transport the opaque Locator.
+`packages/reader-contracts/fixtures/comic-enhancements-v1.json`. Legacy bookmarks
+can contain a normalized source rectangle as `xywh=percent:x,y,width,height` in
+`locations.fragments`. Preserve the locator when renaming the bookmark. Closing
+its preview returns to the source page. New bookmarks refer to pages. The
+contents thumbnails identify bookmarked pages. The slider shows reading
+progress.
 
 Auto reading starts only on user action. Wait for the visible page or spread,
 pause for failed pages, touch or backgrounding, and stop at the end. A saver
@@ -672,14 +686,10 @@ requests and reject stale callbacks. Display corrections affect page pixels
 only. Saving and sharing use the original. Cover changes use the existing
 resource cover operation after confirmation.
 
-### Panels, recognition and translation
+### Recognition and translation
 
-Guided reading and text selection use the whole source image, including both
-sides of a split page. A panel is a normalized rectangle on its physical page.
-The detector uses horizontal and vertical gutters, follows the current reading
-direction within rows and returns the whole page if there is no clear split.
-See `packages/reader-contracts/fixtures/comic-panels-v1.json`. Leaving a panel
-keeps its page. A panel step within the same image does not create a new page.
+Text selection uses the whole source image, including both sides of a split
+page. The selection is temporary and belongs to the recognition sheet.
 
 Web uses locally served Tesseract assets. Android uses ML Kit and iOS uses
 Vision. Recognition operates on the selected pixels. Readers can edit and

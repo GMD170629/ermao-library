@@ -65,9 +65,6 @@ internal class AndroidReaderBookmarkCoordinator(
 
     fun renameBookmark(id: String, name: String): Boolean = session?.rename(id, name) == true
 
-    fun saveRegion(position: ReaderPositionReport, label: String): Boolean =
-        session?.saveRegion(position, label, Instant.ofEpochMilli(nowEpochMillis()).toString()) == true
-
     fun removeBookmark(id: String): Boolean = session?.remove(id) == true
 
     fun undoBookmarkRemoval(id: String): Boolean = session?.undo(id) == true

@@ -91,7 +91,9 @@ import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Publication
 import androidx.core.view.allViews
+import android.view.MotionEvent
 import android.webkit.WebView
+import com.ermao.library.shared.modules.reader.ReaderVolumeSwipe
 import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.data.ReadError
 import org.readium.r2.shared.publication.services.isRestricted
@@ -131,6 +133,7 @@ internal class ReadiumEpubSession(
     override val styleAssets: com.ermao.library.features.reader.application.ReaderStyleAssets? = null,
     private val remoteSnapshot: ReaderProgressSnapshotV5? = null,
     private val initialTarget: com.ermao.library.shared.modules.reader.ReaderNavigationTarget? = null,
+    private val onBoundary: (Boolean) -> Boolean = { false },
     private val layoutPosition: Locator? = null,
     private val startupPositionSource: ReaderStartupPositionSource = ReaderStartupPositionSource.Start,
     private val progressCoordinator: com.ermao.library.shared.modules.reader.ReaderPositionSyncCoordinator? = null,
@@ -639,6 +642,13 @@ internal class ReadiumEpubSession(
         bookmarkCoordinator.load()
 
         val explicitLocator = initialTarget?.let { target ->
+            if (target is com.ermao.library.shared.modules.reader.ReaderNavigationTargetVolumeEdge) {
+                val link = if (target.atEnd) openedPublication.readingOrder.last() else openedPublication.readingOrder.first()
+                val edge = openedPublication.locatorFromLink(link)
+                    ?: throw ReaderOpenFailure(ReaderError(ReaderErrorCode.LocationRestoreFailed))
+                requestedNavigationTarget = ReaderNavigationTargetReflowable(edge.href.toString())
+                return@let edge.copy(locations = Locator.Locations(progression = if (target.atEnd) 1.0 else 0.0))
+            }
             val resolvedTarget = when (target) {
                 is ReaderNavigationTargetChapter -> resolveChapterTarget(target)
                 else -> target
@@ -692,15 +702,14 @@ internal class ReadiumEpubSession(
                 override fun onPageLoaded() { styleLoadedPages() }
                 override fun onPageChanged(pageIndex: Int, totalPages: Int, locator: Locator) {
                     pageCount = totalPages
-                    firstPageReady.complete(true)
-                    if (supportsTextLayout && !isContinuousScroll(_preferences.value)) {
-                        val lastPage = if (_preferences.value.epub.readingProgression == ReaderReadingProgression.RightToLeft) {
-                            pageIndex == 0
-                        } else pageIndex + 1 >= totalPages
-                        atLastPage = lastPage && totalPages > 0 &&
-                            epubReadingOrderIndex(openedPublication, locator.href.toString()) == openedPublication.readingOrder.lastIndex
-                        if (!atLastPage) _endReached.value = false
+                    if (supportsTextLayout && totalPages > 0) {
+                        val rtl = _preferences.value.epub.readingProgression == ReaderReadingProgression.RightToLeft
+                        val index = epubReadingOrderIndex(openedPublication, locator.href.toString())
+                        firstInVolume = index == 0 && (if (rtl) pageIndex == totalPages - 1 else pageIndex == 0)
+                        lastInVolume = index == openedPublication.readingOrder.lastIndex &&
+                            (if (rtl) pageIndex == 0 else pageIndex == totalPages - 1)
                     }
+                    firstPageReady.complete(true)
                     styleLoadedPages()
                 }
             },
@@ -891,12 +900,12 @@ internal class ReadiumEpubSession(
     }
 
     override fun goPrevious(): Boolean {
-        _endReached.value = false
         manualNavigation()
         dismissResumeNotice()
         if (isContinuousScroll(_preferences.value)) {
             return advanceContinuousScroll(direction = ReaderPageTurnDirection.Previous)
         }
+        if (firstInVolume && !journey.state.consulting) return onBoundary(false)
         return navigator?.goBackward(animated = navigationAnimationsEnabled()) ?: false
     }
 
@@ -906,7 +915,7 @@ internal class ReadiumEpubSession(
         if (isContinuousScroll(_preferences.value)) {
             return advanceContinuousScroll(direction = ReaderPageTurnDirection.Next)
         }
-        if (atLastPage && !journey.state.consulting) _endReached.value = true
+        if (lastInVolume && !journey.state.consulting) return onBoundary(true)
         return navigator?.goForward(animated = navigationAnimationsEnabled()) ?: false
     }
 
@@ -990,10 +999,8 @@ internal class ReadiumEpubSession(
         }
         if (currentIndex < 0) return false
         val offset = if (direction == ReaderPageTurnDirection.Next) 1 else -1
-        val targetLink = openedPublication.readingOrder.getOrNull(currentIndex + offset) ?: run {
-            _endReached.value = direction == ReaderPageTurnDirection.Next
-            return false
-        }
+        val targetLink = openedPublication.readingOrder.getOrNull(currentIndex + offset)
+            ?: return !journey.state.consulting && onBoundary(direction == ReaderPageTurnDirection.Next)
         val baseLocator = openedPublication.locatorFromLink(targetLink) ?: return false
         val target = baseLocator.copy(
             locations = Locator.Locations(
@@ -1029,10 +1036,54 @@ internal class ReadiumEpubSession(
     }
 
 
-    private var atLastPage = false
+    private data class VolumeDrag(val x: Float, val y: Float, val previous: Boolean, val next: Boolean)
+    private var volumeDrag: VolumeDrag? = null
+
+    fun atVolumeEdge(forward: Boolean): Boolean {
+        if (journey.state.consulting || !capabilities.supportsReadingProgression || !firstPageReady.isCompleted) return false
+        if (!isContinuousScroll(_preferences.value)) return if (forward) lastInVolume else firstInVolume
+        val active = navigator ?: return false
+        val opened = publication ?: return false
+        val index = epubReadingOrderIndex(opened, active.currentLocator.value.href.toString()) ?: return false
+        if (index != (if (forward) opened.readingOrder.lastIndex else 0)) return false
+        val visible = active.view?.allViews?.filterIsInstance<WebView>()?.singleOrNull {
+            it.isShown && it.getGlobalVisibleRect(android.graphics.Rect())
+        } ?: return false
+        val direction = if (forward) 1 else -1
+        val epub = _preferences.value.epub
+        return if (epub.writingMode == ReaderWritingMode.Vertical) {
+            !visible.canScrollHorizontally(if (epub.readingProgression == ReaderReadingProgression.RightToLeft) -direction else direction)
+        } else !visible.canScrollVertically(direction)
+    }
+
+    // Observe the SDK gesture without taking ownership of scrolling, selection or pinch-zoom.
+    fun observeVolumeSwipe(event: MotionEvent, enabled: Boolean, density: Float) {
+        if (!enabled || event.pointerCount != 1 || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            volumeDrag = null
+            return
+        }
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> volumeDrag = VolumeDrag(event.x, event.y, atVolumeEdge(false), atVolumeEdge(true))
+            MotionEvent.ACTION_UP -> {
+                val drag = volumeDrag ?: return
+                volumeDrag = null
+                val epub = _preferences.value.epub
+                val vertical = isContinuousScroll(_preferences.value) && epub.writingMode != ReaderWritingMode.Vertical
+                val dx = ((event.x - drag.x) / density).toDouble()
+                val dy = ((event.y - drag.y) / density).toDouble()
+                val direction = ReaderVolumeSwipe.direction(
+                    if (vertical) dy else dx, if (vertical) dx else dy, (event.eventTime - event.downTime).toDouble(),
+                    !vertical && epub.readingProgression == ReaderReadingProgression.RightToLeft,
+                ) ?: return
+                val forward = direction == ReaderPageTurnDirection.Next
+                if ((if (forward) drag.next else drag.previous) && atVolumeEdge(forward)) onBoundary(forward)
+            }
+        }
+    }
+
+    private var firstInVolume = false
+    private var lastInVolume = false
     private var pageCount = 0
-    private val _endReached = MutableStateFlow(false)
-    override val endReached = _endReached.asStateFlow()
     private val journey = ReaderJourney()
     private val _visit = MutableStateFlow(journey.state)
     override val visit = _visit.asStateFlow()
@@ -1055,7 +1106,6 @@ internal class ReadiumEpubSession(
     private fun beginJump(kind: ReaderJump): Boolean {
         val active = navigator ?: return false
         if (!journey.begin(kind, (heldLocator ?: active.currentLocator.value).toJSON().toString())) return false
-        _endReached.value = false
         _visit.value = journey.state
         if (speech?.display?.value?.active == true) stopTts()
         if (kind != ReaderJump.Remote) dismissResumeNotice()

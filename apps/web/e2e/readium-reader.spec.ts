@@ -2202,6 +2202,19 @@ test('volumes expand on demand, prepare offline and keep the current book readab
   expect(writes).toHaveLength(0);
   expect(transfers).toEqual([0, 1, 2]);
 
+  // At either edge an explicit page turn opens the adjacent volume. Restore
+  // positions are only for manual selection, never for continuous reading.
+  await page.keyboard.press('End');
+  await expect(firstFrame.locator('#chapter-two')).toBeVisible();
+  await page.keyboard.press('PageDown');
+  await expect(page).toHaveURL(/\/reader\/volume-1$/);
+  await expectReaderTarget(firstFrame, '#chapter-title');
+  await expect(page.getByText(/正在打开《|继续阅读下一卷|返回目录/)).toHaveCount(0);
+  await page.keyboard.press('PageUp');
+  await expect(page).toHaveURL(/\/reader\/volume-0$/);
+  await expect(firstFrame.locator('#chapter-two')).toBeVisible();
+  expect(transfers).toEqual([0, 1, 2]);
+
   disconnected = false;
   await page.context().setOffline(false);
   await openContents(page);

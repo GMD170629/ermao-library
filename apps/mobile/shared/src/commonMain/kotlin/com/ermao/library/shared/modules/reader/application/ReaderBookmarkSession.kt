@@ -96,14 +96,6 @@ class ReaderBookmarkSession(
         return label == old.label || replace(old.copy(label = label), old)
     }
 
-    /** A region refines the existing bookmark on this page, keeping the user's name and date. */
-    fun saveRegion(position: ReaderPositionReport, label: String, createdAt: String): Boolean {
-        val key = resolveComicPage?.invoke(position)?.bookmarkId ?: return false
-        val old = bookmark(key)
-        val updated = old?.copy(position = position) ?: ReaderBookmark(key, position, label.take(500), createdAt)
-        return replace(updated, old)
-    }
-
     private fun replace(entry: ReaderBookmark, old: ReaderBookmark?): Boolean =
         mutate(entry.id, state.bookmarks.filterNot { it.id == entry.id } + entry, Change(entry.id, old))
 

@@ -277,9 +277,11 @@ test('comic quick undo, offline addition and failed bookmark jump keep the resto
   await page.goto('/reader/comic-resource', { waitUntil: 'domcontentloaded' });
   await expect(current).toBeVisible();
   await page.locator('[data-comic-view="true"]').click();
-  const add = page.getByRole('button', { name: '快速添加书签' });
+  await expect(page.getByRole('button', { name: '快速添加书签' })).toHaveCount(0);
+  await comicButton(page, '书签').click();
+  const add = page.getByRole('button', { name: '添加当前位置书签' });
   await add.click();
-  await expect(page.getByRole('button', { name: '快速移除当前书签' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: '移除当前位置书签' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: '撤销', exact: true }).click({ timeout: 3500 });
   await expect(add).toHaveAttribute('aria-pressed', 'false');
   await add.click();
@@ -325,7 +327,20 @@ test('captures the 411x914 Web mobile comic Reader parity states', async ({ page
     ? resolve(process.env.READER_VISUAL_OUTPUT_DIR)
     : testInfo.outputPath('reader-web-mobile-comic-parity-v1');
   mkdirSync(outputDirectory, { recursive: true });
+  await expect(page.locator('[data-reader-controller="bottom-console"]')).toHaveCSS('opacity', '1');
   await page.screenshot({ path: resolve(outputDirectory, '00-controls.png') });
+  await comicButton(page, '本页操作').click();
+  const tools = page.locator('dialog[data-comic-tools="tools"]');
+  await expect(tools).toBeVisible();
+  await expect(tools.getByRole('textbox')).toHaveCount(0);
+  await expect(tools.getByRole('button', { name: '跳转', exact: true })).toHaveCount(0);
+  await expect(tools.getByRole('button', { name: /逐格阅读|局部书签|框选局部画面/ })).toHaveCount(0);
+  await expect(tools.getByRole('button', { name: '识别与翻译' })).toBeVisible();
+  const rect = (await tools.boundingBox())!;
+  expect(rect.width).toBe(411);
+  expect(rect.y + rect.height).toBeCloseTo(914, 0);
+  await page.screenshot({ path: resolve(outputDirectory, '05-page-tools.png') });
+  await tools.getByRole('button', { name: '关闭', exact: true }).click();
 
   const capturePanel = async (buttonName: string, outputName: string) => {
     await page.getByRole('button', { name: buttonName, exact: true }).click();
@@ -727,11 +742,13 @@ test('comic RTL metadata, wide halves, trimming, manual pairing and portrait lay
   await expect(pageSlot(page, 0)).toBeVisible();
   await showComicControls(page);
   await comicButton(page, '阅读设置').click();
+  await comicButton(page, '排版').click();
   const rtl = page.getByRole('group', { name: '方向' }).getByRole('button', { name: '右至左' });
   await expect(rtl).toHaveAttribute('aria-pressed', 'true');
   await selectComicSetting(page, '模式', '双页');
   await selectComicSetting(page, '宽图阅读', '先右后左');
   await page.getByText('自动裁去黑白边', { exact: true }).click();
+  await comicButton(page, '返回阅读设置').click();
   await comicButton(page, '关闭面板').click();
   await expect(activeComic(page).locator('img')).toHaveCount(2);
   await page.keyboard.press('ArrowLeft');
@@ -804,7 +821,212 @@ test('comic retries only the failed side and refreshes the manifest after a revi
   await expect(activeComic(page).locator('img').first()).toHaveAttribute('src', /sha256%3Aa{64}/);
 });
 
-test('comic volume end offers an explicit choice scoped to the same book', async ({ page }) => {
+async function installComicSeries(page: Page) {
+  const { releaseSecondPage, writes } = await installRoutes(page);
+  releaseSecondPage();
+  const entries = [
+    { id: 'vol-10', number: 10, count: 2 }, { id: 'vol-2', number: 2, count: 3 },
+    { id: 'vol-25', number: 2.5, count: 2 }
+  ];
+  const resources = entries.map(({ id, number, count }, index) => ({
+    ...bootstrap(count, null, id).data.resource, title: '第' + number + '卷', resourceIndex: number, sortOrder: index
+  }));
+  for (const row of resources) {
+    const response = bootstrap(row.pageCount, null, row.id);
+    await page.route('**/' + row.id + '/bootstrap', (route) =>
+      route.fulfill({ json: { ok: true, data: { ...response.data, resource: row, availableResources: resources } } }));
+    await page.route('**/' + row.id + '/comic/manifest', (route) => route.fulfill({ json: manifest(row.pageCount, row.id) }));
+  }
+  return writes;
+}
+
+test('comic series follows decimal volume numbers in both directions without end controls', async ({ page }) => {
+  const writes = await installComicSeries(page);
+  await page.goto('/reader/vol-2?page=2');
+  await expect(pageSlot(page, 2).locator('img')).toBeVisible();
+  await showComicControls(page);
+  await comicButton(page, '下一页').click();
+  await expect(page).toHaveURL(/\/reader\/vol-25$/);
+  await expect(pageSlot(page, 0)).toBeVisible();
+  await page.keyboard.press('PageUp');
+  await expect(page).toHaveURL(/\/reader\/vol-2$/);
+  await expect(pageSlot(page, 2)).toBeVisible();
+  await page.keyboard.press('PageDown');
+  await expect(page).toHaveURL(/\/reader\/vol-25$/);
+  await expect(pageSlot(page, 0)).toBeVisible();
+  await page.keyboard.press('PageDown');
+  await expect(pageSlot(page, 1)).toBeVisible();
+  await page.keyboard.press('PageDown');
+  await expect(page).toHaveURL(/\/reader\/vol-10$/);
+  await expect(pageSlot(page, 0)).toBeVisible();
+  await page.keyboard.press('PageDown');
+  await expect(pageSlot(page, 1)).toBeVisible();
+  await page.keyboard.press('PageDown');
+  await expect(page.locator('[data-reader-volumes]')).toHaveCount(0);
+  await expect(page.getByText(/已到最后一卷|返回目录|继续下一卷|正在打开《/)).toHaveCount(0);
+  await expect(page).toHaveURL(/\/reader\/vol-10$/);
+  await expect.poll(() => writes.length).toBeGreaterThan(0);
+});
+
+test('comic series RTL swipes return to the last slice of a wide final page', async ({ page, isMobile, browserName }) => {
+  await installComicSeries(page);
+  const wide = await sharp({ create: { width: 600, height: 300, channels: 3, background: '#254b72' } }).png().toBuffer();
+  await page.route('**/vol-2/comic/pages/2?*', (route) => route.fulfill({ contentType: 'image/png', body: wide }));
+  await page.addInitScript(() => localStorage.setItem('shuku:reader:device-defaults:user-e2e', JSON.stringify({
+    schemaVersion: 6, comic: { direction: 'rtl', widePageMode: 'rtl' }
+  })));
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.goto('/reader/vol-25');
+  await expect(pageSlot(page, 0).locator('img')).toBeVisible();
+  const swipe = async (from: number, to: number) => {
+    if (isMobile && browserName === 'chromium') {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from, y: 320 }] });
+      for (let point = 1; point <= 6; point++) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from + point * (to - from) / 6, y: 320 }] });
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await cdp.detach();
+    } else {
+      await page.mouse.move(from, 320);
+      await page.mouse.down();
+      await page.mouse.move(to, 320, { steps: 6 });
+      await page.mouse.up();
+    }
+  };
+  await swipe(340, 40);
+  await expect(page).toHaveURL(/\/reader\/vol-2$/);
+  await expect(pageSlot(page, 2)).toHaveAttribute('data-comic-slice', 'left');
+  await swipe(40, 340);
+  await expect(page).toHaveURL(/\/reader\/vol-25$/);
+  await expect(pageSlot(page, 0)).toBeVisible();
+  await expect(page.getByText(/已到最后一卷|返回目录|继续下一卷|正在打开《/)).toHaveCount(0);
+});
+
+test('comic series uses the incoming volume reading direction when there is no manual override', async ({ page }) => {
+  await installComicSeries(page);
+  const info = manifest(2, 'vol-25');
+  await page.route('**/vol-25/comic/manifest', (route) =>
+    route.fulfill({ json: { ...info, data: { ...info.data, readingDirection: 'rtl' } } }));
+  await page.goto('/reader/vol-2?page=2');
+  await expect(pageSlot(page, 2)).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(page).toHaveURL(/\/reader\/vol-25$/);
+  await expect(pageSlot(page, 0)).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(pageSlot(page, 1)).toBeVisible();
+});
+
+test('comic series preloads one first page, commits the previous position and starts the new volume only on a turn', async ({ page }) => {
+  await installComicSeries(page);
+  const images: string[] = [];
+  const positions: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.includes('/vol-25/comic/pages/')) images.push(path);
+    if (request.method() !== 'GET' && path.endsWith('/progress')) {
+      positions.push(path.split('/').at(-2) + ':' + request.postDataJSON().position.presentation.page.number);
+    }
+  });
+  await page.goto('/reader/vol-2');
+  await expect(pageSlot(page, 0)).toBeVisible();
+  await page.keyboard.press('PageDown');
+  await expect(pageSlot(page, 1)).toBeVisible();
+  await expect.poll(() => images.length).toBe(1);
+  expect(images[0]).toMatch(/pages\/0$/);
+  expect(positions.find((value) => value.startsWith('vol-25'))).toBeUndefined();
+  await page.keyboard.press('PageDown');
+  await expect(pageSlot(page, 2)).toBeVisible();
+  await page.keyboard.press('PageDown');
+  await expect(page).toHaveURL(/\/reader\/vol-25$/);
+  await expect(pageSlot(page, 0).locator('img')).toHaveJSProperty('naturalWidth', 320);
+  await expect.poll(() => positions).toContain('vol-2:3');
+  await expect.poll(() => positions).toContain('vol-25:1');
+  expect(images.filter((path) => path.endsWith('/0'))).toHaveLength(1);
+});
+
+test('comic series cancels failed opens before replacing the active spread', async ({ page }) => {
+  const writes = await installComicSeries(page);
+  let failed = true;
+  await page.route('**/vol-25/comic/pages/0**', (route) => failed ? route.fulfill({ status: 404 }) : route.fallback());
+  await page.goto('/reader/vol-2?page=2');
+  await expect(pageSlot(page, 2)).toBeVisible();
+  const attempt = page.waitForResponse((response) => response.url().includes('vol-25/comic/pages/0'));
+  await page.keyboard.press('PageDown');
+  await attempt;
+  await expect(page.locator('main')).toHaveCount(1);
+  await expect(page).toHaveURL(/\/reader\/vol-2\?page=2$/);
+  await expect(pageSlot(page, 2)).toBeVisible();
+  expect(writes).toHaveLength(0);
+  failed = false;
+  await page.keyboard.press('PageDown');
+  await expect(page).toHaveURL(/\/reader\/vol-25$/);
+  await expect(pageSlot(page, 0)).toBeVisible();
+});
+
+test('comic series scrolls past both volume edges only on fresh input', async ({ page }) => {
+  await installComicSeries(page);
+  await page.setViewportSize({ width: 380, height: 560 });
+  await page.addInitScript(() => localStorage.setItem('shuku:reader:device-defaults:user-e2e', JSON.stringify({
+    schemaVersion: 6, comic: { flow: 'scrolled' }
+  })));
+  await page.goto('/reader/vol-2?page=2');
+  const strip = page.locator('[data-comic-continuous="true"]');
+  await expect(strip.locator('[data-comic-continuous-page="2"] img')).toHaveJSProperty('naturalWidth', 320);
+  await strip.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+  await page.mouse.move(180, 280);
+  await expect(page).toHaveURL(/\/vol-2\?page=2$/);
+  await page.mouse.wheel(0, 200);
+  await expect(page).toHaveURL(/\/vol-25$/);
+  await expect(strip).toHaveAttribute('data-comic-continuous-current', '0');
+  await page.mouse.wheel(0, -200);
+  await expect(page).toHaveURL(/\/vol-2$/);
+  await expect(strip).toHaveAttribute('data-comic-continuous-current', '2');
+  await expect.poll(() => strip.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
+  await expect(page.getByText(/已到最后一卷|返回目录|继续下一卷/)).toHaveCount(0);
+});
+
+test('comic series keeps scrolling in the next volume and still pauses on touch', async ({ page }) => {
+  await installComicSeries(page);
+  await page.setViewportSize({ width: 380, height: 560 });
+  await page.addInitScript(() => localStorage.setItem('shuku:reader:device-defaults:user-e2e', JSON.stringify({
+    schemaVersion: 6, comic: { flow: 'scrolled', scrollSpeed: 100 }
+  })));
+  await page.goto('/reader/vol-2?page=2');
+  const stream = page.locator('[data-comic-continuous="true"]');
+  await expect(stream.locator('[data-comic-continuous-page="2"] img')).toHaveJSProperty('naturalWidth', 320);
+  await stream.evaluate((node) => { node.scrollTop = node.scrollHeight - node.clientHeight - 8; });
+  await stream.click();
+  await comicButton(page, '自动阅读').click();
+  await comicButton(page, '开始滚屏').click();
+  await expect(page).toHaveURL(/\/reader\/vol-25$/);
+  const offset = () => stream.evaluate((node) => node.scrollTop);
+  await expect.poll(offset).toBeGreaterThan(28);
+  await stream.click();
+  await page.waitForTimeout(120);
+  const paused = await offset();
+  await page.waitForTimeout(350);
+  expect(await offset()).toBe(paused);
+});
+
+test('comic series carries auto reading into the next volume', async ({ page }) => {
+  await installComicSeries(page);
+  await page.addInitScript(() => localStorage.setItem('shuku:reader:device-defaults:user-e2e', JSON.stringify({
+    schemaVersion: 6, comic: { turnSeconds: 1 }
+  })));
+  await page.goto('/reader/vol-2?page=2');
+  await expect(pageSlot(page, 2)).toBeVisible();
+  await showComicControls(page);
+  await comicButton(page, '自动阅读').click();
+  await comicButton(page, '开始翻页').click();
+  await expect(page).toHaveURL(/\/reader\/vol-25$/);
+  await expect(pageSlot(page, 1)).toBeVisible();
+  await expect(page).toHaveURL(/\/reader\/vol-10$/);
+  await expect(pageSlot(page, 1)).toBeVisible();
+  await expect(page.locator('[data-reader-auto]')).toHaveCount(0);
+});
+
+test('comic volume end stays free of prompts and the directory only lists volumes of the same book', async ({ page }) => {
   const { writes, releaseSecondPage } = await installRoutes(page);
   releaseSecondPage();
   const response = bootstrap();
@@ -817,25 +1039,31 @@ test('comic volume end offers an explicit choice scoped to the same book', async
   ];
   await page.route('**/comic-resource/bootstrap', (route) =>
     route.fulfill({ json: { ok: true, data: { ...response.data, availableResources: resources } } }));
+  await page.goto('/reader/comic-resource');
+  await expect(pageSlot(page, 0)).toBeVisible();
+  await showComicControls(page);
+  const volumes = page.locator('[data-reader-volumes]');
+  await expect(volumes).toHaveCount(0);
+  await expect(comicButton(page, '上一卷')).toHaveCount(0);
+  await expect(comicButton(page, '下一卷')).toHaveCount(0);
   await page.goto('/reader/comic-resource?page=1');
   await expect(pageSlot(page, 1)).toBeVisible();
   await showComicControls(page);
-  const volumes = page.locator('[data-reader-volumes]');
-  await expect(volumes).toContainText('第三卷');
-  await expect(volumes).toContainText('已读 44%');
-  await expect(volumes).not.toContainText('另一部漫画');
-  await expect(comicButton(page, '上一卷')).toHaveAttribute('title', '第一卷');
-  await expect(comicButton(page, '继续下一卷')).toBeVisible();
+  await expect(volumes).toHaveCount(0);
+  await expect(page.getByText(/已到最后一卷|返回目录|从头读|第三卷/)).toHaveCount(0);
+  await page.keyboard.press('ArrowRight');
+  await expect(pageSlot(page, 1)).toBeVisible();
+  await expect(volumes).toHaveCount(0);
   expect(writes).toHaveLength(0);
-  await comicButton(page, '返回目录').click();
+  await comicButton(page, '目录').click();
   await expect(page.getByRole('dialog', { name: '目录' })).toBeVisible();
   await expect(page.getByText('另一部漫画')).toHaveCount(0);
+  await expect(page.getByText('第三卷', { exact: true })).toBeVisible();
   await comicButton(page, '关闭面板').click();
-  await comicButton(page, '从头读').click();
-  await expect(page).toHaveURL(/\/reader\/comic-next\?page=0$/);
+  await expect(volumes).toHaveCount(0);
 });
 
-test('comic volume status and continue use the same unsynced local position', async ({ page }) => {
+test('comic volume opened from the directory restores its unsynced local position without a prompt', async ({ page }) => {
   const { writes, releaseSecondPage } = await installRoutes(page, 4);
   releaseSecondPage();
   const attempted = new Set<string>();
@@ -852,7 +1080,6 @@ test('comic volume status and continue use the same unsynced local position', as
   await page.keyboard.press('ArrowRight');
   await expect(pageSlot(page, 1)).toBeVisible();
   await expect.poll(() => percent).toBeGreaterThan(0);
-  const localPercent = percent;
   const prior = bootstrap(2, null, 'comic-prior');
   prior.data.availableResources.push({ ...bootstrap(4).data.resource, title: '第二卷', sortOrder: 1 });
   await page.route('**/comic-prior/bootstrap', (route) => route.fulfill({ json: prior }));
@@ -861,11 +1088,11 @@ test('comic volume status and continue use the same unsynced local position', as
   await expect(pageSlot(page, 1)).toBeVisible();
   await showComicControls(page);
   const volumes = page.locator('[data-reader-volumes]');
-  await expect(volumes).toContainText('第二卷');
-  await expect(volumes).toContainText(`已读 ${localPercent}%`);
+  await expect(volumes).toHaveCount(0);
   expect(writes).toHaveLength(0);
   expect(attempted.size).toBe(1);
-  await comicButton(page, '继续下一卷').click();
+  await comicButton(page, '目录').click();
+  await page.getByText('第二卷', { exact: true }).click();
   await expect(page).toHaveURL(/\/reader\/comic-resource$/);
   await expect(pageSlot(page, 1)).toBeVisible();
   expect(attempted.size).toBe(1);
@@ -880,7 +1107,9 @@ test('comic scrolling after a mode change saves the line in a long image and res
   await expect(pageSlot(page, 0).locator('img')).toHaveJSProperty('naturalHeight', 4200);
   await showComicControls(page);
   await comicButton(page, '阅读设置').click();
+  await comicButton(page, '排版').click();
   await selectComicSetting(page, '阅读方式', '竖向连续');
+  await comicButton(page, '返回阅读设置').click();
   await comicButton(page, '关闭面板').click();
   const stream = page.locator('[data-comic-continuous="true"]');
   const relative = () => stream.evaluate((node) => node.scrollTop / node.scrollHeight);
@@ -911,7 +1140,8 @@ test('comic scrolling after a mode change saves the line in a long image and res
   await stream.evaluate((node) => { node.scrollTop = node.scrollHeight; });
   await expect.poll(() => (writes.at(-1) as Mutation).position.locator.locations.progression).toBeGreaterThan(0.9);
   await stream.click({ position: { x: 430, y: 200 } });
-  await expect(page.getByText('已到最后一卷')).toBeVisible();
+  await expect(page.getByText(/已到最后一卷|返回目录/)).toHaveCount(0);
+  await expect(page.locator('[data-reader-volumes]')).toHaveCount(0);
 });
 
 test('comic double tap zoom anchors the touched detail and hands off only a new outward pan', async ({ page }) => {
@@ -1003,6 +1233,50 @@ async function openComicPageTools(page: Page) {
 
 test.describe('offline comic storage', () => {
   test.use({ serviceWorkers: 'allow' });
+  test('saved comic series crosses offline and stays on the last available volume when the next is absent', async ({ page, context }) => {
+    await installComicSeries(page);
+    for (const id of ['vol-25', 'vol-2']) {
+      await page.goto('/reader/' + id);
+      await expectComicPixel(page, 0, [48, 96, 224, 255]);
+      if (process.env.PLAYWRIGHT_VERIFY_OFFLINE) {
+        await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+      }
+      await openComicPageTools(page);
+      await page.getByRole('button', { name: '保存整卷供离线阅读' }).click();
+      await expect(page.locator('[data-comic-offline]')).toContainText(
+        process.env.PLAYWRIGHT_VERIFY_OFFLINE ? '可离线阅读' : /可离线阅读|已保存本卷/);
+    }
+    await page.close();
+    const offline = await context.newPage();
+    await offline.route('**/api/**', (route) => route.abort('internetdisconnected'));
+    if (process.env.PLAYWRIGHT_VERIFY_OFFLINE) {
+      await context.setOffline(true);
+      await offline.goto('/offline');
+      await offline.getByRole('link', { name: /Comic E2E.*第2卷/ }).click();
+      await expect.poll(() => offline.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+    } else await offline.goto('/reader/vol-2');
+    await expectComicPixel(offline, 0, [48, 96, 224, 255]);
+    for (const number of [1, 2]) {
+      await offline.keyboard.press('PageDown');
+      await expect(pageSlot(offline, number)).toBeVisible();
+    }
+    await offline.keyboard.press('PageDown');
+    await expect(offline).toHaveURL(/\/reader\/vol-25$/);
+    await expectComicPixel(offline, 0, [48, 96, 224, 255]);
+    await offline.keyboard.press('PageDown');
+    await expectComicPixel(offline, 1, [240, 128, 32, 255]);
+    const missing = offline.waitForRequest('**/vol-10/bootstrap');
+    await offline.keyboard.press('PageDown');
+    await missing;
+    await expect(offline).toHaveURL(/\/reader\/vol-25$/);
+    await expect(offline.getByText(/已到最后一卷|返回目录|正在打开《/)).toHaveCount(0);
+    await offline.keyboard.press('PageUp');
+    await expect(pageSlot(offline, 0)).toBeVisible();
+    await offline.keyboard.press('PageUp');
+    await expect(offline).toHaveURL(/\/reader\/vol-2$/);
+    await expectComicPixel(offline, 2, [48, 96, 224, 255]);
+  });
+
   test('an explicit server denial never opens a saved volume as a network fallback', async ({ page }) => {
     const { releaseSecondPage, requests } = await installRoutes(page);
     releaseSecondPage();
@@ -1127,6 +1401,8 @@ test('comic text recognition reads only the selected words locally, allows corre
   await page.mouse.move(bounds.x + 2, bounds.y + 2);
   await page.mouse.down();
   await page.mouse.move(bounds.x + bounds.width * 0.93, bounds.y + bounds.height * 0.31, { steps: 4 });
+  await expect(dialog.locator('[data-comic-selection]')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '识别整页' })).toBeVisible();
   await page.mouse.up();
   await expect(dialog.getByLabel('原文语言')).toHaveValue('en');
   await dialog.getByRole('button', { name: '识别选区' }).click();
@@ -1155,40 +1431,10 @@ test('comic text recognition reads only the selected words locally, allows corre
   await dialog.getByRole('button', { name: '翻译', exact: true }).click();
   await expect(dialog.getByRole('button', { name: '用 Google 翻译打开' })).toBeVisible();
   expect(network.some(url => url.includes('translate.google.com'))).toBeFalsy();
-});
-
-test('guided panels follow RTL within a row and cross the physical page only at its edge', async ({ page }) => {
-  const { releaseSecondPage } = await installRoutes(page, 2);
-  releaseSecondPage();
-  const pixels = await sharp(Buffer.from(`<svg width="320" height="480" xmlns="http://www.w3.org/2000/svg">
-    <rect width="320" height="480" fill="white"/><rect x="10" y="10" width="135" height="206" fill="red"/>
-    <rect x="170" y="10" width="140" height="206" fill="green"/><rect x="10" y="240" width="300" height="230" fill="blue"/>
-  </svg>`)).png().toBuffer();
-  await page.route('**/comic/manifest', route => {
-    const result = manifest();
-    return route.fulfill({ json: { ...result, data: { ...result.data, readingDirection: 'rtl' } } });
-  });
-  await page.route('**/comic/pages/0?**', route => route.fulfill({ contentType: 'image/png', body: pixels }));
-  await page.goto('/reader/comic-resource');
-  await expect(pageSlot(page, 0)).toBeVisible();
-  await openComicPageTools(page);
-  const dialog = page.locator('dialog[data-comic-tools]');
-  await dialog.getByRole('button', { name: '逐格阅读' }).click();
-  await expect(dialog).toContainText('第 1 格，共 3 格');
-  const image = dialog.locator('[data-comic-panel] img');
-  expect(await image.evaluate(node => parseFloat(node.style.left))).toBeLessThan(-100);
-  await page.keyboard.press('ArrowLeft');
-  await expect(dialog).toContainText('第 2 格，共 3 格');
-  await dialog.getByRole('button', { name: '下一格' }).click();
-  await expect(dialog).toContainText('第 3 格，共 3 格');
-  await expect(pageSlot(page, 0)).toBeVisible();
-  await dialog.getByRole('button', { name: '下一格' }).click();
-  await expect(dialog).toContainText('未检测到分格，显示整页');
-  await dialog.getByRole('button', { name: '上一格' }).click();
-  await expect(dialog).toContainText('第 3 格，共 3 格');
-  await dialog.getByRole('button', { name: '返回整页' }).click();
-  await expect(dialog).toHaveCount(0);
-  await expect(pageSlot(page, 0)).toBeVisible();
+  await dialog.getByRole('button', { name: '清除选区' }).click();
+  await expect(dialog.getByRole('button', { name: '识别整页' })).toBeVisible();
+  await expect(dialog.getByLabel('原文语言')).toHaveValue('en');
+  await expect(text).toHaveCount(0);
 });
 
 test('comic long press opens the page under the pointer in a compact English layout', async ({ page }) => {
@@ -1223,7 +1469,7 @@ test('comic long press opens the page under the pointer in a compact English lay
   expect(writes).toHaveLength(0);
 });
 
-test('comic page actions jump with G and swap a temporary pair without changing the page or cover until confirmed', async ({ page }) => {
+test('comic page actions omit temporary pairing and keep the page and cover until confirmed', async ({ page }) => {
   const { releaseSecondPage } = await installRoutes(page, 42);
   releaseSecondPage();
   const covers: Buffer[] = [];
@@ -1245,11 +1491,8 @@ test('comic page actions jump with G and swap a temporary pair without changing 
   await input.press('Enter');
   await expect(pageSlot(page, 17)).toBeVisible();
   await openComicPageTools(page);
-  await comicButton(page, '临时合页').click();
-  await expect(modal.locator('img')).toHaveCount(2);
-  const pair = await modal.locator('img').evaluateAll((images) => images.map((item) => item.getAttribute('src')));
-  await comicButton(page, '交换左右页').click();
-  expect(await modal.locator('img').evaluateAll((images) => images.map((item) => item.getAttribute('src')))).toEqual(pair.reverse());
+  await expect(modal.getByRole('button', { name: /临时合页|交换左右页/ })).toHaveCount(0);
+  await expect(modal.locator('img')).toHaveCount(0);
   await modal.getByRole('button', { name: '关闭' }).click();
   await expect(pageSlot(page, 17)).toBeVisible();
   await expect(activeComic(page).locator('img')).toHaveCount(1);
@@ -1265,12 +1508,13 @@ test('comic page actions jump with G and swap a temporary pair without changing 
   expect(covers[0].includes(comicPages[0])).toBe(true);
 });
 
-test('comic page actions persist a named region in the same bookmark and mark both the slider and thumbnail', async ({ page }) => {
+test('comic legacy region bookmarks keep their names and mark only the thumbnail', async ({ page }) => {
   const { releaseSecondPage } = await installRoutes(page, 42, nativeProgress());
   releaseSecondPage();
   type Item = { label: string; createdAt: string; position: { locator: { locations: { progression?: number; fragments?: string[] } } } };
   const original = nativeComicBookmark(18, true);
   let bookmarks: Item[] = [original];
+  bookmarks[0].position.locator.locations.fragments = ['xywh=percent:20,20,45,36'];
   await page.route('**/comic-resource/bookmarks', (route) => {
     if (route.request().method() === 'PUT') bookmarks = route.request().postDataJSON().bookmarks;
     return route.fulfill({ json: { ok: true, data: { bookmarks } } });
@@ -1279,28 +1523,20 @@ test('comic page actions persist a named region in the same bookmark and mark bo
   await expect(pageSlot(page, 17)).toBeVisible();
   await showComicBookmarks(page);
   await comicButton(page, '重命名书签').click();
-  const modal = page.locator('dialog[data-comic-tools]');
-  await modal.getByRole('textbox').fill('城市地图');
-  await modal.getByRole('button', { name: '保存', exact: true }).click();
+  const rename = page.getByRole('dialog', { name: '重命名书签' });
+  await rename.getByRole('textbox', { name: '书签名称' }).fill('城市地图');
+  await rename.getByRole('button', { name: '保存', exact: true }).click();
   await expect.poll(() => bookmarks[0]?.label).toBe('城市地图');
   await expect(page.getByText('城市地图', { exact: true })).toBeVisible();
   await comicButton(page, '关闭面板').click();
-  await expect(page.locator('[data-comic-marker="17"]:visible')).toBeVisible();
+  await expect(page.locator('[data-comic-marker]')).toHaveCount(0);
   await comicButton(page, '目录').click();
   await expect(page.locator('[data-comic-mark="17"]')).toBeVisible();
   await comicButton(page, '关闭面板').click();
   await openComicPageTools(page);
-  await comicButton(page, '局部书签').click();
-  const image = modal.locator('img');
-  await expect(image).toHaveJSProperty('naturalWidth', 320);
-  const rect = (await image.boundingBox())!;
-  await page.mouse.move(rect.x + rect.width * 0.2, rect.y + rect.height * 0.2);
-  await page.mouse.down();
-  await page.mouse.move(rect.x + rect.width * 0.65, rect.y + rect.height * 0.56, { steps: 8 });
-  await page.mouse.up();
-  await expect(modal.locator('[data-comic-selection]')).toBeVisible();
-  await comicButton(page, '保存局部书签').click();
-  await expect.poll(() => bookmarks[0]?.position.locator.locations.fragments?.[0]).toMatch(/^xywh=percent:/);
+  const modal = page.locator('dialog[data-comic-tools]');
+  await expect(modal.getByRole('button', { name: /逐格阅读|局部书签|框选局部画面/ })).toHaveCount(0);
+  await modal.getByRole('button', { name: '关闭', exact: true }).click();
   expect(bookmarks).toHaveLength(1);
   expect(bookmarks[0].label).toBe('城市地图');
   expect(bookmarks[0].createdAt).toBe(original.createdAt);
@@ -1417,12 +1653,34 @@ test('comic vertical pager, nine-zone taps, image filters and pause-on-touch aut
   await page.mouse.click(x, y);
   await expect(pageSlot(page, 2)).toBeVisible();
   await showComicControls(page);
-  await comicButton(page, '开始自动阅读').click();
+  await comicButton(page, '自动阅读').click();
+  await comicButton(page, '开始翻页').click();
   await expect(pageSlot(page, 3)).toBeVisible({ timeout: 3500 });
   await page.mouse.click(x, y);
   await page.waitForTimeout(1300);
   await expect(pageSlot(page, 3)).toBeVisible();
   await expect(pageSlot(page, 4)).toHaveCount(0);
+  await expect(page.locator('[data-reader-auto="paused"]')).toBeVisible();
+  await comicButton(page, '调速').click();
+  await comicButton(page, '10 秒').click();
+  await comicButton(page, '继续阅读').click();
+  await comicButton(page, '暂停自动阅读').click();
+  const bar = page.locator('[data-reader-auto="paused"]');
+  const pageBounds = (await activeComic(page).boundingBox())!;
+  expect(pageBounds.y + pageBounds.height).toBeLessThanOrEqual((await bar.boundingBox())!.y + 1);
+  await comicButton(page, '继续自动阅读').click();
+  await comicButton(page, '调速').click();
+  await expect(comicButton(page, '10 秒')).toHaveAttribute('aria-pressed', 'true');
+  await comicButton(page, '匀速滚屏').click();
+  await expect(page.getByRole('slider', { name: '滚屏速度' })).toBeVisible();
+  await comicButton(page, '继续阅读').click();
+  await expect(page.locator('[data-comic-continuous="true"]')).toBeVisible();
+  await comicButton(page, '结束自动阅读').click();
+  await expect(page.locator('[data-reader-auto]')).toHaveCount(0);
+  await page.locator('[data-comic-continuous="true"]').click();
+  await comicButton(page, '阅读设置').click();
+  await comicButton(page, '自动阅读').click();
+  await expect(comicButton(page, '开始滚屏')).toBeVisible();
 });
 
 test('comic strip margins and automatic scrolling retain a screen overlap and reading line', async ({ page }) => {
@@ -1446,7 +1704,8 @@ test('comic strip margins and automatic scrolling retain a screen overlap and re
   const height = await stream.evaluate((node) => node.clientHeight);
   await expect.poll(async () => (await offset()) / height).toBeCloseTo(0.88, 2);
   await stream.click();
-  await comicButton(page, '开始自动阅读').click();
+  await comicButton(page, '自动阅读').click();
+  await comicButton(page, '开始滚屏').click();
   await expect.poll(offset).toBeGreaterThan(height);
   await stream.click();
   await page.waitForTimeout(150);
@@ -1494,7 +1753,8 @@ test('comic auto reading waits for a complete image and stops on an unreadable p
   await page.goto('/reader/comic-resource');
   await expectComicPixel(page, 0, [48, 96, 224, 255]);
   await showComicControls(page);
-  await comicButton(page, '开始自动阅读').click();
+  await comicButton(page, '自动阅读').click();
+  await comicButton(page, '开始翻页').click();
   await expect(pageSlot(page, 1)).toBeVisible({ timeout: 3500 });
   await page.waitForTimeout(1300);
   await expect(pageSlot(page, 1)).toBeVisible();
@@ -1529,7 +1789,7 @@ test('comic broken pages copy only repair details and leave further reading avai
   }
 });
 
-test('comic skip settings only change adjacent volumes with a known duplicate number or finished status', async ({ page }) => {
+test('comic skip preferences never hide the full directory or prompt above the controls', async ({ page }) => {
   const { releaseSecondPage } = await installRoutes(page);
   releaseSecondPage();
   const base = bootstrap().data;
@@ -1553,14 +1813,14 @@ test('comic skip settings only change adjacent volumes with a known duplicate nu
   await page.goto('/reader/comic-resource?page=1');
   await expect(pageSlot(page, 1)).toBeVisible();
   await showComicControls(page);
-  await expect(comicButton(page, '上一卷')).toHaveAttribute('title', '第一卷');
-  await expect(page.locator('[data-reader-volumes]')).toContainText('番外篇');
-  await comicButton(page, '返回目录').click();
+  await expect(comicButton(page, '上一卷')).toHaveCount(0);
+  await expect(page.locator('[data-reader-volumes]')).toHaveCount(0);
+  await comicButton(page, '目录').click();
   await expect(page.getByText('第二卷扫描本', { exact: true })).toBeVisible();
   await expect(page.getByText('第三卷', { exact: true })).toBeVisible();
 });
 
-test('comic skip read uses a locally completed pending change without writing any preview progress', async ({ page }) => {
+test('comic skip read never shows a prompt or writes progress at the end of a volume', async ({ page }) => {
   const { releaseSecondPage, writes } = await installRoutes(page);
   releaseSecondPage();
   let local = 0;
@@ -1581,13 +1841,20 @@ test('comic skip read uses a locally completed pending change without writing an
     { ...bootstrap().data.resource, title: '第二卷', sortOrder: 1 },
     { ...bootstrap(2, null, 'comic-final').data.resource, title: '第三卷', sortOrder: 2 }
   );
+  const final = bootstrap(2, null, 'comic-final');
+  await page.route('**/comic-final/bootstrap', (route) => route.fulfill({ json: final }));
+  await page.route('**/comic-final/comic/manifest', (route) => route.fulfill({ json: manifest(2, 'comic-final') }));
   await page.route('**/comic-prior/bootstrap', (route) => route.fulfill({ json: prior }));
   await page.route('**/comic-prior/comic/manifest', (route) => route.fulfill({ json: manifest(2, 'comic-prior') }));
   await page.goto('/reader/comic-prior?page=1');
   await expect(pageSlot(page, 1)).toBeVisible();
   await showComicControls(page);
-  await expect(page.locator('[data-reader-volumes]')).toContainText('第三卷');
+  await expect(page.locator('[data-reader-volumes]')).toHaveCount(0);
+  await expect(page.getByText('第三卷', { exact: true })).toHaveCount(0);
   expect(writes).toHaveLength(0);
+  await comicButton(page, '下一页').click();
+  await expect(page).toHaveURL(/\/reader\/comic-final$/);
+  await expect(pageSlot(page, 0)).toBeVisible();
 });
 
 test('comic fast jumps prioritize page 20 and reject a delayed page 90 without fetching its neighbors', async ({ page }, testInfo) => {

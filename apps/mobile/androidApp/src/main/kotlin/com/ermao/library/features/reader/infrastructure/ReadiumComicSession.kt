@@ -10,6 +10,7 @@ import com.ermao.library.shared.modules.reader.ComicPageIndex
 import com.ermao.library.shared.modules.reader.ComicPageReference
 import com.ermao.library.shared.modules.reader.LocalReaderSource
 import com.ermao.library.features.reader.application.ComicOriginal
+import com.ermao.library.features.reader.application.ComicAutoPlayback
 import com.ermao.library.features.reader.application.ComicPageActions
 import com.ermao.library.features.reader.application.ComicPageTarget
 import com.ermao.library.shared.modules.reader.ComicPageRegion
@@ -67,7 +68,7 @@ internal class ReadiumComicSession(
     private val archivePassword: String? = null,
     private val imageBook: AndroidImageBook? = null,
     private val onUnhandledTap: (Float, Float) -> Unit,
-    private val onVolumeEnd: () -> Unit = {},
+    private val onBoundary: (Boolean) -> Boolean = { false },
     private val bookPreferences: AndroidReaderPreferencesStore? = null,
     private val publicationStore: AndroidReaderPublicationStore,
     private val localPageSetDirectory: File? = null,
@@ -90,16 +91,16 @@ internal class ReadiumComicSession(
 ) : AndroidReaderNavigatorSession, ComicPageActions {
     private val delivery = comicPageServer?.let(::ComicPageDelivery)
     private val target = MutableStateFlow<ComicPageTarget?>(null)
-    private val automatic = MutableStateFlow(false)
+    override val automatic = ComicAutoPlayback()
+    override fun turnVolume(forward: Boolean): Boolean = onBoundary(forward)
+    suspend fun awaitVisiblePages(): Boolean = navigator?.awaitVisiblePages() == true
     override val pageTarget = target.asStateFlow()
-    override val autoReading = automatic.asStateFlow()
     override val pageCount get() = canonicalPages.size
-    override fun setAutoReading(enabled: Boolean) { automatic.value = enabled }
 
     override fun openPageTools(index: Int?, jump: Boolean) {
         val page = index ?: (_currentLocation.value as? ComicReaderLocation)?.pageIndex ?: return
         if (page !in canonicalPages.indices) return
-        setAutoReading(false)
+        automatic.stop()
         target.value = ComicPageTarget(page, jump = jump)
     }
 
@@ -109,9 +110,6 @@ internal class ReadiumComicSession(
         val page = canonicalPages.getOrNull(index) ?: return false
         return goTo(page.toLocation()) || (navigator?.currentLocation?.value as? ComicReaderLocation)?.pageIndex == index
     }
-
-    override fun temporarySpreadStart(index: Int) =
-        navigator?.presentation?.value?.plan?.temporarySpreadStart(index) ?: index
 
     override fun isOriginal(index: Int): Boolean =
         source !is RemoteComicReaderSource || _preferences.value.comic.imageVariant == ReaderComicImageVariant.Original ||
@@ -148,16 +146,6 @@ internal class ReadiumComicSession(
         if (isOriginal(index)) return true
         val image = original(index)
         return navigator?.showOriginal(index, image.bytes) == true
-    }
-
-    override fun saveRegion(index: Int, region: ComicPageRegion): Boolean {
-        val page = canonicalPages.getOrNull(index) ?: return false
-        if (!region.valid) return false
-        val locator = locatorForPage(index) ?: return false
-        val area = locator.copy(locations = locator.locations.copy(fragments = listOf(region.fragment())))
-        val position = (_currentLocation.value as? ComicReaderLocation)?.takeIf { it.pageIndex == index }
-        val report = positionReport(area, position ?: page.toLocation(), if (position != null) _presentationProgress.value else null)
-        return bookmarkCoordinator.saveRegion(report, tableOfContents.getOrNull(index)?.title ?: (index + 1).toString())
     }
 
     override fun renameBookmark(id: String, label: String): Boolean = bookmarkCoordinator.renameBookmark(id, label)
@@ -330,7 +318,9 @@ internal class ReadiumComicSession(
         }
         publication = opened
         bookmarkCoordinator.load()
+        val edge = initialTarget as? com.ermao.library.shared.modules.reader.ReaderNavigationTargetVolumeEdge
         val explicitPage = initialTarget?.let { target ->
+            if (edge != null) return@let if (edge.atEnd) canonicalPages.last() else canonicalPages.first()
             val comic = target as? com.ermao.library.shared.modules.reader.ReaderNavigationTargetComic
             canonicalPages.firstOrNull { it.pageIndex == comic?.pageIndex && it.resourceHref == comic.resourceHref }
                 ?: restoreFailure()
@@ -358,7 +348,9 @@ internal class ReadiumComicSession(
             else -> null
         }
         val resume = localPosition?.position ?: restoredSnapshot?.position
-        val restoredOffset = imageBook?.let { readingOffset(it.initialOffset, opening = true) }
+        val restoredOffset = if (edge?.atEnd == true && _preferences.value.comic.flow ==
+            com.ermao.library.shared.modules.reader.ReaderReadingMode.ContinuousScroll
+        ) 1.0 else imageBook?.let { readingOffset(it.initialOffset, opening = true) }
             ?: offsetForPosition(resume, opening = true)
         // An image-book layout switch uses an explicit page to mount the
         // navigator. It restores the existing position, just like a cold open.
@@ -383,6 +375,7 @@ internal class ReadiumComicSession(
                 initialPageIndex = restorePage?.pageIndex ?: 0,
                 singlePages = singlePages.value,
                 initialOffset = restoredOffset,
+                startAtEnd = edge?.atEnd == true,
                 onUnhandledTap = onUnhandledTap,
                 actions = this,
                 bookTitle = bookTitle,
@@ -453,10 +446,7 @@ internal class ReadiumComicSession(
 
     override fun goNext(): Boolean {
         dismissResumeNotice()
-        val current = navigator ?: return false
-        if (current.goForward(animated = navigationAnimationsEnabled())) return true
-        if (volumeEnd.value) onVolumeEnd()
-        return false
+        return navigator?.goForward(animated = navigationAnimationsEnabled()) ?: false
     }
 
     override fun goTo(location: ReaderLocation): Boolean {
@@ -622,7 +612,7 @@ internal class ReadiumComicSession(
     }
 
     override fun release() {
-        setAutoReading(false)
+        automatic.stop()
         closePageTools()
         delivery?.present(emptyList())
         locationJob?.cancel()

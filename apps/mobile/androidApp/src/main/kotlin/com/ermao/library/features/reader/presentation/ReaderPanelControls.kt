@@ -31,6 +31,14 @@ internal fun ReaderPanelTool(
     label: Int, icon: ImageVector, modifier: Modifier = Modifier,
     enabled: Boolean = true, expand: Boolean = false, onClick: () -> Unit,
 ) {
+    ReaderPanelTool(stringResource(label), icon, modifier, enabled, expand, onClick)
+}
+
+@Composable
+internal fun ReaderPanelTool(
+    label: String, icon: ImageVector, modifier: Modifier = Modifier,
+    enabled: Boolean = true, expand: Boolean = false, onClick: () -> Unit,
+) {
     val theme = WarmPageThemeValues
     TextButton(
         onClick, enabled = enabled, modifier = modifier.heightIn(min = READER_ANDROID_TOUCH_TARGET),
@@ -38,7 +46,7 @@ internal fun ReaderPanelTool(
         contentPadding = PaddingValues(horizontal = theme.spacing.one, vertical = theme.spacing.half),
     ) {
         Icon(icon, null, Modifier.size(Metrics.SettingIconSize.dp))
-        Text(stringResource(label), Modifier.padding(start = theme.spacing.half).weight(1f, fill = false),
+        Text(label, Modifier.padding(start = theme.spacing.half).weight(1f, fill = false),
             style = theme.typography.callout, fontSize = Metrics.SettingValueSize.sp, textAlign = TextAlign.Center)
         if (expand) Icon(Icons.Outlined.ExpandMore, null, Modifier.size(Metrics.SettingChevronSize.dp))
     }

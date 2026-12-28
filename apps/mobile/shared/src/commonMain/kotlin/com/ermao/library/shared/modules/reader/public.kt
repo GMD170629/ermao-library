@@ -639,6 +639,7 @@ typealias ComicImageTreatment = com.ermao.library.shared.modules.reader.domain.C
 typealias ReaderComicTapLayout = com.ermao.library.shared.modules.reader.domain.ReaderComicTapLayout
 typealias ComicPageDelivery = com.ermao.library.shared.modules.reader.application.ComicPageDelivery
 typealias ComicEdgePan = com.ermao.library.shared.modules.reader.domain.ComicEdgePan
+typealias ComicTurnClock = com.ermao.library.shared.modules.reader.domain.ComicTurnClock
 typealias ComicScrollPosition = com.ermao.library.shared.modules.reader.domain.ComicScrollPosition
 typealias ComicTapZones = com.ermao.library.shared.modules.reader.domain.ComicTapZones
 typealias ComicArchiveOrder = com.ermao.library.shared.modules.reader.domain.ComicArchiveOrder
@@ -785,6 +786,7 @@ typealias ReaderBootstrapFailure =
     com.ermao.library.shared.modules.reader.application.ReaderBootstrapResult.Failure
 typealias ReaderBootstrapGateway = com.ermao.library.shared.modules.reader.application.ReaderBootstrapGateway
 typealias ComicVolume = com.ermao.library.shared.modules.reader.application.ComicVolume
+typealias ComicVolumeOpening = com.ermao.library.shared.modules.reader.application.ComicVolumeOpening
 typealias ComicVolumeNavigation = com.ermao.library.shared.modules.reader.application.ComicVolumeNavigation
 typealias ReaderBootstrapResource =
     com.ermao.library.shared.modules.reader.application.ReaderBootstrapResource
@@ -831,6 +833,8 @@ typealias ReaderNavigationTargetPdf =
     com.ermao.library.shared.modules.reader.application.ReaderNavigationTarget.Pdf
 typealias ReaderNavigationTargetComic =
     com.ermao.library.shared.modules.reader.application.ReaderNavigationTarget.Comic
+typealias ReaderNavigationTargetVolumeEdge =
+    com.ermao.library.shared.modules.reader.application.ReaderNavigationTarget.VolumeEdge
 typealias ReaderNavigationTargetInvalid =
     com.ermao.library.shared.modules.reader.application.ReaderNavigationTarget.Invalid
 typealias ReaderNavigationCompleted =
@@ -1016,4 +1020,5 @@ typealias ReaderVolume = com.ermao.library.shared.modules.reader.application.Rea
 typealias ReaderVolumeList = com.ermao.library.shared.modules.reader.application.ReaderVolumeList
 typealias ReaderVolumeChapter = com.ermao.library.shared.modules.reader.application.ReaderVolumeChapter
 typealias ReaderVolumeChapters = com.ermao.library.shared.modules.reader.application.ReaderVolumeChapters
+typealias ReaderVolumeSwipe = com.ermao.library.shared.modules.reader.application.ReaderVolumeSwipe
 typealias ReaderVolumeDirectory = com.ermao.library.shared.modules.reader.application.ReaderVolumeDirectory

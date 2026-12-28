@@ -44,6 +44,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import com.ermao.library.features.reader.application.AutoReading
 import com.ermao.library.features.reader.application.ComicPageActions
 import com.ermao.library.shared.modules.reader.ComicImageTreatment
 import kotlinx.coroutines.delay
@@ -119,6 +120,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.readium.r2.shared.util.getOrElse
 import org.readium.r2.shared.util.ThrowableError
@@ -143,6 +146,15 @@ internal class ComicNavigatorFragment : Fragment() {
     private val boundary = MutableStateFlow<Pair<Long, Double>?>(null)
     private enum class PageState { Ready, Failed }
     private val settled = MutableStateFlow<Map<Int, PageState>>(emptyMap())
+
+    suspend fun awaitVisiblePages(): Boolean = combine(presentation, settled) { view, pages ->
+        val visible = view?.plan?.logicalPageIndices.orEmpty()
+        when {
+            visible.any { pages[it] == PageState.Failed } -> false
+            visible.isNotEmpty() && visible.all { pages[it] == PageState.Ready } -> true
+            else -> null
+        }
+    }.first { it != null } == true
 
     suspend fun showOriginal(index: Int, bytes: ByteArray): Boolean {
         val current = publication ?: return false
@@ -187,6 +199,7 @@ internal class ComicNavigatorFragment : Fragment() {
         onError: (ReaderError) -> Unit,
         singlePages: List<Int> = emptyList(),
         initialOffset: Double = 0.0,
+        startAtEnd: Boolean = false,
         imageLinks: List<org.readium.r2.shared.publication.Link>? = null,
     ) {
         check(runtime == null) { "Comic navigator is already configured" }
@@ -214,7 +227,9 @@ internal class ComicNavigatorFragment : Fragment() {
             ),
         )
         val wide = pages.filter { (it.width ?: 0) > (it.height ?: Int.MAX_VALUE) }.map { it.pageIndex }
-        publishPlan(requireNotNull(runtime).setPageGroups(wide, singlePages))
+        val reader = requireNotNull(runtime)
+        val plan = reader.setPageGroups(wide, singlePages)
+        publishPlan(if (startAtEnd) reader.openAtVolumeEnd() else plan)
     }
 
     fun setSinglePages(pages: List<Int>) {
@@ -281,6 +296,8 @@ internal class ComicNavigatorFragment : Fragment() {
             boundary.value = System.nanoTime() to line.coerceIn(0.0, 1.0)
             return goTo(focusedPageIndex, animated = false, offset = target)
         }
+        val view = presentation.value ?: return false
+        if (if (forward) view.atEnd else view.atStart) return actions.turnVolume(forward)
         return dispatch(if (forward) comicNavigationNext() else comicNavigationPrevious(), animated,
             offset = if (!forward && position != null) 1.0 else 0.0)
     }
@@ -429,16 +446,25 @@ internal class ComicNavigatorFragment : Fragment() {
                 }
             }
             if (units.isEmpty()) return@BoxWithConstraints
-            val playing by actions.autoReading.collectAsState()
+            val playback by actions.automatic.state.collectAsState()
+            val playing = playback == AutoReading.Running
             val paged = currentPlan.flow == com.ermao.library.shared.modules.reader.ReaderReadingMode.Paged
             val finished by settled.collectAsState()
             val visibleReady = currentPlan.logicalPageIndices.all { finished[it] == PageState.Ready }
             val visibleFailure = currentPlan.logicalPageIndices.any { finished[it] == PageState.Failed }
             LaunchedEffect(playing, paged, visibleReady, visibleFailure, currentPlan.unitIndex, preferences.comic.turnSeconds) {
-                if (playing && visibleFailure) actions.setAutoReading(false)
+                if (playing && visibleFailure) actions.automatic.stop()
                 else if (playing && paged && visibleReady) {
-                    delay(preferences.comic.turnSeconds * 1000L)
-                    if (actions.autoReading.value && !goForward(currentPlan.animatePageTurn)) actions.setAutoReading(false)
+                    val clock = actions.automatic.clock
+                    try {
+                        delay(clock.begin(currentPlan.unitIndex, preferences.comic.turnSeconds))
+                    } finally {
+                        clock.pause()
+                    }
+                    if (actions.automatic.state.value == AutoReading.Running) {
+                        clock.reset()
+                        if (!goForward(currentPlan.animatePageTurn)) actions.automatic.stop()
+                    }
                 }
             }
             when (currentPlan.flow) {
@@ -613,6 +639,10 @@ internal class ComicNavigatorFragment : Fragment() {
             ) {
                 val pagerModifier = Modifier
                         .fillMaxSize()
+                        .volumeSwipe(vertical, !vertical && plan.direction == ReaderComicDirection.RightToLeft,
+                            enabled = { preferences.interaction.swipePageTurn && totalScale <= 1.0001f },
+                            atStart = { !pagerState.canScrollBackward }, atEnd = { !pagerState.canScrollForward },
+                            turn = actions::turnVolume)
                         .graphicsLayer {
                             scaleX = totalScale
                             scaleY = totalScale
@@ -704,7 +734,8 @@ internal class ComicNavigatorFragment : Fragment() {
             val horizontalScrollState = remember(plan.zoom, plan.imageVariant) { ScrollState(0) }
             val baseStreamWidth = minOf(viewportWidth, plan.effectivePageWidth).coerceAtLeast(1)
             val density = LocalDensity.current
-            val playing by actions.autoReading.collectAsState()
+            val playback by actions.automatic.state.collectAsState()
+            val playing = playback == AutoReading.Running
             val prefs by preferenceState.collectAsState()
             val loaded by settled.collectAsState()
             val visibleReady = loaded[plan.currentPageIndex] == PageState.Ready
@@ -712,10 +743,11 @@ internal class ComicNavigatorFragment : Fragment() {
                 if (!playing || !visibleReady) return@LaunchedEffect
                 val velocity = prefs.comic.scrollSpeed * density.density / totalScale
                 var previous = withFrameNanos { it }
-                while (actions.autoReading.value) {
+                while (actions.automatic.state.value == AutoReading.Running) {
                     val time = withFrameNanos { it }
                     if (!listState.canScrollForward) {
-                        actions.setAutoReading(false)
+                        if (listState.layoutInfo.totalItemsCount > 0) actions.turnVolume(true)
+                        actions.automatic.stop()
                         break
                     }
                     val distance = velocity * ((time - previous) / 1_000_000_000f)
@@ -753,6 +785,9 @@ internal class ComicNavigatorFragment : Fragment() {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .volumeSwipe(vertical = true, rtl = false, enabled = { totalScale <= 1.0001f },
+                        atStart = { !listState.canScrollBackward }, atEnd = { !listState.canScrollForward },
+                        turn = actions::turnVolume)
                     .pointerInput(horizontalScrollState, streamWidthPx, viewportWidthPx) {
                         detectTapGestures(
                             onDoubleTap = { zoomAt(it, if (totalScale > 1f) 1f else 2f) },
@@ -1129,6 +1164,35 @@ internal class ComicNavigatorFragment : Fragment() {
             val visibleEnd = minOf(item.offset + item.size, viewportEnd)
             (visibleEnd - visibleStart).coerceAtLeast(0)
         }?.index ?: firstVisibleItemIndex
+    }
+}
+
+/** Observe only a fresh outward drag. Never treat an in-volume fling, a
+ * remeasurement, a pinch or an automatically restored offset as a volume turn. */
+private fun Modifier.volumeSwipe(
+    vertical: Boolean, rtl: Boolean, enabled: () -> Boolean,
+    atStart: () -> Boolean, atEnd: () -> Boolean, turn: (Boolean) -> Boolean,
+): Modifier = pointerInput(vertical, rtl, enabled, atStart, atEnd) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (!enabled()) return@awaitEachGesture
+        val start = atStart()
+        val end = atEnd()
+        if (!start && !end) return@awaitEachGesture
+        while (true) {
+            val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
+            if (change.id != down.id || !enabled()) break
+            if (change.pressed) continue
+            val drag = change.position - down.position
+            val along = if (vertical) drag.y else drag.x
+            val cross = if (vertical) drag.x else drag.y
+            val intent = com.ermao.library.shared.modules.reader.ReaderVolumeSwipe.direction(
+                (along / density).toDouble(), (cross / density).toDouble(), (change.uptimeMillis - down.uptimeMillis).toDouble(), rtl,
+            ) ?: break
+            val forward = intent == com.ermao.library.shared.modules.reader.ReaderPageTurnDirection.Next
+            if ((if (forward) end && atEnd() else start && atStart()) && turn(forward)) change.consume()
+            break
+        }
     }
 }
 

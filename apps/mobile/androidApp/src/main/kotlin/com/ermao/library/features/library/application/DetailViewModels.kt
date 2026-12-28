@@ -18,6 +18,7 @@ import com.ermao.library.features.content.model.toCard
 import com.ermao.library.features.content.model.toFacetKind
 import com.ermao.library.features.content.model.toUiContent
 import com.ermao.library.shared.core.network.AppErrorKind
+import com.ermao.library.shared.modules.library.BookContentReadingOrder
 import com.ermao.library.shared.modules.library.BookContentTarget
 import com.ermao.library.shared.modules.library.loadBookContentPage
 import com.ermao.library.shared.modules.library.BookContentSort
@@ -526,6 +527,13 @@ class WorkDetailViewModel(
                         val pending = loadDurablePresentations()
                         currentCoroutineContext().ensureActive()
                         if (generation != loadGeneration) return@launch
+                        snapshot.contents?.let { directory ->
+                            BookContentReadingOrder.remember(
+                                context.namespace.serverIdentity, context.namespace.userId, context.namespace.authorizationVersion,
+                                bookId, directory.currentSourceNodeId, sort.name, directory.page, directory.pageSize,
+                                directory.entries.mapNotNull { it.resourceId },
+                            )
+                        }
                         val content = applyLocalPresentations(base, resourceId, pending)
                         mutableUiState.update { state ->
                             state.copy(

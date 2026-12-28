@@ -1,4 +1,4 @@
-import { portablePageType, type ComicRequest } from '../comic-request';
+import { comicPageUrl, portablePageType, type ComicRequest } from '../comic-request';
 import type {
   ComicLocation,
   ReaderAdapter,
@@ -51,6 +51,8 @@ export type ComicAdapterOptions = {
   request?: ComicRequest;
   container: HTMLElement;
   onInputIntent?: ReaderAdapterInputHandler;
+  onBoundary?: (forward: boolean) => void;
+  startAtEnd?: boolean;
   pageUrl?: (context: ReaderAdapterOpenContext, pageIndex: number, preferences: ReaderPreferences, retry: number) => string;
   initialPages?: ComicPageMeta[];
   resolvePage?: ReturnType<typeof comicPageResolver>;
@@ -58,7 +60,6 @@ export type ComicAdapterOptions = {
   onViewModel?: (model: ComicViewModel) => void;
   singlePages?: number[];
   titles?: { book: string; volume: string };
-  onEndOfResource?: () => void;
 };
 
 function clampPage(page: number, pageCount: number) {
@@ -73,9 +74,7 @@ function defaultPageUrl(
   revision: string
 ) {
   if (context.source.kind !== 'comic') throw new Error('COMIC_SOURCE_INVALID');
-  const parameters = new URLSearchParams({ imageVariant: preferences.comic.imageVariant, revision });
-  if (retry > 0) parameters.set('retry', String(retry));
-  return `${context.source.comicPageUrlTemplate.replace('{pageIndex}', encodeURIComponent(String(pageIndex)))}?${parameters}`;
+  return comicPageUrl(context.source.comicPageUrlTemplate, pageIndex, preferences.comic.imageVariant, revision, retry);
 }
 
 export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapter, ReaderInteractiveAdapter {
@@ -86,8 +85,9 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
   private readonly resolvePage: ReturnType<typeof comicPageResolver>;
   private readonly revision: string;
   private readonly titles: ComicAdapterOptions['titles'];
-  private readonly onEndOfResource?: ComicAdapterOptions['onEndOfResource'];
   private readonly onInputIntent?: ComicAdapterOptions['onInputIntent'];
+  private readonly onBoundary?: ComicAdapterOptions['onBoundary'];
+  private startAtEnd: boolean;
   private readonly track: ComicSpreadTrackDriver;
   private readonly continuous: ComicContinuousController;
   private readonly trackController: PagedTrackController;
@@ -145,16 +145,10 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     ) ?? undefined;
     const dataSaver = this.preferences.comic.imageVariant === 'data-saver';
     const original = !dataSaver || image?.dataset.comicVariant === 'original';
-    const visual = this.units[this.currentUnit]?.visualPages ?? [];
-    const peer = visual.includes(index) && visual.length === 2 ? visual.find((item) => item !== index) : undefined;
-    const neighbour = peer ?? (index + 1 < this.pages.length ? index + 1 : index - 1);
     const fallback = originalComicPayload(image);
     const source = page.safetyError ? null : fallback && image ? image.src : this.pageSource(index, true);
     return {
-      index, source, original, dataSaver, request: this.request, neighbour: neighbour >= 0 ? neighbour : null,
-      rtl: this.preferences.comic.direction === 'rtl',
-      position: this.positionReport(index),
-      failure: page.safetyError?.code ?? image?.dataset.comicError,
+      source, original, dataSaver, request: this.request,
       originalBlob: fallback ?? this.originals.get(index)?.blob
     };
   }
@@ -367,8 +361,9 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     this.initialPages = options.initialPages;
     this.singlePages = new Set(options.singlePages);
     this.resolvePage = options.resolvePage ?? comicPageResolver(options.initialPages ?? []);
-    this.onEndOfResource = options.onEndOfResource;
     this.onInputIntent = options.onInputIntent;
+    this.onBoundary = options.onBoundary;
+    this.startAtEnd = options.startAtEnd === true;
     this.track = new ComicSpreadTrackDriver(this.container, {
       getView: () => this.trackView(),
       request: options.request,
@@ -378,7 +373,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     });
     this.trackController = new PagedTrackController(this.track, {
       requestCommit: (request) => this.requestTrackCommit(request),
-      boundaryCommitSteps: [1]
+      boundaryCommitSteps: [-1, 1]
     });
     this.continuous = new ComicContinuousController(this.container, (page, offset) => {
       if (this.preferences?.comic.flow !== 'scrolled' || (page === this.currentPage && offset === this.pageOffset)) return;
@@ -388,7 +383,10 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
       this.notifyView();
     }, (page) => this.retryPage(page), () => {
       if (this.status === 'ready' && this.preferences?.comic.flow === 'scrolled') this.emitLocation(this.currentOperation(), 'layout');
-    }, options.request);
+    }, options.request, (forward) => {
+      if (this.status === 'ready' && this.zoom <= 1 && this.preferences?.comic.flow === 'scrolled'
+        && this.automaticState() === 'ready') this.onBoundary?.(forward);
+    });
     const viewport = this.track.getViewportElement();
     for (const event of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const) {
       this.container.addEventListener(event, this.handlePinch, { passive: false });
@@ -475,8 +473,8 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
       const initialPage = restored?.pageIndex
         ?? (context.initialLocation?.kind === 'comic' ? context.initialLocation.pageIndex : 0);
       this.currentPage = clampPage(initialPage, pageCount);
-      this.pageOffset = context.initialPosition && context.preferences.comic.flow === 'scrolled'
-        ? comicPageOffset(context.initialPosition) : 0;
+      this.pageOffset = context.preferences.comic.flow !== 'scrolled' ? 0
+        : context.initialPosition ? comicPageOffset(context.initialPosition) : this.startAtEnd ? 1 : 0;
       this.regroup();
       this.assertActive(generation, signal);
       this.status = 'ready';
@@ -588,6 +586,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
 
     this.pageOffset = offset;
     if (command.type !== 'retry') {
+      this.startAtEnd = command.type === 'last';
       this.selectPage(nextPage);
       if (!continuous) this.zoom = this.preferences.comic.zoom;
     }
@@ -678,7 +677,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
 
   private async executeAdjacentStep(step: PageStep, context: ReaderAdapterOperationContext): Promise<ReaderCommandAck> {
     if (this.adjacentSpread(step) === null) {
-      if (step === 1) this.onEndOfResource?.();
+      this.onBoundary?.(step === 1);
       return this.failOperation(context, step === 1 ? 'end-of-resource' : 'start-of-resource');
     }
 
@@ -745,7 +744,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     }
     const target = this.adjacentSpread(step);
     if (target === null) {
-      if (step === 1) this.onEndOfResource?.();
+      this.onBoundary?.(step === 1);
       return this.failOperation(context, step === 1 ? 'end-of-resource' : 'start-of-resource');
     }
     this.emit({ type: 'activity' }, context.operation);
@@ -904,6 +903,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
   }
 
   private selectUnit(unit: number) {
+    this.startAtEnd = false;
     this.currentUnit = unit;
     this.currentPage = this.units[unit].anchor;
     this.releaseOriginalOffPage();
@@ -932,7 +932,9 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     this.firstUnit = layout.firstUnit;
     this.selectPage(this.currentPage);
     const other = this.units[this.currentUnit + 1];
-    if (other && other.anchor === this.currentPage && previous?.slice === other.slice) this.currentUnit++;
+    // The final image may be recognized as a wide page only after it has decoded.
+    if (this.startAtEnd && this.currentPage === this.pages.length - 1) this.currentUnit = this.units.length - 1;
+    else if (other && other.anchor === this.currentPage && previous?.slice === other.slice) this.currentUnit++;
   }
 
   setSinglePages(pages: number[]) {

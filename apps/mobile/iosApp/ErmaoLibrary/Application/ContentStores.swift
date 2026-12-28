@@ -744,7 +744,16 @@ final class BookDetailStore: ObservableObject {
     let destination: BookContentDestination
     var isBookRoot: Bool { destination == .root }
     @Published private(set) var state: BookDetailLoadState = .loading
-    @Published private(set) var contentsPage: BookContentsPage?
+    @Published private(set) var contentsPage: BookContentsPage? {
+        didSet {
+            guard let page = contentsPage else { return }
+            ErmaoShared.BookContentReadingOrder.shared.remember(
+                server: context.serverIdentity, user: context.userID, authorization: context.authorizationVersion,
+                book: bookID, folder: page.currentSourceNodeID, sort: contentSort.rawValue, page: Int32(page.page),
+                pageSize: Int32(page.pageSize), resourceIds: page.entries.compactMap(\.resourceID)
+            )
+        }
+    }
     @Published private(set) var chapterPage: BookChapterPage?
     @Published private(set) var resourceDetailPage: BookResourceDetailPage?
     @Published private(set) var viewState = BookContentViewState()

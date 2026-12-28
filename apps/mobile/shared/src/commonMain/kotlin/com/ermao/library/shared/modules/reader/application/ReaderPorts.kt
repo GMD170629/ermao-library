@@ -45,6 +45,8 @@ sealed interface ReaderNavigationTarget {
     @kotlinx.serialization.Serializable
     data class Comic(val pageIndex: Int, val resourceHref: String) : ReaderNavigationTarget
     @kotlinx.serialization.Serializable
+    data class VolumeEdge(val atEnd: Boolean) : ReaderNavigationTarget
+    @kotlinx.serialization.Serializable
     data class Invalid(val reasonCode: String = "READER_NAVIGATION_TARGET_INVALID") : ReaderNavigationTarget
 
     companion object {

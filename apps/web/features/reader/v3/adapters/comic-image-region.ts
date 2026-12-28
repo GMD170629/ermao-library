@@ -54,65 +54,6 @@ function measure(image: HTMLImageElement): Region {
   return region;
 }
 
-export function comicPanels(image: HTMLImageElement, rtl: boolean) {
-  const sample = samplePage(image);
-  return sample ? detectComicPanels(sample.gray, sample.width, sample.height, rtl) : [whole];
-}
-
-/** See ComicPanels.kt and the shared examples in comic-panels-v1.json. */
-export function detectComicPanels(gray: Uint8Array, width: number, height: number, rtl: boolean): Region[] {
-  if (width < 1 || height < 1 || gray.length !== width * height) return [whole];
-  const black = [0, width - 1, gray.length - width, gray.length - 1].filter(i => gray[i] < 14).length >= 3;
-  const bands = (start: number, end: number, from: number, to: number, rows: boolean) => {
-    const extent = rows ? height : width;
-    const gap = Math.max(2, Math.floor(extent / 128));
-    const minSpan = Math.max(3, Math.floor(extent / 20));
-    const result: [number, number][] = [];
-    let first = -1;
-    let last = -1;
-    for (let line = start; line < end; line++) {
-      let ink = 0;
-      for (let cross = from; cross < to; cross++) {
-        const value = gray[rows ? line * width + cross : cross * width + line];
-        if (black ? value >= 14 : value <= 241) ink++;
-        if (ink > (to - from) / 100) break;
-      }
-      if (ink <= (to - from) / 100) continue;
-      if (first < 0) first = line;
-      if (line - last - 1 >= gap && last - first + 1 >= minSpan) {
-        result.push([first, last + 1]);
-        first = line;
-      }
-      last = line;
-    }
-    if (first < 0) return result;
-    if (last - first + 1 < minSpan && result.length) first = result.pop()![0];
-    result.push([first, last + 1]);
-    return result;
-  };
-  const panels: Region[] = [];
-  function visit(left: number, top: number, right: number, bottom: number) {
-    const rows = bands(top, bottom, left, right, true);
-    if (rows.length > 1) {
-      for (const [y1, y2] of rows) visit(left, y1, right, y2);
-      return;
-    }
-    const [y1, y2] = rows[0] ?? [top, bottom];
-    const columns = bands(left, right, y1, y2, false);
-    if (columns.length > 1) {
-      for (const [x1, x2] of rtl ? columns.reverse() : columns) visit(x1, y1, x2, y2);
-      return;
-    }
-    const [x1, x2] = columns[0] ?? [left, right];
-    panels.push({
-      left: Math.max(0, x1 - 1) / width, top: Math.max(0, y1 - 1) / height,
-      right: Math.min(width, x2 + 1) / width, bottom: Math.min(height, y2 + 1) / height
-    });
-  }
-  visit(0, 0, width, height);
-  return panels.length > 1 ? panels : [whole];
-}
-
 export function comicSliceRegion(area: Region, side: ComicSlice): Region {
   if (side === 'left') return area.left < 0.5 ? { ...area, right: Math.min(area.right, 0.5) } : { ...whole, right: 0.5 };
   if (side === 'right') return area.right > 0.5 ? { ...area, left: Math.max(area.left, 0.5) } : { ...whole, left: 0.5 };

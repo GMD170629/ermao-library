@@ -122,6 +122,9 @@ class ReaderScreenContentsInstrumentedTest {
             compose.runOnIdle { controls.value = true }
             compose.waitForIdle()
             assertTrue(!statusBarVisible())
+            compose.onNodeWithContentDescription(instrumentation.targetContext.getString(R.string.reader_close)).assertIsDisplayed()
+            compose.onNodeWithContentDescription(instrumentation.targetContext.getString(R.string.reader_bookmark)).assertDoesNotExist()
+            compose.onNodeWithTag("reader-notes").assertIsDisplayed()
             compose.runOnIdle { controls.value = false }
         }
         compose.runOnIdle { visible.value = false }

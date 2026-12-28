@@ -14,16 +14,50 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 class ComicEnhancementFixtureTest {
+    @Serializable private data class Volume(val id: String, val title: String, val resourceIndex: Double?, val sortOrder: Int)
+    @Serializable private data class Series(
+        val entries: List<Volume>, val order: List<String>, val detailPages: List<List<String>>, val detailOrder: List<String>,
+    )
+
+    @Test
+    fun crossVolumeOrderAndExplicitEdges() {
+        val fixture = Path.of(System.getProperty("readerComicSemanticsFixturePath"))
+            .resolveSibling("reader-volume-order-v1.json")
+        val series = Json.decodeFromString<Series>(Files.readString(fixture))
+        val resources = series.entries.map {
+            ReaderBootstrapResource(it.id, it.title, "book", ReaderSourceFormat.Cbz, sortOrder = it.sortOrder, resourceIndex = it.resourceIndex)
+        }
+        val namespace = com.ermao.library.shared.modules.downloads.DownloadNamespace("server", "reader", 1)
+        for ((index, id) in series.order.withIndex()) {
+            val volumes = ComicVolumeNavigation(namespace, "book", id, resources, emptyList())
+            assertEquals(series.order, volumes.ordered.map { it.resourceId })
+            assertEquals(series.order.getOrNull(index - 1), volumes.previous?.resourceId)
+            assertEquals(series.order.getOrNull(index + 1), volumes.next?.resourceId)
+            assertEquals(series.order.drop(index + 1), volumes.downloadable.map { it.resourceId })
+        }
+        val detail = com.ermao.library.shared.modules.library.BookContentReadingOrder
+        val sameAccount = namespace.copy(userId = "detail")
+        series.detailPages.forEachIndexed { page, ids ->
+            detail.remember("server", "detail", 1, "book", null, "name-desc", page + 1, 3, ids)
+        }
+        val shown = ComicVolumeNavigation(sameAccount, "book", "two", resources, emptyList())
+        assertEquals(series.detailOrder, shown.ordered.map { it.resourceId })
+        assertEquals(series.order, ComicVolumeNavigation(namespace, "book", "two", resources, emptyList()).ordered.map { it.resourceId })
+        assertEquals(ReaderPageTurnDirection.Next, ReaderVolumeSwipe.direction(-60.0, 2.0, 500.0, false))
+        assertEquals(ReaderPageTurnDirection.Previous, ReaderVolumeSwipe.direction(-60.0, 2.0, 500.0, true))
+        assertEquals(null, ReaderVolumeSwipe.direction(-60.0, 70.0, 500.0, true))
+        for (end in listOf(false, true)) {
+            val target = ReaderNavigationTargetVolumeEdge(end)
+            assertEquals<ReaderNavigationTarget?>(target, decodeReaderLaunchTarget(encodeReaderLaunchTarget(target)))
+        }
+    }
+
     @Serializable
     private data class Tap(
         val x: Double, val y: Double, val layout: String, val zones: String,
         val rtl: Boolean, val vertical: Boolean, val action: String,
     )
     @Serializable private data class Area(val fragment: String, val rect: List<Double>?)
-    @Serializable private data class Panels(
-        val ink: List<List<Int>>, val rtl: Boolean, val background: Int, val expected: List<List<Int>>,
-    )
-
     @Serializable private data class Page(val href: String, val position: Int, val index: Int)
     @Serializable private data class Chapter(val href: String, val progression: Double, val index: Int)
     @Serializable private data class ImageBook(
@@ -64,19 +98,6 @@ class ComicEnhancementFixtureTest {
         assertEquals(2, order.comicInfoIndex)
     }
 
-    @Test
-    fun panelGuttersAndReadingOrderMatchWeb() {
-        val path = Path.of(System.getProperty("readerComicSemanticsFixturePath")).resolveSibling("comic-panels-v1.json")
-        Json.decodeFromString<List<Panels>>(Files.readString(path)).forEach { sample ->
-            val gray = ByteArray(10_000) { sample.background.toByte() }
-            sample.ink.forEach { (left, top, right, bottom) ->
-                for (y in top until bottom) gray.fill(100, y * 100 + left, y * 100 + right)
-            }
-            val expected = sample.expected.map { (x, y, r, b) -> ComicPageRegion(x / 100.0, y / 100.0, r / 100.0, b / 100.0) }
-            assertEquals(expected, ComicPageRegion.panels(gray, 100, 100, sample.rtl))
-        }
-    }
-
     @Serializable private data class Samples(val taps: List<Tap>, val areas: List<Area>)
 
     @Test
@@ -92,11 +113,23 @@ class ComicEnhancementFixtureTest {
             val expected = sample.rect?.let { ComicPageRegion(it[0], it[1], it[2], it[3]) }
             assertEquals(expected, region)
             if (region != null) {
-                assertEquals(expected, ComicPageRegion.fromFragments(listOf(region.fragment())))
                 assertEquals(expected, ComicPageRegion.selection(region.right, region.bottom, region.left, region.top))
             }
         }
         assertNull(ComicPageRegion.selection(0.2, 0.1, 0.2, 0.8))
+    }
+
+    @Test
+    fun returningToPreviousVolumeLandsOnTheLastSliceEvenIfTheWidthArrivesLate() {
+        val prefs = ReaderComicPreferences(widePageMode = ReaderComicWidePageMode.RightFirst)
+        val reader = ComicReaderRuntime(ComicPresentationInput(3, prefs, currentPageIndex = 2, viewport = ComicViewport(401, 840, false)))
+        reader.openAtVolumeEnd()
+        val last = reader.recordWidePage(2)
+        assertEquals(last.units.lastIndex, last.unitIndex)
+        assertEquals("left", last.units[last.unitIndex].slice)
+        reader.navigateToUnit(last.unitIndex - 1)
+        val previous = reader.recordWidePage(0)
+        assertEquals("right", previous.units[previous.unitIndex].slice)
     }
 
     @Test

@@ -1,7 +1,10 @@
 import type { ReaderPreferences } from '@shuku/reader-core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchResourceDetail, RESOURCE_DETAIL_LIST_PAGE_SIZE } from '../../books/public';
+import { bookContentRanks, fetchResourceDetail, RESOURCE_DETAIL_LIST_PAGE_SIZE } from '../../books/public';
 import type { ReaderBootstrap, ReaderResource } from './api';
+import { adjacentVolume, readingVolumes } from './reader-volume-order';
+import { emitReaderDebug, getReaderRuntime } from '../../../lib/reader';
+import { currentReaderServerIdentity } from '../../../lib/reader/v5-storage';
 import { ensureReaderOriginal, offlineReaderOpenings, readerBootstrapForOpening } from './original-publication/offline-reading';
 import { flattenReadiumNavigationEntries, readiumNavigationEntries } from './adapters/readium-navigation';
 
@@ -17,23 +20,51 @@ export type ReaderVolumes = {
   cancel: (id: string) => void;
   preview: (id: string, page: number, signal: AbortSignal) => Promise<VolumeOutline>;
   open: (id: string, chapter?: string) => void;
-  nextPrompt: boolean;
-  dismiss: () => void;
 };
 
 export function readerVolumes(bootstrap: ReaderBootstrap) {
-  return bootstrap.availableResources.filter((row) => row.bookId === bootstrap.book.id && row.readerType === 'reflowable');
+  return readingVolumes(bootstrap, bookContentRanks(bootstrap.userId, bootstrap.book.id), 'reflowable');
+}
+
+export function useVolumeSequence(bootstrap: ReaderBootstrap, preferences: ReaderPreferences, active: boolean) {
+  const ordered = useMemo(() => readingVolumes(bootstrap, bookContentRanks(bootstrap.userId, bootstrap.book.id)), [bootstrap]);
+  const current = ordered.findIndex((entry) => entry.id === bootstrap.resource.id);
+  const skip = bootstrap.readerType === 'comic' ? preferences.comic : undefined;
+  const previous = adjacentVolume(ordered, current, false, skip);
+  const first = adjacentVolume(ordered, current, true, skip);
+  const [checked, setChecked] = useState<{ origin: ReaderResource; next?: ReaderResource }>();
+  const verify = active && skip?.skipRead && first;
+  const duplicates = skip?.skipDuplicates;
+  useEffect(() => {
+    if (!verify) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void (async () => {
+      let next: ReaderResource | undefined = verify;
+      while (next) {
+        const pending = await getReaderRuntime().progress.readPendingProgress({
+          serverIdentity: currentReaderServerIdentity(), userId: bootstrap.userId, bookId: bootstrap.book.id, resourceId: next.id
+        }, signal);
+        if (!pending || pending.position.presentation.displayPercent < 100) break;
+        next = adjacentVolume(ordered, ordered.indexOf(next), true, { skipRead: true, skipDuplicates: !!duplicates });
+      }
+      if (!signal.aborted) setChecked({ origin: verify, next });
+    })().catch((error) => {
+      if (!signal.aborted) emitReaderDebug('warning', 'READER_VOLUME_PROGRESS_UNAVAILABLE', { error });
+    });
+    return () => controller.abort();
+  }, [verify, ordered, duplicates, bootstrap.userId, bootstrap.book.id]);
+  return { ordered, previous, next: verify && checked?.origin === verify ? checked.next : first };
 }
 
 export function useReaderVolumes(
   bootstrap: ReaderBootstrap, preferences: ReaderPreferences, enabled: boolean, progress: number, offlineReady: boolean,
   open: (id: string, page?: number, chapter?: string) => void
-) {
+): ReaderVolumes | undefined {
   const entries = useMemo(() => readerVolumes(bootstrap), [bootstrap]);
   const current = entries.findIndex((row) => row.id === bootstrap.resource.id);
   const multiple = enabled && current >= 0 && entries.length > 1;
   const [status, setStatus] = useState<Record<string, Preparation>>({});
-  const [nextPrompt, setNextPrompt] = useState(false);
   const downloads = useRef(new Map<string, AbortController>());
   const local = useRef(new Map<string, ReaderBootstrap>());
   useEffect(() => {
@@ -60,7 +91,6 @@ export function useReaderVolumes(
     }).catch((error) => { if (!controller.signal.aborted) console.warn('Offline volumes unavailable', error); });
     return () => { stop(); window.removeEventListener('shuku:private-data-clearing', stop); };
   }, [bootstrap, multiple]);
-  useEffect(() => { setNextPrompt(false); }, [progress]);
   const cancel = useCallback((id: string) => {
     const pending = downloads.current.get(id);
     if (!pending) return;
@@ -126,13 +156,11 @@ export function useReaderVolumes(
     }
   }, [bootstrap.book.id, openOriginal]);
 
-  const controls: ReaderVolumes | undefined = multiple ? {
+  return multiple ? {
     current,
     entries: entries.map((row, index) => index === current ? { ...row, progress } : row),
     total: entries.reduce((sum, row, index) => sum + (index === current ? progress : row.resourceCompleted ? 100 : row.progress), 0) / entries.length,
     status: offlineReady ? { ...status, [bootstrap.resource.id]: { status: 'ready' } } : status,
-    prepare, cancel, preview, open(id, chapter) { cancel(id); setNextPrompt(false); open(id, undefined, chapter); },
-    nextPrompt, dismiss: () => setNextPrompt(false)
+    prepare, cancel, preview, open(id, chapter) { cancel(id); open(id, undefined, chapter); },
   } : undefined;
-  return { controls, showNext: () => setNextPrompt(true) };
 }

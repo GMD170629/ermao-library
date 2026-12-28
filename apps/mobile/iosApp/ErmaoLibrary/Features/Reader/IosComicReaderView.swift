@@ -15,18 +15,20 @@ struct IosComicReaderView: View {
             ZStack {
                 palette.background.ignoresSafeArea()
                 IosReaderContentStatusLayout(session: session) {
-                    content
-                        .frame(width: readerContentWidth(available: geometry.size.width, preferred: session.preferences.comicPageWidth))
+                    ZStack {
+                        content
+                            .frame(width: readerContentWidth(available: geometry.size.width, preferred: session.preferences.comicPageWidth))
+                        if session.auto == .running {
+                            Color.clear.contentShape(Rectangle())
+                                .gesture(DragGesture(minimumDistance: 0).onChanged { _ in session.pause() })
+                                .accessibilityElement().accessibilityLabel(Text("reader.comfort.pause"))
+                                .accessibilityAddTraits(.isButton)
+                                .accessibilityAction { session.pause() }
+                        }
+                    }
                 }
                 if session.phase == .reading || session.phase == .background {
                     IosReaderControls(session: session, onClose: close)
-                }
-                if session.automatic {
-                    Color.clear.ignoresSafeArea().contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance: 0).onChanged { _ in session.pauseAutomatic() })
-                        .accessibilityElement().accessibilityLabel(Text("reader.comic.turn.pause"))
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAction { session.pauseAutomatic() }
                 }
                 if let snapshot = session.remoteProgressSnapshot {
                     IosPageRemoteProgressNotice(
@@ -49,21 +51,25 @@ struct IosComicReaderView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reader.comic.screen")
         .statusBarHidden(true)
-        .task(id: session.automatic) { await session.runAutomatic() }
+        .task(id: session.auto == .running) { await session.runAutomatic() }
+        .sheet(isPresented: $session.autoPanel) {
+            ReaderAutoForm(owner: session, palette: palette)
+        }
         .sheet(item: $session.pageTarget) { target in
-            IosComicPageTools(session: session, target: target)
+            IosComicPageTools(session: session, target: target, palette: palette)
         }
         .accessibilityAction(named: Text("reader.controls.show")) { session.showControls() }
         .task {
             await session.open()
             UIApplication.shared.isIdleTimerDisabled = session.preferences.keepScreenAwake
         }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onDisappear { session.pause(); UIApplication.shared.isIdleTimerDisabled = false }
         .onChange(of: scenePhase) { _, phase in
             Task {
                 switch phase {
                 case .background: await session.enterBackground()
                 case .active: session.becomeActive()
+                case .inactive: session.pause()
                 default: break
                 }
             }
@@ -175,22 +181,19 @@ private struct ComicPageShare: UIViewControllerRepresentable {
 private struct IosComicPageTools: View {
     enum Operation: Equatable {
         case original, copy, save, share, cover, download, jump
-        case adjacentPage(Int)
     }
-    enum Mode { case tools, pair, select, focus, panels, text }
+    enum Mode { case tools, focus, text }
     @ObservedObject var session: IosComicReaderSession
     let target: IosComicPageTarget
+    let palette: ReaderPalette
     @State private var number: String
     @State private var mode: Mode
-    @State private var reversed: Bool
-    @State private var panelPage: Int
-    @State private var panel = 0
-    @State private var panels: [ErmaoShared.ComicPageRegion] = []
     @State private var count: Int
     @State private var selection: ErmaoShared.ComicPageRegion?
     @State private var operation: Operation?
     @State private var notice: String?
     @State private var confirming = false
+    @State private var choosingDownloads = false
     @State private var original: IosComicOriginal?
     @State private var exporting = false
     @State private var shareImage: UIImage?
@@ -198,43 +201,57 @@ private struct IosComicPageTools: View {
     @State private var sharing = false
     @FocusState private var focused: Bool
 
-    init(session: IosComicReaderSession, target: IosComicPageTarget) {
+    init(session: IosComicReaderSession, target: IosComicPageTarget, palette: ReaderPalette) {
+        self.palette = palette
         self.session = session
         self.target = target
         _number = State(initialValue: String(target.index + 1))
-        _panelPage = State(initialValue: target.index)
         _mode = State(initialValue: target.region == nil ? .tools : .focus)
-        _reversed = State(initialValue: session.preferences.comicDirection == .rtl)
         _count = State(initialValue: min(3, session.volumes?.downloadable.count ?? 0))
     }
 
     private var pageLabel: String {
-        String(format: String(localized: "reader.comic.page.format"), locale: .current, panelPage + 1)
+        String(format: String(localized: "reader.comic.page.format"), locale: .current, target.index + 1)
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 8) {
-                if mode == .tools { menu } else { preview }
-                if operation != nil { ProgressView("reader.comic.image.loading") }
-                if let notice { Text(notice).font(.footnote).padding(.horizontal) }
-            }
-            .navigationTitle(pageLabel)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button { session.pageTarget = nil } label: {
-                        if mode == .tools { Text("reader.comic.close") } else { Text("reader.comic.full") }
-                    }
-                }
-            }
+        VStack(spacing: .space1) {
+            if mode == .tools { menu } else { preview }
+            if operation != nil { ProgressView("reader.comic.image.loading") }
+            if let notice { Text(notice).font(.footnote).padding(.horizontal) }
         }
+        .modifier(AppActionSheet(title: mode == .text ? Text("reader.comic.text") : Text(verbatim: pageLabel),
+                                 parent: nil, palette: palette,
+                                 closeLabel: (mode == .tools || mode == .text) ? Text("reader.comic.close") : Text("reader.comic.full"),
+                                 closeIdentifier: "reader.action.close", backIdentifier: "reader.action.back",
+                                 onClose: { session.pageTarget = nil }))
         .task(id: operation) { if let operation { await perform(operation) } }
         .task { focused = target.jump }
-        .alert(String(format: String(localized: "reader.comic.cover.confirm"), session.displayTitle),
-               isPresented: $confirming) {
-            Button("reader.comic.volume.cover") { operation = .cover }
-            Button("reader.comic.cancel", role: .cancel) {}
+        .sheet(isPresented: $confirming) {
+            ReaderConfirmation(title: "reader.comic.volume.cover",
+                               message: Text(String(format: String(localized: "reader.comic.cover.confirm"), session.displayTitle)),
+                               parent: "reader.comic.tools", palette: palette, cancel: { confirming = false }) {
+                confirming = false
+                operation = .cover
+            }
+        }
+        .sheet(isPresented: $choosingDownloads) {
+            if let volumes = session.volumes?.downloadable, !volumes.isEmpty {
+                VStack(spacing: .space2) {
+                    Stepper(value: $count, in: 1...volumes.count) {
+                        Text(String(format: String(localized: "reader.comic.download.count"), locale: .current, count))
+                    }
+                    ReaderActionRow(palette: palette, prominent: true) {
+                        Button("reader.comic.download", systemImage: "arrow.down.to.line") {
+                            choosingDownloads = false
+                            operation = .download
+                        }
+                    }
+                }
+                .padding()
+                .readerActionSheet("reader.comic.download", parent: "reader.comic.tools", palette: palette)
+                .presentationDetents([.height(260), .large])
+            }
         }
         .fileExporter(isPresented: $exporting, document: original.map { ComicPageDocument(data: $0.data) },
                       contentType: original?.contentType ?? .image, defaultFilename: String(target.index + 1)) { result in
@@ -250,116 +267,71 @@ private struct IosComicPageTools: View {
     }
 
     private var menu: some View {
-        Form {
-            Section {
-                HStack {
-                    TextField(String(format: String(localized: "reader.comic.jump.page"), session.pageCount), text: $number)
-                        .keyboardType(.numberPad).focused($focused)
-                        .onSubmit { operation = .jump }
-                    Button("reader.comic.jump") { operation = .jump }.buttonStyle(.borderedProminent)
-                }
-            }
-            Section {
-                if session.supportsComicQuality && session.preferences.comicImageVariant != "original" {
-                    let full = session.isOriginal(target.index)
-                    Button { operation = .original } label: {
-                        if full { Text("reader.comic.original.ready") } else { Text("reader.comic.original") }
-                    }.disabled(full)
-                }
-                if session.pageCount > 1 {
-                    Button { mode = .pair } label: { Label("reader.comic.pair", systemImage: "book.pages") }
-                }
-                Button { mode = .text } label: { Label("reader.comic.text", systemImage: "text.viewfinder") }
-                Button { mode = .panels } label: { Label("reader.comic.panels", systemImage: "square.grid.2x2") }
-                Button { mode = .select } label: { Label("reader.comic.select", systemImage: "viewfinder") }
-            }
-            Section {
-                Button { operation = .save } label: { Label("reader.comic.save", systemImage: "square.and.arrow.down") }
-                Button { operation = .copy } label: { Label("reader.comic.copy", systemImage: "doc.on.doc") }
-                Button { operation = .share } label: { Label("reader.comic.share", systemImage: "square.and.arrow.up") }
-                if session.setCover != nil {
-                    Button { confirming = true } label: { Label("reader.comic.volume.cover", systemImage: "photo") }
-                }
-            }
-            if let volumes = session.volumes?.downloadable, !volumes.isEmpty, session.download != nil {
+        ReaderSettingList(palette: palette) {
+            if target.jump {
                 Section {
-                    Stepper(value: $count, in: 1...volumes.count) {
-                        Text(String(format: String(localized: "reader.comic.download.count"), locale: .current, count))
+                    HStack {
+                        TextField(String(format: String(localized: "reader.comic.jump.page"), session.pageCount), text: $number)
+                            .keyboardType(.numberPad).focused($focused)
+                            .onSubmit { operation = .jump }
+                        Button { operation = .jump } label: {
+                            ReaderPanelToolLabel(title: "reader.comic.jump", symbol: "arrow.right")
+                        }.buttonStyle(.borderless)
                     }
-                    Button("reader.comic.download") { operation = .download }
+                }
+            } else {
+                Section {
+                    if session.supportsComicQuality && session.preferences.comicImageVariant != "original" {
+                        let full = session.isOriginal(target.index)
+                        Button { operation = .original } label: {
+                            ReaderSettingLabel(title: full ? Text("reader.comic.original.ready") : Text("reader.comic.original"),
+                                               symbol: "photo", palette: palette)
+                        }.disabled(full)
+                    }
+                    ReaderSettingLink(title: Text("reader.comic.text"), symbol: "text.viewfinder", palette: palette) { mode = .text }
+                }
+                Section {
+                    Button { operation = .save } label: { ReaderSettingLabel(title: Text("reader.comic.save"), symbol: "square.and.arrow.down", palette: palette) }
+                    Button { operation = .copy } label: { ReaderSettingLabel(title: Text("reader.comic.copy"), symbol: "doc.on.doc", palette: palette) }
+                    Button { operation = .share } label: { ReaderSettingLabel(title: Text("reader.comic.share"), symbol: "square.and.arrow.up", palette: palette) }
+                    if session.setCover != nil {
+                        ReaderSettingLink(title: Text("reader.comic.volume.cover"), symbol: "photo", palette: palette) { confirming = true }
+                    }
+                }
+                if let volumes = session.volumes?.downloadable, !volumes.isEmpty, session.download != nil {
+                    Section {
+                        ReaderSettingLink(title: Text("reader.comic.download"), symbol: "arrow.down.to.line", palette: palette) {
+                            choosingDownloads = true
+                        }
+                    }
                 }
             }
         }
         .disabled(operation != nil)
     }
 
-    private var shownPages: [Int] {
-        guard mode == .pair else { return [panelPage] }
-        guard let first = session.navigator?.temporarySpreadStart(target.index) else { return [target.index] }
-        return reversed ? [first + 1, first] : [first, first + 1]
-    }
-
-    private var selectedPanel: Int { panel < 0 ? panels.count - 1 : panel }
-
-    private func stepPanel(_ step: Int) {
-        guard operation == nil else { return }
-        let next = selectedPanel + step
-        if panels.indices.contains(next) { panel = next }
-        else if (0..<session.pageCount).contains(panelPage + step) { operation = .adjacentPage(step) }
-    }
-
-    private var panelControls: some View {
-        VStack(spacing: 6) {
-            if panels.count > 1 {
-                Text(String(format: String(localized: "reader.comic.panel.count"), locale: .current,
-                            selectedPanel + 1, panels.count)).monospacedDigit()
-            } else if panels.count == 1 {
-                Text("reader.comic.panel.whole").font(.footnote)
-            }
-            HStack {
-                Button("reader.comic.panel.previous") { stepPanel(-1) }
-                    .buttonStyle(.bordered).disabled(selectedPanel <= 0 && panelPage == 0)
-                Button("reader.comic.panel.next") { stepPanel(1) }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(selectedPanel + 1 >= panels.count && panelPage + 1 >= session.pageCount)
-            }
-            .disabled(operation != nil)
-            .environment(\.layoutDirection, reversed ? .rightToLeft : .leftToRight)
-        }
-    }
-
     private var preview: some View {
         VStack {
-            if mode == .text { Text("reader.comic.text.hint").font(.footnote).padding(.horizontal) }
-            if mode == .select { Text("reader.comic.select.note").font(.footnote).padding(.horizontal) }
-            HStack(spacing: 0) {
-                ForEach(shownPages, id: \.self) { index in
-                    ComicOriginalPreview(session: session, index: index, area: target.region,
-                                         selecting: mode == .select || mode == .text, selection: $selection,
-                                         guided: mode == .panels, panels: $panels, panel: selectedPanel) { full in
-                        if mode == .text { textImage = full }
-                    }
-                }
+            ComicOriginalPreview(session: session, index: target.index, area: target.region,
+                                 selecting: mode == .text, selection: $selection) { full in
+                if mode == .text { textImage = full }
             }
             .environment(\.layoutDirection, .leftToRight)
-            .background(Color.black)
-            .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { drag in
-                guard mode == .panels, abs(drag.translation.width) > abs(drag.translation.height) else { return }
-                stepPanel((drag.translation.width > 0) == reversed ? 1 : -1)
-            })
-            if mode == .panels { panelControls }
+            .padding(mode == .text ? .space1 : 0)
+            .foregroundStyle(mode == .text ? palette.foreground : Color.white)
+            .tint(mode == .text ? palette.accent : Color.white)
+            .background(mode == .text ? palette.surface : Color.black,
+                        in: RoundedRectangle(cornerRadius: mode == .text ? .space1Half : 0))
+            .padding(.horizontal, mode == .text ? .space2 : 0)
             if mode == .text, let textImage {
-                IosComicTextTools(image: textImage, area: selection)
+                IosComicTextTools(image: textImage, area: $selection, palette: palette)
             }
-            if mode == .pair {
-                Button("reader.comic.pair.swap") { reversed.toggle() }.buttonStyle(.bordered)
-            }
-            if mode == .select {
-                Button("reader.comic.select.save") {
-                    guard let selection else { return }
-                    if session.saveRegion(selection, index: target.index) { session.pageTarget = nil }
-                    else { notice = String(localized: "reader.comic.bookmark.error") }
-                }.buttonStyle(.borderedProminent).disabled(selection == nil)
+            if mode == .focus {
+                ReaderActionRow(palette: palette) {
+                    Button { session.pageTarget = nil } label: {
+                        ReaderPanelToolLabel(title: "reader.comic.full", symbol: "arrow.uturn.backward")
+                    }
+                }.padding(.horizontal)
             }
         }
     }
@@ -370,14 +342,6 @@ private struct IosComicPageTools: View {
         notice = nil
         do {
             switch request {
-            case .adjacentPage(let step):
-                let moved = await session.goToPage(panelPage + step)
-                try Task.checkCancellation()
-                if moved {
-                    panel = step > 0 ? 0 : -1
-                    panels = []
-                    panelPage += step
-                } else { notice = String(localized: "reader.comic.tools.failed") }
             case .jump:
                 guard let page = Int(number.trimmingCharacters(in: .whitespacesAndNewlines)),
                       page >= 1, page <= session.pageCount else {
@@ -430,16 +394,22 @@ private struct ComicOriginalPreview: View {
     let area: ErmaoShared.ComicPageRegion?
     let selecting: Bool
     @Binding var selection: ErmaoShared.ComicPageRegion?
-    let guided: Bool
-    @Binding var panels: [ErmaoShared.ComicPageRegion]
-    let panel: Int
+    @GestureState private var draft: ErmaoShared.ComicPageRegion? = nil
+
+    private func region(for drag: DragGesture.Value, width: CGFloat, height: CGFloat) -> ErmaoShared.ComicPageRegion? {
+        guard selecting, width > 0, height > 0 else { return nil }
+        return ErmaoShared.ComicPageRegion.companion.selection(
+            startX: Double(drag.startLocation.x / width), startY: Double(drag.startLocation.y / height),
+            endX: Double(drag.location.x / width), endY: Double(drag.location.y / height)
+        )
+    }
+
     let didLoad: (UIImage) -> Void
     @State private var original: UIImage?
 
     private var image: UIImage? {
         guard let original else { return nil }
-        let region = guided && panels.indices.contains(panel) ? panels[panel] : area
-        guard let region, let pixels = original.cgImage else { return original }
+        guard let region = area, let pixels = original.cgImage else { return original }
         let rect = CGRect(x: region.left * Double(pixels.width), y: region.top * Double(pixels.height),
                           width: (region.right - region.left) * Double(pixels.width),
                           height: (region.bottom - region.top) * Double(pixels.height)).integral
@@ -457,7 +427,7 @@ private struct ComicOriginalPreview: View {
                     Image(uiImage: image).resizable().frame(width: width, height: height)
                         .accessibilityLabel(Text(String(format: String(localized: "reader.comic.page.format"), index + 1)))
                         .overlay(alignment: .topLeading) {
-                            if selecting, let selection {
+                            if selecting, let selection = draft ?? self.selection {
                                 Rectangle().fill(.white.opacity(0.2))
                                     .overlay(Rectangle().stroke(.black, lineWidth: 4))
                                     .overlay(Rectangle().stroke(.white, lineWidth: 2))
@@ -468,16 +438,16 @@ private struct ComicOriginalPreview: View {
                             }
                         }
                         .contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-                            guard selecting, width > 0, height > 0 else { return }
-                            selection = ErmaoShared.ComicPageRegion.companion.selection(
-                                startX: Double(drag.startLocation.x / width), startY: Double(drag.startLocation.y / height),
-                                endX: Double(drag.location.x / width), endY: Double(drag.location.y / height)
-                            )
-                        })
+                        .gesture(DragGesture(minimumDistance: 0)
+                            .updating($draft) { drag, state, _ in
+                                state = region(for: drag, width: width, height: height)
+                            }
+                            .onEnded { drag in
+                                if let area = region(for: drag, width: width, height: height) { selection = area }
+                            })
                 } else if failed {
-                    Text("reader.comic.tools.failed").foregroundStyle(.white)
-                } else { ProgressView().tint(.white) }
+                    Text("reader.comic.tools.failed")
+                } else { ProgressView() }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
@@ -487,13 +457,6 @@ private struct ComicOriginalPreview: View {
                 guard let navigator = session.navigator else { return }
                 let full = try await navigator.decodePageData(source.data, index: index)
                 try Task.checkCancellation()
-                if guided {
-                    let detected = await IosComicNavigatorViewController.detectPanels(
-                        full, rtl: session.preferences.comicDirection == .rtl
-                    )
-                    try Task.checkCancellation()
-                    panels = detected
-                }
                 original = full
                 didLoad(full)
             } catch { if !Task.isCancelled { failed = true } }

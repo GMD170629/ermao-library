@@ -33,8 +33,6 @@ struct IosReaderNotebookView: View {
     @State private var color = ""
     @State private var style = ""
     @State private var rename: IosReaderBookmarkRecord?
-    @State private var name = ""
-    @State private var renameFailed = false
     @State private var failed = false
     @State private var managing = false
     @State private var selected: Set<String> = []
@@ -66,8 +64,6 @@ struct IosReaderNotebookView: View {
                 ReaderBookmarkList(bookmarks: session.bookmarks, pending: session.bookmarkSyncPending,
                                    palette: palette, query: $query, current: session.currentBookmarkActive,
                                    toggle: { Task { await session.toggleCurrentBookmark() } }, rename: { mark in
-                    name = mark.label
-                    renameFailed = false
                     rename = mark
                 }, goTo: { id in
                     Task { failed = !(await session.goToBookmark(id: id)) }
@@ -89,25 +85,10 @@ struct IosReaderNotebookView: View {
         .sheet(item: $tools.editor) { draft in
             IosReaderAnnotationEditor(tools: tools, draft: draft, palette: palette, parent: "reader.notes.title")
         }
-        .sheet(isPresented: Binding(
-            get: { rename != nil }, set: { if !$0 { rename = nil } }
-        )) {
-            VStack(alignment: .leading, spacing: .space2) {
-                TextField("reader.notes.bookmark_label", text: $name)
-                    .textFieldStyle(.roundedBorder)
-                if renameFailed { Text("reader.notes.invalid_name").font(.footnote) }
-                ReaderActionRow(palette: palette, prominent: true) {
-                    Button("reader.notes.save", systemImage: "checkmark") {
-                        if let mark = rename, session.renameBookmark(id: mark.id, label: name) {
-                            rename = nil
-                        } else { renameFailed = true }
-                    }
-                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
+        .sheet(item: $rename) { mark in
+            ReaderBookmarkNameSheet(mark: mark, palette: palette, comic: false) { name in
+                session.renameBookmark(id: mark.id, label: name)
             }
-            .padding()
-            .readerActionSheet("reader.notes.bookmark_rename", parent: "reader.notes.title", palette: palette)
-            .presentationDetents([.height(260), .large])
         }
     }
 

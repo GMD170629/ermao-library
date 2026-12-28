@@ -36,7 +36,7 @@ struct IosComicOriginal: Sendable {
 }
 
 @MainActor
-final class IosComicReaderSession: NSObject, ObservableObject {
+final class IosComicReaderSession: NSObject, ReaderAutoOwner {
     private let navigationQueue = IosReaderNavigationQueue()
 
     @Published private(set) var phase: IosReaderSessionPhase = .opening
@@ -45,21 +45,40 @@ final class IosComicReaderSession: NSObject, ObservableObject {
     @Published private(set) var presentationError: IosReaderFailureCode?
     @Published private(set) var remoteProgressSnapshot: ErmaoShared.ReaderProgressSnapshotV5?
     @Published private(set) var remoteProgressActionFailed = false
-    @Published var controlsVisible = false
+    @Published var controlsVisible = false {
+        didSet { if controlsVisible { pause() } }
+    }
     @Published var activeControlPanel: IosReaderPanel?
     @Published private(set) var preferences: IosReaderPreferences
 
     @Published var pageTarget: IosComicPageTarget?
     private var pendingBookmarkPreview: IosComicPageTarget?
-    @Published private(set) var automatic = false
+    @Published private(set) var auto: IosReaderComfort.Auto = .off
+    @Published var autoPanel = false
+    private let turnClock = ErmaoShared.ComicTurnClock()
+    var scrolling: Bool { preferences.comicFlow == .scrolled }
+    var speaking: Bool { false }
+    var speed: Double { Double(preferences.comicScrollSpeed) }
+    let speedRange: ClosedRange<Double> = {
+        let setting = ErmaoShared.ReaderSettingsCatalog.shared.settings.first { $0.id == "comicScrollSpeed" }!
+        return setting.minimum ... setting.maximum
+    }()
+    var seconds: Double { Double(preferences.comicTurnSeconds) }
+    var remaining: TimeInterval {
+        Double(turnClock.remainingMs(seconds: Int32(preferences.comicTurnSeconds))) / 1000
+    }
     @Published private(set) var volumes: ErmaoShared.ComicVolumeNavigation?
+    var openVolume: ((ErmaoShared.ComicVolume, Bool?) -> Bool)?
+    var switchingVolume = false
+    var prepareCover: ((String, ErmaoShared.ReaderComicImageVariant) -> (ErmaoShared.ComicVolumeOpening, Task<Void, Never>))?
+    private(set) var nextCover: ErmaoShared.ComicVolumeOpening?
+    private var coverTask: Task<Void, Never>?
     var bookTitle: String?
     var download: (@MainActor ([String]) async -> Bool)?
     var setCover: (@MainActor (IosComicOriginal) async throws -> Bool)?
     private var volumeOrigin: ErmaoShared.ComicVolumeNavigation?
     private var volumeClientID: String?
     private let delivery: ErmaoShared.ComicPageDelivery?
-    var switchVolume: (@MainActor (ErmaoShared.ComicVolume, Bool) async -> Void)?
     let resourceID: String
     let displayTitle: String
     let pages: [IosCbzPage]
@@ -81,6 +100,7 @@ final class IosComicReaderSession: NSObject, ObservableObject {
     private var comicPageServer: (any ErmaoShared.ComicPageServerPort)? { delivery }
     private let preferencesStore: IosReaderPreferencesStore
     private var landscape = false
+    var isLandscape: Bool { landscape }
     private var openedPublication: IosOpenedReadiumPublication?
     private let progressCapture = IosReaderProgressCapture()
     private var didOpen = false
@@ -150,7 +170,6 @@ final class IosComicReaderSession: NSObject, ObservableObject {
     }
 
     var pageCount: Int { pages.count }
-    var atEnd: Bool { navigator?.atEnd == true }
     var singlePageMarked: Bool { preferencesStore.singlePages.contains(pageIndex) }
 
     func bindVolumes(_ origin: ErmaoShared.ComicVolumeNavigation, clientID: String) async {
@@ -179,10 +198,11 @@ final class IosComicReaderSession: NSObject, ObservableObject {
             updated.comicSkipDuplicates != preferences.comicSkipDuplicates
         preferences = updated
         if refresh { await refreshVolumes() }
+        if nextCover != nil { prepareNextCover() }
     }
 
     func openTools(index: Int? = nil, jump: Bool = false) {
-        automatic = false
+        pause()
         activeControlPanel = nil
         pageTarget = IosComicPageTarget(index: index ?? pageIndex, jump: jump)
     }
@@ -195,41 +215,60 @@ final class IosComicReaderSession: NSObject, ObservableObject {
         pageTarget = preview
     }
 
-    func startAutomatic() {
-        activeControlPanel = nil
-        controlsVisible = false
-        automatic = true
+    func configureAuto(scroll: Bool, interval: Double, rate: Double) async -> Bool {
+        guard controlReady else { return false }
+        var next = preferences
+        next.comicFlow = scroll ? .scrolled : .paginated
+        next.comicTurnSeconds = Int(interval)
+        next.comicScrollSpeed = Int(rate)
+        let reset = scroll != scrolling || interval != seconds
+        if next != preferences {
+            guard await applyControlPreferences(next) else { return false }
+        }
+        guard !Task.isCancelled, controlReady else { return false }
+        if reset { turnClock.reset() }
+        start()
+        return true
     }
 
-    func pauseAutomatic() {
-        automatic = false
-        controlsVisible = true
+    func start() {
+        guard controlReady else { return }
+        activeControlPanel = nil
+        controlsVisible = false
+        autoPanel = false
+        auto = .running
+    }
+
+    func pause() {
+        guard auto == .running else { return }
+        turnClock.pause()
+        auto = .paused
+    }
+
+    func stop() {
+        turnClock.reset()
+        auto = .off
     }
 
     func runAutomatic() async {
-        guard automatic else { return }
         var last = CACurrentMediaTime()
-        var elapsed = 0.0
-        while automatic, !Task.isCancelled, phase == .reading, let navigator {
-            do { try await Task.sleep(nanoseconds: preferences.comicFlow == .scrolled ? 16_666_667 : 50_000_000) }
+        while auto == .running, !Task.isCancelled, phase == .reading, let navigator {
+            do { try await Task.sleep(nanoseconds: scrolling ? 16_666_667 : 50_000_000) }
             catch { return }
-            guard automatic, !Task.isCancelled else { return }
+            guard auto == .running, !Task.isCancelled else { return }
             let now = CACurrentMediaTime()
             defer { last = now }
-            if navigator.currentPageFailed { pauseAutomatic(); return }
-            guard navigator.readyForAutomaticReading else { continue }
-            if preferences.comicFlow == .scrolled {
-                let distance = CGFloat(now - last) * CGFloat(preferences.comicScrollSpeed)
-                if !navigator.scrollAutomatically(distance: distance) { pauseAutomatic(); return }
-            } else {
-                elapsed += now - last
-                if elapsed >= Double(preferences.comicTurnSeconds) {
-                    elapsed = 0
-                    guard await navigator.goForward(animated: preferences.comicPageTurnAnimation == "slide") else {
-                        pauseAutomatic()
-                        return
-                    }
-                }
+            if switchingVolume { turnClock.pause(); continue }
+            if navigator.currentPageFailed { stop(); return }
+            guard navigator.readyForAutomaticReading else { turnClock.pause(); continue }
+            if scrolling {
+                let distance = CGFloat(now - last) * CGFloat(speed)
+                if !navigator.scrollAutomatically(distance: distance), !turnVolume(forward: true) { stop(); return }
+            } else if turnClock.begin(index: Int32(pageIndex), seconds: Int32(preferences.comicTurnSeconds)) == 0 {
+                turnClock.reset()
+                let moved = await navigator.goForward(animated: preferences.comicPageTurnAnimation == "slide")
+                guard !Task.isCancelled, auto == .running else { return }
+                if !moved { stop(); return }
             }
         }
     }
@@ -267,17 +306,25 @@ final class IosComicReaderSession: NSObject, ObservableObject {
         return try await navigator.showOriginal(data: data.data, index: index)
     }
 
-    func saveRegion(_ region: ErmaoShared.ComicPageRegion, index: Int) -> Bool {
-        guard pages.indices.contains(index), region.valid else { return false }
-        let page = pages[index]
-        let offset = index == pageIndex ? navigator?.currentLocation?.locations.progression ?? 0 : 0
-        let exact = locator(for: page, offset: offset, fragments: [region.fragment()])
-        guard let position = makePosition(page: page, locator: exact)?.position else { return false }
-        let label = String(format: String(localized: "reader.comic.page.format"), locale: .current, index + 1)
-        return bookmarkOwner?.saveRegion(position, label: label) == true
+    func canTurn(forward: Bool) -> Bool {
+        guard let navigator else { return false }
+        if !navigator.atVolumeEdge(forward: forward) { return navigator.canTurn(forward: forward) }
+        return volumes?.adjacent(forward: forward) != nil
+    }
+
+    private func turnVolume(forward: Bool) -> Bool {
+        guard phase == .reading, !switchingVolume, let volume = volumes?.adjacent(forward: forward) else { return false }
+        return openVolume?(volume, forward) == true
+    }
+
+    func recordVolumeArrival() {
+        guard initialTarget is ErmaoShared.ReaderNavigationTargetVolumeEdge,
+              let location = navigator?.currentLocation else { return }
+        locationChanged(location, preload: false)
     }
 
     private func configure(_ navigator: IosComicNavigatorViewController) {
+        navigator.turnVolume = { [weak self] forward in self?.turnVolume(forward: forward) == true }
         navigator.delivery = delivery
         navigator.bookTitle = bookTitle ?? displayTitle
         navigator.volumeTitle = displayTitle
@@ -332,7 +379,8 @@ final class IosComicReaderSession: NSObject, ObservableObject {
                 publication: opened.publication,
                 pages: pages,
                 initialLocation: initial,
-                preferences: preferences, singlePages: preferencesStore.singlePages
+                preferences: preferences, singlePages: preferencesStore.singlePages,
+                startAtEnd: (initialTarget as? ErmaoShared.ReaderNavigationTargetVolumeEdge)?.atEnd == true
             )
             if let restoredSnapshot {
                 do {
@@ -367,12 +415,7 @@ final class IosComicReaderSession: NSObject, ObservableObject {
     }
 
     func goPrevious() async { _ = await navigator?.goBackward(animated: preferences.comicPageTurnAnimation == "slide") }
-    func goNext() async {
-        guard let navigator else { return }
-        if !(await navigator.goForward(animated: preferences.comicPageTurnAnimation == "slide")), progress >= 1 {
-            showControls()
-        }
-    }
+    func goNext() async { _ = await navigator?.goForward(animated: preferences.comicPageTurnAnimation == "slide") }
 
     func setLandscape(_ value: Bool) async {
         guard value != landscape else { return }
@@ -530,9 +573,10 @@ final class IosComicReaderSession: NSObject, ObservableObject {
     func showControls() { controlsVisible = true }
     func dismissPresentationError() { presentationError = nil }
     func enterBackground() async {
-        automatic = false
+        pause()
         navigator?.captureContinuousPosition()
         phase = .background
+        discardCover()
         await flushProgress()
         try? await progressStore.retryPendingUpload()
         try? await progressStore.awaitPendingUpload()
@@ -552,13 +596,14 @@ final class IosComicReaderSession: NSObject, ObservableObject {
     }
 
     func close() async throws {
-        automatic = false
+        stop()
         pendingBookmarkPreview = nil
         pageTarget = nil
         delivery?.present(indices: [])
         guard phase != .closed else { return }
         navigator?.captureContinuousPosition()
         phase = .closing
+        discardCover()
         bookmarkOwner?.close()
         await progressCapture.flush(waitForSynchronization: false)
         try? await progressStore.retryPendingUpload()
@@ -572,12 +617,15 @@ final class IosComicReaderSession: NSObject, ObservableObject {
         phase = .closed
     }
 
-    func flushProgress() async {
-        await progressCapture.flush()
+    func flushProgress(waitForSynchronization: Bool = true) async {
+        await progressCapture.flush(waitForSynchronization: waitForSynchronization)
     }
 
     private func restorePage() async throws -> (IosCbzPage?, ErmaoShared.ReaderProgressSnapshotV5?, Double) {
         if let imageBook { return (pages[imageBook.initialPage], nil, imageBook.initialOffset) }
+        if let edge = initialTarget as? ErmaoShared.ReaderNavigationTargetVolumeEdge {
+            return (edge.atEnd ? pages.last : pages.first, nil, edge.atEnd && scrolling ? 1 : 0)
+        }
         if let initialTarget {
             guard let target = initialTarget as? ErmaoShared.ReaderNavigationTargetComic,
                   let page = pages.first(where: { $0.pageIndex == Int(target.pageIndex) && $0.resourceHref == target.resourceHref })
@@ -604,13 +652,12 @@ final class IosComicReaderSession: NSObject, ObservableObject {
         return (page, restoredSnapshot, locator.locations.progression ?? 0)
     }
 
-    private func locator(for page: IosCbzPage, offset: Double = 0, fragments: [String] = []) -> Locator {
+    private func locator(for page: IosCbzPage, offset: Double = 0) -> Locator {
         Locator(
             href: AnyURL(string: page.resourceHref)!,
             mediaType: MediaType(page.mediaType)!,
             title: String(page.pageIndex + 1),
             locations: Locator.Locations(
-                fragments: fragments,
                 progression: offset,
                 totalProgression: pages.count <= 1 ? 1 : Double(page.pageIndex) / Double(pages.count - 1),
                 position: page.pageIndex + 1,
@@ -626,12 +673,33 @@ final class IosComicReaderSession: NSObject, ObservableObject {
         return pages[index]
     }
 
-    private func locationChanged(_ locator: Locator) {
+    private func discardCover() {
+        coverTask?.cancel()
+        coverTask = nil
+        nextCover = nil
+    }
+
+    private func prepareNextCover() {
+        guard phase == .reading, !switchingVolume, let prepareCover,
+              let next = volumes?.coverCandidate(pageIndex: Int32(pageIndex), pageCount: Int32(pages.count))
+        else { discardCover(); return }
+        let variant = ErmaoShared.ReaderComicImageVariant.entries.first {
+            $0.wireValue == preferences.comicImageVariant
+        } ?? .original
+        if nextCover?.request.resourceId == next.resourceId, nextCover?.variant == variant { return }
+        discardCover()
+        let (cover, task) = prepareCover(next.resourceId, variant)
+        nextCover = cover
+        coverTask = task
+    }
+
+    private func locationChanged(_ locator: Locator, preload: Bool = true) {
         guard let page = page(for: locator) else {
             presentationError = .engineError
             return
         }
         pageIndex = page.pageIndex
+        if preload { prepareNextCover() }
         progressCapture.record { [weak self] synchronize in
             guard let self else { return true }
             do {
@@ -768,7 +836,7 @@ extension IosComicReaderSession: IosComicNavigatorDelegate {
 
     func comicNavigator(_ navigator: IosComicNavigatorViewController, didTapAt point: CGPoint) {
         guard activeControlPanel == nil, pageTarget == nil else { return }
-        if automatic { pauseAutomatic(); return }
+        if auto == .running { pause(); return }
         let size = navigator.view.bounds.size
         let action = ErmaoShared.ComicTapZones.shared.action(
             x: Double(point.x / max(1, size.width)), y: Double(point.y / max(1, size.height)),
@@ -783,7 +851,7 @@ extension IosComicReaderSession: IosComicNavigatorDelegate {
     }
 
     func comicNavigator(_ navigator: IosComicNavigatorViewController, didRequest navigation: IosComicNavigationRequest) {
-        automatic = false
+        pause()
         switch navigation {
         case .tools(let index): openTools(index: index)
         case .jump:

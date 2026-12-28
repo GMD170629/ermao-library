@@ -96,7 +96,7 @@ export function ComicPageGrid({ navigation, current, dark, onJump }: GridProps) 
         {children.map(([name, first]) => (
           <button key={name} type="button" disabled={navigation.loading} onClick={() => onJump(first)}
             data-comic-archive={first.index} title={t('第 {value0} 页', { value0: first.index + 1 })}
-            className="shuku-reader-control-border inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-3 text-sm">
+            className="shuku-reader-accent-text inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl px-2 text-sm hover:bg-current/5">
             <Archive size={16} aria-hidden="true" />{name.replaceAll('!/', ' › ')}
           </button>
         ))}

@@ -5,20 +5,36 @@ import android.content.ClipboardManager
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.OpenInBrowser
+import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.DocumentScanner
+import com.ermao.library.ui.theme.WarmPageThemeValues
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,7 +52,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import com.ermao.library.R
 import com.ermao.library.features.reader.infrastructure.recognizeComicText
 import com.ermao.library.features.reader.infrastructure.translateComicText
@@ -48,7 +63,7 @@ import kotlinx.coroutines.CancellationException
 private enum class TextOperation { Read, Translate }
 
 @Composable
-private fun LanguagePicker(label: Int, language: String, onSelect: (String) -> Unit) {
+private fun LanguagePicker(label: Int, language: String, modifier: Modifier, enabled: Boolean, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val description = stringResource(label)
     @Composable fun name(tag: String) = stringResource(when (tag) {
@@ -58,9 +73,15 @@ private fun LanguagePicker(label: Int, language: String, onSelect: (String) -> U
         "ko" -> R.string.reader_comic_text_korean
         else -> R.string.reader_comic_text_english
     })
-    Column {
-        TextButton(onClick = { expanded = true }, modifier = Modifier.semantics { contentDescription = description }) {
-            Text(name(language) + " ▾")
+    val theme = WarmPageThemeValues
+    Column(modifier.clickable(enabled, role = Role.Button) { expanded = true }
+        .semantics { contentDescription = description }.padding(theme.spacing.one),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(description, style = theme.typography.caption, color = theme.colors.textSecondary)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(name(language), Modifier.weight(1f, fill = false), style = theme.typography.callout,
+                color = theme.colors.actionAccent, textAlign = TextAlign.Center)
+            Icon(Icons.Outlined.ExpandMore, null, Modifier.size(theme.spacing.two), tint = theme.colors.actionAccent)
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             ComicTextLanguages.supported.forEach { tag ->
@@ -71,7 +92,8 @@ private fun LanguagePicker(label: Int, language: String, onSelect: (String) -> U
 }
 
 @Composable
-internal fun ComicTextTools(image: Bitmap, area: ComicPageRegion?) {
+internal fun ComicTextTools(image: Bitmap, area: ComicPageRegion?, modifier: Modifier, clear: () -> Unit) {
+    val theme = WarmPageThemeValues
     val configuration = LocalConfiguration.current
     val locale = configuration.locales[0].toLanguageTag()
     var source by remember { mutableStateOf(ComicTextLanguages.source(locale)) }
@@ -114,56 +136,69 @@ internal fun ComicTextTools(image: Bitmap, area: ComicPageRegion?) {
                 operation = null
             }
         }
-        Column(
-            Modifier.fillMaxWidth().heightIn(max = (configuration.screenHeightDp * 0.48f).dp)
-                .verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly,
-                modifier = Modifier.fillMaxWidth()) {
-                LanguagePicker(R.string.reader_comic_text_source, source) { source = it }
-                Button({ operation = TextOperation.Read }, enabled = !busy) {
-                    Text(stringResource(if (area == null) R.string.reader_comic_text_page else R.string.reader_comic_text_area))
+        val read = if (area == null) R.string.reader_comic_text_page else R.string.reader_comic_text_area
+        val hasText = !text.isNullOrBlank()
+        Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(theme.spacing.one)) {
+            if (text == null) {
+                Box(Modifier.heightIn(min = READER_ANDROID_TOUCH_TARGET), contentAlignment = Alignment.Center) {
+                    if (area != null) ReaderPanelTool(R.string.reader_comic_text_clear, Icons.Outlined.Close, onClick = clear)
+                    else Text(stringResource(R.string.reader_comic_text_hint), style = theme.typography.caption,
+                        color = theme.colors.textSecondary, textAlign = TextAlign.Center)
                 }
+            }
+            Row(Modifier.fillMaxWidth().readerGroupSurface(), verticalAlignment = Alignment.CenterVertically) {
+                LanguagePicker(R.string.reader_comic_text_source, source, Modifier.weight(1f), !busy) { source = it }
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(theme.spacing.two), tint = theme.colors.textSecondary)
+                LanguagePicker(R.string.reader_comic_text_target, target, Modifier.weight(1f), !busy) { target = it }
             }
             if (text != null) {
                 OutlinedTextField(
-                    value = text.orEmpty(), onValueChange = { text = it; failure = null }, maxLines = 4,
+                    value = text.orEmpty(), onValueChange = { text = it; failure = null }, minLines = 2, maxLines = 4,
                     modifier = Modifier.fillMaxWidth().testTag("comic-recognized-text"),
+                    shape = RoundedCornerShape(theme.radii.task),
                     label = { Text(stringResource(R.string.reader_comic_text_result)) }, readOnly = busy,
                 )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly,
-                    modifier = Modifier.fillMaxWidth()) {
-                    TextButton({ copy(text.orEmpty()) }, enabled = !text.isNullOrBlank()) {
-                        Text(stringResource(R.string.reader_comic_text_copy))
-                    }
-                    LanguagePicker(R.string.reader_comic_text_target, target) { target = it }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    if (area != null) ReaderPanelTool(R.string.reader_comic_text_clear, Icons.Outlined.Close,
+                        Modifier.weight(1f), onClick = clear)
+                    if (hasText) ReaderPanelTool(read, Icons.Outlined.DocumentScanner, Modifier.weight(1f), enabled = !busy) { operation = TextOperation.Read }
+                    ReaderPanelTool(R.string.reader_comic_text_copy, Icons.Outlined.ContentCopy, Modifier.weight(1f),
+                        enabled = hasText) { copy(text.orEmpty()) }
                 }
-                Button({ operation = TextOperation.Translate }, enabled = !busy && !text.isNullOrBlank()) {
-                    Text(stringResource(R.string.reader_comic_text_translate))
-                }
+            }
+            Button({ operation = if (hasText) TextOperation.Translate else TextOperation.Read },
+                Modifier.fillMaxWidth().heightIn(min = READER_ANDROID_TOUCH_TARGET),
+                enabled = !busy, shape = RoundedCornerShape(theme.radii.task)) {
+                Icon(if (hasText) Icons.Outlined.Translate else Icons.Outlined.DocumentScanner, null, Modifier.size(theme.spacing.two))
+                Text(stringResource(if (hasText) R.string.reader_comic_text_translate else read),
+                    Modifier.padding(start = theme.spacing.one))
             }
             if (busy) Text(stringResource(if (operation == TextOperation.Read)
                 R.string.reader_comic_text_reading else R.string.reader_comic_text_translating))
             failure?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
             if (fallback) {
                 Text(stringResource(R.string.reader_comic_text_external), style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = {
+                ReaderPanelTool(R.string.reader_comic_text_browser, Icons.Outlined.OpenInBrowser) {
                     try {
                         browser.openUri(ComicTextBrowser.translationUrl(text.orEmpty(), source, target))
                     } catch (_: IllegalArgumentException) {
                         failure = R.string.reader_comic_text_browser_failed
                     }
-                }) { Text(stringResource(R.string.reader_comic_text_browser)) }
+                }
             }
             translation?.takeIf { it.isNotBlank() }?.let { value ->
-                Text(value, modifier = Modifier.testTag("comic-translation"))
-                if (source != target) {
-                    Image(
-                        painter = painterResource(R.drawable.powered_by_google_translate),
-                        contentDescription = stringResource(R.string.reader_comic_text_provider),
-                    )
+                Column(Modifier.fillMaxWidth().readerGroupSurface().padding(theme.spacing.oneAndHalf),
+                    verticalArrangement = Arrangement.spacedBy(theme.spacing.one)) {
+                    Text(value, modifier = Modifier.testTag("comic-translation"))
+                    if (source != target) {
+                        Image(
+                            painter = painterResource(R.drawable.powered_by_google_translate),
+                            contentDescription = stringResource(R.string.reader_comic_text_provider),
+                        )
+                    }
+                    ReaderPanelTool(R.string.reader_comic_text_copy_translation, Icons.Outlined.ContentCopy) { copy(value) }
                 }
-                TextButton({ copy(value) }) { Text(stringResource(R.string.reader_comic_text_copy_translation)) }
             }
         }
     }

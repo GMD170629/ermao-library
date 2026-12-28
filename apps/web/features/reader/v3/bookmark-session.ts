@@ -77,16 +77,6 @@ export class ReaderBookmarkSession {
     return this.mutate(id, current.map((item) => item.id === id ? { ...item, label } : item), existing);
   }
 
-  saveRegion(position: ReaderPositionReport, label: string) {
-    const id = this.ports.resolvePage?.(position)?.bookmarkId;
-    if (!id) return false;
-    const current = this.state.bookmarks;
-    const existing = current.find((item) => item.id === id);
-    const updated = existing ? { ...existing, position }
-      : { id, position, label: label.slice(0, 500), createdAt: new Date().toISOString() };
-    return this.mutate(id, [...removeReaderBookmark(current, id), updated], existing);
-  }
-
   remove(id: string) {
     const removed = this.state.bookmarks.find((entry) => entry.id === id);
     if (!removed) return false;

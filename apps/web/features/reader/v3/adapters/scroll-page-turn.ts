@@ -7,6 +7,8 @@ import {
   type ReaderWritingMode
 } from '@shuku/reader-core';
 
+import { readerSwipeIntent } from '../input-router';
+
 type RtlScrollLeftModel = 'negative' | 'reverse' | 'default';
 
 type ScrollViewportMetrics = Readonly<{
@@ -170,4 +172,52 @@ export function positionScrollResourceEdge(input: Readonly<{
   const current = axis === 'vertical' ? root.scrollTop
     : normalizedHorizontalScrollOffset(root.scrollLeft, maximum, input.readingProgression, rtlModel);
   return Math.abs(current - target) <= READER_SCROLL_BOUNDARY_EPSILON_CSS_PIXELS;
+}
+
+/** Only physical input past a boundary may leave a volume. Layout changes,
+ * programmatic restores and the scroll event that reveals the last line cannot. */
+export function bindScrollBoundaryInput(
+  surface: Document | HTMLElement, signal: AbortSignal,
+  viewport: () => { root: Element; horizontal?: boolean; rtl?: boolean } | undefined,
+  turn: (forward: boolean) => void
+) {
+  function atEdge(forward: boolean) {
+    const view = viewport();
+    if (!view) return false;
+    const { root, horizontal, rtl } = view;
+    const maximum = horizontal ? root.scrollWidth - root.clientWidth : root.scrollHeight - root.clientHeight;
+    const offset = horizontal
+      ? normalizedHorizontalScrollOffset(root.scrollLeft, maximum, rtl ? 'rtl' : 'ltr',
+          rtl ? detectRtlScrollLeftModel(root.ownerDocument) : 'reverse')
+      : root.scrollTop;
+    return (forward ? maximum - offset : offset) <= READER_SCROLL_BOUNDARY_EPSILON_CSS_PIXELS;
+  }
+  let touch: { x: number; y: number; time: number; start: boolean; end: boolean } | undefined;
+  const options = { passive: true, signal };
+  surface.addEventListener('touchstart', (event: Event) => {
+    const touches = (event as TouchEvent).touches;
+    const first = touches.length === 1 ? touches[0] : undefined;
+    touch = first ? { x: first.clientX, y: first.clientY, time: event.timeStamp, start: atEdge(false), end: atEdge(true) } : undefined;
+  }, options);
+  surface.addEventListener('touchcancel', () => { touch = undefined; }, options);
+  surface.addEventListener('touchend', (event: Event) => {
+    const begin = touch;
+    touch = undefined;
+    const end = (event as TouchEvent).changedTouches[0];
+    const view = viewport();
+    if (!begin || !end || !view || event.defaultPrevented) return;
+    const dx = end.clientX - begin.x;
+    const dy = end.clientY - begin.y;
+    const intent = readerSwipeIntent(view.horizontal ? dx : dy, view.horizontal ? dy : dx, event.timeStamp - begin.time,
+      view.horizontal && view.rtl ? 'rtl' : 'ltr');
+    if (intent === 'next' && begin.end && atEdge(true)) turn(true);
+    if (intent === 'previous' && begin.start && atEdge(false)) turn(false);
+  }, options);
+  surface.addEventListener('wheel', (event: Event) => {
+    const wheel = event as WheelEvent;
+    const view = viewport();
+    if (!view || wheel.ctrlKey || wheel.defaultPrevented) return;
+    const delta = view.horizontal ? wheel.deltaX * (view.rtl ? -1 : 1) : wheel.deltaY;
+    if (delta && atEdge(delta > 0)) turn(delta > 0);
+  }, options);
 }

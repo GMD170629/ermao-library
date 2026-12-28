@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fixture from '../../../../../packages/reader-contracts/fixtures/comic-bookmarks-v1.json';
 import enhancements from '../../../../../packages/reader-contracts/fixtures/comic-enhancements-v1.json';
-import { comicBookmarkRegion, comicPageResolver, comicRegionPosition } from './adapters/comic-locator';
+import { comicBookmarkRegion, comicPageResolver } from './adapters/comic-locator';
 import { comicTapIntent } from './input-router';
 import { ReaderBookmarkSession } from './bookmark-session';
 import { readBookmarkState, readerBookmarkId, type ReaderBookmark, type ReaderBookmarkState, type RemoteReaderBookmarks } from './bookmarks';
@@ -62,25 +62,28 @@ test('tap layouts and canonical image fragments match the shared mobile samples'
       ...position, locator: { href: 'pages/17', type: 'image/jpeg', locations: { fragments: ['legacy', fragment] } }
     });
     assert.deepEqual(area && [area.left, area.top, area.right, area.bottom], rect);
-    if (area) assert.deepEqual(comicBookmarkRegion(comicRegionPosition(position, area)), area);
   }
 });
 
-test('an area replaces only the position of an existing named bookmark and undo restores the whole page', async () => {
-  const original = entry(18);
+test('renaming a legacy area bookmark keeps its original locator and supports undo', async () => {
+  const page = entry(18);
+  const original: ReaderBookmark = {
+    ...page,
+    position: {
+      ...page.position,
+      locator: { href: 'pages/17', type: 'image/jpeg', locations: { fragments: ['xywh=percent:10,20,40,30'] } }
+    }
+  };
   const env = setup();
   env.ports.load = async () => response([original]);
   const owner = new ReaderBookmarkSession(env.ports);
   await owner.start();
   assert.equal(owner.rename(original.id, '  '), false);
   assert.equal(owner.rename(original.id, '  城市地图  '), true);
-  const area = { left: 0.1, top: 0.2, right: 0.5, bottom: 0.5 };
-  const position = comicRegionPosition(original.position, area);
-  assert.equal(owner.saveRegion(position, 'Page 18'), true);
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(env.writes.at(-1), [{ ...original, label: '城市地图', position }]);
+  assert.deepEqual(env.writes.at(-1), [{ ...original, label: '城市地图' }]);
   assert.equal(owner.undo(), true);
-  assert.deepEqual(env.state().bookmarks, [{ ...original, label: '城市地图' }]);
+  assert.deepEqual(env.state().bookmarks, [original]);
   owner.close();
 });
 

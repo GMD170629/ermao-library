@@ -162,7 +162,7 @@ export class ReaderV5ProgressSyncCoordinator {
     return record;
   }
 
-  private async commitPendingInputs(): Promise<void> {
+  async commitPendingInputs(): Promise<void> {
     this.clearTimer();
     do {
       await this.commitPending();

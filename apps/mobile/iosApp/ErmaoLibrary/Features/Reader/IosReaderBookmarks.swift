@@ -209,10 +209,6 @@ final class IosReaderBookmarks {
 
     func rename(id: String, name: String) -> Bool { session?.rename(id: id, name: name) == true }
 
-    func saveRegion(_ position: ErmaoShared.ReaderPositionReport, label: String) -> Bool {
-        session?.saveRegion(position: position, label: label, createdAt: ISO8601DateFormatter().string(from: Date())) == true
-    }
-
     func remove(id: String) { _ = session?.remove(id: id) }
     var canUndo: Bool { session?.undoId != nil }
     func undo() {

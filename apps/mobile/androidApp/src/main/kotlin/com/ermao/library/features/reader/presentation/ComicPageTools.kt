@@ -1,5 +1,15 @@
 package com.ermao.library.features.reader.presentation
 
+import com.ermao.library.ui.theme.WarmPageThemeValues
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.GridView
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -21,26 +31,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -75,7 +82,6 @@ import com.ermao.library.R
 import com.ermao.library.features.reader.application.ComicOriginal
 import com.ermao.library.features.reader.application.ComicPageActions
 import com.ermao.library.features.reader.application.ComicPageTarget
-import com.ermao.library.features.reader.infrastructure.sampleComicPage
 import com.ermao.library.shared.modules.reader.ComicPageRegion
 import java.io.File
 import kotlin.math.ceil
@@ -99,10 +105,9 @@ internal fun ComicPasswordDialog(invalid: Boolean, onDismiss: () -> Unit, unlock
     var value by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     fun submit() { if (value.isNotEmpty()) unlock(value) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.reader_comic_unlock)) },
-        text = {
+    ReaderActionSheet(stringResource(R.string.reader_comic_unlock), onDismiss) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(WarmPageThemeValues.spacing.one)) {
             OutlinedTextField(
                 value = value, onValueChange = { value = it },
                 label = { Text(stringResource(R.string.reader_comic_password)) },
@@ -115,46 +120,27 @@ internal fun ComicPasswordDialog(invalid: Boolean, onDismiss: () -> Unit, unlock
                 modifier = Modifier.fillMaxWidth().testTag("comic-password").focusRequester(focus),
             )
             LaunchedEffect(focus) { focus.requestFocus() }
-        },
-        confirmButton = {
-            Button(onClick = ::submit, enabled = value.isNotEmpty(), modifier = Modifier.testTag("comic-unlock")) {
-                Text(stringResource(R.string.reader_comic_unlock))
+            ReaderActionRow {
+                ReaderActionButton(stringResource(R.string.reader_comic_cancel), Icons.Default.Close, onClick = onDismiss)
+                ReaderActionButton(stringResource(R.string.reader_comic_unlock), Icons.Default.LockOpen,
+                    Modifier.testTag("comic-unlock"), enabled = value.isNotEmpty(), onClick = ::submit)
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.reader_comic_cancel)) } },
-    )
-}
-
-@Composable
-internal fun RenameComicBookmark(name: String, save: (String) -> Boolean, close: () -> Unit) {
-    var text by remember(name) { mutableStateOf(name) }
-    var failed by remember { mutableStateOf(false) }
-    fun submit() { if (save(text.trim())) close() else failed = true }
-    AlertDialog(onDismissRequest = close, title = { Text(stringResource(R.string.reader_comic_bookmark_rename)) },
-        text = {
-            Column {
-                OutlinedTextField(text, { text = it; failed = false }, Modifier.testTag("comic-bookmark-name"), singleLine = true,
-                    label = { Text(stringResource(R.string.reader_comic_bookmark_name)) },
-                    isError = failed, keyboardActions = KeyboardActions(onDone = { submit() }))
-                if (failed) Text(stringResource(R.string.reader_comic_bookmark_error), color = MaterialTheme.colorScheme.error)
-            }
-        },
-        confirmButton = { Button(onClick = ::submit, enabled = text.isNotBlank()) { Text(stringResource(R.string.reader_comic_bookmark_save)) } },
-        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.reader_comic_cancel)) } })
+        }
+    }
 }
 
 @Composable
 internal fun ComicPageTools(
-    actions: ComicPageActions, target: ComicPageTarget, title: String, rtl: Boolean,
+    actions: ComicPageActions, target: ComicPageTarget, title: String,
     downloadable: Int, download: suspend (Int) -> Boolean, setCover: (suspend (ComicOriginal) -> Boolean)?,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val index = target.index
     val close = actions::closePageTools
-    var imageMode by remember { mutableStateOf<String?>(if (target.region != null) "focus" else null) }
-    if (imageMode != null) {
-        ComicImageDialog(actions, target, requireNotNull(imageMode), rtl, close)
+    var showText by remember { mutableStateOf(false) }
+    if (showText || target.region != null) {
+        ComicImageDialog(actions, target, close)
         return
     }
     var entered by remember { mutableStateOf((index + 1).toString()) }
@@ -193,122 +179,121 @@ internal fun ComicPageTools(
             }
         }
     }
+    val theme = WarmPageThemeValues
     if (cover) {
-        AlertDialog(onDismissRequest = { cover = false },
-            title = { Text(stringResource(R.string.reader_comic_volume_cover)) },
-            text = { Text(stringResource(R.string.reader_comic_cover_confirm, title)) },
-            confirmButton = {
-                Button(onClick = {
-                    cover = false
-                    runAction(R.string.reader_comic_cover_failed) {
-                        if (setCover?.invoke(actions.original(index)) == true) {
-                            message(R.string.reader_comic_cover_done)
-                            close()
-                        } else message(R.string.reader_comic_cover_failed)
+        ReaderActionSheet(stringResource(R.string.reader_comic_volume_cover), { cover = false }, R.string.reader_comic_tools) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(theme.spacing.two)) {
+                Text(stringResource(R.string.reader_comic_cover_confirm, title), style = theme.typography.callout)
+                ReaderActionRow {
+                    ReaderActionButton(stringResource(R.string.reader_comic_cancel), Icons.Default.Close) { cover = false }
+                    ReaderActionButton(stringResource(R.string.reader_comic_volume_cover), Icons.Default.Image) {
+                        cover = false
+                        runAction(R.string.reader_comic_cover_failed) {
+                            if (setCover?.invoke(actions.original(index)) == true) {
+                                message(R.string.reader_comic_cover_done)
+                                close()
+                            } else message(R.string.reader_comic_cover_failed)
+                        }
                     }
-                }) { Text(stringResource(R.string.reader_comic_volume_cover)) }
-            },
-            dismissButton = { TextButton(onClick = { cover = false }) { Text(stringResource(R.string.reader_comic_cancel)) } })
+                }
+            }
+        }
         return
     }
-    Dialog(onDismissRequest = close) {
-        Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.imePadding().testTag("comic-page-tools")) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.reader_comic_page, index + 1), Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleLarge)
-                    TextButton(onClick = close) { Text(stringResource(R.string.reader_comic_close)) }
-                }
+    ReaderActionSheet(stringResource(R.string.reader_comic_page, index + 1), close,
+        closeLabel = R.string.reader_comic_close) {
+        Column(Modifier.fillMaxWidth().testTag("comic-page-tools").verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf)) {
+            if (target.jump) {
                 val focus = remember { FocusRequester() }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(theme.spacing.one)) {
                     OutlinedTextField(entered, { entered = it; invalid = false },
                         Modifier.weight(1f).focusRequester(focus).testTag("comic-page-number"), singleLine = true,
                         label = { Text(stringResource(R.string.reader_comic_jump_page, actions.pageCount)) }, isError = invalid,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(onGo = { jump() }))
-                    Button(onClick = ::jump) { Text(stringResource(R.string.reader_comic_jump)) }
+                    ReaderPanelTool(R.string.reader_comic_jump, Icons.AutoMirrored.Filled.ArrowForward, enabled = !busy, onClick = ::jump)
                 }
-                LaunchedEffect(target.jump) { if (target.jump) focus.requestFocus() }
+                LaunchedEffect(Unit) { focus.requestFocus() }
                 if (invalid) Text(stringResource(R.string.reader_comic_jump_error, actions.pageCount),
-                    color = MaterialTheme.colorScheme.error)
-                if (busy) {
-                    CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).size(24.dp))
-                } else {
+                    color = MaterialTheme.colorScheme.error, style = theme.typography.caption)
+                return@Column
+            }
+            if (busy) {
+                CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).size(theme.components.controls.iconSize))
+            } else {
+                ReaderSettingGroup {
                     val original = actions.isOriginal(index)
-                    Row {
-                        TextButton(onClick = {
-                            runAction(R.string.reader_comic_tools_failed) {
-                                if (actions.showOriginal(index)) close() else message(R.string.reader_comic_tools_failed)
-                            }
-                        }, enabled = !original, modifier = Modifier.weight(1f)) {
-                            Text(stringResource(if (original) R.string.reader_comic_original_ready else R.string.reader_comic_original))
-                        }
-                        TextButton({ imageMode = "select" }, Modifier.weight(1f)) { Text(stringResource(R.string.reader_comic_select)) }
-                    }
-                    Row {
-                        TextButton({ imageMode = "panels" }, Modifier.weight(1f)) { Text(stringResource(R.string.reader_comic_panels)) }
-                        TextButton({ imageMode = "text" }, Modifier.weight(1f)) { Text(stringResource(R.string.reader_comic_text)) }
-                    }
-                    Row {
-                        if (actions.pageCount > 1) {
-                            TextButton({ imageMode = "pair" }, Modifier.weight(1f)) { Text(stringResource(R.string.reader_comic_pair)) }
-                        }
-                        if (setCover != null) {
-                            TextButton({ cover = true }, Modifier.weight(1f)) { Text(stringResource(R.string.reader_comic_volume_cover)) }
+                    ReaderSettingAction("comicOriginal",
+                        stringResource(if (original) R.string.reader_comic_original_ready else R.string.reader_comic_original),
+                        enabled = !original) {
+                        runAction(R.string.reader_comic_tools_failed) {
+                            if (actions.showOriginal(index)) close() else message(R.string.reader_comic_tools_failed)
                         }
                     }
-                    Row {
-                        TextButton({
-                            runAction {
-                                val image = actions.original(index)
-                                toSave = image
-                                document.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                                    addCategory(Intent.CATEGORY_OPENABLE)
-                                    type = image.mediaType
-                                    putExtra(Intent.EXTRA_TITLE, "${index + 1}.${image.extension}")
-                                })
-                            }
-                        }, Modifier.weight(1f)) { Text(stringResource(R.string.reader_comic_save)) }
-                        TextButton({
-                            runAction {
-                                val uri = actions.original(index).shareUri(context)
-                                context.getSystemService(ClipboardManager::class.java)
-                                    .setPrimaryClip(ClipData.newUri(context.contentResolver, title, uri))
-                                message(R.string.reader_comic_copy_done)
-                                close()
-                            }
-                        }, Modifier.weight(1f)) { Text(stringResource(R.string.reader_comic_copy)) }
-                        TextButton({
-                            runAction {
-                                val image = actions.original(index)
-                                val uri = image.shareUri(context)
-                                val send = Intent(Intent.ACTION_SEND).apply {
-                                    type = image.mediaType
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    clipData = ClipData.newUri(context.contentResolver, title, uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(Intent.createChooser(send, null))
-                                close()
-                            }
-                        }, Modifier.weight(1f)) { Text(stringResource(R.string.reader_comic_share)) }
+                    ReaderSettingDivider()
+                    ReaderSettingLink("comicText", stringResource(R.string.reader_comic_text), "") { showText = true }
+                }
+                ReaderSettingGroup {
+                    ReaderSettingAction("comicSave", stringResource(R.string.reader_comic_save)) {
+                        runAction {
+                            val image = actions.original(index)
+                            toSave = image
+                            document.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = image.mediaType
+                                putExtra(Intent.EXTRA_TITLE, "${index + 1}.${image.extension}")
+                            })
+                        }
                     }
-                    if (downloadable > 0) {
-                        if (choosing) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                TextButton({ count-- }, enabled = count > 1) { Text("−") }
-                                Button({
+                    ReaderSettingDivider()
+                    ReaderSettingAction("comicCopy", stringResource(R.string.reader_comic_copy)) {
+                        runAction {
+                            val uri = actions.original(index).shareUri(context)
+                            context.getSystemService(ClipboardManager::class.java)
+                                .setPrimaryClip(ClipData.newUri(context.contentResolver, title, uri))
+                            message(R.string.reader_comic_copy_done)
+                            close()
+                        }
+                    }
+                    ReaderSettingDivider()
+                    ReaderSettingAction("comicShare", stringResource(R.string.reader_comic_share)) {
+                        runAction {
+                            val image = actions.original(index)
+                            val uri = image.shareUri(context)
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = image.mediaType
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                clipData = ClipData.newUri(context.contentResolver, title, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(send, null))
+                            close()
+                        }
+                    }
+                    if (setCover != null) {
+                        ReaderSettingDivider()
+                        ReaderSettingLink("Illustrations", stringResource(R.string.reader_comic_volume_cover), "") { cover = true }
+                    }
+                }
+                if (downloadable > 0) ReaderSettingGroup {
+                    if (choosing) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            ReaderPanelIconButton(stringResource(R.string.reader_comic_fewer), Icons.Default.Remove,
+                                enabled = count > 1) { count-- }
+                            ReaderActionRow(Modifier.weight(1f)) {
+                                ReaderActionButton(stringResource(R.string.reader_comic_download_count, count), Icons.Default.Download) {
                                     runAction(R.string.reader_comic_download_fail) {
                                         val accepted = download(count)
                                         message(if (accepted) R.string.reader_comic_download_done else R.string.reader_comic_download_fail)
                                         if (accepted) close()
                                     }
-                                }, Modifier.weight(1f)) { Text(stringResource(R.string.reader_comic_download_count, count)) }
-                                TextButton({ count++ }, enabled = count < downloadable) { Text("+") }
+                                }
                             }
-                        } else TextButton({ choosing = true }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.reader_comic_download)) }
-                    }
+                            ReaderPanelIconButton(stringResource(R.string.reader_comic_more), Icons.Default.Add,
+                                enabled = count < downloadable) { count++ }
+                        }
+                    } else ReaderSettingLink("comicDownload", stringResource(R.string.reader_comic_download), "") { choosing = true }
                 }
             }
         }
@@ -317,147 +302,98 @@ internal fun ComicPageTools(
 
 @Composable
 private fun ComicImageDialog(
-    actions: ComicPageActions, target: ComicPageTarget, mode: String, rtl: Boolean, close: () -> Unit,
+    actions: ComicPageActions, target: ComicPageTarget, close: () -> Unit,
 ) {
-    val context = LocalContext.current
-    var reverse by remember { mutableStateOf(rtl) }
     var region by remember { mutableStateOf<ComicPageRegion?>(null) }
-    val guided = mode == "panels"
     var textPage by remember { mutableStateOf<Bitmap?>(null) }
-    var pageIndex by remember { mutableIntStateOf(target.index) }
-    var panels by remember(pageIndex) { mutableStateOf(emptyList<ComicPageRegion>()) }
-    var panel by remember { mutableIntStateOf(0) }
-    val selected = if (panel < 0) panels.lastIndex else panel
-    fun move(step: Int) {
-        val next = selected + step
-        if (next in panels.indices) {
-            panel = next
-        } else if (pageIndex + step in 0 until actions.pageCount && actions.jumpToPage(pageIndex + step)) {
-            pageIndex += step
-            panel = if (step > 0) 0 else -1
-        }
-    }
-    val first = if (mode == "pair") actions.temporarySpreadStart(target.index) else pageIndex
-    val pages = if (mode != "pair") listOf(first) else if (reverse) listOf(first + 1, first) else listOf(first, first + 1)
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(modifier = Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
-            Column(Modifier.fillMaxSize().padding(12.dp)) {
-                if (guided) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(stringResource(R.string.reader_comic_page, first + 1))
-                        if (panels.isNotEmpty()) {
-                            Text(if (panels.size == 1) stringResource(R.string.reader_comic_panel_whole)
-                                 else stringResource(R.string.reader_comic_panel_count, selected + 1, panels.size),
-                                Modifier.testTag("comic-panel-count"))
-                        }
-                    }
+    val page = target.index
+    val recognizing = target.region == null
+    val preview: @Composable (Modifier) -> Unit = { modifier ->
+        BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            var failed by remember { mutableStateOf(false) }
+            val width = constraints.maxWidth
+            // Keep the original resolution when results or the keyboard resize the preview.
+            val height = if (recognizing) with(LocalDensity.current) {
+                LocalConfiguration.current.screenHeightDp.dp.roundToPx()
+            } else constraints.maxHeight
+            val bitmap by produceState<Bitmap?>(null, page, width, height) {
+                try {
+                    val decoded = actions.renderOriginal(page, width, height)
+                    if (recognizing) textPage = decoded
+                    value = decoded
                 }
-                if (mode == "select") Text(stringResource(R.string.reader_comic_select_note), style = MaterialTheme.typography.bodyMedium)
-                if (mode == "text") Text(stringResource(R.string.reader_comic_text_hint), style = MaterialTheme.typography.bodyMedium)
-                Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    pages.forEach { page ->
-                        key(page) {
-                            BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                var failed by remember { mutableStateOf(false) }
-                                val width = constraints.maxWidth
-                                val height = constraints.maxHeight
-                                val bitmap by produceState<Bitmap?>(null, page, width, height) {
-                                    try {
-                                        val decoded = actions.renderOriginal(page, width, height)
-                                        if (guided) {
-                                            val detected = withContext(Dispatchers.Default) {
-                                                sampleComicPage(decoded) { gray, w, h -> ComicPageRegion.panels(gray, w, h, rtl) }
-                                            }
-                                            panels = detected
-                                        }
-                                        if (mode == "text") textPage = decoded
-                                        value = decoded
-                                    }
-                                    catch (cancelled: CancellationException) { throw cancelled }
-                                    catch (_: Exception) { failed = true }
-                                    catch (_: OutOfMemoryError) { failed = true }
-                                }
-                                val image = bitmap
-                                if (image == null) {
-                                    if (failed) Text(stringResource(R.string.reader_comic_tools_failed)) else CircularProgressIndicator()
-                                } else {
-                                    val area = panels.getOrNull(selected) ?: target.region ?: ComicPageRegion.Full
-                                    val x = (image.width * area.left).toInt().coerceAtMost(image.width - 1)
-                                    val y = (image.height * area.top).toInt().coerceAtMost(image.height - 1)
-                                    val w = (ceil(image.width * area.right).toInt() - x).coerceAtLeast(1)
-                                    val h = (ceil(image.height * area.bottom).toInt() - y).coerceAtLeast(1)
-                                    val ratio = w.toFloat() / h
-                                    val fitWidth = minOf(maxWidth, maxHeight * ratio)
-                                    val swipe = if (!guided) Modifier else Modifier.pointerInput(page, selected, rtl) {
-                                        var distance = 0f
-                                        detectDragGestures(
-                                            onDragStart = { distance = 0f },
-                                            onDragEnd = {
-                                                if (kotlin.math.abs(distance) > 30.dp.toPx()) move(if ((distance > 0) == rtl) 1 else -1)
-                                            },
-                                        ) { change, delta ->
-                                            change.consume()
-                                            distance += delta.x
-                                        }
-                                    }
-                                    Box(Modifier.size(fitWidth, fitWidth / ratio).then(swipe)) {
-                                        Image(remember(image, x, y, w, h) {
-                                            BitmapPainter(image.asImageBitmap(), IntOffset(x, y), IntSize(w, h))
-                                        }, stringResource(R.string.reader_comic_page, page + 1), Modifier.fillMaxSize(),
-                                            contentScale = ContentScale.Fit)
-                                        if (mode == "select" || mode == "text") {
-                                            val accent = MaterialTheme.colorScheme.primaryContainer
-                                            Canvas(Modifier.fillMaxSize().testTag("comic-region-selection").pointerInput(page) {
-                                                var start = Offset.Zero
-                                                detectDragGestures(
-                                                    onDragStart = { start = it; region = null },
-                                                    onDragCancel = { region = null },
-                                                ) { change, _ ->
-                                                    change.consume()
-                                                    region = ComicPageRegion.selection(
-                                                        start.x.toDouble() / size.width, start.y.toDouble() / size.height,
-                                                        change.position.x.toDouble() / size.width, change.position.y.toDouble() / size.height,
-                                                    )
-                                                }
-                                            }) {
-                                                region?.let {
-                                                    val topLeft = Offset(it.left.toFloat() * size.width, it.top.toFloat() * size.height)
-                                                    val rectSize = Size((it.right - it.left).toFloat() * size.width, (it.bottom - it.top).toFloat() * size.height)
-                                                    drawRect(accent.copy(alpha = 0.25f), topLeft, rectSize)
-                                                    drawRect(Color.Black, topLeft, rectSize, style = Stroke(4.dp.toPx()))
-                                                    drawRect(Color.White, topLeft, rectSize, style = Stroke(2.dp.toPx()))
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { failed = true }
+                catch (_: OutOfMemoryError) { failed = true }
+            }
+            val image = bitmap
+            if (image == null) {
+                if (failed) Text(stringResource(R.string.reader_comic_tools_failed)) else CircularProgressIndicator()
+            } else {
+                val area = target.region ?: ComicPageRegion.Full
+                val x = (image.width * area.left).toInt().coerceAtMost(image.width - 1)
+                val y = (image.height * area.top).toInt().coerceAtMost(image.height - 1)
+                val w = (ceil(image.width * area.right).toInt() - x).coerceAtLeast(1)
+                val h = (ceil(image.height * area.bottom).toInt() - y).coerceAtLeast(1)
+                val ratio = w.toFloat() / h
+                val fitWidth = minOf(maxWidth, maxHeight * ratio)
+                Box(Modifier.size(fitWidth, fitWidth / ratio)) {
+                    Image(remember(image, x, y, w, h) {
+                        BitmapPainter(image.asImageBitmap(), IntOffset(x, y), IntSize(w, h))
+                    }, stringResource(R.string.reader_comic_page, page + 1), Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit)
+                    if (recognizing) {
+                        val accent = WarmPageThemeValues.colors.actionAccent
+                        // Keep the preview bounds fixed while the finger is down.
+                        var draft by remember { mutableStateOf<ComicPageRegion?>(null) }
+                        Canvas(Modifier.fillMaxSize().testTag("comic-region-selection").pointerInput(page) {
+                            var start = Offset.Zero
+                            detectDragGestures(
+                                onDragStart = { start = it },
+                                onDragEnd = { draft?.let { region = it }; draft = null },
+                                onDragCancel = { draft = null },
+                            ) { change, _ ->
+                                change.consume()
+                                draft = ComicPageRegion.selection(
+                                    start.x.toDouble() / size.width, start.y.toDouble() / size.height,
+                                    change.position.x.toDouble() / size.width, change.position.y.toDouble() / size.height,
+                                )
+                            }
+                        }) {
+                            (draft ?: region)?.let {
+                                val topLeft = Offset(it.left.toFloat() * size.width, it.top.toFloat() * size.height)
+                                val rectSize = Size((it.right - it.left).toFloat() * size.width, (it.bottom - it.top).toFloat() * size.height)
+                                drawRect(accent.copy(alpha = 0.25f), topLeft, rectSize)
+                                drawRect(Color.Black, topLeft, rectSize, style = Stroke(4.dp.toPx()))
+                                drawRect(Color.White, topLeft, rectSize, style = Stroke(2.dp.toPx()))
                             }
                         }
                     }
                 }
-                textPage?.let { page ->
-                    Surface(shape = MaterialTheme.shapes.large) { ComicTextTools(page, region) }
+            }
+        }
+    }
+    if (recognizing) {
+        val theme = WarmPageThemeValues
+        ReaderActionSheet(stringResource(R.string.reader_comic_text), close, closeLabel = R.string.reader_comic_close) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val toolsHeight = maxHeight * 0.68f
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(theme.spacing.one)) {
+                    preview(Modifier.weight(1f).readerGroupSurface().padding(theme.spacing.one))
+                    textPage?.let { bitmap ->
+                        ComicTextTools(bitmap, region, Modifier.heightIn(max = toolsHeight)) { region = null }
+                    }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    @Composable fun stepButton(step: Int) {
-                        val enabled = if (step > 0) selected < panels.lastIndex || first + 1 < actions.pageCount
-                            else selected > 0 || first > 0
-                        Button(onClick = { move(step) }, enabled = enabled) {
-                            Text(stringResource(if (step > 0) R.string.reader_comic_panel_next else R.string.reader_comic_panel_previous))
-                        }
-                    }
-                    if (guided) stepButton(if (rtl) 1 else -1)
-                    TextButton(close) { Text(stringResource(R.string.reader_comic_full), color = Color.White) }
-                    if (guided) stepButton(if (rtl) -1 else 1)
-                    if (mode == "pair") {
-                        Button({ reverse = !reverse }) { Text(stringResource(R.string.reader_comic_pair_swap)) }
-                    } else if (mode == "select") {
-                        Button(onClick = {
-                            val saved = region?.let { actions.saveRegion(first, it) } == true
-                            Toast.makeText(context, if (saved) R.string.reader_comic_select_saved else R.string.reader_comic_bookmark_error, Toast.LENGTH_SHORT).show()
-                            if (saved) close()
-                        }, enabled = region != null) { Text(stringResource(R.string.reader_comic_select_save)) }
-                    }
+            }
+        }
+        return
+    }
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(modifier = Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
+            Column(Modifier.fillMaxSize().padding(12.dp)) {
+                preview(Modifier.weight(1f))
+                ReaderActionRow(Modifier.readerGroupSurface().padding(WarmPageThemeValues.spacing.half)) {
+                    ReaderActionButton(stringResource(R.string.reader_comic_full), Icons.Default.GridView, onClick = close)
                 }
             }
         }

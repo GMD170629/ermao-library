@@ -181,6 +181,27 @@ private struct ComicPageGrid: View {
     var body: some View {
         VStack {
             if failed { Text("reader.navigation.failed").foregroundStyle(.red) }
+            if let volumes = comic.volumes, volumes.ordered.count > 1 {
+                Menu {
+                    ForEach(volumes.ordered, id: \.resourceId) { volume in
+                        if volume.resourceId == comic.resourceID {
+                            Label(volume.title, systemImage: "checkmark")
+                        } else {
+                            Button {
+                                if comic.openVolume?(volume, nil) == true { dismiss() }
+                            } label: { Text(verbatim: volume.title) }
+                            .disabled(volumes.offline && !volume.downloaded)
+                        }
+                    }
+                } label: {
+                    HStack {
+                        ReaderSettingLabel(title: Text("reader.toc.volumes"), symbol: "books.vertical", palette: palette)
+                        Spacer()
+                        Text(verbatim: comic.displayTitle).lineLimit(1).foregroundStyle(palette.secondary)
+                        Image(systemName: "chevron.up.chevron.down")
+                    }.frame(minHeight: .iosMinimumTouchTarget)
+                }.padding(.horizontal)
+            }
             if !comic.archiveSections.isEmpty {
                 ScrollView(.horizontal) {
                     HStack {
@@ -188,9 +209,10 @@ private struct ComicPageGrid: View {
                             Button {
                                 jump(Int(child.firstPage))
                             } label: {
-                                Label(child.name, systemImage: "archivebox")
+                                Label(child.name, systemImage: "folder")
+                                    .font(.subheadline).frame(minHeight: .iosMinimumTouchTarget)
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.borderless).tint(palette.accent)
                             .disabled(pending != nil)
                             .accessibilityHint(Text(String(format: String(localized: "reader.comic.page.format"),
                                 locale: .current, Int(child.firstPage) + 1)))
@@ -358,6 +380,7 @@ struct ReaderBookmarkList: View {
     let palette: ReaderPalette
     @Binding var query: String
     var current = false
+    var comicPage: Int?
     var toggle: (() -> Void)?
     var rename: ((IosReaderBookmarkRecord) -> Void)?
     let goTo: (String) -> Void
@@ -403,12 +426,14 @@ struct ReaderBookmarkList: View {
     private func row(_ mark: IosReaderBookmarkRecord) -> some View {
         let excerpt = mark.excerpt?.trimmingCharacters(in: .whitespacesAndNewlines)
         let label = mark.displayLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        let active = comicPage != nil && comicPage == mark.comicPageIndex
         return HStack(spacing: .spaceHalf) {
             Button { editing = false; goTo(mark.id) } label: {
                 HStack(alignment: .top, spacing: .space1Half) {
-                    ReaderSettingIcon(symbol: "bookmark", tint: palette.secondary)
+                    ReaderSettingIcon(symbol: active ? "bookmark.fill" : "bookmark", tint: active ? palette.accent : palette.secondary)
                     VStack(alignment: .leading, spacing: .spaceHalf) {
                         Text(verbatim: mark.displayLabel).font(.system(size: labelSize)).lineLimit(2)
+                            .foregroundStyle(active ? palette.accent : palette.foreground)
                         if let excerpt, !excerpt.isEmpty, excerpt != label {
                             Text(verbatim: excerpt).font(.system(size: valueSize)).lineLimit(3)
                         }
@@ -416,6 +441,9 @@ struct ReaderBookmarkList: View {
                             Text(verbatim: chapter).font(.caption).foregroundStyle(palette.secondary).lineLimit(2)
                         }
                         HStack {
+                            if let page = mark.comicPageIndex, mark.comicName != nil {
+                                Text(String(format: String(localized: "reader.comic.page.format"), locale: .current, page + 1))
+                            }
                             Text(mark.percent / 100, format: .percent.precision(.fractionLength(0)))
                             if let date = mark.date { Text(date, format: .dateTime.year().month().day().hour().minute()) }
                         }.font(.caption).foregroundStyle(palette.secondary)
@@ -427,6 +455,7 @@ struct ReaderBookmarkList: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(active ? .isSelected : [])
             if let rename {
                 Menu {
                     Button("reader.notes.bookmark_rename", systemImage: "pencil") { rename(mark) }
@@ -450,9 +479,46 @@ struct ReaderBookmarkList: View {
     }
 }
 
+struct ReaderBookmarkNameSheet: View {
+    let palette: ReaderPalette
+    let comic: Bool
+    let save: (String) -> Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var failed = false
+
+    init(mark: IosReaderBookmarkRecord, palette: ReaderPalette, comic: Bool, save: @escaping (String) -> Bool) {
+        self.palette = palette
+        self.comic = comic
+        self.save = save
+        _name = State(initialValue: comic ? mark.comicName ?? "" : mark.label)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: .space2) {
+            let prompt: LocalizedStringKey = comic ? "reader.comic.bookmark.name" : "reader.notes.bookmark_label"
+            TextField(prompt, text: $name).textFieldStyle(.roundedBorder)
+            if failed {
+                let error: LocalizedStringKey = comic ? "reader.comic.bookmark.error" : "reader.notes.invalid_name"
+                Text(error).font(.footnote)
+            }
+            ReaderActionRow(palette: palette, prominent: true) {
+                let label: LocalizedStringKey = comic ? "reader.comic.bookmark.save" : "reader.notes.save"
+                Button(label, systemImage: "checkmark") {
+                    if save(name) { dismiss() } else { failed = true }
+                }
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding()
+        .readerActionSheet(comic ? "reader.comic.bookmark.rename" : "reader.notes.bookmark_rename",
+                           parent: comic ? "reader.bookmarks" : "reader.notes.title", palette: palette)
+        .presentationDetents([.height(260), .large])
+    }
+}
+
 struct ReaderNotesSheet<Session: IosReaderControlSession>: View {
     @State private var renaming: IosReaderBookmarkRecord?
-    @State private var bookmarkName = ""
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var session: Session
     let palette: ReaderPalette
@@ -464,11 +530,9 @@ struct ReaderNotesSheet<Session: IosReaderControlSession>: View {
             if navigationFailed { Text("reader.navigation.failed").font(.footnote).foregroundStyle(.red) }
             ReaderBookmarkList(bookmarks: session.bookmarks, pending: session.bookmarkSyncPending,
                                palette: palette, query: $query, current: session.currentBookmarkActive,
+                               comicPage: (session as? IosComicReaderSession)?.pageIndex,
                                toggle: { Task { await session.toggleCurrentBookmark() } },
-                               rename: { mark in
-                                   bookmarkName = mark.comicName ?? ""
-                                   renaming = mark
-                               }, goTo: { id in
+                               rename: { renaming = $0 }, goTo: { id in
                 Task {
                     if await session.goToBookmark(id: id) { dismiss() }
                     else { navigationFailed = true }
@@ -477,17 +541,13 @@ struct ReaderNotesSheet<Session: IosReaderControlSession>: View {
         }
         .padding(.top, .space1Half)
         .background(palette.background.ignoresSafeArea())
-        .alert("reader.comic.bookmark.rename", isPresented: Binding(
-            get: { renaming != nil }, set: { if !$0 { renaming = nil } }
-        ), presenting: renaming) { bookmark in
-            TextField("reader.comic.bookmark.name", text: $bookmarkName)
-            Button("reader.comic.bookmark.save") {
-                if let comic = session as? IosComicReaderSession,
-                   comic.bookmarkOwner?.rename(id: bookmark.id, name: bookmarkName) != true {
-                    comic.bookmarkOwner?.storageFailed?()
-                }
-            }.disabled(bookmarkName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            Button("reader.comic.cancel", role: .cancel) {}
+        .sheet(item: $renaming) { bookmark in
+            ReaderBookmarkNameSheet(mark: bookmark, palette: palette, comic: true) { name in
+                guard let owner = (session as? IosComicReaderSession)?.bookmarkOwner else { return false }
+                if owner.rename(id: bookmark.id, name: name) { return true }
+                owner.storageFailed?()
+                return false
+            }
         }
         .readerActionSheet("reader.bookmarks", palette: palette, closeIdentifier: "reader.panel.done")
     }
@@ -672,6 +732,7 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
         switch setting.id {
         case "speechVoice", "speechSpeed": return reader?.speech != nil
         case "localFonts": return false // Part of the font picker.
+        case "comicTurnSeconds", "comicScrollSpeed": return false // Edited together in the auto-read sheet.
         case "customThemes": return text && reader?.styleFiles != nil
         case "imageFilter": return text && (palette.theme == .night || palette.theme == .black)
         case "marginLeft", "marginRight", "marginTop", "marginBottom": return text && editor.draft.customMargins
@@ -705,38 +766,42 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
                 Text("reader.preferences.apply.failed").foregroundStyle(.red).accessibilityIdentifier("reader.preferences.failure")
             }
             if panel == "settings", let change = session.changeLayout {
-                        Button {
-                            checkingImages = true
-                        } label: {
-                            if checkingImages {
-                                ProgressView("reader.comic.checking.images")
-                            } else if session.controlMorphology == .comic {
-                                Label("reader.comic.switch.ebook", systemImage: "book")
-                            } else {
-                                Label("reader.comic.switch.comic", systemImage: "rectangle.split.2x1")
-                            }
-                        }
-                        .disabled(checkingImages || !session.controlReady)
-                        .accessibilityIdentifier("reader.image.book.layout")
-                        .task(id: checkingImages) {
-                            guard checkingImages else { return }
-                            defer { checkingImages = false }
-                            layoutMessage = nil
-                            do {
-                                if try await change() == false { layoutMessage = "reader.comic.not.image.book" }
-                            } catch is CancellationError {
-                                return
-                            } catch {
-                                layoutMessage = "reader.comic.image.book.failed"
-                            }
-                        }
-                        if let layoutMessage { Text(layoutMessage).foregroundStyle(palette.secondary) }
+                Button {
+                    checkingImages = true
+                } label: {
+                    if checkingImages {
+                        ProgressView("reader.comic.checking.images")
+                    } else if session.controlMorphology == .comic {
+                        ReaderSettingLabel(title: Text("reader.comic.switch.ebook"), symbol: "book", palette: palette)
+                    } else {
+                        ReaderSettingLabel(title: Text("reader.comic.switch.comic"), symbol: "rectangle.split.2x1", palette: palette)
                     }
-                    if panel == "settings", session.controlMorphology == .comic {
-                        Text("reader.comic.layout.note").font(.footnote).foregroundStyle(palette.secondary)
+                }
+                .disabled(checkingImages || !session.controlReady)
+                .accessibilityIdentifier("reader.image.book.layout")
+                .task(id: checkingImages) {
+                    guard checkingImages else { return }
+                    defer { checkingImages = false }
+                    layoutMessage = nil
+                    do {
+                        if try await change() == false { layoutMessage = "reader.comic.not.image.book" }
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        layoutMessage = "reader.comic.image.book.failed"
                     }
+                }
+                if let layoutMessage { Text(layoutMessage).foregroundStyle(palette.secondary) }
+            }
+            if panel == "settings", session.controlMorphology == .comic {
+                Text("reader.comic.layout.note").font(.footnote).foregroundStyle(palette.secondary)
+            }
             ForEach(groups) { group in
                 Section {
+                    if settingsRoot, group.rows.contains(where: { $0.definition.section == "turning" }),
+                       let comic = session as? IosComicReaderSession {
+                        ReaderAutoLink(owner: comic, title: Text("reader.comfort.auto"), palette: palette)
+                    }
                     ForEach(group.rows, id: \.definition.id) { row in
                         if sheet.isEmpty && !row.definition.sheet.isEmpty {
                             detailLink(row, visible: rows)

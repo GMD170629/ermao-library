@@ -5,7 +5,8 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useI18n } from '@/i18n/provider';
 
 type ReaderActionSheetProps = {
-  kind: 'bindings' | 'devices' | 'auto' | 'search' | 'note' | 'quote' | 'footnote' | 'voice' | 'font' | 'theme' | 'rename' | 'password' | 'confirm' | 'preferences' | 'paper';
+  kind: 'bindings' | 'devices' | 'auto' | 'search' | 'note' | 'quote' | 'footnote' | 'voice' | 'font' | 'theme' | 'rename' | 'password' | 'confirm' | 'preferences' | 'paper' | 'comic';
+  comicMode?: string;
   title: string;
   parent?: string;
   backLabel?: string;
@@ -36,7 +37,7 @@ function ParentPageLabel({ page }: { page: string }) {
 }
 
 // Each native dialog owns one top-layer entry and restores focus to its opener.
-export function ReaderActionSheet({ kind, title, parent, backLabel, close, closeLabel, action, children }: ReaderActionSheetProps) {
+export function ReaderActionSheet({ kind, comicMode, title, parent, backLabel, close, closeLabel, action, children }: ReaderActionSheetProps) {
   const { t } = useI18n();
   const heading = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -48,7 +49,7 @@ export function ReaderActionSheet({ kind, title, parent, backLabel, close, close
     sheet.querySelector<HTMLElement>('[data-reader-focus]')?.focus({ preventScroll: true });
     return () => sheet.close();
   }, []);
-  return <dialog ref={dialog} data-reader-control="true" data-reader-detail={kind}
+  return <dialog ref={dialog} data-reader-control="true" data-reader-detail={kind} data-comic-tools={comicMode}
     aria-labelledby={heading}
     className="reader-action-sheet shuku-reader-control-border pointer-events-auto fixed overflow-hidden border text-inherit open:flex open:flex-col"
     onCancel={(event) => { event.stopPropagation(); event.preventDefault(); close(); }}

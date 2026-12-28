@@ -131,7 +131,7 @@ class ReaderBookmarkSessionTest {
     }
 
     @Test
-    fun nameAndAreaSurviveReopenWithTheSamePageIdentityAndDate() = runBlocking {
+    fun nameSurvivesReopenWithTheSamePageIdentityAndDate() = runBlocking {
         val original = entry(18)
         val device = Device(remote = listOf(original))
         val owner = device.session()
@@ -139,8 +139,6 @@ class ReaderBookmarkSessionTest {
         yield()
         assertFalse(owner.rename(original.id, "   "))
         assertTrue(owner.rename(original.id, "  城市地图  "))
-        yield()
-        assertTrue(owner.saveRegion(original.position, "Page 18", "later"))
         yield()
         assertEquals(listOf(original.copy(label = "城市地图")), device.remote)
         owner.close()

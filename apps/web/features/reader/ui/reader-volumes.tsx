@@ -102,19 +102,3 @@ export function ReaderVolumeList({ volumes, showCurrent }: { volumes: ReaderVolu
     </div>
   </div>;
 }
-
-export function NextVolume({ volumes }: { volumes: ReaderVolumes }) {
-  const next = volumes.entries[volumes.current + 1];
-  const { t } = useI18n();
-  if (!next || !volumes.nextPrompt) return null;
-  return <aside data-reader-control="true" className="shuku-reader-control-border absolute inset-x-3 bottom-[calc(10.5rem+var(--shuku-safe-area-bottom))] z-30 mx-auto max-w-md rounded-2xl border bg-[var(--shuku-reading-paper)] p-3 shadow-md">
-    <div className="mb-2 flex items-center gap-2">
-      <span className="flex-1 truncate text-sm font-medium">{next.title}</span>
-      <VolumeDownload volumes={volumes} id={next.id} title={next.title} />
-    </div>
-    <div className="reader-action-row">
-      <button type="button" onClick={volumes.dismiss}><X/>{t('留在当前卷')}</button>
-      <button type="button" onClick={() => volumes.open(next.id)}><BookOpen/>{t('继续读下一卷')}</button>
-    </div>
-  </aside>;
-}

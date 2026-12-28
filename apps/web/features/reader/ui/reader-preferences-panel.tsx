@@ -165,6 +165,7 @@ export function ReaderPreferencesPanel({ layoutAction, comfort, open, userId, sp
       entries: READER_SETTINGS_CATALOG.settings.filter((setting) =>
         setting.section === section.id && setting.formats.some((format) => format === readerType)
         && (text || !READER_SETTINGS_CATALOG.availabilityRules.textLayout.some((rule) => rule === setting.id))
+        && setting.id !== 'comicTurnSeconds' && setting.id !== 'comicScrollSpeed'
         && (setting.id !== 'imageFilter' || dark))
     }))
     .filter(({ entries }) => entries.length);
@@ -228,8 +229,7 @@ export function ReaderPreferencesPanel({ layoutAction, comfort, open, userId, sp
     if (['marginTop', 'marginBottom', 'marginLeft', 'marginRight'].includes(id) && !settings.design.customMargins) return null;
     if (id === 'columnGap' && (settings.ebookSpreadMode === 'single' || settings.ebookFlow === 'scrolled' || settings.writingMode === 'vertical')) return null;
     if (id === 'localFonts') return null;
-    if (id === 'autoRead') return text && comfort.input
-      ? <DetailLink key={id} icon={Timer} title={label} summary={comfort.continuous ? t('匀速滚屏') : t('定时翻页')} open={() => open('auto')}/> : null;
+    if (id === 'autoRead') return text && comfort.input ? autoLink(label) : null;
     if (id === 'inputBindings') return text && comfort.input
       ? <DetailLink key={id} icon={MousePointerClick} title={label} open={() => setBindings(true)}/> : null;
     if (id === 'brightness') return text && comfort.input ? <ReaderBrightness key={id} comfort={comfort} label={label}/> : null;
@@ -295,6 +295,10 @@ export function ReaderPreferencesPanel({ layoutAction, comfort, open, userId, sp
       onChange={(value) => update(id, value)} dark={dark}/>;
   }
 
+  function autoLink(label: string) {
+    return <DetailLink key="autoRead" icon={Timer} title={label} summary={comfort.continuous ? t('匀速滚屏') : t('定时翻页')} open={() => open('auto')}/>;
+  }
+
   // A sheet occupies the first visible entry's slot, even when it spans multiple catalog sections.
   const groups = new Map<string, ReactNode[]>();
   const linked = new Set<Sheet>();
@@ -305,6 +309,7 @@ export function ReaderPreferencesPanel({ layoutAction, comfort, open, userId, sp
     groups.set(group, rows);
   }
   for (const section of sections) {
+    if (section.id === 'turning' && readerType === 'comic' && comfort.comic) append('turning', autoLink(t('自动阅读')));
     if (section.id === 'reset' && text) {
       append('reset', <DetailLink key="devices" icon={MonitorSmartphone} title={t('同步阅读设置')} open={() => open('devices')}/>);
     }
@@ -325,10 +330,10 @@ export function ReaderPreferencesPanel({ layoutAction, comfort, open, userId, sp
 
   return <>
     <div data-reader-settings={readerType} data-pwa-scroll="true" className="mt-2 min-h-0 flex-1 space-y-3 overflow-auto overscroll-contain">
-      {panel === 'settings' && layoutAction ? <div className="shuku-reader-control-border rounded-2xl border">
+      {panel === 'settings' && layoutAction ? <div className="reader-setting-group">
         <button type="button" disabled={layoutAction.busy} onClick={() => void layoutAction.switchLayout()}
-          className="flex min-h-14 w-full items-center gap-3 px-4 disabled:opacity-70">
-          <BookOpen size={18} />
+          className="reader-setting-row disabled:opacity-70">
+          <BookOpen className="reader-list-icon" />
           {layoutAction.busy ? t('正在检查书中图片…') : readerType === 'comic' ? t('切换到电子书布局') : t('切换到漫画布局')}
         </button>
         {layoutAction.message ? <p role="status" className="px-4 pb-3 text-sm">{layoutAction.message}</p> : null}

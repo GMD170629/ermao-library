@@ -11,10 +11,9 @@ import {
 import { ReaderActionSheet } from '../ui/reader-action-sheet';
 import { LoaderCircle, LockKeyhole, RotateCcw, X } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
-import { readerVolumes, useReaderVolumes } from './use-reader-volumes';
+import { useReaderVolumes, useVolumeSequence } from './use-reader-volumes';
+import type { VolumeTurn } from './reader-volume-order';
 import { useReaderJourney, type ReaderJourneyControls } from './use-reader-journey';
-import { emitReaderDebug, getReaderRuntime } from '../../../lib/reader';
-import { currentReaderServerIdentity } from '../../../lib/reader/v5-storage';
 import { readerSpeech } from './reader-speech';
 import type { ReadiumWebReaderAdapter } from './adapters/readium-adapter';
 import { useSyncExternalStore, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -52,13 +51,13 @@ type ReaderEngineRuntimeProps = {
   onPreferencesChange: (preferences: ReaderPreferences) => void;
   onResetPreferences: () => void | Promise<void>;
   onChangeLayout?: (book: ImageBook | null, position: ReaderPositionReport | null) => void;
-  onPositionChange: (position: ReaderPositionReport) => void;
+  onPositionChange: (position: ReaderPositionReport, subsequent?: string) => void;
   onBack: () => void;
   onRetry: () => void;
-  onSelectResource: (resourceId: string, pageIndex?: number, chapterKey?: string) => void;
+  onSelectResource: (resourceId: string, pageIndex?: number, chapterKey?: string, turn?: VolumeTurn) => void;
   onIndexProgress: (progress: { completed: number; total: number; percent: number } | null) => void;
   onOriginalProgress: (progress: OriginalDownloadProgress | null) => void;
-  onReady: (success: boolean) => void;
+  onReady: (success: boolean, position?: ReaderPositionReport | null) => void;
   preparing?: boolean;
   onExploring?: (active: boolean) => void;
   onStorageWarning: (message: string) => void;
@@ -196,8 +195,14 @@ export function ReaderEngineRuntime({
     () => readerSpeech.forReader(bootstrap.resource.id, bootstrap.userId), () => null);
   const [speechNotice, setSpeechNotice] = useState('');
   const requestedNote = useSearchParams().get('note');
+  const { ordered, previous, next } = useVolumeSequence(bootstrap, effectivePreferences, !preparing);
+  const recordPosition = useCallback((position: ReaderPositionReport) => {
+    const page = position.presentation.page;
+    const nearEnd = bootstrap.readerType === 'comic' && page?.total && page.number >= page.total - 1;
+    onPositionChange(position, nearEnd ? next?.id : undefined);
+  }, [bootstrap.readerType, next, onPositionChange]);
   const { journey, capture, remember, state: visit, move, commit, visited, footnote, beginNote, closeNote } =
-    useReaderJourney(bootstrap, readium, onPositionChange, setSpeechNotice, Boolean(requestedNote));
+    useReaderJourney(bootstrap, readium, recordPosition, setSpeechNotice, Boolean(requestedNote));
   const noteRef = useRef(beginNote);
   noteRef.current = beginNote;
   useEffect(() => { onExploring?.(Boolean(visit.origin || footnote)); }, [onExploring, visit.origin, footnote]);
@@ -240,10 +245,8 @@ export function ReaderEngineRuntime({
   const [password, setPassword] = useState('');
   const executeRef = useRef<(command: ReaderCommand) => Promise<boolean>>(async () => false);
   const shellEventsRef = useRef<ReaderShellEvents | null>(null);
+  const boundary = useRef<(forward: boolean) => void>(() => undefined);
   const interactionBlockedRef = useRef(true);
-  const nextPromptRef = useRef<(() => void) | null>(null);
-  const onSelectResourceRef = useRef(onSelectResource);
-  onSelectResourceRef.current = onSelectResource;
   const runtimePreferences = useMemo(
     () => bootstrap.readerType === 'reflowable'
       ? projectReadiumEffectivePreferences(effectivePreferences)
@@ -264,18 +267,6 @@ export function ReaderEngineRuntime({
     container.replaceChildren();
 
     void (async () => {
-      const openNextResource = async () => {
-        if (journey.state.origin) return false;
-        if (bootstrap.readerType === 'reflowable' && nextPromptRef.current) {
-          nextPromptRef.current();
-          return false;
-        }
-        const currentIndex = bootstrap.availableResources.findIndex((resource) => resource.id === bootstrap.resource.id);
-        const nextResource = currentIndex >= 0 ? bootstrap.availableResources[currentIndex + 1] : undefined;
-        if (!nextResource) return false;
-        onSelectResourceRef.current(nextResource.id);
-        return true;
-      };
       const handleAdapterInputIntent = (intent: ReaderAdapterInputIntent) => {
         const blocked = interactionBlockedRef.current || Boolean(shellEventsRef.current?.isInteractionBlocked());
         if (intent.type === 'escape') {
@@ -312,7 +303,8 @@ export function ReaderEngineRuntime({
           onRestoreFailure: journey.restoreFailed,
           onFootnote: (note) => { if (active) noteRef.current(note); },
           onInputIntent: handleAdapterInputIntent,
-          onEndOfResource: openNextResource
+          onBoundary: (forward) => { if (active) boundary.current(forward); },
+          startAtEnd: bootstrap.volumeTurn?.edge === 'end',
         });
         created = reader;
         setReadium(reader);
@@ -329,7 +321,8 @@ export function ReaderEngineRuntime({
           titles: { book: bootstrap.book.title, volume: bootstrap.resource.title },
           resolvePage,
           onInputIntent: handleAdapterInputIntent,
-          onEndOfResource: () => shellEventsRef.current?.showControls(),
+          onBoundary: (forward) => { if (active) boundary.current(forward); },
+          startAtEnd: bootstrap.volumeTurn?.edge === 'end',
           initialPages: bootstrap.pages.map((page) => ({
             pageIndex: page.pageIndex,
             resourceHref: page.resourceHref,
@@ -375,7 +368,7 @@ export function ReaderEngineRuntime({
       if (created) void created.dispose();
       container.replaceChildren();
     };
-  }, [bootstrap, container, onOriginalProgress, journey, i18nAttribute, onStorageWarning, resolvePage, initialSingles]);
+  }, [bootstrap, container, onOriginalProgress, journey, i18nAttribute, resolvePage, initialSingles]);
 
   const session = useReaderSession({
     adapter,
@@ -520,12 +513,20 @@ export function ReaderEngineRuntime({
     : 'shell-discrete';
 
   useEffect(() => {
-    if (
-      session.state.lifecycle === 'ready'
-      || session.state.lifecycle === 'error'
-      || adapterLoadErrorCode
-    ) onReady(session.state.lifecycle === 'ready' && !adapterLoadErrorCode);
-  }, [adapterLoadErrorCode, onReady, session.state.lifecycle]);
+    if (session.state.lifecycle === 'error' || adapterLoadErrorCode) { onReady(false); return; }
+    if (!ready) return;
+    if (!preparing || !adapter || !('automaticState' in adapter)) { onReady(true, readium?.currentPosition ?? session.state.position); return; }
+    // Comic metadata arrives before the visible images. Keep the current reader
+    // until the destination spread has actually decoded, including offline copies.
+    let frame = 0;
+    const check = () => {
+      const status = (adapter as ComicReaderAdapter).automaticState();
+      if (status === 'waiting') frame = requestAnimationFrame(check);
+      else onReady(status === 'ready', session.state.position);
+    };
+    check();
+    return () => cancelAnimationFrame(frame);
+  }, [adapter, adapterLoadErrorCode, onReady, preparing, ready, readium, session.state.lifecycle, session.state.position]);
 
   useEffect(() => {
     if (!externalNavigation || session.state.lifecycle !== 'ready') return;
@@ -572,14 +573,20 @@ export function ReaderEngineRuntime({
   const currentLocation = session.state.location ?? bootstrap.initialLocation;
   const volumes = useReaderVolumes(bootstrap, runtimePreferences, Boolean(navigation && !preparing),
     visit.origin?.presentation.displayPercent ?? currentPercent, offlineReady, onSelectResource);
-  const adjacent = navigation ? readerVolumes(bootstrap) : bootstrap.availableResources;
-  const currentResourceIndex = adjacent.findIndex((resource) => resource.id === bootstrap.resource.id);
-  const hasNextResource = bootstrap.readerType !== 'comic' && currentResourceIndex >= 0 && currentResourceIndex < adjacent.length - 1;
-  nextPromptRef.current = navigation ? (hasNextResource ? volumes.showNext : () => undefined) : null;
-  const adapterCapabilities = session.state.capabilities ?? bootstrap.capabilities;
-  const effectiveCapabilities = hasNextResource && !adapterCapabilities.canGoNext
-    ? { ...adapterCapabilities, canGoNext: true }
-    : adapterCapabilities;
+  const canChangeVolume = !interactionBlocked && !visit.origin && (bootstrap.readerType === 'comic' || Boolean(navigation));
+  boundary.current = (forward) => {
+    const entry = forward ? next : previous;
+    if (!entry || !canChangeVolume || shellEventsRef.current?.isInteractionBlocked()) return;
+    onSelectResource(entry.id, undefined, undefined, {
+      edge: forward ? 'start' : 'end', automatic: shellEventsRef.current?.automatic
+    });
+  };
+  const capabilities = session.state.capabilities ?? bootstrap.capabilities;
+  const effectiveCapabilities = canChangeVolume && capabilities ? {
+    ...capabilities,
+    canGoNext: capabilities.canGoNext || !!next,
+    canGoPrevious: capabilities.canGoPrevious || !!previous
+  } : capabilities;
   const settings = {
     ...preferencesToReaderSettings(runtimePreferences),
     manualTheme: preferences.appearance.theme
@@ -643,37 +650,15 @@ export function ReaderEngineRuntime({
     jumpToIndex: (index) => execute({ type: 'go-to-index', index })
   }), [execute, adapter]);
 
-  const readPendingPercent = useCallback(async (resourceId: string, signal: AbortSignal) => {
-    try {
-      const pending = await getReaderRuntime().progress.readPendingProgress({
-        serverIdentity: currentReaderServerIdentity(), userId: bootstrap.userId, bookId: bootstrap.book.id, resourceId
-      }, signal);
-      return pending?.position.presentation.displayPercent ?? null;
-    } catch (error) {
-      if (!signal.aborted) emitReaderDebug('warning', i18nAttribute('无法读取下一卷的本机进度，已显示书库进度'), { resourceId, error });
-      return null;
-    }
-  }, [bootstrap.book.id, bootstrap.userId, i18nAttribute]);
-
   const resourceNavigation: ReaderResourceNavigation = useMemo(() => ({
-    readPendingPercent,
     markedPages: new Set(bookmarks.flatMap((entry) => {
       const match = resolvePage?.(entry.position);
       return match ? [match.pageIndex] : [];
     })),
-    skipRead: runtimePreferences.comic.skipRead,
-    skipDuplicates: runtimePreferences.comic.skipDuplicates,
     singlePages,
     toggleSingle,
-    atComicEnd: bootstrap.readerType === 'comic' && Boolean(session.state.capabilities) && !adapterCapabilities.canGoNext,
-    resourceSections: bootstrap.availableResources
-      .filter((resource) => bootstrap.readerType !== 'comic' || (resource.readerType === 'comic' && resource.bookId === bootstrap.resource.bookId))
-      .sort((a, b) => a.sortOrder - b.sortOrder || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    resourceSections: (bootstrap.readerType === 'comic' ? ordered : bootstrap.availableResources)
       .map((resource) => ({
-        number: resource.resourceIndex,
-        progress: resource.progress,
-        hasProgress: Boolean(resource.lastReadAt) || resource.progress > 0 || resource.resourceCompleted,
-        completed: resource.resourceCompleted,
         id: resource.id,
         title: resource.title,
         pageCount: bootstrap.readerType === 'reflowable'
@@ -697,7 +682,7 @@ export function ReaderEngineRuntime({
       }
       void execute({ type: 'go-to-index', index: item.index });
     }
-  }), [bootstrap, items, bookmarks, resolvePage, runtimePreferences.comic.skipRead, runtimePreferences.comic.skipDuplicates, readPendingPercent, onSelectResource, execute, adapterCapabilities.canGoNext, session.state.capabilities, singlePages, toggleSingle]);
+  }), [bootstrap, items, bookmarks, resolvePage, onSelectResource, execute, singlePages, toggleSingle, ordered]);
 
   function submitPassword(event: FormEvent) {
     event.preventDefault();
@@ -709,6 +694,7 @@ export function ReaderEngineRuntime({
 
   return (
     <ReaderShell
+      resumeAuto={!preparing && ready ? bootstrap.volumeTurn?.automatic : undefined}
       userId={bootstrap.userId}
       offlineReady={ready && bootstrap.readerType === 'reflowable' ? offlineReady : undefined}
       speechNotice={speechNotice}
@@ -735,7 +721,7 @@ export function ReaderEngineRuntime({
       horizontalPaging={horizontalPaging}
       navigationItems={items}
       journey={navigation}
-      resourceNavigation={volumes.controls ? { ...resourceNavigation, volumes: volumes.controls } : resourceNavigation}
+      resourceNavigation={volumes ? { ...resourceNavigation, volumes } : resourceNavigation}
       textTools={navigation && readium ? {
         reader: readium, notebook, title: bootstrap.book.title, author: bootstrap.book.author, requestedNote
       } : undefined}
@@ -754,14 +740,6 @@ export function ReaderEngineRuntime({
         bookId: bootstrap.book.id,
         resourceId: bootstrap.resource.id,
         volume: bootstrap.resource.title || bootstrap.book.title,
-        rename: (id, name) => persistBookmarks((entries) => entries.map((entry) => entry.id === id ? { ...entry, label: name.trim() } : entry)),
-        saveRegion: (position, label) => persistBookmarks((entries) => {
-          const id = resolvePage?.(position)?.bookmarkId;
-          if (!id) return entries;
-          const existing = entries.find((entry) => entry.id === id);
-          const entry = existing ? { ...existing, position } : { id, position, label: label.slice(0, 500), createdAt: new Date().toISOString() };
-          return [...removeReaderBookmark(entries, id), entry];
-        })
       } : undefined}
       onJumpBookmark={jumpToBookmark}
       onRemoveBookmark={removeBookmark}

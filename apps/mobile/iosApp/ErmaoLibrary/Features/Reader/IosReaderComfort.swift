@@ -239,6 +239,10 @@ final class IosReaderComfort: NSObject, ObservableObject {
             var first = true
             while !Task.isCancelled, let navigator = reader.navigator {
                 guard reader.controlReady, !speaking, navigator.currentSelection == nil else { pause(); return }
+                if reader.turningVolume {
+                    try? await Task.sleep(for: .milliseconds(50))
+                    continue
+                }
                 if !scrolling {
                     let wait = remaining
                     startedAt = ProcessInfo.processInfo.systemUptime

@@ -19,10 +19,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import android.view.MotionEvent
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.longClick
+import com.ermao.library.features.reader.application.AutoReading
 import com.ermao.library.features.reader.application.ComicPageActions
 import com.ermao.library.shared.modules.reader.ReaderComicTapLayout
 import androidx.compose.ui.test.swipe
@@ -143,10 +147,15 @@ class ReaderCbzInstrumentedTest {
             val language = compose.onNodeWithContentDescription(context.getString(R.string.reader_comic_text_source))
             compose.waitUntil(10_000) { language.isDisplayed() }
             language.performClick()
-            val english = compose.onNodeWithText(context.getString(R.string.reader_comic_text_english))
+            val english = compose.onNode(hasText(context.getString(R.string.reader_comic_text_english)) and hasAnyAncestor(isPopup()))
             compose.waitUntil(5_000) { english.isDisplayed() }
             english.performClick()
             val selection = compose.onNodeWithTag("comic-region-selection")
+            val previewBounds = selection.fetchSemanticsNode().boundsInRoot
+            selection.performTouchInput { swipe(center * 0.04f, androidx.compose.ui.geometry.Offset(width * 0.98f, height * 0.4f), 420) }
+            assertEquals(previewBounds, selection.fetchSemanticsNode().boundsInRoot)
+            compose.onNodeWithText(context.getString(R.string.reader_comic_text_clear)).performClick()
+            compose.onNodeWithText(context.getString(R.string.reader_comic_text_page)).assertIsDisplayed()
             selection.performTouchInput { swipe(center * 0.04f, androidx.compose.ui.geometry.Offset(width * 0.98f, height * 0.4f), 420) }
             compose.onNodeWithText(context.getString(R.string.reader_comic_text_area)).performClick()
             val result = compose.onNodeWithTag("comic-recognized-text")
@@ -169,34 +178,6 @@ class ReaderCbzInstrumentedTest {
             compose.onNodeWithText(context.getString(R.string.reader_comic_text_translate)).performScrollTo().performClick()
             compose.onNodeWithText(context.getString(R.string.reader_comic_text_external)).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText(context.getString(R.string.reader_comic_text_browser)).performScrollTo().assertIsDisplayed()
-        }
-    }
-
-    @Test
-    fun guidedPanelsVisitEachFrameBeforeChangingThePhysicalPage() {
-        source = runBlocking {
-            ByteArrayInputStream(buildArchive(0..1, panels = true)).use { input ->
-                publicationStore.publishLocalPublication(sourceId, "Panels", input, ReaderSourceFormat.Cbz)
-            }
-        }
-        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
-            scenario.keepReaderTestFixtureVisible()
-            waitForPage(scenario, 0)
-            compose.onNodeWithTag("comic-viewport").performTouchInput { longClick() }
-            compose.onNodeWithText(context.getString(R.string.reader_comic_panels)).performClick()
-            val next = compose.onNodeWithText(context.getString(R.string.reader_comic_panel_next))
-            for (frame in 1..3) {
-                val label = context.getString(R.string.reader_comic_panel_count, frame, 3)
-                compose.waitUntil(10_000) { compose.onNodeWithText(label).isDisplayed() }
-                waitForPage(scenario, 0)
-                next.performClick()
-            }
-            compose.waitUntil(10_000) {
-                compose.onNodeWithText(context.getString(R.string.reader_comic_panel_whole)).isDisplayed()
-            }
-            next.assertIsNotEnabled()
-            compose.onNodeWithText(context.getString(R.string.reader_comic_full)).performClick()
-            waitForPage(scenario, 1)
         }
     }
 
@@ -446,21 +427,31 @@ class ReaderCbzInstrumentedTest {
             val add = context.getString(R.string.reader_comic_bookmark_add_current)
             val remove = context.getString(R.string.reader_comic_bookmark_remove_current)
             val page = context.getString(R.string.reader_comic_page, 18)
-            compose.onNodeWithContentDescription(add).assertIsDisplayed().performClick()
-            compose.onNodeWithContentDescription(remove).assertIsSelected()
+            compose.onNodeWithContentDescription(add).assertDoesNotExist()
+            compose.onNodeWithContentDescription(remove).assertDoesNotExist()
             compose.onNodeWithTag("reader-notes").assertIsDisplayed().performClick()
-            compose.onNodeWithText(page).assertIsDisplayed().assertIsSelected()
+            compose.onNodeWithText(context.getString(R.string.reader_add_current_location)).performClick()
+            compose.onNodeWithText(context.getString(R.string.reader_remove_current_location)).assertIsDisplayed()
+            val pageBookmark = compose.onNodeWithText(page, substring = true)
+            pageBookmark.assertIsDisplayed().assertIsSelected()
             compose.onNodeWithContentDescription(context.getString(R.string.reader_bookmark_remove)).performClick()
             compose.onNodeWithText(context.getString(R.string.reader_bookmarks_empty)).assertIsDisplayed()
-            compose.onNodeWithText(context.getString(R.string.undo_action)).performClick()
-            compose.onNodeWithText(page).assertIsSelected()
+            compose.onNodeWithContentDescription(context.getString(R.string.undo_action)).assertIsDisplayed().performClick()
+            pageBookmark.assertIsDisplayed().assertIsSelected()
             assertEquals(1, bookmarkStore.load().bookmarks.size)
             assertEquals(web, runBlocking { loadLocalReaderV5Position(context, source) }?.position)
         }
     }
 
     @Test
-    fun keyboardJumpPairAreaAndRenameKeepThePhysicalPageAndReopenTheCrop() {
+    fun keyboardJumpKeepsThePageAndLegacyRegionBookmarksStillOpen() {
+        val original = position("pages/17", 18)
+        val json = JSONObject(original.locator.canonicalJson)
+        json.getJSONObject("locations").put("fragments", org.json.JSONArray().put("xywh=percent:20,20,45,36"))
+        val legacy = original.copy(locator = ReaderOpaqueLocator.parse(json.toString()))
+        assertTrue(bookmarkStore.save(ReaderBookmarkSnapshot(listOf(
+            ReaderBookmark("comic:position:pages/17:17", legacy, "Map", "2026-12-01T10:10:00Z"),
+        ))))
         ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
             scenario.keepReaderTestFixtureVisible()
             waitForPage(scenario, 0)
@@ -475,26 +466,35 @@ class ReaderCbzInstrumentedTest {
             jump.performClick()
             waitForPage(scenario, 17)
             compose.onNodeWithTag("comic-viewport").performTouchInput { longClick() }
-            compose.onNodeWithText(context.getString(R.string.reader_comic_pair)).performClick()
-            compose.onNodeWithText(context.getString(R.string.reader_comic_pair_swap)).performClick()
-            compose.onNodeWithText(context.getString(R.string.reader_comic_full)).performClick()
+            compose.onNodeWithText(context.getString(R.string.reader_comic_text)).assertIsDisplayed()
+            for (removed in listOf("临时合页", "交换左右页", "View pages together", "Swap pages")) {
+                compose.onNodeWithText(removed).assertDoesNotExist()
+            }
+            compose.onNodeWithTag("reader-action-close").performClick()
             waitForPage(scenario, 17)
             showControls(scenario)
             compose.onNodeWithContentDescription(context.getString(R.string.reader_comic_tools)).performClick()
-            compose.onNodeWithText(context.getString(R.string.reader_comic_select)).performClick()
-            val selection = compose.onNodeWithTag("comic-region-selection")
-            compose.waitUntil(10_000) { selection.isDisplayed() }
-            selection.performTouchInput { swipe(center * 0.5f, center * 1.5f, 500) }
-            compose.onNodeWithText(context.getString(R.string.reader_comic_select_save)).assertIsEnabled().performClick()
-            compose.waitUntil(10_000) { bookmarkStore.load().bookmarks.isNotEmpty() }
+            compose.onNodeWithTag("comic-page-number").assertDoesNotExist()
+            compose.onNodeWithText(context.getString(R.string.reader_comic_jump)).assertDoesNotExist()
+            compose.onNodeWithText(context.getString(R.string.reader_comic_text)).assertIsDisplayed()
+            for (removed in listOf("逐格阅读", "框选局部画面", "Panel view", "Select an area")) {
+                compose.onNodeWithText(removed).assertDoesNotExist()
+            }
+            compose.onNodeWithTag("reader-action-close").performClick()
             val bookmark = bookmarkStore.load().bookmarks.single()
-            assertTrue(bookmark.position.locator.canonicalJson.contains("xywh=percent:"))
+            assertEquals(legacy, bookmark.position)
             compose.onNodeWithTag("reader-notes").performClick()
             compose.onNodeWithContentDescription(context.getString(R.string.reader_comic_bookmark_rename)).performClick()
-            compose.onNodeWithTag("comic-bookmark-name").performTextReplacement("City map")
+            compose.onNodeWithText(context.getString(R.string.reader_comic_bookmark_name)).performTextReplacement("City map")
             compose.onNodeWithText(context.getString(R.string.reader_comic_bookmark_save)).performClick()
             compose.onNodeWithText("City map").performClick()
-            compose.onNodeWithText(context.getString(R.string.reader_comic_full)).assertIsDisplayed().performClick()
+            scenario.onActivity { activity ->
+                val actions = activity.controllerForTesting as ComicPageActions
+                assertTrue("Missing saved selection: " + actions.pageTarget.value, actions.pageTarget.value?.region?.valid == true)
+            }
+            val returnToPage = compose.onNodeWithText(context.getString(R.string.reader_comic_full))
+            compose.waitUntil(5_000) { returnToPage.isDisplayed() }
+            returnToPage.assertIsDisplayed().performClick()
             waitForPage(scenario, 17)
             val renamed = bookmarkStore.load().bookmarks.single()
             assertEquals(bookmark.position, renamed.position)
@@ -531,9 +531,12 @@ class ReaderCbzInstrumentedTest {
             }
             waitForPage(scenario, 1)
             showControls(scenario)
-            compose.onNodeWithContentDescription(context.getString(R.string.reader_comic_turn_start)).performClick()
+            compose.onNodeWithTag("reader-auto-open").performClick()
+            compose.onNodeWithTag("reader-auto-page").assertIsDisplayed()
+            compose.onNodeWithTag("reader-comfort-start").performClick()
+            compose.waitUntil(5_000) { compose.onNodeWithTag("reader-auto-bar").isDisplayed() }
             scenario.onActivity {
-                assertTrue("Automatic reading was not started", (it.controllerForTesting as ComicPageActions).autoReading.value)
+                assertTrue("Automatic reading was not started", (it.controllerForTesting as ComicPageActions).automatic.state.value == AutoReading.Running)
             }
             compose.mainClock.advanceTimeBy(1100)
             waitForPage(scenario, 2)
@@ -541,10 +544,39 @@ class ReaderCbzInstrumentedTest {
             compose.mainClock.advanceTimeBy(2500)
             scenario.onActivity {
                 val controller = checkNotNull(it.controllerForTesting)
-                assertFalse((controller as ComicPageActions).autoReading.value)
+                assertEquals(AutoReading.Paused, (controller as ComicPageActions).automatic.state.value)
                 assertTrue(controller.preferences.value.comic.verticalPaging)
                 assertEquals(2, (controller.currentLocation.value as ComicReaderLocation).pageIndex)
             }
+            compose.onNodeWithTag("reader-auto-adjust").performClick()
+            compose.onNodeWithTag("reader-auto-10").performClick()
+            compose.onNodeWithTag("reader-comfort-start").performClick()
+            compose.waitUntil(5_000) { compose.onNodeWithTag("reader-auto-toggle").isDisplayed() }
+            compose.onNodeWithTag("reader-auto-toggle").performClick()
+            scenario.onActivity {
+                val controller = checkNotNull(it.controllerForTesting)
+                assertEquals(10, controller.preferences.value.comic.turnSeconds)
+                assertEquals(AutoReading.Paused, (controller as ComicPageActions).automatic.state.value)
+            }
+            compose.onNodeWithTag("reader-auto-adjust").performClick()
+            compose.onNodeWithTag("reader-auto-scroll").performClick()
+            compose.onNodeWithTag("reader-comfort-rate").assertIsDisplayed()
+            // An active strip schedules a frame continuously. Drive only the sheet transition here.
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.onNodeWithTag("reader-comfort-start").performClick()
+                compose.mainClock.advanceTimeBy(600)
+                scenario.onActivity {
+                    val controller = checkNotNull(it.controllerForTesting)
+                    assertEquals(ReaderReadingMode.ContinuousScroll, controller.preferences.value.comic.flow)
+                    assertEquals(AutoReading.Running, (controller as ComicPageActions).automatic.state.value)
+                }
+                compose.onNodeWithTag("reader-auto-stop").assertIsDisplayed().performClick()
+                compose.mainClock.advanceTimeBy(100)
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+            compose.onNodeWithTag("reader-auto-bar").assertDoesNotExist()
         }
     }
 
@@ -565,9 +597,9 @@ class ReaderCbzInstrumentedTest {
                 val state = it.comicNavigatorOrNull()?.presentation?.value
                 state?.plan?.pageGap == 18 && (state.position?.withinPage ?: 0.0) in 0.215..0.225
             }
-            scenario.onActivity { (it.controllerForTesting as ComicPageActions).setAutoReading(true) }
+            scenario.onActivity { (it.controllerForTesting as ComicPageActions).automatic.start() }
             compose.mainClock.advanceTimeBy(1250)
-            scenario.onActivity { (it.controllerForTesting as ComicPageActions).setAutoReading(false) }
+            scenario.onActivity { (it.controllerForTesting as ComicPageActions).automatic.stop() }
             waitUntil(scenario, "automatic scrolling advanced the reading line") {
                 val current = it.controllerForTesting?.currentLocation?.value as? ComicReaderLocation
                 current?.pageIndex == 13 && current.progression > 0.225
@@ -733,6 +765,9 @@ class ReaderCbzInstrumentedTest {
             waitForPage(scenario, 41)
             next.assertIsNotEnabled()
             previous.assertIsEnabled()
+            compose.onNodeWithTag("reader-comic-end").assertDoesNotExist()
+            compose.onNodeWithTag("reader-comic-volumes").assertDoesNotExist()
+            compose.onNodeWithTag("reader-contents").assertIsDisplayed()
         }
     }
 
@@ -868,6 +903,7 @@ class ReaderCbzInstrumentedTest {
         })
         val publication = RemoteComicReadiumPublicationFactory(delivery).open(remote, ReaderComicImageVariant.Original)
         val navigator = ComicNavigatorFragment()
+        val turns = mutableListOf<Boolean>()
         ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
             scenario.keepReaderTestFixtureVisible()
             waitForPage(scenario, 0)
@@ -875,9 +911,15 @@ class ReaderCbzInstrumentedTest {
                 scenario.onActivity { host ->
                     val root = android.widget.FrameLayout(host).apply { id = android.view.View.generateViewId() }
                     host.addContentView(root, android.view.ViewGroup.LayoutParams(-1, -1))
+                    val actions = object : ComicPageActions by (host.controllerForTesting as ComicPageActions) {
+                        override fun turnVolume(forward: Boolean): Boolean {
+                            turns.add(forward)
+                            return true
+                        }
+                    }
                     navigator.configure(
                         publication, remote.pages.map { ReaderComicPage(it.pageIndex, it.resourceHref, it.mediaType) },
-                        ReaderPreferences(), 2, { _, _ -> }, host.controllerForTesting as ComicPageActions,
+                        ReaderPreferences(), 2, { _, _ -> }, actions,
                         "Book", "Volume", delivery::present, { error(it.code.toString()) },
                     )
                     host.supportFragmentManager.beginTransaction().add(root.id, navigator).commitNow()
@@ -898,6 +940,16 @@ class ReaderCbzInstrumentedTest {
                 assertEquals(19, (navigator.currentLocation.value as ComicReaderLocation).pageIndex)
                 assertEquals(listOf(89, 19), requested.dropWhile { it != 89 }.take(2))
                 assertFalse(88 in requested || 90 in requested)
+                scenario.onActivity {
+                    assertTrue(navigator.goTo(remote.pages.lastIndex, animated = false))
+                    assertTrue(turns.isEmpty())
+                    assertTrue(navigator.goForward(animated = false))
+                    assertEquals(listOf(true), turns)
+                    assertTrue(navigator.goTo(0, animated = false))
+                    assertEquals(listOf(true), turns)
+                    assertTrue(navigator.goBackward(animated = false))
+                    assertEquals(listOf(true, false), turns)
+                }
                 android.util.Log.i("ComicPageTest", "page20Ms=$elapsed staleBodyBytes=${red.size} requested=$requested")
             } finally {
                 release.complete(Unit)
@@ -927,9 +979,9 @@ class ReaderCbzInstrumentedTest {
             scenario.onActivity { assertTrue(checkNotNull(it.controllerForTesting).goTo(ComicReaderLocation("pages/7", 7))) }
             val retry = context.getString(R.string.reader_comic_retry, 8)
             compose.waitUntil(10_000) { compose.onNodeWithText(retry).isDisplayed() }
-            scenario.onActivity { (it.controllerForTesting as ComicPageActions).setAutoReading(true) }
+            scenario.onActivity { (it.controllerForTesting as ComicPageActions).automatic.start() }
             waitUntil(scenario, "automatic reading stops on an unreadable spread") {
-                !(it.controllerForTesting as ComicPageActions).autoReading.value
+                (it.controllerForTesting as ComicPageActions).automatic.state.value == AutoReading.Off
             }
             waitForPage(scenario, 7)
             compose.onNodeWithText(context.getString(R.string.reader_comic_copy_issue)).assertIsDisplayed().performClick()
@@ -1027,7 +1079,7 @@ class ReaderCbzInstrumentedTest {
                 it.comicNavigatorOrNull()?.view != null
         }
 
-    private fun buildArchive(indices: IntRange = 0..41, includeMetadata: Boolean = false, panels: Boolean = false, lettering: Boolean = false): ByteArray = ByteArrayOutputStream().use { output ->
+    private fun buildArchive(indices: IntRange = 0..41, includeMetadata: Boolean = false, lettering: Boolean = false): ByteArray = ByteArrayOutputStream().use { output ->
         ZipOutputStream(output).use { archive ->
             if (indices.count() == 1) archive.setLevel(0)
             if (includeMetadata) {
@@ -1059,11 +1111,6 @@ class ReaderCbzInstrumentedTest {
                             paint.textSize = 62f
                             canvas.drawText("HELLO", 36f, 130f, paint)
                             canvas.drawText("OUTSIDE", 36f, 540f, paint)
-                        }
-                        if (panels && index == 0) {
-                            paint.color = Color.WHITE
-                            canvas.drawRect(20f, 330f, 460f, 360f, paint)
-                            canvas.drawRect(220f, 20f, 260f, 330f, paint)
                         }
                         if (height == 260) {
                             paint.color = Color.rgb(169, 68, 43)

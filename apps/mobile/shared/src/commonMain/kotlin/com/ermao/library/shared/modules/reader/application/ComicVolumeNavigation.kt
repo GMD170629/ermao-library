@@ -3,9 +3,18 @@ package com.ermao.library.shared.modules.reader.application
 import com.ermao.library.shared.modules.downloads.CompletedDownloadArtifact
 import com.ermao.library.shared.modules.downloads.DownloadNamespace
 import com.ermao.library.shared.modules.downloads.DownloadReaderType
+import com.ermao.library.shared.modules.library.BookContentReadingOrder
 import com.ermao.library.shared.modules.reader.domain.ReaderLocalProgressIdentity
 import com.ermao.library.shared.modules.reader.domain.ReaderSyncNamespace
 import kotlin.math.roundToInt
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+@Serializable
+private data class VolumeIdentity(val id: String, val title: String, val number: Double?)
+
+@Serializable
+private data class VolumeOrder(val account: String, val book: String, val entries: List<VolumeIdentity>)
 
 data class ComicVolume(
     val resourceId: String,
@@ -17,8 +26,6 @@ data class ComicVolume(
     val number: Double?,
 ) {
     val downloaded get() = artifact != null
-    fun target(fromStart: Boolean): ReaderNavigationTarget? =
-        if (fromStart) ReaderNavigationTarget.Comic(0, "pages/0") else null
 }
 
 /** Server order and membership are authoritative. Offline navigation only uses this account's verified copies. */
@@ -27,7 +34,7 @@ class ComicVolumeNavigation private constructor(
     private val bookId: String,
     private val resourceId: String,
     val offline: Boolean,
-    private val ordered: List<ComicVolume>,
+    val ordered: List<ComicVolume>,
     private val skipRead: Boolean,
     private val skipDuplicates: Boolean,
 ) {
@@ -37,40 +44,63 @@ class ComicVolumeNavigation private constructor(
     ) : this(namespace, bookId, resourceId, available == null,
         orderedVolumes(namespace, bookId, available, artifacts), false, false)
 
+    /** Cache only the catalog. Never persist copies, progress or a filtered sequence in it. */
+    val snapshotKey: String get() = "comic-order\u0000$bookId"
+
+    fun snapshot(): String? {
+        if (offline || index < 0) return null
+        val ids = ordered.map { VolumeIdentity(it.resourceId, it.title, it.number) }
+        return Json.encodeToString(VolumeOrder.serializer(), VolumeOrder(namespace.stableKey, bookId, ids))
+    }
+
+    /** A missing copy is a gap. Do not silently advance from volume 1 to volume 3. */
+    fun withOfflineOrder(snapshot: String?): ComicVolumeNavigation {
+        if (!offline || snapshot == null) return this
+        val catalog = runCatching { Json.decodeFromString(VolumeOrder.serializer(), snapshot) }.getOrNull()
+            ?.takeIf { it.book == bookId && it.account == namespace.stableKey } ?: return this
+        val copies = ordered.associateBy { it.resourceId }
+        if (catalog.entries.none { it.id == resourceId } || catalog.entries.any { it.id.isBlank() || it.number?.isFinite() == false } ||
+            catalog.entries.distinctBy { it.id }.size != catalog.entries.size) return this
+        val entries = catalog.entries.map { row ->
+            ComicVolume(row.id, row.title, null, false, false, copies[row.id]?.artifact, row.number)
+        }
+        return ComicVolumeNavigation(namespace, bookId, resourceId, true, entries, skipRead, skipDuplicates)
+    }
+
     /** Keep the full authorized order so a preference change never has to reload the catalog. */
     fun filtered(skipRead: Boolean, skipDuplicates: Boolean): ComicVolumeNavigation =
         ComicVolumeNavigation(namespace, bookId, resourceId, offline, ordered, skipRead, skipDuplicates)
 
-    private val index = ordered.indexOfFirst { it.resourceId == resourceId }
-    private fun candidates(range: IntProgression): Sequence<ComicVolume> {
+    val index = ordered.indexOfFirst { it.resourceId == resourceId }
+    // Backtracking must still reach the volume that was just completed.
+    val previous: ComicVolume? = (index - 1 downTo 0).firstOrNull { at ->
+        !skipDuplicates || ordered[index].number == null || ordered[at].number != ordered[index].number
+    }?.let(ordered::get)?.takeIf { !offline || it.downloaded }
+
+    fun adjacent(forward: Boolean): ComicVolume? = if (forward) next else previous
+
+    fun coverCandidate(pageIndex: Int, pageCount: Int): ComicVolume? =
+        next?.takeIf { !offline && !it.downloaded && pageIndex in 0 until pageCount && pageIndex >= pageCount - 2 }
+
+    private fun followingVolumes(): Sequence<ComicVolume> {
         if (index < 0) return emptySequence()
         val seen = mutableSetOf<Double>()
         ordered[index].number?.let(seen::add)
-        return range.asSequence().map(ordered::get).filter { volume ->
+        return (index + 1..ordered.lastIndex).asSequence().map(ordered::get).filter { volume ->
             (!skipRead || !volume.completed) &&
                 (!skipDuplicates || volume.number == null || seen.add(volume.number))
         }
     }
 
-    private val earlier = candidates(index - 1 downTo 0).iterator()
-    private val following = candidates(index + 1..ordered.lastIndex).toList()
+    private val following = followingVolumes().takeWhile { !offline || it.downloaded }.toList()
     private var cursor = 0
-    var previous: ComicVolume? = earlier.nextOrNull()
-        private set
     var next: ComicVolume? = following.firstOrNull()
         private set
     val downloadable: List<ComicVolume>
         get() = if (offline) emptyList() else following.asSequence().drop(cursor).filterNot { it.downloaded }.toList()
 
-    private fun Iterator<ComicVolume>.nextOrNull() = if (hasNext()) next() else null
-
     private var nextChecked = false
-    private var previousChecked = !skipRead
-    private fun pendingCheck() = when {
-        next != null && !nextChecked -> next
-        !previousChecked -> previous
-        else -> null
-    }
+    private fun pendingCheck() = if (!skipRead || nextChecked) null else next
 
     fun pendingProgressIdentity(clientId: String): ReaderLocalProgressIdentity? = pendingCheck()?.let {
         ReaderLocalProgressIdentity(
@@ -79,27 +109,19 @@ class ComicVolumeNavigation private constructor(
         )
     }
 
-    /** Look up only the displayed next volume and the neighbours needed by the skip rule.
-     * Opening a sync session here would change the progress we are merely previewing. */
+    /** A completion check must never start a sync session or change the target position. */
     @Throws(Exception::class)
     suspend fun readAdjacentProgress(store: ReaderPositionSyncStateStore) {
         val volume = pendingCheck() ?: return
         val position = if (offline) {
             store.loadPosition(volume.resourceId)?.takeIf { it.resourceId == volume.resourceId }?.position
-        } else {
-            store.loadPositionSyncState().pending?.takeIf { it.resourceId == volume.resourceId }?.position
-        }
+        } else store.loadPositionSyncState().pending?.takeIf { it.resourceId == volume.resourceId }?.position
         val percent = position?.presentation?.displayPercent
         val updated = if (percent == null) volume else volume.copy(
             percent = percent.roundToInt(), completed = percent >= 100.0, hasProgress = true,
         )
-        if (volume === next) {
-            nextChecked = !skipRead || !updated.completed
-            next = if (nextChecked) updated else following.getOrNull(++cursor)
-        } else {
-            previousChecked = !updated.completed
-            previous = if (previousChecked) updated else earlier.nextOrNull()
-        }
+        nextChecked = !updated.completed
+        next = if (nextChecked) updated else following.getOrNull(++cursor)
     }
 }
 
@@ -107,24 +129,25 @@ private fun orderedVolumes(
     namespace: DownloadNamespace, bookId: String, available: List<ReaderBootstrapResource>?,
     artifacts: List<CompletedDownloadArtifact>,
 ): List<ComicVolume> {
+    val ranks = BookContentReadingOrder.ranks(namespace.serverIdentity, namespace.userId, namespace.authorizationVersion, bookId)
     val local = artifacts.asSequence()
         .filter { it.identity.namespace == namespace && it.identity.bookId == bookId &&
             it.descriptor.readerType == DownloadReaderType.Comic }
         .sortedByDescending { it.completedAtEpochMillis }
         .distinctBy { it.identity.resourceId }
         .associateBy { it.identity.resourceId }
-    return available?.asSequence()
+    return available
         ?.filter { it.bookId == bookId && it.sourceFormat.isComic }
-        ?.sortedWith(compareBy({ it.sortOrder }, { it.resourceId }))
+        ?.inReadingOrder({ it.resourceIndex }, { it.sortOrder }, { it.displayTitle }, { it.resourceId }, ranks)
         ?.map {
             ComicVolume(
                 it.resourceId, it.displayTitle, it.progress.roundToInt(), it.resourceCompleted,
                 it.resourceCompleted || it.progress > 0 || it.lastReadAt != null, local[it.resourceId], it.resourceIndex,
             )
-        }?.toList() ?: local.values.sortedWith(compareBy(
-            { it.descriptor.resourceSortOrder ?: Int.MAX_VALUE },
-            { it.descriptor.resourceIndex }, { it.identity.resourceId },
-        )).map {
+        } ?: local.values.inReadingOrder(
+            { it.descriptor.resourceIndex }, { it.descriptor.resourceSortOrder ?: Int.MAX_VALUE },
+            { it.descriptor.resourceTitle }, { it.identity.resourceId }, ranks,
+        ).map {
             ComicVolume(it.identity.resourceId, it.descriptor.resourceTitle, null, false, false, it, it.descriptor.resourceIndex)
         }
 }

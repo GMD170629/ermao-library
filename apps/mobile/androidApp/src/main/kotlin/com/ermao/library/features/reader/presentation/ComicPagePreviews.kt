@@ -11,7 +11,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.outlined.Folder
 import com.ermao.library.shared.modules.reader.ComicArchiveOrder
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -63,12 +63,9 @@ internal fun ComicPageGrid(
         if (sections.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(sections, key = { it.firstPage }) { section ->
-                    OutlinedButton(
-                        onClick = { open(entries[section.firstPage].entry) }, enabled = enabled,
-                        modifier = Modifier.testTag("comic-child-archive-${section.firstPage}"),
-                    ) {
-                        Text(section.name)
-                    }
+                    ReaderPanelTool(section.name, Icons.Outlined.Folder,
+                        modifier = Modifier.testTag("comic-child-archive-${section.firstPage}"), enabled = enabled,
+                    ) { open(entries[section.firstPage].entry) }
                 }
             }
         }

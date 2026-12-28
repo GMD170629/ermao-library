@@ -6,14 +6,6 @@ data class ComicPageRegion(val left: Double, val top: Double, val right: Double,
         get() = left in 0.0..1.0 && top in 0.0..1.0 && right in 0.0..1.0 && bottom in 0.0..1.0 &&
             right > left && bottom > top
 
-    /** W3C media fragment, in original image coordinates even in a cropped or split view. */
-    fun fragment(): String {
-        require(valid)
-        return "xywh=percent:" + listOf(left, top, right - left, bottom - top).joinToString(",") {
-            (it * 100.0).toString()
-        }
-    }
-
     fun slice(side: String): ComicPageRegion = when (side) {
         "left" -> if (left < 0.5) copy(right = minOf(right, 0.5)) else Full.copy(right = 0.5)
         "right" -> if (right > 0.5) copy(left = maxOf(left, 0.5)) else Full.copy(left = 0.5)
@@ -40,9 +32,6 @@ data class ComicPageRegion(val left: Double, val top: Double, val right: Double,
                 minOf(startX, endX).coerceIn(0.0, 1.0), minOf(startY, endY).coerceIn(0.0, 1.0),
                 maxOf(startX, endX).coerceIn(0.0, 1.0), maxOf(startY, endY).coerceIn(0.0, 1.0),
             ).takeIf { it.valid }
-
-        fun panels(gray: ByteArray, width: Int, height: Int, rtl: Boolean): List<ComicPageRegion> =
-            comicPanels(gray, width, height, rtl)
 
         /** Walk only contiguous, uniformly pale or dark edge lines. Keep one sample of space around ink. */
         fun detect(gray: ByteArray, width: Int, height: Int): ComicPageRegion {

@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { readerAutoScroll, type ReaderInputAction } from '@shuku/reader-core';
 import type { ReaderControls, ReaderSettings } from '../reader-shell';
+import type { ComicReaderAdapter } from './adapters/comic-adapter';
 import type { ReadiumWebReaderAdapter } from './adapters/readium-adapter';
 import { bindComfortInputs, type ComfortInput } from './comfort-input';
 
 type Input = {
   adapter?: ReadiumWebReaderAdapter;
+  resume?: import('./reader-volume-order').VolumeTurn['automatic'];
   controls: ReaderControls | null;
+  comic?: Pick<ComicReaderAdapter, 'automaticState' | 'scrollAutomatically'>;
+  suppressClick: RefObject<number>;
   settings: ReaderSettings;
   blocked: boolean;
   speaking: boolean;
@@ -16,16 +20,20 @@ type Input = {
 
 export type ReadingComfort = ReturnType<typeof useReadingComfort>;
 
-export function useReadingComfort({ adapter, controls, settings, blocked, speaking, dismiss, action }: Input) {
+export function useReadingComfort({ adapter, comic, resume, suppressClick, controls, settings, blocked, speaking, dismiss, action }: Input) {
   const [auto, setAuto] = useState<'off' | 'paused' | 'running'>('off');
-  const [seconds, setSeconds] = useState(15);
-  const [speed, setSpeed] = useState(32);
+  const [textSeconds, setSeconds] = useState(15);
+  const [textSpeed, setSpeed] = useState(32);
+  const seconds = comic ? settings.comicTurnSeconds : textSeconds;
+  const speed = comic ? settings.comicScrollSpeed : textSpeed;
+  const pauseTouch = useRef(false);
   const [brightness, setBrightness] = useState(1);
   const [image, setImage] = useState('');
   const vertical = settings.writingMode === 'vertical';
   const rtl = settings.readingProgression === 'rtl';
   const [scrolling, setScrolling] = useState(false);
-  const continuous = auto === 'off' ? vertical || settings.ebookFlow === 'scrolled' : scrolling;
+  const continuous = comic ? settings.comicFlow === 'scrolled'
+    : auto === 'off' ? vertical || settings.ebookFlow === 'scrolled' : scrolling;
   const timing = useRef({ deadline: 0, remaining: 0 });
   function remainingMs() {
     const { deadline, remaining } = timing.current;
@@ -38,19 +46,28 @@ export function useReadingComfort({ adapter, controls, settings, blocked, speaki
   latest.current = { controls, speed };
 
   function pause() { setAuto((previous) => previous === 'running' ? 'paused' : previous); }
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (!resume || resumed.current || (!comic && !adapter) || blocked) return;
+    resumed.current = true;
+    if (document.visibilityState === 'visible') start(resume.continuous, resume.seconds, resume.speed);
+  });
+
   function toggle() {
     if (running) { pause(); return; }
-    if (!adapter || speaking) return;
+    if ((!adapter && !comic) || speaking) return;
     start(continuous, seconds, speed);
   }
   function start(scroll: boolean, interval: number, rate: number) {
-    if (!adapter || speaking) return;
+    if ((!adapter && !comic) || speaking) return;
     if (auto === 'off' || interval !== seconds || scroll !== continuous) {
       timing.current = { deadline: 0, remaining: interval * 1000 };
     }
-    setScrolling(scroll);
-    setSeconds(interval);
-    setSpeed(rate);
+    if (!comic) {
+      setScrolling(scroll);
+      setSeconds(interval);
+      setSpeed(rate);
+    }
     dismiss();
     setAuto('running');
   }
@@ -81,15 +98,20 @@ export function useReadingComfort({ adapter, controls, settings, blocked, speaki
   }, [adapter]);
 
   useEffect(() => {
-    if (!adapter) { setAuto('off'); return; }
+    if (!adapter && !comic) { setAuto('off'); return; }
     if (!running) return;
     if (speaking || blocked || image) { pause(); return; }
     let active = true;
     let timer: number;
+    let frame = 0;
+    let last = performance.now();
     let doc: Document | null = null;
     const clock = timing.current;
     function delay() {
       if (continuous) return window.setTimeout(tick, 180);
+      const state = comic?.automaticState();
+      if (state === 'failed') { setAuto('off'); return 0; }
+      if (state === 'waiting') return window.setTimeout(() => { if (active) timer = delay(); }, 80);
       clock.deadline = performance.now() + clock.remaining;
       return window.setTimeout(tick, clock.remaining);
     }
@@ -108,7 +130,8 @@ export function useReadingComfort({ adapter, controls, settings, blocked, speaki
       if (!continuous) {
         clock.deadline = 0;
         clock.remaining = seconds * 1000;
-        void turn();
+        if (comic && comic.automaticState() !== 'ready') timer = delay();
+        else void turn();
         return;
       }
       const next = adapter?.scrollingDocument() ?? null;
@@ -124,10 +147,44 @@ export function useReadingComfort({ adapter, controls, settings, blocked, speaki
       }
       timer = delay();
     }
-    if (continuous) tick();
+    function scrollFrame(now: number) {
+      if (!active || !comic) return;
+      const elapsed = Math.max(0, Math.min(100, now - last));
+      last = now;
+      const state = comic.automaticState();
+      if (state === 'failed') { setAuto('off'); return; }
+      if (state === 'ready' && !comic.scrollAutomatically(elapsed * latest.current.speed / 1000)) {
+        void turn();
+        return;
+      }
+      frame = requestAnimationFrame(scrollFrame);
+    }
+    const inputs = new AbortController();
+    if (comic) {
+      const interrupt = (event: Event) => {
+        if (event.target instanceof Element && event.target.closest('[data-reader-control]')) return;
+        if (event.type === 'pointerdown') {
+          pauseTouch.current = (event as PointerEvent).pointerType === 'touch';
+          suppressClick.current = Date.now() + 500;
+          event.stopPropagation();
+        }
+        active = false;
+        pause();
+      };
+      const options = { signal: inputs.signal, capture: true };
+      for (const type of ['pointerdown', 'keydown', 'wheel', 'visibilitychange']) {
+        document.addEventListener(type, interrupt, options);
+      }
+      window.addEventListener('blur', interrupt, options);
+      window.addEventListener('pagehide', interrupt, options);
+    }
+    if (comic && continuous) frame = requestAnimationFrame(scrollFrame);
+    else if (continuous) tick();
     else timer = delay();
     return () => {
       active = false;
+      inputs.abort();
+      cancelAnimationFrame(frame);
       window.clearTimeout(timer);
       if (clock.deadline) {
         clock.remaining = Math.max(0, clock.deadline - performance.now());
@@ -135,9 +192,10 @@ export function useReadingComfort({ adapter, controls, settings, blocked, speaki
       }
       stopDocument();
     };
-  }, [adapter, continuous, running, seconds, speaking, blocked, image, vertical, rtl]);
+  }, [adapter, comic, continuous, running, seconds, speaking, blocked, image, vertical, rtl, suppressClick]);
 
   return {
+    comic: Boolean(comic), pauseTouch,
     auto, running, pause, toggle, continuous, speaking, speed, seconds, start, remainingMs,
     brightness, setBrightness, image, closeImage: () => setImage(''), stop: () => setAuto('off'),
     input: triggers.current

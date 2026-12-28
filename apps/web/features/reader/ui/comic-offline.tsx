@@ -26,15 +26,15 @@ export function ComicOfflineControl({ volume }: { volume: OfflineComic }) {
     removed: t('已移除离线副本，书签和阅读进度已保留。'),
     https: t('请使用 HTTPS 打开书库，再保存加密漫画。')
   }[message];
-  return <div data-comic-offline="" className="shuku-reader-control-border col-span-full rounded-xl border p-2 text-sm">
+  return <div data-comic-offline="" className="reader-setting-group text-sm">
     {busy === 'preparing' ? <>
-      <div className="flex items-center justify-between gap-2">
+      <div className="reader-setting-row justify-between">
         <span role="status">{t('正在保存 {value0} / {value1} 页', { value0: count, value1: total })} · {fileSize(bytes, locale)}</span>
         <button type="button" className={action} onClick={volume.cancel}>{t('取消')}</button>
       </div>
       <progress className="w-full" max={total} value={count} aria-label={t('整卷下载进度')} />
     </> : saved ? <>
-      <div className="flex items-center justify-between gap-2">
+      <div className="reader-setting-row justify-between">
         <span className="flex items-center gap-1.5"><CheckCircle2 size={18} />{saved.coldStart ? t('可离线阅读') : t('已保存本卷')} · {fileSize(saved.bytes, locale)}</span>
         <button type="button" disabled={Boolean(busy)} className={action} onClick={() => {
           if (confirm) { setConfirm(false); void volume.remove(); }
@@ -42,11 +42,11 @@ export function ComicOfflineControl({ volume }: { volume: OfflineComic }) {
         }}><Trash2 size={16} />{confirm ? t('确认移除') : t('移除副本')}</button>
       </div>
       {confirm ? <button className={action} onClick={() => setConfirm(false)}>{t('保留副本')}</button> : null}
-      {!saved.coldStart && <p className="px-1 text-xs opacity-75">{t('当前地址无法离线启动，请保留这个标签页。')}</p>}
-    </> : <button type="button" className={action + ' w-full justify-center'} onClick={volume.prepare}>
-      <Download size={18} />{t('保存整卷供离线阅读')}
+      {!saved.coldStart && <p className="px-4 pb-2 text-xs opacity-75">{t('当前地址无法离线启动，请保留这个标签页。')}</p>}
+    </> : <button type="button" className="reader-setting-row hover:bg-current/5" onClick={volume.prepare}>
+      <Download className="reader-list-icon" />{t('保存整卷供离线阅读')}
     </button>}
-    {note && <p role="status" className="px-1 text-xs">{note}</p>}
+    {note && <p role="status" className="px-4 pb-2 text-xs">{note}</p>}
   </div>;
 }
 
