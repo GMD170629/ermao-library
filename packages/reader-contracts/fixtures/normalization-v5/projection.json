@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 3,
+  "normalization": "shuku-epub-locator-dom-v5",
+  "policyId": "shuku.reader-safety",
+  "policyVersion": 6,
+  "policyDigest": "cf2c0b8659c64a2f4e027ce688953edf563350e107b6413e739452e94eba3f29",
+  "readingOrder": [
+    {
+      "href": "OPS/chapter.xhtml",
+      "mediaType": "application/xhtml+xml",
+      "elements": [
+        {
+          "path": "/body[1]",
+          "localName": "body"
+        },
+        {
+          "path": "/body[1]/h1[1]",
+          "localName": "h1",
+          "id": "chapter-title",
+          "text": "天地玄黄"
+        }
+      ]
+    }
+  ]
+}

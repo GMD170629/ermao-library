@@ -979,7 +979,7 @@ final class ReaderSecurityTests: XCTestCase {
 
     func testLocatorProjectionMatchesV3GoldenSemantics() throws {
         let fixture = try XCTUnwrap(Bundle(for: Self.self).url(
-            forResource: "reader-normalization-v4",
+            forResource: "reader-normalization-v5",
             withExtension: "xhtml"
         ))
         let markup = try String(contentsOf: fixture, encoding: .utf8)
@@ -991,6 +991,21 @@ final class ReaderSecurityTests: XCTestCase {
                 ["path": "/body[1]/h1[1]", "localName": "h1", "id": "chapter-title", "text": "天地玄黄"],
             ]
         )
+    }
+
+    func testEpubContentRecoversUnclosedTagsWithoutActiveContent() throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "recoverable", withExtension: "xhtml"))
+        let bytes = try IosPublicationSecurityPolicy.prepareResource(
+            data: Data(contentsOf: url), mediaType: "application/xhtml+xml"
+        )
+        let html = String(decoding: bytes, as: UTF8.self)
+        XCTAssertTrue(html.contains("Content-Security-Policy"))
+        XCTAssertTrue(html.contains("末章可读"))
+        XCTAssertTrue(html.contains("<br"))
+        XCTAssertFalse(html.contains("reader-safety.invalid"))
+        XCTAssertFalse(html.contains("authored-script"))
+        XCTAssertFalse(html.contains("onerror="))
+        XCTAssertTrue(XMLParser(data: bytes).parse())
     }
 
     func testDecoratedChapterQuotesCspAndRemainsStrictXhtml() throws {

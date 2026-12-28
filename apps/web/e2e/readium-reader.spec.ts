@@ -2,7 +2,7 @@ import { chromium, expect, test, type BrowserContext, type Page, type Route, typ
 import { TextReader, Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js';
 import type { Locator } from '@readium/shared';
 import type { ReaderPreferences } from '@shuku/reader-core';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { installSpeechEngine, revealReaderControls, visibleReaderFrame as visibleReadiumFrame } from './reader-controls';
@@ -302,6 +302,25 @@ test('Readium opens a cached original EPUB without manifest, positions or chapte
   await expect(reopenedFrame.contentFrame().getByText('第一章 Readium 验收')).toBeVisible();
   expect(requests.filter((path) => /\/publication\/(?:manifest|positions|chapter)/.test(path))).toEqual([]);
   expect(requests.filter((path) => path === '/api/assets/epub-asset')).toHaveLength(1);
+});
+
+test('Readium recovers an unclosed break in the last EPUB chapter without loading external content', async ({ page }) => {
+  const requests: string[] = [];
+  await page.route('https://reader-safety.invalid/**', async (route) => {
+    requests.push(route.request().url());
+    await route.abort();
+  });
+  const body = readFileSync(resolve('../../packages/reader-contracts/fixtures/normalization-v5/recoverable.xhtml'), 'utf8');
+  const target = readiumLocator('#chapter-two', '第二章', 0, 'chapter2.xhtml', 2);
+  await installReaderRoutes(page, progressSnapshot(target, 70, 'ios-e2e', 7), 0, [
+    { href: 'chapter1.xhtml', title: '第一章', body: chapterOne },
+    { href: 'chapter2.xhtml', title: '第二章', body }
+  ]);
+  await page.goto('/reader/epub-resource');
+  const content = (await visibleReadiumFrame(page)).contentFrame();
+  await expect(content.locator('#retained')).toContainText('末章可读');
+  await expect(content.locator('#authored-script, [onload], [onerror], img[src*="reader-safety.invalid"]')).toHaveCount(0);
+  expect(requests).toEqual([]);
 });
 
 test('Readium sanitizes active EPUB content and never lets authored content initiate network requests', async ({ page }) => {

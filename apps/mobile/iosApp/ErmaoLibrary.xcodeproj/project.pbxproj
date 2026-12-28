@@ -190,6 +190,7 @@
 		B11100000000000000000111 /* negative-corrupt-record-offset.mobi in Resources */ = {isa = PBXBuildFile; fileRef = F11100000000000000000111 /* negative-corrupt-record-offset.mobi */; };
 		B11200000000000000000112 /* negative-pseudo.mobi in Resources */ = {isa = PBXBuildFile; fileRef = F11200000000000000000112 /* negative-pseudo.mobi */; };
 		B90000000000000000000900 /* ErmaoShared.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F90000000000000000000900 /* ErmaoShared.framework */; };
+		BS0600000000000000000006 /* SwiftSoup in Frameworks */ = {isa = PBXBuildFile; productRef = PS0600000000000000000006 /* SwiftSoup */; };
 		BR0100000000000000000001 /* ReadiumShared in Frameworks */ = {isa = PBXBuildFile; productRef = PR0100000000000000000001 /* ReadiumShared */; };
 		BR0200000000000000000002 /* ReadiumStreamer in Frameworks */ = {isa = PBXBuildFile; productRef = PR0200000000000000000002 /* ReadiumStreamer */; };
 		BR0300000000000000000003 /* ReadiumNavigator in Frameworks */ = {isa = PBXBuildFile; productRef = PR0300000000000000000003 /* ReadiumNavigator */; };
@@ -209,9 +210,10 @@
 		C21100000000000000000211 /* reader-contract-bodies.json in Resources */ = {isa = PBXBuildFile; fileRef = D21100000000000000000211; };
 		C22100000000000000000221 /* txt-decoding-v2.json in Resources */ = {isa = PBXBuildFile; fileRef = D22100000000000000000221; };
 		C21200000000000000000212 /* source_test_book_fb2.fb2 in Resources */ = {isa = PBXBuildFile; fileRef = D21200000000000000000212; };
-	C22200000000000000000222 /* reader-normalization-v4.xhtml in Resources */ = {isa = PBXBuildFile; fileRef = D22200000000000000000222; };
-	C22300000000000000000223 /* reader-normalization-v4.json in Resources */ = {isa = PBXBuildFile; fileRef = D22300000000000000000223; };
-	C22400000000000000000224 /* reader-normalization-v4.sha256 in Resources */ = {isa = PBXBuildFile; fileRef = D22400000000000000000224; };
+	C22200000000000000000222 /* reader-normalization-v5.xhtml in Resources */ = {isa = PBXBuildFile; fileRef = D22200000000000000000222; };
+	CABF00000000000000000ABF /* recoverable.xhtml in Resources */ = {isa = PBXBuildFile; fileRef = DABF00000000000000000ABF; };
+	C22300000000000000000223 /* reader-normalization-v5.json in Resources */ = {isa = PBXBuildFile; fileRef = D22300000000000000000223; };
+	C22400000000000000000224 /* reader-normalization-v5.sha256 in Resources */ = {isa = PBXBuildFile; fileRef = D22400000000000000000224; };
 		C22500000000000000000225 /* reader-v5-reflowable-empty-highlight.json in Resources */ = {isa = PBXBuildFile; fileRef = D22500000000000000000225; };
 		C23300000000000000000233 /* reader-text-search-v1.json in Resources */ = {isa = PBXBuildFile; fileRef = D23300000000000000000233; };
 		C23400000000000000000234 /* reader-annotations-v1.json in Resources */ = {isa = PBXBuildFile; fileRef = D23400000000000000000234; };
@@ -438,9 +440,10 @@
 		D21100000000000000000211 /* reader-contract-bodies.json */ = {isa = PBXFileReference; lastKnownFileType = file; name = "reader-contract-bodies.json"; path = "../../../test-data/library/fb2/reader-contract-bodies.json"; sourceTree = SOURCE_ROOT; };
 		D22100000000000000000221 /* txt-decoding-v2.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "txt-decoding-v2.json"; path = "../../../packages/reader-contracts/fixtures/txt-decoding-v2.json"; sourceTree = SOURCE_ROOT; };
 		D21200000000000000000212 /* source_test_book_fb2.fb2 */ = {isa = PBXFileReference; lastKnownFileType = file; name = "source_test_book_fb2.fb2"; path = "../../../test-data/library/fb2/source_test_book_fb2.fb2"; sourceTree = SOURCE_ROOT; };
-	D22200000000000000000222 /* reader-normalization-v4.xhtml */ = {isa = PBXFileReference; lastKnownFileType = file; name = "reader-normalization-v4.xhtml"; path = "../../../packages/reader-contracts/fixtures/normalization-v4/chapter.xhtml"; sourceTree = SOURCE_ROOT; };
-	D22300000000000000000223 /* reader-normalization-v4.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "reader-normalization-v4.json"; path = "../../../packages/reader-contracts/fixtures/normalization-v4/projection.json"; sourceTree = SOURCE_ROOT; };
-	D22400000000000000000224 /* reader-normalization-v4.sha256 */ = {isa = PBXFileReference; lastKnownFileType = text; name = "reader-normalization-v4.sha256"; path = "../../../packages/reader-contracts/fixtures/normalization-v4/projection.sha256"; sourceTree = SOURCE_ROOT; };
+	D22200000000000000000222 /* reader-normalization-v5.xhtml */ = {isa = PBXFileReference; lastKnownFileType = file; name = "reader-normalization-v5.xhtml"; path = "../../../packages/reader-contracts/fixtures/normalization-v5/chapter.xhtml"; sourceTree = SOURCE_ROOT; };
+	DABF00000000000000000ABF /* recoverable.xhtml */ = {isa = PBXFileReference; lastKnownFileType = file; name = "recoverable.xhtml"; path = "../../../packages/reader-contracts/fixtures/normalization-v5/recoverable.xhtml"; sourceTree = SOURCE_ROOT; };
+	D22300000000000000000223 /* reader-normalization-v5.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "reader-normalization-v5.json"; path = "../../../packages/reader-contracts/fixtures/normalization-v5/projection.json"; sourceTree = SOURCE_ROOT; };
+	D22400000000000000000224 /* reader-normalization-v5.sha256 */ = {isa = PBXFileReference; lastKnownFileType = text; name = "reader-normalization-v5.sha256"; path = "../../../packages/reader-contracts/fixtures/normalization-v5/projection.sha256"; sourceTree = SOURCE_ROOT; };
 		D22500000000000000000225 /* reader-v5-reflowable-empty-highlight.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "reader-v5-reflowable-empty-highlight.json"; path = "../../../packages/reader-contracts/fixtures/reader-v5/reflowable-empty-highlight.json"; sourceTree = SOURCE_ROOT; };
 		D23300000000000000000233 /* reader-text-search-v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "reader-text-search-v1.json"; path = "../../../packages/reader-contracts/fixtures/reader-text-search-v1.json"; sourceTree = SOURCE_ROOT; };
 		D23400000000000000000234 /* reader-annotations-v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "reader-annotations-v1.json"; path = "../../../packages/reader-contracts/fixtures/reader-annotations-v1.json"; sourceTree = SOURCE_ROOT; };
@@ -474,6 +477,7 @@
 				B90000000000000000000900 /* ErmaoShared.framework in Frameworks */,
 				B19100000000000000000191 /* ShukuPdfium.xcframework in Frameworks */,
 				B19300000000000000000193 /* Pdfium.xcframework in Frameworks */,
+				BS0600000000000000000006 /* SwiftSoup in Frameworks */,
 				BR0100000000000000000001 /* ReadiumShared in Frameworks */,
 				BR0200000000000000000002 /* ReadiumStreamer in Frameworks */,
 				BR0300000000000000000003 /* ReadiumNavigator in Frameworks */,
@@ -897,6 +901,7 @@
 			);
 			name = ErmaoLibrary;
 			packageProductDependencies = (
+				PS0600000000000000000006 /* SwiftSoup */,
 				PR0100000000000000000001 /* ReadiumShared */,
 				PR0200000000000000000002 /* ReadiumStreamer */,
 				PR0300000000000000000003 /* ReadiumNavigator */,
@@ -980,6 +985,7 @@
 			);
 			mainGroup = G00000000000000000000000;
 			packageReferences = (
+				PK0600000000000000000006 /* SwiftSoup */,
 				PK0100000000000000000001 /* XCRemoteSwiftPackageReference "swift-toolkit 3.9.0" */,
 				PK0500000000000000000005 /* XCRemoteSwiftPackageReference "ZIPFoundation 3.0.1" */,
 				PK0300000000000000000003 /* XCLocalSwiftPackageReference "../native/mobi-core" */,
@@ -1019,9 +1025,10 @@
 				C21100000000000000000211 /* reader-contract-bodies.json in Resources */,
 				C22100000000000000000221 /* txt-decoding-v2.json in Resources */,
 				C21000000000000000000210 /* reader-contract.fb2 in Resources */,
-				C22200000000000000000222 /* reader-normalization-v4.xhtml in Resources */,
-				C22300000000000000000223 /* reader-normalization-v4.json in Resources */,
-				C22400000000000000000224 /* reader-normalization-v4.sha256 in Resources */,
+				C22200000000000000000222 /* reader-normalization-v5.xhtml in Resources */,
+				CABF00000000000000000ABF /* recoverable.xhtml in Resources */,
+				C22300000000000000000223 /* reader-normalization-v5.json in Resources */,
+				C22400000000000000000224 /* reader-normalization-v5.sha256 in Resources */,
 				C22500000000000000000225 /* reader-v5-reflowable-empty-highlight.json in Resources */,
 				C23300000000000000000233 /* reader-text-search-v1.json in Resources */,
 				C23400000000000000000234 /* reader-annotations-v1.json in Resources */,
@@ -1337,7 +1344,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 26;
+				CURRENT_PROJECT_VERSION = 27;
 				DEVELOPMENT_TEAM = W5G54L42KQ;
 				ENABLE_PREVIEWS = NO;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
@@ -1352,7 +1359,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.9.0;
+				MARKETING_VERSION = 1.9.1;
 				OTHER_LDFLAGS = ("$(inherited)", "-liconv");
 				PRODUCT_BUNDLE_IDENTIFIER = com.ermao.library;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1371,7 +1378,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 26;
+				CURRENT_PROJECT_VERSION = 27;
 				DEVELOPMENT_TEAM = W5G54L42KQ;
 				ENABLE_PREVIEWS = NO;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
@@ -1386,7 +1393,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.9.0;
+				MARKETING_VERSION = 1.9.1;
 				OTHER_LDFLAGS = ("$(inherited)", "-liconv");
 				PRODUCT_BUNDLE_IDENTIFIER = com.ermao.library;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1527,6 +1534,11 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		PK0600000000000000000006 /* SwiftSoup */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/scinfu/SwiftSoup.git";
+			requirement = {kind = exactVersion; version = 2.13.7; };
+		};
 		PK0100000000000000000001 /* XCRemoteSwiftPackageReference "swift-toolkit 3.9.0" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/readium/swift-toolkit.git";
@@ -1546,6 +1558,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		PS0600000000000000000006 /* SwiftSoup */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0600000000000000000006 /* SwiftSoup */;
+			productName = SwiftSoup;
+		};
 		PR0100000000000000000001 /* ReadiumShared */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = PK0100000000000000000001 /* XCRemoteSwiftPackageReference "swift-toolkit 3.9.0" */;

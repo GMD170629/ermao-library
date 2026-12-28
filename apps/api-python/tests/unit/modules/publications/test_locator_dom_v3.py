@@ -17,7 +17,7 @@ from app.modules.publications.infrastructure.locator_dom import (
 
 _ROOT = Path(__file__).parents[6]
 _FIXTURE_ROOT = (
-    _ROOT / "packages" / "reader-contracts" / "fixtures" / "normalization-v4"
+    _ROOT / "packages" / "reader-contracts" / "fixtures" / "normalization-v5"
 )
 
 
@@ -32,7 +32,7 @@ def test_projection_matches_policy_bound_cross_language_fixture() -> None:
     )
 
     projection = locator_dom_projection(
-        normalization="shuku-epub-locator-dom-v4",
+        normalization="shuku-epub-locator-dom-v5",
         resources=(("OPS/chapter.xhtml", "application/xhtml+xml", markup),),
     )
 
@@ -48,13 +48,13 @@ def test_security_decoration_sanitizes_body_in_memory_and_preserves_projection()
 ):
     markup = _FIXTURE_ROOT.joinpath("chapter.xhtml").read_bytes()
     before = locator_dom_projection(
-        normalization="shuku-epub-locator-dom-v4",
+        normalization="shuku-epub-locator-dom-v5",
         resources=(("OPS/chapter.xhtml", "application/xhtml+xml", markup),),
     )
 
     decorated = decorate_markup_head(markup, WEB_SECURITY_PROFILE)
     after = locator_dom_projection(
-        normalization="shuku-epub-locator-dom-v4",
+        normalization="shuku-epub-locator-dom-v5",
         resources=(("OPS/chapter.xhtml", "application/xhtml+xml", decorated),),
     )
 

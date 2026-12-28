@@ -41,6 +41,7 @@ function ensureXmlPreparationContract(): void {
     || rule.action !== 'SANITIZE'
     || rule.errorCode !== null
     || READER_SAFETY_PROFILES.reflowable.externalDtdResolution !== false
+    || preparation.epubContentAction !== 'RECOVER_HTML_BEFORE_SANITIZATION'
     || preparation.declarationAction !== 'REMOVE_PARSER_DEPENDENCY'
     || preparation.externalEntityAction !== 'LITERALIZE_REFERENCE'
     || preparation.recursiveEntityAction !== 'LITERALIZE_REFERENCE'

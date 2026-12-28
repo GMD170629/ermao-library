@@ -50,7 +50,7 @@ exact Reader safety policy version/digest. Equal normalization identifiers are
 valid only when this projection is equal.
 
 `normalization-v2` and its schema remain immutable historical fixtures for the
-former head-only policy. They are superseded by `normalization-v4` and must not
+former head-only policy. They are superseded by `normalization-v5` and must not
 be rewritten to make current sanitization tests pass. The v3
 `projection.sha256` value is `sha256:` followed by the SHA-256 of canonical
 projection JSON (UTF-8, sorted keys and compact separators), so formatting the
@@ -84,7 +84,7 @@ outstanding security/SDK verification.
 ## Reader safety policy
 
 `reader-safety-policy.json` is the only semantic owner for first-party Reader
-content filtering and bounded delivery. Schema v2 / Policy v4 defaults to ALLOW.
+content filtering and bounded delivery. Schema v3 / Policy v6 defaults to ALLOW.
 Only explicit harmful behavior belongs in a security blacklist. Format and MIME
 maps select adapters; absence from a map is not evidence of harmful content.
 Existing inclusive size, compression, parser, memory and rendering limits remain
@@ -100,6 +100,14 @@ within the existing document budget. External, recursive, parameter and unknown
 references become literal text. Comments, CDATA and processing instructions are
 not executable declarations. The generated named-entity table is encoding data,
 not an admission list. No unrestricted DTD parser is introduced.
+
+For EPUB content documents, Web (including installed PWA), Android and iOS
+prepare entities before parsing. Recover malformed HTML in memory before
+applying the active-content, URI and CSS filters. An unclosed break or missing
+head does not indicate a failed checksum. Preserve archive verification and
+strict parsing of container, package and NCX control documents. The shared
+`normalization-v5/recoverable.xhtml` fixture exercises this through the Web
+reader and both native adapters.
 
 Sanitize recoverable active content, isolate a damaged optional resource, and
 stop the publication only when required content is unreadable, an existing
@@ -193,7 +201,7 @@ adapter/device evidence is a failed release obligation, not coverage supplied by
 KMP. `POLICY_DECISION` cases test the generated decision function; they do not
 claim SDK call-path coverage. Separate integration tests must prove that native
 ContainerAsset wrappers run before PublicationOpener parses control documents.
-The normalization v4 identifier diagnoses volatile projections only; Reader v5
+The normalization v5 identifier diagnoses volatile projections only; Reader v5
 opaque progress, verified original caches and download ownership are unchanged.
 
 `COMMON.PARSER_SNAPSHOT_MEMORY` captures the backend's existing parser snapshot

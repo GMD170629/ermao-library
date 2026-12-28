@@ -340,10 +340,10 @@ class ReaderSafetyAudioProfile:
     require_finite_non_negative_duration: bool
     require_ordered_track_identity: bool
 
-READER_SAFETY_POLICY_SCHEMA_VERSION: Final = 2
-READER_SAFETY_POLICY_VERSION: Final = 5
+READER_SAFETY_POLICY_SCHEMA_VERSION: Final = 3
+READER_SAFETY_POLICY_VERSION: Final = 6
 READER_SAFETY_POLICY_ID: Final = 'shuku.reader-safety'
-READER_SAFETY_POLICY_DIGEST: Final = '3dc406a17303ec05476fddca6c161f2213494e8901ab00ffd145441428f5d79a'
+READER_SAFETY_POLICY_DIGEST: Final = 'cf2c0b8659c64a2f4e027ce688953edf563350e107b6413e739452e94eba3f29'
 READER_SAFETY_IMPLEMENTATION_FAILURE_CODES: Final = (ReaderSafetyErrorCode.ENGINE_POLICY_ALGORITHM_UNSUPPORTED, ReaderSafetyErrorCode.PLATFORM_POLICY_ALGORITHM_UNSUPPORTED)
 
 READER_SAFETY_FORMATS = MappingProxyType({
@@ -466,7 +466,7 @@ READER_SAFETY_PLATFORM_DEFENSES = MappingProxyType({
 
 READER_SAFETY_REFLOWABLE_PROFILE: Final = ReaderSafetyReflowableProfile(
     external_dtd_resolution=False,
-    xml_preparation=MappingProxyType({'declarationAction': 'REMOVE_PARSER_DEPENDENCY', 'externalEntityAction': 'LITERALIZE_REFERENCE', 'recursiveEntityAction': 'LITERALIZE_REFERENCE', 'unknownEntityAction': 'LITERALIZE_REFERENCE', 'parameterEntityAction': 'LITERALIZE_REFERENCE', 'internalTextEntityAction': 'BOUNDED_EXPANSION', 'expansionLimitAction': 'LITERALIZE_REFERENCE'}),
+    xml_preparation=MappingProxyType({'epubContentAction': 'RECOVER_HTML_BEFORE_SANITIZATION', 'declarationAction': 'REMOVE_PARSER_DEPENDENCY', 'externalEntityAction': 'LITERALIZE_REFERENCE', 'recursiveEntityAction': 'LITERALIZE_REFERENCE', 'unknownEntityAction': 'LITERALIZE_REFERENCE', 'parameterEntityAction': 'LITERALIZE_REFERENCE', 'internalTextEntityAction': 'BOUNDED_EXPANSION', 'expansionLimitAction': 'LITERALIZE_REFERENCE'}),
     named_entity_codepoints=MappingProxyType({
         'AElig': 198,
         'Aacute': 193,

@@ -57,22 +57,22 @@ class ReaderSafetyPolicyContractTests(unittest.TestCase):
 
     def test_future_policy_version_validates_and_generates_bindings(self) -> None:
         future = copy.deepcopy(self.source)
-        future["policyVersion"] = 6
+        future["policyVersion"] = 7
         future["policyDigest"] = self.generator.policy_digest(future)
 
         validated = self.generator.validate_policy(future)
 
-        self.assertEqual(6, validated["policyVersion"])
+        self.assertEqual(7, validated["policyVersion"])
         self.assertIn(
-            "READER_SAFETY_POLICY_VERSION = 6 as const",
+            "READER_SAFETY_POLICY_VERSION = 7 as const",
             self.generator.render_typescript(validated, future["policyDigest"]),
         )
         self.assertIn(
-            "const val policyVersion: Int = 6",
+            "const val policyVersion: Int = 7",
             self.generator.render_kotlin(validated, future["policyDigest"]),
         )
         self.assertIn(
-            "READER_SAFETY_POLICY_VERSION: Final = 6",
+            "READER_SAFETY_POLICY_VERSION: Final = 7",
             self.generator.render_python(validated, future["policyDigest"]),
         )
 
@@ -216,8 +216,8 @@ class ReaderSafetyPolicyContractTests(unittest.TestCase):
             descriptors,
         )
 
-    def test_normalization_v4_projection_uses_canonical_semantic_hash(self) -> None:
-        fixture_root = CONTRACT_ROOT / "fixtures/normalization-v4"
+    def test_normalization_v5_projection_uses_canonical_semantic_hash(self) -> None:
+        fixture_root = CONTRACT_ROOT / "fixtures/normalization-v5"
         projection = json.loads(
             (fixture_root / "projection.json").read_text(encoding="utf-8")
         )
@@ -231,7 +231,7 @@ class ReaderSafetyPolicyContractTests(unittest.TestCase):
             expected,
             (fixture_root / "projection.sha256").read_text(encoding="utf-8").strip(),
         )
-        self.generator.validate_normalization_v4_fixture(
+        self.generator.validate_normalization_v5_fixture(
             policy=self.policy, digest=self.digest
         )
 

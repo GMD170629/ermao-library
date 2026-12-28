@@ -660,7 +660,7 @@ final class IosReaderComposition: ObservableObject {
 
     private static func localNormalizationVersion(for format: ErmaoShared.ReaderSourceFormat) -> String {
         switch format {
-        case .epub: "shuku-epub-locator-dom-v4"
+        case .epub: "shuku-epub-locator-dom-v5"
         case .txt: "shuku-txt-publication-v3"
         case .fb2: "shuku-fb2-publication-v2"
         case .cbz, .zip, .cbr, .rar: "shuku-comic-pages-v1"

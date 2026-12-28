@@ -3,6 +3,18 @@
   "repository": "GMD170629/ermao-library",
   "releases": [
     {
+      "version": "1.9.1",
+      "tag": "v1.9.1",
+      "publishedAt": "2026-12-28T00:26:34Z",
+      "notesPath": "v1.9.1.md",
+      "releaseUrl": "https://github.com/GMD170629/ermao-library/releases/tag/v1.9.1",
+      "serverUpdate": {
+        "mode": "code-only",
+        "baseVersion": "1.9.0",
+        "runtimeImage": "gamersgu/shuku-starship-web@sha256:7fe6c58ffc7cffa380b132d6c418ef581d1d7dfdc343f37592b93e35b061c1b8"
+      }
+    },
+    {
       "version": "1.9.0",
       "tag": "v1.9.0",
       "publishedAt": "2026-12-27T16:17:56Z",

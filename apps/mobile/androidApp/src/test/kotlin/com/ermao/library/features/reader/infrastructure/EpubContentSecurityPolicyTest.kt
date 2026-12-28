@@ -5,7 +5,6 @@ import com.ermao.library.shared.modules.reader.domain.ReaderSafetyResourceRole
 import com.ermao.library.shared.modules.reader.domain.ReaderSafetyPolicy
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import org.junit.Test
 
@@ -114,8 +113,8 @@ class EpubContentSecurityPolicyTest {
     }
 
     @Test
-    fun locatorProjectionMatchesV4GoldenSemantics() {
-        val markup = checkNotNull(javaClass.getResource("/normalization-v4/chapter.xhtml"))
+    fun locatorProjectionMatchesV5GoldenSemantics() {
+        val markup = checkNotNull(javaClass.getResource("/normalization-v5/chapter.xhtml"))
             .readText()
 
         assertEquals(
@@ -194,12 +193,28 @@ class EpubContentSecurityPolicyTest {
     }
 
     @Test
-    fun rejectsMalformedOrMissingHeadWithoutBlankFallback() {
-        assertFailsWith<IllegalArgumentException> {
-            EpubContentSecurityPolicy.decorateHtml("<html><body><p>Text</p></body></html>".toByteArray())
-        }
-        assertFailsWith<Exception> {
-            EpubContentSecurityPolicy.decorateHtml("<html><head></head><body><p>Text</body></html>".toByteArray())
+    fun recoversUnclosedTagsWithoutActiveContent() {
+        val source = checkNotNull(javaClass.getResource("/normalization-v5/recoverable.xhtml")).readBytes()
+        val bytes = EpubContentSecurityPolicy.decorateHtml(source)
+        val html = bytes.decodeToString()
+        assertTrue(html.contains("Content-Security-Policy"))
+        assertTrue(!html.contains("reader-safety.invalid"))
+        assertTrue(!html.contains("authored-script"))
+        assertTrue(!html.contains("onerror="))
+        val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(bytes.inputStream())
+        assertEquals(1, document.getElementsByTagName("br").length)
+        assertTrue(document.getElementsByTagName("p").item(0).textContent.contains("末章可读"))
+    }
+
+    @Test
+    fun recoversMissingHeadAndUnclosedParagraphWithoutBlankFallback() {
+        for (source in listOf(
+            "<html><body><p>Text</p></body></html>",
+            "<html><head></head><body><p>Text</body></html>",
+        )) {
+            val output = EpubContentSecurityPolicy.decorateHtml(source.encodeToByteArray()).decodeToString()
+            assertTrue(output.contains("<p>Text</p>"))
+            assertTrue(output.contains("Content-Security-Policy"))
         }
         val prepared = EpubContentSecurityPolicy.decorateHtml(
             """<!DOCTYPE html SYSTEM "https://attacker.invalid/book.dtd">

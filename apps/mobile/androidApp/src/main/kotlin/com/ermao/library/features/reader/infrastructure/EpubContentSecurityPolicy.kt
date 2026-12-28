@@ -4,6 +4,7 @@ import com.ermao.library.shared.modules.reader.MobiMarkupEnvelope
 import com.ermao.library.shared.modules.reader.ReaderSafetyFacade
 import com.ermao.library.shared.modules.reader.ReaderSafetyMarkupAccepted
 import com.ermao.library.shared.modules.reader.ReaderSafetyMarkupRejected
+import com.ermao.library.shared.modules.reader.ReaderSafetyMarkupResult
 import com.ermao.library.shared.modules.reader.ReaderSanitizedMarkup
 import com.ermao.library.shared.modules.reader.ReaderSafetyException
 import com.ermao.library.shared.modules.reader.ReaderSafetyPolicy
@@ -23,6 +24,9 @@ import java.text.Normalizer
 import java.util.Collections
 import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.parsers.ParserConfigurationException
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+import org.jsoup.nodes.Entities
 import org.readium.r2.shared.util.Try
 import org.readium.r2.shared.util.asset.Asset
 import org.readium.r2.shared.util.asset.ContainerAsset
@@ -146,9 +150,10 @@ internal object EpubContentSecurityPolicy {
     fun applyMobi(container: Container<Resource>): Container<Resource> =
         transformMarkup(container, ::decorateMobiHtml)
 
-    internal fun decorateMobiHtml(bytes: ByteArray): ByteArray = decorateHtml(
-        MobiMarkupEnvelope().prepare(bytes.decodeToString(throwOnInvalidSequence = true)).encodeToByteArray(),
-    )
+    internal fun decorateMobiHtml(bytes: ByteArray): ByteArray {
+        val markup = MobiMarkupEnvelope().prepare(bytes.decodeToString(throwOnInvalidSequence = true))
+        return decorateSanitizedHead(requireSafeMarkup(markup).parserMarkup)
+    }
 
     private fun transformMarkup(
         container: Container<Resource>,
@@ -332,12 +337,21 @@ internal object EpubContentSecurityPolicy {
         decorateHtml(requireNotNull(decodeXmlText(bytes)), bytes.size.toLong())
 
     private fun decorateHtml(text: String, sourceByteCount: Long): ByteArray {
-        val markup = validateHtml(text, sourceByteCount).markup
-        return decorateSanitizedHead(markup)
+        val result = ReaderSafetyFacade().sanitizeEpubContent(text, sourceByteCount) { source ->
+            // In-memory parser only. Never resolve authored links against the network.
+            val document = Jsoup.parse(source)
+            document.outputSettings().syntax(Document.OutputSettings.Syntax.xml)
+                .escapeMode(Entities.EscapeMode.xhtml).prettyPrint(false)
+            val html = document.selectFirst("html") ?: return@sanitizeEpubContent null
+            html.attr("xmlns", "http://www.w3.org/1999/xhtml")
+            val declaration = XML_DECLARATION.find(source)?.value?.trimStart().orEmpty()
+            declaration + html.outerHtml()
+        }
+        return decorateSanitizedHead(acceptedMarkup(result).parserMarkup)
     }
 
     internal fun locatorBodyProjection(bytes: ByteArray): List<Map<String, String>> {
-        val body = validateHtml(requireNotNull(decodeXmlText(bytes)), bytes.size.toLong()).body
+        val body = projectionBody(decorateHtml(bytes).decodeToString())
         return projectElement(body, "/body[1]").map { element ->
             buildMap {
                 put("path", element.path)
@@ -348,11 +362,6 @@ internal object EpubContentSecurityPolicy {
         }
     }
 
-    private data class ValidatedMarkup(
-        val markup: String,
-        val body: Element,
-    )
-
     private data class LocatorElementProjection(
         val path: String,
         val localName: String,
@@ -360,10 +369,8 @@ internal object EpubContentSecurityPolicy {
         val text: String?,
     )
 
-    private fun validateHtml(markup: String, sourceByteCount: Long): ValidatedMarkup {
-        require(markup.isNotEmpty()) { "Publication markup is empty" }
-        val sanitized = requireSafeMarkup(markup, sourceByteCount)
-        val parserMarkup = sanitized.parserMarkup
+    // Only the locator diagnostic reads the final, sanitized renderer bytes as XML.
+    private fun projectionBody(parserMarkup: String): Element {
         val factory = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = true
             isExpandEntityReferences = false
@@ -375,31 +382,14 @@ internal object EpubContentSecurityPolicy {
         val document = factory.newDocumentBuilder().apply {
             setEntityResolver { _, _ -> InputSource(StringReader("")) }
         }.parse(InputSource(StringReader(parserMarkup)))
-        require((document.documentElement.localName ?: document.documentElement.nodeName).lowercase() == "html") {
-            "Publication XHTML root must be html"
-        }
-        val children = document.documentElement.childNodes
-        var heads = 0
-        var bodies = 0
-        for (index in 0 until children.length) {
-            val child = children.item(index)
-            val name = (child.localName ?: child.nodeName).lowercase()
-            if (name == "head") heads += 1
-            if (name == "body") bodies += 1
-        }
-        require(heads == 1 && bodies == 1) {
-            "Publication XHTML must contain one head and one body"
-        }
-        val body = (0 until children.length)
-            .map(children::item)
-            .filterIsInstance<Element>()
-            .single { localName(it) == "body" }
-        // WebView parses XHTML without the original DTD. Deliver the same entity-safe XML we validated.
-        return ValidatedMarkup(parserMarkup, body)
+        return document.getElementsByTagNameNS("*", "body").item(0) as Element
     }
 
     private fun requireSafeMarkup(markup: String, sourceByteCount: Long? = null): ReaderSanitizedMarkup =
-        when (val result = ReaderSafetyFacade().sanitizeMarkup(markup, sourceByteCount ?: -1L)) {
+        acceptedMarkup(ReaderSafetyFacade().sanitizeMarkup(markup, sourceByteCount ?: -1L))
+
+    private fun acceptedMarkup(result: ReaderSafetyMarkupResult): ReaderSanitizedMarkup =
+        when (result) {
             is ReaderSafetyMarkupAccepted -> result.value
             is ReaderSafetyMarkupRejected -> throw ReaderSafetyException(result.failure)
         }

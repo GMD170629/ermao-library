@@ -158,10 +158,10 @@ data class ReaderSafetyAudioProfile(
 )
 
 object ReaderSafetyPolicy {
-    const val schemaVersion: Int = 2
-    const val policyVersion: Int = 5
+    const val schemaVersion: Int = 3
+    const val policyVersion: Int = 6
     const val policyId: String = "shuku.reader-safety"
-    const val policyDigest: String = "3dc406a17303ec05476fddca6c161f2213494e8901ab00ffd145441428f5d79a"
+    const val policyDigest: String = "cf2c0b8659c64a2f4e027ce688953edf563350e107b6413e739452e94eba3f29"
 
     val implementationFailureCodes: List<ReaderSafetyErrorCode> = listOf(ReaderSafetyErrorCode.ENGINE_POLICY_ALGORITHM_UNSUPPORTED, ReaderSafetyErrorCode.PLATFORM_POLICY_ALGORITHM_UNSUPPORTED)
 
@@ -288,7 +288,7 @@ object ReaderSafetyPolicy {
 
     val reflowableProfile = ReaderSafetyReflowableProfile(
         externalDtdResolution = false,
-        xmlPreparation = mapOf("declarationAction" to "REMOVE_PARSER_DEPENDENCY", "externalEntityAction" to "LITERALIZE_REFERENCE", "recursiveEntityAction" to "LITERALIZE_REFERENCE", "unknownEntityAction" to "LITERALIZE_REFERENCE", "parameterEntityAction" to "LITERALIZE_REFERENCE", "internalTextEntityAction" to "BOUNDED_EXPANSION", "expansionLimitAction" to "LITERALIZE_REFERENCE"),
+        xmlPreparation = mapOf("epubContentAction" to "RECOVER_HTML_BEFORE_SANITIZATION", "declarationAction" to "REMOVE_PARSER_DEPENDENCY", "externalEntityAction" to "LITERALIZE_REFERENCE", "recursiveEntityAction" to "LITERALIZE_REFERENCE", "unknownEntityAction" to "LITERALIZE_REFERENCE", "parameterEntityAction" to "LITERALIZE_REFERENCE", "internalTextEntityAction" to "BOUNDED_EXPANSION", "expansionLimitAction" to "LITERALIZE_REFERENCE"),
         namedEntityCodepoints = mapOf(
             "AElig" to 198,
             "Aacute" to 193,

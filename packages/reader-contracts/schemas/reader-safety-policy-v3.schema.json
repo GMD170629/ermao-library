@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://shuku.local/contracts/reader-safety-policy-v2.schema.json",
-  "title": "Shuku Reader safety policy v2",
+  "$id": "https://shuku.local/contracts/reader-safety-policy-v3.schema.json",
+  "title": "Shuku Reader safety policy v3",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -21,10 +21,10 @@
   ],
   "properties": {
     "$schema": {
-      "const": "./schemas/reader-safety-policy-v2.schema.json"
+      "const": "./schemas/reader-safety-policy-v3.schema.json"
     },
     "schemaVersion": {
-      "const": 2
+      "const": 3
     },
     "policyId": {
       "const": "shuku.reader-safety"
@@ -505,6 +505,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
+            "epubContentAction",
             "declarationAction",
             "externalEntityAction",
             "recursiveEntityAction",
@@ -514,6 +515,9 @@
             "expansionLimitAction"
           ],
           "properties": {
+            "epubContentAction": {
+              "const": "RECOVER_HTML_BEFORE_SANITIZATION"
+            },
             "declarationAction": {
               "const": "REMOVE_PARSER_DEPENDENCY"
             },

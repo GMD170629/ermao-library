@@ -2,8 +2,8 @@
   "$schema": "../../schemas/reader-safety-fixture-manifest-v1.schema.json",
   "schemaVersion": 1,
   "policyId": "shuku.reader-safety",
-  "policyVersion": 5,
-  "policyDigest": "3dc406a17303ec05476fddca6c161f2213494e8901ab00ffd145441428f5d79a",
+  "policyVersion": 6,
+  "policyDigest": "cf2c0b8659c64a2f4e027ce688953edf563350e107b6413e739452e94eba3f29",
   "cases": [
     {
       "id": "safe-xhtml-11-http",

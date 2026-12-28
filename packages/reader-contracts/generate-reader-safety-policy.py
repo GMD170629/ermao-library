@@ -13,10 +13,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT_ROOT = ROOT / "packages/reader-contracts"
 SOURCE = CONTRACT_ROOT / "reader-safety-policy.json"
-SCHEMA = CONTRACT_ROOT / "schemas/reader-safety-policy-v2.schema.json"
+SCHEMA = CONTRACT_ROOT / "schemas/reader-safety-policy-v3.schema.json"
 FIXTURES = CONTRACT_ROOT / "fixtures/reader-safety-v2/manifest.json"
 FIXTURE_SCHEMA = CONTRACT_ROOT / "schemas/reader-safety-fixture-manifest-v1.schema.json"
-NORMALIZATION_V4_ROOT = CONTRACT_ROOT / "fixtures/normalization-v4"
+NORMALIZATION_V5_ROOT = CONTRACT_ROOT / "fixtures/normalization-v5"
 TS_TARGET = ROOT / "packages/reader-core/src/reader-safety-policy.generated.ts"
 KT_TARGET = ROOT / (
     "apps/mobile/shared/src/commonMain/kotlin/com/ermao/library/shared/"
@@ -111,10 +111,10 @@ def validate_policy(value: object) -> dict[str, object]:
 
     if not isinstance(value, dict) or set(value) != TOP_LEVEL_KEYS:
         raise ValueError("Reader safety policy has unexpected top-level fields")
-    if value["$schema"] != "./schemas/reader-safety-policy-v2.schema.json":
-        raise ValueError("Reader safety policy must reference the v2 schema")
-    if value["schemaVersion"] != 2:
-        raise ValueError("Reader safety policy schema version must be 2")
+    if value["$schema"] != "./schemas/reader-safety-policy-v3.schema.json":
+        raise ValueError("Reader safety policy must reference the v3 schema")
+    if value["schemaVersion"] != 3:
+        raise ValueError("Reader safety policy schema version must be 3")
     if type(value["policyVersion"]) is not int or value["policyVersion"] < 1:
         raise ValueError("Reader safety policy version must be a positive integer")
     if value["policyId"] != "shuku.reader-safety":
@@ -312,6 +312,7 @@ def validate_policy(value: object) -> dict[str, object]:
     ):
         raise ValueError("Content admission allowlists are prohibited")
     expected_xml = {
+        "epubContentAction": "RECOVER_HTML_BEFORE_SANITIZATION",
         "declarationAction": "REMOVE_PARSER_DEPENDENCY",
         "externalEntityAction": "LITERALIZE_REFERENCE",
         "recursiveEntityAction": "LITERALIZE_REFERENCE",
@@ -690,36 +691,36 @@ def validate_fixture_manifest(
     return value
 
 
-def validate_normalization_v4_fixture(
+def validate_normalization_v5_fixture(
     *, policy: Mapping[str, object], digest: str
 ) -> None:
-    """Protect the first policy-sanitized exact-location projection golden."""
+    """Protect the current policy-sanitized exact-location projection golden."""
 
-    projection_path = NORMALIZATION_V4_ROOT / "projection.json"
-    digest_path = NORMALIZATION_V4_ROOT / "projection.sha256"
-    chapter_path = NORMALIZATION_V4_ROOT / "chapter.xhtml"
+    projection_path = NORMALIZATION_V5_ROOT / "projection.json"
+    digest_path = NORMALIZATION_V5_ROOT / "projection.sha256"
+    chapter_path = NORMALIZATION_V5_ROOT / "chapter.xhtml"
     if (
         not projection_path.exists()
         or not digest_path.exists()
         or not chapter_path.exists()
     ):
-        raise ValueError("Reader safety normalization-v4 fixture is incomplete")
+        raise ValueError("Reader safety normalization-v5 fixture is incomplete")
     projection = json.loads(projection_path.read_text(encoding="utf-8"))
     projection_digest = (
         "sha256:"
         + hashlib.sha256(canonical_json(projection).encode("utf-8")).hexdigest()
     )
     if projection_digest != digest_path.read_text(encoding="utf-8").strip():
-        raise ValueError("Reader safety normalization-v4 projection hash is stale")
+        raise ValueError("Reader safety normalization-v5 projection hash is stale")
     if (
         projection.get("schemaVersion") != 3
-        or projection.get("normalization") != "shuku-epub-locator-dom-v4"
+        or projection.get("normalization") != "shuku-epub-locator-dom-v5"
         or projection.get("policyId") != policy["policyId"]
         or projection.get("policyVersion") != policy["policyVersion"]
         or projection.get("policyDigest") != digest
     ):
         raise ValueError(
-            "Reader safety normalization-v4 projection targets stale policy"
+            "Reader safety normalization-v5 projection targets stale policy"
         )
     elements = [
         element
@@ -730,7 +731,7 @@ def validate_normalization_v4_fixture(
     forbidden.update(policy["profiles"]["reflowable"]["svgSanitizedElements"])  # type: ignore[index]
     if any(element.get("localName") in forbidden for element in elements):
         raise ValueError(
-            "Reader safety normalization-v4 projection retains active content"
+            "Reader safety normalization-v5 projection retains active content"
         )
     chapter = chapter_path.read_text(encoding="utf-8")
     if "<!DOCTYPE" not in chapter:
@@ -1561,7 +1562,7 @@ def main() -> None:
     validate_fixture_manifest(
         json.loads(FIXTURES.read_text(encoding="utf-8")), policy=policy, digest=digest
     )
-    validate_normalization_v4_fixture(policy=policy, digest=digest)
+    validate_normalization_v5_fixture(policy=policy, digest=digest)
     write_or_check(TS_TARGET, render_typescript(policy, digest), check=args.check)
     write_or_check(KT_TARGET, render_kotlin(policy, digest), check=args.check)
     write_or_check(PY_TARGET, render_python(policy, digest), check=args.check)

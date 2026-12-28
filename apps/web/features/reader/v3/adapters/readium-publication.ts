@@ -23,6 +23,7 @@ import {
   authoredUriDisposition,
   preflightReflowableXml,
   ReaderSafetyPolicyError,
+  rejectReaderSafety,
   rewriteAuthoredDocumentReferences,
   sanitizeAuthoredCss,
   sanitizeAuthoredMarkup
@@ -139,7 +140,7 @@ function chapterXmlEvents(
 }
 
 async function parseEpubNavigationWithChapterCore(
-  document: XMLDocument,
+  document: Document,
   sourcePath: string,
   knownManifestPaths: ReadonlySet<string>,
   format: 'epub-nav' | 'epub-ncx'
@@ -318,13 +319,33 @@ async function rewriteCssUrls(
   });
 }
 
+function parseEpubContent(source: string, required: boolean): Document {
+  const prepared = preflightReflowableXml(source.trimStart());
+  if (!prepared.trim()) {
+    rejectReaderSafety(required
+      ? READER_SAFETY_RULE_IDS.REFLOWABLE_REQUIRED_READING_ORDER_MARKUP
+      : READER_SAFETY_RULE_IDS.REFLOWABLE_OPTIONAL_RESOURCE_FAILURE);
+  }
+  // Preserve XML namespaces, CDATA and self-closing non-void elements when possible.
+  // A syntax error never constitutes evidence of archive corruption.
+  const xml = new DOMParser().parseFromString(prepared, 'application/xml');
+  if (!xml.querySelector('parsererror')) return xml;
+
+  // Parse in a document without a browsing context. Never attach authored nodes
+  // or let the active document fetch images/frames before security filtering.
+  const inert = xml.implementation.createHTMLDocument('');
+  inert.doctype?.remove();
+  inert.documentElement.innerHTML = prepared;
+  return inert;
+}
+
 async function sanitizeEpubDocument(
   bytes: Uint8Array,
   href: string,
-  assetUrl: (path: string) => Promise<string | null>
+  assetUrl: (path: string) => Promise<string | null>,
+  required: boolean
 ): Promise<{ bytes: Uint8Array; positionLength: number }> {
-  const source = decodeXml(bytes, true);
-  const document = parseXml(source, 'PUBLICATION_MARKUP_INVALID');
+  const document = parseEpubContent(decodeXml(bytes, required), required);
   sanitizeAuthoredMarkup(document);
   await rewriteAuthoredDocumentReferences(document, async (raw) => {
     const resolved = resolveArchivePath(href, raw, true);
@@ -414,11 +435,11 @@ async function openEpub(
       const navEntry = byPath.get(navItem.path);
       if (navEntry) {
         try {
-          const nav = parseXml(
+          const nav = parseEpubContent(
             decodeXml(await readZipEntry(navEntry, signal, false), false),
-            'PUBLICATION_STRUCTURE_INVALID',
             false
           );
+          sanitizeAuthoredMarkup(nav);
           readEpubDirectory(nav, navItem.path, knownManifestPaths, directory);
           epub3Toc = await parseEpubNavigationWithChapterCore(
             nav,
@@ -512,7 +533,7 @@ async function openEpub(
         const nextAncestors = new Set(ancestors);
         nextAncestors.add(path);
         if (item.type === 'application/xhtml+xml' || item.type === 'text/html') {
-          return (await sanitizeEpubDocument(bytes, path, (raw) => assetUrl(raw, nextAncestors))).bytes;
+          return (await sanitizeEpubDocument(bytes, path, (raw) => assetUrl(raw, nextAncestors), false)).bytes;
         }
         if (item.type === 'text/css') {
           let source: string;
@@ -560,7 +581,7 @@ async function openEpub(
       if (!item) continue;
       const entry = required(item.path);
       const chapter = chapters.get(item.path)
-        ?? await sanitizeEpubDocument(await readZipEntry(entry, signal, true), item.path, assetUrl);
+        ?? await sanitizeEpubDocument(await readZipEntry(entry, signal, true), item.path, assetUrl, true);
       chapters.set(item.path, chapter);
       readingOrder.push({
         href: item.path,

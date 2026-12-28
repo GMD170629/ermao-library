@@ -7,7 +7,7 @@
   "required": ["schemaVersion", "normalization", "policyId", "policyVersion", "policyDigest", "readingOrder"],
   "properties": {
     "schemaVersion": {"const": 3},
-    "normalization": {"type": "string", "pattern": "^shuku-[a-z0-9+.-]+-v3$", "maxLength": 256},
+    "normalization": {"type": "string", "pattern": "^(shuku-[a-z0-9+.-]+-v3|shuku-epub-locator-dom-v[45])$", "maxLength": 256},
     "policyId": {"const": "shuku.reader-safety"},
     "policyVersion": {"type": "integer", "minimum": 1},
     "policyDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},

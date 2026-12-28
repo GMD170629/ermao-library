@@ -39,6 +39,28 @@ sealed interface ReaderSafetyMarkupResult {
  * parser and renderer adapters; declaration, body, URI, and CSS findings are decided here.
  */
 class ReaderSafetyFacade {
+    /** Prepare entities before inert HTML parsing, then sanitize the recovered tree
+     * before either native renderer can receive it. Never repackage the source. */
+    fun sanitizeEpubContent(
+        markup: String,
+        sourceByteCount: Long,
+        recoverHtml: (String) -> String?,
+    ): ReaderSafetyMarkupResult {
+        if (ReaderSafetyPolicy.reflowableProfile.xmlPreparation["epubContentAction"] !=
+            "RECOVER_HTML_BEFORE_SANITIZATION"
+        ) {
+            val failure = platformFailureFor(ReaderSafetyRuleId.REFLOWABLE_PREPARE_XML)
+            return ReaderSafetyMarkupResult.Rejected(ReaderSafetyFailure(failure.ruleId, failure.errorCode))
+        }
+        val source = when (val result = prepareXmlMarkup(markup, sourceByteCount)) {
+            is ReaderSafetyMarkupResult.Accepted -> result.value.parserMarkup
+            is ReaderSafetyMarkupResult.Rejected -> return result
+        }
+        val recovered = recoverHtml(source)
+            ?: return rejected(ReaderSafetyRuleId.REFLOWABLE_REQUIRED_READING_ORDER_MARKUP)
+        return sanitizeMarkup(recovered, sourceByteCount)
+    }
+
     fun sanitizeMarkup(markup: String, sourceByteCount: Long = -1L): ReaderSafetyMarkupResult {
         val prepared = when (val result = prepareXmlMarkup(markup, sourceByteCount)) {
             is ReaderSafetyMarkupResult.Accepted -> result.value

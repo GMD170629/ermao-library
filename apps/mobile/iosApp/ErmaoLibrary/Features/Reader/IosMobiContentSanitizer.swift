@@ -1,5 +1,6 @@
 import Foundation
 import CoreFoundation
+import SwiftSoup
 @preconcurrency import ErmaoShared
 
 enum IosPublicationSecurityError: Error, Sendable {
@@ -77,6 +78,13 @@ enum IosPublicationSecurityPolicy {
         let markup = try decode(data)
         let facade = ErmaoShared.ReaderSafetyFacade()
         let sanitized = try sanitizedMarkup(facade: facade, source: markup, sourceByteCount: Int64(data.count))
+        return try decorateSanitized(facade: facade, sanitized: sanitized)
+    }
+
+    private static func decorateSanitized(
+        facade: ErmaoShared.ReaderSafetyFacade,
+        sanitized: ErmaoShared.ReaderSanitizedMarkup
+    ) throws -> Data {
         // WebKit receives XHTML without its original DTD. Use the same numeric
         // character references as the locator parser, including authored &nbsp;.
         guard let decorated = facade.decorateSanitizedHead(
@@ -110,7 +118,22 @@ enum IosPublicationSecurityPolicy {
         case normalizedMediaType == "text/css":
             return try sanitizedCss(facade: facade, source: markup, sourceByteCount: Int64(data.count))
         case root == "html" || normalizedMediaType == "application/xhtml+xml" || normalizedMediaType == "text/html":
-            return try decorate(data: data)
+            var parserFailure: Error?
+            let result = facade.sanitizeEpubContent(markup: markup, sourceByteCount: Int64(data.count)) { source in
+                do {
+                    // Force HTML recovery even when the EPUB includes an XML declaration.
+                    let document = try SwiftSoup.parseHTML(source)
+                    _ = document.outputSettings().syntax(syntax: .xml).escapeMode(.xhtml).prettyPrint(pretty: false)
+                    guard let html = try document.getElementsByTag("html").first() else { return nil }
+                    try html.attr("xmlns", "http://www.w3.org/1999/xhtml")
+                    return try html.outerHtml()
+                } catch {
+                    parserFailure = error
+                    return nil
+                }
+            }
+            if let parserFailure { throw parserFailure }
+            return try decorateSanitized(facade: facade, sanitized: acceptedMarkup(result))
         case root == "svg" || normalizedMediaType == "image/svg+xml":
             let sanitized = try sanitizedMarkup(
                 facade: facade,
@@ -145,7 +168,12 @@ enum IosPublicationSecurityPolicy {
         source: String,
         sourceByteCount: Int64
     ) throws -> ErmaoShared.ReaderSanitizedMarkup {
-        let result = facade.sanitizeMarkup(markup: source, sourceByteCount: sourceByteCount)
+        try acceptedMarkup(facade.sanitizeMarkup(markup: source, sourceByteCount: sourceByteCount))
+    }
+
+    private static func acceptedMarkup(
+        _ result: ErmaoShared.ReaderSafetyMarkupResult
+    ) throws -> ErmaoShared.ReaderSanitizedMarkup {
         if let accepted = result as? ErmaoShared.ReaderSafetyMarkupResultAccepted {
             return accepted.value
         }
