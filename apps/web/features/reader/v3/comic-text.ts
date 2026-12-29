@@ -13,7 +13,10 @@ export function translationTarget(source: ComicLanguage, locale: string): ComicL
 const data = { 'zh-CN': 'chi_sim', 'zh-TW': 'chi_tra', ja: 'jpn', ko: 'kor', en: 'eng' };
 
 export async function recognizeComicText(image: HTMLImageElement, region: Region | undefined, source: ComicLanguage, signal: AbortSignal) {
-  const { createWorker, OEM, PSM } = await import('tesseract.js');
+  // Both reader routes render on the server. Keep Tesseract's Node worker out of their standalone traces.
+  const ocr = typeof window === 'undefined' ? null : await import('tesseract.js');
+  if (!ocr) throw new Error('OCR_BROWSER_REQUIRED');
+  const { createWorker, OEM, PSM } = ocr;
   signal.throwIfAborted();
   const area = region ?? { left: 0, right: 1, top: 0, bottom: 1 };
   const x = Math.floor(area.left * image.naturalWidth);
