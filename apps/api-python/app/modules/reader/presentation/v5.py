@@ -18,12 +18,17 @@ from pathlib import Path
 from typing import Annotated, Literal, Never, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, Header, Query, Request, Response, UploadFile
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
 from app.api.typed_route import TypedContractRoute
-from app.bootstrap.media import media_page_index, media_resource_query, media_streaming
+from app.bootstrap.media import (
+    media_page_index,
+    media_resource_query,
+    media_streaming,
+    pdf_page_text,
+)
 from app.contracts.http_errors import ErrorResponses
 from app.contracts.publication_sources import PublicationAccessScope
 from app.contracts.reader_safety_policy_generated import (
@@ -38,6 +43,12 @@ from app.core.config import Settings, get_settings
 from app.core.exception_diagnostics import capture_exception, record_exception
 from app.db.session import get_db
 from app.models.auth import User
+from app.modules.media.public import (
+    PdfAssetVersionChanged,
+    PdfPageTextNotFound,
+    PdfTextPageTooLong,
+    PdfTextUnavailable,
+)
 from app.modules.publications.public import (
     PublicationCorruptError,
     PublicationNotFoundError,
@@ -129,6 +140,9 @@ from app.modules.reader.presentation.v5_schemas import (
     ReaderV5MutationReuseError,
     ReaderV5NotFoundError,
     ReaderV5Page,
+    ReaderV5PdfPageTextData,
+    ReaderV5PdfPageTextResponse,
+    ReaderV5PdfVersionError,
     ReaderV5Playback,
     ReaderV5Position,
     ReaderV5ProgressPut,
@@ -412,6 +426,65 @@ def _raise_publication_error(error: Exception) -> Never:
             )
         ) from error
     raise error
+
+
+@router.get(
+    "/resources/{resource_id}/pdf/pages/{page_index}/text",
+    response_model=ReaderV5PdfPageTextResponse,
+)
+def reader_pdf_page_text_v5(
+    resource_id: str,
+    page_index: int,
+    request: Request,
+    db: DatabaseSession,
+    settings: ApplicationSettings,
+    asset_id: Annotated[str, Query(alias="assetId", min_length=1)],
+    max_units: Annotated[int, Query(alias="maxUnits", ge=1)],
+    version: Annotated[
+        str, Header(alias="X-Asset-Version", pattern=r"^[0-9]+:[0-9]+$")
+    ],
+) -> Annotated[
+    ReaderV5PdfPageTextResponse,
+    ErrorResponses(
+        ReaderV5UnauthorizedError,
+        ReaderV5NotFoundError,
+        ReaderV5PdfVersionError,
+        ReaderV5ValidationError,
+    ),
+]:
+    user = _current_user(db, request, settings)
+    try:
+        page = pdf_page_text(db).execute(
+            actor=authorization_context(db, user),
+            resource_id=resource_id,
+            asset_id=asset_id,
+            page_index=page_index,
+            expected_version=version,
+            max_units=max_units,
+        )
+    except PdfPageTextNotFound as error:
+        capture_exception(error, persist=False)
+        raise _not_found() from error
+    except PdfAssetVersionChanged as error:
+        capture_exception(error, persist=False)
+        raise ReaderV5PdfVersionError(
+            ReaderV5ErrorBody(message="原文件版本已变更", code="ASSET_VERSION_CHANGED")
+        ) from error
+    except PdfTextPageTooLong as error:
+        capture_exception(error, persist=False)
+        raise ReaderV5ValidationError(
+            ReaderV5ErrorBody(
+                message="本页文字超过客户端容量", code="PDF_TEXT_PAGE_TOO_LONG"
+            )
+        ) from error
+    except PdfTextUnavailable as error:
+        capture_exception(error, persist=False)
+        raise ReaderV5ValidationError(
+            ReaderV5ErrorBody(message="无法读取 PDF 页面", code="PDF_INVALID")
+        ) from error
+    return ReaderV5PdfPageTextResponse(
+        ok=True, data=ReaderV5PdfPageTextData(text=page.text, boxes=page.boxes)
+    )
 
 
 @router.get(

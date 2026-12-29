@@ -42,6 +42,7 @@ from app.infrastructure.comic_archives import (
     open_comic_archive,
 )
 from app.infrastructure.comic_images import needs_portable_image, portable_comic_image
+from app.modules.media.infrastructure.original_file import asset_version, open_original
 from app.schemas.responses import fail
 
 logger = logging.getLogger(__name__)
@@ -97,27 +98,16 @@ def _read_regular_file(
     resolved = _revalidate_regular_file(path)
     if resolved is None:
         return None
-    open_flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
-    open_flags |= getattr(os, "O_NOFOLLOW", 0)
-    handle = None
-    descriptor: int | None = None
     try:
-        descriptor = os.open(resolved, open_flags)
-        handle = os.fdopen(descriptor, "rb")
-        descriptor = None
-        stat_result = os.fstat(handle.fileno())
-        if not stat_module.S_ISREG(stat_result.st_mode):
-            return None
-        return resolved, stat_result, handle.read()
+        with open_original(resolved) as handle:
+            stat_result = os.fstat(handle.fileno())
+            if not stat_module.S_ISREG(stat_result.st_mode):
+                return None
+            return resolved, stat_result, handle.read()
     except OSError as error:
         capture_exception(error, persist=False)
         record_exception(logging.getLogger(__name__), "modules.media.infrastructure.http_streaming._read_regular_file.failed", error)
         return None
-    finally:
-        if handle is not None:
-            handle.close()
-        elif descriptor is not None:
-            os.close(descriptor)
 
 
 def _stored_path(
@@ -751,11 +741,8 @@ def _file_response(
         # checked path without following a final symlink and stream this file
         # descriptor, so a replacement symlink cannot redirect the response
         # between validation and the first read.
-        open_flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
-        open_flags |= getattr(os, "O_NOFOLLOW", 0)
         try:
-            descriptor = os.open(path, open_flags)
-            handle = os.fdopen(descriptor, "rb")
+            handle = open_original(path)
             stat = os.fstat(handle.fileno())
         except OSError as _caught_error:
             capture_exception(_caught_error)
@@ -789,7 +776,7 @@ def _file_response(
             stat.st_mtime_ns,
             f"user:{user_id}:path:{path}:ctime:{stat.st_ctime_ns}",
         )
-    version = f"{stat.st_size}:{stat.st_mtime_ns // 1_000_000}"
+    version = asset_version(stat)
     headers["X-Asset-Version"] = version
     expected_version = request.headers.get("x-asset-version")
     if expected_version is not None and expected_version != version:

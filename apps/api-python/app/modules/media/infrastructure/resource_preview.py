@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import logging
 from pathlib import Path
 
 from sqlalchemy import false, select, true
@@ -11,9 +10,9 @@ from sqlalchemy.orm import Session
 
 from app.contracts.comic_formats import COMIC_ARCHIVE_FORMATS
 from app.core.config import Settings
-from app.core.exception_diagnostics import capture_exception, record_exception
 from app.core.library_lifecycle import active_library
 from app.core.natural_sort import natural_sort_key
+from app.db.session import release_read_transaction
 from app.models import (
     Library,
     LibraryReadableResource,
@@ -26,6 +25,7 @@ from app.modules.media.application.resource_preview import (
     ResourcePreviewData,
     ResourcePreviewNotFoundError,
 )
+from app.modules.media.infrastructure.original_file import safe_source_path
 from app.modules.media.infrastructure.page_image import (
     PREVIEW_MAX_EDGE,
     PREVIEW_WEBP_QUALITY,
@@ -83,8 +83,8 @@ class FilesystemResourcePreview:
         resource_id: str,
         page_index: int,
     ) -> PageImageSource:
-        resource = self._db.scalar(
-            select(LibraryReadableResource).where(
+        source_format = self._db.scalar(
+            select(LibraryReadableResource.format).where(
                 LibraryReadableResource.id == resource_id,
                 active_library(LibraryReadableResource.library_id),
                 LibraryReadableResource.enablement_state == "ENABLED",
@@ -98,9 +98,9 @@ class FilesystemResourcePreview:
                 ),
             )
         )
-        if resource is None:
+        if source_format is None:
             raise ResourcePreviewNotFoundError
-        resource_format = resource.format.strip().upper()
+        resource_format = source_format.strip().upper()
         if resource_format == "PDF":
             asset = self._asset_source(resource_id, roles={"PRIMARY"})
             if asset is None:
@@ -114,7 +114,7 @@ class FilesystemResourcePreview:
             source = index.source_for(unit.asset_id) if unit is not None else None
             if unit is None or source is None:
                 raise ResourcePreviewNotFoundError
-            path = self._safe_source_path(source.source_root, source.path)
+            path = safe_source_path(source.source_root, source.path)
             if path is None:
                 raise ResourcePreviewNotFoundError
             return PageImageSource(resource_format, path, unit.href)
@@ -138,7 +138,6 @@ class FilesystemResourcePreview:
             select(
                 LibrarySourceNode.relative_path,
                 LibrarySourceNode.name,
-                LibraryResourceAsset.sort_key,
                 Library.root_path,
                 LibraryResourceAsset.id,
             )
@@ -155,6 +154,7 @@ class FilesystemResourcePreview:
                 LibrarySourceNode.physical_kind == "REGULAR_FILE",
             )
         ).all()
+        release_read_transaction(self._db)
         ordered = sorted(
             rows,
             key=lambda row: (
@@ -164,25 +164,10 @@ class FilesystemResourcePreview:
         )
         sources: list[tuple[Path, str]] = []
         for row in ordered:
-            path = self._safe_source_path(str(row.root_path), str(row.relative_path))
+            path = safe_source_path(str(row.root_path), str(row.relative_path))
             if path is not None:
                 sources.append((path, str(row.name)))
         return sources
-
-    @staticmethod
-    def _safe_source_path(root_value: str, relative_value: str) -> Path | None:
-        try:
-            root = Path(root_value).expanduser().resolve(strict=True)
-            candidate = root.joinpath(*Path(relative_value).parts)
-            resolved = candidate.resolve(strict=True)
-            resolved.relative_to(root)
-        except (OSError, ValueError) as error:
-            capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.media.infrastructure.resource_preview._safe_source_path.failed", error)
-            return None
-        if resolved != candidate or not resolved.is_file():
-            return None
-        return resolved
 
 
 __all__ = ["FilesystemResourcePreview", "ResourcePreviewRenderCoordinator"]

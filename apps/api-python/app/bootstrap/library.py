@@ -9,7 +9,11 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.bootstrap.media import build_cover_url_resolver, resource_page_index_query
+from app.bootstrap.media import (
+    build_cover_url_resolver,
+    resource_page_index_query,
+    resource_preview_render_coordinator,
+)
 from app.bootstrap.reader import reader_v5_library_queries
 from app.core.authorization import AuthorizationContext
 from app.core.config import Settings
@@ -417,6 +421,7 @@ def resource_details(
             user_id,
             reader_queries=reader_v5_library_queries(db),
             page_index=resource_page_index_query(db),
+            pdf_render_slot=resource_preview_render_coordinator.pdf_render_slot,
         ),
         navigation,
     )

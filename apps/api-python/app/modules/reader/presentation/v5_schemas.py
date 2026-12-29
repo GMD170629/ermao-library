@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from typing import TYPE_CHECKING, Literal, TypeAlias
+from typing import TYPE_CHECKING, Annotated, Literal, TypeAlias
 from uuid import UUID
 
 from fastapi.responses import Response
@@ -245,6 +245,28 @@ class ReaderV5BootstrapResponse(ReaderV5WireModel):
     data: ReaderV5BootstrapData
 
 
+_PdfCoordinate: TypeAlias = Annotated[float, Field(ge=0.0, le=1.0)]
+_PdfTextBox: TypeAlias = Annotated[
+    tuple[_PdfCoordinate, ...], Field(min_length=4, max_length=4)
+]
+
+
+class ReaderV5PdfPageTextData(ReaderV5WireModel):
+    """One normalized [left, top, right, bottom] box per Unicode scalar.
+
+    Origin is the top left of the full page after its intrinsic rotation.
+    Characters without a visible box, including line breaks, use null.
+    """
+
+    text: str
+    boxes: tuple[_PdfTextBox | None, ...]
+
+
+class ReaderV5PdfPageTextResponse(ReaderV5WireModel):
+    ok: Literal[True]
+    data: ReaderV5PdfPageTextData
+
+
 class ReaderV5ErrorBody(ReaderV5WireModel):
     message: str = Field(min_length=1, max_length=4096)
     code: str | None = None
@@ -266,6 +288,11 @@ class ReaderV5NotFoundError(HttpContractError[ReaderV5ErrorBody]):
 
 
 class ReaderV5BookmarksChangedError(HttpContractError[ReaderV5ErrorBody]):
+    status_code = 412
+    body_model = ReaderV5ErrorBody
+
+
+class ReaderV5PdfVersionError(HttpContractError[ReaderV5ErrorBody]):
     status_code = 412
     body_model = ReaderV5ErrorBody
 
@@ -296,6 +323,9 @@ __all__ = [
     "ReaderV5MutationReuseError",
     "ReaderV5NotFoundError",
     "ReaderV5Page",
+    "ReaderV5PdfPageTextData",
+    "ReaderV5PdfPageTextResponse",
+    "ReaderV5PdfVersionError",
     "ReaderV5Playback",
     "ReaderV5Position",
     "ReaderV5Presentation",

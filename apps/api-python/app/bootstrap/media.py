@@ -5,6 +5,7 @@ from functools import partial
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
+from app.db.session import release_read_transaction
 from app.modules.library.application.book_covers import ResolveBookCoverCandidates
 from app.modules.library.infrastructure.book_covers import SqlAlchemyBookCoverQueries
 from app.modules.media.application.page_index import (
@@ -12,6 +13,7 @@ from app.modules.media.application.page_index import (
     ResolvedResourcePageIndex,
     ResourcePageIndexProjection,
 )
+from app.modules.media.application.pdf_text import GetPdfPageText
 from app.modules.media.application.resource_preview import GetResourcePreview
 from app.modules.media.application.resource_query import MediaResourceQuery
 from app.modules.media.infrastructure import http_streaming as media_streaming
@@ -25,6 +27,10 @@ from app.modules.media.infrastructure.page_index import (
     get_resource_asset,
     list_page_units_for_resource,
     load_read_only_page_index_projection,
+)
+from app.modules.media.infrastructure.pdf_text import (
+    PdfiumPageTextReader,
+    SqlAlchemyPdfTextSources,
 )
 from app.modules.media.infrastructure.resource_preview import (
     FilesystemResourcePreview,
@@ -80,6 +86,14 @@ def media_resource_query(db: Session) -> MediaResourceQuery:
     return MediaResourceQuery(SqlAlchemyMediaResourceRepository(db))
 
 
+def pdf_page_text(db: Session) -> GetPdfPageText:
+    return GetPdfPageText(
+        SqlAlchemyPdfTextSources(db),
+        PdfiumPageTextReader(resource_preview_render_coordinator),
+        partial(release_read_transaction, db),
+    )
+
+
 def resource_preview(db: Session, settings: Settings) -> GetResourcePreview:
     return GetResourcePreview(
         FilesystemResourcePreview(
@@ -102,9 +116,11 @@ __all__ = [
     "media_page_index",
     "media_resource_query",
     "media_streaming",
+    "pdf_page_text",
     "resolve_read_only_resource_page_index",
     "resource_preview",
     "resource_preview_cache",
+    "resource_preview_render_coordinator",
 ]
 
 

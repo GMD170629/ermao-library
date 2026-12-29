@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
+from contextlib import AbstractContextManager, closing
 from importlib import import_module
 from typing import Protocol, cast
 
@@ -19,6 +21,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.contracts.library_navigation import navigation_entry_id
 from app.core.exception_diagnostics import capture_exception, record_exception
 from app.core.library_lifecycle import active_library
+from app.db.session import release_read_transaction
 from app.models import (
     Library,
     LibraryReadableResource,
@@ -64,11 +67,13 @@ class SqlAlchemyResourceDetailQueries:
         *,
         reader_queries: ReaderV5LibraryPresentationQueryPort,
         page_index: ResourcePageIndexQuery,
+        pdf_render_slot: Callable[[], AbstractContextManager[None]],
     ) -> None:
         self._db = db
         self._user_id = user_id
         self._reader_queries = reader_queries
         self._page_index = page_index
+        self._pdf_render_slot = pdf_render_slot
 
     def list_comic_pages(
         self, *, resource_id: str, limit: int, offset: int
@@ -288,14 +293,15 @@ class SqlAlchemyResourceDetailQueries:
         ).one_or_none()
         if row is None:
             return None
+        release_read_transaction(self._db)
         path = resolve_existing_library_file(str(row.root_path), str(row.relative_path))
         if path is None:
             return None
-        document: _PdfDocument | None = None
         try:
-            pdfium = cast(_PdfiumModule, import_module("pypdfium2"))
-            document = pdfium.PdfDocument(str(path))
-            return max(0, len(document))
+            with self._pdf_render_slot():
+                pdfium = cast(_PdfiumModule, import_module("pypdfium2"))
+                with closing(pdfium.PdfDocument(str(path))) as document:
+                    return max(0, len(document))
         except (OSError, RuntimeError, TypeError, ValueError) as error:
             capture_exception(error, persist=False)
             record_exception(
@@ -304,9 +310,6 @@ class SqlAlchemyResourceDetailQueries:
                 error,
             )
             return None
-        finally:
-            if document is not None:
-                document.close()
 
     def resolve_current_chapter(
         self,

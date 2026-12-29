@@ -334,7 +334,11 @@ def create_app(
             )
         if not _requires_system_manager(request.url.path, request.method):
             response = await call_next(request)
-            if request.url.path.startswith(("/api/auth/pair/", "/api/auth/fnos/")):
+            if (
+                request.url.path.startswith(("/api/auth/pair/", "/api/auth/fnos/"))
+                or getattr(request.scope.get("route"), "name", None)
+                == "reader_pdf_page_text_v5"
+            ):
                 response.headers["Cache-Control"] = "no-store"
             return (
                 _vary_api_response_by_cookie(response)

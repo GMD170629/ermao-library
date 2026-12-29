@@ -10,10 +10,20 @@ from app.modules.media.application.page_index import (
     ResourcePageSource,
     ResourcePageUnit,
 )
+from app.modules.media.application.pdf_text import (
+    PdfAssetVersionChanged,
+    PdfPageTextNotFound,
+    PdfTextPageTooLong,
+    PdfTextUnavailable,
+)
 
 __all__ = [
     "CoverUrlResolver",
     "FirstPageCoverPort",
+    "PdfAssetVersionChanged",
+    "PdfPageTextNotFound",
+    "PdfTextPageTooLong",
+    "PdfTextUnavailable",
     "ReadOnlyResourcePageIndex",
     "ResolvedResourcePageIndex",
     "ResourcePageIndexProjection",
