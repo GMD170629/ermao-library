@@ -224,6 +224,7 @@ internal class ComicNavigatorFragment : Fragment() {
     val currentProgress: Double
         get() = _presentation.value?.progress ?: 0.0
     private var pageOffset = 0.0
+    private var restoringOffset = false
     private var scrollPosition: ComicScrollPosition? = null
     private val _currentLocation = MutableStateFlow<ReaderLocation?>(null)
     val currentLocation: StateFlow<ReaderLocation?> = _currentLocation.asStateFlow()
@@ -257,6 +258,7 @@ internal class ComicNavigatorFragment : Fragment() {
         this.pages = pages
         focusedPageIndex = initialPageIndex.coerceIn(0, pages.lastIndex)
         pageOffset = initialOffset
+        restoringOffset = initialOffset > 0
         this.onError = onError
         this.onUnhandledTap = onUnhandledTap
         this.actions = actions
@@ -298,6 +300,7 @@ internal class ComicNavigatorFragment : Fragment() {
         val current = checkNotNull(runtime) { "Comic navigator is not configured" }
         if (preferenceState.value.comic.flow != preferences.comic.flow) {
             pageOffset = 0.0
+            restoringOffset = false
             scrollPosition = null
         }
         val old = preferenceState.value.comic
@@ -413,6 +416,7 @@ internal class ComicNavigatorFragment : Fragment() {
         focusedPageIndex = result.plan.currentPageIndex
         if (guide.value != null) guide.value = ComicGuidedPage(focusedPageIndex, if (last) -1 else 0)
         pageOffset = nextOffset
+        restoringOffset = nextOffset > 0
         publishPlan(result.plan, animated, navigate = true)
         return true
     }
@@ -458,6 +462,7 @@ internal class ComicNavigatorFragment : Fragment() {
     private fun recordScroll(index: Int, position: ComicScrollPosition, userScroll: Boolean) {
         if (guide.value != null) return
         if (userScroll) {
+            restoringOffset = false
             scrollPosition = position
             onVisibleUnit(index, position.withinPage)
         }
@@ -788,7 +793,7 @@ internal class ComicNavigatorFragment : Fragment() {
                 active = item.moving
                 if (userScroll) restoredHeight = item.height
                 val offset = fragment.pageOffset
-                if (!userScroll && item.index == fragment.focusedPageIndex && item.height != restoredHeight &&
+                if (fragment.restoringOffset && !userScroll && item.index == fragment.focusedPageIndex && item.height != restoredHeight &&
                     item.height > item.viewport && offset > 0.0
                 ) {
                     restoredHeight = item.height

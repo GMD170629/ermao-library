@@ -1930,6 +1930,30 @@ test('comic vertical pager, nine-zone taps, image filters and pause-on-touch aut
   await expect(comicButton(page, '开始滚屏')).toBeVisible();
 });
 
+test('comic strip keeps the visible pixels when a delayed image replaces a taller placeholder', async ({ page }) => {
+  const { releaseSecondPage } = await installRoutes(page, 4);
+  const metadata = manifest(4);
+  metadata.data.readingOrder[1].height = 960;
+  await page.route('**/comic/manifest*', (route) => route.fulfill({ json: metadata }));
+  await page.addInitScript(() => localStorage.setItem('shuku:reader:device-defaults:user-e2e', JSON.stringify({
+    schemaVersion: 6, comic: { flow: 'scrolled' }
+  })));
+  await page.setViewportSize({ width: 402, height: 860 });
+  await page.goto('/reader/comic-resource');
+  const stream = page.locator('[data-comic-continuous="true"]');
+  const second = stream.locator('[data-comic-continuous-page="1"]');
+  await expect(stream.locator('[data-comic-continuous-page="0"]')).toHaveAttribute('data-comic-continuous-loaded', 'true');
+  const before = await second.evaluate((node) => {
+    node.parentElement!.scrollTop = node.offsetTop + 120;
+    return node.offsetHeight;
+  });
+  await expect(stream).toHaveAttribute('data-comic-continuous-current', '1');
+  releaseSecondPage();
+  await expect(second).toHaveAttribute('data-comic-continuous-loaded', 'true');
+  expect(await second.evaluate((node) => node.offsetHeight)).toBeLessThan(before);
+  expect(await second.evaluate((node) => node.parentElement!.scrollTop - node.offsetTop)).toBe(120);
+});
+
 test('comic strip margins and automatic scrolling retain a screen overlap and reading line', async ({ page }) => {
   const { releaseSecondPage } = await installRoutes(page, 2);
   releaseSecondPage();

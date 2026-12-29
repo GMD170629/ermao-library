@@ -63,8 +63,8 @@ export class ComicContinuousController {
   private currentPage = 0;
   private programmaticTop: number | null = null;
   private currentOffset = 0;
-  private visualOffset = 0;
-  private restoring = false;
+  private viewportPage?: HTMLElement;
+  private viewportPageTop = 0;
   private marker?: HTMLDivElement;
   private markerTimer?: ReturnType<typeof setTimeout>;
   private autoRemainder = 0;
@@ -131,6 +131,7 @@ export class ComicContinuousController {
       // Release the strip as soon as a different physical page is selected.
       if (guidedPage === this.currentPage) return;
       for (const slot of this.slots.values()) releaseComicImage(slot.image);
+      this.viewportPage = undefined;
       this.slots.clear();
       this.root.replaceChildren();
       this.preloadObserver?.disconnect();
@@ -169,7 +170,13 @@ export class ComicContinuousController {
       if (!slot.loaded) slot.element.style.minHeight = `${pageHeight(page, availableWidth, viewportHeight)}px`;
       if (slot.element.parentElement !== this.root) this.root.append(slot.element);
     });
-    if (!hadSlots || widthChanged || previousHeight !== anchor?.offsetHeight || previousTop !== anchor?.offsetTop) {
+    if (!hadSlots || widthChanged) {
+      this.scrollToPage(view.currentPage, view.offset ?? 0);
+    } else if (previousHeight !== anchor?.offsetHeight || previousTop !== anchor?.offsetTop) {
+      if (this.programmaticTop === null || this.root.scrollTop !== this.programmaticTop) {
+        this.preserveViewport();
+        return;
+      }
       this.scrollToPage(view.currentPage, view.offset ?? 0);
     }
   }
@@ -179,8 +186,6 @@ export class ComicContinuousController {
     if (!target) return;
     this.currentPage = page;
     this.currentOffset = offsetRatio;
-    this.visualOffset = offsetRatio;
-    this.restoring = true;
     this.root.dataset.comicContinuousCurrent = String(page);
     const image = this.slots.get(page)?.image;
     if (image?.dataset.comicUrl) {
@@ -190,14 +195,22 @@ export class ComicContinuousController {
   }
 
   private alignReadingLine(target: HTMLElement) {
-    // A native backwards turn can target the end (1.0) before the previous image is measured.
-    // Align its bottom edge with the viewport, while retaining negative offsets between images.
-    const requested = this.visualOffset * target.offsetHeight;
+    // A backwards turn may request the bottom before the image is measured.
     const extent = Math.max(0, target.offsetHeight - this.root.clientHeight);
-    const offset = this.restoring ? Math.min(requested, extent) : requested;
-    this.root.scrollTop = Math.max(0, target.offsetTop + offset);
+    const offset = Math.min(this.currentOffset * target.offsetHeight, extent);
+    const top = Math.max(0, target.offsetTop + offset);
+    if (this.root.scrollTop !== top) this.root.scrollTop = top;
     this.programmaticTop = this.root.scrollTop;
-    this.restoring = true;
+    this.viewportPage = target;
+    this.viewportPageTop = target.offsetTop;
+  }
+
+  private preserveViewport() {
+    const page = this.viewportPage;
+    if (!page) return;
+    const shift = page.offsetTop - this.viewportPageTop;
+    this.viewportPageTop = page.offsetTop;
+    if (shift) this.root.scrollTop += shift;
   }
 
   zoomSurface() {
@@ -231,6 +244,7 @@ export class ComicContinuousController {
     if (this.root.scrollTop + this.root.clientHeight >= this.root.scrollHeight - 1) return false;
     const delta = distance + this.autoRemainder;
     const before = this.root.scrollTop;
+    this.programmaticTop = null;
     this.root.scrollTop += delta;
     this.autoRemainder = delta - (this.root.scrollTop - before);
     return true;
@@ -327,9 +341,11 @@ export class ComicContinuousController {
           if (page.pageIndex <= this.currentPage && this.root.style.display !== 'none') {
             const anchor = this.slots.get(this.currentPage)?.element;
             if (!anchor) return;
-            // A page can start below the viewport's top while the reader is
-            // between two pages. Keep that visual offset through image reflow.
-            this.alignReadingLine(anchor);
+            if (this.programmaticTop !== null && this.root.scrollTop === this.programmaticTop) {
+              this.alignReadingLine(anchor);
+            } else {
+              this.preserveViewport();
+            }
             if (page.pageIndex === this.currentPage) this.onMeasurement();
           }
         }, { once: true });
@@ -395,8 +411,7 @@ export class ComicContinuousController {
   private readonly handleScroll = () => {
     const { scrollTop, scrollHeight, clientHeight } = this.root;
     if (!clientHeight || this.root.style.display === 'none') return;
-    if (this.restoring && this.programmaticTop !== null && Math.abs(this.programmaticTop - scrollTop) < 1) return;
-    this.restoring = false;
+    if (this.programmaticTop !== null && Math.abs(this.programmaticTop - scrollTop) < 1) return;
     this.programmaticTop = null;
     const pages = this.root.children as HTMLCollectionOf<HTMLElement>;
     const index = scrollHeight > clientHeight && scrollTop + clientHeight >= scrollHeight - 1
@@ -405,7 +420,10 @@ export class ComicContinuousController {
     const page = Number(pages[index]?.dataset.comicContinuousPage);
     if (!Number.isFinite(page)) return;
     const item = pages[index];
-    this.visualOffset = (scrollTop - item.offsetTop) / Math.max(1, item.offsetHeight);
+    // Progress can already refer to the next page while the previous one is still visible.
+    this.viewportPage = item.offsetTop <= scrollTop
+      ? item : pages[continuousItemAtReadingLine(pages, scrollTop, clientHeight, 0)];
+    this.viewportPageTop = this.viewportPage.offsetTop;
     const offset = comicScrollPosition(scrollTop - item.offsetTop, item.offsetHeight, clientHeight).withinPage;
     if (page === this.currentPage && Math.abs(offset - this.currentOffset) < Number.EPSILON) return;
     this.currentPage = page;

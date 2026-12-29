@@ -506,8 +506,16 @@ final class IosComicNavigatorViewController: UIViewController {
         collectionView.alwaysBounceHorizontal = !vertical
     }
 
-    /// Preserve the normalized reading line as real image heights replace placeholders.
-    private func updateContinuousLayout() {
+    private var restoringContinuousPosition = false
+
+    // Image decoding must not turn a progress update into a page jump.
+    nonisolated static func reflowShift(from old: [CGRect], to new: [CGRect], viewport: CGRect) -> CGFloat {
+        let first = visiblePages(in: old, viewport: viewport).indices.lowerBound
+        guard old.indices.contains(first), new.indices.contains(first) else { return 0 }
+        return new[first].minY - old[first].minY
+    }
+
+    private func updateContinuousLayout(imageLoaded: Bool = false) {
         guard plan.flow == .continuousscroll,
               let scrollView = continuousScrollView,
               let canvas = continuousCanvasView,
@@ -526,11 +534,20 @@ final class IosComicNavigatorViewController: UIViewController {
             nextFrames.append(CGRect(x: 0, y: offsetY, width: width, height: height))
             offsetY += height + (pageIndex + 1 < pages.count ? CGFloat(plan.pageGap) : 0)
         }
+        let preserveViewport = imageLoaded && !restoringContinuousPosition
+        let shift = preserveViewport ? Self.reflowShift(
+            from: continuousPageFrames, to: nextFrames, viewport: continuousVisibleRect()
+        ) : 0
+        let previousY = scrollView.contentOffset.y
         continuousPageFrames = nextFrames
         canvas.frame = CGRect(x: 0, y: 0, width: width, height: max(1, offsetY))
         scrollView.contentSize = canvas.bounds.size
         updateContinuousContentInsets()
-        if hasPresentedInitialLocation && !scrollView.isDragging && !scrollView.isDecelerating && !scrollView.isZooming {
+        if preserveViewport {
+            if shift != 0 {
+                scrollView.contentOffset.y = previousY + shift * scrollView.zoomScale
+            }
+        } else if hasPresentedInitialLocation && !scrollView.isDragging && !scrollView.isDecelerating && !scrollView.isZooming {
             scrollToContinuousDisplayIndex(currentDisplayIndex, animated: false)
         }
         updateContinuousPageViews()
@@ -660,6 +677,7 @@ final class IosComicNavigatorViewController: UIViewController {
         guard let scrollView = continuousScrollView,
               let anchor = renderUnits.indices.contains(index) ? renderUnits[index].first : nil,
               continuousPageFrames.indices.contains(anchor) else { return }
+        restoringContinuousPosition = pageOffset > 0 && imageCache[anchor] == nil
         let frame = continuousPageFrames[anchor]
         let extent = max(0, frame.height - continuousVisibleRect().height)
         let offset = min(extent, CGFloat(pageOffset) * frame.height)
@@ -783,9 +801,11 @@ final class IosComicNavigatorViewController: UIViewController {
     private func regroup(_ updated: ErmaoShared.ComicPresentationPlan) {
         plan = updated
         rebuildRenderUnits()
-        collectionView?.reloadData()
-        collectionView?.layoutIfNeeded()
-        scrollToDisplayIndex(currentDisplayIndex, animated: false)
+        if plan.flow != .continuousscroll {
+            collectionView?.reloadData()
+            collectionView?.layoutIfNeeded()
+            scrollToDisplayIndex(currentDisplayIndex, animated: false)
+        }
         preloadPages()
         updateCurrentLocation()
         layoutChanged?()
@@ -1171,7 +1191,7 @@ final class IosComicNavigatorViewController: UIViewController {
             loadTasks.removeValue(forKey: pageIndex)?.cancel()
         }
         imageCache = imageCache.filter { allowed.contains($0.key) }
-        imageSizes = imageSizes.filter { allowed.contains($0.key) }
+        // Keep measured dimensions after bitmap eviction so earlier pages retain their height.
         regions = regions.filter { allowed.contains($0.key) }
     }
 
@@ -1208,7 +1228,7 @@ final class IosComicNavigatorViewController: UIViewController {
                 }
             }
             // Only a newly discovered page height requires reflow of the document.
-            updateContinuousLayout()
+            updateContinuousLayout(imageLoaded: true)
             return
         }
         for case let cell as IosComicImageCell in collectionView?.visibleCells ?? [] {
@@ -1222,6 +1242,7 @@ final class IosComicNavigatorViewController: UIViewController {
         guard let scroll = continuousScrollView else { return false }
         let end = scroll.contentSize.height + scroll.contentInset.bottom - scroll.bounds.height
         guard end > scroll.contentOffset.y else { return false }
+        restoringContinuousPosition = false
         scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: min(end, scroll.contentOffset.y + distance)), animated: false)
         updateCurrentPageFromVisibleItems()
         return true
@@ -1424,6 +1445,7 @@ extension IosComicNavigatorViewController: UIScrollViewDelegate {
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        if scrollView === continuousScrollView { restoringContinuousPosition = false }
         dragEdges = (false, false)
         guard scrollView === collectionView || scrollView === continuousScrollView,
               scrollView.panGestureRecognizer.numberOfTouches == 1, !scrollView.isZooming else { return }

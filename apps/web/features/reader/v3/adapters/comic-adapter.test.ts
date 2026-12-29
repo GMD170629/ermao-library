@@ -678,16 +678,30 @@ test('comic continuous flow keeps every lazy image mounted and only explicit nav
   assert.equal(images[1].dataset.comicContinuousPreloaded, 'true');
   assert.equal(preloadObserver.observed.has(images[1]), false);
 
-  images[0].complete = true;
-  images[0].naturalWidth = 600;
-  images[0].dispatch('load', {});
-  assert.equal(slots[0].style.minHeight, '0px');
-  assert.equal(slots[0].dataset.comicContinuousLoaded, 'true');
-
   slots.forEach((slot, index) => {
     slot.offsetTop = index * 900;
     slot.offsetHeight = 900;
   });
+  stream.scrollHeight = 2700;
+  stream.scrollTop = 1100;
+  stream.dispatch('scroll', {});
+  slots[1].offsetHeight = 1000;
+  images[1].dispatch('load', {});
+  assert.equal(stream.scrollTop, 1100, 'measuring the visible image keeps the manual scroll position');
+
+  assert.equal(adapter.scrollAutomatically(12), true);
+  slots[0].offsetHeight = 800;
+  slots[1].offsetTop = 800;
+  images[0].complete = true;
+  images[0].naturalWidth = 600;
+  images[0].dispatch('load', {});
+  assert.equal(stream.scrollTop, 1012, 'only the 100px shift above the viewport affects automatic movement');
+  assert.equal(slots[0].style.minHeight, '0px');
+  assert.equal(slots[0].dataset.comicContinuousLoaded, 'true');
+
+  stream.scrollTop = 0;
+  stream.dispatch('scroll', {});
+  slots[0].offsetHeight = slots[1].offsetTop = slots[1].offsetHeight = 900;
   let untouchedPageWrites = 0;
   Object.defineProperty(slots[2].style, 'width', {
     configurable: true,

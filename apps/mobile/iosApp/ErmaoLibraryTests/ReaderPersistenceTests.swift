@@ -63,6 +63,20 @@ final class ReaderPersistenceTests: XCTestCase {
         XCTAssertEqual(restored.text, locator.text)
     }
 
+    func testComicReflowOnlyCompensatesChangesAboveTheViewport() {
+        let frames = (0 ..< 3).map { CGRect(x: 0, y: $0 * 900, width: 600, height: 900) }
+        var measured = frames
+        measured[0].size.height += 100
+        measured[1].origin.y += 100
+        measured[2].origin.y += 100
+        for (top, expected) in [(200, 0), (820, 0), (1100, 100)] {
+            let viewport = CGRect(x: 0, y: top, width: 600, height: 600)
+            XCTAssertEqual(IosComicNavigatorViewController.reflowShift(
+                from: frames, to: measured, viewport: viewport
+            ), CGFloat(expected))
+        }
+    }
+
     func testComicViewportChoosesLargestVisiblePageAndStableTie() {
         let frames = (0 ..< 1000).map { CGRect(x: 0, y: $0 * 100, width: 80, height: 100) }
         let tie = IosComicNavigatorViewController.visiblePages(in: frames, viewport: CGRect(x: 0, y: 9050, width: 80, height: 100))
