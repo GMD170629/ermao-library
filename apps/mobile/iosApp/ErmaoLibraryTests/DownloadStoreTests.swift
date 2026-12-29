@@ -53,7 +53,7 @@ final class DownloadStoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let transfer = SuspendedReaderDownloadTransfer()
         let store = DownloadCenterStore(repository: ManagedDownloadStore(rootDirectory: root), transfer: transfer)
-        func endpoint(_ url: String, profile: String = "profile", insecure: Bool = false) -> ContentRequestContext {
+        func endpoint(_ url: String, profile: String = "profile", insecure: Bool = false) -> ErmaoLibrary.ContentRequestContext {
             ContentRequestContext(profileID: profile, profileDisplayName: "Books", serverIdentity: "server",
                                   userID: "user", authorizationVersion: 1, baseURL: url, acceptsInsecureTLS: insecure)
         }

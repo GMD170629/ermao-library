@@ -665,7 +665,7 @@ final class IosComicNavigatorViewController: UIViewController {
 
     private func configureGestures() {
         let press = UILongPressGestureRecognizer(target: self, action: #selector(handlePagePress(_:)))
-        press.maximumNumberOfTouches = 1
+        press.numberOfTouchesRequired = 1
         view.addGestureRecognizer(press)
         singleTapGesture = UITapGestureRecognizer(target: self, action: #selector(handleSingleTap(_:)))
         singleTapGesture.require(toFail: press)
@@ -680,7 +680,7 @@ final class IosComicNavigatorViewController: UIViewController {
     }
 
     @objc private func handlePagePress(_ gesture: UILongPressGestureRecognizer) {
-        guard gesture.state == .began, isPageTap(gesture) else { return }
+        guard gesture.state == .began, isPageTouch(gesture) else { return }
         var selected = currentPageIndex
         if let canvas = continuousCanvasView {
             let point = gesture.location(in: canvas)
@@ -693,8 +693,7 @@ final class IosComicNavigatorViewController: UIViewController {
         delegate?.comicNavigator(self, didRequest: .tools(selected))
     }
 
-    private func isPageTap(_ gesture: UIGestureRecognizer) -> Bool {
-        guard gesture.state == .ended else { return false }
+    private func isPageTouch(_ gesture: UIGestureRecognizer) -> Bool {
         var target = view.hitTest(gesture.location(in: view), with: nil)
         while let item = target {
             if item is UIControl { return false }
@@ -704,7 +703,7 @@ final class IosComicNavigatorViewController: UIViewController {
     }
 
     @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
-        guard isPageTap(gesture) else { return }
+        guard gesture.state == .ended, isPageTouch(gesture) else { return }
         if let scroll = continuousScrollView, let canvas = continuousCanvasView {
             scroll.toggleComicZoom(at: gesture, in: canvas)
         } else if let collectionView,
@@ -715,7 +714,7 @@ final class IosComicNavigatorViewController: UIViewController {
     }
 
     @objc private func handleSingleTap(_ gesture: UITapGestureRecognizer) {
-        guard isPageTap(gesture) else { return }
+        guard gesture.state == .ended, isPageTouch(gesture) else { return }
         delegate?.comicNavigator(self, didTapAt: gesture.location(in: view))
     }
 
@@ -1055,9 +1054,7 @@ final class IosComicNavigatorViewController: UIViewController {
         guard preferences.comicTrimMargins || slice != "whole" else { return treated(image, cacheKey: index) }
         let full = ErmaoShared.ComicPageRegion(left: 0, top: 0, right: 1, bottom: 1)
         let region = (preferences.comicTrimMargins ? regions[index] ?? full : full).slice(side: slice)
-        let rect = CGRect(x: region.left * Double(source.width), y: region.top * Double(source.height),
-                          width: (region.right - region.left) * Double(source.width),
-                          height: (region.bottom - region.top) * Double(source.height)).integral
+        let rect = region.pixelRect(in: source)
         guard let part = source.cropping(to: rect) else { return image }
         let content = UIImage(cgImage: part, scale: image.scale, orientation: image.imageOrientation)
         return treated(content, cacheKey: slice == "whole" ? index : nil)
@@ -1578,16 +1575,9 @@ private final class IosComicImageCell: UICollectionViewCell, UIScrollViewDelegat
         scrollView.showsVerticalScrollIndicator = false
         scrollView.showsHorizontalScrollIndicator = false
         scrollView.backgroundColor = .clear
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
         zoomContentView.backgroundColor = .clear
         scrollView.addSubview(zoomContentView)
         contentView.addSubview(scrollView)
-        NSLayoutConstraint.activate([
-            scrollView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            scrollView.topAnchor.constraint(equalTo: contentView.topAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-        ])
     }
 
     @available(*, unavailable)
@@ -1649,6 +1639,8 @@ private final class IosComicImageCell: UICollectionViewCell, UIScrollViewDelegat
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // Size the zoom viewport before calculating image frames in this layout pass.
+        scrollView.frame = contentView.bounds
         let viewport = scrollView.bounds.size
         guard viewport.width > 0, viewport.height > 0, !imageViews.isEmpty else { return }
         let layoutWidth = min(viewport.width, max(1, effectivePageWidth))

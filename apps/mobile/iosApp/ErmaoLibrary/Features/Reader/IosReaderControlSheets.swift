@@ -220,59 +220,72 @@ private struct ComicPageGrid: View {
                     }
                 }
             }
-            Text("reader.comic.peek.hint").font(.caption).foregroundStyle(palette.secondary)
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 8)], spacing: 8) {
-                    ForEach(comic.pages.indices, id: \.self) { index in
-                        let active = index == comic.pageIndex
-                        VStack(spacing: 4) {
-                            Color.clear.aspectRatio(0.75, contentMode: .fit)
-                                .overlay { ComicThumbnail(comic: comic, index: index) }
-                                .overlay(alignment: .topTrailing) {
-                                    if comic.bookmarks.contains(where: { $0.comicPageIndex == index }) {
-                                        Image(systemName: "bookmark.fill").padding(4).foregroundStyle(palette.accent)
-                                            .background(palette.surface, in: RoundedRectangle(cornerRadius: 5))
-                                    }
-                                }
-                            Text((index + 1).formatted()).font(.caption.monospacedDigit())
-                        }
-                        .padding(5)
-                        .background(active ? palette.accent.opacity(0.15) : palette.foreground.opacity(0.05),
-                                    in: RoundedRectangle(cornerRadius: 10))
-                        .overlay {
-                            if active { RoundedRectangle(cornerRadius: 10).stroke(palette.accent, lineWidth: 2) }
-                        }
-                        .contentShape(Rectangle())
-                        .gesture(
-                            LongPressGesture(minimumDuration: 0.35)
-                                .sequenced(before: DragGesture(minimumDistance: 0))
-                                .exclusively(before: TapGesture())
-                                .updating($peek) { value, state, _ in
-                                    if case .first(.second(true, _)) = value { state = index }
-                                }
-                                .onEnded { value in
-                                    if case .second = value { jump(index) }
-                                }
-                        )
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(Text(String(format: String(localized: "reader.comic.page.format"), locale: .current, index + 1)))
-                        .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
-                        .accessibilityAction { jump(index) }
-                        .accessibilityValue(comic.bookmarks.contains { $0.comicPageIndex == index }
-                            ? Text("reader.comic.bookmark.marked") : Text(""))
-                        .accessibilityIdentifier("reader.comic.thumbnail.\(index)")
-                        .id(String(index))
-                    }
-                }
-                .padding(2)
+            Text("reader.comic.peek.hint")
+                .font(.footnote).foregroundStyle(palette.secondary)
+                .multilineTextAlignment(.center)
+            ScrollViewReader { proxy in
+                thumbnails
+                    .onAppear { proxy.scrollTo(comic.pageIndex, anchor: .top) }
             }
         }
-        .padding(.horizontal)
+        .padding(.top, .space1Half)
+        .padding(.horizontal, .space2)
         .overlay {
             if let peek {
                 ComicPagePreview(comic: comic, index: peek, palette: palette)
                     .padding(8).allowsHitTesting(false)
             }
+        }
+    }
+
+    private var thumbnails: some View {
+        let markedPages = Set(comic.bookmarks.compactMap(\.comicPageIndex))
+        return ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 8)], spacing: 8) {
+                ForEach(comic.pages.indices, id: \.self) { index in
+                    let active = index == comic.pageIndex
+                    let marked = markedPages.contains(index)
+                    VStack(spacing: 4) {
+                        Color.clear.aspectRatio(0.75, contentMode: .fit)
+                            .overlay { ComicThumbnail(comic: comic, index: index) }
+                            .overlay(alignment: .topTrailing) {
+                                if marked {
+                                    Image(systemName: "bookmark.fill").padding(4).foregroundStyle(palette.accent)
+                                        .background(palette.surface, in: RoundedRectangle(cornerRadius: 5))
+                                }
+                            }
+                        Text((index + 1).formatted()).font(.caption.monospacedDigit()).fontWeight(active ? .semibold : .regular)
+                            .foregroundStyle(active ? palette.accent : palette.foreground)
+                    }
+                    .padding(5)
+                    .background(active ? palette.accent.opacity(0.15) : palette.surface,
+                                in: RoundedRectangle(cornerRadius: 10))
+                    .overlay {
+                        if active { RoundedRectangle(cornerRadius: 10).stroke(palette.accent, lineWidth: 2) }
+                    }
+                    .contentShape(Rectangle())
+                    .gesture(
+                        LongPressGesture(minimumDuration: 0.35)
+                            .sequenced(before: DragGesture(minimumDistance: 0))
+                            .exclusively(before: TapGesture())
+                            .updating($peek) { value, state, _ in
+                                if case .first(.second(true, _)) = value { state = index }
+                            }
+                            .onEnded { value in
+                                if case .second = value { jump(index) }
+                            }
+                    )
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(String(format: String(localized: "reader.comic.page.format"), locale: .current, index + 1)))
+                    .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { jump(index) }
+                    .accessibilityValue(marked
+                        ? Text("reader.comic.bookmark.marked") : Text(""))
+                    .accessibilityIdentifier("reader.comic.thumbnail.\(index)")
+                    .id(index)
+                }
+            }
+            .padding(2)
         }
     }
 }
@@ -301,7 +314,7 @@ struct ReaderTOCSheet<Session: IosReaderControlSession>: View {
     private var entriesList: some View {
         let entries = session.controlContents
         let visible = query.isEmpty ? entries : entries.filter { $0.title.localizedCaseInsensitiveContains(query) }
-        ScrollViewReader { proxy in
+        return ScrollViewReader { proxy in
             VStack(spacing: 0) {
                 if !entries.isEmpty {
                     ReaderPanelSearch(hint: "reader.toc.search_item", palette: palette, query: $query, focus: $editing,

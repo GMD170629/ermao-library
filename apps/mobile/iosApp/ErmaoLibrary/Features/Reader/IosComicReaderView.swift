@@ -46,6 +46,8 @@ struct IosComicReaderView: View {
                 await session.setLandscape(geometry.size.width > geometry.size.height)
             }
         }
+        // A sheet's keyboard must not resize the underlying comic or change its spread.
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .environment(\.colorScheme, effectiveTheme.preferredColorScheme)
         .preferredColorScheme(effectiveTheme.preferredColorScheme)
         .accessibilityElement(children: .contain)
@@ -186,6 +188,7 @@ private struct IosComicPageTools: View {
     @ObservedObject var session: IosComicReaderSession
     let target: IosComicPageTarget
     let palette: ReaderPalette
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var number: String
     @State private var mode: Mode
     @State private var count: Int
@@ -216,7 +219,9 @@ private struct IosComicPageTools: View {
 
     var body: some View {
         VStack(spacing: .space1) {
-            if mode == .tools { menu } else { preview }
+            if target.jump { jumpForm }
+            else if mode == .tools { menu }
+            else { preview }
             if operation != nil { ProgressView("reader.comic.image.loading") }
             if let notice { Text(notice).font(.footnote).padding(.horizontal) }
         }
@@ -263,46 +268,72 @@ private struct IosComicPageTools: View {
         .sheet(isPresented: $sharing) {
             if let shareImage { ComicPageShare(image: shareImage) }
         }
-        .presentationDetents([.large])
+        .presentationDetents(detents)
+    }
+
+    private var detents: Set<PresentationDetent> {
+        if target.jump { return [.height(260)] }
+        return mode == .tools ? [.medium, .large] : [.large]
+    }
+
+    private var jumpForm: some View {
+        let range = String(format: String(localized: "reader.comic.jump.page"), locale: .current, session.pageCount)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: .space1Half) {
+                ReaderPanelGroup(palette: palette) {
+                    ReaderSettingLine(title: Text(verbatim: range), symbol: "number", palette: palette, stacksControls: true) {
+                        TextField(range, text: $number)
+                            .keyboardType(.numberPad).focused($focused)
+                            .multilineTextAlignment(.trailing)
+                            .monospacedDigit()
+                            .frame(minHeight: .iosMinimumTouchTarget)
+                            .accessibilityLabel(Text(verbatim: range))
+                            .accessibilityIdentifier("reader.comic.jump.field")
+                            .onChange(of: number) { _, _ in notice = nil }
+                            .onSubmit { operation = .jump }
+                    }
+                }
+                ReaderActionRow(palette: palette, prominent: true) {
+                    Button("reader.comic.jump", systemImage: "arrow.right") { operation = .jump }
+                        .accessibilityIdentifier("reader.comic.jump")
+                }
+            }
+            .padding(.horizontal, .space2).padding(.vertical, .space1Half)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
+        .background(palette.background)
+        .disabled(operation != nil)
     }
 
     private var menu: some View {
         ReaderSettingList(palette: palette) {
-            if target.jump {
-                Section {
-                    HStack {
-                        TextField(String(format: String(localized: "reader.comic.jump.page"), session.pageCount), text: $number)
-                            .keyboardType(.numberPad).focused($focused)
-                            .onSubmit { operation = .jump }
-                        Button { operation = .jump } label: {
-                            ReaderPanelToolLabel(title: "reader.comic.jump", symbol: "arrow.right")
-                        }.buttonStyle(.borderless)
-                    }
+            Section {
+                if session.supportsComicQuality && session.preferences.comicImageVariant != "original" {
+                    let full = session.isOriginal(target.index)
+                    Button { operation = .original } label: {
+                        ReaderSettingLabel(title: full ? Text("reader.comic.original.ready") : Text("reader.comic.original"),
+                                           symbol: "photo", palette: palette)
+                    }.disabled(full)
                 }
-            } else {
-                Section {
-                    if session.supportsComicQuality && session.preferences.comicImageVariant != "original" {
-                        let full = session.isOriginal(target.index)
-                        Button { operation = .original } label: {
-                            ReaderSettingLabel(title: full ? Text("reader.comic.original.ready") : Text("reader.comic.original"),
-                                               symbol: "photo", palette: palette)
-                        }.disabled(full)
-                    }
-                    ReaderSettingLink(title: Text("reader.comic.text"), symbol: "text.viewfinder", palette: palette) { mode = .text }
+                ReaderSettingLink(title: Text("reader.comic.text"), symbol: "text.viewfinder", palette: palette) {
+                    notice = nil
+                    mode = .text
                 }
-                Section {
-                    Button { operation = .save } label: { ReaderSettingLabel(title: Text("reader.comic.save"), symbol: "square.and.arrow.down", palette: palette) }
-                    Button { operation = .copy } label: { ReaderSettingLabel(title: Text("reader.comic.copy"), symbol: "doc.on.doc", palette: palette) }
-                    Button { operation = .share } label: { ReaderSettingLabel(title: Text("reader.comic.share"), symbol: "square.and.arrow.up", palette: palette) }
-                    if session.setCover != nil {
-                        ReaderSettingLink(title: Text("reader.comic.volume.cover"), symbol: "photo", palette: palette) { confirming = true }
-                    }
+                .accessibilityIdentifier("reader.comic.text")
+            }
+            Section {
+                Button { operation = .save } label: { ReaderSettingLabel(title: Text("reader.comic.save"), symbol: "square.and.arrow.down", palette: palette) }
+                Button { operation = .copy } label: { ReaderSettingLabel(title: Text("reader.comic.copy"), symbol: "doc.on.doc", palette: palette) }
+                Button { operation = .share } label: { ReaderSettingLabel(title: Text("reader.comic.share"), symbol: "square.and.arrow.up", palette: palette) }
+                if session.setCover != nil {
+                    ReaderSettingLink(title: Text("reader.comic.volume.cover"), symbol: "photo", palette: palette) { confirming = true }
                 }
-                if let volumes = session.volumes?.downloadable, !volumes.isEmpty, session.download != nil {
-                    Section {
-                        ReaderSettingLink(title: Text("reader.comic.download"), symbol: "arrow.down.to.line", palette: palette) {
-                            choosingDownloads = true
-                        }
+            }
+            if let volumes = session.volumes?.downloadable, !volumes.isEmpty, session.download != nil {
+                Section {
+                    ReaderSettingLink(title: Text("reader.comic.download"), symbol: "arrow.down.to.line", palette: palette) {
+                        choosingDownloads = true
                     }
                 }
             }
@@ -311,7 +342,9 @@ private struct IosComicPageTools: View {
     }
 
     private var preview: some View {
-        VStack {
+        let sideBySide = mode == .text && verticalSizeClass == .compact
+        let layout = sideBySide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: .space1))
+        return layout {
             ComicOriginalPreview(session: session, index: target.index, area: target.region,
                                  selecting: mode == .text, selection: $selection) { full in
                 if mode == .text { textImage = full }
@@ -322,7 +355,8 @@ private struct IosComicPageTools: View {
             .tint(mode == .text ? palette.accent : Color.white)
             .background(mode == .text ? palette.surface : Color.black,
                         in: RoundedRectangle(cornerRadius: mode == .text ? .space1Half : 0))
-            .padding(.horizontal, mode == .text ? .space2 : 0)
+            .padding(.leading, mode == .text ? .space2 : 0)
+            .padding(.trailing, mode == .text && !sideBySide ? .space2 : 0)
             if mode == .text, let textImage {
                 IosComicTextTools(image: textImage, area: $selection, palette: palette)
             }
@@ -334,6 +368,8 @@ private struct IosComicPageTools: View {
                 }.padding(.horizontal)
             }
         }
+        .padding(.vertical, mode == .text ? .space1 : 0)
+        .background(palette.background.ignoresSafeArea())
     }
 
     private func perform(_ request: Operation) async {
@@ -410,9 +446,7 @@ private struct ComicOriginalPreview: View {
     private var image: UIImage? {
         guard let original else { return nil }
         guard let region = area, let pixels = original.cgImage else { return original }
-        let rect = CGRect(x: region.left * Double(pixels.width), y: region.top * Double(pixels.height),
-                          width: (region.right - region.left) * Double(pixels.width),
-                          height: (region.bottom - region.top) * Double(pixels.height)).integral
+        let rect = region.pixelRect(in: pixels)
         guard let crop = pixels.cropping(to: rect) else { return original }
         return UIImage(cgImage: crop)
     }

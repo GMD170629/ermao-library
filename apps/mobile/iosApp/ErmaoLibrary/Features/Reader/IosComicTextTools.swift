@@ -3,6 +3,14 @@ import Translation
 import Vision
 @preconcurrency import ErmaoShared
 
+extension ErmaoShared.ComicPageRegion {
+    func pixelRect(in image: CGImage) -> CGRect {
+        CGRect(x: left * Double(image.width), y: top * Double(image.height),
+               width: (right - left) * Double(image.width),
+               height: (bottom - top) * Double(image.height)).integral
+    }
+}
+
 private enum ComicTextJob: Equatable {
     case read
     case translate
@@ -53,6 +61,7 @@ struct IosComicTextTools: View {
                 ForEach(languages.supported, id: \.self) { tag in Text(name(tag)).tag(tag) }
             }
             .pickerStyle(.menu)
+            .frame(minHeight: .iosMinimumTouchTarget)
             .tint(palette.accent)
         }
         .frame(maxWidth: .infinity)
@@ -72,17 +81,17 @@ struct IosComicTextTools: View {
                 ReaderActionRow(palette: palette) {
                     if area != nil {
                         Button { area = nil } label: {
-                            ReaderPanelToolLabel(title: "reader.comic.text.clear", symbol: "xmark")
+                            Label("reader.comic.text.clear", systemImage: "xmark")
                         }
                     }
                     if hasText {
                         Button { job = .read } label: {
-                            ReaderPanelToolLabel(title: readLabel, symbol: "text.viewfinder")
+                            Label(readLabel, systemImage: "text.viewfinder")
                         }
                     }
                     if let result {
                         Button { copy(result) } label: {
-                            ReaderPanelToolLabel(title: "reader.comic.text.copy", symbol: "doc.on.doc")
+                            Label("reader.comic.text.copy", systemImage: "doc.on.doc")
                         }.disabled(!hasText)
                     }
                 }
@@ -94,8 +103,8 @@ struct IosComicTextTools: View {
                     if source == target { translation = result }
                     else { job = .translate }
                 } label: {
-                    ReaderPanelToolLabel(title: hasText ? "reader.comic.text.translate" : readLabel,
-                                         symbol: hasText ? "character.bubble" : "text.viewfinder")
+                    Label(hasText ? "reader.comic.text.translate" : readLabel,
+                          systemImage: hasText ? "character.bubble" : "text.viewfinder")
                 }
             }
         }
@@ -113,14 +122,16 @@ struct IosComicTextTools: View {
                                 ReaderPanelToolLabel(title: "reader.comic.text.clear", symbol: "xmark")
                             }.tint(palette.accent)
                         }
-                    }.frame(minHeight: 44)
+                    }.frame(minHeight: .iosMinimumTouchTarget)
                 }
-                ReaderPanelGroup(palette: palette) {
-                    HStack(spacing: .space1) {
-                        languagePicker("reader.comic.text.source", $source)
-                        Image(systemName: "arrow.right").foregroundStyle(palette.secondary).accessibilityHidden(true)
-                        languagePicker("reader.comic.text.target", $target)
-                    }.padding(.vertical, .space1)
+                if !source.isEmpty && !target.isEmpty {
+                    ReaderPanelGroup(palette: palette) {
+                        HStack(spacing: .space1) {
+                            languagePicker("reader.comic.text.source", $source)
+                            Image(systemName: "arrow.right").foregroundStyle(palette.secondary).accessibilityHidden(true)
+                            languagePicker("reader.comic.text.target", $target)
+                        }.padding(.vertical, .space1)
+                    }
                 }
                 if result != nil {
                     ReaderPanelGroup(palette: palette) {
@@ -183,6 +194,8 @@ struct IosComicTextTools: View {
             .disabled(job != nil)
             .padding(.horizontal)
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
         .frame(maxHeight: result == nil ? 210 : 380)
         .onAppear {
             if source.isEmpty { source = languages.source(locale: locale.identifier) }
@@ -197,7 +210,8 @@ struct IosComicTextTools: View {
         .task(id: job) {
             guard job == .read else { return }
             do {
-                let value = try await Self.recognize(image, region: area, language: source)
+                guard let pixels = image.cgImage else { throw CocoaError(.fileReadCorruptFile) }
+                let value = try await Self.recognize(pixels, rect: area?.pixelRect(in: pixels), language: source)
                 try Task.checkCancellation()
                 clearTranslation()
                 result = value
@@ -209,13 +223,10 @@ struct IosComicTextTools: View {
     }
 
     nonisolated private static func recognize(
-        _ image: UIImage, region: ErmaoShared.ComicPageRegion?, language: String
+        _ image: CGImage, rect: CGRect?, language: String
     ) async throws -> String {
-        guard var pixels = image.cgImage else { throw CocoaError(.fileReadCorruptFile) }
-        if let region {
-            let rect = CGRect(x: region.left * Double(pixels.width), y: region.top * Double(pixels.height),
-                              width: (region.right - region.left) * Double(pixels.width),
-                              height: (region.bottom - region.top) * Double(pixels.height)).integral
+        var pixels = image
+        if let rect {
             guard let crop = pixels.cropping(to: rect) else { throw CocoaError(.fileReadCorruptFile) }
             pixels = crop
         }
@@ -235,16 +246,16 @@ private struct LocalComicTranslation: View {
     let text: String
     let source: String
     let target: String
-    let completion: (String?) -> Void
+    let completion: @MainActor (String?) -> Void
 
     var body: some View {
         Color.clear.frame(height: 0)
-            .translationTask(source: Locale.Language(identifier: source), target: Locale.Language(identifier: target)) { session in
+            .translationTask(source: Locale.Language(identifier: source), target: Locale.Language(identifier: target)) { @Sendable [text, completion] session in
                 do {
                     let response = try await session.translate(text)
-                    if !Task.isCancelled { completion(response.targetText) }
+                    if !Task.isCancelled { await completion(response.targetText) }
                 } catch {
-                    if !Task.isCancelled { completion(nil) }
+                    if !Task.isCancelled { await completion(nil) }
                 }
             }
     }

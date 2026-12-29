@@ -1,6 +1,9 @@
+import Combine
 import Foundation
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import XCTest
+import zlib
 @preconcurrency import ErmaoShared
 @preconcurrency import ReadiumShared
 @testable import ErmaoLibrary
@@ -96,6 +99,21 @@ final class CbzPublicationTests: XCTestCase {
         let first = try await open("pages/1")
         XCTAssertEqual(first.phase, .reading)
         XCTAssertTrue(first.controlCapabilities.supportsBookmarks)
+        let comicNavigator = try XCTUnwrap(first.navigator)
+        let center = CGPoint(x: comicNavigator.view.bounds.midX, y: comicNavigator.view.bounds.midY)
+        first.comicNavigator(comicNavigator, didTapAt: center)
+        XCTAssertTrue(first.controlsVisible)
+        first.comicNavigator(comicNavigator, didTapAt: center)
+        XCTAssertFalse(first.controlsVisible)
+        let press = try XCTUnwrap(comicNavigator.view.gestureRecognizers?.compactMap { $0 as? UILongPressGestureRecognizer }.first)
+        let openedTools = expectation(description: "Holding a page opens its tools before release")
+        let observation = first.$pageTarget.compactMap { $0 }.first().sink { _ in openedTools.fulfill() }
+        press.state = .began
+        await fulfillment(of: [openedTools], timeout: 1)
+        observation.cancel()
+        XCTAssertEqual(first.pageTarget?.index, 1)
+        press.state = .ended
+        first.pageTarget = nil
         XCTAssertEqual(first.pageIndex, 1)
         await first.toggleCurrentBookmark()
         XCTAssertTrue(first.currentBookmarkActive)
@@ -281,16 +299,28 @@ final class CbzPublicationTests: XCTestCase {
         XCTAssertThrowsError(try index.requireCanonicalPages(Array(index.pages.reversed())))
     }
 
+    func testCaseDistinctArchivePagesKeepSeparateBytes() throws {
+        let url = try makeArchive([
+            Entry(name: "Page.jpg", bytes: Data([1])), Entry(name: "page.jpg", bytes: Data([2])),
+        ])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let index = try IosCbzArchiveIndex(fileURL: url)
+        let archive = try IosArchiveCore(fileURL: url)
+        defer { archive.close() }
+        XCTAssertEqual(index.pages.count, 2)
+        XCTAssertEqual(try Set(index.sourceIndices.map { try archive.readPage(at: $0) }), [Data([1]), Data([2])])
+    }
+
     func testRejectsTraversalDuplicateEncryptedAndSymlinkEntries() throws {
         for entries in [
             [Entry(name: "../page.jpg", bytes: Data([1]))],
-            [Entry(name: "Page.jpg", bytes: Data([1])), Entry(name: "page.jpg", bytes: Data([2]))],
+            [Entry(name: "./page.jpg", bytes: Data([1])), Entry(name: "page.jpg", bytes: Data([2]))],
             [Entry(name: "page.jpg", bytes: Data([1]), flags: 1)],
             [Entry(name: "page.jpg", bytes: Data([1]), unixMode: 0xA000)],
         ] {
             let url = try makeArchive(entries)
             defer { try? FileManager.default.removeItem(at: url) }
-            XCTAssertThrowsError(try IosCbzArchiveIndex(fileURL: url))
+            XCTAssertThrowsError(try IosCbzArchiveIndex(fileURL: url), "\(entries)")
         }
     }
 
@@ -342,14 +372,17 @@ final class CbzPublicationTests: XCTestCase {
         for entry in entries {
             let name = Data(entry.name.utf8)
             let offset = UInt32(local.count)
+            let checksum = entry.bytes.withUnsafeBytes { buffer in
+                UInt32(crc32(0, buffer.bindMemory(to: Bytef.self).baseAddress, uInt(buffer.count)))
+            }
             local.appendLE(UInt32(0x0403_4B50)); local.appendLE(UInt16(20)); local.appendLE(entry.flags)
-            local.appendLE(UInt16(0)); local.appendLE(UInt16(0)); local.appendLE(UInt16(0)); local.appendLE(UInt32(0))
+            local.appendLE(UInt16(0)); local.appendLE(UInt16(0)); local.appendLE(UInt16(0)); local.appendLE(checksum)
             local.appendLE(UInt32(entry.bytes.count)); local.appendLE(UInt32(entry.bytes.count))
             local.appendLE(UInt16(name.count)); local.appendLE(UInt16(0)); local.append(name); local.append(entry.bytes)
 
             central.appendLE(UInt32(0x0201_4B50)); central.appendLE(UInt16(0x0314)); central.appendLE(UInt16(20))
             central.appendLE(entry.flags); central.appendLE(UInt16(0)); central.appendLE(UInt16(0)); central.appendLE(UInt16(0))
-            central.appendLE(UInt32(0)); central.appendLE(UInt32(entry.bytes.count)); central.appendLE(UInt32(entry.bytes.count))
+            central.appendLE(checksum); central.appendLE(UInt32(entry.bytes.count)); central.appendLE(UInt32(entry.bytes.count))
             central.appendLE(UInt16(name.count)); central.appendLE(UInt16(0)); central.appendLE(UInt16(0))
             central.appendLE(UInt16(0)); central.appendLE(UInt16(0)); central.appendLE(UInt32(entry.unixMode) << 16)
             central.appendLE(offset); central.append(name)

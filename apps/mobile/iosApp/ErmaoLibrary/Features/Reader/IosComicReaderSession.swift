@@ -846,7 +846,7 @@ extension IosComicReaderSession: IosComicNavigatorDelegate {
         switch action {
         case "next": Task { await goNext() }
         case "previous": Task { await goPrevious() }
-        default: controlsVisible = true
+        default: controlsVisible.toggle()
         }
     }
 
