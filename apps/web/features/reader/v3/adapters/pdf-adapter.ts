@@ -95,6 +95,7 @@ type RenderedPdfPage = {
   height: number;
   zoom: number;
   wrapper: HTMLDivElement;
+  bitmap: HTMLCanvasElement;
   renderTask: RenderTask;
   textLayer: TextLayer | null;
   settled: boolean;
@@ -202,7 +203,7 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
   private preview?: { entry: RenderedPdfPage; start: PdfPoint; focus: PdfPoint; distance: number };
   private previousMagnification: PdfMagnification | null = null;
   private detailTimer?: ReturnType<typeof setTimeout>;
-  private detail?: { task: RenderTask; canvas: HTMLCanvasElement };
+  private detail?: { task: RenderTask; canvas: HTMLCanvasElement; fallback?: HTMLCanvasElement };
   private rangeSource: PdfRangeByteSource | null = null;
   private documentFailure: Error | null = null;
   private rangeWorker?: { worker: PDFWorker; stop: AbortController; source: PdfRangeByteSource };
@@ -1537,13 +1538,14 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
     this.detail = undefined;
     if (!previous) return;
     previous.task.cancel();
-    previous.canvas.remove();
+    if (previous.fallback) previous.canvas.replaceWith(previous.fallback);
+    else previous.canvas.remove();
   }
 
   private scheduleDetail() {
     clearTimeout(this.detailTimer);
     const entry = this.renderedPages.get(this.pageNumber);
-    if (!entry?.detail || this.preview) return;
+    if (!entry?.detail || this.preview || this.detail?.fallback === entry.bitmap) return;
     this.detailTimer = setTimeout(() => this.paintDetail(entry), 100);
   }
 
@@ -1565,7 +1567,7 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
       width: budget.cssWidth + 'px', height: budget.cssHeight + 'px'
     });
     const scale = budget.outputScale;
-    // Keep one bounded detail canvas above the fallback bitmap and below selectable text.
+    // Keep one bounded detail surface. Swap a full-page render atomically, overlay only partial views.
     try {
       const task = entry.page.render({
         canvas, viewport, annotationMode: pdfjs.AnnotationMode.DISABLE, background: '#ffffff',
@@ -1575,7 +1577,14 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
       void this.inWorker(task.promise).then(() => {
         if (this.detail?.task === task && this.isVisible(entry)) {
           tintPdfCanvas(canvas, entry.paper, entry.settings.preserveColors);
-          entry.wrapper.insertBefore(canvas, entry.textLayer ? entry.wrapper.lastElementChild : null);
+          if (this.strip && budget.cssWidth === entry.width && budget.cssHeight === entry.height) {
+            canvas.removeAttribute('aria-hidden');
+            canvas.setAttribute('aria-label', entry.bitmap.getAttribute('aria-label')!);
+            entry.bitmap.replaceWith(canvas);
+            this.detail.fallback = entry.bitmap;
+          } else {
+            entry.wrapper.insertBefore(canvas, entry.textLayer ? entry.wrapper.lastElementChild : null);
+          }
         }
       }).catch((reason) => {
         if (this.detail?.task !== task) return;
@@ -1953,7 +1962,7 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
       background: '#ffffff'
     });
     const entry: RenderedPdfPage = {
-      number: pageNumber, page, wrapper, renderTask, textLayer: null, settled: false, settings: preferences.pdf,
+      number: pageNumber, page, wrapper, bitmap: canvas, renderTask, textLayer: null, settled: false, settings: preferences.pdf,
       width, height, cropBox, paper: paperOf(preferences), zoom: preferences.pdf.zoom,
       detail: detail && { budget: detail, cropX: offsetX, cropY: offsetY, viewport }
     };

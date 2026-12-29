@@ -1,10 +1,16 @@
 {
+  "toolbar": {
+    "reflowable": ["search", "autoRead", "speech"],
+    "pdf": ["search", "autoRead", "recognize"],
+    "comic": ["guide", "autoRead", "pairing", "tools"],
+    "comicGuide": ["guide", "direction", "tools"]
+  },
   "scrollPageTurn": {
     "viewportFraction": 0.88,
     "boundaryEpsilonCssPixels": 1.0
   },
   "pdfStrip": {
-    "pageGap": 8,
+    "pageGap": 0,
     "windowMaxPages": 7,
     "thumbnailLongEdge": 240
   },

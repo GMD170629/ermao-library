@@ -8,6 +8,14 @@ import kotlin.test.assertTrue
 
 class ReaderPdfStripTest {
     @Test
+    fun pageStartingAtTheBottomEdgeIsAlreadyTheNextNeighbor() {
+        val strip = ReaderPdfStrip(20, 600.0, ReaderNavigationPolicy.PDF_PAGE_GAP.toDouble(), 600.0)
+        assertEquals(listOf(0, 1), strip.window(0.0, 600.0))
+        assertEquals(listOf(4, 3, 5), strip.window(strip.top(4), 600.0))
+        assertEquals(listOf(4, 5, 3, 6), strip.window(strip.top(4) + 1.0, 600.0))
+    }
+
+    @Test
     fun lateMeasurementsKeepTheSameLineOnADeepPageAndTheViewportStepDoesNotWrap() {
         val strip = ReaderPdfStrip(20_000, 850.0, 8.0, 700.0)
         val target = 17_524

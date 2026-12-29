@@ -65,7 +65,7 @@ export function ReaderStatusItems({ settings, update, title }: SettingsProps & {
 
 const bindingTile = 'reader-binding-action reader-setting-value flex min-h-11 items-center justify-center gap-1.5 rounded-[.625rem] bg-current/5 px-1 py-1 text-balance leading-tight hover:bg-current/10 max-[400px]:flex-col max-[400px]:gap-0.5 [&>svg]:size-4 [&>svg]:shrink-0';
 
-export function InputBindings({ settings, update, close, parent, dark }: SettingsProps & { close: () => void; parent?: string; dark: boolean }) {
+export function InputBindings({ settings, update, close, parent, dark, format }: SettingsProps & { format: ReadingComfort['format']; close: () => void; parent?: string; dark: boolean }) {
   const { t, locale } = useI18n();
   const [tab, setTab] = useState<'zones' | 'keyboard' | 'mouse'>('zones');
   const [zone, selectZone] = useState(4);
@@ -74,12 +74,13 @@ export function InputBindings({ settings, update, close, parent, dark }: Setting
   const mouse = catalog.READER_MOUSE_INPUTS;
   const [mouseKey, selectMouse] = useState<string>(mouse[0].value);
   const { zones, keys } = settings.comfort;
-  const grid = zones.length ? zones : readerZonePreset(settings.readingProgression, settings.tapZones);
+  const direction = format === 'comic' ? settings.comicDirection : format === 'pdf' ? 'ltr' : settings.readingProgression;
+  const grid = zones.length ? zones : readerZonePreset(direction, settings.tapZones);
   const tap = tab === 'zones';
   const keyboard = tab === 'keyboard';
   const key = keyboard ? shortcut : mouseKey;
   const selected = tap ? grid[zone] : keys[key];
-  const rtl = settings.readingProgression === 'rtl';
+  const rtl = direction === 'rtl';
   const icons = {
     previous: rtl ? ArrowRight : ArrowLeft, next: rtl ? ArrowLeft : ArrowRight, menu: Menu, contents: List,
     search: Search, bookmark: Bookmark, notes: StickyNote, appearance: Palette, settings: Settings, auto: Timer, none: Minus
@@ -154,7 +155,7 @@ export function InputBindings({ settings, update, close, parent, dark }: Setting
           </button>}
         </div>
         <div className={cn('grid gap-1.5', tap ? 'grid-cols-6 [&>button]:col-span-2 [&>button:nth-last-child(-n+2)]:col-span-3' : 'grid-cols-3')} data-reader-actions="true">
-          {options.map(({ value, label }) => {
+          {options.filter(({ value }) => format !== 'comic' || value !== 'search').map(({ value, label }) => {
             const Icon = icons[value];
             return <button type="button" key={value} aria-pressed={value === selected}
               className={bindingTile} onClick={() => choose(value)}>

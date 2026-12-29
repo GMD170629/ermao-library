@@ -244,10 +244,17 @@ data class ReaderComfort(
     val showTitle: Boolean = false,
     val showChapter: Boolean = false,
     val edgeLight: Boolean = false,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val turnSeconds: Int = 15,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val scrollSpeed: Int = 32,
     val zones: List<String> = emptyList(),
     val keys: Map<String, String> = emptyMap(),
 ) {
     init {
+        require(turnSeconds in 1..120 && scrollSpeed in 1..150)
         require(zones.isEmpty() || zones.size == 9)
         require((zones + keys.values).all { action -> ReaderPreferenceFields.actions.any { it.value == action } })
     }

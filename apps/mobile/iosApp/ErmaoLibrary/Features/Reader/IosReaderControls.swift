@@ -151,6 +151,83 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
         }
     }
 
+    @ViewBuilder
+    private func toolbarAction(_ action: ErmaoShared.ReaderToolbarAction) -> some View {
+        let guide = (session as? IosComicReaderSession)?.guide
+        switch action {
+        case .search:
+            if let tools = (session as? any IosReaderTextHost)?.textTools {
+                Button {
+                    trigger = .search
+                    tools.openSearch()
+                } label: {
+                    PanelIcon(symbol: "magnifyingglass")
+                }.accessibilityLabel(Text("reader.notes.search"))
+                    .accessibilityIdentifier("reader.search")
+                    .accessibilityFocused($focusedPanel, equals: .search)
+                    .focused($keyboardPanel, equals: .search)
+                    .keyboardShortcut("f", modifiers: .command)
+            }
+        case .guide:
+            if let comic = session as? IosComicReaderSession {
+                Button {
+                    if guide == nil { comic.beginGuide() } else { comic.endGuide() }
+                } label: {
+                    PanelIcon(symbol: "viewfinder")
+                        .foregroundStyle(guide == nil ? palette.foreground : palette.accent)
+                }
+                .accessibilityLabel(guide == nil ? Text("reader.comic.guide") : Text("reader.comic.guide.exit"))
+                .accessibilityAddTraits(guide == nil ? [] : .isSelected)
+                .accessibilityIdentifier("reader.comic.guide")
+            }
+        case .autoRead:
+            if let reader = session as? IosReflowableReaderSession, let owner = reader.comfort {
+                autoButton { owner.autoPanel = true }
+            } else if let pdf = session as? IosPdfReaderSession {
+                autoButton { pdf.autoPanel = true }
+            } else if let comic = session as? IosComicReaderSession {
+                autoButton { comic.autoPanel = true }
+            }
+        case .direction:
+            if let comic = session as? IosComicReaderSession, comic.canSetDefaultDirection {
+                comicDirectionMenu(comic)
+            }
+        case .pairing:
+            if let comic = session as? IosComicReaderSession,
+               comic.preferences.comicFlow == .paginated, comic.preferences.comicSpread == .double {
+                let format = comic.singlePageMarked ? String(localized: "reader.comic.pair.undo") : String(localized: "reader.comic.pair.single")
+                Button { comic.toggleSinglePage() } label: {
+                    PanelIcon(symbol: comic.singlePageMarked ? "rectangle.portrait" : "book")
+                        .foregroundStyle(comic.singlePageMarked ? palette.accent : palette.foreground)
+                }
+                .accessibilityLabel(Text(verbatim: String(format: format, locale: .current, comic.pageIndex + 1)))
+                .accessibilityAddTraits(comic.singlePageMarked ? .isSelected : [])
+                .accessibilityIdentifier("reader.comic.pairing")
+            }
+        case .tools:
+            if let comic = session as? IosComicReaderSession {
+                Button { comic.openTools() } label: {
+                    PanelIcon(symbol: "ellipsis").rotationEffect(.degrees(90))
+                }.accessibilityLabel(Text("reader.comic.tools"))
+                    .disabled(guide != nil && guide?.image == nil)
+            }
+        case .speech:
+            if let reader = session as? IosReflowableReaderSession, !reader.visit.consulting, let speech = reader.speech {
+                ReaderSpeechButton(speech: speech, palette: palette, toggle: reader.toggleSpeech)
+            }
+        case .recognize:
+            if let pdf = session as? IosPdfReaderSession {
+                Button {
+                    pdf.interruptReading()
+                    pdf.textSheet = IosPdfTextSheet(page: pdf.pageIndex)
+                } label: { PanelIcon(symbol: "text.viewfinder") }
+                .accessibilityLabel(Text("reader.comic.text"))
+                .accessibilityIdentifier("reader.pdf.ocr")
+            }
+        default: EmptyView()
+        }
+    }
+
     private var toolbar: some View {
         let guide = (session as? IosComicReaderSession)?.guide
         return VStack(spacing: 0) {
@@ -166,78 +243,27 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                         onClose()
                     }
                 } label: {
-                    PanelIcon(symbol: "chevron.backward")
+                    PanelIcon(symbol: "arrow.backward")
                 }.accessibilityLabel(guide == nil ? Text("reader.close") : Text("reader.comic.guide.exit"))
                     .accessibilityIdentifier("reader.close")
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(session.chapterTitle ?? session.displayTitle).font(.headline).lineLimit(1)
+                    Text(session.displayTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
                     if let guide {
                         Text(verbatim: guide.label).font(.caption.monospacedDigit()).foregroundStyle(palette.secondary).lineLimit(1)
-                    } else if session.chapterTitle != nil {
-                        Text(session.displayTitle).font(.caption).foregroundStyle(palette.secondary).lineLimit(1)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                if let comic = session as? IosComicReaderSession,
-                   guide == nil, comic.preferences.comicFlow == .paginated, comic.preferences.comicSpread == .double {
-                    let format = comic.singlePageMarked ? String(localized: "reader.comic.pair.undo") : String(localized: "reader.comic.pair.single")
-                    Button { comic.toggleSinglePage() } label: {
-                        PanelIcon(symbol: comic.singlePageMarked ? "rectangle.portrait" : "book")
-                            .foregroundStyle(comic.singlePageMarked ? palette.accent : palette.foreground)
-                    }
-                    .accessibilityLabel(Text(verbatim: String(format: format, locale: .current, comic.pageIndex + 1)))
-                    .accessibilityAddTraits(comic.singlePageMarked ? .isSelected : [])
-                    .accessibilityIdentifier("reader.comic.pairing")
+                ForEach(ReaderNavigationPolicy.shared.toolbarActions(
+                    morphology: session.controlMorphology, guided: guide != nil
+                ), id: \.self) { action in
+                    toolbarAction(action)
                 }
-                if let comic = session as? IosComicReaderSession {
-                    Button {
-                        if guide == nil { comic.beginGuide() } else { comic.endGuide() }
-                    } label: {
-                        PanelIcon(symbol: "viewfinder")
-                            .foregroundStyle(guide == nil ? palette.foreground : palette.accent)
-                    }
-                    .accessibilityLabel(guide == nil ? Text("reader.comic.guide") : Text("reader.comic.guide.exit"))
-                    .accessibilityAddTraits(guide == nil ? [] : .isSelected)
-                    .accessibilityIdentifier("reader.comic.guide")
-                    if guide == nil {
-                        autoButton { comic.autoPanel = true }
-                    } else if comic.canSetDefaultDirection {
-                        comicDirectionMenu(comic)
-                    }
-                    Button { comic.openTools() } label: {
-                        PanelIcon(symbol: "ellipsis")
-                    }.accessibilityLabel(Text("reader.comic.tools"))
-                        .disabled(guide != nil && guide?.image == nil)
-                }
-                if let owner = (session as? IosReflowableReaderSession)?.comfort {
-                    autoButton { owner.autoPanel = true }
-                }
-                if let tools = (session as? any IosReaderTextHost)?.textTools {
-                    Button {
-                        trigger = .search
-                        tools.openSearch()
-                    } label: {
-                        PanelIcon(symbol: "magnifyingglass")
-                    }.accessibilityLabel(Text("reader.notes.search"))
-                        .accessibilityIdentifier("reader.search")
-                        .accessibilityFocused($focusedPanel, equals: .search)
-                        .focused($keyboardPanel, equals: .search)
-                        .keyboardShortcut("f", modifiers: .command)
-                }
-                if let reader = session as? IosReflowableReaderSession, let speech = reader.speech {
-                    ReaderSpeechButton(speech: speech, palette: palette, toggle: reader.toggleSpeech)
-                }
-                if session.controlMorphology == .pdf {
-                    Button { Task { await session.toggleCurrentBookmark() } } label: {
-                        PanelIcon(symbol: session.currentBookmarkActive ? "bookmark.fill" : "bookmark")
-                    }
-                    .accessibilityLabel(Text(session.currentBookmarkActive ? "reader.bookmark.remove.current" : "reader.bookmark.add.current"))
-                    .accessibilityIdentifier("reader.pdf.bookmark")
-                    .accessibilityAddTraits(session.currentBookmarkActive ? .isSelected : [])
-                    if let speech = (session as? IosPdfReaderSession)?.speech {
-                        ReaderSpeechButton(speech: speech, palette: palette) { speech.play() }
-                    }
-                }
-            }.padding(.horizontal, 8).background(palette.surface)
+            }
+            .padding(.horizontal, .spaceHalf)
+            .frame(minHeight: CGFloat(GeneratedDesignTokens.ReaderControls.settingRowHeight))
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: .space2))
+            .shadow(color: .black.opacity(0.1), radius: 2, y: 1)
+            .padding(.horizontal, .space1Half)
+            .padding(.vertical, .space1)
             Spacer(minLength: 0)
             if let pdf = session as? IosPdfReaderSession {
                 if sliderIsEditing {
@@ -260,29 +286,6 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                     .allowsHitTesting(false)
             }
             VStack(spacing: 8) {
-                if let pdf = session as? IosPdfReaderSession {
-                    HStack(spacing: .space1) {
-                        Button { session.zoomControl(-1) } label: { PanelIcon(symbol: "minus.magnifyingglass") }
-                            .accessibilityLabel(Text("reader.pdf.zoom.out"))
-                        Button {
-                            editor.change {
-                                $0.pdfFit = .page
-                                $0.pdfZoom = 1
-                            }
-                        } label: { PanelIcon(symbol: "arrow.down.right.and.arrow.up.left") }
-                            .accessibilityLabel(Text("reader.pdf.zoom.fit"))
-                        Button { session.zoomControl(1) } label: { PanelIcon(symbol: "plus.magnifyingglass") }
-                            .accessibilityLabel(Text("reader.pdf.zoom.in"))
-                        Spacer(minLength: 0)
-                        autoButton { pdf.autoPanel = true }
-                        Button {
-                            pdf.interruptReading()
-                            pdf.textSheet = IosPdfTextSheet(page: pdf.pageIndex)
-                        } label: { PanelIcon(symbol: "text.viewfinder") }
-                        .accessibilityLabel(Text("reader.comic.text"))
-                        .accessibilityIdentifier("reader.pdf.ocr")
-                    }
-                }
                 if navigationFailed {
                     Text("reader.navigation.failed")
                         .foregroundStyle(.red)
@@ -340,6 +343,14 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
     var body: some View {
         ZStack {
             if session.controlsVisible { toolbar }
+            else if session.controlMorphology != .reflowable, session.activeControlPanel == nil,
+                    !session.preferences.comfort.zones.isEmpty, !session.preferences.comfort.zones.contains("menu") {
+                Button { session.controlsVisible = true } label: {
+                    Image(systemName: "ellipsis").frame(width: 44, height: 44).background(palette.surface, in: Circle())
+                }
+                .accessibilityLabel(Text("reader.comfort.menu"))
+                .padding().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            }
         }
         .onGeometryChange(for: Bool.self) { $0.size.width > 640 } action: { wideViewport = $0 }
         .onAppear { sliderValue = session.progress }
@@ -477,8 +488,7 @@ struct IosReaderContentStatusLayout<Session: IosReaderControlSession, Content: V
     @ViewBuilder private var status: some View {
         if session.controlReady &&
             (automatic || session.preferences.progressStyle != .hidden || session.preferences.showClock ||
-             ((session as? IosReflowableReaderSession)?.comfort != nil &&
-              (session.preferences.comfort.showTitle || session.preferences.comfort.showChapter))) {
+             session.preferences.comfort.showTitle || session.preferences.comfort.showChapter) {
             IosReaderPassiveStatus(session: session, floating: scrollsContinuously)
                 .opacity(session.controlsVisible || (session as? IosComicReaderSession)?.guide != nil ? 0 : 1)
                 .accessibilityHidden(session.controlsVisible)
@@ -518,11 +528,9 @@ private struct IosReaderPassiveStatus<Session: IosReaderControlSession>: View {
                 IosReaderAutoBar(owner: owner, palette: palette)
             } else {
                 if session.preferences.progressStyle != .hidden { label(progressLabel).fixedSize() }
-                if (session as? IosReflowableReaderSession)?.comfort != nil {
-                    if session.preferences.comfort.showTitle { label(Text(verbatim: session.displayTitle).lineLimit(1)) }
-                    if session.preferences.comfort.showChapter, let title = session.chapterTitle {
-                        label(Text(verbatim: title).lineLimit(1))
-                    }
+                if session.preferences.comfort.showTitle { label(Text(verbatim: session.displayTitle).lineLimit(1)) }
+                if session.preferences.comfort.showChapter {
+                    label(Text(verbatim: session.chapterTitle ?? session.controlPosition).lineLimit(1))
                 }
                 Spacer(minLength: 0)
                 if session.preferences.showClock { label(ReaderClockView()) }

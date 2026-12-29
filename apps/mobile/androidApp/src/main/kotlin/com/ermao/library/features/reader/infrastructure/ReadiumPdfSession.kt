@@ -24,6 +24,7 @@ import com.ermao.library.shared.modules.reader.ReaderAnnotation
 import com.ermao.library.shared.modules.reader.pdfRasterSize
 import com.ermao.library.features.reader.application.ReaderPdfTextTools
 import com.ermao.library.features.reader.application.ReaderPageAutoPlayback
+import com.ermao.library.features.reader.application.AutoReading
 import com.ermao.library.R
 import com.ermao.library.features.reader.application.ReaderResumeNotice
 import com.ermao.library.features.reader.application.ReaderStartupPositionSource
@@ -98,7 +99,7 @@ internal class ReadiumPdfSession(
     private val descriptor: com.ermao.library.shared.modules.downloads.DownloadDescriptor? = null,
     @Suppress("unused") private val expectedPageCount: Int?,
     private val canonicalPages: List<ReaderPdfPage>,
-    private val onUnhandledTap: (Float) -> Unit,
+    private val onUnhandledTap: (Float, Float) -> Unit,
     private val publicationStore: AndroidReaderPublicationStore,
     private val progressStore: ReaderPositionSyncingStore,
     private val deviceIdentity: AndroidReaderDeviceIdentity,
@@ -118,6 +119,15 @@ internal class ReadiumPdfSession(
     override var requestedNavigationTarget: com.ermao.library.shared.modules.reader.ReaderNavigationTarget? = initialTarget
         private set
     override val morphology = ReaderMorphology.Pdf
+    override val inputs by lazy {
+        com.ermao.library.features.reader.application.ReaderInputSession(
+            bookmarkSyncPort?.preferences?.let { port ->
+                com.ermao.library.shared.modules.reader.ReaderDeviceSync(
+                    port, pdfStore?.styleAssets, deviceIdentity.stableDeviceId(), deviceIdentity.settingsName(), commonOnly = true,
+                )
+            },
+        )
+    }
     private val version = descriptor?.source
     override var capabilities = ReaderCapabilities(
         canGoPrevious = true, canGoNext = true, hasTableOfContents = true,
@@ -165,7 +175,7 @@ internal class ReadiumPdfSession(
     private var pageCount: Int = 0
     override val pdfPageCount: Int get() = pageCount
     private var pages: List<ReaderPdfPage> = emptyList()
-    private var locationJob: Job? = null
+    private var navigatorJob: Job? = null
     private var sessionScope: CoroutineScope? = null
     private var lastObservedLocator: Locator? = null
     private var lastPersistedLocation: PdfReaderLocation? = null
@@ -265,7 +275,10 @@ internal class ReadiumPdfSession(
         navigator = created
         created.addInputListener(object : org.readium.r2.navigator.input.InputListener {
             override fun onTap(event: org.readium.r2.navigator.input.TapEvent): Boolean {
-                onUnhandledTap(event.point.x / (created.view?.width ?: 1).coerceAtLeast(1))
+                onUnhandledTap(
+                    event.point.x / (created.view?.width ?: 1).coerceAtLeast(1),
+                    event.point.y / (created.view?.height ?: 1).coerceAtLeast(1),
+                )
                 return true
             }
         })
@@ -409,7 +422,7 @@ internal class ReadiumPdfSession(
 
     override fun bind(scope: CoroutineScope) {
         val currentNavigator = checkNotNull(navigator) { "Reader navigator is not prepared" }
-        check(locationJob == null) { "Reader navigator is already bound" }
+        check(navigatorJob == null) { "Reader navigator is already bound" }
         sessionScope = scope
         val tools = checkNotNull(textTools)
         tools.bind(scope)
@@ -431,7 +444,16 @@ internal class ReadiumPdfSession(
                 }
             }
         }
-        locationJob = scope.launch {
+        navigatorJob = scope.launch {
+            // The native navigator owns playback even while the Compose controls are hidden.
+            launch {
+                pdfAutomatic.state.collectLatest { state ->
+                    if (state == AutoReading.Running) {
+                        stopTts()
+                        pdfView?.runAutomatic(pdfAutomatic) ?: pdfAutomatic.pause()
+                    }
+                }
+            }
             var restored = remoteSnapshot?.takeIf {
                 initialTarget == null && startupPositionSource == ReaderStartupPositionSource.ServerSnapshot
             }
@@ -472,11 +494,6 @@ internal class ReadiumPdfSession(
     }
 
     override fun stopTts() { speech?.stop() }
-
-    override suspend fun runPdfAutomatic() {
-        stopTts()
-        pdfView?.runAutomatic(pdfAutomatic) ?: pdfAutomatic.pause()
-    }
 
     private fun interruptReading() {
         pdfAutomatic.pause()
@@ -687,8 +704,8 @@ internal class ReadiumPdfSession(
         }
     }
     override fun release() {
-        locationJob?.cancel()
-        locationJob = null
+        navigatorJob?.cancel()
+        navigatorJob = null
         bookmarkCoordinator.release()
         sessionScope = null
         pdfAutomatic.stop()

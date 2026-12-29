@@ -427,6 +427,7 @@
     <string name="undo_action">撤销</string>
     <string name="reader_position">位置 %1$d</string>
     <string name="reader_comic_page">第 %1$d 页</string>
+    <string name="reader_pdf_fit_page">整页</string>
     <string name="reader_pdf_page">第 %1$d 页</string>
     <string name="reader_progress_remaining_percent">剩余 %1$d%%</string>
     <string name="reader_advanced_settings">高级设置</string>
@@ -691,7 +692,7 @@
     <string name="reader_comic_reload">刷新卷册</string>
     <string name="reader_comic_changed">本卷内容已更新，请刷新卷册。</string>
     <string name="reader_comic_load_failed">本页加载失败</string>
-    <string name="reader_comic_layout_note">漫画设置只用于本书。横竖屏分别记住组页和适配。</string>
+    <string name="reader_comic_layout_note">双击进入逐格阅读适用于本机所有漫画。组页和适配按本书的横竖屏分别保存。</string>
     <string name="reader_comic_pair_single">第 %1$d 页单独显示</string>
     <string name="reader_comic_pair_undo">恢复第 %1$d 页配对</string>
     <string name="reader_comic_guide">逐格阅读</string>

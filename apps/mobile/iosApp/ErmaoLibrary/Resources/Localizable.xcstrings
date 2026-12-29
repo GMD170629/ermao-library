@@ -24041,13 +24041,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restore Default Reading Settings"
+            "value": "Reset shared and current reader settings"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "恢复阅读默认设置"
+            "value": "重置通用和当前阅读器设置"
           }
         }
       }

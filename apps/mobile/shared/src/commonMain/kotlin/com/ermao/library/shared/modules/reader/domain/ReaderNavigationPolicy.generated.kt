@@ -3,11 +3,24 @@ package com.ermao.library.shared.modules.reader.domain
 
 enum class ReaderPageTurnDirection { Previous, Next }
 enum class ReaderPhysicalHorizontalSide { Left, Right }
+enum class ReaderToolbarAction { AutoRead, Direction, Guide, Pairing, Recognize, Search, Speech, Tools }
 
 object ReaderNavigationPolicy {
+    private val textToolbar = listOf(ReaderToolbarAction.Search, ReaderToolbarAction.AutoRead, ReaderToolbarAction.Speech)
+    private val pdfToolbar = listOf(ReaderToolbarAction.Search, ReaderToolbarAction.AutoRead, ReaderToolbarAction.Recognize)
+    private val comicToolbar = listOf(ReaderToolbarAction.Guide, ReaderToolbarAction.AutoRead, ReaderToolbarAction.Pairing, ReaderToolbarAction.Tools)
+    private val guideToolbar = listOf(ReaderToolbarAction.Guide, ReaderToolbarAction.Direction, ReaderToolbarAction.Tools)
+
+    fun toolbarActions(morphology: ReaderMorphology, guided: Boolean): List<ReaderToolbarAction> =
+        when (morphology) {
+            ReaderMorphology.Reflowable -> textToolbar
+            ReaderMorphology.Pdf -> pdfToolbar
+            ReaderMorphology.Comic -> if (guided) guideToolbar else comicToolbar
+        }
+
     const val SCROLL_VIEWPORT_FRACTION: Double = 0.88
     const val SCROLL_BOUNDARY_EPSILON_CSS_PIXELS: Double = 1.0
-    const val PDF_PAGE_GAP: Int = 8
+    const val PDF_PAGE_GAP: Int = 0
     const val PDF_WINDOW_MAX_PAGES: Int = 7
     const val PDF_THUMBNAIL_LONG_EDGE: Int = 240
     const val PDF_WARM_INK: Int = 0x31281c

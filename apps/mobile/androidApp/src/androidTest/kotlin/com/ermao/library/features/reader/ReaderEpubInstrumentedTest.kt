@@ -451,7 +451,7 @@ class ReaderEpubInstrumentedTest {
             waitUntilValue("image overlay") { comfort.state.value.image != null }
             scenario.onActivity {
                 comfort.image(null)
-                comfort.light(0.64f)
+                comfort.inputs.light(0.64f)
                 reader.updatePreferences(ReaderPreferences(epub = ReaderEpubPreferences(fontSize = 23)))
             }
             waitUntil(scenario, "window brightness") { it.window.attributes.screenBrightness == 0.64f }

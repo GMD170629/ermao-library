@@ -155,6 +155,8 @@ struct IosReaderPreferences: Codable, Equatable, Sendable {
         var showTitle = false
         var showChapter = false
         var edgeLight = false
+        var turnSeconds: Int?
+        var scrollSpeed: Int?
         var zones: [String] = []
         var keys: [String: String] = [:]
     }
@@ -470,7 +472,7 @@ final class IosReaderPreferencesStore: @unchecked Sendable {
     }
 
     func load(landscape: Bool = false, restoringDefaults: Bool = false) -> IosReaderPreferences {
-        let device = restoringDefaults ? IosReaderPreferences() : loadDefaults()
+        let device = restoringDefaults ? comicDefaults() : loadDefaults()
         if let pdfKey, !restoringDefaults,
            let stored = defaults.data(forKey: pdfKey),
            let pdf = try? JSONSerialization.jsonObject(with: stored) as? [String: Any],
@@ -482,6 +484,14 @@ final class IosReaderPreferencesStore: @unchecked Sendable {
         let current = defaults.string(forKey: bookKey)
         let payload = restoringDefaults ? comic.resetRecord(payload: current) : current
         let value = comic.read(defaults: saved, payload: payload, landscape: landscape)
+        return (try? IosReaderPreferences(canonicalJSON: ReaderPreferencesJson.shared.encode(preferences: value))) ?? device
+    }
+
+    private func comicDefaults() -> IosReaderPreferences {
+        let device = loadDefaults()
+        guard let comic, let previous = device.sharedPreferences,
+              let updated = device.resettingReadingSettings(.comic).sharedPreferences else { return IosReaderPreferences() }
+        let value = comic.devicePreferences(defaults: previous, updated: updated)
         return (try? IosReaderPreferences(canonicalJSON: ReaderPreferencesJson.shared.encode(preferences: value))) ?? device
     }
 
@@ -501,7 +511,7 @@ final class IosReaderPreferencesStore: @unchecked Sendable {
     func save(_ preferences: IosReaderPreferences, landscape: Bool = false, restoringDefaults: Bool = false) -> Bool {
         guard var canonical = try? preferences.canonicalJSON() else { return false }
         if restoringDefaults {
-            guard let reset = try? IosReaderPreferences().canonicalJSON() else { return false }
+            guard let reset = try? comicDefaults().canonicalJSON() else { return false }
             canonical = reset
             defaults.removeObject(forKey: doubleTapKey)
             if let pdfKey {

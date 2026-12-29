@@ -111,7 +111,9 @@ private fun BindingChoice(
 @Composable
 internal fun ReaderBindingsSheet(
     preferences: ReaderPreferences, failed: Boolean, onChange: (ReaderPreferences) -> Unit,
-    parentLabel: String? = null, dismiss: () -> Unit,
+    parentLabel: String? = null,
+    morphology: com.ermao.library.shared.modules.reader.ReaderMorphology = com.ermao.library.shared.modules.reader.ReaderMorphology.Reflowable,
+    dismiss: () -> Unit,
 ) {
     val colors = WarmPageThemeValues.colors
     val current = preferences.epub.comfort
@@ -119,7 +121,9 @@ internal fun ReaderBindingsSheet(
     val mouse = ReaderPreferenceFields.mouse
     val locale = LocalConfiguration.current.locales[0]
     fun label(option: CatalogOption) = if (locale.language == "zh") option.chinese else option.english
-    val rtl = preferences.epub.readingProgression.wireValue == "rtl"
+    val comic = morphology == com.ermao.library.shared.modules.reader.ReaderMorphology.Comic
+    val rtl = if (comic) preferences.comic.direction.wireValue == "rtl"
+        else morphology == com.ermao.library.shared.modules.reader.ReaderMorphology.Reflowable && preferences.epub.readingProgression.wireValue == "rtl"
     val zones = current.zones.ifEmpty {
         val preset = preferences.interaction.tapZones.wireValue
         ReaderComfortPolicy.preset(preset == "reversed", preset == "disabled", rtl)
@@ -232,7 +236,7 @@ internal fun ReaderBindingsSheet(
                             onChange(preferences.copy(epub = preferences.epub.copy(comfort = current.copy(zones = emptyList()))))
                         }
                     }
-                    val options = actions.map { it.value to label(it) } + if (tap) emptyList() else listOf("" to stringResource(when {
+                    val options = actions.filterNot { comic && it.value == "search" }.map { it.value to label(it) } + if (tap) emptyList() else listOf("" to stringResource(when {
                         !keyboard -> R.string.reader_comfort_default
                         selected == null -> R.string.reader_comfort_cancel
                         else -> R.string.reader_comfort_remove

@@ -15,7 +15,7 @@ class ReaderMotionTest {
     fun eInkTurnsOffControlAndNavigationMotionWithoutEditingPreferences() {
         val original = ReaderPreferences()
         val enabled = original.copy(appearance = original.appearance.copy(eInk = true))
-        assertEquals(ReaderControlMotionSpec(0, 0, 0), readerControlMotionSpec(enabled.readerAnimationsEnabled(true)))
+        assertEquals(ReaderControlMotionSpec(0, 0), readerControlMotionSpec(enabled.readerAnimationsEnabled(true)))
         for (format in ReaderMorphology.entries) {
             assertFalse(shouldAnimateReaderNavigation(enabled, format, systemAnimationsEnabled = true))
         }
@@ -26,24 +26,22 @@ class ReaderMotionTest {
     }
 
     @Test
-    fun controlsUseTheApprovedTimingAndEightDpTravel() {
+    fun controlsKeepTheFadeTiming() {
         assertEquals(
             ReaderControlMotionSpec(
                 enterDurationMillis = 180,
                 exitDurationMillis = 150,
-                translationDp = 8,
             ),
             readerControlMotionSpec(systemAnimationsEnabled = true),
         )
     }
 
     @Test
-    fun reducedMotionRemovesReaderControlTimingAndTravel() {
+    fun reducedMotionRemovesReaderControlFade() {
         assertEquals(
             ReaderControlMotionSpec(
                 enterDurationMillis = 0,
                 exitDurationMillis = 0,
-                translationDp = 0,
             ),
             readerControlMotionSpec(systemAnimationsEnabled = false),
         )

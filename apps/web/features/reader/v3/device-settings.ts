@@ -4,6 +4,7 @@ import { currentUserId } from '../../../lib/user-preferences';
 import { withBasePath } from '../../../lib/base-path';
 import { apply, fields, type Fields } from './preference-layers';
 
+export const commonCategories = READER_SETTINGS_CATALOG.commonDeviceCategories;
 export const categories = READER_SETTINGS_CATALOG.deviceCategories;
 export type Category = keyof typeof categories;
 export type SourceDevice = { id: string; name: string; updated: number };
@@ -58,12 +59,15 @@ export function deviceFields(value: ReaderPreferences) {
   };
 }
 
-export function copyCategories(base: ReaderPreferences, remote: Fields, selected: Category[]) {
+const sharedPaths = new Set<string>(Object.values(commonCategories).flat());
+
+export function copyCategories(base: ReaderPreferences, remote: Fields, selected: Category[], commonOnly = false) {
   const patch: Fields = {};
   const files = new Set<string>();
   for (const category of selected) {
     for (const key of categories[category]) {
       if (remote[key] == null) continue;
+      if (commonOnly && !sharedPaths.has(key)) continue;
       patch[key] = remote[key];
     }
   }
@@ -129,11 +133,11 @@ export function deviceSettings(userId: string, signal: AbortSignal) {
       return result.filter((item) => assetId(item?.id) && item.id !== clientId
         && typeof item.name === 'string' && Number.isFinite(item.updated));
     },
-    async load(id: string, base: ReaderPreferences, selected: Category[]) {
+    async load(id: string, base: ReaderPreferences, selected: Category[], commonOnly = false) {
       const snapshot = await data('/' + encodeURIComponent(id));
       if (!snapshot || typeof snapshot !== 'object' || !('values' in snapshot)
         || !snapshot.values || typeof snapshot.values !== 'object') throw new Error('READER_SETTINGS_INVALID');
-      const { preferences, files } = copyCategories(base, snapshot.values as Fields, selected);
+      const { preferences, files } = copyCategories(base, snapshot.values as Fields, selected, commonOnly);
       for (const file of files) {
         if (await readerStyleAssets.has(userId, file)) continue;
         const blob = await (await request('preference-files/' + file)).blob();

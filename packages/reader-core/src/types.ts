@@ -148,6 +148,8 @@ export type ReaderComfort = {
   showTitle: boolean;
   showChapter: boolean;
   edgeLight: boolean;
+  turnSeconds?: number;
+  scrollSpeed?: number;
   zones: ReaderInputAction[];
   keys: Record<string, ReaderInputAction>;
 };

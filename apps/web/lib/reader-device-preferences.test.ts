@@ -122,6 +122,24 @@ test('device storage ignores non-V6 snapshots without rewriting them', () => {
   }
 });
 
+test('reader reset preserves unrelated layouts and text auto-reading timing', () => {
+  const saved = normalizeReaderPreferences({
+    epub: { fontSize: 26, comfort: { turnSeconds: 23, scrollSpeed: 44, showTitle: true } },
+    comic: { zoom: 1.7 }, pdf: { rotation: 90 }
+  });
+  withComicStorage(() => {
+    writeDeviceReaderPreferences('alice', saved);
+    clearDeviceReaderPreferences('alice', {}, undefined, 'pdf');
+    const next = readDeviceReaderPreferences('alice', {});
+    assert.equal(next.epub.fontSize, 26);
+    assert.equal(next.epub.comfort.turnSeconds, 23);
+    assert.equal(next.epub.comfort.scrollSpeed, 44);
+    assert.equal(next.epub.comfort.showTitle, false);
+    assert.equal(next.comic.zoom, 1.7);
+    assert.equal(next.pdf.rotation, 90);
+  });
+});
+
 test('local preferences and global-format reset are account-isolated and make no network requests', () => {
   const records = new Map<string, string>();
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');

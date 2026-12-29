@@ -981,7 +981,7 @@ test(`release live fresh install resumes EPUB and ${requestedAudioMime} through 
     expect(writtenPresentation.displayPercent).toEqual(expect.any(Number));
 
     await revealReaderControls(page);
-    await page.getByRole('button', { name: '返回详情页', exact: true }).click();
+    await page.getByRole('button', { name: '关闭阅读器', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/books/${escapeRegExp(epub.bookId)}\\?resourceId=${escapeRegExp(epub.resourceId)}`));
 
     let bootstrapSnapshot: JsonRecord | null = null;

@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import sharp from 'sharp';
+import { checkSharedReadingControls } from './reader-controls';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -478,6 +479,17 @@ test('IMAGE_DIR comic paging streams PAGE images, avoids assets, and returns fro
   expect(requests.some((pathname) => pathname.includes('/api/assets/'))).toBe(false);
 });
 
+test('comic shared reading controls route custom input', async ({ page }) => {
+  const { releaseSecondPage } = await installRoutes(page);
+  releaseSecondPage();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/reader/comic-resource');
+  await expect(page.locator('[data-comic-page-index="0"]')).toBeVisible();
+  await expect(page.locator('[data-reader-opening-cover]')).toHaveCount(0);
+  await page.mouse.click(195, 422);
+  await checkSharedReadingControls(page);
+});
+
 test('comic console uses physical page numbers and keeps previous available on the last page', async ({ page }) => {
   const { releaseSecondPage } = await installRoutes(page);
   releaseSecondPage();
@@ -488,6 +500,10 @@ test('comic console uses physical page numbers and keeps previous available on t
   const bounds = await surface.boundingBox();
   if (!bounds) throw new Error('COMIC_SURFACE_BOUNDS_MISSING');
   await surface.click({ position: { x: bounds.width / 2, y: 200 } });
+  const toolbar = page.locator('[data-reader-top-bar]');
+  await expect(toolbar.getByRole('button')).toHaveCount(4);
+  expect(await toolbar.getByRole('button').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))))
+    .toEqual(['关闭阅读器', '逐格阅读', '自动阅读', '本页操作']);
   const next = page.getByRole('button', { name: '下一页', exact: true });
   const previous = page.getByRole('button', { name: '上一页', exact: true });
   await expect(next).toBeEnabled();

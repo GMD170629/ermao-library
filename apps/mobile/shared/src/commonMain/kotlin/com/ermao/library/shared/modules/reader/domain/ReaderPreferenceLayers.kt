@@ -324,8 +324,11 @@ internal fun deviceSnapshot(name: String, value: ReaderPreferences): ReaderDevic
     return ReaderDeviceSnapshot(name, JsonObject(fields(portable)))
 }
 
-internal fun ReaderDeviceSnapshot.copySelected(base: ReaderPreferences, selected: List<String>): Pair<ReaderPreferences, Set<String>> {
-    val allowed = selected.flatMap { ReaderPreferenceFields.deviceCategories.getValue(it) }.toSet()
+internal fun ReaderDeviceSnapshot.copySelected(
+    base: ReaderPreferences, selected: List<String>, commonOnly: Boolean = false,
+): Pair<ReaderPreferences, Set<String>> {
+    val categories = if (commonOnly) ReaderPreferenceFields.commonDeviceCategories else ReaderPreferenceFields.deviceCategories
+    val allowed = selected.flatMap { categories.getValue(it) }.toSet()
     val patch = values.filterKeys { it in allowed }.toMutableMap()
     val files = mutableSetOf<String>()
     (patch["epub.personal.paperImage"] as? JsonPrimitive)?.content?.let(files::add)

@@ -391,9 +391,9 @@ class ReaderActivity : AppCompatActivity() {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         val reader = controller
-        val comfort = reader?.comfort
-        if (comfort != null && edgeLight.handle(
-                event, window.decorView.height, comfort,
+        val inputs = reader?.inputs
+        if (inputs != null && edgeLight.handle(
+                event, window.decorView.height, inputs, { reader.pauseForInput() },
                 !readerPanelVisible && !controlsVisible && readerSelectionMode == null && reader.preferences.value.epub.comfort.edgeLight,
                 { screenLight(this) }, { super.dispatchTouchEvent(it) },
             )) return true
@@ -404,22 +404,28 @@ class ReaderActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(event)
     }
 
+    private fun ReaderScreenController.pauseForInput() {
+        comfort?.pause()
+        pdfAutomatic?.pause()
+        (this as? ComicPageActions)?.automatic?.pause()
+    }
+
     private fun shortcut(name: String): Boolean {
         val reader = controller ?: return false
-        val comfort = reader.comfort ?: return false
+        val inputs = reader.inputs ?: return false
         val action = reader.preferences.value.epub.comfort.keys[name] ?: return false
-        if (action != "auto") comfort.pause()
-        comfort.action(action)
+        if (action != "auto") reader.pauseForInput()
+        inputs.action(action)
         return true
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (!readerPanelVisible && readerSelectionMode == null && controller?.comfort != null) {
+        if (!readerPanelVisible && readerSelectionMode == null && controller?.inputs != null) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_SCROLL -> {
                     val value = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
                     if (value != 0f && shortcut(if (value > 0) "wheelUp" else "wheelDown")) return true
-                    controller?.comfort?.pause()
+                    controller?.pauseForInput()
                 }
                 MotionEvent.ACTION_BUTTON_PRESS -> when (event.actionButton) {
                     MotionEvent.BUTTON_BACK -> if (shortcut("mouseBack")) return true
@@ -438,10 +444,8 @@ class ReaderActivity : AppCompatActivity() {
             return super.dispatchKeyEvent(event)
         }
         val reader = controller ?: return super.dispatchKeyEvent(event)
-        if (reader.comfort != null) {
-            if (shortcut(readerShortcut(event))) return true
-            reader.comfort?.pause()
-        }
+        if (shortcut(readerShortcut(event))) return true
+        reader.comfort?.pause()
         val interaction = reader.preferences.value.interaction
         val comic = reader as? ComicPageActions
         comic?.automatic?.pause()
@@ -476,6 +480,20 @@ class ReaderActivity : AppCompatActivity() {
         }
         if (handled && reader.morphology == ReaderMorphology.Pdf) reader.stopTts()
         return if (handled) true else super.dispatchKeyEvent(event)
+    }
+
+    private fun routeFixedTap(x: Float, y: Float) {
+        if (readerPanelVisible || readerSelectionMode != null) return
+        val reader = controller ?: return
+        if ((reader as? ComicPageActions)?.guide?.value == null) {
+            val zone = com.ermao.library.shared.modules.reader.ReaderComfortPolicy.zone(x.toDouble(), y.toDouble())
+            val action = reader.preferences.value.epub.comfort.zones.getOrNull(zone)
+            if (action != null) {
+                reader.inputs?.action(action)
+                return
+            }
+        }
+        if (reader is ComicPageActions) routeComicTap(x, y) else routeReaderTap(x)
     }
 
     private fun routeComicTap(x: Float, y: Float) {
@@ -1536,7 +1554,7 @@ class ReaderActivity : AppCompatActivity() {
                 imageBook = imageBook,
                 archivePassword = if (source is LocalReaderSource) comicPassword else null,
                 bookPreferences = preferencesStore,
-                onUnhandledTap = ::routeComicTap,
+                onUnhandledTap = ::routeFixedTap,
                 onBoundary = ::turnComicVolume,
                 publicationStore = publicationStore,
                 localPageSetDirectory = localPageSetDirectory,
@@ -1586,7 +1604,7 @@ class ReaderActivity : AppCompatActivity() {
                 pdfStore = preferencesStore,
                 descriptor = descriptor,
                 expectedPageCount = pageCount,
-                onUnhandledTap = ::routeReaderTap,
+                onUnhandledTap = ::routeFixedTap,
                 canonicalPages = pdfPages,
                 publicationStore = AndroidReaderPublicationStore(applicationContext, namespace, completedPublication),
                 progressStore = progressStore,

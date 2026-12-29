@@ -8,6 +8,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.core.view.descendants
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import com.ermao.library.R
 import com.ermao.library.features.reader.infrastructure.AndroidReaderBookmarkStore
@@ -56,8 +58,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ermao.library.features.reader.infrastructure.AndroidPdfiumFeatureFlags
 import com.ermao.library.features.reader.infrastructure.AndroidReaderPublicationStore
+import com.ermao.library.features.reader.infrastructure.PdfPageImage
 import com.ermao.library.features.reader.presentation.ReaderActivity
 import com.ermao.library.features.reader.presentation.READER_NAVIGATOR_TEST_TAG
+import com.ermao.library.features.reader.presentation.READER_SETTINGS_TEST_TAG
 import com.ermao.library.shared.modules.reader.PdfReaderLocation
 import com.ermao.library.shared.modules.reader.ReaderSourceFormat
 import java.util.UUID
@@ -164,11 +168,11 @@ class ReaderPdfInstrumentedTest {
         ReaderPositionPresentation(0.0, 0.0, "document.pdf", null, ReaderPagePresentation(1, 1), null),
     )
 
-    private fun publishMixedPdf(): AndroidReaderPreferencesStore {
+    private fun publishMixedPdf(heights: List<Int> = listOf(2000, 250, 750)): AndroidReaderPreferencesStore {
         val bytes = ByteArrayOutputStream()
         val pdf = PdfDocument()
         try {
-            for ((index, height) in listOf(2000, 250, 750).withIndex()) {
+            for ((index, height) in heights.withIndex()) {
                 val page = pdf.startPage(PdfDocument.PageInfo.Builder(400, height, index + 1).create())
                 page.canvas.drawColor(Color.WHITE)
                 page.canvas.drawRect(100f, height / 4f, 300f, height * .75f, Paint().apply { color = Color.RED })
@@ -204,13 +208,15 @@ class ReaderPdfInstrumentedTest {
                             ?.any {
                                 val image = (it.drawable as? BitmapDrawable)?.bitmap
                                 it.isShown && image != null && !image.isRecycled &&
-                                    (image.getPixel(1, 1) and 0xffffff) == expected
+                                    (image.getPixel(1, 1) and 0xffffff) == expected &&
+                                    image.getPixel(image.width / 2, image.height / 2) == Color.RED
                             } == true
                     }
                     val reader = controller(scenario)
                     val preview = checkNotNull(runBlocking { reader.pdfPreview(0) })
                     try {
                         assertEquals(expected, preview.getPixel(1, 1) and 0xffffff)
+                        assertEquals(Color.RED, preview.getPixel(preview.width / 2, preview.height / 2))
                     } finally {
                         preview.recycle()
                     }
@@ -238,6 +244,59 @@ class ReaderPdfInstrumentedTest {
             }
         } finally {
             store.save(previous)
+        }
+    }
+
+    @Test
+    fun sharedReadingControlsOpenAndKeepCustomInput() {
+        val store = ReaderActivity.localReaderPreferences(context)
+        val original = store.load()
+        try {
+            ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+                scenario.keepReaderTestFixtureVisible()
+                waitUntil(scenario, "reader ready") { it.controllerForTesting?.currentLocation?.value != null }
+                scenario.onActivity {
+                    it.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ESCAPE))
+                }
+                compose.onNodeWithTag("reader-settings").performClick()
+                for (tag in listOf("statusItems", "auto", "inputBindings")) {
+                    compose.onNodeWithTag("reader-comfort-$tag").performScrollTo().assertIsDisplayed()
+                }
+                compose.onNodeWithTag("reader-comfort-inputBindings").performClick()
+                compose.onNodeWithTag("reader-zone-1").performScrollTo().performClick()
+                compose.onNodeWithTag("reader-action-appearance").performScrollTo().performClick()
+                waitUntil(scenario, "custom zone saved") {
+                    it.controllerForTesting?.preferences?.value?.epub?.comfort?.zones?.getOrNull(1) == "appearance"
+                }
+                compose.onNodeWithTag("reader-bindings-close").performClick()
+                compose.onNodeWithTag("reader-appearance").performClick()
+                compose.onNodeWithTag("reader-comfort-brightness").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithTag("reader-setting-sheet-pdfAppearance").performScrollTo().performClick()
+                compose.onNodeWithTag("reader-pdf-fit-page").performScrollTo().performClick()
+                waitUntil(scenario, "PDF restored") { it.controllerForTesting?.preferences?.value?.pdf?.zoom == 1.0 }
+            }
+        } finally {
+            store.save(original)
+        }
+    }
+
+    @Test
+    fun pdfToolbarOmitsSpeechAndKeepsSpeechSettingsAvailable() {
+        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+            scenario.keepReaderTestFixtureVisible()
+            waitUntil(scenario, "PDF ready for toolbar actions") {
+                it.controllerForTesting?.currentLocation?.value is PdfReaderLocation
+            }
+            scenario.onActivity { it.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE)) }
+            val positions = listOf("reader-search", "reader-auto-open", "reader-pdf-scan").map { tag ->
+                compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.left
+            }
+            assertEquals(true, positions.zipWithNext().all { (left, right) -> left < right })
+            compose.onNodeWithTag("reader-tts-open").assertDoesNotExist()
+            compose.onNodeWithTag(READER_SETTINGS_TEST_TAG).performClick()
+            compose.onNodeWithTag("reader-setting-sheet-speech").performScrollTo().performClick()
+            compose.onNodeWithTag("reader-pdf-speech-start").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("reader-tts-voice").performScrollTo().assertIsDisplayed()
         }
     }
 
@@ -318,6 +377,64 @@ class ReaderPdfInstrumentedTest {
             }
             scenario.moveToState(Lifecycle.State.STARTED)
             assertEquals(AutoReading.Paused, automatic.state.value)
+        }
+    }
+
+    @Test
+    fun automaticScrollKeepsLoadedPagesVisibleAndFlushAcrossThePageBoundary() {
+        val store = publishMixedPdf(List(4) { 600 })
+        val previous = store.load()
+        try {
+            store.save(previous.copy(pdf = ReaderPdfPreferences(
+                flow = ReaderPdfFlow.Continuous, fit = ReaderPdfFit.Width, scrollSpeed = 130,
+            )))
+            ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+                scenario.keepReaderTestFixtureVisible()
+                fun ViewGroup.pages() = descendants.filterIsInstance<PdfPageImage>().filter { it.page >= 0 }
+                waitUntil(scenario, "first two PDF pages rendered") { activity ->
+                    val root = activity.pdfNavigatorOrNull()?.view as? ViewGroup
+                    root != null && root.pages().count { it.page <= 1 && it.drawable != null } == 2
+                }
+                val reader = controller(scenario)
+                val auto = checkNotNull(reader.pdfAutomatic)
+                lateinit var root: ViewGroup
+                var emptyFrames = 0
+                var boundaryFrames = 0
+                var maxGap = 0
+                val monitor = android.view.ViewTreeObserver.OnPreDrawListener {
+                    val first = root.pages().firstOrNull { it.page == 0 && it.isShown }
+                    val second = root.pages().firstOrNull { it.page == 1 && it.isShown }
+                    if (first?.drawable == null || (second != null && second.drawable == null)) {
+                        emptyFrames++
+                    } else if (second != null) {
+                        boundaryFrames++
+                        maxGap = maxOf(maxGap, kotlin.math.abs(second.clipBounds!!.top - first.clipBounds!!.bottom))
+                    }
+                    true
+                }
+                scenario.onActivity {
+                    root = it.pdfNavigatorOrNull()!!.view as ViewGroup
+                    root.viewTreeObserver.addOnPreDrawListener(monitor)
+                    auto.start()
+                }
+                try {
+                    waitUntil(scenario, "second page reaches the center") {
+                        val second = root.pages().firstOrNull { it.page == 1 }
+                        (second?.clipBounds?.top ?: root.height) < root.height / 2 - 30
+                    }
+                } finally {
+                    scenario.onActivity {
+                        root.viewTreeObserver.removeOnPreDrawListener(monitor)
+                        auto.stop()
+                    }
+                }
+                android.util.Log.i("PdfScroll", "frames=$boundaryFrames empty=$emptyFrames gapPx=$maxGap")
+                assertEquals(true, boundaryFrames > 0)
+                assertEquals("Visible pages blinked out", 0, emptyFrames)
+                assertEquals("PDF pages should meet", 0, maxGap)
+            }
+        } finally {
+            store.save(previous)
         }
     }
 

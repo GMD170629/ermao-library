@@ -110,6 +110,7 @@ class ReaderDeviceSync(
     private val files: ReaderPreferenceFiles?,
     private val clientId: String,
     private val name: String,
+    private val commonOnly: Boolean = false,
 ) {
     private val writer = kotlinx.coroutines.sync.Mutex()
     private suspend fun <T> attempt(block: suspend () -> T?): T? = try {
@@ -142,7 +143,7 @@ class ReaderDeviceSync(
     } == true
 
     suspend fun load(id: String, base: ReaderPreferences, selected: List<String>): ReaderPreferences? = attempt {
-        val (next, assets) = port.snapshot(id)?.copySelected(base, selected) ?: return@attempt null
+        val (next, assets) = port.snapshot(id)?.copySelected(base, selected, commonOnly) ?: return@attempt null
         for (asset in assets) {
             val storage = files ?: return@attempt null
             if (withContext(Dispatchers.Default) { storage.hasOriginal(asset) }) continue

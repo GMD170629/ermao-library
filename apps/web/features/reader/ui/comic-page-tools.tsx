@@ -6,7 +6,7 @@ import { PageTextTools } from './comic-text-tools';
 import { ComicOfflineControl } from './comic-offline';
 import { ComicAuxiliaryImage } from './comic-auxiliary-image';
 import { useEffect, useRef, useState } from 'react';
-import { ScanText, Check, ChevronRight, Copy, Download, ImageIcon, Maximize, Share2, X, Undo2 } from 'lucide-react';
+import { Hash, ScanText, Check, ChevronRight, Copy, Download, ImageIcon, Maximize, Share2, X, Undo2 } from 'lucide-react';
 import { useI18n } from '../../../i18n/provider';
 import type { ComicReaderAdapter } from '../v3/adapters/comic-adapter';
 import type { Region } from '../v3/adapters/comic-image-region';
@@ -137,6 +137,9 @@ export function ComicPageTools({ tools, target, total, close, jump }: Props) {
         ) : null}
         {mode === 'tools' && info ? (
           <fieldset disabled={busy} className="min-w-0 space-y-3">
+            <div className="reader-setting-group">
+              <button className={menuButton} onClick={() => change('page')}><Hash className="reader-list-icon"/>{t('跳转到页码')}{disclosure}</button>
+            </div>
             {info.source && <>
               <div className="reader-setting-group">
                 {info.dataSaver && <button className={menuButton} disabled={info.original} onClick={() => fileAction('original')}><Maximize className="reader-list-icon"/>{info.original ? t('已是原图') : t('查看原图')}</button>}

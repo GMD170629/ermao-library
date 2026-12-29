@@ -7,9 +7,10 @@ import type { ReaderPreferences } from '@shuku/reader-core';
 import { useI18n } from '@/i18n/provider';
 import { ReaderActionSheet } from './reader-action-sheet';
 import { ReaderSettingLabel } from './reader-control-primitives';
-import { categories, deviceLabel, deviceSettings, type Category, type SourceDevice } from '../v3/device-settings';
+import { categories, commonCategories, deviceLabel, deviceSettings, type Category, type SourceDevice } from '../v3/device-settings';
 
 type DeviceState = {
+  commonOnly: boolean;
   userId: string;
   clientId: () => Promise<string>;
   preferences: ReaderPreferences;
@@ -54,11 +55,11 @@ export function usePublishSettings(state: DeviceState | null) {
   }, [userId, preferences, clientId]);
 }
 
-const keys = Object.keys(categories) as Category[];
 const icons = { theme: Palette, fonts: Type, text: TextIcon, layout: LayoutPanelTop, mode: BookOpen, controls: Keyboard, status: PanelBottom };
 
 export function DevicePanel({ done }: { done: () => void }) {
   const state = useContext(DeviceContext);
+  const keys = Object.keys(state?.commonOnly ? commonCategories : categories) as Category[];
   const toast = useToast();
   const { t, locale } = useI18n();
   const [devices, setDevices] = useState<SourceDevice[]>();
@@ -96,7 +97,7 @@ export function DevicePanel({ done }: { done: () => void }) {
     setBusy(true);
     fail(false);
     try {
-      const next = await deviceSettings(state.userId, signal).load(source.id, state.preferences, selected);
+      const next = await deviceSettings(state.userId, signal).load(source.id, state.preferences, selected, state.commonOnly);
       if (signal.aborted) return;
       if (state.preferences !== latest.current?.preferences) { fail(true); return; }
       if (!state.save(next)) { fail(true); return; }

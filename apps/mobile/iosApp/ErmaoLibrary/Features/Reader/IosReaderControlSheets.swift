@@ -765,9 +765,10 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
 
     private func applicable(_ setting: ReaderSettingDefinition) -> Bool {
         let text = reader?.supportsTextDirectionPreferences == true
-        if IosReaderComfortRow.settings.contains(setting.id), reader?.comfort == nil { return false }
+        if IosReaderComfortRow.settings.contains(setting.id), session.comfort == nil { return false }
         switch setting.id {
         case "speechVoice", "speechSpeed": return reader?.speech != nil || (session as? IosPdfReaderSession)?.speech != nil
+        case "autoRead": return (session as? IosComicReaderSession)?.guide == nil
         case "localFonts": return false // Part of the font picker.
         case "comicTurnSeconds", "comicScrollSpeed", "pdfTurnSeconds", "pdfScrollSpeed": return false // Edited together in the auto-read sheet.
         case "customThemes": return text && reader?.styleFiles != nil
@@ -833,6 +834,26 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
             if panel == "settings", session.controlMorphology == .comic {
                 Text("reader.comic.layout.note").font(.footnote).foregroundStyle(palette.secondary)
             }
+            if sheet == "pdfAppearance" {
+                Section {
+                    Button {
+                        editor.change { $0.pdfFit = .page; $0.pdfZoom = 1 }
+                    } label: {
+                        ReaderSettingLabel(title: Text("reader.pdf.zoom.fit"), symbol: "arrow.down.right.and.arrow.up.left", palette: palette)
+                    }
+                    .accessibilityIdentifier("reader.pdf.zoom.fit")
+                }
+            }
+            if sheet == "speech", let pdf = session as? IosPdfReaderSession, let speech = pdf.speech, !speech.active {
+                Section {
+                    Button {
+                        speech.play()
+                    } label: {
+                        ReaderSettingLabel(title: Text("reader.speech.start"), symbol: "headphones", palette: palette)
+                    }
+                    .accessibilityIdentifier("reader.pdf.speech.start")
+                }
+            }
             ForEach(groups) { group in
                 Section {
                     if settingsRoot, group.rows.contains(where: { $0.definition.section == "turning" }),
@@ -842,11 +863,6 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
                         }
                         .toggleStyle(PanelToggleStyle(palette: palette))
                         .accessibilityIdentifier("reader.comic.guide.doubleTap")
-                        ReaderAutoLink(owner: comic, title: Text("reader.comfort.auto"), palette: palette)
-                    }
-                    if settingsRoot, group.rows.contains(where: { $0.definition.section == "turning" }),
-                       let pdf = session as? IosPdfReaderSession {
-                        ReaderAutoLink(owner: pdf, title: Text("reader.comfort.auto"), palette: palette)
                     }
                     ForEach(group.rows, id: \.definition.id) { row in
                         if sheet.isEmpty && !row.definition.sheet.isEmpty {
@@ -862,7 +878,7 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
                     }
                 }
             }
-            if sheet.isEmpty, rows.contains(where: { $0.definition.id == "brightness" }), let owner = reader?.comfort {
+            if sheet.isEmpty, rows.contains(where: { $0.definition.id == "brightness" }), let owner = session.comfort {
                 IosReaderBrightnessOptions(owner: owner, editor: editor, palette: palette)
             }
             if settingsRoot { deviceAndReset }
@@ -882,7 +898,7 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
 
     private var deviceAndReset: some View {
         Section {
-            if let owner = reader?.comfort, let service = owner.devices {
+            if let owner = session.comfort, let service = owner.devices {
                 ReaderSettingLink(title: Text("reader.comfort.sync"), symbol: "arrow.triangle.2.circlepath",
                                   palette: palette) { showingDevices = true }
                     .accessibilityIdentifier("reader.setting.sync")
@@ -895,7 +911,7 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
                     if let comic = session as? IosComicReaderSession {
                         editor.replace { await comic.resetPreferences() }
                     } else {
-                        editor.reset()
+                        editor.reset(session.controlMorphology)
                     }
                 } label: {
                     ReaderSettingLabel(title: Text(LocalizedStringKey(reset.key)), symbol: settingSymbol(reset.id), palette: palette)
@@ -939,7 +955,13 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
         let setting = row.definition
         let label = Text(LocalizedStringKey(setting.key))
         let symbol = settingSymbol(setting.id)
-        if let owner = reader?.comfort, IosReaderComfortRow.settings.contains(setting.id) {
+        if setting.id == "tapZones", !editor.draft.comfort.zones.isEmpty, let owner = session.comfort {
+            IosReaderComfortRow(owner: owner, editor: editor, id: setting.id, title: label, palette: palette)
+        } else if setting.id == "autoRead", let comic = session as? IosComicReaderSession {
+            ReaderAutoLink(owner: comic, title: label, palette: palette)
+        } else if setting.id == "autoRead", let pdf = session as? IosPdfReaderSession {
+            ReaderAutoLink(owner: pdf, title: label, palette: palette)
+        } else if let owner = session.comfort, IosReaderComfortRow.settings.contains(setting.id) {
             IosReaderComfortRow(owner: owner, editor: editor, id: setting.id, title: label, palette: palette)
                 .accessibilityIdentifier(row.identifier)
         } else if setting.id == "theme" {
@@ -1019,16 +1041,12 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
 
     private func picker(_ row: IosReaderSettingRow, symbol: String) -> some View {
         let setting = row.definition
-        let custom = setting.id == "tapZones" && reader?.comfort != nil && !editor.draft.comfort.zones.isEmpty
         var options = row.options.map { ReaderSettingChoice(id: $0.value, title: Text(LocalizedStringKey($0.key))) }
-        if custom { options.insert(ReaderSettingChoice(id: "custom", title: Text("reader.comfort.custom")), at: 0) }
         if !options.contains(where: { $0.id == row.selected }) {
             options.append(ReaderSettingChoice(id: row.selected, title: row.optionTitle))
         }
         return ReaderSettingPicker(title: LocalizedStringKey(setting.key), symbol: symbol, palette: palette, parent: title,
-                                   selected: custom ? "custom" : row.selected, options: options, compact: !sheet.isEmpty) { value in
-            guard value != "custom" else { return }
-            if custom { editor.change { $0.comfort.zones = [] } }
+                                   selected: row.selected, options: options, compact: !sheet.isEmpty) { value in
             editor.changeSetting(setting, value: value)
         }
     }

@@ -16,7 +16,7 @@
     "verticalWritingMode": {"zh-CN": "竖排模式使用滚动阅读", "en-US": "Vertical text uses scrolling mode"}
   },
   "availabilityRules": {
-    "textLayout": ["brightness", "statusItems", "autoRead", "inputBindings", "customThemes", "imageFilter", "localFonts", "fineLineHeight", "fineIndent", "fineSpacing", "wordSpacing", "hyphens", "ligatures", "headingScale", "ruby", "customMargins", "marginTop", "marginBottom", "marginLeft", "marginRight", "columnGap", "optimalLineLength"],
+    "textLayout": ["customThemes", "imageFilter", "localFonts", "fineLineHeight", "fineIndent", "fineSpacing", "wordSpacing", "hyphens", "ligatures", "headingScale", "ruby", "customMargins", "marginTop", "marginBottom", "marginLeft", "marginRight", "columnGap", "optimalLineLength"],
     "wideViewport": ["textPageWidth", "comicPageWidth", "pdfPageWidth"],
     "paginatedReflowable": ["textSpread"],
     "horizontalWritingMode": ["textFlow", "textSpread"],
@@ -1134,11 +1134,13 @@
       },
       "section": "top",
       "path": "epub.comfort",
-      "control": "WritingMode",
+      "control": null,
       "kind": "library",
       "options": null,
       "formats": [
-        "reflowable"
+        "reflowable",
+        "comic",
+        "pdf"
       ],
       "limits": null
     },
@@ -1563,11 +1565,13 @@
       },
       "section": "interface",
       "path": "epub.comfort",
-      "control": "WritingMode",
+      "control": null,
       "kind": "library",
       "options": null,
       "formats": [
-        "reflowable"
+        "reflowable",
+        "comic",
+        "pdf"
       ],
       "limits": null
     },
@@ -1598,11 +1602,13 @@
       "section": "turning",
       "direct": true,
       "path": "",
-      "control": "WritingMode",
+      "control": null,
       "kind": "action",
       "options": null,
       "formats": [
-        "reflowable"
+        "reflowable",
+        "comic",
+        "pdf"
       ],
       "limits": null
     },
@@ -1665,11 +1671,13 @@
       "section": "turning",
       "direct": true,
       "path": "epub.comfort",
-      "control": "WritingMode",
+      "control": null,
       "kind": "library",
       "options": null,
       "formats": [
-        "reflowable"
+        "reflowable",
+        "comic",
+        "pdf"
       ],
       "limits": null
     },
@@ -2802,8 +2810,8 @@
     {
       "id": "reset",
       "label": {
-        "zh-CN": "恢复阅读默认设置",
-        "en-US": "Restore Default Reading Settings"
+        "zh-CN": "重置通用和当前阅读器设置",
+        "en-US": "Reset shared and current reader settings"
       },
       "section": "reset",
       "path": "",

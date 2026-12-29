@@ -202,12 +202,19 @@ internal class AndroidReaderPreferencesStore(
     fun defaultPreferences(): ReaderPreferences {
         val scope = comic ?: return ReaderPreferences()
         val reset = scope.resetRecord(preferences.getString(bookKey, null))
-        return scope.read(ReaderPreferences(), reset, landscape)
+        return scope.read(comicDefaults(), reset, landscape)
+    }
+
+    private fun comicDefaults(): ReaderPreferences {
+        val device = loadDefaults()
+        return com.ermao.library.shared.modules.reader.ReaderStyleLibrary.resetForReader(
+            device, com.ermao.library.shared.modules.reader.ReaderMorphology.Comic,
+        ).copy(comic = device.comic)
     }
 
     fun reset(): ReaderPreferences {
         val scope = comic
-        persist(ReaderPreferences(), scope?.resetRecord(preferences.getString(bookKey, null)))
+        persist(if (scope == null) ReaderPreferences() else comicDefaults(), scope?.resetRecord(preferences.getString(bookKey, null)))
         guideDoubleTap = false
         rememberGuide(null)
         return load()

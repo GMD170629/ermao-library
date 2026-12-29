@@ -141,11 +141,12 @@ function ReaderVoiceSelect({ value, change, localOnly }: {
     }))}/>;
 }
 
-export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open, userId, speechAvailable, panel, settings, readerType, dark, updateSettings, onResetSettings, keepControlsOpen, pageWidthMaximum, mobilePageWidth, wakeLockSupported, canZoom, supportedControls: adapterSupportedControls }: {
+export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open, userId, speechAvailable, startPdfSpeech, panel, settings, readerType, dark, updateSettings, onResetSettings, keepControlsOpen, pageWidthMaximum, mobilePageWidth, wakeLockSupported, canZoom, supportedControls: adapterSupportedControls }: {
   userId: string;
   comicTools?: import('./comic-page-tools').ComicTools;
   layoutAction?: { busy: boolean; message: string; switchLayout: () => Promise<void> };
   comfort: ReadingComfort; open: (page: ComfortPage) => void;
+  startPdfSpeech?: () => void;
   speechAvailable: boolean; panel: 'appearance' | 'settings'; settings: ReaderSettings; readerType: ReaderKind; dark: boolean;
   updateSettings: (value: Partial<ReaderSettings>) => void;
   onResetSettings?: () => void | Promise<void>; keepControlsOpen: () => void;
@@ -211,7 +212,6 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
       updateSettings({ themeMode: value === 'system' ? 'system' : 'manual', theme: value === 'system' ? settings.theme : settings.manualTheme });
     } else {
       const next = preferencesToReaderSettings(changeReaderSetting(preferences, id, value));
-      if (id === 'tapZones') next.comfort = { ...next.comfort, zones: [] };
       if (id === 'pageMargin') next.design = { ...next.design, customMargins: false };
       if (id === 'fontFamily') next.personal = { ...next.personal, chineseFont: '' };
       updateSettings(next);
@@ -234,11 +234,11 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
     if (state.reason === 'manualCropRequired' || state.reason === 'tintedPaperRequired') return null;
     if (id === 'columnGap' && (settings.ebookSpreadMode === 'single' || settings.ebookFlow === 'scrolled' || settings.writingMode === 'vertical')) return null;
     if (id === 'localFonts') return null;
-    if (id === 'autoRead') return text && comfort.input ? autoLink(label) : null;
-    if (id === 'inputBindings') return text && comfort.input
+    if (id === 'autoRead') return !comicTools?.guide && comfort.input ? autoLink(label) : null;
+    if (id === 'inputBindings') return comfort.input
       ? <DetailLink key={id} icon={MousePointerClick} title={label} open={() => setBindings(true)}/> : null;
-    if (id === 'brightness') return text && comfort.input ? <ReaderBrightness key={id} comfort={comfort} label={label}/> : null;
-    if (id === 'statusItems') return text && comfort.input
+    if (id === 'brightness') return comfort.input ? <ReaderBrightness key={id} comfort={comfort} label={label}/> : null;
+    if (id === 'statusItems') return comfort.input
       ? <ReaderStatusItems key={id} title={label} settings={settings} update={updateSettings}/> : null;
     if (id === 'fontFamily') return <ReaderStyleLibrary key={id} userId={userId} settings={settings}
       title={label} change={updateSettings} disabled={disabled} description={description}/>;
@@ -284,7 +284,7 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
         onPlus={() => update(id, String(Math.min(maximum ?? Infinity, Number(next.toFixed(2)))))}/>;
     }
     if (!setting.options) return null;
-    if (text && id === 'tapZones' && settings.comfort.zones.length) return <DetailLink key={id} icon={icon} title={label}
+    if (id === 'tapZones' && settings.comfort.zones.length) return <DetailLink key={id} icon={icon} title={label}
       summary={t('自定义')} open={() => setBindings(true)}/>;
     const options = READER_SETTINGS_CATALOG.optionGroups[setting.options];
     const contextualLabel = ['lineHeight', 'quickFontSize', 'epubAnimation', 'comicAnimation', 'tapZones', 'pdfCrop', 'paragraphIndent'].includes(id);
@@ -317,10 +317,8 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
     if (section.id === 'turning' && readerType === 'comic' && comicTools) {
       append('turning', <ReaderToggleRow key="doubleTap" icon={Hand} label={t('双击进入逐格阅读')}
         checked={comicTools.doubleTap} onChange={comicTools.setDoubleTap}/>);
-      if (!comicTools.guide && comfort.format === 'comic') append('turning', autoLink(t('自动阅读')));
     }
-    if (section.id === 'turning' && comfort.format === 'pdf') append('turning', autoLink(t('自动阅读')));
-    if (section.id === 'reset' && text) {
+    if (section.id === 'reset') {
       append('reset', <DetailLink key="devices" icon={MonitorSmartphone} title={t('同步阅读设置')} open={() => open('devices')}/>);
     }
     for (const entry of section.entries) {
@@ -334,7 +332,7 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
       }
     }
   }
-  if (panel === 'appearance' && text && comfort.input) {
+  if (panel === 'appearance' && comfort.input) {
     append('details', <ReaderBrightnessGesture key="edgeLight" settings={settings} update={updateSettings}/>);
   }
 
@@ -349,12 +347,22 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
         {layoutAction.message ? <p role="status" className="px-4 pb-3 text-sm">{layoutAction.message}</p> : null}
       </div> : null}
       {panel === 'settings' && readerType === 'comic' && (
-        <p className="px-3 text-xs opacity-75">{t('漫画设置只用于本书。横竖屏分别记住组页和适配。')}</p>
+        <p className="px-3 text-xs opacity-75">{t('双击进入逐格阅读适用于本机所有漫画。组页和适配按本书的横竖屏分别保存。')}</p>
       )}
       {Array.from(groups, ([id, rows]) => <div key={id} className="reader-setting-group">{rows}</div>)}
     </div>
     {sheet && <ReaderActionSheet kind="preferences" title={title(sheet)} parent={parent} backLabel={backLabel} close={() => setSheet(undefined)}>
       <div className="min-h-0 space-y-4 overflow-auto overscroll-contain p-4" data-pwa-scroll="true">
+        {sheet === 'pdfAppearance' && <div className="reader-setting-group">
+          <button type="button" className="reader-setting-row" onClick={() => updateSettings({ pdfFit: 'page', pdfZoom: 1 })}>
+            <BookOpen className="reader-list-icon"/>{t('整页')}
+          </button>
+        </div>}
+        {sheet === 'speech' && startPdfSpeech && <div className="reader-setting-group">
+          <button type="button" className="reader-setting-row" onClick={startPdfSpeech}>
+            <Headphones className="reader-list-icon"/>{t('开始朗读')}
+          </button>
+        </div>}
         {sections.map((section) => {
           const controls = section.entries.filter((entry) => entry.sheet === sheet).map(control).filter(Boolean);
           if (!controls.length) return null;
@@ -365,6 +373,6 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
         })}
       </div>
     </ReaderActionSheet>}
-    {bindings && <InputBindings dark={dark} parent={sheet && title(sheet)} settings={settings} update={updateSettings} close={() => setBindings(false)}/>}
+    {bindings && <InputBindings format={readerType} dark={dark} parent={sheet && title(sheet)} settings={settings} update={updateSettings} close={() => setBindings(false)}/>}
   </>;
 }

@@ -19,6 +19,20 @@ import kotlinx.coroutines.launch
 
 internal enum class AutoReading { Off, Running, Paused }
 
+internal class ReaderInputSession(val devices: com.ermao.library.shared.modules.reader.ReaderDeviceSync? = null) {
+    private val level = MutableStateFlow<Float?>(null)
+    val brightness = level.asStateFlow()
+    fun light(value: Float?) { level.value = value?.coerceIn(0.01f, 1f) }
+
+    private val requests = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val actions = requests.asSharedFlow()
+
+    fun action(action: String) {
+        if (action == "none" || ReaderPreferenceFields.actions.none { it.value == action }) return
+        requests.tryEmit(action)
+    }
+}
+
 internal class ReaderPageAutoPlayback {
     private val playback = MutableStateFlow(AutoReading.Off)
     val state = playback.asStateFlow()
@@ -44,7 +58,6 @@ internal data class ReaderComfortState(
     val busy: Boolean = false,
     val waiting: Boolean = false,
     val failedSave: Boolean = false,
-    val brightness: Float? = null,
     val auto: AutoReading = AutoReading.Off,
     val speed: Float = 32f,
     val seconds: Int = 15,
@@ -63,10 +76,12 @@ internal class ReaderReadingComfort(
     private val scroll: suspend (String, Double) -> String,
     private val move: suspend (Boolean) -> Boolean,
 ) {
-    private val mutable = MutableStateFlow(ReaderComfortState(layers.scope, layers.independent, layers.enabled, layers.files))
+    private val mutable = MutableStateFlow(ReaderComfortState(
+        layers.scope, layers.independent, layers.enabled, layers.files,
+        seconds = layers.effective.epub.comfort.turnSeconds, speed = layers.effective.epub.comfort.scrollSpeed.toFloat(),
+    ))
     val state = mutable.asStateFlow()
-    private val requests = MutableSharedFlow<String>(extraBufferCapacity = 1)
-    val actions = requests.asSharedFlow()
+    val inputs = ReaderInputSession(devices)
     val canSync get() = transfer != null
     private var scope: CoroutineScope? = null
     private var job: Job? = null
@@ -178,12 +193,6 @@ internal class ReaderReadingComfort(
         }
     }
 
-    fun action(action: String) {
-        if (action == "none" || ReaderPreferenceFields.actions.none { it.value == action }) return
-        requests.tryEmit(action)
-    }
-
-    fun light(value: Float?) { mutable.value = state.value.copy(brightness = value?.coerceIn(0.01f, 1f)) }
     fun image(data: String?) {
         pause()
         mutable.value = state.value.copy(image = data)

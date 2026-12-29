@@ -871,6 +871,17 @@ final class ContentDiscoveryUITests: XCTestCase {
         }
 
         if format == "PDF" {
+            let toolbar = ["reader.close", "reader.search", "reader.auto.open", "reader.pdf.ocr"]
+                .map { app.buttons[$0] }
+            for button in toolbar {
+                XCTAssertTrue(button.waitForExistence(timeout: 5))
+                XCTAssertEqual(button.frame.midY, closeReader.frame.midY, accuracy: 1)
+            }
+            for (left, right) in zip(toolbar, toolbar.dropFirst()) {
+                XCTAssertLessThan(left.frame.midX, right.frame.midX)
+            }
+            XCTAssertFalse(app.buttons["reader.pdf.bookmark"].exists)
+            XCTAssertFalse(app.buttons["reader.speech.toggle"].exists)
             let center = readerScreen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             center.tap()
             XCTAssertTrue(closeReader.waitForNonExistence(timeout: 5), "PDF center hides controls once")

@@ -89,7 +89,7 @@ final class IosPdfiumNavigatorViewController: UIViewController, UIScrollViewDele
     var onZoom: ((ReaderPdfPreferences) -> Bool)?
     var onFocus: ((Int, CGPoint) -> Void)?
     var onFailure: ((IosReaderFailure) -> Void)?
-    var onTapFraction: ((CGFloat) -> Void)?
+    var onTapFraction: ((CGFloat, CGFloat) -> Void)?
     var onSwipe: ((IosPdfiumKeyCommand) -> Void)?
     var onKeyCommand: ((IosPdfiumKeyCommand) -> Void)?
 
@@ -168,7 +168,12 @@ final class IosPdfiumNavigatorViewController: UIViewController, UIScrollViewDele
 
     override var canBecomeFirstResponder: Bool { true }
 
+    weak var inputOwner: IosReaderComfort?
     override var keyCommands: [UIKeyCommand]? {
+        inputOwner?.commands(defaultCommands, selector: #selector(didPressKeyCommand(_:))) ?? defaultCommands
+    }
+
+    private var defaultCommands: [UIKeyCommand] {
         [
             UIKeyCommand(input: UIKeyCommand.inputLeftArrow, modifierFlags: [], action: #selector(didPressKeyCommand(_:))),
             UIKeyCommand(input: UIKeyCommand.inputPageUp, modifierFlags: [], action: #selector(didPressKeyCommand(_:))),
@@ -480,9 +485,6 @@ final class IosPdfiumNavigatorViewController: UIViewController, UIScrollViewDele
         return await task.value
     }
 
-    func zoomIn() { setZoom(scrollView.zoomScale * 1.25) }
-    func zoomOut() { setZoom(scrollView.zoomScale / 1.25) }
-
     func setZoom(_ factor: Double) {
         guard layout != nil, factor.isFinite else { return }
         let subject = selectedFocus
@@ -712,10 +714,11 @@ final class IosPdfiumNavigatorViewController: UIViewController, UIScrollViewDele
             return
         }
         let x = gesture.location(in: view).x / max(1, view.bounds.width)
-        onTapFraction?(x)
+        onTapFraction?(x, gesture.location(in: view).y / max(1, view.bounds.height))
     }
 
     @objc private func didPressKeyCommand(_ command: UIKeyCommand) {
+        if inputOwner?.handleKey(command) == true { return }
         switch command.input {
         case UIKeyCommand.inputLeftArrow, UIKeyCommand.inputPageUp:
             onKeyCommand?(.previous)

@@ -87,7 +87,9 @@ internal fun ReaderAutoSheet(
             turnSeconds = seconds, scrollSpeed = speed,
         )) else if (comic) preferences.copy(comic = preferences.comic.copy(
             flow = flow, turnSeconds = seconds, scrollSpeed = speed,
-        )) else preferences.copy(epub = preferences.epub.copy(flow = flow))
+        )) else preferences.copy(epub = preferences.epub.copy(
+            flow = flow, comfort = preferences.epub.comfort.copy(turnSeconds = seconds, scrollSpeed = speed),
+        ))
         if (next != preferences && !apply(next)) {
             failed = true
             applying = false

@@ -436,6 +436,7 @@
     <string name="undo_action">Undo</string>
     <string name="reader_position">Position %1$d</string>
     <string name="reader_comic_page">Page %1$d</string>
+    <string name="reader_pdf_fit_page">Full Page</string>
     <string name="reader_pdf_page">Page %1$d</string>
     <string name="reader_progress_remaining_percent">%1$d%% remaining</string>
     <string name="reader_advanced_settings">Advanced settings</string>
@@ -704,7 +705,7 @@
     <string name="reader_comic_reload">Reload volume</string>
     <string name="reader_comic_changed">This volume has changed. Reload it to continue.</string>
     <string name="reader_comic_load_failed">Page couldn\'t load</string>
-    <string name="reader_comic_layout_note">Comic settings apply to this book. Page layout and fit are saved separately for each orientation.</string>
+    <string name="reader_comic_layout_note">Double-tap for guided reading applies to all comics on this device. Layout and fit are saved for this book in each orientation.</string>
     <string name="reader_comic_pair_single">Show page %1$d alone</string>
     <string name="reader_comic_pair_undo">Pair page %1$d again</string>
     <string name="reader_comic_guide">Guided reading</string>

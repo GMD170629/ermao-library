@@ -7,6 +7,37 @@ import kotlin.test.assertTrue
 
 class ReaderPreferencesTest {
     @Test
+    fun sharedActionsAndResetsRespectReaderScope() {
+        for (id in listOf("brightness", "statusItems", "inputBindings", "autoRead")) {
+            val row = ReaderSettingsCatalog.settings.single { it.id == id }
+            assertEquals(ReaderMorphology.entries.toSet(), row.formats.toSet())
+            assertEquals(null, row.control)
+            assertFalse("textLayout" in row.availabilityRules)
+        }
+        assertEquals(setOf("theme", "controls", "status"), ReaderPreferenceFields.commonDeviceCategories.keys)
+        val start = ReaderPreferences()
+        val edited = start.copy(
+            epub = start.epub.copy(fontSize = 26, comfort = start.epub.comfort.copy(
+                turnSeconds = 19, scrollSpeed = 47, showTitle = true, keys = mapOf("j" to "contents"),
+            )),
+            pdf = start.pdf.copy(rotation = 90), comic = start.comic.copy(zoom = 1.5),
+        )
+        val saved = ReaderPreferencesJson.decode(ReaderPreferencesJson.encode(edited))
+        assertEquals(edited, saved)
+        val pdf = ReaderStyleLibrary.resetForReader(saved, ReaderMorphology.Pdf)
+        assertEquals(start.pdf, pdf.pdf)
+        assertEquals(edited.comic, pdf.comic)
+        assertEquals(26, pdf.epub.fontSize)
+        assertEquals(19, pdf.epub.comfort.turnSeconds)
+        assertFalse(pdf.epub.comfort.showTitle)
+        assertTrue(pdf.epub.comfort.keys.isEmpty())
+        val text = ReaderStyleLibrary.resetForReader(saved, ReaderMorphology.Reflowable)
+        assertEquals(start.epub, text.epub)
+        assertEquals(edited.pdf, text.pdf)
+        assertEquals(edited.comic, text.comic)
+    }
+
+    @Test
     fun readerSheetsKeepQuickControlsAndDirectActionsOnTheParent() {
         val rows = ReaderSettingsCatalog.androidSettings
         assertEquals(listOf("brightness", "fontSize", "theme"), rows.filter { it.section == "top" }.map { it.id })

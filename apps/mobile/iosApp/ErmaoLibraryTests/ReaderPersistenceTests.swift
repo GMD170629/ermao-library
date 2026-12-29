@@ -622,7 +622,7 @@ final class ReaderPersistenceTests: XCTestCase {
     }
 
     @MainActor
-    func testResetClearsEveryReaderFormatPreference() async {
+    func testResetKeepsOtherReaderLayouts() async {
         var preferences = IosReaderPreferences()
         preferences.fontSize = 24
         preferences.comicPageGap = 16
@@ -634,11 +634,14 @@ final class ReaderPersistenceTests: XCTestCase {
             return true
         }
 
-        editor.reset()
+        editor.reset(.reflowable)
         await editor.flush()
 
-        XCTAssertEqual(editor.draft, IosReaderPreferences())
-        XCTAssertEqual(saved, IosReaderPreferences())
+        var expected = IosReaderPreferences()
+        expected.comicPageGap = 16
+        expected.pdfRotation = 90
+        XCTAssertEqual(editor.draft, expected)
+        XCTAssertEqual(saved, expected)
     }
 
     func testV5PositionRoundTripsWithoutCreatingPendingMutation() async throws {

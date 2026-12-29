@@ -3,14 +3,20 @@ package com.ermao.library.features.reader.presentation
 import android.os.SystemClock
 import android.util.Log
 import android.view.WindowManager
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -22,6 +28,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -32,6 +39,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performSemanticsAction
@@ -49,6 +57,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.ermao.library.R
+import com.ermao.library.ui.theme.WarmPageTheme
 import com.ermao.library.features.reader.application.ReaderBookmarkChange
 import com.ermao.library.features.reader.application.ReaderResumeNotice
 import com.ermao.library.features.reader.application.ReaderScreenController
@@ -432,18 +441,33 @@ class ReaderScreenContentsInstrumentedTest {
 
         assertStableSheetAndProgress()
         val sheetId = compose.onNodeWithTag(READER_SHEET_TEST_TAG).fetchSemanticsNode().id
+        val footer = compose.onNodeWithTag("reader-footer")
+        val footerId = footer.fetchSemanticsNode().id
+        val bounds = footer.getUnclippedBoundsInRoot()
+        val settings = compose.onNodeWithTag(READER_SETTINGS_TEST_TAG)
+        val tabBounds = settings.getUnclippedBoundsInRoot()
+        fun assertFixedFooter() {
+            assertEquals(footerId, footer.fetchSemanticsNode().id)
+            assertEquals(bounds, footer.getUnclippedBoundsInRoot())
+            assertEquals(compose.onRoot().getUnclippedBoundsInRoot().bottom, bounds.bottom)
+            assertEquals(tabBounds, settings.getUnclippedBoundsInRoot())
+        }
+        assertFixedFooter()
 
         compose.onNodeWithTag(READER_CONTENTS_TEST_TAG).performClick()
         assertStableSheetWithoutProgress()
+        assertFixedFooter()
         assertEquals(sheetId, compose.onNodeWithTag(READER_SHEET_TEST_TAG).fetchSemanticsNode().id)
 
         val done = instrumentation.targetContext.getString(R.string.reader_done)
         compose.onNodeWithContentDescription(done).performClick()
         assertStableSheetAndProgress()
+        assertFixedFooter()
         assertEquals(sheetId, compose.onNodeWithTag(READER_SHEET_TEST_TAG).fetchSemanticsNode().id)
         compose.onNodeWithTag(READER_SETTINGS_TEST_TAG).performClick()
         compose.onNodeWithTag(READER_CONTENTS_TEST_TAG).assertIsNotFocused()
         assertStableSheetWithoutProgress()
+        assertFixedFooter()
         assertEquals(sheetId, compose.onNodeWithTag(READER_SHEET_TEST_TAG).fetchSemanticsNode().id)
     }
 
@@ -866,6 +890,51 @@ class ReaderScreenContentsInstrumentedTest {
         }
         showTestHostOverKeyguard()
         compose.onNodeWithTag(READER_SETTINGS_TEST_TAG).performClick()
+    }
+
+    @Test
+    fun choiceFeedbackFollowsRoundedSegmentsWithoutShrinkingTouchTargets() {
+        val compact = mutableStateOf(true)
+        val selected = mutableStateOf("a")
+        compose.setContent {
+            WarmPageTheme {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    ReaderChoiceRow(
+                        options = listOf(ReaderCompactOption("a", "A", tag = "a"), ReaderCompactOption("b", "B", tag = "b")),
+                        value = selected.value, enabled = true, role = Role.Tab, compact = compact.value,
+                        onChange = { selected.value = it },
+                    )
+                }
+            }
+        }
+        showTestHostOverKeyguard()
+        for (small in listOf(true, false)) {
+            compose.runOnIdle { compact.value = small }
+            val button = compose.onNodeWithTag("b")
+            val bounds = button.getUnclippedBoundsInRoot()
+            assertTrue(bounds.bottom - bounds.top >= 48.dp)
+            val before = button.captureToImage().toPixelMap()
+            val x = before.width / 4
+            val y = before.height / 2
+            button.performMouseInput { enter(center) }
+            try {
+                compose.waitUntil(timeoutMillis = 3_000) {
+                    button.captureToImage().toPixelMap()[x, y] != before[x, y]
+                }
+                val hover = button.captureToImage().toPixelMap()
+                val inset = if (small) with(compose.density) { 10.dp.roundToPx() } else 0
+                assertEquals("Rounded corner", before[1, inset + 1], hover[1, inset + 1])
+                if (small) {
+                    assertEquals("Above segment", before[x, inset / 2], hover[x, inset / 2])
+                    assertEquals("Below segment", before[x, before.height - inset / 2], hover[x, before.height - inset / 2])
+                }
+            } finally {
+                button.performMouseInput { exit() }
+            }
+            button.performTouchInput { click(Offset(center.x, 1f)) }
+            button.assertIsSelected()
+            compose.onNodeWithTag("a").performTouchInput { click(Offset(center.x, height - 2f)) }.assertIsSelected()
+        }
     }
 
     @Test

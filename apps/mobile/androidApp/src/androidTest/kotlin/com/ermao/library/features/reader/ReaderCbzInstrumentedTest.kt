@@ -133,6 +133,36 @@ class ReaderCbzInstrumentedTest {
     }
 
     @Test
+    fun sharedReadingControlsOpenAndKeepCustomInput() {
+        val store = ReaderActivity.localReaderPreferences(context)
+        val original = store.load()
+        try {
+            ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+                scenario.keepReaderTestFixtureVisible()
+                waitUntil(scenario, "reader ready") { it.controllerForTesting?.currentLocation?.value != null }
+                scenario.onActivity {
+                    it.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ESCAPE))
+                }
+                compose.onNodeWithTag("reader-settings").performClick()
+                for (tag in listOf("statusItems", "auto", "inputBindings")) {
+                    compose.onNodeWithTag("reader-comfort-$tag").performScrollTo().assertIsDisplayed()
+                }
+                compose.onNodeWithTag("reader-comfort-inputBindings").performClick()
+                compose.onNodeWithTag("reader-zone-1").performScrollTo().performClick()
+                compose.onNodeWithTag("reader-action-appearance").performScrollTo().performClick()
+                waitUntil(scenario, "custom zone saved") {
+                    it.controllerForTesting?.preferences?.value?.epub?.comfort?.zones?.getOrNull(1) == "appearance"
+                }
+                compose.onNodeWithTag("reader-bindings-close").performClick()
+                compose.onNodeWithTag("reader-appearance").performClick()
+                compose.onNodeWithTag("reader-comfort-brightness").performScrollTo().assertIsDisplayed()
+            }
+        } finally {
+            store.save(original)
+        }
+    }
+
+    @Test
     fun localComicTextRecognitionAllowsEditingAndCopying() {
         source = runBlocking {
             ByteArrayInputStream(buildArchive(0..0, lettering = true)).use { input ->

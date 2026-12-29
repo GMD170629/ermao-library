@@ -49,6 +49,7 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
         didSet { if controlsVisible { pause() } }
     }
     @Published var activeControlPanel: IosReaderPanel?
+    private(set) var comfort: IosReaderComfort?
     @Published private(set) var preferences: IosReaderPreferences
 
     @Published private(set) var guide: IosComicGuide?
@@ -166,6 +167,10 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
         self.remoteSource = remoteSource
         self.delivery = comicPageServer.map { ErmaoShared.ComicPageDelivery(upstream: $0) }
         super.init()
+        if let initial = preferences.sharedPreferences {
+            comfort = IosReaderComfort(reader: self, initial: initial, store: preferencesStore,
+                                       port: bookmarkSyncPort?.preferences, clientId: deviceIdentity.stableDeviceId(), bookID: bookID)
+        }
         bookmarkOwner?.changed = { [weak self] in self?.objectWillChange.send() }
         bookmarkOwner?.storageFailed = { [weak self] in self?.presentationError = .persistenceFailed }
     }
@@ -198,6 +203,7 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
         let refresh = updated.comicSkipRead != preferences.comicSkipRead ||
             updated.comicSkipDuplicates != preferences.comicSkipDuplicates
         preferences = updated
+        comfort?.publishDevice()
         if let guide { self.guide = IosComicGuide(page: guide.page, index: guide.index, point: guide.focus) }
         if refresh { await refreshVolumes() }
         if nextCover != nil { prepareNextCover() }
@@ -389,6 +395,7 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
     }
 
     private func configure(_ navigator: IosComicNavigatorViewController) {
+        navigator.inputOwner = comfort
         navigator.turnVolume = { [weak self] forward in self?.turnVolume(forward: forward) == true }
         navigator.delivery = delivery
         navigator.doubleTapGuide = doubleTapGuide
@@ -458,6 +465,8 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
             }
             configure(navigator)
             self.navigator = navigator
+            comfort?.attachGestures(to: navigator)
+            comfort?.publishDevice()
             progressCoordination?.noticeHandler = { [weak self] snapshot in
                 self?.setRemoteProgress(snapshot)
             }
@@ -597,6 +606,8 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
         configure(replacementNavigator)
         openedPublication = replacementPublication
         navigator = replacementNavigator
+        comfort?.attachGestures(to: replacementNavigator)
+        comfort?.publishDevice()
         await keepPreferences(updated)
         pageIndex = replacementNavigator.currentPageIndex
         oldNavigator.delegate = nil
@@ -675,6 +686,7 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
     func showControls() { controlsVisible = true }
     func dismissPresentationError() { presentationError = nil }
     func enterBackground() async {
+        comfort?.suspend()
         pause()
         if guide == nil { navigator?.captureContinuousPosition() }
         phase = .background
@@ -685,6 +697,7 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
     }
 
     func becomeActive() {
+        comfort?.restoreReadingBrightness()
         if phase == .background { phase = .reading }
         if progressCoordination == nil { bookmarkOwner?.refresh() }
         Task {
@@ -698,6 +711,7 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
     }
 
     func close() async throws {
+        comfort?.close()
         stop()
         pendingBookmarkPreview = nil
         pageTarget = nil
@@ -947,6 +961,7 @@ extension IosComicReaderSession: IosComicNavigatorDelegate {
     }
 
     func handleTap(_ point: CGPoint, in size: CGSize) {
+        if guide == nil, comfort?.handleZone(x: point.x / max(1, size.width), y: point.y / max(1, size.height)) == true { return }
         let action = ErmaoShared.ComicTapZones.shared.action(
             x: Double(point.x / max(1, size.width)), y: Double(point.y / max(1, size.height)),
             layout: preferences.comicTapLayout, zones: preferences.tapZones.rawValue, rtl: preferences.comicDirection == .rtl,

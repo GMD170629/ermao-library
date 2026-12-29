@@ -55,6 +55,10 @@ class ReaderPreferenceLayersTest {
             override fun readOriginal(id: String) = assets[id]
             override fun storeOriginal(id: String, bytes: ByteArray): Boolean { assets[id] = bytes; return true }
         }
+        val fixed = ReaderDeviceSync(port, storage, "self", "Tablet", commonOnly = true)
+        val unchanged = requireNotNull(fixed.load("other", local, listOf("theme")))
+        assertEquals(local.epub.personal, unchanged.epub.personal)
+        assertEquals(0, copies)
         val service = ReaderDeviceSync(port, storage, "self", "Tablet")
         assertEquals("other", service.sources()?.single()?.id)
         val text = requireNotNull(service.load("other", local, listOf("text")))

@@ -102,6 +102,21 @@ test('a remote book reset restores inheritance without sending the old override'
   assert.deepEqual(profile.patch(reset), empty);
 });
 
+test('fixed-page sync copies shared theme and inputs without importing text assets or layout', () => {
+  const phone = normalizeReaderPreferences({
+    appearance: { theme: 'green' },
+    epub: { fontSize: 24, comfort: { keys: { j: 'contents' }, showTitle: true }, personal: { paper: 'image', paperImage: 'sheet' } }
+  });
+  const local = normalizeReaderPreferences({ epub: { fontSize: 21 } });
+  const result = copyCategories(local, deviceFields(phone), ['theme', 'controls', 'status'], true);
+  assert.deepEqual([...result.files], []);
+  assert.equal(result.preferences.appearance.theme, 'green');
+  assert.equal(result.preferences.epub.comfort.keys.j, 'contents');
+  assert.equal(result.preferences.epub.comfort.showTitle, true);
+  assert.equal(result.preferences.epub.fontSize, 21);
+  assert.deepEqual(result.preferences.epub.personal, local.epub.personal);
+});
+
 test('device sync transfers selected styles and keeps the receiving library', () => {
   const phone = normalizeReaderPreferences({ epub: { fontSize: 24, personal: {
     fonts: [{ id: 'used', name: 'Used' }, { id: 'other', name: 'Unused' }],

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type CDPSession, type Page } from '@playwright/test';
 import { READER_PDF_STRIP, READER_SCROLL_VIEWPORT_FRACTION } from '@shuku/reader-core';
 import { installPdfReader, mixedPdfSample, pdfSample } from './fixtures/pdf-reader';
-import { installSpeechEngine, withStandaloneReader } from './reader-controls';
+import { checkSharedReadingControls, installSpeechEngine, withStandaloneReader } from './reader-controls';
 
 test.use({ viewport: { width: 390, height: 844 } });
 let sample: Buffer;
@@ -26,16 +26,41 @@ async function expectPage(page: Page, number: number) {
 }
 
 async function reveal(page: Page) {
-  if (!await button(page, '书签').isVisible()) await page.mouse.click(195, 422);
-  await expect(button(page, '书签')).toBeVisible();
+  if (!await button(page, '笔记').isVisible()) await page.mouse.click(195, 422);
+  await expect(button(page, '笔记')).toBeVisible();
 }
+
+test('PDF shared reading controls route custom input', async ({ page }) => {
+  await installPdfReader(page, sample, 1);
+  await page.goto('/reader/pdf-resource');
+  await expectPage(page, 1);
+  await reveal(page);
+  await checkSharedReadingControls(page);
+});
+
+test('PDF toolbar keeps desktop dimensions and the same controls on narrow screens', async ({ page }) => {
+  await installSpeechEngine(page, true);
+  await installPdfReader(page, sample, 1);
+  await page.goto('/reader/pdf-resource');
+  await expectPage(page, 1);
+  await reveal(page);
+  const toolbar = page.locator('[data-reader-top-bar]');
+  for (const [width, barWidth, barHeight] of [[390, 366, 52], [1440, 1024, 48], [900, 860, 48]]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(toolbar).toBeVisible();
+    await expect(toolbar).toHaveCSS('width', barWidth + 'px');
+    await expect(toolbar).toHaveCSS('height', barHeight + 'px');
+    expect((await toolbar.boundingBox())?.x).toBe((width - barWidth) / 2);
+    await expectPdfToolbar(page);
+  }
+});
 
 test('PDF recognizes an Android bookmark and preserves its ID through rename, deletion and undo', async ({ page }) => {
   const state = await installPdfReader(page, sample);
   await page.goto('/reader/pdf-resource');
   await expectPage(page, 2);
   await reveal(page);
-  await button(page, '书签').click();
+  await button(page, '笔记').click();
   await expect(button(page, '移除当前位置书签')).toBeVisible();
   await button(page, '重命名书签').click();
   await page.getByLabel('书签名称', { exact: true }).fill('测评手册');
@@ -65,7 +90,7 @@ test('PDF syncs offline bookmark changes after reconnect in the browser and stan
     await reader.goto('/reader/pdf-resource');
     await expectPage(reader, 2);
     await reveal(reader);
-    await button(reader, '书签').click();
+    await button(reader, '笔记').click();
     await expect(button(reader, '移除当前位置书签')).toBeVisible();
     const pending = reader.getByText('书签已保存在本机，联网后同步');
     await reader.context().setOffline(true);
@@ -88,7 +113,7 @@ test('PDF syncs offline bookmark changes after reconnect in the browser and stan
     await reader.reload();
     await expectPage(reader, 2);
     await reveal(reader);
-    await button(reader, '书签').click();
+    await button(reader, '笔记').click();
     await expect(button(reader, '移除当前位置书签')).toBeVisible();
     await expect(reader.getByRole('button', { name: /跳转到书签/ })).toHaveCount(1);
   };
@@ -110,7 +135,7 @@ test('PDF edition change isolates the viewport and offline deletion without bloc
   const layer = paper(page).locator('.textLayer');
   await expect(layer).toHaveAttribute('data-main-rotation', '90');
   await button(page, '关闭').click();
-  await button(page, '书签').click();
+  await button(page, '笔记').click();
   const remove = button(page, '移除当前位置书签');
   await expect(remove).toBeVisible();
   const original = state.assetRevision;
@@ -127,7 +152,7 @@ test('PDF edition change isolates the viewport and offline deletion without bloc
   await expectPage(page, 2);
   await expect(layer).toHaveAttribute('data-main-rotation', '0');
   await reveal(page);
-  await button(page, '书签').click();
+  await button(page, '笔记').click();
   await expect(remove).toBeVisible();
   expect(state.bookmarkWrites).toBe(0);
   expect(state.assetRequests).toEqual(['HEAD', 'GET', 'HEAD', 'GET']);
@@ -650,7 +675,7 @@ async function selectThreeLines(page: Page) {
 
 async function openPdfNotes(page: Page) {
   await reveal(page);
-  await button(page, '书签').click();
+  await button(page, '笔记').click();
   await page.getByRole('tab', { name: '标注' }).click();
 }
 
@@ -810,6 +835,21 @@ test('PDF automatic reading times page turns, pauses, and starts scrolling from 
   await expect(bar).toHaveCount(0);
 });
 
+async function expectPdfToolbar(page: Page) {
+  const toolbar = page.locator('[data-reader-top-bar]');
+  await expect(toolbar.locator('[data-reader-title]')).toHaveText('Handbook');
+  await expect(toolbar.getByRole('button')).toHaveCount(4);
+  expect(await toolbar.getByRole('button').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))))
+    .toEqual(['关闭阅读器', '搜索本书', '自动阅读', '识别与翻译']);
+}
+
+async function startPdfSpeech(page: Page) {
+  await expectPdfToolbar(page);
+  await button(page, '阅读设置').click();
+  await button(page, '听书').click();
+  await button(page, '开始朗读').click();
+}
+
 test('PDF local speech resumes the same sentence and stops on a scan without invoking OCR', async ({ page }) => {
   const book = mixedPdfSample(2);
   const ocr: string[] = [];
@@ -819,7 +859,7 @@ test('PDF local speech resumes the same sentence and stops on a scan without inv
   await page.goto('/reader/pdf-resource');
   await expectPage(page, 1);
   await reveal(page);
-  await button(page, '开始朗读').click();
+  await startPdfSpeech(page);
   const body = page.locator('body');
   const speech = page.locator('[data-pdf-mark="speech"]');
   const finish = () => page.evaluate(() => window.dispatchEvent(new Event('finish-sentence')));
@@ -840,7 +880,7 @@ test('PDF local speech resumes the same sentence and stops on a scan without inv
   await expect(speech).toHaveCount(0);
   await expect(button(page, '暂停朗读')).toHaveCount(0);
   await reveal(page);
-  await button(page, '开始朗读').click();
+  await startPdfSpeech(page);
   await expect(page.getByText('本页没有可朗读的文字，可手动识别页面')).toBeVisible();
   await reveal(page);
   await button(page, '搜索本书').click();
@@ -914,7 +954,7 @@ test('PDF local speech reads down both columns and skips repeated running heads 
   await page.goto('/reader/pdf-resource');
   await expectPage(page, 2);
   await reveal(page);
-  await button(page, '开始朗读').click();
+  await startPdfSpeech(page);
   for (const text of ['Chapter 2', 'First.', 'Second.', 'Third.', 'Fourth.']) {
     await expect(page.locator('body')).toHaveAttribute('data-spoken', text);
     await expect(page.locator('[data-pdf-mark="speech"]')).toHaveCount(1);

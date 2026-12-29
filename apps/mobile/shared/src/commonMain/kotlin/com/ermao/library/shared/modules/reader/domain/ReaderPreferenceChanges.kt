@@ -56,6 +56,8 @@ fun mergeReaderPreferenceChanges(base: ReaderPreferences, requested: ReaderPrefe
                 showTitle = select(base.epub.comfort.showTitle, requested.epub.comfort.showTitle, current.epub.comfort.showTitle),
                 showChapter = select(base.epub.comfort.showChapter, requested.epub.comfort.showChapter, current.epub.comfort.showChapter),
                 edgeLight = select(base.epub.comfort.edgeLight, requested.epub.comfort.edgeLight, current.epub.comfort.edgeLight),
+                turnSeconds = select(base.epub.comfort.turnSeconds, requested.epub.comfort.turnSeconds, current.epub.comfort.turnSeconds),
+                scrollSpeed = select(base.epub.comfort.scrollSpeed, requested.epub.comfort.scrollSpeed, current.epub.comfort.scrollSpeed),
                 zones = select(base.epub.comfort.zones, requested.epub.comfort.zones, current.epub.comfort.zones),
                 keys = select(base.epub.comfort.keys, requested.epub.comfort.keys, current.epub.comfort.keys),
             ),

@@ -781,7 +781,7 @@ internal class ReadiumEpubSession(
                     if (action != "auto") controls.pause()
                     when {
                         image?.startsWith("data:image/png;base64,") == true -> controls.image(image.substringAfter(','))
-                        action != null -> controls.action(action)
+                        action != null -> controls.inputs.action(action)
                         else -> onUnhandledTap(x)
                     }
                 }

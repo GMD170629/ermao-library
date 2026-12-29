@@ -97,7 +97,9 @@ class ReaderPdfStrip(
         val start = clamp(scrollTop, viewportHeight)
         val center = anchor(start, viewportHeight).pageIndex
         val first = pageAt(start)
-        val last = pageAt(start + viewportHeight)
+        val end = start + viewportHeight
+        val boundary = pageAt(end)
+        val last = if (boundary > first && top(boundary) >= end) boundary - 1 else boundary
         val limit = ReaderNavigationPolicy.PDF_WINDOW_MAX_PAGES
         return buildList {
             add(center)

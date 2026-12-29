@@ -35,7 +35,9 @@ struct IosReaderIllustration: Identifiable {
 @MainActor
 final class IosReaderComfort: NSObject, ObservableObject {
     enum Auto { case off, running, paused }
-    weak var reader: IosReflowableReaderSession?
+    private(set) weak var host: (any IosReaderControlSession)?
+    var reader: IosReflowableReaderSession? { host as? IosReflowableReaderSession }
+    private var automatic: any ReaderAutoOwner { (host as? any ReaderAutoOwner) ?? self }
     let layers: ReaderPreferenceLayers
     private let store: IosReaderPreferencesStore?
     let devices: ReaderDeviceSync?
@@ -68,9 +70,9 @@ final class IosReaderComfort: NSObject, ObservableObject {
     @Published var autoPanel = false
     @Published var illustration: IosReaderIllustration?
 
-    init(reader: IosReflowableReaderSession, initial: ReaderPreferences, store: IosReaderPreferencesStore?,
+    init(reader: any IosReaderControlSession, initial: ReaderPreferences, store: IosReaderPreferencesStore?,
          port: ReaderPreferenceSyncPort?, clientId: String, bookID: String) {
-        self.reader = reader
+        self.host = reader
         self.store = store
         let layers = ReaderPreferenceLayers(
             initial: initial, saved: nil, bookId: bookID,
@@ -79,17 +81,20 @@ final class IosReaderComfort: NSObject, ObservableObject {
         self.layers = layers
         devices = port.map {
             ReaderDeviceSync(port: $0, files: store.map { IosReaderPreferenceFiles($0.styleFiles) },
-                             clientId: clientId, name: "Apple " + UIDevice.current.model)
+                             clientId: clientId, name: "Apple " + UIDevice.current.model, commonOnly: reader.controlMorphology != .reflowable)
         }
-        service = port.map {
-            ReaderPreferenceSync(layers: layers, port: $0, files: store.map { IosReaderPreferenceFiles($0.styleFiles) },
-                                 resourceId: reader.resourceID)
+        service = port.flatMap { port -> ReaderPreferenceSync? in
+            guard let reader = reader as? IosReflowableReaderSession else { return nil }
+            return ReaderPreferenceSync(layers: layers, port: port, files: store.map { IosReaderPreferenceFiles($0.styleFiles) },
+                                        resourceId: reader.resourceID)
         }
+        seconds = Double(reader.preferences.comfort.turnSeconds ?? 15)
+        speed = Double(reader.preferences.comfort.scrollSpeed ?? 32)
         super.init()
     }
 
     func publishDevice() {
-        guard let devices, let value = reader?.preferences.sharedPreferences else { return }
+        guard let devices, let value = host?.preferences.sharedPreferences else { return }
         deviceUpload?.cancel()
         deviceUpload = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(350))
@@ -186,30 +191,83 @@ final class IosReaderComfort: NSObject, ObservableObject {
     var speaking: Bool { reader?.speech?.starting == true || reader?.speech?.state == .playing }
 
     func perform(_ action: String) async {
-        guard let reader, reader.controlReady, reader.activeControlPanel == nil, illustration == nil else { return }
+        guard let host, host.controlReady, host.activeControlPanel == nil, illustration == nil else { return }
+        let owner = automatic
         if action == "auto" {
-            if speaking { autoPanel = true }
-            else if auto == .running { pause() }
-            else { start() }
+            if owner.speaking { owner.autoPanel = true }
+            else if owner.auto == .running { owner.pause() }
+            else { owner.start() }
             return
         }
-        pause()
+        owner.pause()
         switch action {
-        case "next": await reader.goNext()
-        case "previous": await reader.goPrevious()
-        case "menu": reader.controlsVisible.toggle()
-        case "bookmark": await reader.toggleCurrentBookmark()
-        case "search": reader.textTools?.openSearch()
+        case "next": await host.goNext()
+        case "previous": await host.goPrevious()
+        case "menu": host.controlsVisible.toggle()
+        case "bookmark": await host.toggleCurrentBookmark()
+        case "search":
+            if let tools = (host as? any IosReaderTextHost)?.textTools { tools.openSearch() }
+            else { host.controlsVisible = true }
         case "contents", "notes", "appearance", "settings":
-            reader.showControls()
-            reader.activeControlPanel = action == "notes" ? .bookmarks : IosReaderPanel(rawValue: action)
+            host.controlsVisible = true
+            host.activeControlPanel = action == "notes" ? .bookmarks : IosReaderPanel(rawValue: action)
         default: break
         }
+    }
+
+    private static let keyNames = [
+        "ArrowLeft": UIKeyCommand.inputLeftArrow, "ArrowRight": UIKeyCommand.inputRightArrow,
+        "ArrowUp": UIKeyCommand.inputUpArrow, "ArrowDown": UIKeyCommand.inputDownArrow,
+        "PageUp": UIKeyCommand.inputPageUp, "PageDown": UIKeyCommand.inputPageDown,
+        "Home": UIKeyCommand.inputHome, "End": UIKeyCommand.inputEnd,
+        "Enter": "\r", "Space": " ", "Backspace": "\u{8}", "Tab": "\t"
+    ]
+
+    func commands(_ defaults: [UIKeyCommand], selector: Selector) -> [UIKeyCommand] {
+        guard let host, host.activeControlPanel == nil else { return defaults }
+        var commands = defaults
+        for key in host.preferences.comfort.keys.keys {
+            var input = key
+            var flags = UIKeyModifierFlags()
+            for (prefix, modifier): (String, UIKeyModifierFlags) in [
+                ("Ctrl+", .control), ("Alt+", .alternate), ("Shift+", .shift), ("Meta+", .command)
+            ] where input.hasPrefix(prefix) {
+                input.removeFirst(prefix.count)
+                flags.insert(modifier)
+            }
+            input = Self.keyNames[input] ?? input
+            guard input.count == 1 else { continue }
+            commands.removeAll { $0.input == input && $0.modifierFlags == flags }
+            commands.append(UIKeyCommand(input: input, modifierFlags: flags, action: selector))
+        }
+        return commands
+    }
+
+    func handleKey(_ command: UIKeyCommand) -> Bool {
+        guard let input = command.input, host?.activeControlPanel == nil else { return false }
+        let flags = command.modifierFlags
+        let key = ReaderComfortPolicy.shared.key(
+            name: Self.keyNames.first(where: { $0.value == input })?.key ?? input,
+            ctrl: flags.contains(.control), alt: flags.contains(.alternate),
+            shift: flags.contains(.shift), meta: flags.contains(.command)
+        )
+        guard let action = host?.preferences.comfort.keys[key] else { return false }
+        Task { await perform(action) }
+        return true
+    }
+
+    func handleZone(x: CGFloat, y: CGFloat) -> Bool {
+        let index = Int(ReaderComfortPolicy.shared.zone(x: Double(x), y: Double(y)))
+        guard let zones = host?.preferences.comfort.zones, zones.indices.contains(index) else { return false }
+        Task { await perform(zones[index]) }
+        return true
     }
 
     func configureAuto(scroll: Bool, interval: Double, rate: Double) async -> Bool {
         guard let reader, reader.controlReady, !speaking else { return false }
         var next = reader.preferences
+        next.comfort.turnSeconds = Int(interval)
+        next.comfort.scrollSpeed = Int(rate)
         next.readingMode = scroll ? .continuousScroll : .paged
         if next != reader.preferences {
             guard await reader.applyControlPreferences(next) else { return false }
@@ -310,7 +368,7 @@ final class IosReaderComfort: NSObject, ObservableObject {
     }
 
     func restoreReadingBrightness() {
-        guard let brightness, reader?.phase == .reading else { return }
+        guard let brightness, host?.controlReady == true else { return }
         let target = screen
         if windowScreen !== target { restoreSystemBrightness() }
         windowScreen = target
@@ -344,7 +402,8 @@ final class IosReaderComfort: NSObject, ObservableObject {
 }
 
 extension IosReaderComfort: UIGestureRecognizerDelegate {
-    func attach(to navigator: EPUBNavigatorViewController) {
+    func attachGestures(to navigator: UIViewController) {
+        for gesture in gestures { gesture.view?.removeGestureRecognizer(gesture) }
         let edge = UIPanGestureRecognizer(target: self, action: #selector(edgePan(_:)))
         edge.maximumNumberOfTouches = 1
         edge.delegate = self
@@ -353,7 +412,29 @@ extension IosReaderComfort: UIGestureRecognizerDelegate {
         wheel.allowedTouchTypes = []
         wheel.delegate = self
         gestures = [edge, wheel]
+        if reader == nil {
+            for index in [3, 4] {
+                let click = UITapGestureRecognizer(target: self, action: #selector(sideButton(_:)))
+                click.buttonMaskRequired = .init(rawValue: 1 << index)
+                click.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
+                click.delegate = self
+                gestures.append(click)
+            }
+        }
         for gesture in gestures { navigator.view.addGestureRecognizer(gesture) }
+    }
+
+    private func mouseKey(_ click: UITapGestureRecognizer) -> String {
+        click.buttonMaskRequired.rawValue == 8 ? "mouseBack" : "mouseForward"
+    }
+
+    @objc private func sideButton(_ click: UITapGestureRecognizer) {
+        guard let action = host?.preferences.comfort.keys[mouseKey(click)] else { return }
+        Task { await perform(action) }
+    }
+
+    func attach(to navigator: EPUBNavigatorViewController) {
+        attachGestures(to: navigator)
         let buttons: [(MouseButtons, String)] = [(.fourth, "mouseBack"), (.fifth, "mouseForward")]
         for (button, key) in buttons {
             mouse.append(navigator.addObserver(.click(buttons: button) { [weak self] _ in
@@ -365,18 +446,21 @@ extension IosReaderComfort: UIGestureRecognizerDelegate {
     }
 
     func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-        guard let pan = recognizer as? UIPanGestureRecognizer, let view = pan.view, let reader,
-              reader.activeControlPanel == nil, reader.navigator?.currentSelection == nil else { return false }
+        guard let host, host.activeControlPanel == nil, reader?.navigator?.currentSelection == nil else { return false }
+        if let click = recognizer as? UITapGestureRecognizer {
+            return host.preferences.comfort.keys[mouseKey(click)] != nil
+        }
+        guard let pan = recognizer as? UIPanGestureRecognizer, let view = pan.view else { return false }
         let delta = pan.translation(in: view)
         let movement = delta == .zero ? pan.velocity(in: view) : delta
         guard abs(movement.y) > abs(movement.x) else { return false }
         if !pan.allowedScrollTypesMask.isEmpty {
-            let action = reader.preferences.comfort.keys[movement.y > 0 ? "wheelUp" : "wheelDown"]
-            if action != "auto" { pause() }
+            let action = host.preferences.comfort.keys[movement.y > 0 ? "wheelUp" : "wheelDown"]
+            if action != "auto" { automatic.pause() }
             return action != nil
         }
         let x = pan.location(in: view).x - delta.x
-        return reader.preferences.comfort.edgeLight && x <= 24
+        return host.preferences.comfort.edgeLight && x <= 24
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
@@ -387,7 +471,7 @@ extension IosReaderComfort: UIGestureRecognizerDelegate {
     @objc private func edgePan(_ pan: UIPanGestureRecognizer) {
         guard let view = pan.view else { return }
         if pan.state == .began {
-            pause()
+            automatic.pause()
             dragStart = CGFloat(currentBrightness)
         }
         if pan.state == .began || pan.state == .changed {
@@ -399,7 +483,7 @@ extension IosReaderComfort: UIGestureRecognizerDelegate {
         guard pan.state == .began else { return }
         let delta = pan.translation(in: pan.view).y
         let key = (delta == 0 ? pan.velocity(in: pan.view).y : delta) > 0 ? "wheelUp" : "wheelDown"
-        guard let action = reader?.preferences.comfort.keys[key] else { return }
+        guard let action = host?.preferences.comfort.keys[key] else { return }
         wheelAction?.cancel()
         wheelAction = Task { [weak self] in await self?.perform(action) }
     }

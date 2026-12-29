@@ -5,6 +5,7 @@ import SwiftUI
 /// Native presentation contract. No navigator or SDK object crosses this boundary.
 @MainActor
 protocol IosReaderControlSession: ObservableObject {
+    var comfort: IosReaderComfort? { get }
     var controlMorphology: ErmaoShared.ReaderMorphology { get }
     var changeLayout: (() async throws -> Bool)? { get }
     /// Concrete renderer capabilities; morphology alone is not evidence that
@@ -39,7 +40,6 @@ protocol IosReaderControlSession: ObservableObject {
     func toggleCurrentBookmark() async
     func removeBookmark(id: String)
     func goToBookmark(id: String) async -> Bool
-    func zoomControl(_ direction: Int)
 }
 
 enum IosReaderPanel: String, Identifiable {
@@ -71,7 +71,6 @@ extension IosReaderControlSession {
     func toggleCurrentBookmark() async {}
     func removeBookmark(id: String) { bookmarkOwner?.remove(id: id) }
     func goToBookmark(id: String) async -> Bool { false }
-    func zoomControl(_ direction: Int) {}
 
     var controlCapabilities: ErmaoShared.ReaderCapabilities {
         ErmaoShared.PublicKt.readerPlatformCapabilities(
@@ -110,7 +109,7 @@ extension IosReaderControlSession {
     }
 
     func canApplyControlPreferences(_ updated: IosReaderPreferences) -> Bool {
-        if updated == preferences.resettingReadingSettings() { return true }
+        if updated == preferences.resettingReadingSettings(controlMorphology) { return true }
         return updated.changedControls(from: preferences).allSatisfy(isEnabled)
     }
 
@@ -282,8 +281,8 @@ final class IosReaderPreferenceEditor: ObservableObject {
         } catch { applyFailed = true }
     }
 
-    func reset() {
-        change { $0 = $0.resettingReadingSettings() }
+    func reset(_ format: ErmaoShared.ReaderMorphology) {
+        change { $0 = $0.resettingReadingSettings(format) }
     }
 
     func replace(using operation: @escaping @MainActor () async -> IosReaderPreferences?) {
@@ -301,7 +300,6 @@ extension IosReaderPreferences {
             (progressStyle != previous.progressStyle, .progressstyle),
             (showClock != previous.showClock, .clock),
             (tapZones != previous.tapZones, .tapzones),
-            (comfort != previous.comfort, .writingmode),
             (swipePageTurn != previous.swipePageTurn, .swipe),
             (keyboardPageTurn != previous.keyboardPageTurn, .keyboard),
             (volumeKeyPageTurn != previous.volumeKeyPageTurn, .volumekeys),
@@ -510,9 +508,9 @@ extension IosReaderPreferences {
         root[first] = nested
     }
 
-    func resettingReadingSettings() -> Self {
+    func resettingReadingSettings(_ format: ErmaoShared.ReaderMorphology) -> Self {
         guard let sharedPreferences else { return self }
-        let defaults = ReaderStyleLibrary.shared.reset(preferences: sharedPreferences)
+        let defaults = ReaderStyleLibrary.shared.resetForReader(preferences: sharedPreferences, morphology: format)
         return (try? Self(canonicalJSON: ReaderPreferencesJson.shared.encode(preferences: defaults))) ?? self
     }
 

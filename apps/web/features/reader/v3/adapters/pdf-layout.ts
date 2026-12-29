@@ -53,7 +53,9 @@ export class PdfStripLayout {
   /** Reading page first, then other visible sheets, then one adjacent page on either side. */
   pages(page: number, scrollTop: number) {
     const first = Math.max(1, this.pageAt(scrollTop) - 1);
-    const last = Math.min(this.count, this.pageAt(scrollTop + this.viewport) + 1);
+    const end = scrollTop + this.viewport;
+    const boundary = this.pageAt(end);
+    const last = this.top(boundary) >= end ? boundary : Math.min(this.count, boundary + 1);
     const result = [page];
     for (let delta = 1; result.length < READER_PDF_STRIP.windowMaxPages; delta++) {
       if (page + delta > last && page - delta < first) break;

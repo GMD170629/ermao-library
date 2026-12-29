@@ -13,7 +13,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
-import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.android.awaitFrame
 import com.ermao.library.features.reader.application.AutoReading
 import com.ermao.library.features.reader.application.ReaderPageAutoPlayback
 import kotlinx.coroutines.delay
@@ -194,7 +194,7 @@ internal class ShukuPdfiumDocumentFragment(
         var published = 0L
         try {
             while (!stopped && view != null && owner.state.value == AutoReading.Running) {
-                val time = withFrameNanos { it }
+                val time = awaitFrame()
                 if (owner.state.value != AutoReading.Running || stopped || view == null) break
                 val page = mutablePageIndex.value
                 val continuous = strip

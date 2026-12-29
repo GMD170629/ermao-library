@@ -183,6 +183,15 @@ internal class ReadiumComicSession(
     override fun renameBookmark(id: String, label: String): Boolean = bookmarkCoordinator.renameBookmark(id, label)
 
     override val morphology = ReaderMorphology.Comic
+    override val inputs by lazy {
+        com.ermao.library.features.reader.application.ReaderInputSession(
+            bookmarkSyncPort?.preferences?.let { port ->
+                com.ermao.library.shared.modules.reader.ReaderDeviceSync(
+                    port, bookPreferences?.styleAssets, deviceIdentity.stableDeviceId(), deviceIdentity.settingsName(), commonOnly = true,
+                )
+            },
+        )
+    }
     override val capabilities = ReaderCapabilities(
         canGoPrevious = true,
         canGoNext = true,

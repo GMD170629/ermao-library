@@ -638,6 +638,7 @@ typealias ReaderReadingProgression = com.ermao.library.shared.modules.reader.dom
 typealias ReaderPageTurnDirection = com.ermao.library.shared.modules.reader.domain.ReaderPageTurnDirection
 typealias ReaderPhysicalHorizontalSide = com.ermao.library.shared.modules.reader.domain.ReaderPhysicalHorizontalSide
 typealias ReaderNavigationPolicy = com.ermao.library.shared.modules.reader.domain.ReaderNavigationPolicy
+typealias ReaderToolbarAction = com.ermao.library.shared.modules.reader.domain.ReaderToolbarAction
 typealias ComicImageTreatment = com.ermao.library.shared.modules.reader.domain.ComicImageTreatment
 typealias ReaderComicTapLayout = com.ermao.library.shared.modules.reader.domain.ReaderComicTapLayout
 typealias ComicPageDelivery = com.ermao.library.shared.modules.reader.application.ComicPageDelivery

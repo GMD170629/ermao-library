@@ -34,7 +34,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ermao.library.R
-import com.ermao.library.features.reader.application.ReaderReadingComfort
+import com.ermao.library.features.reader.application.ReaderInputSession
+import com.ermao.library.features.reader.application.ReaderComfortState
+import com.ermao.library.shared.modules.reader.ReaderMorphology
 import com.ermao.library.shared.modules.reader.ReaderComfort
 import com.ermao.library.shared.modules.reader.ReaderPreferences
 import com.ermao.library.ui.theme.WarmPageThemeValues
@@ -77,23 +79,23 @@ internal val comfortRows = setOf("statusItems", "brightness", "autoRead", "input
 
 @Composable
 internal fun ComfortSetting(
-    id: String, label: String, owner: ReaderReadingComfort, prefs: ReaderPreferences,
+    id: String, label: String, owner: ReaderInputSession, morphology: ReaderMorphology, prefs: ReaderPreferences,
     change: (ReaderPreferences) -> Unit, open: (ReaderDetail) -> Unit,
 ) {
-    val current by owner.state.collectAsStateWithLifecycle()
+    val brightness by owner.brightness.collectAsStateWithLifecycle()
     val values = prefs.epub.comfort
     fun save(updated: ReaderComfort) = change(prefs.copy(epub = prefs.epub.copy(comfort = updated)))
     when (id) {
         "brightness" -> {
             val context = LocalContext.current
-            val light = current.brightness ?: screenLight(context)
+            val light = brightness ?: screenLight(context)
             ReaderSettingLine(id, label, true, 144.dp) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     ReaderSlider(light, owner::light, null, true,
                         Modifier.weight(1f).semantics { contentDescription = label }.testTag("reader-comfort-brightness"),
                         compact = true)
                     val system = stringResource(R.string.reader_comfort_system)
-                    TextButton({ owner.light(null) }, enabled = current.brightness != null,
+                    TextButton({ owner.light(null) }, enabled = brightness != null,
                         modifier = Modifier.heightIn(min = READER_ANDROID_TOUCH_TARGET)
                             .semantics { contentDescription = system }) {
                         Text(stringResource(R.string.reader_brightness_auto), fontSize = Metrics.SettingValueSize.sp)
@@ -122,12 +124,16 @@ internal fun ComfortSetting(
         "inputBindings", "tapZones" -> ComfortLink(label, if (id == "tapZones") stringResource(R.string.reader_comfort_custom) else "", id) {
             open(ReaderDetail.Input)
         }
-        "autoRead" -> ComfortLink(label, stringResource(if (prefs.scrolls()) R.string.reader_comfort_continuous
+        "autoRead" -> ComfortLink(label, stringResource(if (prefs.scrolls(morphology)) R.string.reader_comfort_continuous
             else R.string.reader_comfort_timed), "auto") { open(ReaderDetail.Auto) }
     }
 }
 
-internal fun ReaderPreferences.scrolls() = epub.flow.wireValue == "scrolled" || epub.writingMode.wireValue == "vertical"
+internal fun ReaderPreferences.scrolls(morphology: ReaderMorphology = ReaderMorphology.Reflowable) = when (morphology) {
+    ReaderMorphology.Reflowable -> epub.flow.wireValue == "scrolled" || epub.writingMode.wireValue == "vertical"
+    ReaderMorphology.Comic -> comic.flow.wireValue == "scrolled"
+    ReaderMorphology.Pdf -> pdf.flow.wireValue == "continuous"
+}
 
 @Composable
 internal fun Modifier.comfortHighlight(interaction: MutableInteractionSource, selected: Boolean = false): Modifier {
@@ -142,11 +148,9 @@ internal fun Modifier.comfortHighlight(interaction: MutableInteractionSource, se
 
 @Composable
 internal fun DeviceSettingsPanel(
-    owner: ReaderReadingComfort, preferences: ReaderPreferences, dismiss: () -> Unit,
+    service: com.ermao.library.shared.modules.reader.ReaderDeviceSync, state: ReaderComfortState?, preferences: ReaderPreferences, dismiss: () -> Unit,
     change: suspend (ReaderPreferences) -> Boolean,
 ) {
-    val service = owner.devices ?: return
-    val state by owner.state.collectAsStateWithLifecycle()
     val current by androidx.compose.runtime.rememberUpdatedState(preferences)
     androidx.compose.runtime.key(service) {
         ReaderDeviceSheet(
@@ -155,7 +159,8 @@ internal fun DeviceSettingsPanel(
                 val next = service.load(id, preferences, selected)
                 next != null && current == preferences && change(next)
             },
-            waiting = state.waiting, saveFailed = state.failedSave, dismiss = dismiss,
+            commonOnly = state == null,
+            waiting = state?.waiting == true, saveFailed = state?.failedSave == true, dismiss = dismiss,
         )
     }
 }

@@ -3,7 +3,7 @@
 import { authorDisplayLabel } from '@/types/book';
 
 import {
-  READER_SAFETY_RULES,
+  inheritReaderPreferences, READER_SAFETY_RULES,
   READER_SAFETY_RULE_IDS,
   type ReaderPositionReport,
   type ReaderPreferences
@@ -681,8 +681,9 @@ export function ReaderV5Page({ resourceId }: { resourceId: string }) {
     const bootstrap = state.bootstrap;
     if (!bootstrap) return;
     try {
-      clearDeviceReaderPreferences(bootstrap.userId, bootstrap.serverPreferences.settings, comicBookScope(bootstrap));
+      clearDeviceReaderPreferences(bootstrap.userId, bootstrap.serverPreferences.settings, comicBookScope(bootstrap), bootstrap.readerType);
       const preferences = publicationPreferences(bootstrap);
+      if (bootstrap.readerType === 'pdf') preferences.pdf = inheritReaderPreferences(bootstrap.serverPreferences.settings).pdf;
       dispatch({ type: 'preferences', preferences });
       setStorageError('');
     } catch (reason) {
@@ -781,8 +782,8 @@ export function ReaderV5Page({ resourceId }: { resourceId: string }) {
   const bootstrap = state.bootstrap;
   const preferences = state.preferences;
   const clientId = useCallback(() => runtime.storage.getClientId(), [runtime.storage]);
-  const device = bootstrap?.readerType === 'reflowable' && preferences
-    ? { clientId, userId: bootstrap.userId, preferences, save: savePreferences } : null;
+  const device = bootstrap && preferences
+    ? { commonOnly: bootstrap.readerType !== 'reflowable', clientId, userId: bootstrap.userId, preferences, save: savePreferences } : null;
   usePublishSettings(device);
   if (state.status === 'locked') {
     return (

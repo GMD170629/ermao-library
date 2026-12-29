@@ -1,4 +1,8 @@
 <resources>
+    <string name="reader_speech_start">Read aloud</string>
+    <string name="reader_speech_resume">Resume reading aloud</string>
+    <string name="reader_speech_cancel">Cancel read aloud</string>
+    <string name="reader_speech_stop">Stop reading aloud</string>
     <string name="reader_tts_title">Listen</string>
     <string name="reader_tts_stop">End listening</string>
     <string name="reader_tts_pause">Pause listening</string>

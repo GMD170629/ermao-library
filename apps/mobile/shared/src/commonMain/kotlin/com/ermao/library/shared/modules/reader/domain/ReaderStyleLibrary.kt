@@ -59,6 +59,20 @@ object ReaderStyleLibrary {
         return withPersonal(resetReaderPreferences(), ReaderPersonalization(fonts = library.fonts, themes = library.themes))
     }
 
+    /** Reset shared controls and the active reader, keeping other formats and the asset library. */
+    fun resetForReader(preferences: ReaderPreferences, morphology: ReaderMorphology): ReaderPreferences {
+        val defaults = reset(preferences)
+        val timing = preferences.epub.comfort
+        return defaults.copy(
+            epub = if (morphology == ReaderMorphology.Reflowable) defaults.epub else preferences.epub.copy(
+                comfort = ReaderComfort(turnSeconds = timing.turnSeconds, scrollSpeed = timing.scrollSpeed),
+            ),
+            comic = if (morphology == ReaderMorphology.Comic) defaults.comic else preferences.comic,
+            pdf = if (morphology == ReaderMorphology.Pdf) defaults.pdf else preferences.pdf,
+            speech = if (morphology == ReaderMorphology.Comic) preferences.speech else defaults.speech,
+        )
+    }
+
     /** Layout units are the platform's logical pixels. Zero follows the navigator. */
     fun lineMeasure(available: Double, fontSize: Int, characters: Int, doubleColumn: Boolean, gap: Int): Double {
         if (characters <= 0) return available

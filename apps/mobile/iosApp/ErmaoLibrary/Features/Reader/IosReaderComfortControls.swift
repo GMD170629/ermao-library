@@ -26,11 +26,12 @@ struct IosReaderComfortRow: View {
 
     var body: some View {
         switch id {
-        case "inputBindings":
-            ReaderSettingLink(title: title, symbol: "hand.tap", palette: palette) {
+        case "inputBindings", "tapZones":
+            ReaderSettingLink(title: title, symbol: "hand.tap", palette: palette,
+                              value: id == "tapZones" ? Text("reader.comfort.custom") : nil) {
                 showingBindings = true
             }
-            .sheet(isPresented: $showingBindings) { ReaderInputForm(editor: editor, palette: palette) }
+            .sheet(isPresented: $showingBindings) { ReaderInputForm(editor: editor, palette: palette, format: owner.host?.controlMorphology ?? .reflowable) }
         case "statusItems":
             ReaderSettingLink(title: title, symbol: "rectangle.topthird.inset.filled",
                               palette: palette, value: status) { showingStatus = true }
@@ -88,6 +89,10 @@ struct IosReaderBrightnessOptions: View {
 private struct ReaderInputForm: View {
     @ObservedObject var editor: IosReaderPreferenceEditor
     let palette: ReaderPalette
+    let format: ErmaoShared.ReaderMorphology
+    private var rightToLeft: Bool {
+        format == .comic ? editor.draft.comicDirection == .rtl : format == .reflowable && editor.draft.readingProgression == .rtl
+    }
     private enum Tab: CaseIterable { case zones, keyboard, mouse }
     @State private var tab = Tab.zones
     @State private var zone = 4
@@ -118,7 +123,7 @@ private struct ReaderInputForm: View {
         let p = editor.draft
         if p.comfort.zones.count == 9 { return p.comfort.zones }
         return ReaderComfortPolicy.shared.preset(
-            reversed: p.tapZones == .reversed, disabled: p.tapZones == .disabled, rtl: p.readingProgression == .rtl
+            reversed: p.tapZones == .reversed, disabled: p.tapZones == .disabled, rtl: rightToLeft
         )
     }
 
@@ -128,7 +133,7 @@ private struct ReaderInputForm: View {
     }
 
     private func icon(_ value: String) -> String {
-        let rtl = editor.draft.readingProgression == .rtl
+        let rtl = rightToLeft
         switch value {
         case "previous": return rtl ? "arrow.right" : "arrow.left"
         case "next": return rtl ? "arrow.left" : "arrow.right"
@@ -300,7 +305,7 @@ private struct ReaderInputForm: View {
                 }
             }.frame(minHeight: .iosMinimumTouchTarget)
             LazyVGrid(columns: columns, spacing: 6) {
-                ForEach(comfortOptions.actions, id: \.value) { item in
+                ForEach(comfortOptions.actions.filter { format != .comic || $0.value != "search" }, id: \.value) { item in
                     choice(selected == item.value, symbol: icon(item.value), title: Text(LocalizedStringKey(item.key))) {
                         assign(item.value)
                     }
@@ -754,7 +759,10 @@ struct ReaderDeviceForm: View {
     @State private var failed = false
     @State private var applying = false
     let palette: ReaderPalette
-    private let categories = ["theme", "fonts", "text", "layout", "mode", "controls", "status"]
+    private var categories: [String] {
+        let fields = owner.reader == nil ? comfortOptions.commonDeviceCategories : comfortOptions.deviceCategories
+        return ["theme", "fonts", "text", "layout", "mode", "controls", "status"].filter { fields[$0] != nil }
+    }
     private var all: Bool { selected.count == categories.count }
 
     var body: some View {

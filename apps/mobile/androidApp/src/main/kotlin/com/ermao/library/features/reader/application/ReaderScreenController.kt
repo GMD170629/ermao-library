@@ -102,6 +102,7 @@ internal fun ReaderScreenController.physicalTurn(
 
 internal interface ReaderScreenController {
     val comfort: ReaderReadingComfort? get() = null
+    val inputs: ReaderInputSession? get() = comfort?.inputs
     val textNavigation: ReaderTextNavigation? get() = null
     val textTools: ReaderTextTools? get() = null
     fun renameBookmark(id: String, label: String): Boolean = false
@@ -112,7 +113,6 @@ internal interface ReaderScreenController {
     fun playTts() = Unit
     fun speakPdfSelection(value: com.ermao.library.shared.modules.reader.ReaderAnnotation) = Unit
     val pdfAutomatic: ReaderPageAutoPlayback? get() = null
-    suspend fun runPdfAutomatic() = Unit
     suspend fun pdfOcrSource(index: Int, width: Int, height: Int): android.graphics.Bitmap = error("PDF required")
     fun stopTts() = Unit
     val requestedNavigationTarget: com.ermao.library.shared.modules.reader.ReaderNavigationTarget? get() = null
@@ -179,7 +179,7 @@ internal interface ReaderScreenController {
     fun updatePreferences(updated: ReaderPreferences)
 
     suspend fun resetPreferences(): ReaderCommandResult =
-        applyPreferences(com.ermao.library.shared.modules.reader.resetReaderPreferences())
+        applyPreferences(com.ermao.library.shared.modules.reader.ReaderStyleLibrary.resetForReader(preferences.value, morphology))
 
     suspend fun applyPreferences(updated: ReaderPreferences): ReaderCommandResult {
         if (!canApplyPreferences(updated)) return ReaderCommandRejected("READER_CONTROL_UNAVAILABLE")
@@ -187,7 +187,7 @@ internal interface ReaderScreenController {
     }
 
     fun canApplyPreferences(updated: ReaderPreferences): Boolean {
-        if (updated == com.ermao.library.shared.modules.reader.ReaderStyleLibrary.reset(preferences.value)) return true
+        if (updated == com.ermao.library.shared.modules.reader.ReaderStyleLibrary.resetForReader(preferences.value, morphology)) return true
         return com.ermao.library.shared.modules.reader.changedReaderControls(preferences.value, updated).all { control ->
             com.ermao.library.shared.modules.reader.ReaderSettingsCatalog.resolveReaderControl(
                 control, morphology, capabilities, preferences.value, true, unavailableControls(preferences.value),

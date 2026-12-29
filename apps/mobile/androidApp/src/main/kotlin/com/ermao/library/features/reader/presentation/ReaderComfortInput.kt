@@ -6,7 +6,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewConfiguration
-import com.ermao.library.features.reader.application.ReaderReadingComfort
+import com.ermao.library.features.reader.application.ReaderInputSession
 import com.ermao.library.shared.modules.reader.ReaderComfortPolicy
 import kotlin.math.abs
 
@@ -59,7 +59,7 @@ internal class EdgeLightGesture(context: Context) {
     private var initial = 0f
 
     fun handle(
-        event: MotionEvent, height: Int, controls: ReaderReadingComfort, enabled: Boolean,
+        event: MotionEvent, height: Int, controls: ReaderInputSession, pause: () -> Unit, enabled: Boolean,
         base: () -> Float, cancel: (MotionEvent) -> Unit,
     ): Boolean {
         when (event.actionMasked) {
@@ -75,8 +75,8 @@ internal class EdgeLightGesture(context: Context) {
                 if (!adjusting) {
                     if (maxOf(abs(dy), dx) < slop) return false
                     if (dx > abs(dy)) { origin = null; return false }
-                    initial = controls.state.value.brightness ?: base()
-                    controls.pause()
+                    initial = controls.brightness.value ?: base()
+                    pause()
                     adjusting = true
                     val cancelled = MotionEvent.obtain(event)
                     try {

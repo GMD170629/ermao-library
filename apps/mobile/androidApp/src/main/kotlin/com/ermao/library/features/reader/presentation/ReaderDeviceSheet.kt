@@ -40,7 +40,7 @@ import com.ermao.library.ui.theme.WarmPageThemeValues
 import java.text.DateFormat
 import java.util.Date
 
-private val deviceCategories = linkedMapOf(
+private val categoryLabels = linkedMapOf(
     "theme" to R.string.reader_device_theme,
     "fonts" to R.string.reader_device_fonts,
     "text" to R.string.reader_device_text,
@@ -54,8 +54,11 @@ private val deviceCategories = linkedMapOf(
 internal fun ReaderDeviceSheet(
     sources: suspend () -> List<ReaderSourceDevice>?,
     apply: suspend (String, List<String>) -> Boolean,
-    waiting: Boolean, saveFailed: Boolean, dismiss: () -> Unit,
+    waiting: Boolean, saveFailed: Boolean, dismiss: () -> Unit, commonOnly: Boolean = false,
 ) {
+    val deviceCategories = if (commonOnly) categoryLabels.filterKeys {
+        it in com.ermao.library.shared.modules.reader.ReaderPreferenceFields.commonDeviceCategories
+    } else categoryLabels
     val colors = WarmPageThemeValues.colors
     var devices by remember { mutableStateOf<List<ReaderSourceDevice>?>(null) }
     var source by remember { mutableStateOf<ReaderSourceDevice?>(null) }

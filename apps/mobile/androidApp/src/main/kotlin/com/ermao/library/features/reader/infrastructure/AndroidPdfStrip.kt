@@ -57,7 +57,6 @@ internal class AndroidPdfStrip(
         }
         var image: Bitmap? = null
         var retry: AppCompatButton? = null
-        var wasActive = false
 
         private fun parentView() = parent
 
@@ -119,15 +118,15 @@ internal class AndroidPdfStrip(
             val layout = viewport.layout(index)
             val active = index == viewport.currentPage
             val raster = layout?.stripRaster(active)
-            // A former center page cannot retain the center allocation alongside the new center.
-            if (frame.wasActive && !active && !pinching && raster != null &&
-                ((frame.image?.width ?: 0) > raster.width || (frame.image?.height ?: 0) > raster.height)
-            ) frame.discard()
-            if (!pinching) frame.wasActive = active
             frame.display(layout)
-            if (!pinching && request == null && frame.retry == null &&
-                (raster == null || frame.image?.width != raster.width || frame.image?.height != raster.height)
-            ) request = Request(index, raster)
+            if (pinching || frame.retry != null) continue
+            val image = frame.image
+            if (raster != null && image?.width == raster.width && image.height == raster.height) continue
+            // Keep the old center visible until its smaller replacement is ready. Render that
+            // replacement first so only one page at a time uses the center pixel budget.
+            val shrink = !active && raster != null && image != null &&
+                (image.width > raster.width || image.height > raster.height)
+            if (shrink || request == null) request = Request(index, raster)
         }
         if (publish && !pinching && frames[viewport.currentPage]?.retry == null) {
             viewport.anchor()?.let {
@@ -158,9 +157,10 @@ internal class AndroidPdfStrip(
                         image.recycle()
                         return@launch
                     }
-                    frame.discard()
+                    val previous = frame.image
                     frame.image = image
                     frame.view.setImageBitmap(image)
+                    previous?.recycle()
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

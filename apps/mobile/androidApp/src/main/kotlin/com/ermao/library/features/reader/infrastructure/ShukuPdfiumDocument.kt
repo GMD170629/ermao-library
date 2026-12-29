@@ -28,6 +28,7 @@ import com.ermao.library.shared.modules.reader.readerSafetyPdfRangeProtocolFailu
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.logging.Logger
 import kotlin.reflect.KClass
@@ -252,15 +253,17 @@ internal class ShukuPdfiumDocument private constructor(
         var owned: Bitmap? = null
         try {
             return withContext(Dispatchers.Default) {
-                val bitmap = renderOriginal(pageIndex, width, height).also { owned = it }
-                if (settings != null && settings.paper != ReaderPdfPaper.Original) {
-                    val pixels = IntArray(width)
-                    for (y in 0 until height) {
-                        ensureActive()
-                        bitmap.getPixels(pixels, 0, width, 0, y, width, 1)
-                        applyPdfPaperArgb(pixels, settings.paper, settings.preserveColors)
-                        bitmap.setPixels(pixels, 0, width, 0, y, width, 1)
+                // PDFium writes BGRA bytes. Read each pixel as 0xAARRGGBB for Bitmap.setPixels.
+                val source = renderOriginal(pageIndex, width, height).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer()
+                val bitmap = createBitmap(width, height).also { owned = it }
+                val row = IntArray(width)
+                for (y in 0 until height) {
+                    ensureActive()
+                    source.get(row)
+                    if (settings != null && settings.paper != ReaderPdfPaper.Original) {
+                        applyPdfPaperArgb(row, settings.paper, settings.preserveColors)
                     }
+                    bitmap.setPixels(row, 0, width, 0, y, width, 1)
                 }
                 bitmap
             }.also { owned = null }
@@ -269,7 +272,7 @@ internal class ShukuPdfiumDocument private constructor(
         }
     }
 
-    private suspend fun renderOriginal(pageIndex: Int, width: Int, height: Int): Bitmap =
+    private suspend fun renderOriginal(pageIndex: Int, width: Int, height: Int): ByteBuffer =
         operationMutex.withLock {
             requireOpen()
             ensurePageAvailable(pageIndex)
@@ -283,9 +286,7 @@ internal class ShukuPdfiumDocument private constructor(
                     .throwOnFailure()
             }
             pixels.rewind()
-            createBitmap(width, height).also {
-                it.copyPixelsFromBuffer(pixels)
-            }
+            pixels
         }
 
     suspend fun prefetchPage(pageIndex: Int) = withContext(Dispatchers.Default) {

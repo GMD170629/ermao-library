@@ -1224,11 +1224,12 @@ test('a locked continuous PDF can pinch on the next visible sheet without losing
     const event = Object.assign(new Event(type), { touches: xs.map(clientX => ({ clientX, clientY: y })) });
     container.listeners.get(type)?.forEach((listener) => listener(event));
   };
+  const offset = () => Number.parseFloat(String(slot(2)?.style.top)) - container.scrollTop;
+  const focalY = 540 - offset();
   touch('touchstart', [200, 400], 540);
   touch('touchmove', [150, 550], 350);
   assert.equal(container.scrollLeft, 250);
-  const offset = () => Number.parseFloat(String(slot(2)?.style.top)) - container.scrollTop;
-  assert.equal(offset(), 126);
+  assert.equal(offset(), 350 - 2 * focalY);
   touch('touchcancel', [], 0);
   assert.equal(container.scrollTop, 780);
   assert.equal(container.scrollLeft, 0);
@@ -1239,7 +1240,7 @@ test('a locked continuous PDF can pinch on the next visible sheet without losing
   assert.equal(adapter.getViewModel().pageNumber, 2);
   assert.equal(adapter.getViewModel().zoom, 2);
   assert.equal(container.scrollLeft, 250);
-  assert.equal(offset(), 126);
+  assert.equal(offset(), 350 - 2 * focalY);
   assert.equal(container.style.touchAction, 'pan-y');
   assert.equal(changes.at(-1)?.cause, 'layout');
 });

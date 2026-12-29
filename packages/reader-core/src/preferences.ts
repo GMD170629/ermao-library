@@ -135,7 +135,7 @@ function assertOnlyKeys(value: Record<string, unknown>, allowed: readonly string
 
 function normalizeComfort(value: unknown, fallback: ReaderComfort): ReaderComfort {
   const source = record(value);
-  assertOnlyKeys(source, ['showTitle', 'showChapter', 'edgeLight', 'zones', 'keys'], 'epub.comfort');
+  assertOnlyKeys(source, ['showTitle', 'showChapter', 'edgeLight', 'turnSeconds', 'scrollSpeed', 'zones', 'keys'], 'epub.comfort');
   const isAction = (action: unknown): action is ReaderInputAction =>
     READER_INPUT_ACTIONS.some((known) => known === action);
   const zones = source.zones ?? fallback.zones;
@@ -146,6 +146,8 @@ function normalizeComfort(value: unknown, fallback: ReaderComfort): ReaderComfor
     showTitle: boolean(source.showTitle, fallback.showTitle),
     showChapter: boolean(source.showChapter, fallback.showChapter),
     edgeLight: boolean(source.edgeLight, fallback.edgeLight),
+    ...(source.turnSeconds !== undefined && { turnSeconds: clamp(source.turnSeconds, 1, 120, fallback.turnSeconds ?? 15, 0) }),
+    ...(source.scrollSpeed !== undefined && { scrollSpeed: clamp(source.scrollSpeed, 1, 150, fallback.scrollSpeed ?? 32, 0) }),
     zones: Array.isArray(zones) && (zones.length === 9 || !zones.length) && zones.every(isAction) ? zones.slice() : [],
     keys: Object.fromEntries(keys)
   };

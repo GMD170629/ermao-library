@@ -65,3 +65,31 @@ export async function installSpeechEngine(page: Page, localVoice = false) {
     });
   }, localVoice);
 }
+
+export async function checkSharedReadingControls(page: Page) {
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('外观').click();
+  await expect(page.locator('#reader-paper-light')).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: '沿左边缘滑动调亮度', exact: true })).toBeVisible();
+  await button('阅读设置').click();
+  const settings = page.locator('[data-reader-settings]').first();
+  for (const name of ['状态栏信息', '自动阅读', '同步阅读设置', '自定义操作']) {
+    await expect(settings.getByRole('button', { name, exact: true })).toHaveCount(1);
+  }
+  await button('自定义操作').click();
+  const actions = page.locator('[data-reader-actions]');
+  await page.getByRole('button', { name: /^第 1 行，第 1 列/ }).click();
+  await actions.getByRole('button', { name: '外观', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^第 1 行，第 1 列.*外观/ })).toBeVisible();
+  await button('键盘').click();
+  await button('添加快捷键').click();
+  await page.keyboard.press('j');
+  await actions.getByRole('button', { name: '目录', exact: true }).click();
+  await button('返回阅读设置').click();
+  await button('关闭面板').click();
+  await page.mouse.click(195, 422);
+  await expect(page.locator('[data-reader-controller="top-minimal"]')).toHaveAttribute('aria-hidden', 'true');
+  await page.keyboard.press('j');
+  await expect(button('关闭面板')).toBeVisible();
+  await expect(page.locator('[data-reader-panel-trigger="toc"]:visible')).toHaveAttribute('aria-expanded', 'true');
+}

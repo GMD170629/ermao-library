@@ -90,6 +90,9 @@ function readerBootstrap(progressSnapshotValue: Record<string, unknown> | null, 
 async function fulfillApi(route: Route, snapshot: Record<string, unknown> | null, fallbackPercent: number, writes: unknown[], epub: Uint8Array) {
   const request = route.request(); const pathname = new URL(request.url()).pathname;
   if (pathname.endsWith('/bootstrap')) return route.fulfill({ json: readerBootstrap(snapshot, fallbackPercent) });
+  if (pathname.endsWith('/annotations') && request.method() === 'GET') {
+    return route.fulfill({ json: { ok: true, data: { items: [] } } });
+  }
   if (pathname === '/api/resources/epub-resource') return route.fulfill({ json: { ok: true, data: { resource: {
     id: 'epub-resource', bookId: 'book-epub', sourceNodeId: 'source-epub', title: '全本', format: 'EPUB', readerType: 'reflowable',
     sortOrder: 0, importStatus: 'READY', coverUrl: '', sizeBytes: epub.byteLength, readable: true, kindleSendAvailable: false,
@@ -1522,6 +1525,10 @@ test('Readium speech starts at the visible block, follows chapters and ignores l
   await page.goto('/reader/epub-resource?listen=untrusted');
   await visibleReadiumFrame(page);
   await revealReaderControls(page);
+  const toolbar = page.locator('[data-reader-top-bar]');
+  await expect(toolbar.getByRole('button')).toHaveCount(4);
+  expect(await toolbar.getByRole('button').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))))
+    .toEqual(['关闭阅读器', '搜索本书', '自动阅读', '开始朗读']);
   const body = page.locator('body');
   const next = () => page.evaluate(() => window.dispatchEvent(new Event('finish-sentence')));
   await expect(body).not.toHaveAttribute('data-spoken');
@@ -1562,7 +1569,7 @@ test('Readium speech retains the selected speed and continues in the mini player
   const body = page.locator('body');
   await expect(body).toHaveAttribute('data-spoken', '第二章');
   await expect(body).toHaveAttribute('data-rate', /^1\.1/);
-  await page.getByRole('button', { name: '返回详情页' }).click();
+  await page.getByRole('button', { name: '关闭阅读器' }).click();
   await page.getByRole('button', { name: '暂停朗读' }).click();
   await expect(body).toHaveAttribute('data-spoken', 'cancelled');
   await page.getByRole('button', { name: '继续朗读' }).click();
@@ -2817,7 +2824,7 @@ test('reading comfort saves and resets device settings without pulling other dev
   await expect(page.getByText('19px', { exact: true })).toBeVisible();
   await button('阅读设置').click();
   await expect(button('应用范围')).toHaveCount(0);
-  await button('恢复阅读默认设置').click();
+  await button('重置通用和当前阅读器设置').click();
   await button('外观').click();
   await expect(page.getByText('18px', { exact: true })).toBeVisible();
   expect(remote).toEqual([]);
@@ -3012,6 +3019,23 @@ test('reading comfort turns a timed page and keeps its controls below the text',
   await expect.poll(() => page.locator('iframe:visible').first().contentFrame().locator('body')
     .evaluate((el) => el.ownerDocument.scrollingElement!.scrollTop)).toBeGreaterThan(10);
   await button('结束自动阅读').click();
+});
+
+test('reading comfort restores the saved text timer after reopening', async ({ page }) => {
+  await installReaderRoutes(page);
+  await page.goto('/reader/epub-resource');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await visibleReadiumFrame(page);
+  await revealReaderControls(page);
+  await button('自动阅读').click();
+  await button('10 秒').click();
+  await button('开始翻页').click();
+  await button('结束自动阅读').click();
+  await page.reload();
+  await visibleReadiumFrame(page);
+  await revealReaderControls(page);
+  await button('自动阅读').click();
+  await expect(page.getByRole('status', { name: '翻页间隔' })).toContainText('10');
 });
 
 test('reading comfort toggles automatic reading from the same zone and shortcut', async ({ page }) => {

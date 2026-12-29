@@ -783,6 +783,7 @@ export function ReaderEngineRuntime({
 
   return (
     <ReaderShell
+      bookTitle={bootstrap.book.title}
       resumeAuto={!preparing && ready ? bootstrap.volumeTurn?.automatic : undefined}
       userId={bootstrap.userId}
       offlineReady={ready && bootstrap.readerType === 'reflowable' ? offlineReady : undefined}

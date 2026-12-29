@@ -24,10 +24,10 @@ export type ReadingComfort = ReturnType<typeof useReadingComfort>;
 
 export function useReadingComfort({ adapter, fixed, pdf, resume, suppressClick, controls, settings, blocked, speaking, dismiss, action }: Input) {
   const [auto, setAuto] = useState<'off' | 'paused' | 'running'>('off');
-  const [textSeconds, setSeconds] = useState(15);
-  const [textSpeed, setSpeed] = useState(32);
-  const seconds = pdf ? settings.pdfTurnSeconds : fixed ? settings.comicTurnSeconds : textSeconds;
-  const speed = pdf ? settings.pdfScrollSpeed : fixed ? settings.comicScrollSpeed : textSpeed;
+  const [textSeconds, setSeconds] = useState(settings.comfort.turnSeconds ?? 15);
+  const [textSpeed, setSpeed] = useState(settings.comfort.scrollSpeed ?? 32);
+  const seconds = pdf ? settings.pdfTurnSeconds : fixed ? settings.comicTurnSeconds : auto === 'off' ? settings.comfort.turnSeconds ?? 15 : textSeconds;
+  const speed = pdf ? settings.pdfScrollSpeed : fixed ? settings.comicScrollSpeed : auto === 'off' ? settings.comfort.scrollSpeed ?? 32 : textSpeed;
   const pauseTouch = useRef(false);
   const [brightness, setBrightness] = useState(1);
   const [image, setImage] = useState('');
@@ -74,10 +74,10 @@ export function useReadingComfort({ adapter, fixed, pdf, resume, suppressClick, 
     setAuto('running');
   }
 
-  triggers.current = adapter ? {
+  triggers.current = adapter || fixed ? {
     settings: settings.comfort, blocked: blocked || !!image, brightness, light: setBrightness, pause,
     pausedOnPress: () => pausedOnPress.current,
-    press: () => { pausedOnPress.current = running; pause(); },
+    press: () => { if (fixed) return; pausedOnPress.current = running; pause(); },
     action: (value) => {
       if (value === 'auto' && !speaking) toggle();
       else action(value);
@@ -86,18 +86,18 @@ export function useReadingComfort({ adapter, fixed, pdf, resume, suppressClick, 
   } : undefined;
 
   useEffect(() => {
-    if (!adapter) return;
+    if (!adapter && !fixed) return;
     const controller = new AbortController();
     const current = () => triggers.current;
-    adapter.comfortInput = current;
+    if (adapter) adapter.comfortInput = current;
     bindComfortInputs(document, controller.signal, current);
     document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); }, { signal: controller.signal });
     window.addEventListener('pagehide', pause, { signal: controller.signal });
     return () => {
-      if (adapter.comfortInput === current) adapter.comfortInput = undefined;
+      if (adapter?.comfortInput === current) adapter.comfortInput = undefined;
       controller.abort();
     };
-  }, [adapter]);
+  }, [adapter, fixed]);
 
   useEffect(() => {
     if (!adapter && !fixed) { setAuto('off'); return; }

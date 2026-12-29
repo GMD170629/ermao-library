@@ -56,10 +56,6 @@ export const READER_SETTINGS_CATALOG = {
   },
   "availabilityRules": {
     "textLayout": [
-      "brightness",
-      "statusItems",
-      "autoRead",
-      "inputBindings",
       "customThemes",
       "imageFilter",
       "localFonts",
@@ -1311,11 +1307,13 @@ export const READER_SETTINGS_CATALOG = {
       },
       "section": "top",
       "path": "epub.comfort",
-      "control": "WritingMode",
+      "control": null,
       "kind": "library",
       "options": null,
       "formats": [
-        "reflowable"
+        "reflowable",
+        "comic",
+        "pdf"
       ],
       "limits": null,
       "sheet": ""
@@ -1761,11 +1759,13 @@ export const READER_SETTINGS_CATALOG = {
       },
       "section": "interface",
       "path": "epub.comfort",
-      "control": "WritingMode",
+      "control": null,
       "kind": "library",
       "options": null,
       "formats": [
-        "reflowable"
+        "reflowable",
+        "comic",
+        "pdf"
       ],
       "limits": null,
       "sheet": ""
@@ -1797,11 +1797,13 @@ export const READER_SETTINGS_CATALOG = {
       },
       "section": "turning",
       "path": "",
-      "control": "WritingMode",
+      "control": null,
       "kind": "action",
       "options": null,
       "formats": [
-        "reflowable"
+        "reflowable",
+        "comic",
+        "pdf"
       ],
       "limits": null,
       "sheet": ""
@@ -1867,11 +1869,13 @@ export const READER_SETTINGS_CATALOG = {
       },
       "section": "turning",
       "path": "epub.comfort",
-      "control": "WritingMode",
+      "control": null,
       "kind": "library",
       "options": null,
       "formats": [
-        "reflowable"
+        "reflowable",
+        "comic",
+        "pdf"
       ],
       "limits": null,
       "sheet": ""
@@ -3050,8 +3054,8 @@ export const READER_SETTINGS_CATALOG = {
     {
       "id": "reset",
       "label": {
-        "zh-CN": "恢复阅读默认设置",
-        "en-US": "Restore Default Reading Settings"
+        "zh-CN": "重置通用和当前阅读器设置",
+        "en-US": "Reset shared and current reader settings"
       },
       "section": "reset",
       "path": "",
@@ -3119,6 +3123,26 @@ export const READER_SETTINGS_CATALOG = {
       "epub.readingProgression",
       "epub.writingMode",
       "epub.pageTurnAnimation"
+    ],
+    "controls": [
+      "interaction.tapZones",
+      "interaction.swipePageTurn",
+      "interaction.keyboardPageTurn",
+      "interaction.keepScreenAwake",
+      "epub.comfort.zones",
+      "epub.comfort.keys"
+    ],
+    "status": [
+      "display.progressStyle",
+      "display.showClock",
+      "epub.comfort.showTitle",
+      "epub.comfort.showChapter"
+    ]
+  },
+  "commonDeviceCategories": {
+    "theme": [
+      "appearance.theme",
+      "appearance.themeMode"
     ],
     "controls": [
       "interaction.tapZones",

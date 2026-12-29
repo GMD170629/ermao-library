@@ -166,11 +166,27 @@ export function writeDeviceReaderPreferences(userId: string, preferences: Reader
   }));
 }
 
-export function clearDeviceReaderPreferences(userId: string, fallback: unknown = {}, scope?: ComicResourceScope) {
+export function clearDeviceReaderPreferences(
+  userId: string, fallback: unknown = {}, scope?: ComicResourceScope, format?: 'reflowable' | 'comic' | 'pdf'
+) {
   if (typeof window === 'undefined' || !userId) return;
   if (scope) window.localStorage.removeItem(bookKey(userId, scope));
-  writeComicDoubleTap(userId, false);
+  if (!format || format === 'comic') writeComicDoubleTap(userId, false);
   const current = readDeviceReaderPreferences(userId, fallback);
+  if (format) {
+    const reset = resetReaderPreferences(current, fallback);
+    const { turnSeconds, scrollSpeed } = current.epub.comfort;
+    writeDeviceReaderPreferences(userId, {
+      ...reset,
+      epub: format === 'reflowable' ? reset.epub : {
+        ...current.epub, comfort: { ...reset.epub.comfort, turnSeconds, scrollSpeed }
+      },
+      comic: format === 'comic' && !scope ? reset.comic : current.comic,
+      pdf: current.pdf,
+      speech: format === 'comic' ? current.speech : reset.speech
+    });
+    return;
+  }
   if (current.epub.personal.themes.length || current.epub.personal.fonts.length) {
     writeDeviceReaderPreferences(userId, resetReaderPreferences(current, fallback));
     return;

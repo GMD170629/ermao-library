@@ -49,6 +49,7 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
     var searchMarks: [Int: [IosPdfMark]] = [:]
     var focusMarks: [Int: [IosPdfMark]] = [:]
     @Published var activeControlPanel: IosReaderPanel?
+    private(set) var comfort: IosReaderComfort?
     @Published private(set) var preferences: IosReaderPreferences
     @Published private(set) var systemDark = false
 
@@ -147,6 +148,11 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
         self.bookID = bookID
         self.publishProgressUpdate = publishProgressUpdate
         self.deviceIdentity = deviceIdentity
+        super.init()
+        if let initial = preferences.sharedPreferences {
+            comfort = IosReaderComfort(reader: self, initial: initial, store: preferencesStore,
+                                       port: bookmarkSyncPort?.preferences, clientId: deviceIdentity.stableDeviceId(), bookID: bookID)
+        }
     }
 
     var pageLabel: String { "\(pageIndex + 1) / \(canonicalPageCount)" }
@@ -315,14 +321,6 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
         return await goToPage(index, rememberOrigin: true)
     }
 
-    func zoomIn() {
-        navigator?.zoomIn()
-    }
-
-    func zoomOut() {
-        navigator?.zoomOut()
-    }
-
     func refreshSystemAppearance(_ style: UIUserInterfaceStyle) {
         let dark = style == .dark
         guard dark != systemDark else { return }
@@ -336,6 +334,7 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
         guard canApplyControlPreferences(updated), let layout = updated.renderingPdf(systemDark: systemDark),
               preferencesStore.save(updated) else { return false }
         preferences = updated
+        comfort?.publishDevice()
         navigator?.apply(layout)
         return true
     }
@@ -350,12 +349,14 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
             return false
         }
         preferences = updated
+        comfort?.publishDevice()
         return true
     }
 
     func showControls() { controlsVisible = true }
     func dismissPresentationError() { presentationError = nil }
     func enterBackground() async {
+        comfort?.suspend()
         guard phase == .reading else { return }
         interruptReading()
         textTools?.cancelSearch()
@@ -367,6 +368,7 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
     }
 
     func becomeActive() {
+        comfort?.restoreReadingBrightness()
         if phase == .background { phase = .reading }
         guard phase == .reading else { return }
         textTools?.retryIfNeeded()
@@ -382,6 +384,7 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
     }
 
     func close() async throws {
+        comfort?.close()
         guard phase != .closed, phase != .closing else { return }
         let restoreFailed = phase == .failed(.locationRestoreFailed)
         phase = .closing
@@ -567,7 +570,10 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
         navigator.onInteraction = { [weak self] in self?.interruptReading() }
         navigator.onTextPress = { [weak self] state, page, point in self?.textPress(state, page: page, point: point) }
         navigator.onNote = { [weak self] id in self?.textTools?.edit(id) }
-        navigator.onTapFraction = { [weak self] fraction in self?.routeControlTap(fraction: fraction) }
+        navigator.onTapFraction = { [weak self] x, y in
+            guard let self, self.comfort?.handleZone(x: x, y: y) != true else { return }
+            self.routeControlTap(fraction: x)
+        }
         navigator.onSwipe = { [weak self] command in self?.handleSwipe(command) }
         navigator.onKeyCommand = { [weak self] command in self?.handleKeyCommand(command) }
         self.navigator = navigator
@@ -577,6 +583,9 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
         }
         pageIndex = initialPage
         phase = .reading
+        comfort?.attachGestures(to: navigator)
+        navigator.inputOwner = comfort
+        comfort?.publishDevice()
         pendingLaunchTargetPayload = nil
         let count = canonicalPageCount
         let owner = IosReaderBookmarks(

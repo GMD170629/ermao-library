@@ -126,9 +126,6 @@ extension IosPdfReaderSession: IosReaderControlSession {
         let page = ErmaoShared.PublicKt.pdfPageAtProgress(progress: progress, pageCount: Int32(canonicalPageCount))
         return await goToPage(Int(page), rememberOrigin: true)
     }
-    func zoomControl(_ direction: Int) {
-        if direction < 0 { zoomOut() } else if direction > 0 { zoomIn() }
-    }
 }
 
 func iosReaderFontDeclarations(local: [String: URL] = [:]) throws -> [AnyHTMLFontFamilyDeclaration] {

@@ -172,7 +172,12 @@ final class IosComicNavigatorViewController: UIViewController {
 
     override var canBecomeFirstResponder: Bool { true }
 
+    weak var inputOwner: IosReaderComfort?
     override var keyCommands: [UIKeyCommand]? {
+        inputOwner?.commands(defaultCommands, selector: #selector(handleKey(_:))) ?? defaultCommands
+    }
+
+    private var defaultCommands: [UIKeyCommand] {
         let tools = [
             UIKeyCommand(input: "g", modifierFlags: [], action: #selector(handleKey(_:))),
             UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(handleKey(_:))),
@@ -769,6 +774,7 @@ final class IosComicNavigatorViewController: UIViewController {
     }
 
     @objc private func handleKey(_ command: UIKeyCommand) {
+        if inputOwner?.handleKey(command) == true { return }
         if command.input == "g" {
             delegate?.comicNavigator(self, didRequest: .jump)
             return
