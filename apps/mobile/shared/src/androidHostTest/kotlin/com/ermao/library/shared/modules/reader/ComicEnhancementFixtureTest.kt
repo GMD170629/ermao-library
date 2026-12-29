@@ -58,6 +58,11 @@ class ComicEnhancementFixtureTest {
         val rtl: Boolean, val vertical: Boolean, val action: String,
     )
     @Serializable private data class Area(val fragment: String, val rect: List<Double>?)
+    @Serializable private data class Panels(
+        val ink: List<List<Int>>, val rtl: Boolean, val background: Int, val expected: List<List<Int>>,
+        val size: Int = 100, val spreadRtl: Boolean? = null,
+    )
+
     @Serializable private data class Page(val href: String, val position: Int, val index: Int)
     @Serializable private data class Chapter(val href: String, val progression: Double, val index: Int)
     @Serializable private data class ImageBook(
@@ -96,6 +101,23 @@ class ComicEnhancementFixtureTest {
         assertEquals(listOf(0, 2), groups.map { it.firstPage })
         val order = ComicArchiveOrder(listOf("2.cbz!/ComicInfo.xml", "2.cbz!/1.png", "ComicInfo.xml"))
         assertEquals(2, order.comicInfoIndex)
+    }
+
+    @Test
+    fun panelGuttersAndReadingOrderMatchFixtures() {
+        val path = Path.of(System.getProperty("readerComicSemanticsFixturePath")).resolveSibling("comic-panels-v1.json")
+        Json.decodeFromString<List<Panels>>(Files.readString(path)).forEach { sample ->
+            val size = sample.size
+            val gray = ByteArray(size * size) { sample.background.toByte() }
+            sample.ink.forEach { (left, top, right, bottom) ->
+                for (y in top until bottom) gray.fill(100, y * size + left, y * size + right)
+            }
+            val extent = size.toDouble()
+            val expected = sample.expected.map { (x, y, r, b) ->
+                ComicPageRegion(x / extent, y / extent, r / extent, b / extent)
+            }
+            assertEquals(expected, ComicPageRegion.panels(gray, size, size, sample.rtl, sample.spreadRtl))
+        }
     }
 
     @Serializable private data class Samples(val taps: List<Tap>, val areas: List<Area>)

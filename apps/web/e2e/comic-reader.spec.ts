@@ -16,6 +16,9 @@ test.beforeAll(async () => {
 });
 
 test.beforeEach(async ({ context, baseURL }) => {
+  // Thumbnail requests may originate in the service worker after it takes control.
+  await context.route('**/api/resources/*/previews/**', route =>
+    route.fulfill({ contentType: 'image/png', body: comicPages[0] }));
   await context.addCookies([{ name: 'shuku_session', value: 'comic-e2e-session', domain: new URL(baseURL ?? 'http://127.0.0.1:3100').hostname, path: '/' }]);
 });
 
@@ -70,7 +73,7 @@ function manifest(pageCount = 2, resourceId = 'comic-resource') {
   } };
 }
 
-async function installRoutes(page: Page, pageCount = 2, progressSnapshot: unknown = null) {
+async function installRoutes(page: Page, pageCount = 2, progressSnapshot: unknown = null, firstPage = comicPages[0]) {
   const writes: unknown[] = [];
   const requests: string[] = [];
   let releaseSecondPage!: () => void;
@@ -79,11 +82,19 @@ async function installRoutes(page: Page, pageCount = 2, progressSnapshot: unknow
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
     requests.push(pathname);
-    if (pathname.endsWith('/bootstrap')) return route.fulfill({ json: bootstrap(pageCount, progressSnapshot) });
-    if (pathname.endsWith('/comic/manifest')) return route.fulfill({ json: manifest(pageCount) });
-    if (pathname.includes('/previews/')) return route.fulfill({ contentType: 'image/png', body: comicPages[0] });
+    if (pathname.endsWith('/bootstrap')) {
+      const payload = bootstrap(pageCount, progressSnapshot);
+      payload.data.assets[0].sizeBytes = firstPage.length;
+      return route.fulfill({ json: payload });
+    }
+    if (pathname.endsWith('/comic/manifest')) {
+      const payload = manifest(pageCount);
+      payload.data.readingOrder[0].sizeBytes = firstPage.length;
+      return route.fulfill({ json: payload });
+    }
+    if (pathname.includes('/previews/')) return route.fallback();
     if (pathname.endsWith('/comic/pages/0')) {
-      return route.fulfill({ contentType: 'image/png', body: comicPages[0] });
+      return route.fulfill({ contentType: 'image/png', body: firstPage });
     }
     if (pathname.endsWith('/comic/pages/1')) {
       await secondPageReleased;
@@ -574,6 +585,8 @@ test('comic fills the mobile reading area and keeps status and controls above th
     await page.setViewportSize({ width: 390, height });
     await expect.poll(() => stream.boundingBox()).toEqual({ x: 0, y: 0, width: 390, height });
     await expect(stream).toHaveJSProperty('scrollTop', 150);
+    // The viewport bounds update before Chromium composites the resized scroll layer.
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     const { data, info } = await sharp(await page.screenshot()).removeAlpha().raw().toBuffer({ resolveWithObject: true });
     const pixel = (row: number) => {
       const start = (row * info.width + Math.floor(info.width / 2)) * info.channels;
@@ -1144,6 +1157,204 @@ test('comic scrolling after a mode change saves the line in a long image and res
   await expect(page.locator('[data-reader-volumes]')).toHaveCount(0);
 });
 
+function guidedComicPage() {
+  return sharp({ create: { width: 320, height: 480, channels: 3, background: 'white' } })
+    .composite(['#3060e0', '#f08020', '#209060', '#8020c0'].map((background, i) => ({
+      input: { create: { width: 142, height: 222, channels: 3 as const, background } },
+      left: 10 + (i % 2) * 158, top: 10 + Math.floor(i / 2) * 238
+    }))).png().toBuffer();
+}
+
+async function installGuidedComic(page: Page) {
+  const result = await installRoutes(page, 2, null, await guidedComicPage());
+  result.releaseSecondPage();
+  await page.setViewportSize({ width: 411, height: 914 });
+  await page.goto('/reader/comic-resource', { waitUntil: 'domcontentloaded' });
+  await expect(pageSlot(page, 0).locator('img')).toHaveJSProperty('naturalWidth', 320);
+  return result;
+}
+
+async function expectGuideColor(page: Page, hex: string) {
+  await expect(page.locator('[data-comic-guided]')).toBeVisible();
+  await expect.poll(async () => {
+    const { width, height } = page.viewportSize()!;
+    const rgb = await sharp(await page.screenshot({
+      clip: { x: Math.floor(width / 2), y: Math.floor(height / 2), width: 1, height: 1 }, scale: 'css'
+    })).removeAlpha().raw().toBuffer();
+    return rgb.toString('hex');
+  }).toBe(hex);
+}
+
+test('guided comic moves across panels on the decoded page, restores focus and exits to the physical page', async ({ page }) => {
+  const { requests, writes } = await installGuidedComic(page);
+  await showComicControls(page);
+  const count = () => requests.filter(p => p.endsWith('/comic/pages/0')).length;
+  const before = count();
+  await comicButton(page, '逐格阅读').click();
+  await expectGuideColor(page, '3060e0');
+  await page.keyboard.press('PageDown');
+  await expectGuideColor(page, 'f08020');
+  await showComicControls(page);
+  await expect(page.getByText('第 1 页 · 第 2 / 4 格')).toBeVisible();
+  await expect(comicButton(page, '自动阅读')).toHaveCount(0);
+  await page.getByLabel('所有未指定阅读方向的漫画').selectOption('rtl');
+  await expect(page.getByText('第 1 页 · 第 1 / 4 格')).toBeVisible();
+  await expectGuideColor(page, 'f08020');
+  expect(count()).toBe(before);
+  expect(writes).toHaveLength(0);
+  await page.reload();
+  await expectGuideColor(page, 'f08020');
+  await page.setViewportSize({ width: 914, height: 411 });
+  await expectGuideColor(page, 'f08020');
+  await page.setViewportSize({ width: 411, height: 914 });
+  await page.keyboard.press('ArrowLeft');
+  await expectGuideColor(page, '3060e0');
+  await page.keyboard.press('PageDown');
+  await expectGuideColor(page, '8020c0');
+  await page.keyboard.press('PageDown');
+  await expectGuideColor(page, '209060');
+  await page.keyboard.press('PageDown');
+  await expect(pageSlot(page, 1)).toBeVisible();
+  await showComicControls(page);
+  await expect(page.getByText('第 2 页 · 整页')).toBeVisible();
+  await page.keyboard.press('PageUp');
+  await expectGuideColor(page, '209060');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-comic-guided]')).toHaveCount(0);
+  await expect(pageSlot(page, 0)).toBeVisible();
+  await page.reload();
+  await expect(pageSlot(page, 0)).toBeVisible();
+  await expect(page.locator('[data-comic-guided]')).toHaveCount(0);
+});
+
+test('guided comic crosses a volume only after its last panel and returns to that panel', async ({ page }) => {
+  await installComicSeries(page);
+  const panels = await guidedComicPage();
+  await page.route('**/vol-2/comic/pages/2?*', route => route.fulfill({ contentType: 'image/png', body: panels }));
+  await page.route('**/vol-25/comic/pages/0?*', route => route.fulfill({ contentType: 'image/png', body: panels }));
+  await page.setViewportSize({ width: 411, height: 914 });
+  await page.goto('/reader/vol-2?page=2');
+  await expect(pageSlot(page, 2).locator('img')).toHaveJSProperty('naturalWidth', 320);
+  await showComicControls(page);
+  await comicButton(page, '逐格阅读').click();
+  await expectGuideColor(page, '3060e0');
+  for (const color of ['f08020', '209060', '8020c0']) {
+    await page.keyboard.press('PageDown');
+    await expectGuideColor(page, color);
+    await expect(pageSlot(page, 2)).toBeVisible();
+  }
+  await page.keyboard.press('PageDown');
+  await expect(page).toHaveURL(/\/reader\/vol-25$/);
+  await expectGuideColor(page, '3060e0');
+  await page.keyboard.press('PageUp');
+  await expect(page).toHaveURL(/\/reader\/vol-2$/);
+  await expectGuideColor(page, '8020c0');
+  await page.keyboard.press('PageUp');
+  await expectGuideColor(page, '209060');
+});
+
+test('guided comic double tap selects the second page of a spread and restores the pair', async ({ page }) => {
+  await installGuidedComic(page);
+  await page.setViewportSize({ width: 914, height: 411 });
+  await showComicControls(page);
+  await comicButton(page, '阅读设置').click();
+  await page.getByText('双击进入逐格阅读', { exact: true }).click();
+  await comicButton(page, '排版').click();
+  await selectComicSetting(page, '模式', '双页');
+  await comicButton(page, '返回阅读设置').click();
+  await comicButton(page, '关闭面板').click();
+  await expect(pageSlot(page, 1).locator('img')).toHaveJSProperty('naturalWidth', 320);
+  await pageSlot(page, 1).dblclick();
+  await expectGuideColor(page, 'f08020');
+  await expect(pageSlot(page, 1)).toBeVisible();
+  await expect(pageSlot(page, 0)).toHaveCount(0);
+  await page.keyboard.press('PageUp');
+  await expectGuideColor(page, '8020c0');
+  await page.keyboard.press('Escape');
+  await expect(pageSlot(page, 0)).toBeVisible();
+  await expect(pageSlot(page, 1)).toBeVisible();
+  await expect(page.locator('[data-comic-guided]')).toHaveCount(0);
+});
+
+test('guided comic preserves the reading line in continuous mode when only the panel changes', async ({ page }) => {
+  const { writes } = await installGuidedComic(page);
+  await page.setViewportSize({ width: 450, height: 560 });
+  await showComicControls(page);
+  await comicButton(page, '阅读设置').click();
+  await comicButton(page, '排版').click();
+  await selectComicSetting(page, '阅读方式', '竖向连续');
+  await comicButton(page, '返回阅读设置').click();
+  await comicButton(page, '关闭面板').click();
+  const stream = page.locator('[data-comic-continuous="true"]');
+  const first = stream.locator('[data-comic-continuous-page="0"] img');
+  await expect(first).toHaveJSProperty('naturalWidth', 320);
+  const decoded = await first.elementHandle();
+  await stream.evaluate(node => { node.scrollTop = 132; });
+  await expect.poll(() => writes.length).toBeGreaterThan(0);
+  const count = writes.length;
+  await comicButton(page, '逐格阅读').click();
+  await expectGuideColor(page, '3060e0');
+  await page.keyboard.press('PageDown');
+  await expectGuideColor(page, 'f08020');
+  await page.keyboard.press('Escape');
+  await expect(stream).toHaveAttribute('data-comic-continuous-current', '0');
+  await expect.poll(() => stream.evaluate(node => node.scrollTop)).toBeCloseTo(132, 0);
+  expect(await first.evaluate((image, before) => image === before, decoded)).toBe(true);
+  expect(writes).toHaveLength(count);
+  // The second physical page is now at the reading line, with the previous page still visible above it.
+  await stream.evaluate(node => { node.scrollTop = 600; });
+  await expect(stream).toHaveAttribute('data-comic-continuous-current', '1');
+  if (!await comicButton(page, '逐格阅读').isVisible()) await stream.click();
+  await comicButton(page, '逐格阅读').click();
+  await expectGuideColor(page, 'f08020');
+  await expect(pageSlot(page, 1)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(stream).toHaveAttribute('data-comic-continuous-current', '1');
+  await expect.poll(() => stream.evaluate(node => node.scrollTop)).toBeCloseTo(600, 0);
+  if (!await comicButton(page, '逐格阅读').isVisible()) await stream.click();
+  await comicButton(page, '逐格阅读').click();
+  await expectGuideColor(page, 'f08020');
+  await page.keyboard.press('PageUp');
+  await expectGuideColor(page, '8020c0');
+  await expect(first).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(stream).toHaveAttribute('data-comic-continuous-current', '0');
+  await expect(stream).toHaveJSProperty('scrollTop', 0);
+});
+
+test('guided comic supports opt-in double tap, two-finger overview, swipe and pinch to exit', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Requires the mobile Chromium touch protocol');
+  await installGuidedComic(page);
+  await showComicControls(page);
+  await comicButton(page, '阅读设置').click();
+  const toggle = page.getByRole('checkbox', { name: '双击进入逐格阅读' });
+  await expect(toggle).not.toBeChecked();
+  await page.getByText('双击进入逐格阅读', { exact: true }).click();
+  await expect(toggle).toBeChecked();
+  await page.reload();
+  await expect(pageSlot(page, 0).locator('img')).toHaveJSProperty('naturalWidth', 320);
+  await page.mouse.dblclick(302, 340);
+  await expectGuideColor(page, 'f08020');
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', xs: number[]) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: xs.map((x, id) => ({ x, y: 375, id })) });
+  await touch('touchStart', [145, 265]);
+  await expect(page.locator('[data-comic-overview]')).toBeVisible();
+  await touch('touchEnd', []);
+  await expect(page.locator('[data-comic-overview]')).toHaveCount(0);
+  await expectGuideColor(page, 'f08020');
+  await touch('touchStart', [330]);
+  await touch('touchMove', [230]);
+  await touch('touchMove', [52]);
+  await touch('touchEnd', []);
+  await expectGuideColor(page, '209060');
+  await touch('touchStart', [85, 325]);
+  await touch('touchMove', [155, 245]);
+  await touch('touchEnd', []);
+  await expect(page.locator('[data-comic-guided]')).toHaveCount(0);
+  await expect(pageSlot(page, 0)).toBeVisible();
+});
+
 test('comic double tap zoom anchors the touched detail and hands off only a new outward pan', async ({ page }) => {
   const { releaseSecondPage } = await installRoutes(page, 4);
   releaseSecondPage();
@@ -1233,6 +1444,42 @@ async function openComicPageTools(page: Page) {
 
 test.describe('offline comic storage', () => {
   test.use({ serviceWorkers: 'allow' });
+  test('guided comic reopens the selected panel from the saved volume after a cold offline start', async ({ page, context }) => {
+    const production = Boolean(process.env.PLAYWRIGHT_VERIFY_OFFLINE);
+    await installGuidedComic(page);
+    if (production) await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    await showComicControls(page);
+    await comicButton(page, '逐格阅读').click();
+    await expectGuideColor(page, '3060e0');
+    await page.keyboard.press('PageDown');
+    await expectGuideColor(page, 'f08020');
+    await openComicPageTools(page);
+    await comicButton(page, '保存整卷供离线阅读').click();
+    await expect(page.locator('[data-comic-offline]')).toContainText(production ? '可离线阅读' : /已保存本卷|可离线阅读/);
+    await page.close();
+    const reopened = await context.newPage();
+    await reopened.setViewportSize({ width: 411, height: 914 });
+    await reopened.route('**/api/**', route => route.abort('internetdisconnected'));
+    if (production) {
+      await context.setOffline(true);
+      await reopened.goto('/offline');
+      await reopened.getByRole('link', { name: /Comic E2E/ }).click();
+      await expect.poll(() => reopened.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+    } else await reopened.goto('/reader/comic-resource');
+    await expectGuideColor(reopened, 'f08020');
+    await reopened.keyboard.press('PageDown');
+    await expectGuideColor(reopened, '209060');
+    if (production) {
+      const banner = reopened.locator('[data-pwa-connection="offline"]');
+      await expect(banner).toHaveCSS('clip-path', 'inset(50%)');
+      await expect(banner).toHaveAttribute('aria-live', 'polite');
+      await showComicControls(reopened);
+      await expect(reopened.getByRole('img', { name: '当前网络不可用' })).toBeVisible();
+      await reopened.keyboard.press('Escape');
+      await expect(banner).toHaveCSS('clip-path', 'none');
+    }
+  });
+
   test('saved comic series crosses offline and stays on the last available volume when the next is absent', async ({ page, context }) => {
     await installComicSeries(page);
     for (const id of ['vol-25', 'vol-2']) {

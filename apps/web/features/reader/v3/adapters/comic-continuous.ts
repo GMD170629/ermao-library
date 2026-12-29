@@ -121,10 +121,15 @@ export class ComicContinuousController {
       : null;
   }
 
-  setEnabled(enabled: boolean) {
+  setEnabled(enabled: boolean, guidedPage?: number) {
     if (this.root.parentElement !== this.container) this.container.append(this.root);
     this.root.style.display = enabled ? 'block' : 'none';
     if (!enabled && this.slots.size) {
+      clearTimeout(this.markerTimer);
+      this.marker?.remove();
+      // A temporary focus on this page must preserve the exact visible line, even across a gap.
+      // Release the strip as soon as a different physical page is selected.
+      if (guidedPage === this.currentPage) return;
       for (const slot of this.slots.values()) releaseComicImage(slot.image);
       this.slots.clear();
       this.root.replaceChildren();

@@ -13,7 +13,9 @@ import com.ermao.library.features.reader.application.ComicOriginal
 import com.ermao.library.features.reader.application.ComicAutoPlayback
 import com.ermao.library.features.reader.application.ComicPageActions
 import com.ermao.library.features.reader.application.ComicPageTarget
+import com.ermao.library.shared.modules.reader.ComicGuidedPage
 import com.ermao.library.shared.modules.reader.ComicPageRegion
+import com.ermao.library.shared.modules.reader.ReaderComicDirection
 import com.ermao.library.shared.modules.reader.ReaderComicImageVariant
 import com.ermao.library.shared.modules.reader.ComicPageDelivery
 import com.ermao.library.shared.modules.reader.application.ComicPageReadResult
@@ -55,6 +57,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -92,6 +95,35 @@ internal class ReadiumComicSession(
     private val delivery = comicPageServer?.let(::ComicPageDelivery)
     private val target = MutableStateFlow<ComicPageTarget?>(null)
     override val automatic = ComicAutoPlayback()
+    private val guideState = MutableStateFlow<ComicGuidedPage?>(null)
+    override val guide = guideState.asStateFlow()
+    private val guideGesture = MutableStateFlow(bookPreferences?.guideDoubleTap == true)
+    override val doubleTapGuide = guideGesture.asStateFlow()
+    override val canSetDefaultDirection get() = bookPreferences?.followsDeviceDirection == true
+
+    override fun setGuided(enabled: Boolean) {
+        navigator?.setGuided(enabled)
+    }
+
+    override fun setGuideDoubleTap(enabled: Boolean) {
+        bookPreferences?.guideDoubleTap = enabled
+        guideGesture.value = enabled
+    }
+
+    override fun setDefaultDirection(direction: ReaderComicDirection): Boolean {
+        val store = bookPreferences ?: return false
+        if (!store.followsDeviceDirection) return false
+        return try {
+            val updated = store.saveDefaultComicDirection(direction)
+            navigator?.updatePreferences(updated)
+            _preferences.value = updated
+            true
+        } catch (error: RuntimeException) {
+            Logger.getLogger("MobileReader").log(Level.WARNING, "comic_default_direction_failed", error)
+            false
+        }
+    }
+
     override fun turnVolume(forward: Boolean): Boolean = onBoundary(forward)
     suspend fun awaitVisiblePages(): Boolean = navigator?.awaitVisiblePages() == true
     override val pageTarget = target.asStateFlow()
@@ -366,6 +398,7 @@ internal class ReadiumComicSession(
                 index = page.pageIndex,
             )
         }
+        guideState.value = bookPreferences?.guidedPage(restorePage?.pageIndex ?: 0, edge?.atEnd == true)
         return ComicNavigatorFragment().also {
             it.configure(
                 publication = opened,
@@ -378,6 +411,7 @@ internal class ReadiumComicSession(
                 startAtEnd = edge?.atEnd == true,
                 onUnhandledTap = onUnhandledTap,
                 actions = this,
+                guideState = guideState,
                 bookTitle = bookTitle,
                 volumeTitle = source.displayTitle,
                 onWindow = { indices -> delivery?.present(indices) },
@@ -413,10 +447,18 @@ internal class ReadiumComicSession(
         sessionScope = scope
         bookmarkCoordinator.bind(scope)
         presentationJob = scope.launch {
-            currentNavigator.presentation.collectLatest { current ->
+            // Bind only after the incoming volume has been accepted. A failed preview
+            // must not replace the previous volume's saved stop.
+            // The visible page can finish detection before bind() runs.
+            var saved = guide.value?.pending()
+            combine(currentNavigator.presentation, guide) { view, stop -> view to stop }.collect { (current, stop) ->
                 _presentationProgress.value = current?.progress
-                volumeStart.value = current?.atStart == true
-                volumeEnd.value = current?.atEnd == true
+                volumeStart.value = current?.atStart == true && (stop == null || stop.panel != null && stop.index == 0)
+                volumeEnd.value = current?.atEnd == true && (stop == null || stop.panel != null && stop.index == stop.panels.lastIndex)
+                if (stop != saved && (stop == null || stop.panel != null)) {
+                    bookPreferences?.rememberGuide(stop)
+                    saved = stop
+                }
             }
         }
         progressCoordinator?.let { coordinator ->
@@ -563,7 +605,9 @@ internal class ReadiumComicSession(
         }
         try {
             persistPreferences(updated, reset)
-            if (reset && bookPreferences != null) {
+            if (reset) {
+                guideGesture.value = false
+                currentNavigator?.setGuided(false)
                 singlePages.value = emptyList()
                 currentNavigator?.setSinglePages(emptyList())
             }

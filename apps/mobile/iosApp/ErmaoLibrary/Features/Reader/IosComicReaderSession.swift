@@ -51,6 +51,7 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
     @Published var activeControlPanel: IosReaderPanel?
     @Published private(set) var preferences: IosReaderPreferences
 
+    @Published private(set) var guide: IosComicGuide?
     @Published var pageTarget: IosComicPageTarget?
     private var pendingBookmarkPreview: IosComicPageTarget?
     @Published private(set) var auto: IosReaderComfort.Auto = .off
@@ -197,11 +198,13 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
         let refresh = updated.comicSkipRead != preferences.comicSkipRead ||
             updated.comicSkipDuplicates != preferences.comicSkipDuplicates
         preferences = updated
+        if let guide { self.guide = IosComicGuide(page: guide.page, index: guide.index, point: guide.focus) }
         if refresh { await refreshVolumes() }
         if nextCover != nil { prepareNextCover() }
     }
 
     func openTools(index: Int? = nil, jump: Bool = false) {
+        if let guide, guide.image == nil, !jump { return }
         pause()
         activeControlPanel = nil
         pageTarget = IosComicPageTarget(index: index ?? pageIndex, jump: jump)
@@ -236,6 +239,7 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
         activeControlPanel = nil
         controlsVisible = false
         autoPanel = false
+        if guide != nil { endGuide() }
         auto = .running
     }
 
@@ -303,12 +307,84 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
         if isOriginal(index) { return true }
         guard let navigator else { return false }
         let data = try await original(index)
-        return try await navigator.showOriginal(data: data.data, index: index)
+        let shown = try await navigator.showOriginal(data: data.data, index: index)
+        if shown, let guide, guide.page == index {
+            self.guide = IosComicGuide(page: index, index: guide.index, point: guide.focus)
+        }
+        return shown
+    }
+
+    var doubleTapGuide: Bool {
+        get { preferencesStore.guideDoubleTap }
+        set {
+            objectWillChange.send()
+            preferencesStore.guideDoubleTap = newValue
+            navigator?.doubleTapGuide = newValue
+        }
+    }
+
+    func beginGuide(page: Int? = nil, point: CGPoint? = nil) {
+        let target = page ?? pageIndex
+        guard phase == .reading, pages.indices.contains(target) else { return }
+        stop()
+        pageTarget = nil
+        controlsVisible = false
+        guide = IosComicGuide(page: target, index: 0, point: point)
+    }
+
+    func endGuide() {
+        guide = nil
+        pageTarget = nil
+        controlsVisible = false
+        preferencesStore.rememberGuide(resource: resourceID, page: pageIndex, panel: nil)
+    }
+
+    // The reader view owns this task. A seek, new rendition or dismissal invalidates the request.
+    func loadGuide(viewportSize: CGSize? = nil) async {
+        guard var pending = guide, pending.image == nil, let navigator else { return }
+        let arrived = pending.page == pageIndex ? true : await goToPage(pending.page, guideID: pending.id)
+        guard !Task.isCancelled, guide?.id == pending.id else { return }
+        guard arrived, pageIndex == pending.page,
+              let (image, panels) = await navigator.guidedImage(at: pending.page, viewportSize: viewportSize) else {
+            if !Task.isCancelled, guide?.id == pending.id { endGuide() }
+            return
+        }
+        guard !Task.isCancelled, guide?.id == pending.id, self.navigator === navigator else { return }
+        pending.resolve(image: image, panels: panels)
+        showGuide(pending)
+    }
+
+    private func showGuide(_ current: IosComicGuide) {
+        guide = current
+        preferencesStore.rememberGuide(resource: resourceID, page: current.page, panel: current.index, point: current.focus)
+    }
+
+    func stepGuide(forward: Bool) {
+        guard var current = guide, current.image != nil, phase == .reading, !switchingVolume else { return }
+        let delta = forward ? 1 : -1
+        if current.step(forward: forward) {
+            showGuide(current)
+        } else if pages.indices.contains(current.page + delta) {
+            guide = IosComicGuide(page: current.page + delta, index: forward ? 0 : -1)
+        } else if !turnVolume(forward: forward) {
+            controlsVisible = true
+        }
+    }
+
+    func atVolumeEdge(forward: Bool) -> Bool {
+        guard let guide else { return navigator?.atVolumeEdge(forward: forward) == true }
+        return guide.image != nil && (forward
+            ? guide.page == pageCount - 1 && guide.index == guide.panels.count - 1
+            : guide.page == 0 && guide.index == 0)
     }
 
     func canTurn(forward: Bool) -> Bool {
         guard let navigator else { return false }
-        if !navigator.atVolumeEdge(forward: forward) { return navigator.canTurn(forward: forward) }
+        if switchingVolume { return false }
+        if !atVolumeEdge(forward: forward) {
+            if let guide { return guide.image != nil }
+            return navigator.canTurn(forward: forward)
+        }
         return volumes?.adjacent(forward: forward) != nil
     }
 
@@ -326,6 +402,7 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
     private func configure(_ navigator: IosComicNavigatorViewController) {
         navigator.turnVolume = { [weak self] forward in self?.turnVolume(forward: forward) == true }
         navigator.delivery = delivery
+        navigator.doubleTapGuide = doubleTapGuide
         navigator.bookTitle = bookTitle ?? displayTitle
         navigator.volumeTitle = displayTitle
         navigator.layoutChanged = { [weak self] in self?.objectWillChange.send() }
@@ -342,7 +419,8 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
     var supportsComicQuality: Bool { remoteSource != nil }
     var progress: Double { navigator?.currentProgress ?? (pages.count <= 1 ? 1 : Double(pageIndex) / Double(pages.count - 1)) }
     var pageLabel: String {
-        navigator?.visiblePageLabel ?? "\(pageIndex + 1) / \(max(1, pages.count))"
+        if guide == nil, let label = navigator?.visiblePageLabel { return label }
+        return "\(pageIndex + 1) / \(max(1, pages.count))"
     }
 
     func open() async {
@@ -396,6 +474,10 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
             }
             pageIndex = initialPage?.pageIndex ?? 0
             phase = .reading
+            if let saved = preferencesStore.guidedPanel(resource: resourceID, page: pageIndex) {
+                let last = (initialTarget as? ErmaoShared.ReaderNavigationTargetVolumeEdge)?.atEnd == true
+                guide = IosComicGuide(page: pageIndex, index: last ? -1 : saved.index, point: last ? nil : saved.point)
+            }
             bookmarkOwner?.start()
             progressCoordination?.bookmarksRefresh = { [weak self] in self?.bookmarkOwner?.refresh() }
             if remoteSource == nil {
@@ -414,14 +496,25 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
         }
     }
 
-    func goPrevious() async { _ = await navigator?.goBackward(animated: preferences.comicPageTurnAnimation == "slide") }
-    func goNext() async { _ = await navigator?.goForward(animated: preferences.comicPageTurnAnimation == "slide") }
+    func goPrevious() async {
+        if guide != nil { stepGuide(forward: false); return }
+        _ = await navigator?.goBackward(animated: preferences.comicPageTurnAnimation == "slide")
+    }
+
+    func goNext() async {
+        if guide != nil { stepGuide(forward: true); return }
+        _ = await navigator?.goForward(animated: preferences.comicPageTurnAnimation == "slide")
+    }
 
     func setLandscape(_ value: Bool) async {
         guard value != landscape else { return }
         landscape = value
         let updated = preferencesStore.load(landscape: value)
-        guard updated != preferences else { return }
+        guard updated != preferences else {
+            // The screen can now fit a different set of stops even with identical page settings.
+            if let guide { self.guide = IosComicGuide(page: guide.page, index: guide.index, point: guide.focus) }
+            return
+        }
         if let navigator, !(await navigator.applyPreferences(updated)) { return }
         guard value == landscape else { return }
         await keepPreferences(updated)
@@ -430,6 +523,8 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
     func resetPreferences() async -> IosReaderPreferences? {
         let updated = preferencesStore.load(landscape: landscape, restoringDefaults: true)
         guard await applyPreferences(updated, restoringDefaults: true) else { return nil }
+        if guide != nil { endGuide() }
+        navigator?.doubleTapGuide = false
         navigator?.setSinglePages([])
         return updated
     }
@@ -439,10 +534,28 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
         if supportsComicQuality && updated.comicImageVariant != preferences.comicImageVariant {
             return await replaceRemotePublication(for: updated, restoringDefaults: restoringDefaults)
         }
+        return await applyLayout(updated) {
+            preferencesStore.save(updated, landscape: landscape, restoringDefaults: restoringDefaults)
+        }
+    }
+
+    var canSetDefaultDirection: Bool {
+        preferencesStore.followsDeviceComicDirection && isEnabled(.comicdirection)
+    }
+
+    func setDefaultDirection(_ direction: IosComicDirection) async -> IosReaderPreferences? {
+        guard canSetDefaultDirection else { return nil }
+        var updated = preferences
+        updated.comicDirection = direction
+        let applied = await applyLayout(updated) { preferencesStore.saveDefaultComicDirection(direction) }
+        return applied ? updated : nil
+    }
+
+    private func applyLayout(_ updated: IosReaderPreferences, save: () -> Bool) async -> Bool {
         if let navigator {
             guard await navigator.applyPreferences(updated) else { return false }
         }
-        guard preferencesStore.save(updated, landscape: landscape, restoringDefaults: restoringDefaults) else {
+        guard save() else {
             _ = await navigator?.applyPreferences(preferences)
             return false
         }
@@ -513,9 +626,9 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
         return try? await navigator.preview(index)
     }
 
-    func goToPage(_ index: Int) async -> Bool {
+    func goToPage(_ index: Int, guideID: UUID? = nil) async -> Bool {
         await navigationQueue.enqueue { [weak self] in
-            guard let self else { return false }
+            guard let self, guideID == nil || self.guide?.id == guideID else { return false }
             return await self.executePageNavigation(index)
         }
     }
@@ -524,7 +637,7 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
         guard pages.indices.contains(index), let navigator else { return false }
         let expected = pages[index]
         if pageIndex == expected.pageIndex { return true }
-        guard await navigator.go(to: locator(for: expected), animated: preferences.comicPageTurnAnimation == "slide") else { return false }
+        guard await navigator.go(to: locator(for: expected), animated: guide == nil && preferences.comicPageTurnAnimation == "slide") else { return false }
         return true
     }
 
@@ -533,7 +646,7 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
     }
 
     func toggleCurrentBookmark() async {
-        navigator?.captureContinuousPosition()
+        if guide == nil { navigator?.captureContinuousPosition() }
         guard let locator = navigator?.currentLocation,
               let match = pageLookup.pageReference(for: locator),
               Int(match.pageIndex) == pageIndex,
@@ -574,7 +687,7 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
     func dismissPresentationError() { presentationError = nil }
     func enterBackground() async {
         pause()
-        navigator?.captureContinuousPosition()
+        if guide == nil { navigator?.captureContinuousPosition() }
         phase = .background
         discardCover()
         await flushProgress()
@@ -601,8 +714,9 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
         pageTarget = nil
         delivery?.present(indices: [])
         guard phase != .closed else { return }
-        navigator?.captureContinuousPosition()
+        if guide == nil { navigator?.captureContinuousPosition() }
         phase = .closing
+        guide = nil
         discardCover()
         bookmarkOwner?.close()
         await progressCapture.flush(waitForSynchronization: false)
@@ -699,6 +813,9 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
             return
         }
         pageIndex = page.pageIndex
+        if let guide, guide.page != pageIndex {
+            self.guide = IosComicGuide(page: pageIndex, index: 0)
+        }
         if preload { prepareNextCover() }
         progressCapture.record { [weak self] synchronize in
             guard let self else { return true }
@@ -837,13 +954,18 @@ extension IosComicReaderSession: IosComicNavigatorDelegate {
     func comicNavigator(_ navigator: IosComicNavigatorViewController, didTapAt point: CGPoint) {
         guard activeControlPanel == nil, pageTarget == nil else { return }
         if auto == .running { pause(); return }
-        let size = navigator.view.bounds.size
+        handleTap(point, in: navigator.view.bounds.size)
+    }
+
+    func handleTap(_ point: CGPoint, in size: CGSize) {
         let action = ErmaoShared.ComicTapZones.shared.action(
             x: Double(point.x / max(1, size.width)), y: Double(point.y / max(1, size.height)),
             layout: preferences.comicTapLayout, zones: preferences.tapZones.rawValue, rtl: preferences.comicDirection == .rtl,
             vertical: preferences.comicFlow == .paginated && preferences.comicVerticalPaging
         )
         switch action {
+        case "next" where guide != nil: stepGuide(forward: true)
+        case "previous" where guide != nil: stepGuide(forward: false)
         case "next": Task { await goNext() }
         case "previous": Task { await goPrevious() }
         default: controlsVisible.toggle()
@@ -853,11 +975,13 @@ extension IosComicReaderSession: IosComicNavigatorDelegate {
     func comicNavigator(_ navigator: IosComicNavigatorViewController, didRequest navigation: IosComicNavigationRequest) {
         pause()
         switch navigation {
+        case .guide(let index, let point): beginGuide(page: index, point: point)
         case .tools(let index): openTools(index: index)
         case .jump:
             guard activeControlPanel == nil, pageTarget == nil else { return }
             openTools(jump: true)
         case .escape:
+            if guide != nil, activeControlPanel == nil, pageTarget == nil { endGuide(); return }
             activeControlPanel = nil
             controlsVisible = true
         case .previous:

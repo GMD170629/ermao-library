@@ -3473,5 +3473,10 @@
   "请按下快捷键": "Press a shortcut",
   "待设置": "Unassigned",
   "已保存到本机，待同步": "Saved on this device, pending sync",
-  "清除选区": "Clear selection"
+  "清除选区": "Clear selection",
+  "第 {value0} / {value1} 格": "Panel {value0} of {value1}",
+  "双击进入逐格阅读": "Double-tap to read by panel",
+  "所有未指定阅读方向的漫画": "Default for comics without a reading direction",
+  "退出逐格阅读": "Exit guided reading",
+  "逐格阅读": "Guided reading"
 }

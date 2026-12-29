@@ -10246,13 +10246,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Comic settings apply to this book. Page layout and fit are saved separately for each orientation."
+            "value": "Double-tap for guided reading applies to all comics on this device. Layout and fit are saved for this book in each orientation."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "漫画设置只用于本书。横竖屏分别记住组页和适配。"
+            "value": "双击进入逐格阅读适用于本机所有漫画。组页和适配按本书的横竖屏分别保存。"
           }
         }
       }
@@ -10285,6 +10285,102 @@
           "stringUnit": {
             "state": "translated",
             "value": "恢复第 %d 页配对"
+          }
+        }
+      }
+    },
+    "reader.comic.guide": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guided reading"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "逐格阅读"
+          }
+        }
+      }
+    },
+    "reader.comic.guide.exit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exit guided reading"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出逐格阅读"
+          }
+        }
+      }
+    },
+    "reader.comic.guide.position": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panel %d of %d"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 %d / %d 格"
+          }
+        }
+      }
+    },
+    "reader.comic.guide.whole": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full page"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整页"
+          }
+        }
+      }
+    },
+    "reader.comic.guide.defaultDirection": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default for comics without a reading direction"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有未指定阅读方向的漫画"
+          }
+        }
+      }
+    },
+    "reader.comic.guide.doubleTap": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Double-tap to read by panel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "双击进入逐格阅读"
           }
         }
       }

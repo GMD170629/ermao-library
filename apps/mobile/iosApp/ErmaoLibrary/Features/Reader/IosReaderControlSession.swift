@@ -208,7 +208,7 @@ final class IosReaderPreferenceEditor: ObservableObject {
     }
     private var committed: IosReaderPreferences
     private var pending: IosReaderPreferences?
-    private var pendingReset: (@MainActor () async -> IosReaderPreferences?)?
+    private var pendingReplacement: (@MainActor () async -> IosReaderPreferences?)?
     private var writer: Task<Void, Never>?
     private let apply: @MainActor (IosReaderPreferences) async -> Bool
 
@@ -231,12 +231,12 @@ final class IosReaderPreferenceEditor: ObservableObject {
     private func writePending() {
         guard writer == nil else { return }
         writer = Task { [self] in
-            while pendingReset != nil || pending != nil {
-                if let reset = pendingReset {
-                    pendingReset = nil
-                    if let restored = await reset() {
-                        committed = restored
-                        if pending == nil { draft = restored }
+            while pendingReplacement != nil || pending != nil {
+                if let replace = pendingReplacement {
+                    pendingReplacement = nil
+                    if let applied = await replace() {
+                        committed = applied
+                        if pending == nil { draft = applied }
                         applyFailed = false
                     } else {
                         pending = nil
@@ -282,10 +282,13 @@ final class IosReaderPreferenceEditor: ObservableObject {
         } catch { applyFailed = true }
     }
 
-    func reset(using reset: (@MainActor () async -> IosReaderPreferences?)? = nil) {
-        guard let reset else { change { $0 = $0.resettingReadingSettings() }; return }
+    func reset() {
+        change { $0 = $0.resettingReadingSettings() }
+    }
+
+    func replace(using operation: @escaping @MainActor () async -> IosReaderPreferences?) {
         pending = nil
-        pendingReset = reset
+        pendingReplacement = operation
         writePending()
     }
 }

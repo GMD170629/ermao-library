@@ -234,6 +234,7 @@ async function waitFor(predicate: () => boolean, timeoutMs = 1_000) {
 
 test('comic adapter commits programmatic and pointer navigation once while reusing the track slots', async () => {
   const ownerDocument = new FakeDocument();
+  ownerDocument.defaultView = { ResizeObserver: FakeResizeObserver as unknown as typeof ResizeObserver };
   const container = new FakeElement(ownerDocument);
   let sequence = 1;
   let adapter!: ComicReaderAdapter;
@@ -287,10 +288,15 @@ test('comic adapter commits programmatic and pointer navigation once while reusi
   const nextSlot = track.children[2];
   events.splice(0);
 
-  const programmatic = await adapter.execute({ type: 'next' }, {
+  const turning = adapter.execute({ type: 'next' }, {
     operation: operation(++sequence),
     signal: new AbortController().signal
   });
+  // A newly opened volume can accept the next key before the first observer notification.
+  const observer = FakeResizeObserver.latest;
+  assert.ok(observer);
+  observer.trigger();
+  const programmatic = await turning;
 
   assert.equal(programmatic.accepted, true);
   assert.equal(adapter.getViewModel().currentPage, 1);

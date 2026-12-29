@@ -1,6 +1,8 @@
 package com.ermao.library.features.reader.application
 
+import com.ermao.library.shared.modules.reader.ComicGuidedPage
 import com.ermao.library.shared.modules.reader.ComicPageRegion
+import com.ermao.library.shared.modules.reader.ReaderComicDirection
 import com.ermao.library.shared.modules.reader.ComicTurnClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +33,12 @@ internal interface ComicPageActions {
     val pageCount: Int
     val pageTarget: StateFlow<ComicPageTarget?>
     val automatic: ComicAutoPlayback
+    val guide: StateFlow<ComicGuidedPage?>
+    val doubleTapGuide: StateFlow<Boolean>
+    val canSetDefaultDirection: Boolean
+    fun setGuided(enabled: Boolean)
+    fun setGuideDoubleTap(enabled: Boolean)
+    fun setDefaultDirection(direction: ReaderComicDirection): Boolean
     fun turnVolume(forward: Boolean): Boolean = false
     fun openPageTools(index: Int? = null, jump: Boolean = false)
     fun closePageTools()

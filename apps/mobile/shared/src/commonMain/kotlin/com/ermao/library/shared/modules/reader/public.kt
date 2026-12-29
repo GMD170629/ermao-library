@@ -643,6 +643,7 @@ typealias ComicTurnClock = com.ermao.library.shared.modules.reader.domain.ComicT
 typealias ComicScrollPosition = com.ermao.library.shared.modules.reader.domain.ComicScrollPosition
 typealias ComicTapZones = com.ermao.library.shared.modules.reader.domain.ComicTapZones
 typealias ComicArchiveOrder = com.ermao.library.shared.modules.reader.domain.ComicArchiveOrder
+typealias ComicGuidedPage = com.ermao.library.shared.modules.reader.domain.ComicGuidedPage
 typealias ComicPageRegion = com.ermao.library.shared.modules.reader.domain.ComicPageRegion
 typealias ComicTextLanguages = com.ermao.library.shared.modules.reader.domain.ComicTextLanguages
 typealias ComicTextBrowser = com.ermao.library.shared.modules.reader.infrastructure.ComicTextBrowser

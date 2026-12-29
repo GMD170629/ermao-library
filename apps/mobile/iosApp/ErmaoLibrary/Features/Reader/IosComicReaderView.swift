@@ -27,7 +27,24 @@ struct IosComicReaderView: View {
                         }
                     }
                 }
+                .allowsHitTesting(session.guide == nil)
+                .accessibilityHidden(session.guide != nil)
                 if session.phase == .reading || session.phase == .background {
+                    if let guide = session.guide {
+                        IosComicGuidedView(session: session, guide: guide)
+                            .ignoresSafeArea(.container)
+                            .accessibilityElement()
+                            .accessibilityIdentifier("reader.comic.guide.canvas")
+                            .accessibilityLabel(Text("reader.comic.guide"))
+                            .accessibilityValue(Text(verbatim: guide.label))
+                            .accessibilityAdjustableAction { direction in
+                                session.stepGuide(forward: direction == .increment)
+                            }
+                            .accessibilityAction { session.controlsVisible.toggle() }
+                            .accessibilityAction(named: Text("reader.comic.tools")) { session.openTools() }
+                            .accessibilityAction(named: Text("reader.comic.guide.exit")) { session.endGuide() }
+                            .accessibilityAction(.escape) { session.endGuide() }
+                    }
                     IosReaderControls(session: session, onClose: close)
                 }
                 if let snapshot = session.remoteProgressSnapshot {
@@ -45,6 +62,7 @@ struct IosComicReaderView: View {
             .task(id: geometry.size.width > geometry.size.height) {
                 await session.setLandscape(geometry.size.width > geometry.size.height)
             }
+            .task(id: session.guide?.id) { await session.loadGuide(viewportSize: geometry.size) }
         }
         // A sheet's keyboard must not resize the underlying comic or change its spread.
         .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -53,6 +71,7 @@ struct IosComicReaderView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reader.comic.screen")
         .statusBarHidden(true)
+        .persistentSystemOverlays(session.guide != nil && !session.controlsVisible ? .hidden : .automatic)
         .task(id: session.auto == .running) { await session.runAutomatic() }
         .sheet(isPresented: $session.autoPanel) {
             ReaderAutoForm(owner: session, palette: palette)
@@ -309,6 +328,14 @@ private struct IosComicPageTools: View {
     private var menu: some View {
         ReaderSettingList(palette: palette) {
             Section {
+                Button {
+                    if session.guide == nil { session.beginGuide(page: target.index) }
+                    else { session.endGuide() }
+                } label: {
+                    ReaderSettingLabel(title: session.guide == nil ? Text("reader.comic.guide") : Text("reader.comic.guide.exit"),
+                                       symbol: "viewfinder", palette: palette)
+                }
+                .accessibilityIdentifier("reader.comic.guide.menu")
                 if session.supportsComicQuality && session.preferences.comicImageVariant != "original" {
                     let full = session.isOriginal(target.index)
                     Button { operation = .original } label: {

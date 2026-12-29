@@ -1065,7 +1065,7 @@ final class IosReaderBootstrapHost: ObservableObject {
                     guard await ready.navigator?.prepareCurrentPresentation() == true else { throw IosReaderFailure(code: .readFailed) }
                     await old.flushProgress(waitForSynchronization: false)
                     guard old.phase == .reading, !automatic || old.auto == .running else { throw CancellationError() }
-                    if let edge, old.navigator?.atVolumeEdge(forward: !edge.atEnd) != true { throw CancellationError() }
+                    if let edge, !old.atVolumeEdge(forward: !edge.atEnd) { throw CancellationError() }
                 default: throw IosReaderFailure(code: .readFailed)
                 }
                 try Task.checkCancellation()

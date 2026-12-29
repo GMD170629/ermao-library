@@ -27,6 +27,7 @@ export type ComicTrackView = {
   next: ComicTrackSpread | null;
   direction: 'ltr' | 'rtl';
   vertical?: boolean;
+  guided?: boolean;
   mode: 'single' | 'double';
   imageFit: ComicImageFit;
   zoom: number;
@@ -236,7 +237,7 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
   render(view = this.source.getView()) {
     this.mount();
     this.vertical = Boolean(view.vertical);
-    const touchAction = view.zoom > 1 ? 'none' : this.vertical ? 'pan-x' : 'pan-y';
+    const touchAction = view.guided || view.zoom > 1 ? 'none' : this.vertical ? 'pan-x' : 'pan-y';
     Object.assign(this.container.style, { display: 'block', overflow: 'hidden', touchAction });
     this.viewport.style.touchAction = touchAction;
     this.track.style.flexDirection = this.vertical ? 'column' : 'row';
@@ -358,7 +359,9 @@ export class ComicSpreadTrackDriver implements PagedTrackDriver {
     const magnified = role === 'current' && view.zoom > 1;
     slot.style.overflow = magnified ? 'auto' : 'hidden';
     // Browser touch-action negotiation stops at the first scroll container.
-    slot.style.touchAction = magnified ? 'none' : view.vertical ? 'pan-x' : 'pan-y';
+    slot.style.background = view.guided ? 'black' : '';
+    slot.style.color = view.guided ? 'white' : '';
+    slot.style.touchAction = view.guided || magnified ? 'none' : view.vertical ? 'pan-x' : 'pan-y';
     const key = spreadKey(spread, view, role);
     const existing = this.renderedKeys.get(slot) === key ? slot.children[0] as HTMLElement | undefined : undefined;
     const previous = existing ? [] : Array.from(slot.children[0]?.children ?? []) as HTMLElement[];

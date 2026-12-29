@@ -130,6 +130,7 @@
 		B18200000000000000000182 /* IosComicReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18200000000000000000182 /* IosComicReaderView.swift */; };
 		B65100000000000000000651 /* IosImageBook.swift in Sources */ = {isa = PBXBuildFile; fileRef = F65100000000000000000651 /* IosImageBook.swift */; };
 		B65000000000000000000650 /* IosComicTextTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = F65000000000000000000650 /* IosComicTextTools.swift */; };
+		B75900000000000000000759 /* IosComicGuidedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F75900000000000000000759 /* IosComicGuidedView.swift */; };
 		B20000000000000000000200 /* IosComicNavigatorViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000200 /* IosComicNavigatorViewController.swift */; };
 		B18300000000000000000183 /* CbzPublicationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18300000000000000000183 /* CbzPublicationTests.swift */; };
 		B18400000000000000000184 /* IosPdfReaderSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18400000000000000000184 /* IosPdfReaderSession.swift */; };
@@ -370,6 +371,7 @@
 		F18200000000000000000182 /* IosComicReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosComicReaderView.swift; sourceTree = "<group>"; };
 		F65100000000000000000651 /* IosImageBook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosImageBook.swift; sourceTree = "<group>"; };
 		F65000000000000000000650 /* IosComicTextTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosComicTextTools.swift; sourceTree = "<group>"; };
+		F75900000000000000000759 /* IosComicGuidedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosComicGuidedView.swift; sourceTree = "<group>"; };
 		F20000000000000000000200 /* IosComicNavigatorViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosComicNavigatorViewController.swift; sourceTree = "<group>"; };
 		F18300000000000000000183 /* CbzPublicationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CbzPublicationTests.swift; sourceTree = "<group>"; };
 		F18400000000000000000184 /* IosPdfReaderSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosPdfReaderSession.swift; sourceTree = "<group>"; };
@@ -836,6 +838,7 @@
 				F18200000000000000000182 /* IosComicReaderView.swift */,
 				F65100000000000000000651 /* IosImageBook.swift */,
 				F65000000000000000000650 /* IosComicTextTools.swift */,
+				F75900000000000000000759 /* IosComicGuidedView.swift */,
 				F20000000000000000000200 /* IosComicNavigatorViewController.swift */,
 				F18400000000000000000184 /* IosPdfReaderSession.swift */,
 				F18500000000000000000185 /* IosPdfReaderView.swift */,
@@ -1232,6 +1235,7 @@
 				B18200000000000000000182 /* IosComicReaderView.swift in Sources */,
 				B65100000000000000000651 /* IosImageBook.swift in Sources */,
 				B65000000000000000000650 /* IosComicTextTools.swift in Sources */,
+				B75900000000000000000759 /* IosComicGuidedView.swift in Sources */,
 				B20000000000000000000200 /* IosComicNavigatorViewController.swift in Sources */,
 				B18400000000000000000184 /* IosPdfReaderSession.swift in Sources */,
 				B18500000000000000000185 /* IosPdfReaderView.swift in Sources */,

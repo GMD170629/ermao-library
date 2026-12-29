@@ -26,7 +26,7 @@ private data class ComicBookRecord(
 
 /** A book shares comic choices across volumes. Only pairing corrections and metadata belong to a volume. */
 class ComicBookPreferences(
-    private val resourceId: String,
+    val resourceId: String,
     private val declaredDirection: String?,
     private val hasManifest: Boolean,
 ) {
@@ -47,6 +47,11 @@ class ComicBookPreferences(
         if (!hasManifest) record.declarations[resourceId]
         else ReaderComicDirection.entries.firstOrNull { it.wireValue == declaredDirection }
 
+    private fun directionOverride(record: ComicBookRecord): ReaderComicDirection? =
+        record.manualDirection ?: declaration(record)
+
+    fun followsDeviceDirection(payload: String?): Boolean = directionOverride(decode(payload)) == null
+
     fun rememberDeclaration(payload: String?): String? {
         val record = decode(payload)
         val direction = declaration(record)
@@ -66,7 +71,7 @@ class ComicBookPreferences(
         val comic = defaults.comic
         val initial = if (resumeInImage) comic.copy(flow = ReaderReadingMode.ContinuousScroll) else comic
         return defaults.copy(comic = (record.comic ?: initial).copy(
-            direction = record.manualDirection ?: declaration(record) ?: comic.direction,
+            direction = directionOverride(record) ?: comic.direction,
             spreadMode = layout?.spreadMode ?: comic.spreadMode,
             imageFit = layout?.imageFit ?: comic.imageFit,
         ))

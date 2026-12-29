@@ -830,6 +830,47 @@ class ReaderCbzInstrumentedTest {
     }
 
     @Test
+    fun guidedStopsKeepOnePhysicalPageAndReturnToTheLastPanelWhenPagingBack() {
+        source = runBlocking {
+            publicationStore.publishLocalPublication(
+                sourceId, "Guided", buildArchive(0..1, panels = true).inputStream(), ReaderSourceFormat.Cbz,
+            )
+        }
+        fun waitForStop(scenario: ActivityScenario<ReaderActivity>, page: Int, index: Int, count: Int) {
+            waitUntil(scenario, "guided page $page, panel $index of $count") {
+                val controller = it.controllerForTesting ?: return@waitUntil false
+                val guide = (controller as ComicPageActions).guide.value
+                (controller.currentLocation.value as? ComicReaderLocation)?.pageIndex == page &&
+                    guide?.page == page && guide.index == index && guide.panels.size == count
+            }
+        }
+        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+            scenario.keepReaderTestFixtureVisible()
+            waitForPage(scenario, 0)
+            showControls(scenario)
+            compose.onNodeWithTag("reader-comic-guide").assertIsDisplayed().performClick()
+            waitForStop(scenario, 0, 0, 4)
+            for (index in 1..3) {
+                scenario.onActivity { assertTrue(checkNotNull(it.controllerForTesting).goNext()) }
+                waitForStop(scenario, 0, index, 4)
+            }
+            scenario.onActivity { assertTrue(checkNotNull(it.controllerForTesting).goNext()) }
+            waitForStop(scenario, 1, 0, 1)
+            scenario.onActivity { assertTrue(checkNotNull(it.controllerForTesting).goPrevious()) }
+            waitForStop(scenario, 0, 3, 4)
+            runBlocking { scenarioActivity(scenario).controllerForTesting?.flush() }
+        }
+        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+            scenario.keepReaderTestFixtureVisible()
+            waitForStop(scenario, 0, 3, 4)
+            showControls(scenario)
+            compose.onNodeWithTag("reader-comic-guide").assertIsSelected().performClick()
+            waitUntil(scenario, "guided mode closed") { (it.controllerForTesting as ComicPageActions).guide.value == null }
+            waitForPage(scenario, 0)
+        }
+    }
+
+    @Test
     fun decodedWidePageSplitsAndManualPairingKeepsPhysicalNavigation() {
         ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
             scenario.keepReaderTestFixtureVisible()
@@ -1079,7 +1120,9 @@ class ReaderCbzInstrumentedTest {
                 it.comicNavigatorOrNull()?.view != null
         }
 
-    private fun buildArchive(indices: IntRange = 0..41, includeMetadata: Boolean = false, lettering: Boolean = false): ByteArray = ByteArrayOutputStream().use { output ->
+    private fun buildArchive(
+        indices: IntRange = 0..41, includeMetadata: Boolean = false, lettering: Boolean = false, panels: Boolean = false,
+    ): ByteArray = ByteArrayOutputStream().use { output ->
         ZipOutputStream(output).use { archive ->
             if (indices.count() == 1) archive.setLevel(0)
             if (includeMetadata) {
@@ -1104,6 +1147,11 @@ class ReaderCbzInstrumentedTest {
                         val canvas = android.graphics.Canvas(image)
                         val paint = android.graphics.Paint().apply { this.color = color }
                         canvas.drawRect(20f, 20f, 460f, height - 20f, paint)
+                        if (panels && index == 0) {
+                            paint.color = Color.WHITE
+                            canvas.drawRect(231f, 0f, 249f, height.toFloat(), paint)
+                            canvas.drawRect(0f, 351f, 480f, 369f, paint)
+                        }
                         if (lettering) {
                             image.eraseColor(Color.WHITE)
                             paint.color = Color.BLACK

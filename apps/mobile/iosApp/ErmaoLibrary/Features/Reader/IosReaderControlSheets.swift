@@ -813,6 +813,11 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
                 Section {
                     if settingsRoot, group.rows.contains(where: { $0.definition.section == "turning" }),
                        let comic = session as? IosComicReaderSession {
+                        Toggle(isOn: Binding(get: { comic.doubleTapGuide }, set: { comic.doubleTapGuide = $0 })) {
+                            ReaderSettingLabel(title: Text("reader.comic.guide.doubleTap"), symbol: "hand.tap", palette: palette)
+                        }
+                        .toggleStyle(PanelToggleStyle(palette: palette))
+                        .accessibilityIdentifier("reader.comic.guide.doubleTap")
                         ReaderAutoLink(owner: comic, title: Text("reader.comfort.auto"), palette: palette)
                     }
                     ForEach(group.rows, id: \.definition.id) { row in
@@ -860,7 +865,7 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
             if let reset = ReaderSettingsCatalog.shared.settings.first(where: { $0.id == "reset" }) {
                 Button(role: .destructive) {
                     if let comic = session as? IosComicReaderSession {
-                        editor.reset { await comic.resetPreferences() }
+                        editor.replace { await comic.resetPreferences() }
                     } else {
                         editor.reset()
                     }

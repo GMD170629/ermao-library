@@ -687,6 +687,14 @@
     <string name="reader_comic_layout_note">Comic settings apply to this book. Page layout and fit are saved separately for each orientation.</string>
     <string name="reader_comic_pair_single">Show page %1$d alone</string>
     <string name="reader_comic_pair_undo">Pair page %1$d again</string>
+    <string name="reader_comic_guide">Guided reading</string>
+    <string name="reader_comic_guide_exit">Exit guided reading</string>
+    <string name="reader_comic_guide_position">Panel %1$d of %2$d</string>
+    <string name="reader_comic_guide_whole">Full page</string>
+    <string name="reader_comic_guide_double_tap">Double-tap to read by panel</string>
+    <string name="reader_comic_guide_direction">Default for comics without a reading direction</string>
+    <string name="reader_comic_guide_ltr">Left to right</string>
+    <string name="reader_comic_guide_rtl">Right to left</string>
     <string name="reader_comic_tools">Page actions</string>
     <string name="reader_comic_original">Show original</string>
     <string name="reader_comic_original_ready">Already original</string>

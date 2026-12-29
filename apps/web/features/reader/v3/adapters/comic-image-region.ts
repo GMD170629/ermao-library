@@ -1,29 +1,21 @@
+import { detectMargins, detectPanels } from '../../../../generated/comic-panels.mjs';
 import type { ComicSlice } from './comic-model';
 
 export type Region = { left: number; top: number; right: number; bottom: number };
 const whole = { left: 0, top: 0, right: 1, bottom: 1 };
 const detected = new WeakMap<HTMLImageElement, Region>();
 
-/** Keep the first non-blank line, plus one pixel of the downsampled border. See ComicPageRegion in KMP. */
 export function detectComicMargins(gray: Uint8Array, width: number, height: number): Region {
-  if (width < 1 || height < 1 || gray.length !== width * height) return whole;
-  const margin = (length: number, lines: number, start: number, along: number, across: number) => {
-    const first = gray[start];
-    if (first >= 14 && first <= 241) return 0;
-    for (let line = 0, offset = start; line < lines; line++, offset += across) {
-      for (let index = 0, cursor = offset; index < length; index++, cursor += along) {
-        if (first < 14 ? gray[cursor] >= 14 : gray[cursor] <= 241) return Math.max(0, line - 1);
-      }
-    }
-    return 0;
-  };
-  const left = margin(height, width, 0, width, 1);
-  const right = width - margin(height, width, width - 1, width, -1);
-  const top = margin(width, height, 0, 1, width);
-  const bottom = height - margin(width, height, gray.length - width, 1, -width);
-  return right <= left || bottom <= top ? whole : {
-    left: left / width, top: top / height, right: right / width, bottom: bottom / height
-  };
+  const [left, top, right, bottom] = detectMargins(new Int8Array(gray.buffer, gray.byteOffset, gray.byteLength), width, height);
+  return { left, top, right, bottom };
+}
+
+export function comicPanelsForImage(
+  image: HTMLImageElement, rtl: boolean, spreadRtl: boolean | null, viewportToPage: number
+) {
+  const sample = samplePage(image);
+  if (!sample) return Float64Array.of(0, 0, 1, 1);
+  return detectPanels(new Int8Array(sample.gray.buffer), sample.width, sample.height, rtl, spreadRtl, viewportToPage);
 }
 
 function samplePage(image: HTMLImageElement) {

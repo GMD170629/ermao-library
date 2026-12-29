@@ -106,10 +106,37 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
         }
     }
 
+    private func comicDirectionMenu(_ comic: IosComicReaderSession) -> some View {
+        let direction = Binding(
+            get: { editor.draft.comicDirection },
+            set: { value in editor.replace { await comic.setDefaultDirection(value) } }
+        )
+        return Menu {
+            Section("reader.comic.guide.defaultDirection") {
+                Picker("reader.catalog.comicDirection", selection: direction) {
+                    Text("reader.catalog.option.READER_COMIC_DIRECTION_OPTIONS.ltr").tag(IosComicDirection.ltr)
+                    Text("reader.catalog.option.READER_COMIC_DIRECTION_OPTIONS.rtl").tag(IosComicDirection.rtl)
+                }
+            }
+        } label: {
+            PanelIcon(symbol: "arrow.left.arrow.right")
+        }
+        .accessibilityLabel(Text("reader.comic.guide.defaultDirection"))
+        .accessibilityValue(direction.wrappedValue == .rtl
+            ? Text("reader.catalog.option.READER_COMIC_DIRECTION_OPTIONS.rtl")
+            : Text("reader.catalog.option.READER_COMIC_DIRECTION_OPTIONS.ltr"))
+        .accessibilityIdentifier("reader.comic.guide.direction")
+    }
+
     private var toolbar: some View {
+        let guide = (session as? IosComicReaderSession)?.guide
         return VStack(spacing: 0) {
             HStack(spacing: .spaceHalf) {
                 Button {
+                    if let comic = session as? IosComicReaderSession, comic.guide != nil {
+                        comic.endGuide()
+                        return
+                    }
                     Task {
                         await progressSeek?.value
                         await editor.flush()
@@ -117,13 +144,18 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                     }
                 } label: {
                     PanelIcon(symbol: "chevron.backward")
-                }.accessibilityLabel(Text("reader.close")).accessibilityIdentifier("reader.close")
+                }.accessibilityLabel(guide == nil ? Text("reader.close") : Text("reader.comic.guide.exit"))
+                    .accessibilityIdentifier("reader.close")
                 VStack(alignment: .leading, spacing: 2) {
                     Text(session.chapterTitle ?? session.displayTitle).font(.headline).lineLimit(1)
-                    if session.chapterTitle != nil { Text(session.displayTitle).font(.caption).foregroundStyle(palette.secondary).lineLimit(1) }
+                    if let guide {
+                        Text(verbatim: guide.label).font(.caption.monospacedDigit()).foregroundStyle(palette.secondary).lineLimit(1)
+                    } else if session.chapterTitle != nil {
+                        Text(session.displayTitle).font(.caption).foregroundStyle(palette.secondary).lineLimit(1)
+                    }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if let comic = session as? IosComicReaderSession,
-                   comic.preferences.comicFlow == .paginated, comic.preferences.comicSpread == .double {
+                   guide == nil, comic.preferences.comicFlow == .paginated, comic.preferences.comicSpread == .double {
                     let format = comic.singlePageMarked ? String(localized: "reader.comic.pair.undo") : String(localized: "reader.comic.pair.single")
                     Button { comic.toggleSinglePage() } label: {
                         PanelIcon(symbol: comic.singlePageMarked ? "rectangle.portrait" : "book")
@@ -134,10 +166,24 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                     .accessibilityIdentifier("reader.comic.pairing")
                 }
                 if let comic = session as? IosComicReaderSession {
-                    autoButton { comic.autoPanel = true }
+                    Button {
+                        if guide == nil { comic.beginGuide() } else { comic.endGuide() }
+                    } label: {
+                        PanelIcon(symbol: "viewfinder")
+                            .foregroundStyle(guide == nil ? palette.foreground : palette.accent)
+                    }
+                    .accessibilityLabel(guide == nil ? Text("reader.comic.guide") : Text("reader.comic.guide.exit"))
+                    .accessibilityAddTraits(guide == nil ? [] : .isSelected)
+                    .accessibilityIdentifier("reader.comic.guide")
+                    if guide == nil {
+                        autoButton { comic.autoPanel = true }
+                    } else if comic.canSetDefaultDirection {
+                        comicDirectionMenu(comic)
+                    }
                     Button { comic.openTools() } label: {
                         PanelIcon(symbol: "ellipsis")
                     }.accessibilityLabel(Text("reader.comic.tools"))
+                        .disabled(guide != nil && guide?.image == nil)
                 }
                 if let owner = (session as? IosReflowableReaderSession)?.comfort {
                     autoButton { owner.autoPanel = true }
@@ -373,7 +419,7 @@ struct IosReaderContentStatusLayout<Session: IosReaderControlSession, Content: V
              ((session as? IosReflowableReaderSession)?.comfort != nil &&
               (session.preferences.comfort.showTitle || session.preferences.comfort.showChapter))) {
             IosReaderPassiveStatus(session: session, floating: scrollsContinuously)
-                .opacity(session.controlsVisible ? 0 : 1)
+                .opacity(session.controlsVisible || (session as? IosComicReaderSession)?.guide != nil ? 0 : 1)
                 .accessibilityHidden(session.controlsVisible)
                 .allowsHitTesting(automatic && !session.controlsVisible)
         }

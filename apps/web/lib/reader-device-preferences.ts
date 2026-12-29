@@ -19,6 +19,7 @@ export type ComicBookScope = {
   resumeAtLine?: boolean;
 };
 type ComicResourceScope = Pick<ComicBookScope, 'bookId' | 'resourceId'>;
+export type ComicGuidePosition = { page: number; index: number; point?: { x: number; y: number } };
 type ComicBookRecord = {
   schemaVersion: typeof READER_PREFERENCES_VERSION;
   comic?: Comic;
@@ -26,6 +27,7 @@ type ComicBookRecord = {
   portrait?: Layout;
   landscape?: Layout;
   singlePages?: Record<string, number[]>;
+  guide?: ComicGuidePosition & { resourceId: string };
 };
 
 function bookKey(userId: string, scope: ComicResourceScope) {
@@ -59,6 +61,43 @@ function bookPreferences(defaults: ReaderPreferences, record: ComicBookRecord, s
   } catch {
     return { ...defaults, comic: { ...defaults.comic, direction } };
   }
+}
+
+export function readComicGuide(userId: string, scope: ComicResourceScope): ComicGuidePosition | undefined {
+  const guide = bookRecord(userId, scope).guide;
+  if (!guide || typeof guide.resourceId !== 'string' || !Number.isSafeInteger(guide.page) || guide.page < 0
+      || !Number.isSafeInteger(guide.index) || guide.index < 0) return;
+  if (guide.resourceId !== scope.resourceId) return { page: 0, index: 0 };
+  const { page, index, point } = guide;
+  const valid = (value: number) => Number.isFinite(value) && value >= 0 && value <= 1;
+  return point && valid(point.x) && valid(point.y) ? { page, index, point } : { page, index };
+}
+
+export function rememberComicGuide(userId: string, scope: ComicResourceScope, position?: ComicGuidePosition) {
+  const record = bookRecord(userId, scope);
+  const guide = position && { resourceId: scope.resourceId, page: position.page, index: position.index, point: position.point };
+  if (JSON.stringify(record.guide) !== JSON.stringify(guide)) {
+    window.localStorage.setItem(bookKey(userId, scope), JSON.stringify({ ...record, guide }));
+  }
+}
+
+function doubleTapKey(userId: string) {
+  return userDevicePreferenceKey(READER_DEVICE_PREFERENCES_KEY, userId) + ':comic-double-tap';
+}
+
+export function readComicDoubleTap(userId: string) {
+  try { return window.localStorage.getItem(doubleTapKey(userId)) === 'guide'; }
+  catch { return false; }
+}
+
+export function writeComicDoubleTap(userId: string, enabled: boolean) {
+  if (enabled) window.localStorage.setItem(doubleTapKey(userId), 'guide');
+  else window.localStorage.removeItem(doubleTapKey(userId));
+}
+
+export function followsComicDeviceDirection(userId: string, scope: ComicResourceScope, declared?: Comic['direction'] | null) {
+  const manual = bookRecord(userId, scope).manualDirection;
+  return !declared && manual !== 'ltr' && manual !== 'rtl';
 }
 
 export function readComicSinglePages(userId: string, scope: ComicResourceScope): number[] {
@@ -130,6 +169,7 @@ export function writeDeviceReaderPreferences(userId: string, preferences: Reader
 export function clearDeviceReaderPreferences(userId: string, fallback: unknown = {}, scope?: ComicResourceScope) {
   if (typeof window === 'undefined' || !userId) return;
   if (scope) window.localStorage.removeItem(bookKey(userId, scope));
+  writeComicDoubleTap(userId, false);
   const current = readDeviceReaderPreferences(userId, fallback);
   if (current.epub.personal.themes.length || current.epub.personal.fonts.length) {
     writeDeviceReaderPreferences(userId, resetReaderPreferences(current, fallback));

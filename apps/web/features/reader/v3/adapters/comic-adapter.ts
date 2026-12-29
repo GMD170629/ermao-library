@@ -17,6 +17,8 @@ import type { PageStep, PagedTrackCommitRequest, PagedTrackPointerInput } from '
 import { ReaderAdapterBase, StaleReaderOperationError, errorMessage, isAbortError } from './adapter-base';
 import { ComicSpreadTrackDriver, type ComicTrackSpread, type ComicTrackView } from './comic-track';
 import { fetchComicImage, originalComicPayload } from './comic-page-image';
+import { ComicGuide, comicSourcePoint, type ComicGuideView } from './comic-guide';
+import type { ComicGuidePosition } from '../../../../lib/reader-device-preferences';
 import { ComicContinuousController } from './comic-continuous';
 import { effectiveReaderPageWidth } from '../page-width';
 import { createStandardReaderLocator, LOCATION_RESTORE_FAILED } from '../../../../lib/reader/v5-locator';
@@ -40,6 +42,7 @@ export type ComicViewModel = {
   currentPage: number;
   pageCount: number;
   visiblePages: ComicPageView[];
+  guide?: ComicGuideView;
   direction: 'ltr' | 'rtl';
   mode: 'single' | 'double';
   imageFit: ReaderPreferences['comic']['imageFit'];
@@ -59,6 +62,7 @@ export type ComicAdapterOptions = {
   revision: string;
   onViewModel?: (model: ComicViewModel) => void;
   singlePages?: number[];
+  initialGuide?: ComicGuidePosition;
   titles?: { book: string; volume: string };
 };
 
@@ -88,6 +92,9 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
   private readonly onInputIntent?: ComicAdapterOptions['onInputIntent'];
   private readonly onBoundary?: ComicAdapterOptions['onBoundary'];
   private startAtEnd: boolean;
+  private readonly initialGuide?: ComicGuidePosition;
+  private guide?: ComicGuide;
+  private overviewTimer?: ReturnType<typeof setTimeout>;
   private readonly track: ComicSpreadTrackDriver;
   private readonly continuous: ComicContinuousController;
   private readonly trackController: PagedTrackController;
@@ -117,14 +124,18 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
   private revisionChanged = false;
   private readonly originals = new Map<number, { blob: Blob; url: string; visible: boolean }>();
 
+  private get scrolled() {
+    return !this.guide && this.preferences?.comic.flow === 'scrolled';
+  }
+
   get verticalPaging() {
-    return this.preferences?.comic.flow === 'paginated' && this.preferences.comic.verticalPaging;
+    return !this.guide && this.preferences?.comic.flow === 'paginated' && this.preferences.comic.verticalPaging;
   }
 
   automaticState(): 'waiting' | 'ready' | 'failed' {
     if (this.status === 'error') return 'failed';
     if (this.status !== 'ready') return 'waiting';
-    if (this.preferences?.comic.flow === 'scrolled') return this.continuous.automaticState();
+    if (this.scrolled) return this.continuous.automaticState();
     const frame = this.container.querySelector('[data-comic-view="true"]');
     if (frame?.querySelector('[role="alert"]')) return 'failed';
     const images = frame?.querySelectorAll('img');
@@ -133,7 +144,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
   }
 
   scrollAutomatically(distance: number) {
-    return this.status === 'ready' && this.preferences?.comic.flow === 'scrolled'
+    return this.status === 'ready' && this.scrolled
       && this.continuous.scrollAutomatically(distance);
   }
 
@@ -194,7 +205,37 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     slot.scrollTop = scrollTop;
   }
   private pan?: { pointerId: number; x: number; y: number; left: number; top: number; time: number; edge: number };
-  private pinch?: { x: number; y: number; distance: number; zoom: number };
+  private pinch?: { x: number; y: number; distance: number; zoom: number; exit?: boolean };
+
+  setGuided(enabled: boolean, x?: number, y?: number) {
+    if (!this.preferences || this.status !== 'ready' || enabled === Boolean(this.guide)) return false;
+    const target = enabled && x !== undefined && y !== undefined ? comicSourcePoint(this.container, x, y) : undefined;
+    this.trackController.interrupt();
+    this.resetTouch();
+    this.guide?.clear();
+    const previous = this.currentPage;
+    this.currentPage = target?.page ?? previous;
+    this.guide = enabled ? new ComicGuide(this.currentPage, 0, target?.point) : undefined;
+    this.zoom = enabled ? 1 : this.preferences.comic.zoom;
+    if (this.currentPage !== previous) this.pageOffset = 0;
+    this.regroup();
+    this.emitView();
+    if (!this.scrolled) this.track.recenter(true);
+    if (this.currentPage !== previous) this.emitLocation();
+    else this.emit({ type: 'capabilities-changed', capabilities: this.getCapabilities() });
+    return true;
+  }
+
+  private get reducedMotion() {
+    return this.preferences?.comic.pageTurnAnimation === 'off'
+      || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  private presentGuide(animate = false) {
+    if (this.guide && this.preferences) {
+      this.guide.present(this.track.getSlotElement('current'), this.preferences.comic, this.reducedMotion, animate);
+    }
+  }
 
   zoomAt(x: number, y: number) {
     if (this.status === 'ready') this.focusZoom(this.zoom > 1 ? 1 : 2, x, y);
@@ -202,24 +243,33 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
 
   private focusZoom(zoom: number, x: number, y: number, previousX = x, previousY = y) {
     const slot = this.track.getSlotElement('current');
-    const surface = this.preferences?.comic.flow === 'scrolled' ? this.continuous.zoomSurface()
+    const surface = this.scrolled ? this.continuous.zoomSurface()
       : { viewport: slot, frame: slot.children[0] as HTMLElement };
     if (!surface?.frame) return;
     const before = surface.frame.getBoundingClientRect();
     if (before.width <= 0 || before.height <= 0) return;
     const focusX = (previousX - before.left) / before.width;
     const focusY = (previousY - before.top) / before.height;
-    this.zoom = zoom;
+    this.zoom = this.guide ? Math.max(1, zoom) : zoom;
     this.emitView();
     const after = surface.frame.getBoundingClientRect();
     surface.viewport.scrollLeft += after.left + focusX * after.width - x;
     surface.viewport.scrollTop += after.top + focusY * after.height - y;
   }
 
+  private resetTouch() {
+    clearTimeout(this.overviewTimer);
+    this.guide?.peek(false, this.reducedMotion);
+    this.pinch = undefined;
+    this.pan = undefined;
+  }
+
   private readonly handlePinch = (event: TouchEvent) => {
     if (this.status !== 'ready' || event.touches.length < 2) {
       if (this.pinch) {
-        this.pinch = undefined;
+        const exit = this.guide && this.pinch.zoom === 1 && this.pinch.exit && event.type !== 'touchcancel';
+        this.resetTouch();
+        if (exit) this.setGuided(false);
         this.suppressClickUntil = Date.now() + 450;
       }
       return;
@@ -233,7 +283,16 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
       this.pan = undefined;
       this.trackController.interrupt();
       this.pinch = { x, y, distance, zoom: this.zoom };
+      if (this.guide && this.zoom === 1) {
+        this.overviewTimer = setTimeout(() => this.guide?.peek(true, this.reducedMotion), 200);
+      }
       return;
+    }
+    if (this.guide) {
+      if (Math.abs(distance - this.pinch.distance) < 8 && this.pinch.zoom === this.zoom) return;
+      clearTimeout(this.overviewTimer);
+      this.guide.peek(false, this.reducedMotion);
+      this.pinch.exit = distance < this.pinch.distance * 0.78;
     }
     this.focusZoom(readerPinchZoom(this.pinch.zoom, this.pinch.distance, distance), x, y, this.pinch.x, this.pinch.y);
     this.pinch.x = x;
@@ -244,7 +303,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     if (this.pinch || isReaderControlTarget(event.target)) return;
     // Suppress the synthetic click of the completed swipe, never a new pointer gesture.
     if (event.isPrimary && event.button === 0) this.suppressClickUntil = 0;
-    if (this.zoom > 1 && this.status === 'ready' && event.button === 0 && event.isPrimary) {
+    if ((this.guide || this.zoom > 1) && this.status === 'ready' && event.button === 0 && event.isPrimary) {
       const slot = this.track.getSlotElement('current');
       const edge = this.verticalPaging
         ? slot.scrollTop <= 1 ? -1 : slot.scrollTop + slot.clientHeight >= slot.scrollHeight - 1 ? 1 : 0
@@ -282,8 +341,10 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
       const [along, across] = this.verticalPaging ? [dy, dx] : [dx, dy];
       if (pan.edge * along > 6 || Math.abs(across) > Math.max(12, Math.abs(along))) pan.edge = 0;
       const slot = this.track.getSlotElement('current');
-      slot.scrollLeft = pan.left - dx;
-      slot.scrollTop = pan.top - dy;
+      if (this.zoom > 1) {
+        slot.scrollLeft = pan.left - dx;
+        slot.scrollTop = pan.top - dy;
+      }
       if (Math.hypot(dx, dy) > 8) {
         if (event.cancelable) event.preventDefault();
         event.stopPropagation();
@@ -308,6 +369,16 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
       if (event.cancelable) event.preventDefault();
       event.stopPropagation();
       const [along, across] = this.verticalPaging ? [dy, dx] : [dx, dy];
+      if (this.guide) {
+        if (this.zoom === 1 && this.preferences &&
+            (this.preferences.interaction.swipePageTurn || this.preferences.comic.flow === 'scrolled')) {
+          const vertical = Math.abs(dy) > Math.abs(dx);
+          const intent = readerSwipeIntent(vertical ? dy : dx, vertical ? dx : dy, event.timeStamp - pan.time,
+            vertical ? 'ltr' : this.preferences.comic.direction);
+          if (intent === 'next' || intent === 'previous') this.onInputIntent?.({ type: 'command', command: { type: intent } });
+        }
+        return;
+      }
       if (pan.edge * along < 0 && this.preferences?.interaction.swipePageTurn) {
         const intent = readerSwipeIntent(along, across, event.timeStamp - pan.time, this.verticalPaging ? 'ltr' : this.preferences.comic.direction);
         if (intent === 'next' || intent === 'previous') this.onInputIntent?.({ type: 'command', command: { type: intent } });
@@ -364,6 +435,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     this.onInputIntent = options.onInputIntent;
     this.onBoundary = options.onBoundary;
     this.startAtEnd = options.startAtEnd === true;
+    this.initialGuide = options.initialGuide;
     this.track = new ComicSpreadTrackDriver(this.container, {
       getView: () => this.trackView(),
       request: options.request,
@@ -376,15 +448,15 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
       boundaryCommitSteps: [-1, 1]
     });
     this.continuous = new ComicContinuousController(this.container, (page, offset) => {
-      if (this.preferences?.comic.flow !== 'scrolled' || (page === this.currentPage && offset === this.pageOffset)) return;
+      if (!this.scrolled || (page === this.currentPage && offset === this.pageOffset)) return;
       this.pageOffset = offset;
       this.selectPage(clampPage(page, this.pages.length));
       this.emitLocation(this.currentOperation(), 'scroll');
       this.notifyView();
     }, (page) => this.retryPage(page), () => {
-      if (this.status === 'ready' && this.preferences?.comic.flow === 'scrolled') this.emitLocation(this.currentOperation(), 'layout');
+      if (this.status === 'ready' && this.scrolled) this.emitLocation(this.currentOperation(), 'layout');
     }, options.request, (forward) => {
-      if (this.status === 'ready' && this.zoom <= 1 && this.preferences?.comic.flow === 'scrolled'
+      if (this.status === 'ready' && this.zoom <= 1 && this.scrolled
         && this.automaticState() === 'ready') this.onBoundary?.(forward);
     });
     const viewport = this.track.getViewportElement();
@@ -401,6 +473,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     const ResizeObserverConstructor = this.container.ownerDocument.defaultView?.ResizeObserver ?? globalThis.ResizeObserver;
     if (typeof ResizeObserverConstructor === 'function') {
       this.viewportWidth = viewport.clientWidth || this.container.clientWidth;
+      this.viewportHeight = viewport.clientHeight || this.container.clientHeight;
       this.resizeObserver = new ResizeObserverConstructor(() => this.handleViewportResize());
       this.resizeObserver.observe(viewport);
       this.resizeObserver.observe(this.container);
@@ -410,7 +483,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
   subscribeView(listener: (model: ComicViewModel) => void) {
     this.viewListeners.add(listener);
     listener(this.viewModel());
-    return () => this.viewListeners.delete(listener);
+    return () => { this.viewListeners.delete(listener); };
   }
 
   getViewModel() {
@@ -418,7 +491,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
   }
 
   getInteractionPolicy(): ReaderInteractionPolicy {
-    if (this.preferences?.comic.flow === 'scrolled') return { horizontalPaging: 'none' };
+    if (this.scrolled) return { horizontalPaging: 'none' };
     if (this.preferences?.interaction.swipePageTurn === false) return { horizontalPaging: 'none' };
     if (this.zoom > 1) return { horizontalPaging: 'none' };
     return { horizontalPaging: this.onInputIntent ? 'adapter-interactive' : 'shell-discrete' };
@@ -426,16 +499,16 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
 
   getCapabilities(): ReaderCapabilities {
     return {
-      canGoNext: this.adjacentSpread(1) !== null || this.verticalStep(1) !== null,
-      canGoPrevious: this.adjacentSpread(-1) !== null || this.verticalStep(-1) !== null,
+      canGoNext: this.guide?.canStep(1) || this.adjacentSpread(1) !== null || this.verticalStep(1) !== null,
+      canGoPrevious: this.guide?.canStep(-1) || this.adjacentSpread(-1) !== null || this.verticalStep(-1) !== null,
       canJumpToProgress: this.pages.length > 1 || this.verticalStep(1) !== null || this.verticalStep(-1) !== null,
       canJumpToHref: false,
       canJumpToIndex: true,
       canZoom: true,
       canSelectText: false,
       supportsPagination: true,
-      supportsScrolling: this.preferences?.comic.flow === 'scrolled',
-      supportsSpreads: this.preferences?.comic.flow !== 'scrolled',
+      supportsScrolling: this.scrolled,
+      supportsSpreads: !this.scrolled,
       readingDirection: this.preferences?.comic.direction ?? 'ltr'
     };
   }
@@ -473,6 +546,11 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
       const initialPage = restored?.pageIndex
         ?? (context.initialLocation?.kind === 'comic' ? context.initialLocation.pageIndex : 0);
       this.currentPage = clampPage(initialPage, pageCount);
+      if (this.initialGuide) {
+        const saved = this.initialGuide.page === this.currentPage ? this.initialGuide : undefined;
+        this.guide = new ComicGuide(this.currentPage, this.startAtEnd ? -1 : saved?.index, this.startAtEnd ? undefined : saved?.point);
+        this.zoom = 1;
+      }
       this.pageOffset = context.preferences.comic.flow !== 'scrolled' ? 0
         : context.initialPosition ? comicPageOffset(context.initialPosition) : this.startAtEnd ? 1 : 0;
       this.regroup();
@@ -480,7 +558,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
       this.status = 'ready';
       this.emitView();
       this.emitLocation(context.operation);
-      if (this.preferences.comic.flow !== 'scrolled') this.track.recenter(true);
+      if (!this.scrolled) this.track.recenter(true);
       this.emit({ type: 'ready', capabilities: this.getCapabilities(), location: this.location(), position: this.positionReport() }, context.operation);
     } catch (reason) {
       if (isAbortError(reason) || reason instanceof StaleReaderOperationError) return;
@@ -535,15 +613,31 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
       return this.ack(context.operation, true, { location: this.location() });
     }
     if (command.type === 'set-zoom') {
-      this.zoom = Math.max(0.6, Math.min(2.4, command.zoom));
+      this.zoom = Math.max(this.guide ? 1 : 0.6, Math.min(2.4, command.zoom));
       this.trackController.interrupt();
       this.emitView();
-      if (this.preferences.comic.flow !== 'scrolled') this.track.recenter();
+      if (!this.scrolled) this.track.recenter();
       return this.ack(context.operation, true, { location: this.location() });
     }
 
     if (command.type === 'next' || command.type === 'previous') {
-      if (this.preferences.comic.flow === 'scrolled') {
+      if (this.guide) {
+        const step = command.type === 'next' ? 1 : -1;
+        if (!this.guide.view.count && this.automaticState() !== 'failed') return this.failOperation(context, 'page-not-ready');
+        if (this.guide.canStep(step)) {
+          this.guide.step(step);
+          if (this.zoom !== 1) {
+            this.zoom = 1;
+            this.track.render();
+            this.track.recenter(true);
+            this.container.dataset.comicZoom = '1';
+          }
+          this.notifyView(true);
+          this.emit({ type: 'capabilities-changed', capabilities: this.getCapabilities() }, context.operation);
+          return this.ack(context.operation, true);
+        }
+      }
+      if (this.scrolled) {
         return this.executeContinuousAdjacentStep(command.type === 'next' ? 1 : -1, context);
       }
       return this.executeAdjacentStep(command.type === 'next' ? 1 : -1, context);
@@ -552,7 +646,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     this.trackController.interrupt();
     let nextPage = this.currentPage;
     let offset = command.type === 'retry' ? this.pageOffset : 0;
-    const continuous = this.preferences.comic.flow === 'scrolled';
+    const continuous = this.scrolled;
     if (continuous && command.type === 'go-to-position') offset = comicPageOffset(command.position);
     if (continuous && command.type === 'go-to-progress' && this.pages.length === 1) {
       offset = this.continuous.offsetForProgress(0, command.progression);
@@ -587,14 +681,15 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     this.pageOffset = offset;
     if (command.type !== 'retry') {
       this.startAtEnd = command.type === 'last';
+      this.guide?.seek(nextPage, this.startAtEnd);
       this.selectPage(nextPage);
-      if (!continuous) this.zoom = this.preferences.comic.zoom;
+      if (!continuous) this.zoom = this.guide ? 1 : this.preferences.comic.zoom;
     }
     if (command.type === 'last') this.currentUnit = this.units.length - 1;
     this.emit({ type: 'activity' }, context.operation);
     this.status = 'ready';
     this.emitView();
-    if (this.preferences.comic.flow === 'scrolled') this.continuous.scrollToPage(this.currentPage, this.pageOffset);
+    if (this.scrolled) this.continuous.scrollToPage(this.currentPage, this.pageOffset);
     else this.track.recenter(true);
     this.emitLocation(context.operation);
     return this.ack(context.operation, true, { location: this.location(), position: this.positionReport() });
@@ -619,19 +714,19 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     this.preferences = preferences;
     if (preferences.comic.flow !== previousFlow) this.pageOffset = 0;
     if (modeChanged) this.regroup();
-    this.zoom = preferences.comic.zoom;
+    this.zoom = this.guide ? 1 : preferences.comic.zoom;
     this.container.style.background = readerThemeSurfaces[preferences.appearance.theme].background;
     if (this.status === 'ready' && this.openContext && this.pages.length) {
       this.assertActive(this.currentGeneration(), context.signal);
       this.emitView();
-      if (preferences.comic.flow === 'scrolled') {
+      if (this.scrolled) {
         if (previousFlow !== 'scrolled') this.continuous.scrollToPage(this.currentPage);
       } else {
         this.track.recenter();
       }
     }
     if (this.status !== 'ready') return this.failOperation(context, 'not-ready');
-    if (modeChanged || preferences.comic.flow === 'scrolled') this.emitLocation(context.operation, 'layout');
+    if (modeChanged || this.scrolled) this.emitLocation(context.operation, 'layout');
     else this.emit({ type: 'capabilities-changed', capabilities: this.getCapabilities() }, context.operation);
     return this.ack(context.operation, true, { location: this.location() });
   }
@@ -666,12 +761,16 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     this.viewportWidth = width;
     this.viewportHeight = height;
     this.trackController.interrupt();
-    if (this.preferences?.comic.flow === 'scrolled') {
+    if (this.scrolled) {
       this.renderContinuous();
       if (this.status === 'ready') this.emitLocation(this.currentOperation(), 'layout');
     } else {
       this.track.render();
       this.track.recenter();
+      if (this.guide) {
+        this.notifyView();
+        this.emit({ type: 'capabilities-changed', capabilities: this.getCapabilities() });
+      }
     }
   }
 
@@ -726,7 +825,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
   }
 
   private verticalStep(step: PageStep) {
-    if (this.preferences?.comic.flow !== 'scrolled') return null;
+    if (!this.scrolled) return null;
     return this.continuous.stepOffset(this.currentPage, this.pageOffset, step);
   }
 
@@ -816,6 +915,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
       currentPage: this.currentPage,
       pageCount: this.pages.length,
       visiblePages,
+      guide: this.guide?.view,
       direction: preferences?.comic.direction ?? 'ltr',
       mode: this.comicMode(preferences),
       imageFit: preferences?.comic.imageFit ?? 'width',
@@ -825,10 +925,12 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
   }
 
   private emitView() {
-    const vertical = this.preferences?.comic.flow === 'scrolled';
+    const vertical = this.scrolled;
     this.container.dataset.comicZoom = String(this.zoom);
+    if (this.guide) this.container.dataset.comicGuided = 'true';
+    else delete this.container.dataset.comicGuided;
     this.track.getViewportElement().style.display = vertical ? 'none' : 'block';
-    this.continuous.setEnabled(vertical);
+    this.continuous.setEnabled(vertical, this.guide ? this.currentPage : undefined);
     if (vertical) {
       this.container.style.touchAction = 'pan-x pan-y';
       this.renderContinuous();
@@ -836,7 +938,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     this.notifyView();
   }
 
-  private notifyView() {
+  private notifyView(animate = false) {
     if (this.status === 'ready') {
       if (this.revisionChanged) this.reportRevisionChange();
       else if (this.layoutPending) {
@@ -846,6 +948,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
         this.emitLocation(this.currentOperation(), 'layout');
       }
     }
+    this.presentGuide(animate);
     if (!this.viewListeners.size) return;
     const model = this.viewModel();
     this.viewListeners.forEach((listener) => listener(model));
@@ -865,13 +968,13 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
       mode,
       imageFit: preferences?.comic.imageFit ?? 'width',
       zoom: this.zoom,
-      pageWidth: effectiveReaderPageWidth(
+      guided: Boolean(this.guide),
+      pageWidth: this.guide ? this.container.clientWidth : effectiveReaderPageWidth(
         preferences?.comic.pageWidth ?? 1350,
         this.viewportWidth || this.container.clientWidth || 1350
       ),
       pageGap: preferences?.comic.pageGap ?? 0,
-      reducedMotion: preferences?.comic.pageTurnAnimation === 'off'
-        || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches),
+      reducedMotion: Boolean(this.guide) || this.reducedMotion,
       error: this.error
     };
   }
@@ -882,14 +985,14 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
       anchor: unit.anchor, slice: unit.slice,
       pages: unit.visualPages.map((page) => ({
         pageIndex: page, ...this.pageMeta.get(page), url: this.pageSource(page),
-        titles: this.titles, trimMargins: this.preferences?.comic.trimMargins,
+        titles: this.titles, trimMargins: !this.guide && this.preferences?.comic.trimMargins,
         onImageReady: this.recordImageSize, onImageFailure: this.checkPageFailure
       }))
     };
   }
 
   private displayPercent() {
-    if (this.preferences?.comic.flow === 'scrolled') {
+    if (this.scrolled) {
       return this.continuous.position(this.currentPage, this.pageOffset).progress(this.currentPage, this.pages.length) * 100;
     }
     const last = this.units[this.currentUnit]?.pages.at(-1) ?? this.currentPage;
@@ -911,7 +1014,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
 
   private releaseOriginalOffPage() {
     const changed = this.releaseOriginals(this.units[this.currentUnit]?.pages);
-    if (changed && this.preferences?.comic.flow === 'scrolled') this.renderContinuous();
+    if (changed && this.scrolled) this.renderContinuous();
   }
 
   private releaseOriginals(keep: readonly number[] = []) {
@@ -927,7 +1030,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
 
   private regroup() {
     const previous = this.units[this.currentUnit];
-    const layout = comicDisplayLayout(this.pages, this.preferences?.comic, this.widePages, this.singlePages);
+    const layout = comicDisplayLayout(this.pages, this.guide ? undefined : this.preferences?.comic, this.widePages, this.singlePages);
     this.units = layout.units;
     this.firstUnit = layout.firstUnit;
     this.selectPage(this.currentPage);
@@ -948,12 +1051,16 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
   }
 
   private readonly recordImageSize = (page: number, image: HTMLImageElement) => {
+    if (this.guide && page === this.currentPage && this.track.getSlotElement('current').contains(image)) {
+      this.notifyView();
+      this.emit({ type: 'capabilities-changed', capabilities: this.getCapabilities() });
+    }
     if (image.naturalWidth <= image.naturalHeight || this.widePages.has(page)) return;
     const signal = this.lifecycleController?.signal;
     queueMicrotask(() => {
       if (!signal || signal.aborted || this.widePages.has(page)) return;
       this.widePages.add(page);
-      if (this.preferences?.comic.flow === 'scrolled' ||
+      if (this.guide || this.scrolled ||
           (this.comicMode() === 'single' && this.preferences?.comic.widePageMode === 'whole')) return;
       // A preloaded page can decode while its neighbor is still sliding.
       // Rebuild only after the active turn has committed or settled back.
@@ -968,7 +1075,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
   }
 
   private comicMode(preferences = this.preferences): 'single' | 'double' {
-    if (!preferences || preferences.comic.flow === 'scrolled') return 'single';
+    if (this.guide || !preferences || preferences.comic.flow === 'scrolled') return 'single';
     return preferences.comic.spreadMode;
   }
 
@@ -1010,7 +1117,10 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     const target = this.adjacentSpread(step);
     if (target === null) throw new Error(step === 1 ? 'end-of-resource' : 'start-of-resource');
     this.selectUnit(target);
-    this.zoom = this.preferences.comic.zoom;
+    if (this.guide) this.continuous.setEnabled(false);
+    this.guide?.seek(this.currentPage, step < 0);
+    this.pageOffset = 0;
+    this.zoom = this.guide ? 1 : this.preferences.comic.zoom;
     this.container.dataset.comicZoom = String(this.zoom);
     this.status = 'ready';
     this.error = undefined;
@@ -1080,7 +1190,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     if (this.status !== 'ready') return;
     if (!this.lifecycleController || this.lifecycleController.signal.aborted || this.pageMeta.get(page)?.safetyError) return;
     this.retryCounts.set(page, (this.retryCounts.get(page) ?? 0) + 1);
-    if (this.preferences?.comic.flow === 'scrolled') this.renderContinuous();
+    if (this.scrolled) this.renderContinuous();
     else this.track.render();
   }
 
@@ -1157,9 +1267,11 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     this.pageOffset = 0;
     this.status = 'idle';
     this.error = undefined;
+    this.resetTouch();
+    this.guide?.clear();
+    this.guide = undefined;
     this.track.reset();
-    this.pan = undefined;
-    this.pinch = undefined;
+    delete this.container.dataset.comicGuided;
     delete this.container.dataset.comicZoom;
     delete this.container.dataset.readerEngine;
   }

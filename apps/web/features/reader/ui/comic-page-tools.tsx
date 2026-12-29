@@ -17,7 +17,11 @@ export type ComicPageTarget =
 
 export type ComicTools = {
   offline?: import('../v3/offline-comic').OfflineComic;
-  reader: Pick<ComicReaderAdapter, 'pageInfo' | 'readOriginal' | 'showOriginal' | 'scrollAutomatically' | 'automaticState'>;
+  reader: Pick<ComicReaderAdapter, 'pageInfo' | 'readOriginal' | 'showOriginal' | 'scrollAutomatically' | 'automaticState' | 'setGuided'>;
+  guide?: import('../v3/adapters/comic-guide').ComicGuideView;
+  doubleTap: boolean;
+  setDoubleTap: (enabled: boolean) => void;
+  setDefaultDirection?: (direction: 'ltr' | 'rtl') => void;
   bookId: string;
   volume: string;
   resourceId: string;

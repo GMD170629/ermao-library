@@ -447,7 +447,16 @@ final class ReaderPersistenceTests: XCTestCase {
         changed.comicDirection = .ltr
         XCTAssertTrue(offline.save(changed, landscape: true))
         XCTAssertEqual(store(direction: "rtl").load().comicDirection, .ltr)
+        XCTAssertFalse(offline.followsDeviceComicDirection)
+        XCTAssertTrue(other.followsDeviceComicDirection)
+        XCTAssertTrue(other.saveDefaultComicDirection(.rtl))
+        XCTAssertEqual(store(book: "new").load().comicDirection, .rtl)
+        XCTAssertEqual(store(book: "declared", direction: "ltr").load().comicDirection, .ltr)
+        XCTAssertFalse(store(book: "declared").saveDefaultComicDirection(.ltr))
+        XCTAssertEqual(store(volume: "two").load().comicDirection, .ltr)
+        XCTAssertEqual(offline.load(landscape: true), changed)
         XCTAssertEqual(bound.reset().comicDirection, .rtl)
+        XCTAssertEqual(other.load().comicDirection, .ltr)
         XCTAssertTrue(bound.singlePages.isEmpty)
         XCTAssertEqual(other.singlePages, [5])
     }

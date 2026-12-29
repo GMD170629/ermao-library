@@ -319,9 +319,9 @@ html[data-audio-mini-player='reader'] .shuku-pwa-bottom-overlay {
   }
 }
 
-/* Keep the live announcement. A floating network banner would cover the
-   chapter and jump controls, particularly on small offline screens. */
-body:has([data-reader-kind='reflowable']) [data-pwa-connection] {
+/* Keep the live announcement and show network status with the reader controls.
+   A floating banner would cover text, navigation or the active comic panel. */
+body:has([data-reader-kind='reflowable'], [data-comic-guided]) [data-pwa-connection] {
   clip-path: inset(50%);
 }
 

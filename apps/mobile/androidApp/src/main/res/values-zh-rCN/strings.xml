@@ -674,6 +674,14 @@
     <string name="reader_comic_layout_note">漫画设置只用于本书。横竖屏分别记住组页和适配。</string>
     <string name="reader_comic_pair_single">第 %1$d 页单独显示</string>
     <string name="reader_comic_pair_undo">恢复第 %1$d 页配对</string>
+    <string name="reader_comic_guide">逐格阅读</string>
+    <string name="reader_comic_guide_exit">退出逐格阅读</string>
+    <string name="reader_comic_guide_position">第 %1$d / %2$d 格</string>
+    <string name="reader_comic_guide_whole">整页</string>
+    <string name="reader_comic_guide_double_tap">双击进入逐格阅读</string>
+    <string name="reader_comic_guide_direction">所有未指定阅读方向的漫画</string>
+    <string name="reader_comic_guide_ltr">左至右</string>
+    <string name="reader_comic_guide_rtl">右至左</string>
     <string name="reader_comic_tools">本页操作</string>
     <string name="reader_comic_original">查看原图</string>
     <string name="reader_comic_original_ready">已是原图</string>

@@ -371,6 +371,52 @@ final class IosReaderPreferencesStore: @unchecked Sendable {
         if payload != updated { defaults.set(updated, forKey: bookKey) }
     }
 
+    // Keep the iOS viewing position local. The synchronized locator is still a physical page.
+    private var guideKey: String { bookKey + ".guided" }
+    private var doubleTapKey: String { key + ".comic.guide.doubleTap" }
+
+    var guideDoubleTap: Bool {
+        get { defaults.bool(forKey: doubleTapKey) }
+        set { defaults.set(newValue, forKey: doubleTapKey) }
+    }
+
+    var followsDeviceComicDirection: Bool {
+        comic?.followsDeviceDirection(payload: defaults.string(forKey: bookKey)) == true
+    }
+
+    func saveDefaultComicDirection(_ direction: IosComicDirection) -> Bool {
+        guard followsDeviceComicDirection else { return false }
+        var device = loadDefaults()
+        device.comicDirection = direction
+        guard let canonical = try? device.canonicalJSON() else { return false }
+        return saveDefaults(canonical)
+    }
+
+    func guidedPanel(resource: String, page: Int) -> (index: Int, point: CGPoint?)? {
+        guard !bookKey.isEmpty, let record = defaults.dictionary(forKey: guideKey) else { return nil }
+        guard record["resource"] as? String == resource, record["page"] as? Int == page else { return (0, nil) }
+        let index = max(0, record["panel"] as? Int ?? 0)
+        guard let x = record["x"] as? Double, let y = record["y"] as? Double,
+              (0...1).contains(x), (0...1).contains(y) else { return (index, nil) }
+        return (index, CGPoint(x: x, y: y))
+    }
+
+    func rememberGuide(resource: String, page: Int, panel: Int?, point: CGPoint? = nil) {
+        guard !bookKey.isEmpty else { return }
+        if let panel {
+            // The order can change while another book is open. A normalized point
+            // survives both reordering and a change in the delivered image size.
+            var record: [String: Any] = ["resource": resource, "page": page, "panel": panel]
+            if let point {
+                record["x"] = Double(point.x)
+                record["y"] = Double(point.y)
+            }
+            defaults.set(record, forKey: guideKey)
+        } else {
+            defaults.removeObject(forKey: guideKey)
+        }
+    }
+
     func unbindComic() {
         comic = nil
         bookKey = ""
@@ -420,7 +466,9 @@ final class IosReaderPreferencesStore: @unchecked Sendable {
         if restoringDefaults {
             guard let reset = try? IosReaderPreferences().canonicalJSON() else { return false }
             canonical = reset
+            defaults.removeObject(forKey: doubleTapKey)
             if let comic {
+                defaults.removeObject(forKey: guideKey)
                 let record = comic.resetRecord(payload: defaults.string(forKey: bookKey))
                 defaults.set(record, forKey: bookKey)
                 guard defaults.string(forKey: bookKey) == record else { return false }
@@ -436,6 +484,10 @@ final class IosReaderPreferencesStore: @unchecked Sendable {
             }
             canonical = ReaderPreferencesJson.shared.encode(preferences: comic.devicePreferences(defaults: device, updated: updated))
         }
+        return saveDefaults(canonical)
+    }
+
+    private func saveDefaults(_ canonical: String) -> Bool {
         let data = Data(canonical.utf8)
         defaults.set(data, forKey: key)
         return defaults.data(forKey: key) == data

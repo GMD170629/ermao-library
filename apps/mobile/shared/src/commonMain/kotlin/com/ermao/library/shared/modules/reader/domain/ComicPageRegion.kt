@@ -33,6 +33,38 @@ data class ComicPageRegion(val left: Double, val top: Double, val right: Double,
                 maxOf(startX, endX).coerceIn(0.0, 1.0), maxOf(startY, endY).coerceIn(0.0, 1.0),
             ).takeIf { it.valid }
 
+        /** viewportToPage is (available width / height) divided by the unsampled page aspect.
+         * Zero requests the source regions without grouping stops for a particular screen. */
+        fun panels(
+            gray: ByteArray, width: Int, height: Int, rtl: Boolean, spreadRtl: Boolean? = null,
+            viewportToPage: Double = 0.0,
+        ): List<ComicPageRegion> = comicPanels(gray, width, height, rtl, spreadRtl, viewportToPage)
+
+        /** Resolve a tap or saved centre in source coordinates, including insets and overlapping gutters. */
+        fun panelAt(panels: List<ComicPageRegion>, x: Double, y: Double): Int {
+            fun square(value: Double) = value * value
+            fun ComicPageRegion.distance() =
+                square(maxOf(0.0, left - x, x - right)) + square(maxOf(0.0, top - y, y - bottom))
+            fun ComicPageRegion.centerDistance() =
+                square((left + right) / 2 - x) + square((top + bottom) / 2 - y)
+            fun ComicPageRegion.contains(rect: ComicPageRegion) =
+                left <= rect.left && top <= rect.top && right >= rect.right && bottom >= rect.bottom
+            fun ComicPageRegion.area() = (right - left) * (bottom - top)
+            var best = 0
+            for (i in 1 until panels.size) {
+                val a = panels[i]
+                val b = panels[best]
+                val da = a.distance()
+                val db = b.distance()
+                if (when {
+                    da != 0.0 || db != 0.0 -> da < db
+                    a.contains(b) || b.contains(a) -> a.area() < b.area()
+                    else -> a.centerDistance() < b.centerDistance()
+                }) best = i
+            }
+            return best
+        }
+
         /** Walk only contiguous, uniformly pale or dark edge lines. Keep one sample of space around ink. */
         fun detect(gray: ByteArray, width: Int, height: Int): ComicPageRegion {
             if (width < 1 || height < 1 || gray.size.toLong() != width.toLong() * height) return Full

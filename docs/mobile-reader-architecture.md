@@ -628,6 +628,28 @@ bytes. Both native readers and the service use the cases in
 `packages/reader-contracts/fixtures/comic-archive-v1.json`. The Web and KMP
 layout and scroll cases live in `comic-presentation-v1.json` in the same directory.
 
+Guided reading frames one region of the decoded physical page at a time.
+The toolbar enters the mode. Double tap keeps its zoom behavior unless the
+reader selects guided reading in the device settings. Holding two fingers
+shows the source page with the current region highlighted. Moving past the
+last region advances to the next image, and moving before the first region
+returns to the last region of the previous image. The same rule applies at
+volume boundaries. A page without reliable boundaries stays whole.
+
+The active mode belongs to the book on this device. A saved region index and
+normalized focus point apply only to the matching resource and physical page.
+Use the point to keep the same subject through rotation or a change in reading
+direction. Moving within a page leaves its Locator and reading line unchanged.
+Exiting restores the configured spread, crop or continuous layout.
+
+The shared Kotlin reader detects regions on a grayscale sample with each
+dimension capped at 512 pixels. Android and iOS call it directly. Web and PWA
+use the Kotlin/JS output of the same detector and point lookup. After editing
+those inputs, set `KOTLIN_HOME` to the Kotlin distribution pinned in
+`apps/mobile/gradle/libs.versions.toml` and run `pnpm build:comic-panels` in
+`apps/web`. The Web pretest checks both generated files. The shared examples
+are in [comic-panels-v1.json](../packages/reader-contracts/fixtures/comic-panels-v1.json).
+
 In continuous mode the Locator's local progression is the visible top edge
 within the displayed image divided by the image height. Restore it after
 measurement. The display percentage accounts for the visible viewport so a

@@ -26,6 +26,29 @@ class ComicReaderSemanticsTest {
     private val wideViewport = ComicViewport(width = 1_440, height = 2_000, wide = true)
 
     @Test
+    fun hatchingIsNotAGutterAndSlantedPanelsSurviveMirroringAndInversion() {
+        val width = ComicPageRegion.SAMPLE_EDGE
+        val height = width / 2
+        val hatching = ByteArray(width * height) { i ->
+            if ((i % width + (i / width % 20) / 4) % 6 == 0) 0 else -1
+        }
+        assertEquals(listOf(ComicPageRegion.Full), ComicPageRegion.panels(hatching, width, height, rtl = true))
+
+        val page = ByteArray(width * height) { i ->
+            val edge = width / 3 + i / width / 8
+            if (i % width in edge..edge + 5) -1 else 100
+        }
+        val mirror = ByteArray(page.size) { i ->
+            val source = i / width * width + width - 1 - i % width
+            page[source].toInt().inv().toByte()
+        }
+        val original = ComicPageRegion.panels(page, width, height, rtl = true)
+        assertEquals(2, original.size)
+        val reflected = original.map { ComicPageRegion(1 - it.right, it.top, 1 - it.left, it.bottom) }
+        assertEquals(reflected, ComicPageRegion.panels(mirror, width, height, rtl = false))
+    }
+
+    @Test
     fun navigationReturnsToZeroAndRepeatingFirstIsNoOp() {
         val runtime = ComicReaderRuntime(
             ComicPresentationInput(

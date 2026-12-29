@@ -61,6 +61,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.Icons
@@ -195,6 +196,8 @@ import com.ermao.library.shared.modules.reader.ReaderPreferences
 import com.ermao.library.shared.modules.reader.ReaderStyleLibrary
 import com.ermao.library.shared.modules.reader.ReaderProgressStyle
 import com.ermao.library.features.reader.application.physicalTurn
+import com.ermao.library.shared.modules.reader.ComicGuidedPage
+import com.ermao.library.shared.modules.reader.ReaderComicDirection
 import com.ermao.library.shared.modules.reader.ReaderReadingMode
 import com.ermao.library.shared.modules.reader.ReaderPageTurnDirection
 import com.ermao.library.shared.modules.reader.ReaderPhysicalHorizontalSide
@@ -360,6 +363,7 @@ internal fun ReaderScreen(
     val inputMode = LocalInputModeManager.current
     val focusManager = LocalFocusManager.current
     val comic = controller as? ComicPageActions
+    val guide = comic?.guide?.collectAsStateWithLifecycle()?.value
     val comicPlayback = comic?.automatic?.state?.collectAsStateWithLifecycle()?.value
     val playback = comicPlayback ?: comfortState?.auto ?: AutoReading.Off
     val comicScrolling = preferences.comic.flow == ReaderReadingMode.ContinuousScroll
@@ -374,6 +378,13 @@ internal fun ReaderScreen(
         } else {
             focusManager.clearFocus()
         }
+    }
+    LaunchedEffect(guide != null) {
+        if (guide != null) onControlsVisibleChange(false)
+    }
+    BackHandler(guide != null && panel == null && comicTarget == null && detail == null) {
+        comic?.setGuided(false)
+        onControlsVisibleChange(false)
     }
     BackHandler(panel != null) {
         if (detail != null) detail = null else panel = null
@@ -555,7 +566,7 @@ internal fun ReaderScreen(
             }
         }
         val colors = WarmPageThemeValues.colors
-        val canvas = colors.canvas
+        val canvas = if (guide == null) colors.canvas else Color.Black
         ReaderSystemBarAppearance(canvas)
         val pagePaper = androidx.compose.runtime.key(comfortState?.assetRevision) {
             rememberReaderPagePaper(
@@ -571,7 +582,7 @@ internal fun ReaderScreen(
                 ReaderMorphology.Comic -> preferences.comic.pageWidth
                 ReaderMorphology.Pdf -> preferences.pdf.pageWidth
             }.dp
-            val width = if (maxWidth > 640.dp) minOf(maxWidth, requestedPageWidth) else maxWidth
+            val width = if (guide == null && maxWidth > 640.dp) minOf(maxWidth, requestedPageWidth) else maxWidth
             val design = presentation.epub.design
             val insets = design.takeIf { it.customMargins && reflowableText }
             val gutter = ((insets?.marginLeft ?: 0) + (insets?.marginRight ?: 0)).dp
@@ -620,7 +631,7 @@ internal fun ReaderScreen(
                 Box(Modifier.size(1.dp).alpha(0f).testTag(READER_READY_TEST_TAG))
             }
 
-            if (!controlsVisible && controller != null && !consulting) {
+            if (guide == null && !controlsVisible && controller != null && !consulting) {
                 val auto = autoActive && editor == null
                 if (comic != null && comicPlayback == AutoReading.Running) {
                     // Only the page intercepts the first press. The bar above it remains interactive.
@@ -696,6 +707,7 @@ internal fun ReaderScreen(
             }
             ReaderControlsVisibility(controlsVisible, preferences) {
                 ReaderControlOverlay(
+                    guide = guide,
                     comicVolumes = comicVolumes,
                     loadComicPreview = loadComicPreview,
                     title = title,
@@ -812,7 +824,12 @@ internal fun ReaderScreen(
                             }
                         }
                     },
-                    onClose = { coroutineScope.launch { navigationMutex.withLock { onClose() } } },
+                    onClose = {
+                        if (guide != null) {
+                            comic.setGuided(false)
+                            onControlsVisibleChange(false)
+                        } else coroutineScope.launch { navigationMutex.withLock { onClose() } }
+                    },
                     panelFocus = panelFocus,
                     onPanel = select@{
                         if (it == ReaderPanel.Search) {
@@ -970,7 +987,38 @@ private fun ReaderResumeNoticeCard(
 }
 
 @Composable
+private fun ComicDirectionMenu(comic: ComicPageActions, direction: ReaderComicDirection) {
+    var expanded by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val label = stringResource(R.string.reader_comic_guide_direction)
+    Box {
+        ReaderPanelIconButton(
+            label, settingIcon("comicDirection"), Modifier.testTag("reader-comic-guide-direction"),
+            tint = WarmPageThemeValues.colors.textPrimary,
+        ) { expanded = true }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            Text(label, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = WarmPageThemeValues.typography.caption)
+            ReaderComicDirection.entries.forEach { value ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(if (value == ReaderComicDirection.LeftToRight)
+                        R.string.reader_comic_guide_ltr else R.string.reader_comic_guide_rtl)) },
+                    trailingIcon = { if (direction == value) Icon(Icons.Filled.Check, null) },
+                    modifier = Modifier.semantics { selected = direction == value },
+                    onClick = {
+                        expanded = false
+                        if (direction != value && !comic.setDefaultDirection(value)) {
+                            android.widget.Toast.makeText(context, R.string.reader_preferences_save_failed, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ReaderControlOverlay(
+    guide: ComicGuidedPage?,
     comicVolumes: ComicVolumeNavigation?,
     loadComicPreview: ComicPreviewLoader,
     title: String,
@@ -1028,16 +1076,32 @@ private fun ReaderControlOverlay(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onClose) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.reader_close))
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(
+                        if (guide != null) R.string.reader_comic_guide_exit else R.string.reader_close,
+                    ))
                 }
-                Text(
-                    title,
-                    Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = WarmPageThemeValues.typography.callout.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.textPrimary,
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = WarmPageThemeValues.typography.callout.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.textPrimary,
+                    )
+                    if (guide != null) {
+                        val stop = when {
+                            guide.panel == null -> stringResource(R.string.reader_comic_guide)
+                            guide.panels.size == 1 -> stringResource(R.string.reader_comic_guide_whole)
+                            else -> stringResource(R.string.reader_comic_guide_position, guide.index + 1, guide.panels.size)
+                        }
+                        Text(
+                            stringResource(R.string.reader_comic_page, guide.page + 1) + " · " + stop,
+                            modifier = Modifier.testTag("reader-comic-guide-position"),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = WarmPageThemeValues.typography.caption, color = colors.textSecondary,
+                        )
+                    }
+                }
                 if (controller?.textTools != null) {
                     IconButton(
                         onClick = { onPanel(ReaderPanel.Search) },
@@ -1046,12 +1110,26 @@ private fun ReaderControlOverlay(
                         Icon(Icons.Filled.Search, stringResource(R.string.reader_notes_search))
                     }
                 }
-                if (controller?.comfort != null || controller is ComicPageActions) {
+                if (controller is ComicPageActions) {
+                    ReaderPanelIconButton(
+                        stringResource(if (guide == null) R.string.reader_comic_guide else R.string.reader_comic_guide_exit),
+                        Icons.Filled.CenterFocusStrong,
+                        Modifier.testTag("reader-comic-guide").semantics { selected = guide != null },
+                        tint = if (guide != null) colors.actionAccent else colors.textPrimary,
+                    ) {
+                        controller.setGuided(guide == null)
+                        onHide()
+                    }
+                    if (guide != null && controller.canSetDefaultDirection) {
+                        ComicDirectionMenu(controller, preferences.comic.direction)
+                    }
+                }
+                if (guide == null && (controller?.comfort != null || controller is ComicPageActions)) {
                     IconButton(onAuto, Modifier.testTag("reader-auto-open")) {
                         Icon(Icons.Default.Timer, stringResource(R.string.reader_comfort_auto))
                     }
                 }
-                if (location is ComicReaderLocation && controller != null &&
+                if (guide == null && location is ComicReaderLocation && controller != null &&
                     preferences.comic.flow == ReaderReadingMode.Paged &&
                     preferences.comic.spreadMode == com.ermao.library.shared.modules.reader.ReaderComicSpreadMode.Double
                 ) {
@@ -1861,10 +1939,19 @@ private fun ReaderPreferencePanel(
             groups.forEach { (group, settings) ->
                 ReaderSettingGroup(Modifier.testTag("reader-setting-section-card-$group")) {
                     if (group == "turning" && controller is ComicPageActions) {
-                        ComfortLink(stringResource(R.string.reader_comfort_auto), stringResource(
-                            if (preferences.comic.flow == ReaderReadingMode.ContinuousScroll) R.string.reader_comfort_continuous
-                            else R.string.reader_comfort_timed), "auto") { open(ReaderDetail.Auto) }
+                        val doubleTap by controller.doubleTapGuide.collectAsStateWithLifecycle()
+                        val guided by controller.guide.collectAsStateWithLifecycle()
+                        ReaderCompactToggle(
+                            "comicGuideDoubleTap", stringResource(R.string.reader_comic_guide_double_tap),
+                            doubleTap, controller::setGuideDoubleTap, Modifier.testTag("reader-comic-guide-double-tap"),
+                        )
                         ReaderSettingDivider()
+                        if (guided == null) {
+                            ComfortLink(stringResource(R.string.reader_comfort_auto), stringResource(
+                                if (preferences.comic.flow == ReaderReadingMode.ContinuousScroll) R.string.reader_comfort_continuous
+                                else R.string.reader_comfort_timed), "auto") { open(ReaderDetail.Auto) }
+                            ReaderSettingDivider()
+                        }
                     }
                     if (group == "reset" && comfort?.devices != null) {
                         ComfortLink(stringResource(R.string.reader_comfort_sync), tag = "devices") { open(ReaderDetail.Devices) }

@@ -206,6 +206,179 @@ final class CbzPublicationTests: XCTestCase {
     }
 
     @MainActor
+    func testGuidedFocusSurvivesGroupedRowsAndPrefersAnInsetOverItsBackdrop() {
+        let image = UIImage()
+        let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
+        // The second stop's centre falls in the first stop's context padding.
+        let rows = [CGRect(x: 0, y: 0, width: 1, height: 0.93), CGRect(x: 0, y: 0.84, width: 1, height: 0.16)]
+        var landscape = IosComicGuide(page: 3, index: 1)
+        landscape.resolve(image: image, panels: rows)
+        var portrait = IosComicGuide(page: 3, index: 1, point: landscape.focus)
+        portrait.resolve(image: image, panels: [whole])
+        XCTAssertEqual(portrait.index, 0)
+        XCTAssertEqual(portrait.focus, landscape.focus)
+        var restored = IosComicGuide(page: 3, index: 0, point: portrait.focus)
+        restored.resolve(image: image, panels: rows)
+        XCTAssertEqual(restored.index, 1)
+
+        var partial = IosComicGuide(page: 3, index: 1, point: landscape.focus)
+        partial.resolve(image: image, panels: [
+            CGRect(x: 0, y: 0, width: 1, height: 0.3),
+            CGRect(x: 0, y: 0.3, width: 1, height: 0.7),
+        ])
+        var expanded = IosComicGuide(page: 3, index: partial.index, point: partial.focus)
+        expanded.resolve(image: image, panels: rows)
+        XCTAssertEqual(expanded.index, 1)
+        var unselected = IosComicGuide(page: 3, index: 0)
+        unselected.resolve(image: image, panels: [whole])
+        XCTAssertNil(unselected.focus)
+
+        let inset = CGRect(x: 0.65, y: 0.12, width: 0.25, height: 0.52)
+        for panels in [[whole, inset], [inset, whole]] {
+            var guide = IosComicGuide(page: 4, index: 0, point: CGPoint(x: 0.8, y: 0.3))
+            guide.resolve(image: image, panels: panels)
+            XCTAssertEqual(guide.panels[guide.index], inset)
+            var outside = IosComicGuide(page: 4, index: 0, point: CGPoint(x: 0.2, y: 0.3))
+            outside.resolve(image: image, panels: panels)
+            XCTAssertEqual(outside.panels[outside.index], whole)
+        }
+    }
+
+    @MainActor
+    func testGuidedReadingFollowsPhysicalPagesAndKeepsThePanelLocal() async throws {
+        let resource = UUID().uuidString
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(resource)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: resource))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 200, height: 320), format: format)
+        func page(_ rects: [CGRect]) -> Data {
+            renderer.pngData { context in
+                UIColor.white.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 200, height: 320))
+                UIColor.darkGray.setFill()
+                rects.forEach { context.fill($0) }
+            }
+        }
+        let data = page([CGRect(x: 8, y: 8, width: 86, height: 150),
+                         CGRect(x: 106, y: 8, width: 86, height: 150),
+                         CGRect(x: 8, y: 170, width: 184, height: 142)])
+        let url = try makeArchive([Entry(name: "1.png", bytes: data),
+                                   Entry(name: "2.png", bytes: page([CGRect(x: 0, y: 0, width: 200, height: 320)]))])
+        defer {
+            defaults.removePersistentDomain(forName: resource)
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: url)
+        }
+        let pages = try IosCbzArchiveIndex(fileURL: url).pages
+        let store = try IosManagedPublicationStore(root: root)
+        _ = try await store.importPublication(
+            from: url, resourceID: resource, displayTitle: "Comic", sourceFormat: .cbz, namespace: "fixture",
+            parserVersion: IosManagedPublicationStore.parserVersion,
+            normalizationVersion: IosManagedPublicationStore.normalizationVersion
+        )
+        let prefs = IosReaderPreferencesStore(serverIdentity: "fixture", userID: "user", defaults: defaults)
+        prefs.bindComic(bookID: "book", resourceID: resource, access: nil)
+        var reports = 0
+        func open() async -> IosComicReaderSession {
+            let reader = IosComicReaderSession(
+                resourceID: resource, displayTitle: "Comic", pages: pages, preferences: prefs.load(),
+                preferencesStore: prefs, managedStore: store, progressStore: IosNonBlockingReaderProgressStore(),
+                remoteSnapshot: nil, namespaceKey: "fixture", bookID: "book",
+                publishProgressUpdate: { _ in reports += 1 }, deviceIdentity: IosReaderDeviceIdentity(defaults: defaults)
+            )
+            await reader.open()
+            reader.navigator?.loadViewIfNeeded()
+            return reader
+        }
+        let reader = await open()
+        XCTAssertNil(reader.guide)
+        XCTAssertFalse(reader.doubleTapGuide)
+        reader.doubleTapGuide = true
+        let navigator = try XCTUnwrap(reader.navigator)
+        XCTAssertTrue(navigator.doubleTapGuide)
+        reader.start()
+        reader.comicNavigator(navigator, didRequest: .guide(0, CGPoint(x: 0.75, y: 0.2)))
+        await reader.loadGuide()
+        XCTAssertEqual(reader.auto, .off)
+        XCTAssertFalse(reader.controlsVisible)
+        XCTAssertEqual(reader.guide?.panels.count, 3)
+        XCTAssertEqual(reader.guide?.index, 1)
+        let image = try XCTUnwrap(reader.guide?.image)
+        let bounds = CGSize(width: 400, height: 800)
+        reader.handleTap(CGPoint(x: 200, y: 400), in: bounds)
+        XCTAssertTrue(reader.controlsVisible)
+        reader.handleTap(CGPoint(x: 200, y: 400), in: bounds)
+        reader.handleTap(CGPoint(x: 370, y: 400), in: bounds)
+        XCTAssertEqual(reader.guide?.index, 2)
+        XCTAssertTrue(reader.guide?.image === image)
+        XCTAssertEqual(reader.pageIndex, 0)
+        await reader.flushProgress()
+        XCTAssertEqual(reports, 0)
+        await reader.goNext()
+        await reader.loadGuide()
+        XCTAssertEqual(reader.pageIndex, 1)
+        XCTAssertEqual(reader.guide?.panels, [CGRect(x: 0, y: 0, width: 1, height: 1)])
+        XCTAssertFalse(reader.canTurn(forward: true))
+        // A hidden horizontal pager must leave the focused page in place after a round trip through landscape.
+        let pager = try XCTUnwrap(navigator.view.subviews.compactMap { $0 as? UICollectionView }.first)
+        for size in [CGSize(width: 844, height: 380), CGSize(width: 390, height: 804)] {
+            navigator.view.frame = CGRect(origin: .zero, size: size)
+            navigator.view.setNeedsLayout()
+            navigator.view.layoutIfNeeded()
+            pager.layoutIfNeeded()
+            let visible = try XCTUnwrap(pager.layoutAttributesForItem(at: IndexPath(item: 1, section: 0)))
+            XCTAssertEqual(visible.size, size)
+            XCTAssertEqual(visible.frame.midX, pager.bounds.midX, accuracy: 0.5)
+        }
+        await reader.goPrevious()
+        await reader.loadGuide()
+        XCTAssertEqual(reader.pageIndex, 0)
+        XCTAssertEqual(reader.guide?.index, 2)
+        await reader.goPrevious()
+        let focus = try XCTUnwrap(reader.guide?.focus)
+        try await reader.close()
+
+        // Changing the fallback direction from another book reorders the panels.
+        // The local anchor must still select the original artwork.
+        let otherBook = IosReaderPreferencesStore(serverIdentity: "fixture", userID: "user", defaults: defaults)
+        otherBook.bindComic(bookID: "other", resourceID: resource, access: nil)
+        XCTAssertTrue(otherBook.saveDefaultComicDirection(.rtl))
+        let reversed = await open()
+        await reversed.loadGuide()
+        XCTAssertEqual(reversed.guide?.index, 0)
+        XCTAssertEqual(reversed.guide?.focus, focus)
+        try await reversed.close()
+        XCTAssertTrue(otherBook.saveDefaultComicDirection(.ltr))
+
+        let reopened = await open()
+        await reopened.loadGuide()
+        XCTAssertEqual(reopened.guide?.index, 1)
+        XCTAssertTrue(reopened.doubleTapGuide)
+        var rtl = reopened.preferences
+        rtl.comicDirection = .rtl
+        let applied = await reopened.applyPreferences(rtl)
+        XCTAssertTrue(applied)
+        await reopened.loadGuide()
+        XCTAssertEqual(reopened.guide?.index, 0)
+        reopened.handleTap(CGPoint(x: 20, y: 400), in: bounds)
+        XCTAssertEqual(reopened.guide?.index, 1)
+        XCTAssertNotEqual(reopened.guide?.focus, focus)
+        XCTAssertTrue(otherBook.guideDoubleTap)
+        XCTAssertEqual(otherBook.load().comicDirection, .ltr)
+        XCTAssertNil(otherBook.guidedPanel(resource: resource, page: 0))
+        XCTAssertEqual(prefs.guidedPanel(resource: "next-volume", page: 0)?.index, 0)
+        reopened.comicNavigator(try XCTUnwrap(reopened.navigator), didRequest: .escape)
+        XCTAssertNil(reopened.guide)
+        XCTAssertNil(prefs.guidedPanel(resource: resource, page: 0))
+        XCTAssertEqual(reopened.pageIndex, 0)
+        _ = await reopened.resetPreferences()
+        XCTAssertFalse(reopened.doubleTapGuide)
+        XCTAssertFalse(otherBook.guideDoubleTap)
+        try await reopened.close()
+    }
+
+    @MainActor
     func testNestedSevenZipKeepsSubvolumeOrderAndDecodesModernPages() throws {
         let url = try container("nested", "cb7")
         let index = try IosCbzArchiveIndex(fileURL: url)

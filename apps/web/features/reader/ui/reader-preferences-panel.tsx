@@ -139,8 +139,9 @@ function ReaderVoiceSelect({ value, change }: {
     }))}/>;
 }
 
-export function ReaderPreferencesPanel({ layoutAction, comfort, open, userId, speechAvailable, panel, settings, readerType, dark, updateSettings, onResetSettings, keepControlsOpen, pageWidthMaximum, mobilePageWidth, wakeLockSupported, canZoom, supportedControls: adapterSupportedControls }: {
+export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open, userId, speechAvailable, panel, settings, readerType, dark, updateSettings, onResetSettings, keepControlsOpen, pageWidthMaximum, mobilePageWidth, wakeLockSupported, canZoom, supportedControls: adapterSupportedControls }: {
   userId: string;
+  comicTools?: import('./comic-page-tools').ComicTools;
   layoutAction?: { busy: boolean; message: string; switchLayout: () => Promise<void> };
   comfort: ReadingComfort; open: (page: ComfortPage) => void;
   speechAvailable: boolean; panel: 'appearance' | 'settings'; settings: ReaderSettings; readerType: ReaderKind; dark: boolean;
@@ -309,7 +310,11 @@ export function ReaderPreferencesPanel({ layoutAction, comfort, open, userId, sp
     groups.set(group, rows);
   }
   for (const section of sections) {
-    if (section.id === 'turning' && readerType === 'comic' && comfort.comic) append('turning', autoLink(t('自动阅读')));
+    if (section.id === 'turning' && readerType === 'comic' && comicTools) {
+      append('turning', <ReaderToggleRow key="doubleTap" icon={Hand} label={t('双击进入逐格阅读')}
+        checked={comicTools.doubleTap} onChange={comicTools.setDoubleTap}/>);
+      if (!comicTools.guide && comfort.comic) append('turning', autoLink(t('自动阅读')));
+    }
     if (section.id === 'reset' && text) {
       append('reset', <DetailLink key="devices" icon={MonitorSmartphone} title={t('同步阅读设置')} open={() => open('devices')}/>);
     }

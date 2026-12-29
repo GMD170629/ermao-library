@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fixture from '../../../../../../packages/reader-contracts/fixtures/comic-reader-semantics-v1.json';
 import presentation from '../../../../../../packages/reader-contracts/fixtures/comic-presentation-v1.json';
+import panels from '../../../../../../packages/reader-contracts/fixtures/comic-panels-v1.json';
+import { detectPanels, panelAt } from '../../../../generated/comic-panels.mjs';
 import { comicScrollPosition } from './comic-continuous';
 import { comicSliceRegion, detectComicMargins } from './comic-image-region';
 import {
@@ -17,6 +19,30 @@ import {
   comicVisualPages,
   type ComicPairingPolicy
 } from './comic-model';
+
+test('panel detection and spread order match the mobile fixtures', () => {
+  for (const { size = 100, ink, background, rtl, spreadRtl, expected } of panels) {
+    const gray = new Int8Array(size * size).fill(background);
+    for (const [left, top, right, bottom] of ink) {
+      for (let y = top; y < bottom; y++) gray.fill(100, y * size + left, y * size + right);
+    }
+    assert.deepEqual([...detectPanels(gray, size, size, rtl, spreadRtl ?? null, 0)], expected.flat().map(n => n / size));
+  }
+});
+
+test('interrupted slanted gutters, saved centres and framed insets survive the JS bridge', () => {
+  const gray = Int8Array.from({ length: 512 * 512 }, (_, i) => {
+    const x = i % 512, y = Math.floor(i / 512), line = 232 + Math.floor(x / 9);
+    if (y >= line && y <= line + 15 && (x < 180 || x > 265)) return 255;
+    return y > line + 16 && x >= 256 && x <= 262 ? 255 : 93;
+  });
+  const regions = detectPanels(gray, 512, 512, true, null, 0.72);
+  assert.equal(regions.length, 12);
+  assert.equal(panelAt(regions, 0.8, 0.8), 1);
+  assert.equal(panelAt(regions, 0.2, 0.8), 2);
+  assert.equal(panelAt(Float64Array.of(0, 0, 1, 1, 0.7, 0.2, 0.9, 0.4), 0.8, 0.3), 1);
+  assert.equal(panelAt(Float64Array.of(0, 0, 1, 0.93, 0, 0.84, 1, 1), 0.5, 0.92), 1);
+});
 
 test('presentation units, trim bounds and reading lines match the mobile client contract', () => {
   assert.equal(presentation.schemaVersion, 1);

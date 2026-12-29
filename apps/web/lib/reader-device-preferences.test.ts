@@ -3,11 +3,12 @@ import test from 'node:test';
 import { DEFAULT_READER_PREFERENCES, normalizeReaderPreferences } from '@shuku/reader-core';
 import {
   readDeviceReaderPreferences, writeDeviceReaderPreferences, clearDeviceReaderPreferences, READER_DEVICE_PREFERENCES_KEY,
-  readComicSinglePages, toggleComicSinglePage
+  followsComicDeviceDirection, readComicDoubleTap, readComicGuide, readComicSinglePages, rememberComicGuide,
+  toggleComicSinglePage, writeComicDoubleTap
 } from './reader-device-preferences';
 import { userDevicePreferenceKey } from './user-preferences';
 
-test('book overrides survive rotation, follow explicit reading direction and isolate insert pages by volume', () => {
+function withComicStorage(run: (records: Map<string, string>) => void) {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const records = new Map<string, string>();
   Object.defineProperty(globalThis, 'window', { configurable: true, value: {
@@ -19,11 +20,22 @@ test('book overrides survive rotation, follow explicit reading direction and iso
     dispatchEvent: () => true
   } });
   try {
+    run(records);
+  } finally {
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
+}
+
+test('book overrides survive rotation, follow explicit reading direction and isolate insert pages by volume', () => {
+  withComicStorage(() => {
     const scope = { bookId: 'book', resourceId: 'first', landscape: true, direction: 'rtl' } as const;
     const portrait = { ...scope, landscape: false };
     const other = { ...scope, bookId: 'other', resourceId: 'third' };
     const second = { ...scope, resourceId: 'second', direction: 'ltr' } as const;
     const initial = readDeviceReaderPreferences('alice', {}, scope);
+    assert.equal(followsComicDeviceDirection('alice', scope, scope.direction), false);
+    assert.equal(followsComicDeviceDirection('alice', scope), true);
     assert.equal(initial.comic.direction, 'rtl');
     const landscape = normalizeReaderPreferences({ comic: {
       ...initial.comic, imageFit: 'contain', spreadMode: 'double', trimMargins: true, widePageMode: 'rtl'
@@ -40,6 +52,7 @@ test('book overrides survive rotation, follow explicit reading direction and iso
     assert.equal(readDeviceReaderPreferences('alice', {}, second).comic.direction, 'ltr');
     assert.deepEqual(readDeviceReaderPreferences('alice', {}, other), initial);
     writeDeviceReaderPreferences('alice', { ...rotated, comic: { ...rotated.comic, direction: 'ltr' } }, portrait);
+    assert.equal(followsComicDeviceDirection('alice', scope), false);
     assert.equal(readDeviceReaderPreferences('alice', {}, scope).comic.direction, 'ltr');
     assert.equal(readDeviceReaderPreferences('bob', {}, scope).comic.direction, 'rtl');
     assert.deepEqual(toggleComicSinglePage('alice', scope, 14), [14]);
@@ -49,10 +62,38 @@ test('book overrides survive rotation, follow explicit reading direction and iso
     assert.deepEqual(readDeviceReaderPreferences('alice', {}, scope), initial);
     assert.deepEqual(readComicSinglePages('alice', scope), []);
     assert.deepEqual(toggleComicSinglePage('alice', other, 5), []);
-  } finally {
-    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
-    else Reflect.deleteProperty(globalThis, 'window');
-  }
+  });
+});
+
+test('guidance belongs to the book, focus belongs to a volume and double tap is an account preference', () => {
+  withComicStorage(records => {
+    const scope = { bookId: 'book', resourceId: 'first' };
+    const position = { page: 3, index: 2, point: { x: 0.125, y: 0.75 } };
+    assert.equal(readComicDoubleTap('alice'), false);
+    rememberComicGuide('alice', scope, position);
+    toggleComicSinglePage('alice', scope, 4);
+    writeComicDoubleTap('alice', true);
+    assert.deepEqual(readComicGuide('alice', scope), position);
+    assert.deepEqual(readComicGuide('alice', { ...scope, resourceId: 'next' }), { page: 0, index: 0 });
+    assert.equal(readComicGuide('alice', { ...scope, bookId: 'other' }), undefined);
+    assert.equal(readComicGuide('bob', scope), undefined);
+    assert.equal(readComicDoubleTap('bob'), false);
+    const key = [...records.keys()].find(key => key.endsWith(':comic:book'))!;
+    const record = JSON.parse(records.get(key)!);
+    record.guide.point.x = -1;
+    records.set(key, JSON.stringify(record));
+    assert.deepEqual(readComicGuide('alice', scope), { page: 3, index: 2 });
+    record.guide.page = 0.5;
+    records.set(key, JSON.stringify(record));
+    assert.equal(readComicGuide('alice', scope), undefined);
+    rememberComicGuide('alice', scope);
+    assert.deepEqual(readComicSinglePages('alice', scope), [4]);
+    assert.equal(readComicDoubleTap('alice'), true);
+    rememberComicGuide('alice', scope, position);
+    clearDeviceReaderPreferences('alice', {}, scope);
+    assert.equal(readComicGuide('alice', scope), undefined);
+    assert.equal(readComicDoubleTap('alice'), false);
+  });
 });
 
 test('device storage ignores non-V6 snapshots without rewriting them', () => {

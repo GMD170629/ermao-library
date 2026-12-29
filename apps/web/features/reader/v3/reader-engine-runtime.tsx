@@ -34,7 +34,11 @@ import { I18nText } from '@/i18n/provider';
 import { useI18n as useAttributeI18n } from '@/i18n/provider';
 import { projectReadiumEffectivePreferences } from './adapters/readium-presentation';
 import { COMIC_RESOURCE_CHANGED } from './adapters/comic-model';
-import { readComicSinglePages, toggleComicSinglePage } from '../../../lib/reader-device-preferences';
+import type { ComicGuideView } from './adapters/comic-guide';
+import {
+  followsComicDeviceDirection, readComicDoubleTap, readComicGuide, readComicSinglePages, readDeviceReaderPreferences,
+  rememberComicGuide, toggleComicSinglePage, writeComicDoubleTap, writeDeviceReaderPreferences
+} from '../../../lib/reader-device-preferences';
 import { currentAuthorizationVersion } from '../../../lib/user-preferences';
 import {
   OriginalPublicationStoreError,
@@ -213,12 +217,31 @@ export function ReaderEngineRuntime({
   const resolvePage = useMemo(() => bootstrap.readerType === 'comic' ? comicPageResolver(bootstrap.pages) : undefined,
     [bootstrap.readerType, bootstrap.pages]);
   const [singlePages, setSinglePages] = useState(initialSingles);
+  const [initialGuide] = useState(() => bootstrap.readerType === 'comic' ? readComicGuide(bootstrap.userId, comicScope) : undefined);
+  const [guide, setGuide] = useState<ComicGuideView>();
+  const [doubleTap, setDoubleTap] = useState(() => bootstrap.readerType === 'comic' && readComicDoubleTap(bootstrap.userId));
+  const guideWarning = useCallback(() => onStorageWarning(i18nAttribute('本机阅读设置保存失败')), [onStorageWarning, i18nAttribute]);
+  useEffect(() => {
+    if (preparing || bootstrap.readerType !== 'comic' || !adapter || !('pageInfo' in adapter)) return;
+    const comic = adapter as ComicReaderAdapter;
+    let active = Boolean(initialGuide);
+    return comic.subscribeView(model => {
+      if (model.status !== 'ready') return;
+      setGuide(model.guide);
+      // An uncommitted volume preview or a still-loading page must never replace the resume point.
+      if (model.guide ? !model.guide.count : !active) return;
+      active = Boolean(model.guide);
+      try { rememberComicGuide(bootstrap.userId, comicScope, model.guide); }
+      catch { guideWarning(); }
+    });
+  }, [adapter, bootstrap.readerType, bootstrap.userId, comicScope, guideWarning, initialGuide, preparing]);
   useEffect(() => {
     if (bootstrap.readerType !== 'comic' || !adapter || !('setSinglePages' in adapter) || typeof adapter.setSinglePages !== 'function') return;
     const apply = adapter.setSinglePages.bind(adapter);
     const sync = () => {
       const updated = readComicSinglePages(bootstrap.userId, comicScope);
       setSinglePages(updated);
+      setDoubleTap(readComicDoubleTap(bootstrap.userId));
       apply(updated);
     };
     window.addEventListener('storage', sync);
@@ -318,6 +341,7 @@ export function ReaderEngineRuntime({
             ? (_, index) => IMAGE_BOOK_TEMPLATE.replace('{pageIndex}', String(index)) : undefined,
           request: bootstrap.comicRequest,
           singlePages: initialSingles,
+          initialGuide,
           titles: { book: bootstrap.book.title, volume: bootstrap.resource.title },
           resolvePage,
           onInputIntent: handleAdapterInputIntent,
@@ -368,7 +392,7 @@ export function ReaderEngineRuntime({
       if (created) void created.dispose();
       container.replaceChildren();
     };
-  }, [bootstrap, container, onOriginalProgress, journey, i18nAttribute, resolvePage, initialSingles]);
+  }, [bootstrap, container, onOriginalProgress, journey, i18nAttribute, resolvePage, initialSingles, initialGuide]);
 
   const session = useReaderSession({
     adapter,
@@ -716,7 +740,10 @@ export function ReaderEngineRuntime({
           : mapped);
       }}
       layoutAction={layoutAction}
-      onResetSettings={onResetPreferences}
+      onResetSettings={async () => {
+        if (guide && adapter && 'pageInfo' in adapter) (adapter as ComicReaderAdapter).setGuided(false);
+        await onResetPreferences();
+      }}
       interactionBlocked={interactionBlocked}
       horizontalPaging={horizontalPaging}
       navigationItems={items}
@@ -736,6 +763,20 @@ export function ReaderEngineRuntime({
       onToggleBookmark={toggleCurrentBookmark}
       comicTools={bootstrap.readerType === 'comic' && adapter && 'pageInfo' in adapter ? {
         reader: adapter as ComicReaderAdapter,
+        guide, doubleTap,
+        setDoubleTap: enabled => {
+          try {
+            writeComicDoubleTap(bootstrap.userId, enabled);
+            setDoubleTap(enabled);
+          } catch { guideWarning(); }
+        },
+        setDefaultDirection: guide && followsComicDeviceDirection(bootstrap.userId, comicScope, bootstrap.comicReadingDirection)
+          ? direction => {
+            try {
+              const defaults = readDeviceReaderPreferences(bootstrap.userId, bootstrap.serverPreferences.settings);
+              writeDeviceReaderPreferences(bootstrap.userId, { ...defaults, comic: { ...defaults.comic, direction } });
+            } catch { guideWarning(); }
+          } : undefined,
         offline: bootstrap.offlineComic,
         bookId: bootstrap.book.id,
         resourceId: bootstrap.resource.id,

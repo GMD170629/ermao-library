@@ -443,7 +443,10 @@ class ReaderActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_DPAD_UP -> comic != null && interaction.keyboardPageTurn && reader.goPrevious()
             KeyEvent.KEYCODE_DPAD_DOWN -> comic != null && interaction.keyboardPageTurn && reader.goNext()
             KeyEvent.KEYCODE_ESCAPE -> {
-                if (!controlsVisible) controlsVisible = true
+                if (comic?.guide?.value != null) {
+                    comic.setGuided(false)
+                    controlsVisible = false
+                } else if (!controlsVisible) controlsVisible = true
                 true
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> interaction.keyboardPageTurn &&
@@ -466,7 +469,8 @@ class ReaderActivity : AppCompatActivity() {
         when (ComicTapZones.action(
             x.toDouble(), y.toDouble(), prefs.comic.tapLayout.wireValue, prefs.interaction.tapZones.wireValue,
             prefs.comic.direction == ReaderComicDirection.RightToLeft,
-            prefs.comic.verticalPaging && prefs.comic.flow == ReaderReadingMode.Paged,
+            (reader as? ComicPageActions)?.guide?.value == null &&
+                prefs.comic.verticalPaging && prefs.comic.flow == ReaderReadingMode.Paged,
         )) {
             "next" -> reader.goNext()
             "previous" -> reader.goPrevious()

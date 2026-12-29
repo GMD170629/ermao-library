@@ -13,6 +13,7 @@ enum IosComicNavigatorError: Error {
 
 enum IosComicNavigationRequest {
     case tools(Int)
+    case guide(Int, CGPoint)
     case jump
     case previous
     case next
@@ -53,6 +54,7 @@ final class IosComicNavigatorViewController: UIViewController {
     func canTurn(forward: Bool) -> Bool {
         plan.canTurn(forward: forward, position: scrollPosition)
     }
+    var doubleTapGuide = false
     var turnVolume: ((Bool) -> Bool)?
     private var dragEdges = (previous: false, next: false)
     private var dragStarted: CFTimeInterval = 0
@@ -222,7 +224,12 @@ final class IosComicNavigatorViewController: UIViewController {
             if plan.flow == .continuousscroll {
                 updateContinuousLayout()
             } else {
-                collectionView?.collectionViewLayout.invalidateLayout()
+                // The collection fills the navigator. Use its new size directly: on rotation
+                // flow layout can ask its delegate for metrics before the collection resizes.
+                if let layout = collectionView?.collectionViewLayout as? UICollectionViewFlowLayout,
+                   !view.bounds.isEmpty {
+                    layout.itemSize = view.bounds.size
+                }
                 // The previous pixel offset is meaningless once a spread changes width.
                 if hasPresentedInitialLocation, view.bounds.width > 0, view.bounds.height > 0 {
                     scrollToDisplayIndex(currentDisplayIndex, animated: false)
@@ -429,6 +436,7 @@ final class IosComicNavigatorViewController: UIViewController {
 
     private func configurePagedSurface() {
         let layout = UICollectionViewFlowLayout()
+        if !view.bounds.isEmpty { layout.itemSize = view.bounds.size }
         layout.scrollDirection = vertical ? .vertical : .horizontal
         let collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
         collectionView.translatesAutoresizingMaskIntoConstraints = false
@@ -702,9 +710,33 @@ final class IosComicNavigatorViewController: UIViewController {
         return true
     }
 
+    private func guideTarget(_ gesture: UITapGestureRecognizer) -> (Int, CGPoint)? {
+        if let canvas = continuousCanvasView {
+            let point = gesture.location(in: canvas)
+            guard let index = continuousPageFrames.firstIndex(where: { $0.contains(point) }),
+                  let image = continuousPageViews[index]?.imageView else { return nil }
+            return guideTarget(gesture, index: index, image: image, slice: "whole")
+        }
+        guard let collectionView,
+              let path = collectionView.indexPathForItem(at: gesture.location(in: collectionView)),
+              let cell = collectionView.cellForItem(at: path) as? IosComicImageCell,
+              let index = cell.page(at: gesture), let image = cell.imageView(for: index) else { return nil }
+        return guideTarget(gesture, index: index, image: image, slice: slices[path.item])
+    }
+
+    private func guideTarget(_ gesture: UITapGestureRecognizer, index: Int, image: UIImageView, slice: String) -> (Int, CGPoint)? {
+        let point = gesture.location(in: image)
+        guard image.bounds.contains(point) else { return nil }
+        let region = sourceRegion(index, slice: slice)
+        return (index, CGPoint(x: region.left + point.x / image.bounds.width * (region.right - region.left),
+                               y: region.top + point.y / image.bounds.height * (region.bottom - region.top)))
+    }
+
     @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
         guard gesture.state == .ended, isPageTouch(gesture) else { return }
-        if let scroll = continuousScrollView, let canvas = continuousCanvasView {
+        if doubleTapGuide, let (index, point) = guideTarget(gesture) {
+            delegate?.comicNavigator(self, didRequest: .guide(index, point))
+        } else if let scroll = continuousScrollView, let canvas = continuousCanvasView {
             scroll.toggleComicZoom(at: gesture, in: canvas)
         } else if let collectionView,
                   let path = collectionView.indexPathForItem(at: gesture.location(in: collectionView)),
@@ -1030,6 +1062,11 @@ final class IosComicNavigatorViewController: UIViewController {
     }
 
     nonisolated private static func detectMargins(_ image: UIImage) async -> ErmaoShared.ComicPageRegion? {
+        guard let (bytes, width, height) = luminance(image) else { return nil }
+        return ErmaoShared.ComicPageRegion.companion.detect(gray: bytes, width: width, height: height)
+    }
+
+    nonisolated private static func luminance(_ image: UIImage) -> (KotlinByteArray, Int32, Int32)? {
         guard let source = image.cgImage else { return nil }
         let edge = Int(ErmaoShared.ComicPageRegion.companion.SAMPLE_EDGE)
         let width = min(edge, source.width)
@@ -1043,8 +1080,40 @@ final class IosComicNavigatorViewController: UIViewController {
         context.draw(source, in: rect)
         guard let pixels = context.data else { return nil }
         guard let bytes = try? IosBinaryData.shared.bytes(data: Data(bytes: pixels, count: width * height)) else { return nil }
-        let regions = ErmaoShared.ComicPageRegion.companion
-        return regions.detect(gray: bytes, width: Int32(width), height: Int32(height))
+        return (bytes, Int32(width), Int32(height))
+    }
+
+    nonisolated private static func detectPanels(
+        _ image: UIImage, rtl: Bool, wideMode: String, viewportSize: CGSize
+    ) async -> [CGRect] {
+        guard let (bytes, width, height) = luminance(image) else { return [CGRect(x: 0, y: 0, width: 1, height: 1)] }
+        // Luminance is sampled into a square. Preserve the source aspect and explicit spread order.
+        let spreadRtl = image.size.width > image.size.height
+            ? KotlinBoolean(bool: wideMode == "whole" ? rtl : wideMode == "rtl") : nil
+        let ratio = viewportSize.width * image.size.height / max(1, viewportSize.height * image.size.width)
+        return ErmaoShared.ComicPageRegion.companion.panels(
+            gray: bytes, width: width, height: height, rtl: rtl, spreadRtl: spreadRtl, viewportToPage: ratio
+        ).map {
+            CGRect(x: $0.left, y: $0.top, width: $0.right - $0.left, height: $0.bottom - $0.top)
+        }
+    }
+
+    func guidedImage(at index: Int, viewportSize: CGSize? = nil) async -> (UIImage, [CGRect])? {
+        // Join the navigator's bounded page request, including its normal retry and authorization path.
+        guard pages.indices.contains(index), !requestsStopped else { return nil }
+        loadPage(index)
+        await loadTasks[index]?.value
+        guard !Task.isCancelled, let image = index == originalIndex ? temporaryImage : imageCache[index] else { return nil }
+        let panels = await Self.detectPanels(image, rtl: preferences.comicDirection == .rtl,
+                                             wideMode: preferences.comicWidePageMode,
+                                             viewportSize: viewportSize ?? view.bounds.size)
+        guard !Task.isCancelled, !requestsStopped else { return nil }
+        return (treated(image, cacheKey: nil), panels)
+    }
+
+    private func sourceRegion(_ index: Int, slice: String) -> ErmaoShared.ComicPageRegion {
+        let full = ErmaoShared.ComicPageRegion.companion.Full
+        return (preferences.comicTrimMargins ? regions[index] ?? full : full).slice(side: slice)
     }
 
     private func presentationImage(_ index: Int, slice: String = "whole") -> UIImage? {
@@ -1052,8 +1121,7 @@ final class IosComicNavigatorViewController: UIViewController {
         if slice == "whole", let cached = treatedImages[index] { return cached }
         guard let source = image.cgImage else { return image }
         guard preferences.comicTrimMargins || slice != "whole" else { return treated(image, cacheKey: index) }
-        let full = ErmaoShared.ComicPageRegion(left: 0, top: 0, right: 1, bottom: 1)
-        let region = (preferences.comicTrimMargins ? regions[index] ?? full : full).slice(side: slice)
+        let region = sourceRegion(index, slice: slice)
         let rect = region.pixelRect(in: source)
         guard let part = source.cropping(to: rect) else { return image }
         let content = UIImage(cgImage: part, scale: image.scale, orientation: image.imageOrientation)
@@ -1309,7 +1377,7 @@ extension IosComicNavigatorViewController: UICollectionViewDataSource {
     }
 }
 
-extension IosComicNavigatorViewController: UICollectionViewDelegateFlowLayout {
+extension IosComicNavigatorViewController: UICollectionViewDelegate {
     func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
         guard let comicCell = cell as? IosComicImageCell else { return }
         // UIKit may prepare a cell offscreen, then finish preloading its pages before
@@ -1323,15 +1391,6 @@ extension IosComicNavigatorViewController: UICollectionViewDelegateFlowLayout {
                 loadPage(pageIndex)
             }
         }
-    }
-
-    func collectionView(
-        _ collectionView: UICollectionView,
-        layout collectionViewLayout: UICollectionViewLayout,
-        sizeForItemAt indexPath: IndexPath
-    ) -> CGSize {
-        _ = indexPath
-        return CGSize(width: max(1, collectionView.bounds.width), height: max(1, collectionView.bounds.height))
     }
 }
 
@@ -1449,7 +1508,7 @@ private enum IosComicImageSizing {
 /// A single page view used only while it is in the continuous ±1 window.
 /// The UIScrollView/canvas above it owns all scrolling and zooming.
 private final class IosComicContinuousPageView: UIView {
-    private let imageView = UIImageView()
+    fileprivate let imageView = UIImageView()
     private var image: UIImage?
     private var sourceSize: CGSize?
     private var fit = "width"
@@ -1533,6 +1592,10 @@ private final class ComicPageScrollView: UIScrollView {
 private final class IosComicImageCell: UICollectionViewCell, UIScrollViewDelegate {
     private let scrollView = ComicPageScrollView()
     private weak var pager: UIPanGestureRecognizer?
+
+    func imageView(for index: Int) -> UIImageView? {
+        pageIndices.firstIndex(of: index).map { imageViews[$0] }
+    }
 
     func page(at gesture: UIGestureRecognizer) -> Int? {
         guard let slot = imageViews.firstIndex(where: { $0.bounds.contains(gesture.location(in: $0)) }),

@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.ermao.library.features.reader.application.ReaderPreferenceSaveFailure
 import com.ermao.library.shared.modules.reader.ComicBookPreferences
+import com.ermao.library.shared.modules.reader.ComicGuidedPage
+import com.ermao.library.shared.modules.reader.ReaderComicDirection
 import com.ermao.library.shared.modules.reader.ReaderSpeechPreferences
 import com.ermao.library.shared.modules.reader.ReaderSpeechVoice
 import com.ermao.library.shared.modules.reader.ReaderPreferences
@@ -44,6 +46,54 @@ internal class AndroidReaderPreferencesStore(
     fun startAtLine(offset: Double): ReaderPreferences {
         comic?.startAtLine(offset)
         return load()
+    }
+
+    var guideDoubleTap: Boolean
+        get() = preferences.getBoolean("$key-guideDoubleTap", false)
+        set(value) = preferences.edit { putBoolean("$key-guideDoubleTap", value) }
+
+    val followsDeviceDirection: Boolean
+        get() = comic?.followsDeviceDirection(preferences.getString(bookKey, null)) == true
+
+    fun saveDefaultComicDirection(direction: ReaderComicDirection): ReaderPreferences {
+        check(followsDeviceDirection)
+        val defaults = loadDefaults()
+        persist(defaults.copy(comic = defaults.comic.copy(direction = direction)))
+        return load()
+    }
+
+    fun guidedPage(page: Int, last: Boolean): ComicGuidedPage? {
+        val scope = comic ?: return null
+        if (!preferences.contains("$bookKey-guide")) return null
+        if (last) return ComicGuidedPage(page, -1)
+        if (preferences.getString("$bookKey-guide", null) != scope.resourceId ||
+            preferences.getInt("$bookKey-page", -1) != page
+        ) return ComicGuidedPage(page)
+        return ComicGuidedPage(
+            page, preferences.getInt("$bookKey-panel", 0).coerceAtLeast(0),
+            preferences.getFloat("$bookKey-x", Float.NaN).toDouble(),
+            preferences.getFloat("$bookKey-y", Float.NaN).toDouble(),
+        )
+    }
+
+    fun rememberGuide(page: ComicGuidedPage?) {
+        val scope = comic ?: return
+        if (page != null && page.panel == null) return
+        preferences.edit {
+            if (page == null) {
+                remove("$bookKey-guide")
+                remove("$bookKey-page")
+                remove("$bookKey-panel")
+                remove("$bookKey-x")
+                remove("$bookKey-y")
+            } else {
+                putString("$bookKey-guide", scope.resourceId)
+                putInt("$bookKey-page", page.page)
+                putInt("$bookKey-panel", page.index)
+                putFloat("$bookKey-x", page.focusX.toFloat())
+                putFloat("$bookKey-y", page.focusY.toFloat())
+            }
+        }
     }
 
     fun singlePages(): List<Int> = comic?.singlePages(preferences.getString(bookKey, null)).orEmpty()
@@ -119,6 +169,8 @@ internal class AndroidReaderPreferencesStore(
     fun reset(): ReaderPreferences {
         val scope = comic
         persist(ReaderPreferences(), scope?.resetRecord(preferences.getString(bookKey, null)))
+        guideDoubleTap = false
+        rememberGuide(null)
         return load()
     }
 
