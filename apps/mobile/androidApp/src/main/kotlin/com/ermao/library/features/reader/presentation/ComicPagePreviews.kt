@@ -116,7 +116,7 @@ internal fun ComicPageGrid(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box {
-                        ComicPreviewImage(index, loader, Modifier.fillMaxWidth().aspectRatio(0.75f))
+                        ReaderPreviewImage(index, loader, Modifier.fillMaxWidth().aspectRatio(0.75f))
                         if (index in markedPages) {
                             Icon(Icons.Default.Bookmark, stringResource(R.string.reader_comic_bookmark_marked),
                                 Modifier.align(Alignment.TopEnd).background(colors.surfaceRaised, RoundedCornerShape(4.dp)).size(20.dp),
@@ -131,27 +131,27 @@ internal fun ComicPageGrid(
     held?.let { index ->
         Popup(alignment = Alignment.Center, properties = PopupProperties(focusable = false, dismissOnClickOutside = false)) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.62f)), contentAlignment = Alignment.Center) {
-                ComicPreviewCard(index, loader, Modifier.fillMaxWidth(0.87f).fillMaxHeight(0.74f))
+                ReaderPreviewCard(index, loader, Modifier.fillMaxWidth(0.87f).fillMaxHeight(0.74f))
             }
         }
     }
 }
 
 @Composable
-internal fun ComicPreviewCard(index: Int, loader: ComicPreviewLoader, modifier: Modifier) {
+internal fun ReaderPreviewCard(index: Int, loader: ComicPreviewLoader, modifier: Modifier, pdf: Boolean = false) {
     val colors = WarmPageThemeValues.colors
     Column(
-        modifier.testTag("reader-comic-preview-card").clip(RoundedCornerShape(WarmPageThemeValues.radii.control))
+        modifier.testTag(if (pdf) "reader-pdf-preview-card" else "reader-comic-preview-card").clip(RoundedCornerShape(WarmPageThemeValues.radii.control))
             .background(colors.surfaceRaised).padding(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ComicPreviewImage(index, loader, Modifier.weight(1f).fillMaxWidth())
+        ReaderPreviewImage(index, loader, Modifier.weight(1f).fillMaxWidth(), recycleOnDispose = pdf)
         Text(stringResource(R.string.reader_comic_preview, index + 1), color = colors.textPrimary)
     }
 }
 
 @Composable
-private fun ComicPreviewImage(index: Int, loader: ComicPreviewLoader, modifier: Modifier) {
+internal fun ReaderPreviewImage(index: Int, loader: ComicPreviewLoader, modifier: Modifier, recycleOnDispose: Boolean = false) {
     key(index) {
         var loaded by remember { mutableStateOf(false) }
         val image by produceState<Bitmap?>(null, index) {
@@ -165,6 +165,7 @@ private fun ComicPreviewImage(index: Int, loader: ComicPreviewLoader, modifier: 
                 null
             }
             loaded = true
+            if (recycleOnDispose) awaitDispose { value?.recycle() }
         }
         Box(modifier, contentAlignment = Alignment.Center) {
             val bitmap = image

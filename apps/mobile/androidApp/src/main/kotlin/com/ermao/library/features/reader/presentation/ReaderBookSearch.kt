@@ -73,6 +73,7 @@ import com.ermao.library.design.GeneratedDesignTokens
 import com.ermao.library.design.GeneratedDesignTokens.ReaderControls as Metrics
 import com.ermao.library.features.reader.application.ReaderSearchPhase
 import com.ermao.library.features.reader.application.ReaderTextTools
+import com.ermao.library.features.reader.application.ReaderPdfTextTools
 import com.ermao.library.ui.components.WarmPageSnackbarHost
 import com.ermao.library.ui.theme.LocalReaderEInk
 import com.ermao.library.ui.theme.WarmPageThemeValues
@@ -196,7 +197,7 @@ private fun ReaderSearchResults(tools: ReaderTextTools, onResult: (Int) -> Unit)
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list) {
             item(key = "scope") {
                 val whole = stringResource(R.string.reader_notes_whole)
-                val chapter = stringResource(R.string.reader_notes_chapter)
+                val chapter = stringResource(if (tools is ReaderPdfTextTools) R.string.reader_pdf_current_page else R.string.reader_notes_chapter)
                 val measurer = rememberTextMeasurer()
                 val style = theme.typography.readerAuxiliary.copy(fontWeight = FontWeight.SemiBold)
                 val labelWidth = maxOf(measurer.measure(whole, style).size.width, measurer.measure(chapter, style).size.width)
@@ -249,7 +250,9 @@ private fun ReaderSearchResults(tools: ReaderTextTools, onResult: (Int) -> Unit)
                     val status = when (page.phase) {
                         ReaderSearchPhase.Searching -> R.string.reader_notes_scanning
                         ReaderSearchPhase.Cancelled -> R.string.reader_notes_stopped
-                        ReaderSearchPhase.Failed -> R.string.reader_notes_search_error
+                        ReaderSearchPhase.Failed -> page.pdfError?.label() ?: R.string.reader_notes_search_error
+                        ReaderSearchPhase.NoText -> R.string.reader_pdf_no_searchable_text
+                        ReaderSearchPhase.Limit -> R.string.reader_pdf_search_limit
                         else -> if (page.hits.isEmpty()) R.string.reader_notes_no_hits else R.string.reader_notes_matches
                     }
                     Row(Modifier.fillMaxWidth().heightIn(min = READER_ANDROID_TOUCH_TARGET), verticalAlignment = Alignment.CenterVertically) {

@@ -21,9 +21,9 @@ private struct ReaderNoteDocument: FileDocument {
     }
 }
 
-struct IosReaderNotebookView: View {
+struct IosReaderNotebookView<Session: IosReaderTextHost>: View {
     private enum Tab: String { case bookmarks, notes }
-    @ObservedObject var session: IosReflowableReaderSession
+    @ObservedObject var session: Session
     @ObservedObject var tools: IosReaderTextTools
     let palette: ReaderPalette
     @State private var filtering = false
@@ -63,10 +63,14 @@ struct IosReaderNotebookView: View {
             case .bookmarks:
                 ReaderBookmarkList(bookmarks: session.bookmarks, pending: session.bookmarkSyncPending,
                                    palette: palette, query: $query, current: session.currentBookmarkActive,
+                                   pdf: session as? IosPdfReaderSession,
                                    toggle: { Task { await session.toggleCurrentBookmark() } }, rename: { mark in
                     rename = mark
                 }, goTo: { id in
-                    Task { failed = !(await session.goToBookmark(id: id)) }
+                    Task {
+                        failed = !(await session.goToBookmark(id: id))
+                        if !failed { tools.hideControls() }
+                    }
                 }, remove: { session.removeBookmark(id: $0) })
             case .notes: notes
             }

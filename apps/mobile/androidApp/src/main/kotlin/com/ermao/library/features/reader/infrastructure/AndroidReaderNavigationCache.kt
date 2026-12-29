@@ -35,7 +35,7 @@ class AndroidReaderNavigationCache(context: Context) {
                     })
                 }
             })
-            put("pdfPages", JSONArray().apply {
+            put("pdfTargets", JSONArray().apply {
                 bootstrap.pdfPages.take(MAX_ENTRIES).forEach { page ->
                     put(JSONObject().apply {
                         put("index", page.pageIndex)
@@ -68,9 +68,10 @@ class AndroidReaderNavigationCache(context: Context) {
                     )
                 }.getOrNull()
             }
-            val pdfPages = root.getJSONArray("pdfPages").objects().mapIndexedNotNull { index, value ->
-                runCatching { ReaderPdfPage(index, value.getString("title")) }.getOrNull()
-            }
+            // Earlier PDF rows use the TOC ordinal as the target. Retain the other cached navigation only.
+            val pdfPages = root.optJSONArray("pdfTargets")?.objects()?.mapNotNull { value ->
+                runCatching { ReaderPdfPage(value.getInt("index"), value.getString("title")) }.getOrNull()
+            }.orEmpty()
             AndroidReaderNavigationSnapshot(
                 comicPages = comicPages,
                 pdfPages = pdfPages,

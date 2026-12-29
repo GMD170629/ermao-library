@@ -12,6 +12,9 @@ import com.ermao.library.shared.modules.reader.ReaderSpeechVoice
 import com.ermao.library.shared.modules.reader.ReaderPreferences
 import com.ermao.library.shared.modules.reader.ReaderPreferencesJson
 import java.security.MessageDigest
+import com.ermao.library.shared.modules.reader.ReaderPdfPoint
+import com.ermao.library.shared.modules.reader.ReaderPdfPreferences
+import kotlinx.serialization.json.Json
 
 internal class AndroidReaderPreferencesStore(
     context: Context,
@@ -23,6 +26,29 @@ internal class AndroidReaderPreferencesStore(
     private val key = "reader-${sha256("$serverIdentity\u0000$userId")}"
 
     val styleAssets = AndroidReaderStyleAssets(context, key)
+
+    private var pdfKey: String? = null
+
+    fun bindPdf(editionKey: String) {
+        pdfKey = "$key-pdf-$editionKey"
+    }
+
+    fun pdfFocus(page: Int): ReaderPdfPoint? {
+        val id = pdfKey ?: return null
+        if (preferences.getInt("$id-page", -1) != page) return null
+        val x = preferences.getFloat("$id-x", Float.NaN).toDouble()
+        val y = preferences.getFloat("$id-y", Float.NaN).toDouble()
+        return if (x in 0.0..1.0 && y in 0.0..1.0) ReaderPdfPoint(x, y) else null
+    }
+
+    fun rememberPdfFocus(page: Int, point: ReaderPdfPoint) {
+        val id = pdfKey ?: return
+        preferences.edit {
+            putInt("$id-page", page)
+            putFloat("$id-x", point.x.toFloat())
+            putFloat("$id-y", point.y.toFloat())
+        }
+    }
 
     private var comic: ComicBookPreferences? = null
     private var bookKey = ""
@@ -108,6 +134,12 @@ internal class AndroidReaderPreferencesStore(
 
     fun load(): ReaderPreferences {
         val defaults = loadDefaults()
+        pdfKey?.let { id ->
+            val encoded = preferences.getString(id, null) ?: return defaults
+            val pdf = runCatching { Json.decodeFromString(ReaderPdfPreferences.serializer(), encoded) }
+                .getOrNull() ?: return defaults
+            return defaults.copy(pdf = pdf)
+        }
         return comic?.read(defaults, preferences.getString(bookKey, null), landscape) ?: defaults
     }
 
@@ -138,24 +170,31 @@ internal class AndroidReaderPreferencesStore(
     fun loadLayers() = preferences.getString("$key:layers-v6", null)
 
     fun save(value: ReaderPreferences, layers: String? = null) {
+        if (pdfKey != null) {
+            val previous = loadDefaults()
+            val record = Json.encodeToString(ReaderPdfPreferences.serializer(), value.pdf)
+            return persist(value.copy(pdf = previous.pdf), pdfRecord = record)
+        }
         val scope = comic ?: return persist(value, layers = layers)
         val defaults = loadDefaults()
         val payload = scope.update(defaults, preferences.getString(bookKey, null), landscape, value)
         persist(scope.devicePreferences(defaults, value), payload, layers)
     }
 
-    private fun persist(value: ReaderPreferences, comicRecord: String? = null, layers: String? = null) {
+    private fun persist(value: ReaderPreferences, comicRecord: String? = null, layers: String? = null, pdfRecord: String? = null) {
         val encodedPreferences = ReaderPreferencesJson.encode(value)
         try {
             check(preferences.commitReaderData {
                 putString(key, encodedPreferences)
                 if (comicRecord != null) putString(bookKey, comicRecord)
+                if (pdfRecord != null) putString(checkNotNull(pdfKey), pdfRecord)
                 if (layers != null) putString("$key:layers-v6", layers)
             })
         } catch (error: RuntimeException) {
             throw ReaderPreferenceSaveFailure(error)
         }
         if (preferences.getString(key, null) != encodedPreferences ||
+            (pdfRecord != null && preferences.getString(pdfKey, null) != pdfRecord) ||
             (comicRecord != null && preferences.getString(bookKey, null) != comicRecord)
         ) throw ReaderPreferenceSaveFailure()
     }

@@ -5,7 +5,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useI18n } from '@/i18n/provider';
 
 type ReaderActionSheetProps = {
-  kind: 'bindings' | 'devices' | 'auto' | 'search' | 'note' | 'quote' | 'footnote' | 'voice' | 'font' | 'theme' | 'rename' | 'password' | 'confirm' | 'preferences' | 'paper' | 'comic';
+  kind: 'bindings' | 'devices' | 'auto' | 'search' | 'note' | 'quote' | 'footnote' | 'voice' | 'font' | 'theme' | 'rename' | 'password' | 'confirm' | 'preferences' | 'paper' | 'comic' | 'ocr' | 'lookup';
   comicMode?: string;
   title: string;
   parent?: string;

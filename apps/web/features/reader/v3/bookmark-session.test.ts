@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import pdfReader from '../../../../../packages/reader-contracts/fixtures/pdf-reader-v1.json';
+import { pdfBookmarkPage } from './adapters/pdf-locator';
 import fixture from '../../../../../packages/reader-contracts/fixtures/comic-bookmarks-v1.json';
 import enhancements from '../../../../../packages/reader-contracts/fixtures/comic-enhancements-v1.json';
 import { comicBookmarkRegion, comicPageResolver } from './adapters/comic-locator';
@@ -244,4 +246,112 @@ test('unavailable local storage still allows viewing remote bookmarks and never 
   assert.equal(env.writes.length, 0);
   assert.equal(failures, 2);
   session.close();
+});
+
+test('PDF bookmark identity is the physical page in the engine locator only', () => {
+  for (const { href, position, id } of pdfReader.bookmarks) {
+    const report = { ...entry(1).position, locator: { href, type: 'application/pdf', locations: { position } } };
+    assert.equal(pdfBookmarkPage(report, pdfReader.pageCount)?.bookmarkId ?? null, id);
+  }
+});
+
+test('PDF offline edits retain a custom native ID, undo and remove competing aliases on reconnect', async () => {
+  const native = {
+    ...entry(2), id: 'ios-legacy', label: '速查表',
+    position: { ...entry(2).position,
+      locator: { href: 'publication.pdf', type: 'application/pdf', locations: { position: 2 }, extension: [42] } }
+  };
+  const web = { ...native, id: 'v5:old', label: '第 2 / 4 页', createdAt: '2026-08-01T00:00:00Z',
+    position: { ...entry(1).position, locator: { href: 'document.pdf', type: 'application/pdf', locations: { position: 2 } } } };
+  const env = setup([native, web]);
+  let online = false;
+  const ports = {
+    ...env.ports, resolvePage: pdfBookmarkPage,
+    online: () => online,
+    load: async () => response([web, native])
+  };
+  const owner = new ReaderBookmarkSession(ports);
+  await owner.start();
+  assert.deepEqual(env.state().bookmarks, [native]);
+  assert.ok(owner.rename(native.id, '  新名称  '));
+  assert.deepEqual(env.saved().bookmarks, [{ ...native, label: '新名称' }]);
+  assert.ok(owner.toggle(web.position, 'Page 2'));
+  assert.deepEqual(env.saved(), { bookmarks: [], pendingIds: ['page:pdf:position:1'] });
+  assert.ok(owner.undo());
+  assert.deepEqual(env.saved().bookmarks, [{ ...native, label: '新名称' }]);
+  assert.ok(owner.remove(native.id));
+  owner.close();
+  online = true;
+  const reopened = new ReaderBookmarkSession(ports);
+  await reopened.start();
+  assert.deepEqual(env.writes, [[]]);
+  assert.ok(reopened.toggle(native.position, 'Page 2'));
+  assert.equal(env.saved().bookmarks[0]?.id, 'pdf:position:1');
+  assert.ok(reopened.undo());
+  assert.deepEqual(env.saved().bookmarks, []);
+  reopened.close();
+});
+
+test('PDF offline deletion follows the physical page when another device reuses a wire ID', async () => {
+  const mark = (id: string, position: number) => ({ ...entry(position), id,
+    position: { ...entry(position).position, locator: {
+      href: 'document.pdf', type: 'application/pdf', locations: { position }
+    } }
+  });
+  for (const id of ['legacy', 'pdf:position:1']) {
+    const env = setup([mark(id, 2)]);
+    const offline = new ReaderBookmarkSession({ ...env.ports, resolvePage: pdfBookmarkPage, online: () => false });
+    await offline.start();
+    assert.ok(offline.remove(id));
+    offline.close();
+    const other = mark(id, 4);
+    const reopened = new ReaderBookmarkSession({ ...env.ports, resolvePage: pdfBookmarkPage,
+      load: async () => response([mark('replacement', 2), other]) });
+    await reopened.start();
+    assert.deepEqual(env.writes, [[other]]);
+    assert.deepEqual(env.saved(), { bookmarks: [other], pendingIds: [] });
+    reopened.close();
+  }
+});
+
+test('PDF rejects adding a bookmark when a different page or unresolved locator owns its generated ID', async () => {
+  const target = { ...entry(2).position, locator: {
+    href: 'document.pdf', type: 'application/pdf', locations: { position: 2 }
+  } };
+  for (const locations of [{ position: 3 }, { progression: 0 }]) {
+    const legacy = { ...entry(3), id: 'pdf:position:1', label: '不能覆盖',
+      position: { ...target, locator: { ...target.locator, locations } } };
+    const env = setup([legacy]);
+    const owner = new ReaderBookmarkSession({ ...env.ports, resolvePage: pdfBookmarkPage, online: () => false });
+    await owner.start();
+    assert.equal(owner.toggle(target, 'Page 2'), false);
+    assert.equal(owner.undo(), false);
+    assert.deepEqual(env.state(), { bookmarks: [legacy], pendingIds: [] });
+    assert.deepEqual(env.saved(), env.state());
+    owner.close();
+
+    const alias = { ...entry(2), id: 'ios-legacy', position: target };
+    const both = setup([alias, legacy]);
+    const records = new ReaderBookmarkSession({ ...both.ports, resolvePage: pdfBookmarkPage,
+      load: async () => response([alias, legacy], null) });
+    await records.start();
+    assert.deepEqual(both.state().bookmarks, [alias, legacy]);
+    assert.ok(records.toggle(target, 'Page 2'));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(both.writes, [[legacy]]);
+    assert.deepEqual(both.saved().bookmarks, [legacy]);
+    assert.ok(records.undo());
+    assert.deepEqual(both.saved().bookmarks, [alias, legacy]);
+    records.close();
+
+    const conflict = setup([{ ...alias, id: legacy.id }], [legacy.id]);
+    let conflicts = 0;
+    const stale = new ReaderBookmarkSession({ ...conflict.ports, resolvePage: pdfBookmarkPage,
+      load: async () => response([legacy]), onSyncError: () => { conflicts++; } });
+    await stale.start();
+    assert.equal(conflicts, 1);
+    assert.deepEqual(conflict.writes, []);
+    assert.deepEqual(conflict.saved().pendingIds, [legacy.id]);
+    stale.close();
+  }
 });

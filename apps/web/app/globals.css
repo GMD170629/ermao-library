@@ -964,7 +964,7 @@ body:has([data-reader-shell='v3']) {
 }
 
 @media (min-width: 640px) {
-  .reader-action-sheet:has([data-comic-preview]) {
+  .reader-action-sheet:has([data-comic-preview], [data-reader-text-preview]) {
     width: min(96vw, 84rem);
   }
 }

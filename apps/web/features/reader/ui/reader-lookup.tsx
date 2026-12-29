@@ -1,3 +1,4 @@
+import { READER_PDF_TEXT } from '@shuku/reader-core';
 import { BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, FileText, History, List, RotateCcw, Search, Square, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '@/i18n/provider';
@@ -50,6 +51,7 @@ export function SearchResults({ actions, tools, dark }: { actions: TextActions; 
   const { t, formatNumber } = useI18n();
   const { hits, query, phase, active, run, go, cancel } = actions;
   const { history, clearHistory } = tools.notebook;
+  const pdf = 'hasPageText' in tools.reader ? tools.reader : null;
   const [limit, setLimit] = useState((active ?? 0) + 60);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -66,7 +68,7 @@ export function SearchResults({ actions, tools, dark }: { actions: TextActions; 
       <ReaderSegmentedControl ariaLabel={t('搜索本书')} value={query.chapterOnly ? 'chapter' : 'book'} dark={dark}
         className="flex-[1_1_11rem]" options={[
           { value: 'book', icon: BookOpen, label: t('全书') },
-          { value: 'chapter', icon: FileText, label: t('本章') }
+          { value: 'chapter', icon: FileText, label: pdf ? t('本页') : t('本章') }
         ]} onChange={(scope) => run({ ...query, chapterOnly: scope === 'chapter' }, true)}/>
       <div className="flex flex-auto flex-wrap justify-around gap-x-2">
         {(['caseSensitive', 'exact'] as const).map((key) => <button type="button" key={key}
@@ -81,6 +83,8 @@ export function SearchResults({ actions, tools, dark }: { actions: TextActions; 
       <span role="status" className="opacity-75">{phase === 'searching' ? t('搜索中，已找到 {count} 处', { count: formatNumber(hits.length) })
         : phase === 'failed' ? t('搜索中断，已保留找到的结果')
         : phase === 'cancelled' ? t('已停止，找到 {count} 处', { count: formatNumber(hits.length) })
+        : pdf && hits.length >= READER_PDF_TEXT.maxHits ? t('已显示前 {count} 处，请缩小搜索范围', { count: formatNumber(hits.length) })
+        : pdf?.searchHasText === false ? t('没有可搜索的文字，可手动识别页面')
         : !hits.length ? t('没有匹配的内容') : t('找到 {count} 处', { count: formatNumber(hits.length) })}</span>
       {phase !== 'complete' && <button type="button" className="reader-list-action"
         onClick={() => phase === 'searching' ? cancel() : run(query, true)}>

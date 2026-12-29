@@ -2,10 +2,29 @@ package com.ermao.library.features.reader.infrastructure
 
 
 import com.ermao.library.shared.modules.reader.PdfRangeLoader
+import com.ermao.library.shared.modules.reader.pdfBookmarkId
+import com.ermao.library.shared.modules.reader.pdfLocatorPage
+import com.ermao.library.shared.modules.reader.pdfPageAtProgress
+import com.ermao.library.shared.modules.reader.pdfPhysicalPages
+import com.ermao.library.shared.modules.reader.pdfTableOfContents
 import com.ermao.library.shared.modules.reader.PdfRangeFailure
 
 import com.ermao.library.shared.modules.reader.PdfRangeMemory
 import com.ermao.library.features.reader.application.ReaderBookmarkChange
+import com.ermao.library.features.reader.application.PdfReturnPosition
+import com.ermao.library.features.reader.application.pdfForDisplay
+import com.ermao.library.shared.modules.reader.ReaderPdfFlow
+import com.ermao.library.shared.modules.reader.ReaderPdfPoint
+import com.ermao.library.shared.modules.reader.ReaderPdfTextPort
+import com.ermao.library.shared.modules.reader.ReaderSyncNamespace
+import com.ermao.library.shared.modules.reader.ReaderOpaqueLocator
+import com.ermao.library.shared.modules.tts.TtsSession
+import com.ermao.library.shared.modules.reader.ReaderNotebook
+import com.ermao.library.shared.modules.reader.ReaderAnnotation
+import com.ermao.library.shared.modules.reader.pdfRasterSize
+import com.ermao.library.features.reader.application.ReaderPdfTextTools
+import com.ermao.library.features.reader.application.ReaderPageAutoPlayback
+import com.ermao.library.R
 import com.ermao.library.features.reader.application.ReaderResumeNotice
 import com.ermao.library.features.reader.application.ReaderStartupPositionSource
 import com.ermao.library.shared.modules.reader.ReaderMorphology
@@ -40,6 +59,8 @@ import com.ermao.library.shared.modules.reader.createReaderProgressPresentationU
 import java.io.FileNotFoundException
 import androidx.fragment.app.FragmentFactory
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,12 +75,27 @@ import org.readium.r2.navigator.pdf.PdfNavigatorFragment
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.util.ThrowableError
+import org.readium.r2.shared.util.data.ReadError
 import org.readium.r2.shared.publication.services.isRestricted
 import org.readium.r2.shared.publication.services.positions
+
+internal fun ReadError.pdfReaderError(): ReaderError {
+    val failure = (cause as? ThrowableError<*>)?.throwable as? ReaderOpenFailure
+    return failure?.readerError ?: ReaderError(ReaderErrorCode.RenderFailed)
+}
 
 @OptIn(ExperimentalReadiumApi::class)
 internal class ReadiumPdfSession(
     private val source: ReaderSource,
+    private var systemDark: Boolean,
+    private val textPort: ReaderPdfTextPort?,
+    private val playback: ReaderPlayback,
+    private val playbackNamespace: ReaderSyncNamespace,
+    private val author: String?,
+    private val bookTitle: String,
+    private val pdfStore: AndroidReaderPreferencesStore? = null,
+    private val descriptor: com.ermao.library.shared.modules.downloads.DownloadDescriptor? = null,
     @Suppress("unused") private val expectedPageCount: Int?,
     private val canonicalPages: List<ReaderPdfPage>,
     private val onUnhandledTap: (Float) -> Unit,
@@ -71,7 +107,6 @@ internal class ReadiumPdfSession(
     private val initialTarget: com.ermao.library.shared.modules.reader.ReaderNavigationTarget? = null,
     private val startupPositionSource: ReaderStartupPositionSource = ReaderStartupPositionSource.Start,
     private val progressCoordinator: ReaderPositionSyncCoordinator? = null,
-    initialPreferences: ReaderPreferences = ReaderPreferences(),
     private val persistPreferences: (ReaderPreferences) -> Unit = {},
     private val bookmarkStore: AndroidReaderBookmarkStore,
     private val bookmarkSyncPort: ReaderBookmarkSyncPort? = null,
@@ -83,9 +118,11 @@ internal class ReadiumPdfSession(
     override var requestedNavigationTarget: com.ermao.library.shared.modules.reader.ReaderNavigationTarget? = initialTarget
         private set
     override val morphology = ReaderMorphology.Pdf
-    override val capabilities = ReaderCapabilities(
+    private val version = descriptor?.source
+    override var capabilities = ReaderCapabilities(
         canGoPrevious = true, canGoNext = true, hasTableOfContents = true,
-        supportsBookmarks = true, supportsAnnotations = false, supportsTheme = true,
+        supportsBookmarks = true, supportsAnnotations = false,
+        supportsTheme = true,
         supportsSystemTheme = true, supportsFontSize = false, supportsFontFamily = false,
         supportsFontWeight = false, supportsLineHeight = false,
         supportsPositiveLetterSpacing = false, supportsNegativeLetterSpacing = false,
@@ -95,11 +132,15 @@ internal class ReadiumPdfSession(
         supportsSwipeToggle = false, supportsPageTurnAnimation = false,
         supportsSmartOptimization = false, supportsKeyboardPageTurn = true,
         supportsVolumeKeyPageTurn = true,
-        supportsPdfFit = false,
+        supportsPdfFit = true, supportsPdfZoomPreference = true,
+        supportsPdfRotation = true, supportsPdfCropMargins = true,
     )
+        private set
+    private val _contentError = MutableStateFlow<ReaderError?>(null)
+    override val contentError = _contentError.asStateFlow()
     private val _currentLocation = MutableStateFlow<ReaderLocation?>(null)
     override val currentLocation: StateFlow<ReaderLocation?> = _currentLocation.asStateFlow()
-    private val _preferences = MutableStateFlow(initialPreferences)
+    private val _preferences = MutableStateFlow(ReaderPreferences())
     override val preferences: StateFlow<ReaderPreferences> = _preferences.asStateFlow()
     private val _resumeNotice = MutableStateFlow<ReaderResumeNotice?>(null)
     override val resumeNotice: StateFlow<ReaderResumeNotice?> = _resumeNotice.asStateFlow()
@@ -110,10 +151,19 @@ internal class ReadiumPdfSession(
 
     private var publication: Publication? = null
 
-    private var navigator: PdfNavigatorFragment<*, *>? = null
+    private var navigator: PdfNavigatorFragment<ShukuPdfiumSettings, ShukuPdfiumPreferences>? = null
     private var nativeDocument: ShukuPdfiumDocument? = null
+    override var textTools: ReaderPdfTextTools? = null
+        private set
+    override val pdfAutomatic = ReaderPageAutoPlayback()
+    override var speech: PdfReadAloud? = null
+        private set
+    private var pdfView: ShukuPdfiumDocumentFragment? = null
+    private val returnPoint = MutableStateFlow<PdfReturnPosition?>(null)
+    override val pdfReturnPosition = returnPoint.asStateFlow()
     private var positions: List<Locator> = emptyList()
     private var pageCount: Int = 0
+    override val pdfPageCount: Int get() = pageCount
     private var pages: List<ReaderPdfPage> = emptyList()
     private var locationJob: Job? = null
     private var sessionScope: CoroutineScope? = null
@@ -132,6 +182,7 @@ internal class ReadiumPdfSession(
         bookmarkId = ::bookmarkId,
         navigateToPosition = ::navigateToBookmarkPosition,
         nowEpochMillis = nowEpochMillis,
+        resolvePdfPage = ::pageForPosition,
     )
 
     override val bookmarks: StateFlow<List<ReaderBookmark>> = bookmarkCoordinator.bookmarks
@@ -159,7 +210,7 @@ internal class ReadiumPdfSession(
             throw ReaderOpenFailure(ReaderError(ReaderErrorCode.UnsupportedFormat))
         }
         publication = opened
-        bookmarkCoordinator.load()
+        pdfStore?.let { _preferences.value = it.load() }
         positions = opened.positions()
         progressCoordinator?.beginSession(remoteSnapshot)
         val openedPageCount = opened.metadata.numberOfPages
@@ -170,7 +221,7 @@ internal class ReadiumPdfSession(
             throw ReaderOpenFailure(ReaderError(ReaderErrorCode.CorruptFile))
         }
         pageCount = openedPageCount
-        pages = pageHints(openedPageCount)
+        bookmarkCoordinator.load()
 
         val explicitPage = initialTarget?.let { target ->
             (target as? com.ermao.library.shared.modules.reader.ReaderNavigationTargetPdf)?.pageIndex?.takeIf(::isValidPage)
@@ -188,31 +239,29 @@ internal class ReadiumPdfSession(
         } else {
             null
         }
-        val restorePage = when {
-            explicitPage != null -> explicitPage
-            localPosition != null -> pageForPosition(localPosition.position)
-            startupPositionSource == ReaderStartupPositionSource.ServerSnapshot && remoteSnapshot != null ->
-                pageForPosition(remoteSnapshot.position)
-            else -> null
+        val server = remoteSnapshot?.takeIf { startupPositionSource == ReaderStartupPositionSource.ServerSnapshot }
+        val saved = localPosition?.position ?: server?.position
+        val restorePage = explicitPage ?: saved?.let {
+            pageForPosition(it) ?: throw ReaderOpenFailure(ReaderError(ReaderErrorCode.LocationRestoreFailed))
         }
         val initialLocator = restorePage?.let(positions::get)
-        if (localPosition != null && restorePage != null) {
+        if (explicitPage == null && restorePage != null) {
             val location = restorePage.toLocation()
             _currentLocation.value = location
             lastPersistedLocation = location
         }
-        tableOfContents = pages.map { page ->
+        tableOfContents = pdfTableOfContents(canonicalPages, pageCount).mapIndexed { ordinal, page ->
             ReaderTocEntry(
                 title = page.title,
                 location = page.pageIndex.toLocation(),
-                id = "pdf-page-${page.pageIndex}",
+                id = "pdf-toc-$ordinal",
                 index = page.pageIndex,
             )
         }
         val factory = navigatorFactory(opened, initialLocator)
         @Suppress("UNCHECKED_CAST")
         val created = factory.instantiate(classLoader, PdfNavigatorFragment::class.java.name)
-            as PdfNavigatorFragment<*, *>
+            as PdfNavigatorFragment<ShukuPdfiumSettings, ShukuPdfiumPreferences>
         navigator = created
         created.addInputListener(object : org.readium.r2.navigator.input.InputListener {
             override fun onTap(event: org.readium.r2.navigator.input.TapEvent): Boolean {
@@ -239,6 +288,7 @@ internal class ReadiumPdfSession(
         }
         return openPdfiumPublication(
             dataSource = AndroidLocalPdfiumDataSource(file),
+            modifiedAtMillis = if (version != null) version.sourceModifiedAtMillis else file.lastModified(),
             identifier = localSource.resourceId,
             title = localSource.displayTitle,
         )
@@ -264,6 +314,7 @@ internal class ReadiumPdfSession(
                 resourceId = remoteSource.resourceId,
                 materializeOriginal = configuration.materializeOriginal,
             ),
+            modifiedAtMillis = version?.sourceModifiedAtMillis,
             identifier = remoteSource.resourceId,
             title = remoteSource.displayTitle,
         )
@@ -271,16 +322,41 @@ internal class ReadiumPdfSession(
 
     private suspend fun openPdfiumPublication(
         dataSource: AndroidPdfiumDataSource,
+        modifiedAtMillis: Long?,
         identifier: String,
         title: String,
     ): Publication = try {
         val document = ShukuPdfiumDocument.open(dataSource, identifier)
         nativeDocument = document
+        val editionKey = source.pdfEditionKey(dataSource.length, modifiedAtMillis)
+        bookmarkCoordinator.bindPdfEdition(editionKey)
+        pdfStore?.bindPdf(editionKey)
+        pages = pdfPhysicalPages(canonicalPages, document.pageCount)
+        val edition = source.pdfTextEdition(descriptor, dataSource.length)
+        capabilities = capabilities.copy(supportsAnnotations = edition != null)
+        val sync = bookmarkSyncPort?.notes
+        textTools = ReaderPdfTextTools(
+            ReaderNotebook(bookmarkStore.notes, sync, identifier, source.bookId.orEmpty(), bookTitle),
+            sync != null, edition.orEmpty(), author, document.pageCount, ::currentPage,
+            { page -> playback.app.getString(R.string.reader_pdf_page, page + 1) },
+            load = { index ->
+                check(nativeDocument === document)
+                val port = checkNotNull(textPort)
+                check(edition != null) { "ASSET_VERSION_CHANGED" }
+                port.page(identifier, checkNotNull(source.assetId), dataSource.length, checkNotNull(modifiedAtMillis), index)
+                    .also { check(it.pageIndex == index && nativeDocument === document) }
+            },
+            jump = ::visitPassage,
+            redraw = { pdfView?.redrawMarks() },
+        )
         createShukuPdfPublication(
             identifier = identifier,
             title = title,
-            pages = pageHints(document.pageCount),
+            pages = pages,
         )
+    } catch (cancelled: CancellationException) {
+        closeNativeDocumentAndJoin()
+        throw cancelled
     } catch (failure: ReaderOpenFailure) {
         closeNativeDocumentAndJoin()
         throw failure
@@ -305,14 +381,46 @@ internal class ReadiumPdfSession(
         val document = checkNotNull(nativeDocument) { "PDFium document is not open" }
         return org.readium.r2.navigator.pdf.PdfNavigatorFactory(
             opened,
-            ShukuPdfiumEngineProvider(document),
-        ).createFragmentFactory(initialLocator = initialLocator)
+            ShukuPdfiumEngineProvider(
+                document, checkNotNull(textTools), ::interruptReading,
+                onDocument = { pdfView = it },
+                restoreFocus = { page -> if (initialTarget == null) pdfStore?.pdfFocus(page) else null },
+                rememberViewport = { page, focus, gesture ->
+                    if (gesture != null) {
+                        val current = _preferences.value
+                        updatePreferences(current.copy(pdf = current.pdf.copy(fit = gesture.fit, zoom = gesture.zoom)))
+                    }
+                    pdfStore?.rememberPdfFocus(page, focus)
+                },
+            ),
+        ).createFragmentFactory(
+            initialLocator = initialLocator,
+            initialPreferences = ShukuPdfiumPreferences(displaySettings),
+            listener = object : PdfNavigatorFragment.Listener {
+                override fun onResourceLoadFailed(
+                    href: org.readium.r2.shared.util.Url,
+                    error: ReadError,
+                ) {
+                    failReading(document, error.pdfReaderError())
+                }
+            },
+        )
     }
 
     override fun bind(scope: CoroutineScope) {
         val currentNavigator = checkNotNull(navigator) { "Reader navigator is not prepared" }
         check(locationJob == null) { "Reader navigator is already bound" }
         sessionScope = scope
+        val tools = checkNotNull(textTools)
+        tools.bind(scope)
+        speech = PdfReadAloud(
+            scope, playback, TtsSession(java.util.UUID.randomUUID().toString(), playbackNamespace,
+                source.bookId?.takeIf { it.isNotBlank() } ?: "local-${source.resourceId}", source.resourceId),
+            bookTitle, checkNotNull(publication), tools, pageCount, ::currentPage,
+            locator = { page -> ReaderOpaqueLocator.parse(positions[page].toJSON().toString()) },
+            preferences = { _preferences.value.speech },
+            follow = { page, box -> pdfView?.followPassage(page, box) == true },
+        )
         bookmarkCoordinator.bind(scope)
         progressCoordinator?.let { coordinator ->
             scope.launch {
@@ -324,37 +432,166 @@ internal class ReadiumPdfSession(
             }
         }
         locationJob = scope.launch {
+            var restored = remoteSnapshot?.takeIf {
+                initialTarget == null && startupPositionSource == ReaderStartupPositionSource.ServerSnapshot
+            }
             currentNavigator.currentLocator.collect { locator ->
                 lastObservedLocator = locator
                 val page = locator.pageIndex()?.takeIf(::isValidPage) ?: return@collect
                 val location = page.toLocation()
                 _currentLocation.value = location
+                restored?.let { snapshot ->
+                    restored = null
+                    if (lastPersistedLocation == location) {
+                        try {
+                            progressCoordinator?.rememberRestoredPosition(snapshot, deviceIdentity.stableDeviceId())
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            java.util.logging.Logger.getLogger("MobileReader").log(
+                                java.util.logging.Level.WARNING, "reader_pdf_restore_save_failed", failure,
+                            )
+                        }
+                    }
+                }
                 persist(locator, location)
             }
         }
     }
 
-    override fun goPrevious(): Boolean {
+    private fun currentPage() = (_currentLocation.value as? PdfReaderLocation)?.pageIndex ?: 0
+
+    override fun playTts() {
+        pdfAutomatic.stop()
+        speech?.resume()
+    }
+
+    override fun speakPdfSelection(value: ReaderAnnotation) {
+        pdfAutomatic.stop()
+        speech?.start(value)
+    }
+
+    override fun stopTts() { speech?.stop() }
+
+    override suspend fun runPdfAutomatic() {
+        stopTts()
+        pdfView?.runAutomatic(pdfAutomatic) ?: pdfAutomatic.pause()
+    }
+
+    private fun interruptReading() {
+        pdfAutomatic.pause()
+        stopTts()
+    }
+
+    private fun visitPassage(index: Int, focus: ReaderPdfPoint): Boolean {
+        if (!isValidPage(index)) return false
+        interruptReading()
+        val current = currentPage()
+        val settings = _preferences.value.pdf
+        val origin = PdfReturnPosition(current, pdfView?.currentFocus, settings.fit, settings.zoom)
+        if (pdfView?.openAt(index, focus) != true) return false
+        returnPoint.value = origin
         dismissResumeNotice()
+        return true
+    }
+
+    override fun goPrevious(): Boolean {
+        interruptReading()
+        dismissResumeNotice()
+        if (_preferences.value.pdf.flow == ReaderPdfFlow.Continuous) return pdfView?.turnStrip(false) == true
         return navigator?.goBackward(animated = navigationAnimationsEnabled()) ?: false
     }
 
     override fun goNext(): Boolean {
+        interruptReading()
         dismissResumeNotice()
+        if (_preferences.value.pdf.flow == ReaderPdfFlow.Continuous) return pdfView?.turnStrip(true) == true
         return navigator?.goForward(animated = navigationAnimationsEnabled()) ?: false
     }
 
     override fun goTo(location: ReaderLocation): Boolean {
         val pdf = location as? PdfReaderLocation ?: return false
         if (!isValidPage(pdf.pageIndex)) return false
+        interruptReading()
         dismissResumeNotice()
         requestedNavigationTarget = com.ermao.library.shared.modules.reader.ReaderNavigationTargetPdf(pdf.pageIndex)
-        return navigator?.go(positions[pdf.pageIndex], animated = navigationAnimationsEnabled()) ?: false
+        val previous = _currentLocation.value as? PdfReaderLocation
+        val settings = _preferences.value.pdf
+        val origin = previous?.takeUnless { it.pageIndex == pdf.pageIndex }?.let {
+            PdfReturnPosition(it.pageIndex, pdfView?.currentFocus, settings.fit, settings.zoom)
+        }
+        if (navigator?.go(positions[pdf.pageIndex], animated = navigationAnimationsEnabled()) != true) return false
+        if (origin != null) returnPoint.value = origin
+        return true
+    }
+
+    override fun returnFromPdfJump(): Boolean {
+        interruptReading()
+        textTools?.endPreview()
+        textTools?.dismiss()
+        val saved = returnPoint.value ?: return false
+        val view = pdfView ?: return false
+        val current = _preferences.value
+        val settings = current.pdf.copy(fit = saved.fit, zoom = saved.zoom)
+        try {
+            updatePreferences(current.copy(pdf = settings))
+        } catch (_: com.ermao.library.features.reader.application.ReaderPreferenceSaveFailure) {
+            return false
+        }
+        if (!view.openAt(saved.pageIndex, saved.focus, displaySettings)) return false
+        requestedNavigationTarget = com.ermao.library.shared.modules.reader.ReaderNavigationTargetPdf(saved.pageIndex)
+        returnPoint.value = null
+        return true
+    }
+
+    override suspend fun pdfPreview(index: Int): android.graphics.Bitmap? {
+        if (!isValidPage(index)) return null
+        val document = nativeDocument ?: return null
+        val requested = displaySettings
+        return try {
+            document.thumbnail(index, requested).takeIf { image ->
+                val current = nativeDocument === document && requested == displaySettings
+                if (!current) image.recycle()
+                current
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val rejection = error.pdfPublicationFailure() ?: throw error
+            withContext(Dispatchers.Main.immediate) {
+                if (requested == displaySettings) failReading(document, rejection.readerError)
+            }
+            null
+        }
+    }
+
+    override suspend fun pdfOcrSource(index: Int, width: Int, height: Int): android.graphics.Bitmap {
+        val document = checkNotNull(nativeDocument)
+        require(isValidPage(index))
+        try {
+            val page = document.pageSize(index)
+            val w = page.widthPoints.toDouble()
+            val h = page.heightPoints.toDouble()
+            val raster = checkNotNull(pdfRasterSize(w, h, maxOf(width / w, height / h)))
+            return document.renderPage(index, raster.width, raster.height)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val failure = error.pdfPublicationFailure() ?: throw error
+            withContext(Dispatchers.Main.immediate) { failReading(document, failure.readerError) }
+            throw failure
+        }
+    }
+
+    private fun failReading(document: ShukuPdfiumDocument, error: ReaderError) {
+        if (nativeDocument !== document || _contentError.value != null) return
+        _contentError.value = error
+        release()
     }
 
     override fun goToTotalProgression(totalProgression: Double): Boolean {
         require(totalProgression in 0.0..1.0) { "Total progression is outside 0..1" }
-        val page = (positions.lastIndex * totalProgression).toInt().coerceIn(positions.indices)
+        val page = pdfPageAtProgress(totalProgression, pageCount)
         return goTo(page.toLocation())
     }
 
@@ -369,6 +606,7 @@ internal class ReadiumPdfSession(
     }
     override fun returnToResumeNotice(): Boolean {
         val snapshot = remoteTarget ?: return false
+        interruptReading()
         val page = pageForPosition(snapshot.position) ?: run {
             _resumeActionFailed.value = true
             return false
@@ -398,12 +636,26 @@ internal class ReadiumPdfSession(
         _resumeNotice.value = null
         return true
     }
-    override fun updatePreferences(updated: ReaderPreferences) {
-        val supported = updated
-        if (_preferences.value == supported) return
-        persistPreferences(supported)
-        _preferences.value = supported
+    private val displaySettings get() = _preferences.value.pdfForDisplay(systemDark)
+
+    override fun updatePdfSystemTheme(systemDark: Boolean) {
+        if (this.systemDark == systemDark) return
+        updateDisplay { this.systemDark = systemDark }
     }
+
+    override fun updatePreferences(updated: ReaderPreferences) {
+        if (_preferences.value == updated) return
+        persistPreferences(updated)
+        updateDisplay { _preferences.value = updated }
+    }
+
+    private inline fun updateDisplay(change: () -> Unit) {
+        val previous = displaySettings
+        change()
+        val next = displaySettings
+        if (previous != next) navigator?.submitPreferences(ShukuPdfiumPreferences(next))
+    }
+
     override fun refreshBookmarks() = bookmarkCoordinator.refresh()
 
     override fun toggleCurrentBookmark(): ReaderBookmarkChange? =
@@ -412,6 +664,7 @@ internal class ReadiumPdfSession(
     override fun undoBookmarkChange(change: ReaderBookmarkChange): Boolean =
         bookmarkCoordinator.undoBookmarkChange(change)
 
+    override fun renameBookmark(id: String, label: String): Boolean = bookmarkCoordinator.renameBookmark(id, label)
     override fun removeBookmark(id: String) = bookmarkCoordinator.removeBookmark(id)
 
     override fun undoBookmarkRemoval(id: String): Boolean =
@@ -438,7 +691,15 @@ internal class ReadiumPdfSession(
         locationJob = null
         bookmarkCoordinator.release()
         sessionScope = null
+        pdfAutomatic.stop()
+        speech?.release()
+        speech = null
+        textTools?.release()
+        textTools = null
         navigator = null
+        pdfView?.stopReading()
+        pdfView = null
+        returnPoint.value = null
         positions = emptyList()
         lastObservedLocator = null
         remoteTarget = null
@@ -465,9 +726,6 @@ internal class ReadiumPdfSession(
     }
 
     private fun isValidPage(pageIndex: Int): Boolean = pageIndex in 0 until pageCount
-    private fun pageHints(count: Int): List<ReaderPdfPage> = List(count) { index ->
-        ReaderPdfPage(index, canonicalPages.getOrNull(index)?.title ?: "${index + 1}")
-    }
     private fun Int.toLocation() = PdfReaderLocation(
         pageIndex = this,
         pageProgression = 0.0,
@@ -477,12 +735,21 @@ internal class ReadiumPdfSession(
         progressStore.load(source.resourceId)
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Exception) {
-        null
+    } catch (failure: Exception) {
+        throw ReaderOpenFailure(ReaderError(ReaderErrorCode.LocationRestoreFailed), cause = failure)
     }
-    private fun pageForPosition(position: ReaderPositionReport): Int? = runCatching {
-        Locator.fromJSON(org.json.JSONObject(position.locator.canonicalJson))?.pageIndex()
-    }.getOrNull()?.takeIf(::isValidPage)
+
+    private fun pageForPosition(position: ReaderPositionReport): Int? {
+        val locator = runCatching {
+            val json = org.json.JSONObject(position.locator.canonicalJson)
+            // Readium 3.3 consumes the field via optInt, which would turn "1" or 1.5 into page one.
+            val page = json.optJSONObject("locations")?.opt("position") as? Number ?: return null
+            if (page.toDouble() != page.toInt().toDouble()) return null
+            Locator.fromJSON(json)
+        }.getOrNull() ?: return null
+        if (locator.mediaType != org.readium.r2.shared.util.mediatype.MediaType.PDF) return null
+        return pdfLocatorPage(locator.href.toString(), locator.locations.position, pageCount)
+    }
 
     private fun currentBookmarkPosition(): ReaderPositionReport? {
         val location = _currentLocation.value as? PdfReaderLocation ?: return null
@@ -495,36 +762,18 @@ internal class ReadiumPdfSession(
         return pages.getOrNull(pageIndex)?.title ?: (pageIndex + 1).toString()
     }
 
-    private fun bookmarkId(position: ReaderPositionReport): String {
-        val pageIndex = position.presentation.page?.number?.minus(1)
-            ?: pageForPosition(position)
-        return pageIndex?.takeIf(::isValidPage)?.let { "pdf:position:$it" }.orEmpty()
-    }
+    override fun pdfBookmarkPage(bookmark: ReaderBookmark): Int? = pageForPosition(bookmark.position)
 
-    private fun navigateToBookmarkPosition(position: ReaderPositionReport): Boolean {
-        val locator = runCatching {
-            Locator.fromJSON(org.json.JSONObject(position.locator.canonicalJson))
-        }.getOrNull() ?: return false
-        val locatorHref = locator.href.toString().substringBefore('#')
-        if (locatorHref !in PDF_READER_HREFS) return false
-        val presentedHref = position.presentation.currentHref?.substringBefore('#')
-        if (presentedHref != null && presentedHref !in PDF_READER_HREFS) return false
-        val presentationPage = position.presentation.page?.number?.minus(1)
-            ?.takeIf { it >= 0 }
-        val locatorPage = locator.pageIndex()
-        if (presentationPage != null && locatorPage != null && presentationPage != locatorPage) {
-            return false
-        }
-        val pageIndex = presentationPage ?: locatorPage ?: return false
-        if (!isValidPage(pageIndex)) return false
-        if (position.presentation.page?.total?.let { it != pageCount } == true) return false
-        return goTo(pageIndex.toLocation())
-    }
+    private fun bookmarkId(position: ReaderPositionReport): String =
+        pageForPosition(position)?.let(::pdfBookmarkId).orEmpty()
+
+    private fun navigateToBookmarkPosition(position: ReaderPositionReport): Boolean =
+        pageForPosition(position)?.let { goTo(it.toLocation()) } ?: false
 
     private fun positionReport(locator: Locator, page: Int): ReaderPositionReport {
         val progression = if (pageCount <= 1) 1.0 else page.toDouble() / (pageCount - 1)
         return ReaderPositionReport(
-            locator = com.ermao.library.shared.modules.reader.ReaderOpaqueLocator.parse(
+            locator = ReaderOpaqueLocator.parse(
                 locator.toJSON().toString(),
             ),
             presentation = ReaderPositionPresentation(
@@ -573,10 +822,6 @@ internal class ReadiumPdfSession(
         chapterLabel = snapshot.position.presentation.chapter?.title,
         pageNumber = snapshot.position.presentation.page?.number,
     )
-
-    private companion object {
-        val PDF_READER_HREFS = setOf("publication.pdf", "document.pdf")
-    }
 }
 
 internal data class AndroidRemotePdfiumSessionConfiguration(

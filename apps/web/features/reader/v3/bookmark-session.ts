@@ -1,7 +1,7 @@
 import type { ReaderPositionReport } from '@shuku/reader-core';
 import {
-  normalizeReaderBookmarks, readBookmarkState, readerBookmarkId, removeReaderBookmark, toggleReaderBookmark,
-  type ComicBookmarkResolver, type ReaderBookmark, type ReaderBookmarkState, type RemoteReaderBookmarks
+  bookmarkKey, normalizeReaderBookmarks, readBookmarkState, removeReaderBookmark, toggleReaderBookmark,
+  type BookmarkPageResolver, type ReaderBookmark, type ReaderBookmarkState, type RemoteReaderBookmarks
 } from './bookmarks';
 
 type BookmarkPorts = {
@@ -9,7 +9,7 @@ type BookmarkPorts = {
   write: (state: string) => void;
   load: (signal: AbortSignal) => Promise<RemoteReaderBookmarks>;
   replace: (bookmarks: ReaderBookmark[], etag: string | null, signal: AbortSignal) => Promise<RemoteReaderBookmarks | null>;
-  resolvePage?: ComicBookmarkResolver;
+  resolvePage?: BookmarkPageResolver;
   onChange: (state: ReaderBookmarkState) => void;
   onStorageError: () => void;
   onSyncError?: () => void;
@@ -32,12 +32,10 @@ export class ReaderBookmarkSession {
   start() {
     try {
       const local = readBookmarkState(this.ports.read());
-      const aliases = new Map(local.bookmarks.map(({ id, position }) => [
-        id, this.ports.resolvePage?.(position)?.bookmarkId ?? id
-      ]));
+      const aliases = new Map(local.bookmarks.map(entry => [entry.id, bookmarkKey(entry, this.ports.resolvePage)]));
       this.state = {
         bookmarks: normalizeReaderBookmarks(local.bookmarks, this.ports.resolvePage),
-        pendingIds: [...new Set(local.pendingIds.map((id) => aliases.get(id) ?? id))]
+        pendingIds: [...new Set(local.pendingIds.map(id => id.startsWith('page:pdf:position:') ? id : aliases.get(id) ?? id))]
       };
     } catch {
       this.ports.onStorageError();
@@ -59,20 +57,16 @@ export class ReaderBookmarkSession {
   }
 
   toggle(position: ReaderPositionReport, label: string) {
-    const id = readerBookmarkId(position, this.ports.resolvePage);
-    if (!id) return false;
-    const current = this.state.bookmarks;
-    const previous = current.find((entry) => entry.id === id);
-    return this.mutate(id, toggleReaderBookmark(current, {
+    return this.edit((current) => toggleReaderBookmark(current, {
       position, label: label.slice(0, 500), createdAt: new Date().toISOString()
-    }, this.ports.resolvePage), previous);
+    }, this.ports.resolvePage));
   }
 
   rename(id: string, name: string) {
     const current = this.state.bookmarks;
     const existing = current.find((item) => item.id === id);
     const label = name.trim();
-    if (!existing || !label || label.length > 500) return false;
+    if (!existing || !label || Array.from(label).length > 500) return false;
     if (label === existing.label) return true;
     return this.mutate(id, current.map((item) => item.id === id ? { ...item, label } : item), existing);
   }
@@ -95,9 +89,11 @@ export class ReaderBookmarkSession {
 
   private mutate(id: string, bookmarks: ReaderBookmark[], removed?: ReaderBookmark) {
     if (this.controller.signal.aborted) return false;
+    const entry = removed ?? bookmarks.find((item) => item.id === id) ?? this.state.bookmarks.find((item) => item.id === id);
+    const key = entry ? bookmarkKey(entry, this.ports.resolvePage) : id;
     const next = {
       bookmarks: normalizeReaderBookmarks(bookmarks, this.ports.resolvePage),
-      pendingIds: [...new Set([...this.state.pendingIds, id])]
+      pendingIds: [...new Set([...this.state.pendingIds, key])]
     };
     if (!this.commit(next)) return false;
     this.undoChange = { id, removed };
@@ -143,9 +139,18 @@ export class ReaderBookmarkSession {
     // Capture edits made during the GET, including an ID deleted from an empty list.
     const { bookmarks, pendingIds } = this.state;
     const edited = new Set(pendingIds);
+    const local = bookmarks.filter((item) => edited.has(bookmarkKey(item, this.ports.resolvePage)));
+    const localById = new Map(local.map((item) => [item.id, item]));
+    const keepRemote = (item: ReaderBookmark) => {
+      const key = bookmarkKey(item, this.ports.resolvePage);
+      const addition = localById.get(item.id);
+      if (addition && bookmarkKey(addition, this.ports.resolvePage) !== key) throw new Error('BOOKMARK_CONFLICT');
+      // Pre-upgrade deletions have only their original wire ID.
+      return !edited.has(key) && (item.id.startsWith('page:pdf:position:') || !edited.has(item.id));
+    };
     const combined = normalizeReaderBookmarks([
-      ...remote.filter(({ id }) => !edited.has(id)),
-      ...bookmarks.filter(({ id }) => edited.has(id))
+      ...remote.filter(keepRemote),
+      ...local
     ], this.ports.resolvePage);
     const next = { bookmarks: combined, pendingIds };
     if (!this.commit(next)) {

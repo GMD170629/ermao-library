@@ -112,6 +112,9 @@ tasks.withType<Test>().configureEach {
     val outlineFixture = rootProject.file("../../packages/reader-contracts/fixtures/reader-outline-v1.json")
     inputs.file(outlineFixture)
     systemProperty("readerOutlineFixturePath", outlineFixture.absolutePath)
+    val pdfFixture = rootProject.file("../../packages/reader-contracts/fixtures/pdf-reader-v1.json")
+    inputs.file(pdfFixture)
+    systemProperty("readerPdfFixturePath", pdfFixture.absolutePath)
     systemProperty(
         "readerV5FixtureRoot",
         rootProject.layout.projectDirectory.dir(

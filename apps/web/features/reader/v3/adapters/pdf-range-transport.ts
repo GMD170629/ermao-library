@@ -3,10 +3,11 @@ import {
   READER_SAFETY_RULE_IDS,
   READER_SAFETY_RULES,
   type PdfReaderErrorCode,
+  type ReaderPreferences,
   type ReaderSafetyRuleId
 } from '@shuku/reader-core';
 import { readBoundedResponse } from '../../../../shared/api/bounded-response';
-import { readerResourceFailure, requestReaderResource } from '../../api/client';
+import { ReaderResourceError, readerResourceFailure, requestReaderResource } from '../../api/client';
 import {
   readerSafetyFailure,
   rejectReaderSafety
@@ -94,6 +95,7 @@ export class PdfRangeByteSource {
   private firstByteAt: number | null = null;
   private activePage: number | null = null;
   private revision: string | null = null;
+  private version: string | null = null;
   private revisionHeader: 'ETag' | 'X-Asset-Version' | null = null;
   private ifRange: string | null = null;
 
@@ -106,12 +108,28 @@ export class PdfRangeByteSource {
     }
   }
 
+  get pendingReads() {
+    return this.inFlight.size > 0;
+  }
+
+  get assetVersion() {
+    return this.version;
+  }
+
+  get assetRevision() {
+    return this.revision;
+  }
+
   get length() {
     return this.access.length;
   }
 
-  async prepare(signal: AbortSignal): Promise<Uint8Array> {
-    await this.validateHead(signal);
+  async prepare(signal: AbortSignal, expectedRevision?: string, expectedVersion?: string | null): Promise<Uint8Array> {
+    const revision = await this.probeRevision(signal);
+    this.assertNotAborted(signal);
+    if ((expectedRevision && expectedRevision !== revision) || (expectedVersion && expectedVersion !== this.version)) {
+      throw pdfRangePolicyError('PDF 文件版本已经变化');
+    }
     const bytes = await this.read(0, Math.min(PDF_RANGE_CHUNK_BYTES, this.access.length), signal);
     return bytes;
   }
@@ -146,12 +164,18 @@ export class PdfRangeByteSource {
     return result;
   }
 
-  async activateUnit(pageIndex: number): Promise<void> {
+  async activateUnit(pageIndex: number, flow: ReaderPreferences['pdf']['flow'] = 'paged'): Promise<void> {
+    if (flow === 'continuous') {
+      // Overlapping windows share this authorized source's revision-bound LRU.
+      // Switching back to paged still releases it, even at the same page.
+      this.activePage = null;
+      return;
+    }
     if (this.activePage === pageIndex) return;
     this.activePage = pageIndex;
     // Complete the existing bounded responses before releasing their cache ownership.
     await Promise.allSettled([...this.inFlight.values()]);
-    this.memory.clear();
+    if (this.activePage === pageIndex) this.memory.clear();
   }
 
   abort() {
@@ -170,7 +194,8 @@ export class PdfRangeByteSource {
     };
   }
 
-  private async validateHead(signal: AbortSignal) {
+  /** A pending bookmark edit only needs the original's identity, never its first range. */
+  async probeRevision(signal: AbortSignal): Promise<string> {
     let response: Response;
     try {
       response = await this.fetcher(this.access.url, {
@@ -180,6 +205,8 @@ export class PdfRangeByteSource {
         signal: AbortSignal.any([signal, this.abortController.signal])
       });
     } catch (cause) {
+      this.assertNotAborted(signal);
+      if (cause instanceof ReaderResourceError || (cause instanceof DOMException && cause.name === 'AbortError')) throw cause;
       throw new PdfRangeError('NETWORK_UNAVAILABLE', 'PDF 网络请求失败', { cause });
     }
     if (!response.ok) throw await readerResourceFailure(response, 'pdf');
@@ -206,6 +233,11 @@ export class PdfRangeByteSource {
     if (!Number.isSafeInteger(length) || length !== this.access.length) {
       throw pdfRangePolicyError('PDF 文件大小已经变化');
     }
+    // The strong ETag remains the transport validator. Only the backend's
+    // size:mtimeMs form is portable across PDF.js and the mobile notebook.
+    const version = explicitVersion?.match(/^([1-9][0-9]*):(0|[1-9][0-9]*)$/u);
+    this.version = version && Number(version[1]) === length && Number.isSafeInteger(Number(version[2])) ? version[0] : null;
+    return this.revision;
   }
 
   private async loadCachedChunk(index: number) {
@@ -263,6 +295,8 @@ export class PdfRangeByteSource {
         signal: AbortSignal.any([signal, this.abortController.signal])
       });
     } catch (cause) {
+      this.assertNotAborted(signal);
+      if (cause instanceof ReaderResourceError || (cause instanceof DOMException && cause.name === 'AbortError')) throw cause;
       throw new PdfRangeError('NETWORK_UNAVAILABLE', 'PDF 网络请求失败', { cause });
     }
     let rejection: PdfRangeError | null = null;
@@ -316,7 +350,7 @@ export function createPdfJsDocumentSource(
   pdfjs: PdfJsModule,
   source: PdfRangeByteSource,
   initialData: Uint8Array,
-  onError: (error: PdfRangeError) => void
+  onError: (error: PdfRangeError | ReaderResourceError) => void
 ) {
   // A small file can already be complete after the first validated 206.
   // Let PDF.js resolve a damaged xref from those bytes without another request.
@@ -326,9 +360,8 @@ export function createPdfJsDocumentSource(
     requestDataRange(begin: number, end: number) {
       void source.read(begin, end).then((bytes) => this.onDataRange(begin, bytes)).catch((reason: unknown) => {
         if (reason instanceof DOMException && reason.name === 'AbortError') return;
-        onError(reason instanceof PdfRangeError
-          ? reason
-          : new PdfRangeError('NETWORK_UNAVAILABLE', 'PDF Range 请求失败', { cause: reason }));
+        onError(reason instanceof PdfRangeError || reason instanceof ReaderResourceError
+          ? reason : pdfRangePolicyError('PDF Range 请求失败', { cause: reason }));
       });
     }
 

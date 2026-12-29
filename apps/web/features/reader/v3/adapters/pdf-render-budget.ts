@@ -1,4 +1,4 @@
-import { READER_SAFETY_BUDGETS } from '@shuku/reader-core';
+import { READER_PDF_STRIP, READER_SAFETY_BUDGETS } from '@shuku/reader-core';
 
 export const PDF_MAX_CANVAS_PIXELS = READER_SAFETY_BUDGETS.pdfRenderMaxPixels;
 export const PDF_MAX_CANVAS_DIMENSION = READER_SAFETY_BUDGETS.pdfCanvasMaxDimension;
@@ -55,5 +55,23 @@ export function pdfPageScale(options: {
   const widthScale = Math.max(0.01, options.containerWidth / Math.max(1, options.pageWidth));
   const heightScale = Math.max(0.01, options.containerHeight / Math.max(1, options.pageHeight));
   const fitScale = options.fit === 'page' ? Math.min(widthScale, heightScale) : widthScale;
-  return fitScale * Math.max(0.6, Math.min(2.4, options.zoom));
+  return fitScale * Math.max(0.6, Math.min(5, options.zoom));
+}
+
+/** Reserve pixels for the visible rectangle only when it increases resolution. */
+export function pdfPageBudget(input: PdfRenderBudgetInput, viewportWidth: number, viewportHeight: number, continuous = false) {
+  // There is only one foreground detail canvas. Share the other half between
+  // every retained sheet rather than dividing the visible region seven times.
+  const maxPixels = Math.floor((input.maxPixels ?? PDF_MAX_CANVAS_PIXELS) / 2);
+  const page = computePdfRenderBudget(continuous
+    ? { ...input, maxPixels: Math.floor(maxPixels / READER_PDF_STRIP.windowMaxPages) } : input);
+  if (!page.constrained || viewportWidth <= 0 || viewportHeight <= 0) return { page };
+  const detail = computePdfRenderBudget({
+    cssWidth: Math.min(viewportWidth, input.cssWidth),
+    cssHeight: Math.min(viewportHeight, input.cssHeight),
+    maxPixels, devicePixelRatio: input.devicePixelRatio
+  });
+  return detail.outputScale > page.outputScale
+    ? { page: continuous ? page : computePdfRenderBudget({ ...input, maxPixels }), detail }
+    : { page };
 }

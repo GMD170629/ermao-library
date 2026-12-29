@@ -41,6 +41,14 @@ export const READER_SETTINGS_CATALOG = {
       "zh-CN": "当前阅读器不支持可配置缩放",
       "en-US": "The current reader does not support configurable zoom"
     },
+    "tintedPaperRequired": {
+      "zh-CN": "选择暖纸或暗纸后可用",
+      "en-US": "Available with warm or dark paper"
+    },
+    "manualCropRequired": {
+      "zh-CN": "请先选择手动裁边",
+      "en-US": "Select manual cropping first"
+    },
     "verticalWritingMode": {
       "zh-CN": "竖排模式使用滚动阅读",
       "en-US": "Vertical text uses scrolling mode"
@@ -121,6 +129,15 @@ export const READER_SETTINGS_CATALOG = {
     ],
     "wakeLock": [
       "keepScreenAwake"
+    ],
+    "tintedPdfPaper": [
+      "pdfPreserveColors"
+    ],
+    "manualPdfCrop": [
+      "pdfCropLeft",
+      "pdfCropTop",
+      "pdfCropRight",
+      "pdfCropBottom"
     ],
     "zoom": [
       "comicZoom",
@@ -1026,6 +1043,52 @@ export const READER_SETTINGS_CATALOG = {
         }
       }
     ],
+    "READER_PDF_FLOW_OPTIONS": [
+      {
+        "value": "paged",
+        "label": {
+          "zh-CN": "单页",
+          "en-US": "Single Page"
+        }
+      },
+      {
+        "value": "continuous",
+        "label": {
+          "zh-CN": "连续纵向",
+          "en-US": "Continuous"
+        }
+      }
+    ],
+    "READER_PDF_PAPER_OPTIONS": [
+      {
+        "value": "auto",
+        "label": {
+          "zh-CN": "跟随主题",
+          "en-US": "Theme"
+        }
+      },
+      {
+        "value": "original",
+        "label": {
+          "zh-CN": "原色",
+          "en-US": "Original"
+        }
+      },
+      {
+        "value": "warm",
+        "label": {
+          "zh-CN": "暖纸",
+          "en-US": "Warm"
+        }
+      },
+      {
+        "value": "dark",
+        "label": {
+          "zh-CN": "暗纸",
+          "en-US": "Dark"
+        }
+      }
+    ],
     "READER_PDF_FIT_OPTIONS": [
       {
         "value": "width",
@@ -1229,6 +1292,13 @@ export const READER_SETTINGS_CATALOG = {
           "zh-CN": "自动",
           "en-US": "Auto"
         }
+      },
+      {
+        "value": "manual",
+        "label": {
+          "zh-CN": "手动",
+          "en-US": "Manual"
+        }
       }
     ]
   },
@@ -1389,7 +1459,8 @@ export const READER_SETTINGS_CATALOG = {
       "kind": "stepper",
       "options": null,
       "formats": [
-        "reflowable"
+        "reflowable",
+        "pdf"
       ],
       "limits": null,
       "sheet": "speech"
@@ -1406,7 +1477,8 @@ export const READER_SETTINGS_CATALOG = {
       "kind": "voice",
       "options": null,
       "formats": [
-        "reflowable"
+        "reflowable",
+        "pdf"
       ],
       "limits": null,
       "sheet": "speech"
@@ -1589,6 +1661,40 @@ export const READER_SETTINGS_CATALOG = {
       "sheet": "pdfAppearance"
     },
     {
+      "id": "pdfPaper",
+      "label": {
+        "zh-CN": "纸面颜色",
+        "en-US": "Paper Color"
+      },
+      "section": "pdfAppearance",
+      "path": "pdf.paper",
+      "control": "PdfPaper",
+      "kind": "choice",
+      "options": "READER_PDF_PAPER_OPTIONS",
+      "formats": [
+        "pdf"
+      ],
+      "limits": null,
+      "sheet": "pdfAppearance"
+    },
+    {
+      "id": "pdfPreserveColors",
+      "label": {
+        "zh-CN": "保留彩色",
+        "en-US": "Preserve Colors"
+      },
+      "section": "pdfAppearance",
+      "path": "pdf.preserveColors",
+      "control": "PdfPreserveColors",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "pdf"
+      ],
+      "limits": null,
+      "sheet": "pdfAppearance"
+    },
+    {
       "id": "pdfZoom",
       "label": {
         "zh-CN": "缩放",
@@ -1604,7 +1710,7 @@ export const READER_SETTINGS_CATALOG = {
       ],
       "limits": [
         0.6,
-        2.4,
+        5.0,
         0.1
       ],
       "sheet": "pdfAppearance"
@@ -1959,6 +2065,48 @@ export const READER_SETTINGS_CATALOG = {
       "sheet": "turning"
     },
     {
+      "id": "pdfTurnSeconds",
+      "label": {
+        "zh-CN": "自动翻页间隔（秒）",
+        "en-US": "Page turn interval (s)"
+      },
+      "section": "turning",
+      "path": "pdf.turnSeconds",
+      "control": "PdfTurnSeconds",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "pdf"
+      ],
+      "limits": [
+        1,
+        120,
+        1
+      ],
+      "sheet": "turning"
+    },
+    {
+      "id": "pdfScrollSpeed",
+      "label": {
+        "zh-CN": "自动滚动速度（每秒像素）",
+        "en-US": "Scroll speed (px/s)"
+      },
+      "section": "turning",
+      "path": "pdf.scrollSpeed",
+      "control": "PdfScrollSpeed",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "pdf"
+      ],
+      "limits": [
+        5,
+        300,
+        1
+      ],
+      "sheet": "turning"
+    },
+    {
       "id": "comicBrightness",
       "label": {
         "zh-CN": "画面亮度（%）",
@@ -2205,6 +2353,40 @@ export const READER_SETTINGS_CATALOG = {
       "sheet": "layout"
     },
     {
+      "id": "pdfFlow",
+      "label": {
+        "zh-CN": "阅读方式",
+        "en-US": "Reading Mode"
+      },
+      "section": "layout",
+      "path": "pdf.flow",
+      "control": "PdfFlow",
+      "kind": "choice",
+      "options": "READER_PDF_FLOW_OPTIONS",
+      "formats": [
+        "pdf"
+      ],
+      "limits": null,
+      "sheet": "layout"
+    },
+    {
+      "id": "pdfLockHorizontal",
+      "label": {
+        "zh-CN": "锁定横向滚动",
+        "en-US": "Lock Horizontal Scrolling"
+      },
+      "section": "layout",
+      "path": "pdf.lockHorizontal",
+      "control": "PdfLockHorizontal",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "pdf"
+      ],
+      "limits": null,
+      "sheet": "layout"
+    },
+    {
       "id": "pdfFit",
       "label": {
         "zh-CN": "适配",
@@ -2241,8 +2423,8 @@ export const READER_SETTINGS_CATALOG = {
     {
       "id": "pdfCrop",
       "label": {
-        "zh-CN": "自动裁白边",
-        "en-US": "Auto Crop Margins"
+        "zh-CN": "页面裁边",
+        "en-US": "Crop Margins"
       },
       "section": "layout",
       "path": "pdf.cropMargins",
@@ -2253,6 +2435,90 @@ export const READER_SETTINGS_CATALOG = {
         "pdf"
       ],
       "limits": null,
+      "sheet": "layout"
+    },
+    {
+      "id": "pdfCropLeft",
+      "label": {
+        "zh-CN": "左侧裁边 (%)",
+        "en-US": "Crop Left (%)"
+      },
+      "section": "layout",
+      "path": "pdf.cropLeft",
+      "control": "PdfCrop",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "pdf"
+      ],
+      "limits": [
+        0,
+        40,
+        1
+      ],
+      "sheet": "layout"
+    },
+    {
+      "id": "pdfCropTop",
+      "label": {
+        "zh-CN": "上侧裁边 (%)",
+        "en-US": "Crop Top (%)"
+      },
+      "section": "layout",
+      "path": "pdf.cropTop",
+      "control": "PdfCrop",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "pdf"
+      ],
+      "limits": [
+        0,
+        40,
+        1
+      ],
+      "sheet": "layout"
+    },
+    {
+      "id": "pdfCropRight",
+      "label": {
+        "zh-CN": "右侧裁边 (%)",
+        "en-US": "Crop Right (%)"
+      },
+      "section": "layout",
+      "path": "pdf.cropRight",
+      "control": "PdfCrop",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "pdf"
+      ],
+      "limits": [
+        0,
+        40,
+        1
+      ],
+      "sheet": "layout"
+    },
+    {
+      "id": "pdfCropBottom",
+      "label": {
+        "zh-CN": "下侧裁边 (%)",
+        "en-US": "Crop Bottom (%)"
+      },
+      "section": "layout",
+      "path": "pdf.cropBottom",
+      "control": "PdfCrop",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "pdf"
+      ],
+      "limits": [
+        0,
+        40,
+        1
+      ],
       "sheet": "layout"
     },
     {
@@ -2899,6 +3165,8 @@ export function readerSettingValue(preferences: ReaderPreferences, id: ReaderSet
     case "comicPageWidth": return String(preferences.comic.pageWidth);
     case "comicZoom": return String(preferences.comic.zoom);
     case "pdfPageWidth": return String(preferences.pdf.pageWidth);
+    case "pdfPaper": return String(preferences.pdf.paper);
+    case "pdfPreserveColors": return String(preferences.pdf.preserveColors);
     case "pdfZoom": return String(preferences.pdf.zoom);
     case "progressStyle": return String(preferences.display.progressStyle);
     case "showClock": return String(preferences.display.showClock);
@@ -2919,6 +3187,8 @@ export function readerSettingValue(preferences: ReaderPreferences, id: ReaderSet
     case "comicTapLayout": return String(preferences.comic.tapLayout);
     case "comicTurnSeconds": return String(preferences.comic.turnSeconds);
     case "comicScrollSpeed": return String(preferences.comic.scrollSpeed);
+    case "pdfTurnSeconds": return String(preferences.pdf.turnSeconds);
+    case "pdfScrollSpeed": return String(preferences.pdf.scrollSpeed);
     case "comicBrightness": return String(preferences.comic.brightness);
     case "comicContrast": return String(preferences.comic.contrast);
     case "comicWhiteBalance": return String(preferences.comic.whiteBalance);
@@ -2933,9 +3203,15 @@ export function readerSettingValue(preferences: ReaderPreferences, id: ReaderSet
     case "comicTrimMargins": return String(preferences.comic.trimMargins);
     case "comicCoverSingle": return String(preferences.comic.coverSingle);
     case "comicPageGap": return String(preferences.comic.pageGap);
+    case "pdfFlow": return String(preferences.pdf.flow);
+    case "pdfLockHorizontal": return String(preferences.pdf.lockHorizontal);
     case "pdfFit": return String(preferences.pdf.fit);
     case "pdfRotation": return String(preferences.pdf.rotation);
     case "pdfCrop": return String(preferences.pdf.cropMargins);
+    case "pdfCropLeft": return String(preferences.pdf.cropLeft);
+    case "pdfCropTop": return String(preferences.pdf.cropTop);
+    case "pdfCropRight": return String(preferences.pdf.cropRight);
+    case "pdfCropBottom": return String(preferences.pdf.cropBottom);
     case "optimization": return String(preferences.epub.optimization.enabled);
     case "deduplicateIndent": return String(preferences.epub.optimization.deduplicateIndent);
     case "indentUnindented": return String(preferences.epub.optimization.indentUnindented);
@@ -2987,6 +3263,8 @@ export function changeReaderSetting(preferences: ReaderPreferences, id: ReaderSe
     case "comicPageWidth": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, pageWidth: Number(value) } });
     case "comicZoom": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, zoom: Number(value) } });
     case "pdfPageWidth": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, pageWidth: Number(value) } });
+    case "pdfPaper": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, paper: value } });
+    case "pdfPreserveColors": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, preserveColors: value === 'true' } });
     case "pdfZoom": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, zoom: Number(value) } });
     case "progressStyle": return normalizeReaderPreferences({ ...preferences, display: { ...preferences.display, progressStyle: value } });
     case "showClock": return normalizeReaderPreferences({ ...preferences, display: { ...preferences.display, showClock: value === 'true' } });
@@ -3007,6 +3285,8 @@ export function changeReaderSetting(preferences: ReaderPreferences, id: ReaderSe
     case "comicTapLayout": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, tapLayout: value } });
     case "comicTurnSeconds": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, turnSeconds: Number(value) } });
     case "comicScrollSpeed": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, scrollSpeed: Number(value) } });
+    case "pdfTurnSeconds": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, turnSeconds: Number(value) } });
+    case "pdfScrollSpeed": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, scrollSpeed: Number(value) } });
     case "comicBrightness": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, brightness: Number(value) } });
     case "comicContrast": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, contrast: Number(value) } });
     case "comicWhiteBalance": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, whiteBalance: value === 'true' } });
@@ -3021,9 +3301,15 @@ export function changeReaderSetting(preferences: ReaderPreferences, id: ReaderSe
     case "comicTrimMargins": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, trimMargins: value === 'true' } });
     case "comicCoverSingle": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, coverSingle: value === 'true' } });
     case "comicPageGap": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, pageGap: Number(value) } });
+    case "pdfFlow": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, flow: value } });
+    case "pdfLockHorizontal": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, lockHorizontal: value === 'true' } });
     case "pdfFit": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, fit: value } });
     case "pdfRotation": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, rotation: Number(value) } });
     case "pdfCrop": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, cropMargins: value } });
+    case "pdfCropLeft": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, cropLeft: Number(value) } });
+    case "pdfCropTop": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, cropTop: Number(value) } });
+    case "pdfCropRight": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, cropRight: Number(value) } });
+    case "pdfCropBottom": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, cropBottom: Number(value) } });
     case "optimization": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, optimization: { ...preferences.epub.optimization, enabled: value === 'true' } } });
     case "deduplicateIndent": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, optimization: { ...preferences.epub.optimization, deduplicateIndent: value === 'true' } } });
     case "indentUnindented": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, optimization: { ...preferences.epub.optimization, indentUnindented: value === 'true' } } });
@@ -3066,6 +3352,8 @@ export function readerSettingAvailability(id: ReaderSettingId, context: ReaderSe
   if (rules.wideViewport.includes(id as never) && !context.wideViewport) return { availability: 'temporarilyUnavailable', reason: 'narrowViewport' };
   if (rules.wakeLock.includes(id as never) && !context.wakeLockSupported) return { availability: 'notImplemented', reason: 'wakeLockUnavailable' };
   if (rules.zoom.includes(id as never) && !context.canZoom) return { availability: 'notImplemented', reason: 'zoomUnavailable' };
+  if (rules.tintedPdfPaper.includes(id as never) && context.preferences.pdf.paper === 'original') return { availability: 'notApplicable', reason: 'tintedPaperRequired' };
+  if (rules.manualPdfCrop.includes(id as never) && context.preferences.pdf.cropMargins !== 'manual') return { availability: 'notApplicable', reason: 'manualCropRequired' };
   if (rules.paginatedReflowable.includes(id as never) && context.preferences.epub.flow === 'scrolled') return { availability: 'temporarilyUnavailable', reason: 'scrollingMode' };
   if (rules.horizontalWritingMode.includes(id as never) && context.preferences.epub.writingMode === 'vertical') return { availability: 'temporarilyUnavailable', reason: 'verticalWritingMode' };
   if (rules.paginatedComic.includes(id as never) && context.preferences.comic.flow === 'scrolled') return { availability: 'temporarilyUnavailable', reason: 'scrollingMode' };

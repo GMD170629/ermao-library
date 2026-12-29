@@ -211,12 +211,12 @@ struct IosReaderAnnotationEditor: View {
                     Button(role: .destructive) { delete = true } label: { Label("reader.notes.delete", systemImage: "trash") }
                         .accessibilityLabel(Text("reader.notes.remove"))
                 }
-                if draft.noteID != nil && !dirty && !changed {
-                    let current = draft.value.anchor.edition == tools.edition
+                if let id = draft.noteID, !dirty && !changed {
+                    let current = draft.value.anchor.edition == tools.edition && tools.pdf?.boxes(for: draft.value).isEmpty != true
                     Button(LocalizedStringKey(current ? "reader.notes.go" : "reader.notes.locate"),
                            systemImage: current ? "book" : "magnifyingglass") {
                         Task {
-                            if await tools.preview(draft.value) {
+                            if await tools.preview(draft.value, id: id) {
                                 tools.editor = nil
                             } else {
                                 tools.search(IosReaderQuery(keyword: draft.value.quote), immediate: true)

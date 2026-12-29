@@ -1,7 +1,6 @@
 import type { ReaderPositionReport } from '@shuku/reader-core';
 import { samePublicationResource } from './adapters/readium-navigation';
 import { parseReaderV5PositionReport, readerPositionDigest } from '../../../lib/reader/v5-wire';
-import type { comicPageResolver } from './adapters/comic-locator';
 
 export type ReaderBookmark = {
   id: string;
@@ -10,14 +9,27 @@ export type ReaderBookmark = {
   createdAt: string;
 };
 
-export type ComicBookmarkResolver = ReturnType<typeof comicPageResolver>;
+export type BookmarkPageResolver = (position: ReaderPositionReport) => {
+  pageIndex: number; bookmarkId: string; preserveId?: boolean;
+} | null;
+
+export function customPageBookmarkName(label: string, pageIndex: number) {
+  if (label.trim() === String(pageIndex + 1)) return '';
+  return /^(?:第\s*\d+(?:\s*\/\s*\d+)?\s*页|Page\s+\d+(?:\s*(?:\/|of)\s*\d+)?)$/i.test(label.trim()) ? '' : label;
+}
+
+export function bookmarkKey(entry: ReaderBookmark, resolvePage?: BookmarkPageResolver) {
+  const page = resolvePage?.(entry.position);
+  // Local edits to PDF pages must not claim the wire ID of an unrelated record.
+  return page?.preserveId ? 'page:' + page.bookmarkId : page?.bookmarkId ?? entry.id;
+}
 
 export function readerBookmarkStorageKey(userId: string, resourceId: string, assetId?: string, revision?: string | null) {
   const key = ['shuku', 'reader-bookmarks', 'v5', userId, resourceId].join(':');
   return revision ? [key, assetId ?? '', revision].join(':') : key;
 }
 
-export function readerBookmarkId(position: ReaderPositionReport | null | undefined, resolvePage?: ComicBookmarkResolver) {
+export function readerBookmarkId(position: ReaderPositionReport | null | undefined, resolvePage?: BookmarkPageResolver) {
   if (position && resolvePage) return resolvePage(position)?.bookmarkId ?? null;
   const parsed = parseReaderV5PositionReport(position);
   return parsed ? readerPositionDigest(parsed) : null;
@@ -78,17 +90,27 @@ export function readBookmarkState(raw: string | null): ReaderBookmarkState {
   throw new Error('INVALID_BOOKMARK_STATE');
 }
 
-export function normalizeReaderBookmarks(bookmarks: ReaderBookmark[], resolvePage?: ComicBookmarkResolver) {
+export function normalizeReaderBookmarks(bookmarks: ReaderBookmark[], resolvePage?: BookmarkPageResolver) {
   const merged = new Map<string, ReaderBookmark>();
   const order = new Map<string, number>();
   for (const bookmark of bookmarks) {
     const page = resolvePage?.(bookmark.position);
     // Preserve an unresolvable old entry so the reader can report a failed jump or remove it.
     const id = page?.bookmarkId ?? bookmark.id;
-    const previous = merged.get(id);
-    if (previous && Date.parse(previous.createdAt) >= Date.parse(bookmark.createdAt)) continue;
-    merged.set(id, id === bookmark.id ? bookmark : { ...bookmark, id });
-    order.set(id, resolvePage ? page?.pageIndex ?? Infinity : bookmark.position.presentation.displayPercent);
+    // An opaque legacy ID can equal the canonical key of an unrelated page.
+    const mergeKey = page ? 'page:' + id : 'id:' + id;
+    const previous = merged.get(mergeKey);
+    if (previous) {
+      const dateOrder = Date.parse(previous.createdAt) - Date.parse(bookmark.createdAt);
+      if (page?.preserveId) {
+        const previousNamed = !!customPageBookmarkName(previous.label, page.pageIndex);
+        const currentNamed = !!customPageBookmarkName(bookmark.label, page.pageIndex);
+        if (previousNamed !== currentNamed ? previousNamed : (dateOrder > 0 || (!dateOrder && previous.id <= bookmark.id))) continue;
+      } else if (dateOrder >= 0) continue;
+    }
+    const entry = id === bookmark.id || page?.preserveId ? bookmark : { ...bookmark, id };
+    merged.set(mergeKey, entry);
+    order.set(entry.id, resolvePage ? page?.pageIndex ?? Infinity : bookmark.position.presentation.displayPercent);
   }
   return [...merged.values()].sort((left, right) => (
     (order.get(left.id) ?? 0) - (order.get(right.id) ?? 0)
@@ -97,13 +119,14 @@ export function normalizeReaderBookmarks(bookmarks: ReaderBookmark[], resolvePag
   ));
 }
 
-export function toggleReaderBookmark(bookmarks: ReaderBookmark[], next: Omit<ReaderBookmark, 'id'>, resolvePage?: ComicBookmarkResolver) {
+export function toggleReaderBookmark(bookmarks: ReaderBookmark[], next: Omit<ReaderBookmark, 'id'>, resolvePage?: BookmarkPageResolver) {
   const id = readerBookmarkId(next.position, resolvePage);
   if (!id) return bookmarks;
-  const existing = bookmarks.find((bookmark) => (resolvePage ? bookmark.id : readerBookmarkId(bookmark.position)) === id);
+  const existing = bookmarks.find((bookmark) => readerBookmarkId(bookmark.position, resolvePage) === id);
   if (existing) {
     return removeReaderBookmark(bookmarks, existing.id);
   }
+  if (bookmarks.some((entry) => entry.id === id)) return bookmarks;
   return [...bookmarks, { ...next, id }];
 }
 

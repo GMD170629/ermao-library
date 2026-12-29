@@ -255,25 +255,14 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
     }
 
     func runAutomatic() async {
-        var last = CACurrentMediaTime()
-        while auto == .running, !Task.isCancelled, phase == .reading, let navigator {
-            do { try await Task.sleep(nanoseconds: scrolling ? 16_666_667 : 50_000_000) }
-            catch { return }
-            guard auto == .running, !Task.isCancelled else { return }
-            let now = CACurrentMediaTime()
-            defer { last = now }
-            if switchingVolume { turnClock.pause(); continue }
-            if navigator.currentPageFailed { stop(); return }
-            guard navigator.readyForAutomaticReading else { turnClock.pause(); continue }
-            if scrolling {
-                let distance = CGFloat(now - last) * CGFloat(speed)
-                if !navigator.scrollAutomatically(distance: distance), !turnVolume(forward: true) { stop(); return }
-            } else if turnClock.begin(index: Int32(pageIndex), seconds: Int32(preferences.comicTurnSeconds)) == 0 {
-                turnClock.reset()
-                let moved = await navigator.goForward(animated: preferences.comicPageTurnAnimation == "slide")
-                guard !Task.isCancelled, auto == .running else { return }
-                if !moved { stop(); return }
-            }
+        await runPageTimer(clock: turnClock) {
+            guard phase == .reading, let navigator, !switchingVolume else { return nil }
+            if navigator.currentPageFailed { stop(); return nil }
+            return navigator.readyForAutomaticReading ? pageIndex : nil
+        } advance: { distance in
+            guard let navigator else { return false }
+            if let distance { return navigator.scrollAutomatically(distance: distance) || turnVolume(forward: true) }
+            return await navigator.goForward(animated: preferences.comicPageTurnAnimation == "slide")
         }
     }
 

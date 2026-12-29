@@ -19,7 +19,14 @@ Run `scripts/configure-android.sh <pdfium-checkout> <output-root>` on Linux for 
 architecture. For iOS, run `bash scripts/install-ios-release.sh` on macOS. The iOS installer uses
 the pinned `bblanchon/pdfium-binaries` physical-device arm64 release, verifies its SHA-256, requires
 the binary's iOS 17.0 minimum deployment target, and compiles only the repository-owned Range
-adapter. It does not build PDFium from source and does not package Simulator slices.
+adapter and text extraction wrapper. It does not build PDFium from source and does not package
+Simulator slices.
+
+Xcode links the two local XCFrameworks directly. From this directory, rerun
+`bash scripts/install-ios-release.sh` after updating the iOS wrapper sources or headers, including
+when upgrading from a build without `shuku_pdfium_page_text`. The script stages both frameworks
+against the pinned device release before replacing the local artifacts. To check the text entry
+point, run `xcrun nm -gU artifacts/ios/ShukuPdfium.xcframework/ios-arm64/libShukuPdfium.a | grep _shuku_pdfium_page_text`.
 
 Run `python3 scripts/verify-lock.py --platform android` to validate the accepted Android AAR, its
 three source JNI libraries, hash, size and license bundle. After the iOS package and physical-device

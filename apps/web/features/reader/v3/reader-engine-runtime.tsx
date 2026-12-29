@@ -5,24 +5,29 @@ import {
   READER_SAFETY_ERROR_CODE as SAFETY_ERROR,
   type ReaderAdapter,
   type ReaderCommand,
+  type ReaderPdfView,
   type ReaderPreferences,
   type ReaderPositionReport
 } from '@shuku/reader-core';
 import { ReaderActionSheet } from '../ui/reader-action-sheet';
-import { LoaderCircle, LockKeyhole, RotateCcw, X } from 'lucide-react';
+import { BookOpen, Library, LoaderCircle, LockKeyhole, RotateCcw, X } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { useReaderVolumes, useVolumeSequence } from './use-reader-volumes';
 import type { VolumeTurn } from './reader-volume-order';
 import { useReaderJourney, type ReaderJourneyControls } from './use-reader-journey';
 import { readerSpeech } from './reader-speech';
+import type { TextAnchor } from './notebook';
 import type { ReadiumWebReaderAdapter } from './adapters/readium-adapter';
+import type { PdfReaderAdapter } from './adapters/pdf-adapter';
 import { useSyncExternalStore, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ReaderShell, type ReaderControls, type ReaderNavigationItem, type ReaderShellEvents, type ReaderResourceNavigation } from '../reader-shell';
 import type { ReaderBootstrap } from './api';
 import { pdfChapterTargets } from './direct-page-target';
 import { useReaderNotebook } from './use-reader-notebook';
 import { useReaderBookmarks } from './use-reader-bookmarks';
-import { readerBookmarkId, removeReaderBookmark, toggleReaderBookmark, type ReaderBookmark } from './bookmarks';
+import { browserPdfView } from './adapters/pdf-view-storage';
+import { pdfBookmarkPage } from './adapters/pdf-locator';
+import { customPageBookmarkName, readerBookmarkId, removeReaderBookmark, toggleReaderBookmark, type ReaderBookmark } from './bookmarks';
 import type { ComicReaderAdapter } from './adapters/comic-adapter';
 import { IMAGE_BOOK_TEMPLATE, type ImageBook } from './adapters/image-book';
 import { comicPageResolver } from './adapters/comic-locator';
@@ -58,6 +63,8 @@ type ReaderEngineRuntimeProps = {
   onPositionChange: (position: ReaderPositionReport, subsequent?: string) => void;
   onBack: () => void;
   onRetry: () => void;
+  onStartOver: () => void;
+  onPdfViewChange: (settings: ReaderPreferences['pdf']) => void;
   onSelectResource: (resourceId: string, pageIndex?: number, chapterKey?: string, turn?: VolumeTurn) => void;
   onIndexProgress: (progress: { completed: number; total: number; percent: number } | null) => void;
   onOriginalProgress: (progress: OriginalDownloadProgress | null) => void;
@@ -68,6 +75,11 @@ type ReaderEngineRuntimeProps = {
   externalNavigation?: { id: number; position: ReaderPositionReport } | null;
   onExternalNavigationResult?: (id: number, accepted: boolean) => void;
 };
+
+function hasPdfPages(reader: ReaderAdapter | null): reader is PdfReaderAdapter {
+  return !!reader && 'capturePdfView' in reader && typeof reader.capturePdfView === 'function'
+    && 'renderThumbnail' in reader && typeof reader.renderThumbnail === 'function';
+}
 
 type PasswordCapableAdapter = ReaderAdapter & { providePassword: (password: string | null) => boolean };
 
@@ -180,6 +192,8 @@ export function ReaderEngineRuntime({
   onPositionChange,
   onBack,
   onRetry,
+  onStartOver,
+  onPdfViewChange,
   onSelectResource,
   onIndexProgress,
   onOriginalProgress,
@@ -209,12 +223,15 @@ export function ReaderEngineRuntime({
     useReaderJourney(bootstrap, readium, recordPosition, setSpeechNotice, Boolean(requestedNote));
   const noteRef = useRef(beginNote);
   noteRef.current = beginNote;
+  const storageWarning = useRef(onStorageWarning);
+  storageWarning.current = onStorageWarning;
   useEffect(() => { onExploring?.(Boolean(visit.origin || footnote)); }, [onExploring, visit.origin, footnote]);
   const [adapter, setAdapter] = useState<ReaderAdapter | null>(null);
   const comicScope = useMemo(() => ({ bookId: bootstrap.resource.bookId, resourceId: bootstrap.resource.id }),
     [bootstrap.resource.bookId, bootstrap.resource.id]);
   const [initialSingles] = useState(() => bootstrap.readerType === 'comic' ? readComicSinglePages(bootstrap.userId, comicScope) : []);
-  const resolvePage = useMemo(() => bootstrap.readerType === 'comic' ? comicPageResolver(bootstrap.pages) : undefined,
+  const resolvePage = useMemo(() => bootstrap.readerType === 'comic' ? comicPageResolver(bootstrap.pages)
+    : undefined,
     [bootstrap.readerType, bootstrap.pages]);
   const [singlePages, setSinglePages] = useState(initialSingles);
   const [initialGuide] = useState(() => bootstrap.readerType === 'comic' ? readComicGuide(bootstrap.userId, comicScope) : undefined);
@@ -365,11 +382,12 @@ export function ReaderEngineRuntime({
         if (!pdfAsset || pdfAsset.sizeBytes <= 0) throw new Error('PDF_INVALID');
         created = adapterModule.createPdfAdapter({
           container,
-          rangeAccess: {
-            url: pdfAsset.url,
-            length: pdfAsset.sizeBytes,
-
-          }
+          rangeAccess: { url: pdfAsset.url, length: pdfAsset.sizeBytes },
+          assetId: pdfAsset.id,
+          publicationTitle: bootstrap.book.title,
+          viewStorage: browserPdfView(bootstrap.userId, bootstrap.book.id, bootstrap.resource.id, pdfAsset.id,
+            () => { if (active) storageWarning.current(i18nAttribute('本机阅读设置保存失败')); }),
+          onPdfViewChange
         });
       }
       if (!active) {
@@ -392,7 +410,7 @@ export function ReaderEngineRuntime({
       if (created) void created.dispose();
       container.replaceChildren();
     };
-  }, [bootstrap, container, onOriginalProgress, journey, i18nAttribute, resolvePage, initialSingles, initialGuide]);
+  }, [bootstrap, container, onOriginalProgress, journey, i18nAttribute, resolvePage, initialSingles, initialGuide, onPdfViewChange]);
 
   const session = useReaderSession({
     adapter,
@@ -413,14 +431,22 @@ export function ReaderEngineRuntime({
     }
   });
   const ready = session.state.lifecycle === 'ready';
+  const pdfRevision = bootstrap.readerType === 'pdf' && adapter &&
+    'assetRevision' in adapter && typeof adapter.assetRevision === 'string' ? adapter.assetRevision : undefined;
+  const pdfPageCount = session.state.totalPages ?? bootstrap.resource.pageCount;
+  const bookmarkPage = useMemo(() => bootstrap.readerType === 'pdf'
+    ? (report: ReaderPositionReport) => pdfBookmarkPage(report, pdfPageCount)
+    : resolvePage, [bootstrap.readerType, pdfPageCount, resolvePage]);
   const { bookmarks: rawBookmarks, persistBookmarks, status: bookmarkStatus, undoBookmark, retryBookmarks } = useReaderBookmarks(
-    bootstrap, bootstrap.readerType !== 'reflowable' || ready, readium?.supportsBookmark, resolvePage
+    bootstrap, bootstrap.readerType === 'comic' || ready, readium?.supportsBookmark, bookmarkPage, pdfRevision
   );
   useEffect(() => {
     if (!ready || !originalReady) return;
     return watchReaderAssets(setOfflineReady);
   }, [originalReady, ready]);
-  const speechAvailable = ready && readium?.supportsSpeech && !visit.origin;
+  const pdf = bootstrap.readerType === 'pdf' && hasPdfPages(adapter) ? adapter : null;
+  const speaker = readium ?? pdf;
+  const speechAvailable = ready && speaker?.supportsSpeech && !visit.origin;
   useEffect(() => {
     if (ready && !preparing && bootstrap.initialPosition) remember(bootstrap.initialPosition);
   }, [ready, preparing, bootstrap.initialPosition, remember]);
@@ -461,6 +487,18 @@ export function ReaderEngineRuntime({
           }
         }
       } : undefined;
+  const sessionNavigate = session.navigate;
+  const beginSpeech = useCallback((selection?: TextAnchor) => {
+    setSpeechNotice('');
+    const identity = {
+      userId: bootstrap.userId, resourceId: bootstrap.resource.id, save: onPositionChange,
+      namespace: browserPublicationNamespace(bootstrap.userId, currentAuthorizationVersion(bootstrap.userId))
+    };
+    if (pdf) {
+      pdf.startSpeech(identity, (command, signal) =>
+        sessionNavigate(async (perform) => !signal.aborted && perform(command)), selection);
+    } else readium?.startSpeech(identity);
+  }, [bootstrap.userId, bootstrap.resource.id, onPositionChange, pdf, readium, sessionNavigate]);
   const toggleSpeech = useCallback(() => {
     if (journey.state.origin) return;
     if (speech?.status === 'paused') readerSpeech.resume();
@@ -469,61 +507,78 @@ export function ReaderEngineRuntime({
         readerSpeech.stop();
         if (speech.status === 'playing' && session.state.position) onPositionChange(session.state.position);
       } else readerSpeech.cancelRequest(bootstrap.resource.id, bootstrap.userId);
-    } else readium?.startSpeech({
-      userId: bootstrap.userId, resourceId: bootstrap.resource.id, save: onPositionChange,
-      namespace: browserPublicationNamespace(bootstrap.userId, currentAuthorizationVersion(bootstrap.userId))
-    });
-  }, [journey, speech, readium, bootstrap.userId, bootstrap.resource.id, onPositionChange, session.state.position]);
+    } else beginSpeech();
+  }, [journey, speech, beginSpeech, bootstrap.userId, bootstrap.resource.id, onPositionChange, session.state.position]);
 
   useEffect(() => {
     if (readerSpeech.current()?.userId === bootstrap.userId) readerSpeech.configure(preferences.speech);
   }, [bootstrap.userId, preferences.speech]);
   const readAloud = useSearchParams().get('readAloud');
   useEffect(() => {
-    if (!ready || !readium || !readerSpeech.consumeLaunch(bootstrap.userId, bootstrap.resource.id, readAloud)) return;
+    if (!ready || !speaker || !readerSpeech.consumeLaunch(bootstrap.userId, bootstrap.resource.id, readAloud)) return;
     if (!speechAvailable) setSpeechNotice(i18nAttribute('这本书不支持朗读'));
     else if (!speech || speech.status === 'paused' || speech.status === 'failed') toggleSpeech();
-  }, [ready, readium, readAloud, speech, speechAvailable, toggleSpeech, bootstrap.userId, bootstrap.resource.id, i18nAttribute]);
+  }, [ready, speaker, readAloud, speech, speechAvailable, toggleSpeech, bootstrap.userId, bootstrap.resource.id, i18nAttribute]);
 
   const spokenPosition = speech?.status === 'failed' ? undefined : speech?.position;
   useEffect(() => {
-    if (!ready || !readium) return;
-    void readium.showSpeech(spokenPosition).catch((error) => console.error('Reader speech navigation failed', error));
-  }, [ready, readium, spokenPosition]);
+    if (!ready || !speaker) return;
+    void speaker.showSpeech(spokenPosition).catch((error) => console.error('Reader speech navigation failed', error));
+  }, [ready, speaker, spokenPosition]);
   useEffect(() => {
     if (!speech?.problem) return;
     const messages = {
       unsupported: i18nAttribute('当前浏览器不支持朗读'),
-      voice: i18nAttribute('所选音色不可用，请在听书设置中重新选择'),
-      content: i18nAttribute('无法从当前页面起听，请翻到有正文的页面再试'),
+      voice: pdf ? i18nAttribute('没有可用的本机音色，请安装或选择本机音色') : i18nAttribute('所选音色不可用，请在听书设置中重新选择'),
+      content: pdf ? i18nAttribute('本页没有可朗读的文字，可手动识别页面') : i18nAttribute('无法从当前页面起听，请翻到有正文的页面再试'),
       engine: i18nAttribute('朗读失败，请重试')
     };
     setSpeechNotice(messages[speech.problem]);
-  }, [speech?.problem, i18nAttribute]);
+  }, [speech?.problem, i18nAttribute, pdf]);
   useEffect(() => {
     if (!speechNotice) return;
     const timer = window.setTimeout(() => setSpeechNotice(''), 3500);
     return () => window.clearTimeout(timer);
   }, [speechNotice]);
 
-  const sessionNavigate = session.navigate;
   const sessionExecute = session.execute;
+  // Only an accepted explicit seek gets a return destination. Previews, scrolling and
+  // remote progress never enter this history or export the viewport to the server.
+  const [pdfOrigin, setPdfOrigin] = useState<{ reader: PdfReaderAdapter; view: ReaderPdfView } | null>(null);
+  const pdfReturn = pdfOrigin?.reader === pdf ? pdfOrigin.view : null;
+  const pdfThumbnail = useMemo(() => pdf?.renderThumbnail.bind(pdf), [pdf]);
   const jump = useCallback<ReaderJourneyControls['move']>((kind, command) => move(sessionNavigate, kind, command), [move, sessionNavigate]);
-  const execute = useCallback((command: ReaderCommand) => {
+  const execute = useCallback((command: ReaderCommand, search?: 'first' | 'step') => {
     if (command.type === 'next' || command.type === 'previous' || command.type === 'retry') {
       journey.userMoved();
       return sessionExecute(command);
     }
+    if (pdf && (command.type === 'go-to-index' || command.type === 'go-to-progress' || command.type === 'go-to-position')) {
+      return sessionNavigate(async (perform) => {
+        const from = pdf.capturePdfView();
+        const accepted = await perform(command);
+        if (accepted) {
+          if (command.type === 'go-to-index' && command.pdfView) setPdfOrigin(null);
+          // An accepted seek may land on a retry placeholder with no rendered viewport yet.
+          else if (from && (search === 'first' || pdf.capturePdfView()?.page !== from.page)) {
+            // Stepping through matches is one visit, including a first hit on the current page.
+            setPdfOrigin(current => search === 'step' && current?.reader === pdf ? current : { reader: pdf, view: from });
+          }
+        }
+        return accepted;
+      });
+    }
     if (!readium) return sessionExecute(command);
     if (command.type === 'go-to-progress' || command.type === 'go-to-index') return jump('seek', command);
     return jump(command.type === 'go-to-href' ? 'chapter' : 'jump', command);
-  }, [sessionExecute, jump, readium, journey]);
+  }, [sessionExecute, sessionNavigate, jump, readium, journey, pdf]);
   executeRef.current = execute;
   const navigation: ReaderJourneyControls | undefined = ready && readium?.reflowable ? {
     state: visit, getSnapshot: journey.getSnapshot, dismissReturn: journey.dismissReturn, visited, directory: readium.contents, move: jump, commit,
     footnote, closeNote, openNote: (href, whole) => readium.openLink(href, true, whole)
   } : undefined;
-  const notebook = useReaderNotebook(bootstrap, Boolean(navigation));
+  const textReader = (navigation && readium) || (ready && pdf);
+  const notebook = useReaderNotebook(bootstrap, Boolean(textReader));
   const interactionBlocked = preparing || !adapter
     || session.state.lifecycle === 'bootstrapping'
     || session.state.lifecycle === 'loading'
@@ -532,12 +587,17 @@ export function ReaderEngineRuntime({
     || session.state.phase === 'generating-pagination'
     || Boolean(passwordReason);
   interactionBlockedRef.current = interactionBlocked;
-  const horizontalPaging = isReaderInteractiveAdapter(adapter)
+  const horizontalPaging = pdf && effectivePreferences.pdf.flow === 'continuous' ? 'none' : isReaderInteractiveAdapter(adapter)
     ? adapter.getInteractionPolicy().horizontalPaging
     : 'shell-discrete';
 
   useEffect(() => {
-    if (session.state.lifecycle === 'error' || adapterLoadErrorCode) { onReady(false); return; }
+    if (session.state.lifecycle === 'error' || adapterLoadErrorCode) {
+      // A fatal PDF error can originate from a thumbnail, outside the visible reading window.
+      if (bootstrap.readerType === 'pdf') shellEventsRef.current?.enterImmersive();
+      onReady(false);
+      return;
+    }
     if (!ready) return;
     if (!preparing || !adapter || !('automaticState' in adapter)) { onReady(true, readium?.currentPosition ?? session.state.position); return; }
     // Comic metadata arrives before the visible images. Keep the current reader
@@ -550,7 +610,7 @@ export function ReaderEngineRuntime({
     };
     check();
     return () => cancelAnimationFrame(frame);
-  }, [adapter, adapterLoadErrorCode, onReady, preparing, ready, readium, session.state.lifecycle, session.state.position]);
+  }, [adapter, adapterLoadErrorCode, bootstrap.readerType, onReady, preparing, ready, readium, session.state.lifecycle, session.state.position]);
 
   useEffect(() => {
     if (!externalNavigation || session.state.lifecycle !== 'ready') return;
@@ -577,16 +637,16 @@ export function ReaderEngineRuntime({
   const bookmarkPosition = useMemo(() => currentPosition && ready && readium?.reflowable
     ? readium.bookmarkPosition(currentPosition) : currentPosition, [ready, readium, currentPosition]);
   const existingBookmark = useMemo(() => {
-    const currentId = readerBookmarkId(currentPosition, resolvePage);
-    const sentenceId = readerBookmarkId(bookmarkPosition, resolvePage);
+    const currentId = readerBookmarkId(currentPosition, bookmarkPage);
+    const sentenceId = readerBookmarkId(bookmarkPosition, bookmarkPage);
     const here = currentPosition?.presentation;
     return rawBookmarks.find(({ position }) => {
-      const id = readerBookmarkId(position, resolvePage);
+      const id = readerBookmarkId(position, bookmarkPage);
       return (id !== null && (id === currentId || id === sentenceId)) || (readium?.reflowable && here?.currentHref &&
         here.currentHref.split('#')[0] === position.presentation.currentHref?.split('#')[0] &&
         Math.abs(here.totalProgression - position.presentation.totalProgression) < 0.0001);
     });
-  }, [bookmarkPosition, rawBookmarks, currentPosition, readium, resolvePage]);
+  }, [bookmarkPosition, rawBookmarks, currentPosition, readium, bookmarkPage]);
   const currentPercent = currentPosition?.presentation.displayPercent
     ?? (session.state.location ? session.state.percent : bootstrap.progressPercent);
   const progress = locationProgress(session.state.location ?? bootstrap.initialLocation, currentPercent, totalHint);
@@ -628,15 +688,15 @@ export function ReaderEngineRuntime({
     return bootstrapNavigationItems(bootstrap, totalHint);
   }, [bootstrap, session.state.navigationItems, totalHint]);
   const bookmarks = useMemo(() => rawBookmarks.map((entry) => {
-    const page = resolvePage?.(entry.position);
+    const page = bookmarkPage?.(entry.position);
     if (!page) return entry;
     const pageLabel = i18nAttribute('第 {value0} 页', { value0: page.pageIndex + 1 });
-    const name = /^(?:第\s*\d+\s*页|Page\s+\d+)$/i.test(entry.label) ? '' : entry.label;
-    return { ...entry, label: pageLabel, comicName: name, comicIndex: page.pageIndex };
-  }), [rawBookmarks, i18nAttribute, resolvePage]);
+    const name = customPageBookmarkName(entry.label, page.pageIndex);
+    return { ...entry, label: pageLabel, pageName: name, pageIndex: page.pageIndex };
+  }), [rawBookmarks, i18nAttribute, bookmarkPage]);
 
   const currentBookmarkLabel = useMemo(() => {
-    if (currentLocation?.kind === 'comic') {
+    if (currentLocation?.kind === 'comic' || currentLocation?.kind === 'pdf') {
       return i18nAttribute('第 {value0} 页', { value0: currentLocation.pageIndex + 1 });
     }
     if (currentLocation?.kind !== 'reflowable') return progress.label;
@@ -647,13 +707,13 @@ export function ReaderEngineRuntime({
 
   const toggleCurrentBookmark = useCallback(() => {
     if (!bookmarkPosition) return false;
-    return persistBookmarks((current) => existingBookmark ? removeReaderBookmark(current, existingBookmark.id)
+    return persistBookmarks((current) => existingBookmark && !bookmarkPage ? removeReaderBookmark(current, existingBookmark.id)
       : toggleReaderBookmark(current, {
         position: bookmarkPosition,
         label: currentBookmarkLabel,
         createdAt: new Date().toISOString()
-      }, resolvePage));
-  }, [currentBookmarkLabel, bookmarkPosition, existingBookmark, persistBookmarks, resolvePage]);
+      }, bookmarkPage));
+  }, [currentBookmarkLabel, bookmarkPosition, existingBookmark, persistBookmarks, bookmarkPage]);
 
   const removeBookmark = useCallback((id: string) => {
     return persistBookmarks((current) => removeReaderBookmark(current, id));
@@ -666,13 +726,18 @@ export function ReaderEngineRuntime({
   }, [execute, readium, jump]);
 
   const controls: ReaderControls = useMemo(() => ({
+    pdfThumbnail,
+    pdfReturn: pdfReturn ? {
+      page: pdfReturn.page,
+      go: () => execute({ type: 'go-to-index', index: pdfReturn.page, pdfView: pdfReturn })
+    } : undefined,
     zoomAt: adapter && 'zoomAt' in adapter && typeof adapter.zoomAt === 'function' ? adapter.zoomAt.bind(adapter) : undefined,
     next: () => execute({ type: 'next' }),
     prev: () => execute({ type: 'previous' }),
     jumpToProgress: (percent) => execute({ type: 'go-to-progress', progression: Math.max(0, Math.min(1, percent / 100)) }),
     jumpToHref: (href) => execute({ type: 'go-to-href', href }),
     jumpToIndex: (index) => execute({ type: 'go-to-index', index })
-  }), [execute, adapter]);
+  }), [execute, adapter, pdfThumbnail, pdfReturn]);
 
   const resourceNavigation: ReaderResourceNavigation = useMemo(() => ({
     markedPages: new Set(bookmarks.flatMap((entry) => {
@@ -722,7 +787,7 @@ export function ReaderEngineRuntime({
       userId={bootstrap.userId}
       offlineReady={ready && bootstrap.readerType === 'reflowable' ? offlineReady : undefined}
       speechNotice={speechNotice}
-      speech={speechAvailable ? { status: speech?.status, toggle: toggleSpeech } : undefined}
+      speech={speechAvailable ? { status: speech?.status, toggle: toggleSpeech, pause: readerSpeech.pause, stop: readerSpeech.stop } : undefined}
       readerType={bootstrap.readerType}
       progress={progress}
       progressExtra={progressExtra}
@@ -749,8 +814,10 @@ export function ReaderEngineRuntime({
       navigationItems={items}
       journey={navigation}
       resourceNavigation={volumes ? { ...resourceNavigation, volumes } : resourceNavigation}
-      textTools={navigation && readium ? {
-        reader: readium, notebook, title: bootstrap.book.title, author: bootstrap.book.author, requestedNote
+      textTools={textReader ? {
+        reader: textReader, notebook, title: bootstrap.book.title, author: bootstrap.book.author, requestedNote,
+        visitPdf: pdf ? (position, search) => execute({ type: 'go-to-position', position }, search) : undefined,
+        speakSelection: pdf && speechAvailable ? beginSpeech : undefined
       } : undefined}
       bookmarkActive={Boolean(existingBookmark)}
       currentBookmarkId={existingBookmark?.id}
@@ -840,11 +907,11 @@ export function ReaderEngineRuntime({
                     readerErrorMessage(session.state.error?.code ?? adapterLoadErrorCode, i18nAttribute)
                       || i18nAttribute("请检查网络或文件是否仍然存在。")
                   }</p>
-                  <div className="mt-4 grid grid-cols-2 gap-2">
-                    <button type="button" onClick={onBack} className="min-h-11 rounded-xl bg-white/10 px-3 text-sm">{
-                      i18nAttribute("返回书库")
-                    }</button>
-                    <button type="button" onClick={onRetry} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 text-sm"><RotateCcw size={16} />{session.state.error?.code === COMIC_RESOURCE_CHANGED ? i18nAttribute('刷新卷册') : i18nAttribute('重试')}</button>
+                  <div className="reader-action-row mt-4 [--shuku-reader-accent:white] [--visual-reader-text-primary:white]">
+                    <button type="button" onClick={onBack}><Library/>{i18nAttribute("返回书库")}</button>
+                    {bootstrap.readerType === 'pdf' && session.state.error?.code === 'LOCATION_RESTORE_FAILED' &&
+                      <button type="button" onClick={onStartOver}><BookOpen/>{i18nAttribute('从头阅读')}</button>}
+                    <button type="button" onClick={onRetry}><RotateCcw/>{session.state.error?.code === COMIC_RESOURCE_CHANGED ? i18nAttribute('刷新卷册') : i18nAttribute('重试')}</button>
                   </div>
                 </div>
               </div>

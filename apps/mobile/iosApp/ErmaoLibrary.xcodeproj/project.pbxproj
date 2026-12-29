@@ -139,6 +139,11 @@
 		B18700000000000000000187 /* PdfReaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18700000000000000000187 /* PdfReaderTests.swift */; };
 		B18900000000000000000189 /* IosPdfiumDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18900000000000000000189 /* IosPdfiumDocument.swift */; };
 		B19000000000000000000190 /* IosPdfiumNavigator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F19000000000000000000190 /* IosPdfiumNavigator.swift */; };
+		B7B9CAF2AD1067FB9F170E4B /* IosPdfTextActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7B9CAF2AD1067FB9F170E4B /* IosPdfTextActions.swift */; };
+		B7964C7B9A5B9FE1C80B0C39 /* IosPdfSpeech.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7964C7B9A5B9FE1C80B0C39 /* IosPdfSpeech.swift */; };
+		B9D75617FA571B8AD54C43F8 /* IosPdfTextOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9D75617FA571B8AD54C43F8 /* IosPdfTextOverlay.swift */; };
+		B6FD5E56029BA41DF9F2010B /* IosPdfPageFinder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6FD5E56029BA41DF9F2010B /* IosPdfPageFinder.swift */; };
+		B6FD5E56029BA41DF9F2010A /* IosPdfiumStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6FD5E56029BA41DF9F2010A /* IosPdfiumStrip.swift */; };
 		B19200000000000000000192 /* IosReaderPrivateContentCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = F19200000000000000000192 /* IosReaderPrivateContentCache.swift */; };
 		B19500000000000000000195 /* IosFb2PublicationFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = F19400000000000000000194 /* IosFb2PublicationFactory.swift */; };
 		B19600000000000000000196 /* IosImageDirectoryPublicationFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = F19600000000000000000196 /* IosImageDirectoryPublicationFactory.swift */; };
@@ -380,6 +385,11 @@
 		F18700000000000000000187 /* PdfReaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PdfReaderTests.swift; sourceTree = "<group>"; };
 		F18900000000000000000189 /* IosPdfiumDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosPdfiumDocument.swift; sourceTree = "<group>"; };
 		F19000000000000000000190 /* IosPdfiumNavigator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosPdfiumNavigator.swift; sourceTree = "<group>"; };
+		F7B9CAF2AD1067FB9F170E4B /* IosPdfTextActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosPdfTextActions.swift; sourceTree = "<group>"; };
+		F7964C7B9A5B9FE1C80B0C39 /* IosPdfSpeech.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosPdfSpeech.swift; sourceTree = "<group>"; };
+		F9D75617FA571B8AD54C43F8 /* IosPdfTextOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosPdfTextOverlay.swift; sourceTree = "<group>"; };
+		F6FD5E56029BA41DF9F2010B /* IosPdfPageFinder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosPdfPageFinder.swift; sourceTree = "<group>"; };
+		F6FD5E56029BA41DF9F2010A /* IosPdfiumStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosPdfiumStrip.swift; sourceTree = "<group>"; };
 		F19200000000000000000192 /* IosReaderPrivateContentCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderPrivateContentCache.swift; sourceTree = "<group>"; };
 		F19400000000000000000194 /* IosFb2PublicationFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosFb2PublicationFactory.swift; sourceTree = "<group>"; };
 		F19600000000000000000196 /* IosImageDirectoryPublicationFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosImageDirectoryPublicationFactory.swift; sourceTree = "<group>"; };
@@ -845,6 +855,11 @@
 				F18600000000000000000186 /* IosPdfPageCountStore.swift */,
 				F18900000000000000000189 /* IosPdfiumDocument.swift */,
 				F19000000000000000000190 /* IosPdfiumNavigator.swift */,
+				F7B9CAF2AD1067FB9F170E4B /* IosPdfTextActions.swift */,
+				F7964C7B9A5B9FE1C80B0C39 /* IosPdfSpeech.swift */,
+				F9D75617FA571B8AD54C43F8 /* IosPdfTextOverlay.swift */,
+				F6FD5E56029BA41DF9F2010B /* IosPdfPageFinder.swift */,
+				F6FD5E56029BA41DF9F2010A /* IosPdfiumStrip.swift */,
 				F19200000000000000000192 /* IosReaderPrivateContentCache.swift */,
 			);
 			path = Reader;
@@ -1242,6 +1257,11 @@
 				B18600000000000000000186 /* IosPdfPageCountStore.swift in Sources */,
 				B18900000000000000000189 /* IosPdfiumDocument.swift in Sources */,
 				B19000000000000000000190 /* IosPdfiumNavigator.swift in Sources */,
+				B7B9CAF2AD1067FB9F170E4B /* IosPdfTextActions.swift in Sources */,
+				B7964C7B9A5B9FE1C80B0C39 /* IosPdfSpeech.swift in Sources */,
+				B9D75617FA571B8AD54C43F8 /* IosPdfTextOverlay.swift in Sources */,
+				B6FD5E56029BA41DF9F2010B /* IosPdfPageFinder.swift in Sources */,
+				B6FD5E56029BA41DF9F2010A /* IosPdfiumStrip.swift in Sources */,
 				B19200000000000000000192 /* IosReaderPrivateContentCache.swift in Sources */,
 				B19500000000000000000195 /* IosFb2PublicationFactory.swift in Sources */,
 				B19600000000000000000196 /* IosImageDirectoryPublicationFactory.swift in Sources */,

@@ -294,7 +294,23 @@ final class IosPdfiumDocument: @unchecked Sendable {
     }
     #endif
 
-    func pageSize(_ pageIndex: Int) async throws -> CGSize {
+    // All pages of this document share one range loader. Keep each request's complete
+    // availability pass together, including suspension while the server supplies bytes.
+    @MainActor private var preparation: Task<Void, Never>?
+
+    @MainActor func pageSize(_ pageIndex: Int) async throws -> CGSize {
+        try Task.checkCancellation()
+        let prior = preparation
+        let task = Task {
+            await prior?.value
+            try Task.checkCancellation()
+            return try await readPageSize(pageIndex)
+        }
+        preparation = Task { _ = await task.result }
+        return try await withTaskCancellationHandler(operation: { try await task.value }, onCancel: { task.cancel() })
+    }
+
+    private func readPageSize(_ pageIndex: Int) async throws -> CGSize {
         #if canImport(ShukuPdfium)
         try await ensurePage(pageIndex)
         let size = try await IosPdfiumExecutor.shared.run { () throws -> CGSize in
@@ -323,19 +339,101 @@ final class IosPdfiumDocument: @unchecked Sendable {
         #endif
     }
 
-    func render(pageIndex: Int, viewport: CGSize, scale: CGFloat) async throws -> UIImage {
+    @MainActor func textPage(_ index: Int) async throws -> ReaderPdfTextPage {
         #if canImport(ShukuPdfium)
-        let points = try await pageSize(pageIndex)
-        guard viewport.width.isFinite, viewport.height.isFinite, scale.isFinite,
-              viewport.width > 0, viewport.height > 0, scale > 0 else {
-            throw IosReaderFailure.safety(
-                ErmaoShared.PublicKt.readerSafetyPdfRenderBudgetFailure()
-            )
+        // Acquire the page through the same authorized range loader and geometry
+        // checks used for painting. Never open a second document for text tools.
+        _ = try await pageSize(index)
+        let page = try await IosPdfiumExecutor.shared.run { () throws -> ReaderPdfTextPage in
+            try Task.checkCancellation()
+            try requireOpen()
+            var glyphs: UnsafeMutablePointer<ShukuPdfiumGlyph>?
+            var count: Int32 = 0
+            let limit = ReaderNavigationPolicy.shared.PDF_TEXT_MAX_PAGE_UNITS
+            let status = shuku_pdfium_page_text(native.pointer, Int32(index), limit, &glyphs, &count)
+            defer { free(glyphs) }
+            guard status == SHUKU_PDFIUM_OK else { throw Self.failure(status) }
+            var units = 0
+            var items: [ReaderPdfGlyph] = []
+            for glyph in UnsafeBufferPointer(start: glyphs, count: Int(count)) {
+                try Task.checkCancellation()
+                guard glyph.unicode != 0, let scalar = Unicode.Scalar(glyph.unicode) else { continue }
+                units += scalar.utf16.count
+                guard units <= limit else { throw IosReaderFailure(code: .outOfMemoryRisk) }
+                let box = glyph.left < glyph.right && glyph.top < glyph.bottom
+                    ? ReaderPdfBox(left: glyph.left, top: glyph.top, right: glyph.right, bottom: glyph.bottom)
+                    : nil
+                items.append(ReaderPdfGlyph(text: String(scalar), box: box))
+            }
+            return ReaderPdfTextPage(pageIndex: Int32(index), glyphs: items)
         }
-        let fit = min(viewport.width / points.width, viewport.height / points.height)
-        let renderScale = max(0.1, fit * max(1, scale))
-        let rawWidth = (points.width * renderScale).rounded(.up)
-        let rawHeight = (points.height * renderScale).rounded(.up)
+        try Task.checkCancellation()
+        return page
+        #else
+        throw Self.engineUnavailable()
+        #endif
+    }
+
+    // Request a sharper whole-page raster only up to the generated PDFium limits.
+    // Layout stays in page points, independent of the rounded bitmap dimensions.
+    static func rasterSize(points: CGSize, scale: CGFloat, stripActive: Bool? = nil) throws -> CGSize {
+        let result: ReaderPdfRaster?
+        if let stripActive {
+            result = ErmaoShared.PublicKt.pdfStripRasterSize(
+                pageWidth: points.width, pageHeight: points.height, scale: scale, active: stripActive
+            )
+        } else {
+            result = ErmaoShared.PublicKt.pdfRasterSize(pageWidth: points.width, pageHeight: points.height, scale: scale)
+        }
+        guard let raster = result else {
+            throw IosReaderFailure.safety(ErmaoShared.PublicKt.readerSafetyPdfRenderBudgetFailure())
+        }
+        return CGSize(width: CGFloat(raster.width), height: CGFloat(raster.height))
+    }
+
+    /// Downsample the unrotated PDFium raster using the same white background as the page.
+    /// min(R,G,B) retains coloured edge marks that luminance alone might lose.
+    static func cropBox(_ image: CGImage) async throws -> ErmaoShared.ReaderPdfBox? {
+        try Task.checkCancellation()
+        let edge = Int(ErmaoShared.ReaderNavigationPolicy.shared.PDF_CROP_SAMPLE_LONG_EDGE)
+        let scale = min(1, Double(edge) / Double(max(image.width, image.height)))
+        let width = max(1, Int((Double(image.width) * scale).rounded()))
+        let height = max(1, Int((Double(image.height) * scale).rounded()))
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
+              let buffer = context.data?.assumingMemoryBound(to: UInt8.self) else {
+            throw IosReaderFailure(code: .pdfRenderFailed)
+        }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var minimum = Data(count: width * height)
+        withExtendedLifetime(context) {
+            for index in minimum.indices {
+                let i = index * 4
+                minimum[index] = min(buffer[i], buffer[i + 1], buffer[i + 2])
+            }
+        }
+        try Task.checkCancellation()
+        return ErmaoShared.PublicKt.detectPdfCropBox(
+            pixels: try IosBinaryData.shared.bytes(data: minimum), width: Int32(width), height: Int32(height)
+        )
+    }
+
+    /// Crop detection always reads the original paper, even when the display is dark.
+    func cropBox(pageIndex: Int, points: CGSize) async throws -> ReaderPdfBox? {
+        let edge = CGFloat(ReaderNavigationPolicy.shared.PDF_CROP_SAMPLE_LONG_EDGE)
+        let pixels = try Self.rasterSize(points: points, scale: edge / max(points.width, points.height))
+        let sample = try await render(pageIndex: pageIndex, pixels: pixels)
+        return try await Self.cropBox(sample)
+    }
+
+    /// The navigator already acquired the page geometry through pageSize and its range loader.
+    func render(pageIndex: Int, pixels size: CGSize, preferences: ReaderPdfPreferences? = nil) async throws -> CGImage {
+        #if canImport(ShukuPdfium)
+        try Task.checkCancellation()
+        let rawWidth = size.width
+        let rawHeight = size.height
         let maximumCanvasDimension = ErmaoShared.PublicKt.readerSafetyPdfCanvasMaxDimension()
         guard rawWidth.isFinite, rawHeight.isFinite,
               rawWidth > 0, rawHeight > 0,
@@ -355,20 +453,16 @@ final class IosPdfiumDocument: @unchecked Sendable {
             )
         }
         let stride = width * 4
-        let pixels = try await IosPdfiumExecutor.shared.run { () throws -> Data in
-            var pixels = Data(count: stride * height)
+        return try await IosPdfiumExecutor.shared.run { () throws -> CGImage in
+            try Task.checkCancellation()
             try requireOpen()
-            let status = pixels.withUnsafeMutableBytes { buffer in
-                shuku_pdfium_render_page_bgra(
-                    native.pointer,
-                    Int32(pageIndex),
-                    Int32(width),
-                    Int32(height),
-                    Int32(stride),
-                    UInt64(maximumRenderPixels),
-                    buffer.baseAddress
-                )
+            guard let pixels = NSMutableData(length: stride * height) else {
+                throw IosReaderFailure(code: .pdfRenderFailed)
             }
+            let status = shuku_pdfium_render_page_bgra(
+                native.pointer, Int32(pageIndex), Int32(width), Int32(height), Int32(stride),
+                UInt64(maximumRenderPixels), pixels.mutableBytes
+            )
             if status == SHUKU_PDFIUM_OUT_OF_MEMORY_RISK {
                 throw IosReaderFailure.safety(
                     ErmaoShared.PublicKt.readerSafetyPdfRenderBudgetFailure()
@@ -377,8 +471,20 @@ final class IosPdfiumDocument: @unchecked Sendable {
             guard status == SHUKU_PDFIUM_OK else {
                 throw Self.failure(status)
             }
-            return pixels
+            try Task.checkCancellation()
+            if let preferences, preferences.paper != ReaderPdfPaper.original,
+               !IosPdfPaperKt.applyPdfPaperBgra(pixels: pixels, preferences: preferences) {
+                throw IosReaderFailure(code: .pdfRenderFailed)
+            }
+            try Task.checkCancellation()
+            return try Self.makeImage(pixels: pixels, width: width, height: height, stride: stride)
         }
+        #else
+        throw Self.engineUnavailable()
+        #endif
+    }
+
+    private static func makeImage(pixels: NSMutableData, width: Int, height: Int, stride: Int) throws -> CGImage {
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         guard let provider = CGDataProvider(data: pixels as CFData),
               let image = CGImage(
@@ -397,10 +503,7 @@ final class IosPdfiumDocument: @unchecked Sendable {
               ) else {
             throw IosReaderFailure(code: .pdfRenderFailed)
         }
-        return UIImage(cgImage: image, scale: 1, orientation: .up)
-        #else
-        throw Self.engineUnavailable()
-        #endif
+        return image
     }
 
     func close() {

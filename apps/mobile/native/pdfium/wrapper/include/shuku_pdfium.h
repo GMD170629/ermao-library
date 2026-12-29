@@ -78,6 +78,27 @@ SHUKU_PDFIUM_EXPORT ShukuPdfiumStatus shuku_pdfium_render_page_bgra(
     uint64_t max_pixels,
     void* destination);
 
+#if defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+// Optional iOS extension. Coordinates are fractions of the unmodified rendered
+// page, including its intrinsic rotation. Whitespace may have no area.
+typedef struct ShukuPdfiumGlyph {
+  uint32_t unicode;
+  double left;
+  double top;
+  double right;
+  double bottom;
+} ShukuPdfiumGlyph;
+
+// The caller owns the returned array and releases it with free(). An empty
+// text layer is a successful read with a null output and zero count.
+SHUKU_PDFIUM_EXPORT ShukuPdfiumStatus shuku_pdfium_page_text(
+    ShukuPdfiumDocument* document,
+    int page_index,
+    int max_units,
+    ShukuPdfiumGlyph** output,
+    int* count);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

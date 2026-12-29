@@ -3,6 +3,52 @@ import type { ReaderReadingProgression, ReaderWritingMode } from './types';
 
 export const READER_SCROLL_VIEWPORT_FRACTION = 0.88 as const;
 export const READER_SCROLL_BOUNDARY_EPSILON_CSS_PIXELS = 1.0 as const;
+export const READER_PDF_STRIP = {
+  "pageGap": 8,
+  "windowMaxPages": 7,
+  "thumbnailLongEdge": 240
+} as const;
+export const READER_PDF_PAPER = {
+  "warm": {
+    "ink": [
+      49,
+      40,
+      28
+    ],
+    "paper": [
+      248,
+      235,
+      205
+    ]
+  },
+  "dark": {
+    "ink": [
+      226,
+      226,
+      220
+    ],
+    "paper": [
+      28,
+      31,
+      36
+    ]
+  },
+  "neutralChroma": 12,
+  "fullChroma": 36
+} as const;
+export const READER_PDF_CROP = {
+  "sampleLongEdge": 512,
+  "whiteThreshold": 245,
+  "minimumAreaFraction": 0.02,
+  "marginFraction": 0.015,
+  "paddingPixels": 2
+} as const;
+export const READER_PDF_TEXT = {
+  "maxRects": 256,
+  "maxQuoteUnits": 4096,
+  "maxPageUnits": 65536,
+  "maxHits": 500
+} as const;
 
 export type ReaderPageTurnDirection = 'previous' | 'next';
 export type ReaderPhysicalHorizontalSide = 'left' | 'right';

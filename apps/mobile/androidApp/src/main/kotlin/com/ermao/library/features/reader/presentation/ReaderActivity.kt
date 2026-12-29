@@ -89,6 +89,8 @@ import com.ermao.library.shared.createAndroidReaderPositionSyncPort
 import com.ermao.library.shared.createAndroidReaderBookmarkSyncPort
 import com.ermao.library.shared.createAndroidReaderBootstrapGateway
 import com.ermao.library.shared.createAndroidPdfRangeServerPort
+import com.ermao.library.shared.createAndroidPdfTextPort
+import com.ermao.library.shared.modules.reader.ReaderPdfTextPort
 import com.ermao.library.shared.createAndroidComicPageServerPort
 import com.ermao.library.shared.modules.auth.domain.AppSession
 import com.ermao.library.shared.modules.downloads.toDownloadNamespace
@@ -221,7 +223,9 @@ class ReaderActivity : AppCompatActivity() {
                         val localSession = createSession(
                             source,
                             createLocalOnlyProgressStore(source),
-                            preferencesStore = if (source.sourceFormat?.isComic == true || source.sourceFormat?.supportsImageBook == true) AndroidReaderPreferencesStore(
+                            preferencesStore = if (source.sourceFormat?.isComic == true ||
+                                source.sourceFormat?.supportsImageBook == true || source.sourceFormat == ReaderSourceFormat.Pdf
+                            ) AndroidReaderPreferencesStore(
                                 applicationContext, LOCAL_READER_SERVER, LOCAL_READER_USER,
                             ) else null,
                             startupPositionSource = ReaderStartupPositionSource.LocalOnly,
@@ -330,9 +334,17 @@ class ReaderActivity : AppCompatActivity() {
                 onControlsVisibleChange = { controlsVisible = it },
                 onPanelVisibilityChange = { readerPanelVisible = it },
                 onClose = ::closeReader,
+                onReadFromStart = if (openError?.code == ReaderErrorCode.LocationRestoreFailed && session is ReadiumPdfSession) {
+                    {
+                        intent.removeExtra("reader.initialTarget")
+                        intent.putExtra(EXTRA_PDF_START, true)
+                        recreate()
+                    }
+                } else null,
                 onRetryOpen = when {
                     managedRequest != null -> { { recreate() } }
                     serverRequest != null -> { { retryServerReader(serverRequest) } }
+                    source?.sourceFormat == ReaderSourceFormat.Pdf -> { { recreate() } }
                     else -> null
                 },
                 onNavigatorContainerReady = {
@@ -370,6 +382,8 @@ class ReaderActivity : AppCompatActivity() {
 
     override fun onPause() {
         (controller as? ComicPageActions)?.automatic?.pause()
+        controller?.pdfAutomatic?.pause()
+        if (controller?.morphology == ReaderMorphology.Pdf) controller?.stopTts()
         super.onPause()
     }
 
@@ -431,6 +445,7 @@ class ReaderActivity : AppCompatActivity() {
         val interaction = reader.preferences.value.interaction
         val comic = reader as? ComicPageActions
         comic?.automatic?.pause()
+        reader.pdfAutomatic?.pause()
         val handled = when (event.keyCode) {
             KeyEvent.KEYCODE_F -> if ((event.isCtrlPressed || event.isMetaPressed) && reader.textTools != null) {
                 searchRequested = true
@@ -459,6 +474,7 @@ class ReaderActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_VOLUME_DOWN -> interaction.volumeKeyPageTurn && reader.goNext()
             else -> false
         }
+        if (handled && reader.morphology == ReaderMorphology.Pdf) reader.stopTts()
         return if (handled) true else super.dispatchKeyEvent(event)
     }
 
@@ -814,6 +830,9 @@ class ReaderActivity : AppCompatActivity() {
                     comicPages = result.bootstrap.comicPages,
                     comicAccess = result.bootstrap.comicAccess,
                     pdfPages = result.bootstrap.pdfPages,
+                    pdfText = if (source.sourceFormat == ReaderSourceFormat.Pdf)
+                        createAndroidPdfTextPort(applicationContext, authenticated.profile) else null,
+                    descriptor = streamDescriptor,
                     pageCount = result.bootstrap.pageCount,
                     namespace = namespace,
                     comicPageServer = (source as? RemoteComicReaderSource)?.let {
@@ -1031,6 +1050,8 @@ class ReaderActivity : AppCompatActivity() {
             comicPages = comicPages,
             comicAccess = progressSetup.comicAccess,
             pdfPages = pdfPages,
+            pdfText = if (exactSourceFormat == ReaderSourceFormat.Pdf)
+                createAndroidPdfTextPort(applicationContext, activeSession.profile) else null,
             pageCount = pageCount,
             localPageSetDirectory = localFile.takeIf { isOriginalPageSet },
             descriptor = artifact.descriptor,
@@ -1453,6 +1474,7 @@ class ReaderActivity : AppCompatActivity() {
         pageCount: Int? = null,
         comicPageServer: ComicPageServerPort? = null,
         remotePdfium: AndroidRemotePdfiumSessionConfiguration? = null,
+        pdfText: ReaderPdfTextPort? = null,
         localPageSetDirectory: File? = null,
         completedPublication: com.ermao.library.features.reader.infrastructure.AndroidCompletedPublication? = null,
         namespace: ReaderSyncNamespace? = null,
@@ -1551,8 +1573,18 @@ class ReaderActivity : AppCompatActivity() {
         }
         if (sourceFormat.isComic) return comic()
         if (sourceFormat == ReaderSourceFormat.Pdf) {
+            val startOver = intent.getBooleanExtra(EXTRA_PDF_START, false)
+            intent.removeExtra(EXTRA_PDF_START)
             return ReadiumPdfSession(
                 source = source,
+                systemDark = ReadiumPreferencesMapper(resources).systemDark,
+                textPort = pdfText,
+                playback = playback,
+                playbackNamespace = playbackNamespace,
+                author = descriptor?.bookAuthor,
+                bookTitle = descriptor?.bookTitle ?: source.displayTitle,
+                pdfStore = preferencesStore,
+                descriptor = descriptor,
                 expectedPageCount = pageCount,
                 onUnhandledTap = ::routeReaderTap,
                 canonicalPages = pdfPages,
@@ -1561,11 +1593,9 @@ class ReaderActivity : AppCompatActivity() {
                 deviceIdentity = AndroidReaderDeviceIdentity(applicationContext),
                 remotePdfium = remotePdfium,
                 remoteSnapshot = remoteSnapshot,
-                initialTarget = initialTarget,
+                initialTarget = if (startOver) com.ermao.library.shared.modules.reader.ReaderNavigationTargetPdf(0) else initialTarget,
                 startupPositionSource = startupPositionSource,
                 progressCoordinator = progressCoordinator,
-                initialPreferences = runCatching { preferencesStore?.load() }.getOrNull()
-                    ?: com.ermao.library.shared.modules.reader.ReaderPreferences(),
                 persistPreferences = { persist(it) },
                 bookmarkStore = requireNotNull(bookmarkStore) {
                     "Reader bookmark store is missing for PDF session"
@@ -1831,6 +1861,8 @@ class ReaderActivity : AppCompatActivity() {
         private const val EXTRA_MANAGED_LOCAL_REFERENCE = "reader.managed-local-reference"
         private const val EXTRA_COMIC_PAGE_HREFS = "reader.comic-page-hrefs"
         private const val EXTRA_COMIC_PAGE_MEDIA_TYPES = "reader.comic-page-media-types"
+        private const val EXTRA_PDF_START = "reader.pdf-start"
+        private const val EXTRA_PDF_PAGE_INDICES = "reader.pdf-page-indices"
         private const val EXTRA_PDF_PAGE_TITLES = "reader.pdf-page-titles"
         private const val EXTRA_PAGE_COUNT = "reader.page-count"
         private const val LOCAL_READER_SERVER = "local-reader"
@@ -1867,6 +1899,7 @@ class ReaderActivity : AppCompatActivity() {
                     EXTRA_COMIC_PAGE_MEDIA_TYPES,
                     ArrayList(comicPages.map(ReaderComicPage::mediaType)),
                 )
+                .putExtra(EXTRA_PDF_PAGE_INDICES, pdfPages.map(ReaderPdfPage::pageIndex).toIntArray())
                 .putStringArrayListExtra(
                     EXTRA_PDF_PAGE_TITLES,
                     ArrayList(pdfPages.map(ReaderPdfPage::title)),
@@ -1946,10 +1979,14 @@ class ReaderActivity : AppCompatActivity() {
             }
         }
 
-        private fun Intent.pdfPagesOrEmpty(): List<ReaderPdfPage> =
-            getStringArrayListExtra(EXTRA_PDF_PAGE_TITLES).orEmpty().mapIndexed { index, title ->
-                ReaderPdfPage(index, title)
+        private fun Intent.pdfPagesOrEmpty(): List<ReaderPdfPage> {
+            val targets = getIntArrayExtra(EXTRA_PDF_PAGE_INDICES) ?: return emptyList()
+            val titles = getStringArrayListExtra(EXTRA_PDF_PAGE_TITLES) ?: return emptyList()
+            if (targets.size != titles.size) return emptyList()
+            return titles.mapIndexedNotNull { index, title ->
+                if (targets[index] < 0 || title.isBlank()) null else ReaderPdfPage(targets[index], title)
             }
+        }
 
         private fun Intent.serverReaderRequestOrNull(): ServerReaderRequest? {
             val profileId = getStringExtra(EXTRA_SERVER_PROFILE_ID) ?: return null

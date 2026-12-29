@@ -131,12 +131,22 @@ enum class ReaderPdfFit(val wireValue: String) {
 @Serializable
 enum class ReaderPdfFlow(val wireValue: String) {
     @SerialName("paged") Paged("paged"),
+    @SerialName("continuous") Continuous("continuous"),
+}
+
+@Serializable
+enum class ReaderPdfPaper(val wireValue: String) {
+    @SerialName("auto") Auto("auto"),
+    @SerialName("original") Original("original"),
+    @SerialName("warm") Warm("warm"),
+    @SerialName("dark") Dark("dark"),
 }
 
 @Serializable
 enum class ReaderPdfCropMargins(val wireValue: String) {
     @SerialName("off") Off("off"),
     @SerialName("auto") Auto("auto"),
+    @SerialName("manual") Manual("manual"),
 }
 
 enum class ReaderMorphology { Reflowable, Comic, Pdf }
@@ -328,11 +338,23 @@ data class ReaderPdfPreferences(
     val flow: ReaderPdfFlow = ReaderPdfFlow.Paged,
     val rotation: Int = 0,
     val cropMargins: ReaderPdfCropMargins = ReaderPdfCropMargins.Off,
+    val cropLeft: Int = 5,
+    val cropTop: Int = 5,
+    val cropRight: Int = 5,
+    val cropBottom: Int = 5,
+    val lockHorizontal: Boolean = false,
+    val paper: ReaderPdfPaper = ReaderPdfPaper.Auto,
+    val preserveColors: Boolean = true,
+    val turnSeconds: Int = 8,
+    val scrollSpeed: Int = 36,
 ) {
     init {
-        require(zoom.isFinite() && zoom in 0.6..2.4)
+        require(zoom.isFinite() && zoom in 0.6..5.0)
         require(pageWidth in 600..1350)
         require(rotation in setOf(0, 90, 180, 270))
+        require(turnSeconds in 1..120)
+        require(scrollSpeed in 5..300)
+        require(cropLeft in 0..40 && cropTop in 0..40 && cropRight in 0..40 && cropBottom in 0..40)
     }
 }
 

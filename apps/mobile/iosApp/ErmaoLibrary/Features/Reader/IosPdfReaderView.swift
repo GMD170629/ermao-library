@@ -6,7 +6,8 @@ struct IosPdfReaderView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var session: IosPdfReaderSession
-    var onRetry: () -> Void = {}
+    let onRetry: () -> Void
+    let onStart: () -> Void
 
     var body: some View {
         GeometryReader { geometry in
@@ -18,6 +19,12 @@ struct IosPdfReaderView: View {
                 }
                 if session.phase == .reading || session.phase == .background {
                     IosReaderControls(session: session, onClose: close)
+                }
+                if session.activeControlPanel == nil {
+                    if let tools = session.textTools {
+                        IosPdfTextActions(session: session, tools: tools, palette: palette)
+                    }
+                    OperationFeedbackOverlay(presenter: session.quickActionFeedback, clearsOnDisappear: false)
                 }
                 if let snapshot = session.remoteProgressSnapshot {
                     IosPageRemoteProgressNotice(
@@ -38,12 +45,23 @@ struct IosPdfReaderView: View {
         .accessibilityIdentifier("reader.pdf.screen")
         .statusBarHidden(true)
         .accessibilityAction(named: Text("reader.controls.show")) { session.showControls() }
+        .onChange(of: systemColorScheme) { _, scheme in
+            session.refreshSystemAppearance(scheme == .dark ? .dark : .light)
+        }
         .task {
+            session.refreshSystemAppearance(systemColorScheme == .dark ? .dark : .light)
             await session.open()
-            session.applySavedZoomAfterPresentation()
             UIApplication.shared.isIdleTimerDisabled = session.preferences.keepScreenAwake
         }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .task(id: session.auto) { await session.runAutomatic() }
+        .sheet(isPresented: $session.autoPanel) { ReaderAutoForm(owner: session, palette: palette) }
+        .sheet(item: $session.textSheet) { item in
+            IosPdfTextReview(session: session, item: item, palette: palette)
+        }
+        .onDisappear {
+            session.interruptReading()
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
         .onChange(of: scenePhase) { _, phase in
             Task {
                 switch phase {
@@ -60,6 +78,11 @@ struct IosPdfReaderView: View {
                 set: { _ in session.dismissPresentationError() }
             )
         ) {
+            if let page = session.navigator?.failedPage {
+                Button(String(format: String(localized: "reader.pdf.retryPage"), locale: .current, page + 1)) {
+                    Task { _ = await session.goToPage(page) }
+                }
+            }
             Button(String(localized: "common.ok"), role: .cancel) {}
         } message: { Text(session.presentationError?.localizedDescription ?? "") }
     }
@@ -74,6 +97,9 @@ struct IosPdfReaderView: View {
                 Text("reader.error.title").font(.headline)
                 Text(code.localizedDescription).multilineTextAlignment(.center)
                 Button("reader.retry.open", action: onRetry)
+                if code == .locationRestoreFailed {
+                    Button("reader.pdf.start", action: onStart).accessibilityIdentifier("reader.pdf.start")
+                }
                 Button("common.close") { dismiss() }
             }
             .padding(24).foregroundStyle(palette.foreground)

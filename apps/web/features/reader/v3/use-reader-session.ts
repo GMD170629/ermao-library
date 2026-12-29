@@ -327,8 +327,9 @@ export function useReaderSession({
     // Readium can drop the chapter activation callback if CSS is submitted
     // while it is hiding a frame. Keep slider coalescing, but serialize the
     // actual submission with page turns, including incoming synced settings.
+    // PDF also reads the target page while rendering a new layout or zoom.
     const navigation = navigationQueueRef.current;
-    void preferenceQueueRef.current.enqueue(source.kind === 'reflowable' ? () => navigation.enqueue(apply) : apply);
+    void preferenceQueueRef.current.enqueue(source.kind === 'reflowable' || source.kind === 'pdf' ? () => navigation.enqueue(apply) : apply);
   }, [adapter, beginOperation, finishOperation, preferences, source.kind]);
 
   const executeNow = useCallback(async (command: ReaderCommand, kind: 'navigation' | 'render') => {

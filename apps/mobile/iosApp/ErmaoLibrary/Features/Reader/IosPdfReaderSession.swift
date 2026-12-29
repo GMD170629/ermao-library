@@ -1,5 +1,15 @@
-import Foundation
+import UIKit
 @preconcurrency import ErmaoShared
+
+extension IosReaderPreferences {
+    /// Resolve only the copy handed to the renderer. The saved setting remains "auto".
+    func renderingPdf(systemDark: Bool) -> ReaderPdfPreferences? {
+        guard let stored = sharedPreferences else { return nil }
+        let theme = stored.appearance.resolvedTheme(systemDark: systemDark)
+        let paper = ErmaoShared.PublicKt.effectivePdfPaper(paper: stored.pdf.paper, theme: theme)
+        return paper == stored.pdf.paper ? stored.pdf : stored.pdf.rendering(paper: paper)
+    }
+}
 
 @MainActor
 final class IosPdfReaderSession: NSObject, ObservableObject {
@@ -8,18 +18,49 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
     @Published private(set) var phase: IosReaderSessionPhase = .opening
     @Published private(set) var navigator: IosPdfiumNavigatorViewController?
     @Published private(set) var pageIndex = 0
+    struct Visit {
+        let page: Int
+        let focus: CGPoint?
+        let fit: IosPdfFit
+        let zoom: Double
+    }
+    @Published private(set) var returnVisit: Visit?
     @Published private(set) var presentationError: IosReaderFailureCode?
     @Published private(set) var remoteProgressSnapshot: ErmaoShared.ReaderProgressSnapshotV5?
     @Published private(set) var remoteProgressActionFailed = false
     @Published private(set) var tableOfContents: [IosReaderTocEntry] = []
-    @Published var controlsVisible = false
+    @Published var controlsVisible = false {
+        didSet { if controlsVisible { pause() } }
+    }
+    @Published private(set) var textTools: IosReaderTextTools?
+    @Published var selectedText: IosPdfSelection?
+    @Published var textSheet: IosPdfTextSheet?
+    @Published var auto: IosReaderComfort.Auto = .off
+    @Published var autoPanel = false
+    let turnClock = ErmaoShared.ComicTurnClock()
+    let textEdition: String?
+    let speech: IosPdfSpeech?
+    private let noteAuthor: String?
+    private let initialNoteID: String?
+    private var noteLaunch: Task<Void, Never>?
+    var textDrag: IosPdfTextDrag?
+    var textTask: Task<Void, Never>?
+    var noteMarks: [Int: [IosPdfMark]] = [:]
+    var searchMarks: [Int: [IosPdfMark]] = [:]
+    var focusMarks: [Int: [IosPdfMark]] = [:]
     @Published var activeControlPanel: IosReaderPanel?
     @Published private(set) var preferences: IosReaderPreferences
+    @Published private(set) var systemDark = false
 
     let resourceID: String
     let displayTitle: String
     @Published private(set) var canonicalPageCount: Int
-    private let pageTitleHints: [String]
+    private let pageHints: [ErmaoShared.ReaderPdfPage]
+    private(set) var bookmarkOwner: IosReaderBookmarks?
+    let quickActionFeedback = OperationFeedbackPresenter()
+    private let bookmarkStore: IosReaderBookmarkStore
+    private let bookmarkSyncPort: ErmaoShared.ReaderBookmarkSyncPort?
+    private let bookmarkSyncTarget: ErmaoShared.ReaderBookmarkSyncTarget?
     private let remoteSource: ErmaoShared.RemoteByteRangeReaderSource?
     private let rangeCache: ErmaoShared.PdfRangeMemory?
     private let rangeServer: (any ErmaoShared.PdfRangeServerPort)?
@@ -39,12 +80,28 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
     private let deviceIdentity: IosReaderDeviceIdentity
     private let progressCapture = IosReaderProgressCapture()
     private var didOpen = false
+    private var automaticGeneration = 0
+    private var turningAutomatically = false
+
+    func cancelAutomaticTurn() {
+        automaticGeneration += 1
+        guard turningAutomatically else { return }
+        navigator?.cancelPageTurn()
+        pendingLaunchTargetPayload = nil
+    }
 
     init(
         resourceID: String,
         displayTitle: String,
         pageCountHint: Int?,
-        pageTitleHints: [String],
+        pageHints: [ErmaoShared.ReaderPdfPage],
+        textEdition: String? = nil,
+        noteAuthor: String? = nil,
+        initialNoteID: String? = nil,
+        speechSession: TtsSession? = nil,
+        bookmarkStore: IosReaderBookmarkStore,
+        bookmarkSyncPort: ErmaoShared.ReaderBookmarkSyncPort?,
+        bookmarkSyncTarget: ErmaoShared.ReaderBookmarkSyncTarget?,
         preferences: IosReaderPreferences,
         preferencesStore: IosReaderPreferencesStore,
         remoteSource: ErmaoShared.RemoteByteRangeReaderSource? = nil,
@@ -64,8 +121,15 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
     ) {
         self.resourceID = resourceID
         self.displayTitle = displayTitle
-        canonicalPageCount = max(1, pageCountHint ?? pageTitleHints.count)
-        self.pageTitleHints = pageTitleHints
+        canonicalPageCount = max(1, pageCountHint ?? 1)
+        self.pageHints = pageHints
+        self.textEdition = textEdition
+        self.noteAuthor = noteAuthor
+        self.initialNoteID = initialNoteID
+        self.speech = speechSession.map { IosPdfSpeech(session: $0) }
+        self.bookmarkStore = bookmarkStore
+        self.bookmarkSyncPort = bookmarkSyncPort
+        self.bookmarkSyncTarget = bookmarkSyncTarget
         self.preferences = preferences
         self.preferencesStore = preferencesStore
         self.remoteSource = remoteSource
@@ -118,26 +182,62 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
             }
             try await finishOpening(document: document)
         } catch let failure as IosReaderFailure {
-            await releaseRuntime()
+            releaseRuntime()
             phase = .failed(failure.code)
         } catch {
-            await releaseRuntime()
+            releaseRuntime()
             phase = .failed(.engineError)
         }
     }
 
     func goPrevious() async {
-        _ = await goToPage(pageIndex - 1)
-    }
-    func goNext() async {
-        _ = await goToPage(pageIndex + 1)
+        interruptReading()
+        if preferences.pdfFlow == .continuous { navigator?.turnScreen(forward: false) }
+        else { _ = await goToPage(pageIndex - 1) }
     }
 
-    func goToPage(_ index: Int) async -> Bool {
-        await navigationQueue.enqueue { [weak self] in
-            guard let self else { return false }
-            return await self.executePageNavigation(index)
+    func goNext() async {
+        interruptReading()
+        if preferences.pdfFlow == .continuous { navigator?.turnScreen(forward: true) }
+        else { _ = await goToPage(pageIndex + 1) }
+    }
+
+    func goToPage(_ index: Int, rememberOrigin: Bool = false, automatic: Bool = false) async -> Bool {
+        if !automatic { interruptReading() }
+        let generation = automaticGeneration
+        return await navigationQueue.enqueue { [weak self] in
+            guard let self, !automatic || (generation == automaticGeneration && phase == .reading &&
+                (auto == .running || speech?.active == true)) else { return false }
+            turningAutomatically = automatic
+            defer { turningAutomatically = false }
+            let origin = Visit(page: pageIndex, focus: navigator?.selectedFocus, fit: preferences.pdfFit, zoom: preferences.pdfZoom)
+            guard await self.executePageNavigation(index) else { return false }
+            if rememberOrigin, index != origin.page { returnVisit = origin }
+            return true
         }
+    }
+
+    func returnToVisit() async -> Bool {
+        interruptReading()
+        return await navigationQueue.enqueue { [weak self] in
+            guard let self, let target = returnVisit, await executePageNavigation(target.page) else { return false }
+            var restored = preferences
+            restored.pdfFit = target.fit
+            restored.pdfZoom = target.zoom
+            if restored != preferences, !(await applyPreferences(restored)) { return false }
+            navigator?.restoreFocus(target.focus)
+            returnVisit = nil
+            return true
+        }
+    }
+
+    var hasOutline: Bool {
+        pageHints.contains { $0.pageIndex < canonicalPageCount && $0.title != String($0.pageIndex + 1) }
+    }
+
+    func preview(page: Int) async -> UIImage? {
+        guard let navigator, (0..<canonicalPageCount).contains(page) else { return nil }
+        return await navigator.preview(page: page)
     }
 
     private func executePageNavigation(_ index: Int) async -> Bool {
@@ -155,11 +255,64 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
     }
 
     func goToTOCEntry(_ entry: IosReaderTocEntry) async -> Bool {
-        if entry.id.hasPrefix("pdf:"),
-           let index = Int(entry.id.dropFirst("pdf:".count)) {
-            return await goToPage(index)
+        guard let index = entry.pdfPageIndex, (0..<canonicalPageCount).contains(index) else { return false }
+        return await goToPage(index, rememberOrigin: true)
+    }
+
+    var currentBookmarkActive: Bool { bookmarks.contains { $0.pdfPageIndex == pageIndex } }
+
+    static func pageNumber(_ index: Int) -> String {
+        String(format: String(localized: "reader.page.number.format"), locale: .current, index + 1)
+    }
+
+    func pageTitle(_ index: Int) -> String? {
+        pageHints.first { $0.pageIndex == index && $0.title != String(index + 1) }?.title
+    }
+
+    func entryLabel(_ entry: IosReaderTocEntry) -> String {
+        guard let index = entry.pdfPageIndex else { return entry.title }
+        let page = Self.pageNumber(index)
+        return entry.title == String(index + 1) || entry.title == page ? page : "\(entry.title) · \(page)"
+    }
+
+    func filteredContents(_ query: String) -> [IosReaderTocEntry] {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return tableOfContents }
+        if let number = Int(text), (1...canonicalPageCount).contains(number) {
+            let pages = tableOfContents.filter { $0.pdfPageIndex == number - 1 }
+            if !pages.isEmpty { return pages }
+            // An explicit page number can address a page between two outline entries.
+            return [IosReaderTocEntry(id: "pdf:target:\(number)", title: Self.pageNumber(number - 1),
+                                      href: nil, depth: 0, pdfPageIndex: number - 1)]
         }
-        return false
+        return tableOfContents.filter { $0.title.localizedCaseInsensitiveContains(text) }
+    }
+
+    func matches(_ mark: IosReaderBookmarkRecord, query: String) -> Bool {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty || mark.label.localizedCaseInsensitiveContains(text) { return true }
+        guard let page = mark.pdfPageIndex else { return false }
+        return Int(text) == page + 1 || pageHints.contains {
+            $0.pageIndex == page && $0.title.localizedCaseInsensitiveContains(text)
+        }
+    }
+
+    func toggleCurrentBookmark() async {
+        guard controlReady, let owner = bookmarkOwner, let position = makePosition(index: pageIndex)?.position else { return }
+        let current = owner.pdfBookmarkAt(position)
+        let id = current?.id ?? ErmaoShared.PublicKt.pdfBookmarkId(pageIndex: Int32(pageIndex))
+        owner.toggle(id: id, position: position, label: pageTitle(pageIndex) ?? Self.pageNumber(pageIndex),
+                     feedback: quickActionFeedback)
+    }
+
+    func removeBookmark(id: String) {
+        bookmarkOwner?.remove(id: id, feedback: quickActionFeedback)
+    }
+
+    func goToBookmark(id: String) async -> Bool {
+        guard let position = bookmarkOwner?.bookmark(id: id)?.position,
+              let index = pageIndex(from: position.locator) else { return false }
+        return await goToPage(index, rememberOrigin: true)
     }
 
     func zoomIn() {
@@ -170,30 +323,43 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
         navigator?.zoomOut()
     }
 
-    func zoomToFit() {
-        navigator?.zoomToFit()
+    func refreshSystemAppearance(_ style: UIUserInterfaceStyle) {
+        let dark = style == .dark
+        guard dark != systemDark else { return }
+        systemDark = dark
+        guard preferences.themeMode == .system, preferences.pdfPaper == .auto,
+              let layout = preferences.renderingPdf(systemDark: dark) else { return }
+        navigator?.apply(layout)
     }
 
     func applyPreferences(_ updated: IosReaderPreferences) async -> Bool {
-        guard canApplyControlPreferences(updated) else { return false }
-        guard preferencesStore.save(updated) else { return false }
-        let zoomChanged = preferences.pdfZoom != updated.pdfZoom
+        guard canApplyControlPreferences(updated), let layout = updated.renderingPdf(systemDark: systemDark),
+              preferencesStore.save(updated) else { return false }
         preferences = updated
-        if zoomChanged { applySavedZoom() }
+        navigator?.apply(layout)
         return true
     }
 
-    private func applySavedZoom() {
-        navigator?.setZoom(preferences.pdfZoom)
-    }
-
-    func applySavedZoomAfterPresentation() {
-        applySavedZoom()
+    private func zoomChanged(_ layout: ReaderPdfPreferences) -> Bool {
+        var updated = preferences
+        updated.pdfZoom = layout.zoom
+        updated.pdfFit = layout.fit == ReaderPdfFit.width ? .width : .page
+        guard updated != preferences else { return true }
+        guard preferencesStore.save(updated) else {
+            presentationError = .persistenceFailed
+            return false
+        }
+        preferences = updated
+        return true
     }
 
     func showControls() { controlsVisible = true }
     func dismissPresentationError() { presentationError = nil }
     func enterBackground() async {
+        guard phase == .reading else { return }
+        interruptReading()
+        textTools?.cancelSearch()
+        navigator?.saveViewport()
         phase = .background
         await flushProgress()
         try? await progressStore.retryPendingUpload()
@@ -202,6 +368,9 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
 
     func becomeActive() {
         if phase == .background { phase = .reading }
+        guard phase == .reading else { return }
+        textTools?.retryIfNeeded()
+        if progressCoordination == nil { bookmarkOwner?.refresh() }
         Task {
             if let progressCoordination {
                 await progressCoordination.recoverPendingAndCheckRemote()
@@ -213,13 +382,19 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
     }
 
     func close() async throws {
-        guard phase != .closed else { return }
+        guard phase != .closed, phase != .closing else { return }
+        let restoreFailed = phase == .failed(.locationRestoreFailed)
         phase = .closing
-        await progressCapture.flush(waitForSynchronization: false)
-        try? await progressStore.retryPendingUpload()
-        try? await progressStore.awaitPendingUpload()
+        quickActionFeedback.clear()
+        bookmarkOwner?.close()
+        navigator?.saveViewport()
+        releaseRuntime()
+        if !restoreFailed {
+            await progressCapture.flush(waitForSynchronization: false)
+            try? await progressStore.retryPendingUpload()
+            try? await progressStore.awaitPendingUpload()
+        }
         progressCoordination?.close()
-        await releaseRuntime()
         phase = .closed
     }
 
@@ -227,31 +402,31 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
         await progressCapture.flush()
     }
 
-    private func restorePage(
-        local: ErmaoShared.ReaderPositionLocalState?,
-        remote: ErmaoShared.ReaderProgressSnapshotV5?
-    ) async throws -> Int? {
+    private func restorePage() async throws -> Int? {
         if let initialTarget {
             guard let target = initialTarget as? ErmaoShared.ReaderNavigationTargetPdf,
                   (0 ..< canonicalPageCount).contains(Int(target.pageIndex))
             else { throw IosReaderFailure(code: .locationRestoreFailed) }
             return Int(target.pageIndex)
         }
-        let pending = (try? await progressStore.syncState())?.pending
         let locator: ErmaoShared.ReaderOpaqueLocator?
-        if let pending, pending.resourceId == resourceID {
-            locator = local?.position.locator
-        } else if let remote {
-            locator = remote.position.locator
-        } else if progressCoordination == nil || progressCoordination?.allowsConfirmedLocalRestore == true {
-            locator = local?.position.locator
-        } else {
-            locator = nil
+        do {
+            if let pending = try await progressStore.syncState().pending, pending.resourceId == resourceID {
+                locator = pending.position.locator
+            } else if let remoteSnapshot {
+                locator = remoteSnapshot.position.locator
+            } else if progressCoordination == nil || progressCoordination?.allowsConfirmedLocalRestore == true {
+                locator = try await progressStore.load(resourceId: resourceID)?.position.locator
+            } else {
+                locator = nil
+            }
+        } catch {
+            throw IosReaderFailure(code: .persistenceFailed, underlyingError: error as NSError)
         }
         guard let locator else { return nil }
         guard let index = pageIndex(from: locator),
               (0 ..< canonicalPageCount).contains(index)
-        else { return nil }
+        else { throw IosReaderFailure(code: .locationRestoreFailed) }
         return index
     }
 
@@ -272,7 +447,7 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
         ))
     }
 
-    private func makePosition(index: Int) -> ErmaoShared.ReaderPositionLocalState? {
+    func makePosition(index: Int) -> ErmaoShared.ReaderPositionLocalState? {
         guard (0 ..< canonicalPageCount).contains(index) else { return nil }
         let timestamp = Int64(Date().timeIntervalSince1970 * 1_000)
         let totalProgression = canonicalPageCount <= 1
@@ -311,19 +486,35 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
         )
     }
 
-    private func pageIndex(from locator: ErmaoShared.ReaderOpaqueLocator) -> Int? {
-        guard let data = locator.canonicalJson.data(using: .utf8),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let locations = root["locations"] as? [String: Any],
-              let position = locations["position"] as? NSNumber
-        else { return nil }
-        let oneBased = position.intValue
-        guard oneBased >= 1 else { return nil }
-        return oneBased - 1
+    private struct PdfLocator: Decodable {
+        struct Locations: Decodable { let position: Int32 }
+        let href: String
+        let type: String
+        let locations: Locations
     }
 
-    private func releaseRuntime() async {
+    // Only the PDF adapter decodes PDFium's Locator. The presentation is never a navigation target.
+    static func physicalPage(_ locator: ErmaoShared.ReaderOpaqueLocator, count: Int) -> KotlinInt? {
+        guard let decoded = try? JSONDecoder().decode(PdfLocator.self, from: Data(locator.canonicalJson.utf8)),
+              decoded.type == "application/pdf" else { return nil }
+        return ErmaoShared.PublicKt.pdfLocatorPage(
+            locatorHref: decoded.href, locatorPage: KotlinInt(int: decoded.locations.position),
+            pageCount: Int32(count)
+        )
+    }
+
+    private func pageIndex(from locator: ErmaoShared.ReaderOpaqueLocator) -> Int? {
+        Self.physicalPage(locator, count: canonicalPageCount)?.intValue
+    }
+
+    private func releaseRuntime() {
         defer { rangeCache?.clear() }
+        stop()
+        interruptReading()
+        textSheet = nil
+        noteLaunch?.cancel()
+        textTools?.close()
+        textTools = nil
         navigator?.close()
         navigator = nil
         tableOfContents = []
@@ -341,40 +532,41 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
             if !navigatorOwnsDocument { document.close() }
         }
         canonicalPageCount = document.pageCount
-        tableOfContents = normalizedPageTitles(count: document.pageCount).enumerated().map { index, title in
-            IosReaderTocEntry(
-                id: "pdf:\(index)",
-                title: title,
-                href: "pdf-page:\(index)",
-                depth: 0
-            )
+        tableOfContents = Self.contents(entries: pageHints, count: document.pageCount)
+        let initialPage = try await restorePage() ?? 0
+        try Task.checkCancellation()
+        guard phase == .opening, let layout = preferences.renderingPdf(systemDark: systemDark) else {
+            throw IosReaderFailure(code: .persistenceFailed)
         }
-        let local = try? await progressStore.load(resourceId: resourceID)
-        let initialPage = try await restorePage(local: local, remote: remoteSnapshot) ?? 0
         let navigator = IosPdfiumNavigatorViewController(
-            document: document,
-            initialPageIndex: initialPage
+            document: document, initialPageIndex: initialPage, preferences: layout,
+            focus: initialTarget == nil ? preferencesStore.pdfFocus(page: initialPage) : nil
         )
+        navigator.onZoom = { [weak self] in self?.zoomChanged($0) == true }
+        navigator.onFocus = { [weak self] page, focus in
+            self?.preferencesStore.savePdfFocus(page: page, point: focus)
+        }
         navigator.onPageChanged = { [weak self] index in self?.pdfiumLocationChanged(index) }
         navigator.onFailure = { [weak self, weak navigator] failure in
             guard let self, let navigator, self.navigator === navigator,
                   phase == .reading || phase == .background else {
                 return
             }
-            if failure.safeContext["ruleId"] == ErmaoShared.PublicKt.readerSafetyPdfRenderBudgetFailure().ruleId {
-                presentationError = failure.code
-                return
-            }
             if !failure.safeContext.isEmpty {
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    await releaseRuntime()
+                let action = failure.safeContext["ruleId"].flatMap { ErmaoShared.PublicKt.readerSafetyRuleActionOrNull(ruleId: $0) }
+                if action != "BLOCK_RESOURCE" {
+                    activeControlPanel = nil
+                    presentationError = nil
+                    releaseRuntime()
                     phase = .failed(failure.code)
+                    return
                 }
-                return
             }
             presentationError = failure.code
         }
+        navigator.onInteraction = { [weak self] in self?.interruptReading() }
+        navigator.onTextPress = { [weak self] state, page, point in self?.textPress(state, page: page, point: point) }
+        navigator.onNote = { [weak self] id in self?.textTools?.edit(id) }
         navigator.onTapFraction = { [weak self] fraction in self?.routeControlTap(fraction: fraction) }
         navigator.onSwipe = { [weak self] command in self?.handleSwipe(command) }
         navigator.onKeyCommand = { [weak self] command in self?.handleKeyCommand(command) }
@@ -386,6 +578,27 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
         pageIndex = initialPage
         phase = .reading
         pendingLaunchTargetPayload = nil
+        let count = canonicalPageCount
+        let owner = IosReaderBookmarks(
+            store: bookmarkStore, port: bookmarkSyncPort, target: bookmarkSyncTarget,
+            resolvePdfPage: { Self.physicalPage($0.locator, count: count) }
+        )
+        bookmarkOwner = owner
+        owner.changed = { [weak self] in self?.objectWillChange.send() }
+        owner.storageFailed = { [weak self] in self?.presentationError = .persistenceFailed }
+        owner.start()
+        speech?.reader = self
+        let tools = IosReaderTextTools(reader: self, edition: textEdition ?? "", title: displayTitle, bookID: bookID,
+                                       author: noteAuthor, storage: bookmarkStore.notes, port: bookmarkSyncPort?.notes)
+        textTools = tools
+        tools.bind()
+        if let initialNoteID {
+            noteLaunch = Task { [weak tools] in await tools?.openNote(initialNoteID) }
+        }
+        progressCoordination?.bookmarksRefresh = { [weak owner, weak tools] in
+            owner?.refresh()
+            tools?.retryIfNeeded()
+        }
         await beginProgressSynchronization()
     }
 
@@ -397,15 +610,15 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
         }
     }
 
-    private func normalizedPageTitles(count: Int) -> [String] {
-        (0 ..< count).map { index in
-            guard pageTitleHints.indices.contains(index) else { return String(index + 1) }
-            let title = pageTitleHints[index].trimmingCharacters(in: .whitespacesAndNewlines)
-            return title.isEmpty ? String(index + 1) : title
+    static func contents(entries: [ErmaoShared.ReaderPdfPage], count: Int) -> [IosReaderTocEntry] {
+        ErmaoShared.PublicKt.pdfTableOfContents(entries: entries, pageCount: Int32(count)).enumerated().map { ordinal, page in
+            IosReaderTocEntry(id: "pdf:\(page.pageIndex):\(ordinal)", title: page.title,
+                              href: "pdf-page:\(page.pageIndex)", depth: 0, pdfPageIndex: Int(page.pageIndex))
         }
     }
 
     private func pdfiumLocationChanged(_ index: Int) {
+        guard phase == .reading || phase == .background else { return }
         guard (0 ..< canonicalPageCount).contains(index) else {
             presentationError = .pdfPageLoadFailed
             return
@@ -430,6 +643,7 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
     }
 
     func goToRemoteProgress() async {
+        interruptReading()
         guard let snapshot = remoteProgressSnapshot,
               let target = pageIndex(from: snapshot.position.locator),
               (0 ..< canonicalPageCount).contains(target),
@@ -498,5 +712,64 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
 enum IosPdfPositionPolicy {
     static func accepts(pageProgression: Double) -> Bool {
         pageProgression == 0
+    }
+}
+
+extension IosPdfReaderSession: ReaderAutoOwner {
+    var scrolling: Bool { preferences.pdfFlow == .continuous }
+    var speaking: Bool { speech?.active == true }
+    var speed: Double { Double(preferences.pdfScrollSpeed) }
+    var speedRange: ClosedRange<Double> {
+        let setting = ReaderSettingsCatalog.shared.settings.first { $0.id == "pdfScrollSpeed" }!
+        return setting.minimum ... setting.maximum
+    }
+    var seconds: Double { Double(preferences.pdfTurnSeconds) }
+    var remaining: TimeInterval { Double(turnClock.remainingMs(seconds: Int32(preferences.pdfTurnSeconds))) / 1000 }
+
+    func configureAuto(scroll: Bool, interval: Double, rate: Double) async -> Bool {
+        guard phase == .reading, !speaking else { return false }
+        var updated = preferences
+        updated.pdfFlow = scroll ? .continuous : .paged
+        updated.pdfTurnSeconds = Int(interval)
+        updated.pdfScrollSpeed = Int(rate)
+        let reset = scrolling != scroll || seconds != interval
+        if updated != preferences, !(await applyControlPreferences(updated)) { return false }
+        guard !Task.isCancelled, phase == .reading else { return false }
+        if reset { turnClock.reset() }
+        start()
+        return true
+    }
+
+    func start() {
+        guard phase == .reading, !speaking else { return }
+        activeControlPanel = nil
+        controlsVisible = false
+        autoPanel = false
+        auto = .running
+    }
+
+    func pause() {
+        guard auto == .running else { return }
+        cancelAutomaticTurn()
+        turnClock.pause()
+        navigator?.saveViewport(userMoved: true)
+        auto = .paused
+    }
+
+    func stop() {
+        if auto == .running { cancelAutomaticTurn(); navigator?.saveViewport(userMoved: true) }
+        turnClock.reset()
+        auto = .off
+    }
+
+    func runAutomatic() async {
+        await runPageTimer(clock: turnClock) {
+            guard phase == .reading, let navigator else { return nil }
+            if navigator.currentPageFailed { stop(); return nil }
+            return navigator.readyForAutomaticReading ? pageIndex : nil
+        } advance: { distance in
+            if let distance { return navigator?.scrollAutomatically(distance: distance) == true }
+            return await goToPage(pageIndex + 1, automatic: true)
+        }
     }
 }

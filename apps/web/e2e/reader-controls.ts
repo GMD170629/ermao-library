@@ -1,4 +1,20 @@
-import { expect, type Page } from '@playwright/test';
+import { chromium, expect, type BrowserContext, type Page } from '@playwright/test';
+
+export async function withStandaloneReader(context: BrowserContext, baseURL: string | undefined,
+  run: (app: BrowserContext, page: Page) => Promise<void>) {
+  const app = await chromium.launchPersistentContext('', {
+    channel: 'chrome', headless: true, baseURL, viewport: null, deviceScaleFactor: undefined, isMobile: false, hasTouch: true,
+    ignoreDefaultArgs: ['about:blank'], args: ['--window-size=390,844', '--app=' + new URL('/manifest.webmanifest', baseURL).href]
+  });
+  try {
+    await app.addCookies(await context.cookies());
+    const page = app.pages()[0]!;
+    expect(await page.evaluate(() => matchMedia('(display-mode: standalone)').matches)).toBe(true);
+    await run(app, page);
+  } finally {
+    await app.close();
+  }
+}
 
 export async function visibleReaderFrame(page: Page) {
   const shell = page.locator('[data-reader-shell="v3"]');
@@ -22,14 +38,23 @@ export async function revealReaderControls(page: Page, appearanceLabel = '外观
   await expect(appearance).toBeVisible();
 }
 
-export async function installSpeechEngine(page: Page) {
-  await page.addInitScript(() => {
+export async function installSpeechEngine(page: Page, localVoice = false) {
+  await page.addInitScript((voice) => {
+    if (voice) {
+      // Keep real utterances and browser events without requiring a machine voice in CI.
+      Object.defineProperty(SpeechSynthesisUtterance.prototype, 'voice', { configurable: true, writable: true });
+      Object.defineProperty(window.speechSynthesis, 'getVoices', { value: () => [
+        { voiceURI: 'test-network', localService: false, default: true, lang: 'en' },
+        { voiceURI: 'test-device', localService: true, default: false, lang: 'en' }
+      ] });
+    }
     const queue: SpeechSynthesisUtterance[] = [];
     Object.defineProperties(window.speechSynthesis, {
       speak: { value(utterance: SpeechSynthesisUtterance) {
         queue.push(utterance);
         document.body.dataset.rate = String(utterance.rate);
         document.body.dataset.spoken = utterance.text;
+        if (voice) document.body.dataset.spokenVoice = utterance.voice?.voiceURI;
         utterance.dispatchEvent(new SpeechSynthesisEvent('start', { utterance }));
       } },
       cancel: { value() { document.body.dataset.spoken = 'cancelled'; } }
@@ -38,5 +63,5 @@ export async function installSpeechEngine(page: Page) {
       const utterance = queue.shift();
       if (utterance) utterance.dispatchEvent(new SpeechSynthesisEvent('end', { utterance }));
     });
-  });
+  }, localVoice);
 }

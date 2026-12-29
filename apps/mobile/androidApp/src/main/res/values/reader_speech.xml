@@ -1,6 +1,7 @@
 <resources>
     <string name="reader_tts_title">Listen</string>
     <string name="reader_tts_stop">End listening</string>
+    <string name="reader_tts_pause">Pause listening</string>
     <string name="reader_tts_play">Resume listening</string>
     <string name="reader_tts_cancel">Cancel voice preparation</string>
     <string name="reader_tts_playing">Reading aloud</string>

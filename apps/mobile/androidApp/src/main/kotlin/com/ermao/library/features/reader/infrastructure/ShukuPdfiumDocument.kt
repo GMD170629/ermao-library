@@ -6,15 +6,23 @@ import com.ermao.library.shared.modules.reader.application.PdfRangeDrainResult
 
 import android.content.Context
 import android.graphics.Bitmap
+import com.ermao.library.shared.modules.reader.ReaderPdfPreferences
+import com.ermao.library.shared.modules.reader.ReaderPdfPaper
+import com.ermao.library.shared.modules.reader.applyPdfPaperArgb
+import kotlinx.coroutines.ensureActive
 import androidx.core.graphics.createBitmap
 import com.ermao.library.pdfium.ShukuPdfiumNative
 import com.ermao.library.shared.modules.reader.domain.PdfReaderErrorCode
 import com.ermao.library.shared.modules.reader.domain.ReaderSafetyBudgetName
 import com.ermao.library.shared.modules.reader.domain.ReaderSafetyFacade
-import com.ermao.library.shared.modules.reader.domain.ReaderSafetyFailure
+import com.ermao.library.shared.modules.reader.ReaderError
+import com.ermao.library.shared.modules.reader.ReaderSafetyAction
+import com.ermao.library.shared.modules.reader.ReaderSafetyException
+import com.ermao.library.shared.modules.reader.ReaderSafetyFailure
+import com.ermao.library.shared.modules.reader.readerSafetyRuleAction
 import com.ermao.library.shared.modules.reader.domain.ReaderSafetyPolicy
 import com.ermao.library.shared.modules.reader.domain.ReaderSafetyRuleId
-import com.ermao.library.shared.modules.reader.domain.readerErrorCodeForFailure
+import com.ermao.library.shared.modules.reader.readerErrorCodeForFailure
 import com.ermao.library.shared.modules.reader.readerSafetyDrmFailure
 import com.ermao.library.shared.modules.reader.readerSafetyPdfRangeProtocolFailure
 import java.io.File
@@ -23,6 +31,7 @@ import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.logging.Logger
 import kotlin.reflect.KClass
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -38,11 +47,31 @@ import org.readium.r2.shared.util.resource.Resource
 
 internal class ShukuPdfiumFailure(
     val code: PdfReaderErrorCode,
-    safetyFailure: ReaderSafetyFailure? = null,
+    val safetyFailure: ReaderSafetyFailure? = null,
 ) : Exception(code.wireValue) {
     val safeContext: Map<String, String> = safetyFailure?.let { failure ->
         mapOf("ruleId" to failure.ruleId, "errorCode" to failure.errorCode)
     }.orEmpty()
+}
+
+/** Rendering and previews read the same PDF publication. Only the generated publication
+ * action is terminal, and a cancelled page request must not invalidate its replacement. */
+internal suspend fun Exception.pdfPublicationFailure(): ReaderOpenFailure? {
+    currentCoroutineContext().ensureActive()
+    val safety = when (this) {
+        is ShukuPdfiumFailure -> safetyFailure
+        is PdfRangeFailure -> safetyFailure
+        is ReaderSafetyException -> failure
+        else -> null
+    } ?: return null
+    if (readerSafetyRuleAction(safety.ruleId) != ReaderSafetyAction.REJECT_PUBLICATION.name) return null
+    return ReaderOpenFailure(
+        ReaderError(
+            readerErrorCodeForFailure(safety.errorCode, recoverable = false),
+            mapOf("ruleId" to safety.ruleId, "errorCode" to safety.errorCode),
+        ),
+        cause = this,
+    )
 }
 
 internal interface AndroidPdfiumDataSource : ShukuPdfiumNative.ByteSource {
@@ -206,14 +235,41 @@ internal class ShukuPdfiumDocument private constructor(
         operationMutex.withLock {
             requireOpen()
             ensurePageAvailable(pageIndex)
-            val size = AndroidPdfiumExecution.call { nativeDocument.pageSize(pageIndex) }
-                ?: throw ShukuPdfiumFailure(PdfReaderErrorCode.PageLoadFailed)
-            AndroidPdfSafetyValidator.requireFinitePageGeometry(size.widthPoints, size.heightPoints)
-            size
+            checkedPageSize(pageIndex)
         }
     }
 
-    suspend fun renderPage(pageIndex: Int, width: Int, height: Int): Bitmap = withContext(Dispatchers.Default) {
+    private suspend fun checkedPageSize(pageIndex: Int): ShukuPdfiumNative.PageSize {
+        val size = AndroidPdfiumExecution.call { nativeDocument.pageSize(pageIndex) }
+            ?: throw ShukuPdfiumFailure(PdfReaderErrorCode.PageLoadFailed)
+        AndroidPdfSafetyValidator.requireFinitePageGeometry(size.widthPoints, size.heightPoints)
+        return size
+    }
+
+    suspend fun renderPage(
+        pageIndex: Int, width: Int, height: Int, settings: ReaderPdfPreferences? = null,
+    ): Bitmap {
+        var owned: Bitmap? = null
+        try {
+            return withContext(Dispatchers.Default) {
+                val bitmap = renderOriginal(pageIndex, width, height).also { owned = it }
+                if (settings != null && settings.paper != ReaderPdfPaper.Original) {
+                    val pixels = IntArray(width)
+                    for (y in 0 until height) {
+                        ensureActive()
+                        bitmap.getPixels(pixels, 0, width, 0, y, width, 1)
+                        applyPdfPaperArgb(pixels, settings.paper, settings.preserveColors)
+                        bitmap.setPixels(pixels, 0, width, 0, y, width, 1)
+                    }
+                }
+                bitmap
+            }.also { owned = null }
+        } finally {
+            owned?.recycle()
+        }
+    }
+
+    private suspend fun renderOriginal(pageIndex: Int, width: Int, height: Int): Bitmap =
         operationMutex.withLock {
             requireOpen()
             ensurePageAvailable(pageIndex)
@@ -231,19 +287,19 @@ internal class ShukuPdfiumDocument private constructor(
                 it.copyPixelsFromBuffer(pixels)
             }
         }
-    }
 
     suspend fun prefetchPage(pageIndex: Int) = withContext(Dispatchers.Default) {
         if (pageIndex !in 0 until pageCount) return@withContext
         operationMutex.withLock {
             requireOpen()
-            when (AndroidPdfiumExecution.call { nativeDocument.stepPage(pageIndex) }) {
-                ShukuPdfiumNative.Status.OK -> Unit
+            when (val result = AndroidPdfiumExecution.call { nativeDocument.stepPage(pageIndex) }) {
+                ShukuPdfiumNative.Status.OK -> checkedPageSize(pageIndex)
                 ShukuPdfiumNative.Status.NEED_DATA -> withContext(Dispatchers.IO) {
                     dataSource.acquireRequested()
                 }
-                else -> Unit
+                else -> result.throwOnFailure()
             }
+            Unit
         }
     }
 

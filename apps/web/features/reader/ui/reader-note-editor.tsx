@@ -53,23 +53,35 @@ export function SelectionToolbar(props: Props) {
   const { t } = useI18n();
   const { error, copy, image } = useQuoteActions(props, selection.quote);
   const { top, left, right, bottom } = selection.rect;
-  const width = Math.min(window.innerWidth - 20, 336);
-  const placeAbove = top >= 95 || bottom + 80 > window.innerHeight;
-  const y = Math.max(12, Math.min(window.innerHeight - 72, placeAbove ? top - 72 : bottom + 16));
+  const extended = Boolean(tools.speakSelection);
+  const width = Math.min(window.innerWidth - 20, extended ? 372 : 336);
+  const offset = extended ? 114 : 72;
+  const placeAbove = top >= offset + 23 || bottom + offset + 8 > window.innerHeight;
+  const y = Math.max(12, Math.min(window.innerHeight - offset, placeAbove ? top - offset : bottom + 16));
   const x = Math.max(10, Math.min(window.innerWidth - width - 10, (left + right - width) / 2));
   const button = readerAction + ' flex-1 !px-1';
   return <div role="toolbar" data-reader-control="true" aria-label={t('选中文字')} className={surface + ' p-1'}
     style={{ left: x, width, top: 'max(calc(var(--shuku-safe-area-top, 0px) + 4px), ' + y + 'px)' }}
     onMouseDown={(event) => event.preventDefault()} onClick={(event) => event.stopPropagation()}>
-    <div className="flex justify-around">
+    <div className={extended ? 'grid grid-cols-4' : 'flex justify-around overflow-x-auto'}>
       <button type="button" className={button} onClick={() => void copy()}>{t('复制')}</button>
       <button type="button" className={button} onClick={() => void actions.create(selection, false)}>{t('划线')}</button>
       <button type="button" className={button} onClick={() => void actions.create(selection, true)}>{t('笔记')}</button>
+      {tools.speakSelection && <button type="button" className={button} onClick={() => {
+        tools.reader.clearSelection();
+        tools.speakSelection?.(selection.anchor);
+      }}>{t('朗读')}</button>}
       <button type="button" className={button} onClick={() => actions.find(selection.quote)}>{t('搜索')}</button>
+      {tools.visitPdf && <button type="button" className={button} onClick={() => {
+        actions.setLookup(selection.quote);
+        tools.reader.clearSelection();
+      }}>{t('查译')}</button>}
       <button type="button" aria-label={t('书摘图片')} className={button} onClick={image}>{t('图片')}</button>
+      {extended && <button type="button" className={button} aria-label={t('取消选择')}
+        onClick={() => tools.reader.clearSelection()}>{t('取消')}</button>}
     </div>
     {error && <div role="status" className="p-1 text-center text-xs">{error}</div>}
-    <button type="button" className="sr-only focus:not-sr-only" onClick={() => tools.reader.clearSelection()}>{t('取消选择')}</button>
+    {!extended && <button type="button" className="sr-only focus:not-sr-only" onClick={() => tools.reader.clearSelection()}>{t('取消选择')}</button>}
   </div>;
 }
 
@@ -105,7 +117,7 @@ export function NoteEditor({ draft, parent, ...props }: Props & { draft: NoteDra
   const [tags, setTags] = useState(value.tags.join(', '));
   const [confirm, setConfirm] = useState<'discard' | 'delete' | null>(null);
   const [busy, setBusy] = useState(false);
-  const [missing, setMissing] = useState(false);
+  const [missing, setMissing] = useState(() => actions.missingPdfTarget(draft.value));
   const previous = draft.value.anchor.edition !== tools.reader.marks.edition;
   const { error, copy, image } = useQuoteActions(props, value.quote);
   const conflict = tools.notebook.conflicts.some((entry) => entry.id === draft.id);
@@ -135,7 +147,7 @@ export function NoteEditor({ draft, parent, ...props }: Props & { draft: NoteDra
       return;
     }
     setBusy(true);
-    const moved = await actions.preview(value.anchor, true);
+    const moved = await actions.preview(value, true);
     setBusy(false);
     if (moved) actions.edit(null);
     else setMissing(true);

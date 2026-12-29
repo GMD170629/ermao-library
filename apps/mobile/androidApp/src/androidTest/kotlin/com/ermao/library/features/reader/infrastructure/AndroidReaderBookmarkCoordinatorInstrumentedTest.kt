@@ -1,13 +1,22 @@
 package com.ermao.library.features.reader.infrastructure
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
+import com.ermao.library.shared.modules.reader.ReaderBookmark
 import com.ermao.library.shared.modules.reader.ReaderBookmarkSnapshot
+import com.ermao.library.shared.modules.reader.ReaderBookmarkSyncPort
+import com.ermao.library.shared.modules.reader.ReaderBookmarkSyncResponse
+import com.ermao.library.shared.modules.reader.ReaderBookmarkSyncTarget
 import com.ermao.library.shared.modules.reader.ReaderOpaqueLocator
 import com.ermao.library.shared.modules.reader.ReaderPositionPresentation
 import com.ermao.library.shared.modules.reader.ReaderPositionReport
 import com.ermao.library.shared.modules.reader.ReaderPagePresentation
 import com.ermao.library.shared.modules.reader.ReaderSyncNamespace
 import java.util.UUID
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -17,6 +26,70 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 
 @RunWith(AndroidJUnit4::class)
 class AndroidReaderBookmarkCoordinatorInstrumentedTest {
+    @Test
+    fun failedPdfMigrationDoesNotStartSyncOrOverwritePendingDeletion() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val namespace = ReaderSyncNamespace("bookmark-test-${UUID.randomUUID()}", "user", 0)
+        val resourceId = "pdf-test"
+        val legacy = AndroidReaderBookmarkStore(context, namespace, resourceId)
+        val deleted = ReaderBookmarkSnapshot(pendingIds = listOf("pdf:position:2"))
+        var commits = 0
+        val failingContext = object : ContextWrapper(context) {
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
+                val storage = super.getSharedPreferences(name, mode)
+                return object : SharedPreferences by storage {
+                    override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor by storage.edit() {
+                        override fun commit(): Boolean {
+                            commits++
+                            return false
+                        }
+                    }
+                }
+            }
+        }
+        var requests = 0
+        val remote = object : ReaderBookmarkSyncPort {
+            override suspend fun load(target: ReaderBookmarkSyncTarget): ReaderBookmarkSyncResponse {
+                requests++
+                return ReaderBookmarkSyncResponse(true)
+            }
+
+            override suspend fun replace(
+                target: ReaderBookmarkSyncTarget, bookmarks: List<ReaderBookmark>, ifMatch: String?,
+            ): ReaderBookmarkSyncResponse {
+                requests++
+                return ReaderBookmarkSyncResponse(true)
+            }
+        }
+        val coordinator = AndroidReaderBookmarkCoordinator(
+            AndroidReaderBookmarkStore(failingContext, namespace, resourceId), remote,
+            ReaderBookmarkSyncTarget(namespace.serverIdentity, resourceId),
+            currentPosition = ::pdfPosition, bookmarkLabel = { "3" }, bookmarkId = { "pdf:position:2" },
+            navigateToPosition = { true }, resolvePdfPage = { 2 },
+        )
+        try {
+            assertTrue(legacy.save(deleted))
+            coordinator.bindPdfEdition("edition-a")
+            coordinator.load()
+            coordinator.bind(this)
+            coordinator.refresh()
+            assertEquals(null, coordinator.toggleCurrentBookmark())
+            yield()
+            assertEquals(1, commits)
+            assertEquals(0, requests)
+            assertEquals(deleted, legacy.load())
+            val restored = AndroidReaderBookmarkStore(context, namespace, resourceId)
+            restored.bindPdf("edition-a")
+            assertEquals(deleted, restored.load())
+            val replacement = AndroidReaderBookmarkStore(context, namespace, resourceId)
+            replacement.bindPdf("edition-b")
+            assertEquals(ReaderBookmarkSnapshot(), replacement.load())
+        } finally {
+            coordinator.release()
+            AndroidReaderBookmarkStore.clearNamespace(context, namespace)
+        }
+    }
+
     @Test
     fun pendingLastDeletionSurvivesReloadUntilItIsConfirmed() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()

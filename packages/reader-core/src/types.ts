@@ -230,8 +230,17 @@ export type ReaderPreferences = {
     pageWidth: number;
     fit: 'width' | 'page';
     flow: 'paged' | 'continuous';
+    lockHorizontal: boolean;
+    turnSeconds: number;
+    scrollSpeed: number;
+    paper: 'auto' | 'original' | 'warm' | 'dark';
+    preserveColors: boolean;
     rotation: 0 | 90 | 180 | 270;
-    cropMargins: 'off' | 'auto';
+    cropMargins: 'off' | 'auto' | 'manual';
+    cropLeft: number;
+    cropTop: number;
+    cropRight: number;
+    cropBottom: number;
   };
 };
 
@@ -294,6 +303,14 @@ export type ReaderCapabilities = {
   supportedControls?: readonly string[];
 };
 
+/** Local PDF navigation history. Only the physical locator is synchronized. */
+export type ReaderPdfView = {
+  page: number;
+  settings: ReaderPreferences['pdf'];
+  previous: Pick<ReaderPreferences['pdf'], 'fit' | 'zoom'> | null;
+  center: Readonly<{ x: number; y: number }>;
+};
+
 export type ReaderCommand =
   | { type: 'next' }
   | { type: 'previous' }
@@ -301,7 +318,7 @@ export type ReaderCommand =
   | { type: 'last' }
   | { type: 'go-to-progress'; progression: number }
   | { type: 'go-to-href'; href: string }
-  | { type: 'go-to-index'; index: number }
+  | { type: 'go-to-index'; index: number; pdfView?: ReaderPdfView }
   | { type: 'go-to-position'; position: ReaderPositionReport }
   | { type: 'set-zoom'; zoom: number }
   | { type: 'set-fit'; fit: 'width' | 'page' }

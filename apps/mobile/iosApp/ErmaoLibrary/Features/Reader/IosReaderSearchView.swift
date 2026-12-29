@@ -28,6 +28,13 @@ struct IosReaderSearchView: View {
     }
 
     private var status: String {
+        if tools.limited {
+            return String(format: String(localized: "reader.pdf.text.limited"),
+                          locale: .current, ReaderNavigationPolicy.shared.PDF_TEXT_MAX_HITS)
+        }
+        if tools.noText {
+            return tools.query.chapterOnly ? String(localized: "reader.pdf.text.empty") : String(localized: "reader.pdf.text.emptyBook")
+        }
         let message: String
         switch tools.phase {
         case .idle: return ""
@@ -64,7 +71,7 @@ struct IosReaderSearchView: View {
                 PanelTab(title: "reader.notes.whole", symbol: "book", selected: !tools.query.chapterOnly,
                                palette: palette) { if scope.wrappedValue { scope.wrappedValue = false } }
                     .accessibilityIdentifier("reader.search.whole")
-                PanelTab(title: "reader.notes.chapter", symbol: "doc.text", selected: tools.query.chapterOnly,
+                PanelTab(title: tools.pdf == nil ? "reader.notes.chapter" : "reader.pdf.text.current", symbol: "doc.text", selected: tools.query.chapterOnly,
                                palette: palette) { if !scope.wrappedValue { scope.wrappedValue = true } }
                     .accessibilityIdentifier("reader.search.chapter")
             }
@@ -87,6 +94,13 @@ struct IosReaderSearchView: View {
             ReaderPanelSearch(hint: "reader.notes.query", palette: palette, query: keyword, focus: $focused,
                               identifier: "reader.search.field") { tools.search(tools.query, immediate: true) }
                 .padding(.horizontal, .space2).padding(.top, .space1Half)
+            if tools.pdf != nil, tools.phase == .idle, !tools.query.text.isEmpty {
+                ReaderActionRow(palette: palette, prominent: true) {
+                    Button { focused = false; tools.search(tools.query, immediate: true) } label: {
+                        Label("reader.notes.search", systemImage: "magnifyingglass")
+                    }
+                }.padding(.horizontal, .space2)
+            }
             if failed {
                 Text("reader.notes.no_location").font(.footnote).foregroundStyle(palette.secondary)
                     .padding(.horizontal, .space2).padding(.top, .space1)
@@ -106,7 +120,7 @@ struct IosReaderSearchView: View {
         }
         .background(palette.background.ignoresSafeArea())
         .onAppear { tools.showResults(true); focused = tools.query.text.isEmpty }
-        .onDisappear { tools.showResults(false) }
+        .onDisappear { tools.showResults(false); if tools.pdf != nil { tools.cancelSearch() } }
         .readerActionSheet("reader.notes.search", parent: parent, palette: palette)
     }
 
@@ -169,7 +183,7 @@ struct IosReaderSearchView: View {
                         Text(verbatim: hit.chapter).font(.system(size: valueSize, weight: .medium))
                             .foregroundStyle(palette.secondary).lineLimit(2)
                     }
-                    Text(snippet(hit.locator.text)).font(.system(size: labelSize)).lineLimit(4)
+                    Text(snippet(hit.text)).font(.system(size: labelSize)).lineLimit(4)
                 }
             }
             .multilineTextAlignment(.leading)

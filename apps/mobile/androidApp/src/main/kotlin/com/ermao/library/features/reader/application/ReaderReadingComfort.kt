@@ -1,5 +1,6 @@
 package com.ermao.library.features.reader.application
 
+import com.ermao.library.shared.modules.reader.ComicTurnClock
 import com.ermao.library.shared.modules.reader.ReaderPreferenceFields
 import com.ermao.library.shared.modules.reader.ReaderPreferenceLayers
 import com.ermao.library.shared.modules.reader.ReaderPreferenceSync
@@ -17,6 +18,23 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 internal enum class AutoReading { Off, Running, Paused }
+
+internal class ReaderPageAutoPlayback {
+    private val playback = MutableStateFlow(AutoReading.Off)
+    val state = playback.asStateFlow()
+    val clock = ComicTurnClock()
+
+    fun start() { playback.value = AutoReading.Running }
+    fun pause() {
+        if (playback.value != AutoReading.Running) return
+        clock.pause()
+        playback.value = AutoReading.Paused
+    }
+    fun stop() {
+        clock.reset()
+        playback.value = AutoReading.Off
+    }
+}
 
 internal data class ReaderComfortState(
     val scope: String,

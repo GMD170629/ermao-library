@@ -69,6 +69,7 @@
     <string name="reader_notes_saved">Saved</string>
     <string name="reader_notes_bookmark_label">Bookmark name</string>
     <string name="reader_notes_bookmark_rename">Rename bookmark</string>
+    <string name="reader_pdf_bookmark_filter">Find by title or page number</string>
     <string name="reader_notes_bookmark_filter">Find a bookmark, chapter or passage</string>
     <string name="reader_notes_no_bookmarks">No matching bookmarks</string>
     <string name="reader_notes_failure">Couldn’t complete the action. Try again.</string>

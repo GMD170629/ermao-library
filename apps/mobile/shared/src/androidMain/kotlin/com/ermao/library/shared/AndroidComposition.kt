@@ -18,6 +18,8 @@ import com.ermao.library.shared.modules.servers.infrastructure.KtorServerProbe
 import com.ermao.library.shared.modules.reader.application.ReaderBookmarkSyncPort
 import com.ermao.library.shared.modules.reader.application.ReaderPositionServerPort
 import com.ermao.library.shared.modules.reader.application.PdfRangeServerPort
+import com.ermao.library.shared.modules.reader.application.ReaderPdfTextPort
+import com.ermao.library.shared.modules.reader.infrastructure.KtorReaderPdfTextPort
 import com.ermao.library.shared.modules.reader.application.ComicPageServerPort
 import com.ermao.library.shared.modules.reader.application.ReaderBootstrapGateway
 import com.ermao.library.shared.modules.reader.infrastructure.KtorReaderBootstrapGateway
@@ -107,6 +109,14 @@ fun createAndroidPdfRangeServerPort(
 ): PdfRangeServerPort = KtorPdfRangeServerPort(
     profile,
     ApiClientFactory(AndroidEncryptedCookieVault(context.applicationContext)),
+)
+
+fun createAndroidPdfTextPort(
+    context: Context,
+    profile: ServerProfile,
+): ReaderPdfTextPort = KtorReaderPdfTextPort(
+    profile,
+    ApiClientFactory(AndroidEncryptedCookieVault(context.applicationContext))::create,
 )
 
 fun createAndroidComicPageServerPort(

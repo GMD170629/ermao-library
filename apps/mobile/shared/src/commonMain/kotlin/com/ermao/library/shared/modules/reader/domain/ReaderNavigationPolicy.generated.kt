@@ -7,6 +7,24 @@ enum class ReaderPhysicalHorizontalSide { Left, Right }
 object ReaderNavigationPolicy {
     const val SCROLL_VIEWPORT_FRACTION: Double = 0.88
     const val SCROLL_BOUNDARY_EPSILON_CSS_PIXELS: Double = 1.0
+    const val PDF_PAGE_GAP: Int = 8
+    const val PDF_WINDOW_MAX_PAGES: Int = 7
+    const val PDF_THUMBNAIL_LONG_EDGE: Int = 240
+    const val PDF_WARM_INK: Int = 0x31281c
+    const val PDF_WARM_PAPER: Int = 0xf8ebcd
+    const val PDF_DARK_INK: Int = 0xe2e2dc
+    const val PDF_DARK_PAPER: Int = 0x1c1f24
+    const val PDF_NEUTRAL_CHROMA: Int = 12
+    const val PDF_FULL_CHROMA: Int = 36
+    const val PDF_CROP_SAMPLE_LONG_EDGE: Int = 512
+    const val PDF_CROP_WHITE_THRESHOLD: Int = 245
+    const val PDF_CROP_MINIMUM_AREA_FRACTION: Double = 0.02
+    const val PDF_CROP_MARGIN_FRACTION: Double = 0.015
+    const val PDF_CROP_PADDING_PIXELS: Int = 2
+    const val PDF_TEXT_MAX_RECTS: Int = 256
+    const val PDF_TEXT_MAX_QUOTE_UNITS: Int = 4096
+    const val PDF_TEXT_MAX_PAGE_UNITS: Int = 65536
+    const val PDF_TEXT_MAX_HITS: Int = 500
 
     fun physicalHorizontalPageTurn(
         side: ReaderPhysicalHorizontalSide,

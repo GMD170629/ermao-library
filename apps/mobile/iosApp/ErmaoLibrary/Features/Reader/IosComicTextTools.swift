@@ -4,6 +4,13 @@ import Vision
 @preconcurrency import ErmaoShared
 
 extension ErmaoShared.ComicPageRegion {
+    func sourceRegion(rotation: Int32) -> ComicPageRegion? {
+        guard rotation != 0 else { return self }
+        let start = ReaderPdfPoint(x: left, y: top).rotate(degrees: -rotation)
+        let end = ReaderPdfPoint(x: right, y: bottom).rotate(degrees: -rotation)
+        return ComicPageRegion.companion.selection(startX: start.x, startY: start.y, endX: end.x, endY: end.y)
+    }
+
     func pixelRect(in image: CGImage) -> CGRect {
         CGRect(x: left * Double(image.width), y: top * Double(image.height),
                width: (right - left) * Double(image.width),
@@ -16,8 +23,10 @@ private enum ComicTextJob: Equatable {
     case translate
 }
 
-struct IosComicTextTools: View {
-    let image: UIImage
+struct IosReaderImageTextTools: View {
+    let image: UIImage?
+    var quote: String? = nil
+    var rotation: Int32 = 0
     @Binding var area: ErmaoShared.ComicPageRegion?
     let palette: ReaderPalette
     @Environment(\.locale) private var locale
@@ -84,7 +93,7 @@ struct IosComicTextTools: View {
                             Label("reader.comic.text.clear", systemImage: "xmark")
                         }
                     }
-                    if hasText {
+                    if hasText, image != nil {
                         Button { job = .read } label: {
                             Label(readLabel, systemImage: "text.viewfinder")
                         }
@@ -106,6 +115,7 @@ struct IosComicTextTools: View {
                     Label(hasText ? "reader.comic.text.translate" : readLabel,
                           systemImage: hasText ? "character.bubble" : "text.viewfinder")
                 }
+                .disabled(image == nil && !hasText)
             }
         }
     }
@@ -136,7 +146,7 @@ struct IosComicTextTools: View {
                 if result != nil {
                     ReaderPanelGroup(palette: palette) {
                         VStack(alignment: .leading, spacing: .spaceHalf) {
-                            Text("reader.comic.text.result").font(.caption).foregroundStyle(palette.secondary)
+                            Text(quote == nil ? "reader.comic.text.result" : "reader.pdf.text.selection").font(.caption).foregroundStyle(palette.secondary)
                             TextField("reader.comic.text.result", text: Binding(
                                 get: { self.result ?? "" },
                                 set: { self.result = $0; clearTranslation() }
@@ -198,20 +208,22 @@ struct IosComicTextTools: View {
         .scrollDismissesKeyboard(.interactively)
         .frame(maxHeight: result == nil ? 210 : 380)
         .onAppear {
-            if source.isEmpty { source = languages.source(locale: locale.identifier) }
+            if source.isEmpty { result = quote; source = languages.source(locale: locale.identifier) }
         }
         .onChange(of: source) { _, value in
             clearTranslation()
             target = languages.target(source: value, locale: locale.identifier)
-            result = nil
+            if quote == nil { result = nil }
         }
         .onChange(of: area) { _, _ in clearTranslation(); result = nil }
         .onChange(of: target) { _, _ in clearTranslation() }
         .task(id: job) {
             guard job == .read else { return }
             do {
-                guard let pixels = image.cgImage else { throw CocoaError(.fileReadCorruptFile) }
-                let value = try await Self.recognize(pixels, rect: area?.pixelRect(in: pixels), language: source)
+                guard let pixels = image?.cgImage else { throw CocoaError(.fileReadCorruptFile) }
+                let rect = area?.sourceRegion(rotation: rotation)?.pixelRect(in: pixels)
+                if area != nil && rect == nil { throw CocoaError(.fileReadCorruptFile) }
+                let value = try await Self.recognize(pixels, rect: rect, rotation: rotation, language: source)
                 try Task.checkCancellation()
                 clearTranslation()
                 result = value
@@ -223,7 +235,7 @@ struct IosComicTextTools: View {
     }
 
     nonisolated private static func recognize(
-        _ image: CGImage, rect: CGRect?, language: String
+        _ image: CGImage, rect: CGRect?, rotation: Int32, language: String
     ) async throws -> String {
         var pixels = image
         if let rect {
@@ -235,7 +247,13 @@ struct IosComicTextTools: View {
         let tags = ["zh-CN": "zh-Hans", "zh-TW": "zh-Hant", "ja": "ja-JP", "en": "en-US", "ko": "ko-KR"]
         request.recognitionLanguages = [tags[language] ?? language]
         try Task.checkCancellation()
-        try VNImageRequestHandler(cgImage: pixels, options: [:]).perform([request])
+        let orientation: CGImagePropertyOrientation = switch rotation {
+        case 90: .right
+        case 180: .down
+        case 270: .left
+        default: .up
+        }
+        try VNImageRequestHandler(cgImage: pixels, orientation: orientation, options: [:]).perform([request])
         return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
             .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -258,5 +276,52 @@ private struct LocalComicTranslation: View {
                     if !Task.isCancelled { await completion(nil) }
                 }
             }
+    }
+}
+
+struct ReaderRecognitionPreview: View {
+    let image: UIImage
+    let label: String
+    let selecting: Bool
+    @Binding var selection: ErmaoShared.ComicPageRegion?
+    @GestureState private var draft: ErmaoShared.ComicPageRegion? = nil
+
+    private func region(for drag: DragGesture.Value, width: CGFloat, height: CGFloat) -> ErmaoShared.ComicPageRegion? {
+        guard selecting, width > 0, height > 0 else { return nil }
+        return ErmaoShared.ComicPageRegion.companion.selection(
+            startX: Double(drag.startLocation.x / width), startY: Double(drag.startLocation.y / height),
+            endX: Double(drag.location.x / width), endY: Double(drag.location.y / height)
+        )
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                let width = min(geometry.size.width, geometry.size.height * image.size.width / image.size.height)
+                let height = width * image.size.height / image.size.width
+                Image(uiImage: image).resizable().frame(width: width, height: height)
+                    .accessibilityLabel(Text(verbatim: label))
+                    .overlay(alignment: .topLeading) {
+                        if selecting, let selection = draft ?? self.selection {
+                            Rectangle().fill(.white.opacity(0.2))
+                                .overlay(Rectangle().stroke(.black, lineWidth: 4))
+                                .overlay(Rectangle().stroke(.white, lineWidth: 2))
+                                .frame(width: width * CGFloat(selection.right - selection.left),
+                                       height: height * CGFloat(selection.bottom - selection.top))
+                                .offset(x: width * CGFloat(selection.left), y: height * CGFloat(selection.top))
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .updating($draft) { drag, state, _ in
+                            state = region(for: drag, width: width, height: height)
+                        }
+                        .onEnded { drag in
+                            if let area = region(for: drag, width: width, height: height) { selection = area }
+                        })
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+        }
     }
 }

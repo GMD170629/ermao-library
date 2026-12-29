@@ -385,7 +385,7 @@ private struct IosComicPageTools: View {
             .padding(.leading, mode == .text ? .space2 : 0)
             .padding(.trailing, mode == .text && !sideBySide ? .space2 : 0)
             if mode == .text, let textImage {
-                IosComicTextTools(image: textImage, area: $selection, palette: palette)
+                IosReaderImageTextTools(image: textImage, area: $selection, palette: palette)
             }
             if mode == .focus {
                 ReaderActionRow(palette: palette) {
@@ -457,16 +457,6 @@ private struct ComicOriginalPreview: View {
     let area: ErmaoShared.ComicPageRegion?
     let selecting: Bool
     @Binding var selection: ErmaoShared.ComicPageRegion?
-    @GestureState private var draft: ErmaoShared.ComicPageRegion? = nil
-
-    private func region(for drag: DragGesture.Value, width: CGFloat, height: CGFloat) -> ErmaoShared.ComicPageRegion? {
-        guard selecting, width > 0, height > 0 else { return nil }
-        return ErmaoShared.ComicPageRegion.companion.selection(
-            startX: Double(drag.startLocation.x / width), startY: Double(drag.startLocation.y / height),
-            endX: Double(drag.location.x / width), endY: Double(drag.location.y / height)
-        )
-    }
-
     let didLoad: (UIImage) -> Void
     @State private var original: UIImage?
 
@@ -483,29 +473,10 @@ private struct ComicOriginalPreview: View {
         GeometryReader { geometry in
             ZStack {
                 if let image {
-                    let width = min(geometry.size.width, geometry.size.height * image.size.width / image.size.height)
-                    let height = width * image.size.height / image.size.width
-                    Image(uiImage: image).resizable().frame(width: width, height: height)
-                        .accessibilityLabel(Text(String(format: String(localized: "reader.comic.page.format"), index + 1)))
-                        .overlay(alignment: .topLeading) {
-                            if selecting, let selection = draft ?? self.selection {
-                                Rectangle().fill(.white.opacity(0.2))
-                                    .overlay(Rectangle().stroke(.black, lineWidth: 4))
-                                    .overlay(Rectangle().stroke(.white, lineWidth: 2))
-                                    .frame(width: width * CGFloat(selection.right - selection.left),
-                                           height: height * CGFloat(selection.bottom - selection.top))
-                                    .offset(x: width * CGFloat(selection.left), y: height * CGFloat(selection.top))
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance: 0)
-                            .updating($draft) { drag, state, _ in
-                                state = region(for: drag, width: width, height: height)
-                            }
-                            .onEnded { drag in
-                                if let area = region(for: drag, width: width, height: height) { selection = area }
-                            })
+                    ReaderRecognitionPreview(
+                        image: image, label: String(format: String(localized: "reader.comic.page.format"), index + 1),
+                        selecting: selecting, selection: $selection
+                    )
                 } else if failed {
                     Text("reader.comic.tools.failed")
                 } else { ProgressView() }

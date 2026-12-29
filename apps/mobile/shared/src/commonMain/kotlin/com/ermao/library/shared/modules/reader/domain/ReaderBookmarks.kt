@@ -60,6 +60,44 @@ private val bookmarkOrder = compareBy<ReaderBookmark>(
     { it.comicPage?.pageIndex ?: Int.MAX_VALUE }, { it.displayPercent }, { it.createdAt }, { it.id },
 )
 
+// Web and older native readers used different automatic page captions and different wire IDs.
+private val pdfPageCaption = Regex(
+    """(?:第\s*\d+(?:\s*/\s*\d+)?\s*页|Page\s+\d+(?:\s*(?:/|of)\s*\d+)?)""",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun ReaderBookmark.hasPdfName(index: Int): Boolean {
+    val name = label.trim()
+    return name.isNotEmpty() && name != (index + 1).toString() && !pdfPageCaption.matches(name)
+}
+
+/** Keep the winner's full Locator and ID. Unknown legacy entries must survive unrelated edits. */
+internal fun orderedPdfBookmarks(
+    entries: List<ReaderBookmark>,
+    resolve: (ReaderPositionReport) -> Int?,
+    pendingIds: Set<String> = emptySet(),
+): List<ReaderBookmark> {
+    val byPage = mutableMapOf<Int, ReaderBookmark>()
+    val unresolved = mutableListOf<ReaderBookmark>()
+    for (item in orderedReaderBookmarks(entries)) {
+        val page = resolve(item.position)
+        if (page == null) {
+            unresolved.add(item)
+            continue
+        }
+        val old = byPage[page]
+        val wins = when {
+            old == null -> true
+            (item.id in pendingIds) != (old.id in pendingIds) -> item.id in pendingIds
+            item.hasPdfName(page) != old.hasPdfName(page) -> item.hasPdfName(page)
+            createdAt(item) != createdAt(old) -> createdAt(item) > createdAt(old)
+            else -> item.id < old.id
+        }
+        if (wins) byPage[page] = item
+    }
+    return byPage.entries.sortedBy { it.key }.map { it.value } + unresolved
+}
+
 /** A missing pendingIds field on a legacy pending snapshot means replace the entire set. */
 data class ReaderBookmarkSnapshot(
     val bookmarks: List<ReaderBookmark> = emptyList(),

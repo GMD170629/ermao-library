@@ -8,6 +8,7 @@ export * from './reader-visible-anchor.js';
 export * from './reader-text-quote.js';
 export * from './reader-comfort-document.js';
 export * from './pdf-range';
+export * from './pdf-paper';
 export * from './publication-navigation';
 export * from './reader-outline';
 export * from './reader-navigation-policy.generated';

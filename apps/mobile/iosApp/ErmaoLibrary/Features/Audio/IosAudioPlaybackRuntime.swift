@@ -20,9 +20,9 @@ final class AudioPlaybackRuntime: ObservableObject, AudioSystemMediaDelegate {
     let mediaAdapter: any AudioMediaStreamAdapter
     let progressAdapter: any AudioProgressAdapter
 
-    private weak var speech: IosReaderSpeech?
+    private weak var speech: (any IosReaderSpeechPlayback)?
 
-    func presentSpeech(_ reader: IosReaderSpeech, title: String) {
+    func presentSpeech(_ reader: any IosReaderSpeechPlayback, title: String) {
         if speech !== reader {
             if snapshot.isPlaying { pause() }
             do { try systemMedia.activate() }
@@ -37,7 +37,7 @@ final class AudioPlaybackRuntime: ObservableObject, AudioSystemMediaDelegate {
         systemMedia.updateSpeech(title: title, playing: reader.state == .playing)
     }
 
-    func dismissSpeech(_ reader: IosReaderSpeech) {
+    func dismissSpeech(_ reader: any IosReaderSpeechPlayback) {
         guard speech === reader else { return }
         speech = nil
         if snapshot.hasSession { systemMedia.updateNowPlaying(snapshot: snapshot, artwork: nil) }

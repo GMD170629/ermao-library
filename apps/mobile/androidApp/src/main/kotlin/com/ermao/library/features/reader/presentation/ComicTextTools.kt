@@ -92,7 +92,9 @@ private fun LanguagePicker(label: Int, language: String, modifier: Modifier, ena
 }
 
 @Composable
-internal fun ComicTextTools(image: Bitmap, area: ComicPageRegion?, modifier: Modifier, clear: () -> Unit) {
+internal fun ReaderTranslationTools(
+    image: Bitmap?, area: ComicPageRegion?, modifier: Modifier, initialText: String? = null, clear: () -> Unit,
+) {
     val theme = WarmPageThemeValues
     val configuration = LocalConfiguration.current
     val locale = configuration.locales[0].toLanguageTag()
@@ -105,11 +107,11 @@ internal fun ComicTextTools(image: Bitmap, area: ComicPageRegion?, modifier: Mod
             .setPrimaryClip(ClipData.newPlainText(context.getString(R.string.reader_comic_text_result), text))
         Toast.makeText(context, R.string.reader_comic_text_copied, Toast.LENGTH_SHORT).show()
     }
-    key(area, source) {
+    key(area, if (image == null) initialText else source) {
         var operation by remember { mutableStateOf<TextOperation?>(null) }
-        var text by remember { mutableStateOf<String?>(null) }
-        var translation by remember(text, target) { mutableStateOf<String?>(null) }
-        var fallback by remember(text, target) { mutableStateOf(false) }
+        var text by remember { mutableStateOf(initialText) }
+        var translation by remember(text, source, target) { mutableStateOf<String?>(null) }
+        var fallback by remember(text, source, target) { mutableStateOf(false) }
         var failure by remember { mutableStateOf<Int?>(null) }
         val busy = operation != null
         LaunchedEffect(operation, target) {
@@ -117,7 +119,7 @@ internal fun ComicTextTools(image: Bitmap, area: ComicPageRegion?, modifier: Mod
             failure = null
             try {
                 if (request == TextOperation.Read) {
-                    val result = recognizeComicText(image, area, source)
+                    val result = recognizeComicText(requireNotNull(image), area, source)
                     text = result
                     fallback = false
                     translation = null
@@ -157,21 +159,21 @@ internal fun ComicTextTools(image: Bitmap, area: ComicPageRegion?, modifier: Mod
                     value = text.orEmpty(), onValueChange = { text = it; failure = null }, minLines = 2, maxLines = 4,
                     modifier = Modifier.fillMaxWidth().testTag("comic-recognized-text"),
                     shape = RoundedCornerShape(theme.radii.task),
-                    label = { Text(stringResource(R.string.reader_comic_text_result)) }, readOnly = busy,
+                    label = { Text(stringResource(if (image == null) R.string.reader_pdf_selected_text else R.string.reader_comic_text_result)) }, readOnly = busy,
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     if (area != null) ReaderPanelTool(R.string.reader_comic_text_clear, Icons.Outlined.Close,
                         Modifier.weight(1f), onClick = clear)
-                    if (hasText) ReaderPanelTool(read, Icons.Outlined.DocumentScanner, Modifier.weight(1f), enabled = !busy) { operation = TextOperation.Read }
+                    if (image != null && hasText) ReaderPanelTool(read, Icons.Outlined.DocumentScanner, Modifier.weight(1f), enabled = !busy) { operation = TextOperation.Read }
                     ReaderPanelTool(R.string.reader_comic_text_copy, Icons.Outlined.ContentCopy, Modifier.weight(1f),
                         enabled = hasText) { copy(text.orEmpty()) }
                 }
             }
             Button({ operation = if (hasText) TextOperation.Translate else TextOperation.Read },
                 Modifier.fillMaxWidth().heightIn(min = READER_ANDROID_TOUCH_TARGET),
-                enabled = !busy, shape = RoundedCornerShape(theme.radii.task)) {
-                Icon(if (hasText) Icons.Outlined.Translate else Icons.Outlined.DocumentScanner, null, Modifier.size(theme.spacing.two))
-                Text(stringResource(if (hasText) R.string.reader_comic_text_translate else read),
+                enabled = !busy && (image != null || hasText), shape = RoundedCornerShape(theme.radii.task)) {
+                Icon(if (image == null || hasText) Icons.Outlined.Translate else Icons.Outlined.DocumentScanner, null, Modifier.size(theme.spacing.two))
+                Text(stringResource(if (image == null || hasText) R.string.reader_comic_text_translate else read),
                     Modifier.padding(start = theme.spacing.one))
             }
             if (busy) Text(stringResource(if (operation == TextOperation.Read)

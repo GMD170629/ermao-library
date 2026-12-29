@@ -8,15 +8,19 @@ import com.ermao.library.shared.modules.reader.ReaderBookmarkSyncPort
 import com.ermao.library.shared.modules.reader.ReaderBookmarkSyncTarget
 import com.ermao.library.shared.modules.reader.ReaderPositionReport
 import java.time.Instant
+import java.util.logging.Level
 import java.util.logging.Logger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 
 /** Adapts shared bookmarks to the navigator, the Android clock and Compose state. */
 internal class AndroidReaderBookmarkCoordinator(
-    bookmarkStore: AndroidReaderBookmarkStore?,
+    private val bookmarkStore: AndroidReaderBookmarkStore?,
     bookmarkSyncPort: ReaderBookmarkSyncPort?,
     bookmarkSyncTarget: ReaderBookmarkSyncTarget?,
     private val currentPosition: () -> ReaderPositionReport?,
@@ -26,20 +30,36 @@ internal class AndroidReaderBookmarkCoordinator(
     private val nowEpochMillis: () -> Long = System::currentTimeMillis,
     private val supported: (ReaderBookmark) -> Boolean = { true },
     resolveComicPage: ((ReaderPositionReport) -> ComicPageReference?)? = null,
+    private val resolvePdfPage: ((ReaderPositionReport) -> Int?)? = null,
 ) {
     private val _bookmarks = MutableStateFlow<List<ReaderBookmark>>(emptyList())
     private val _bookmarkSyncPending = MutableStateFlow(false)
     val bookmarks: StateFlow<List<ReaderBookmark>> = _bookmarks.asStateFlow()
     val bookmarkSyncPending: StateFlow<Boolean> = _bookmarkSyncPending.asStateFlow()
-    private val session = bookmarkStore?.let { store ->
+    private var session = bookmarkStore?.let { store ->
         ReaderBookmarkSession(
             store, bookmarkSyncPort, bookmarkSyncTarget, resolveComicPage,
             onChange = {
                 _bookmarks.value = it.bookmarks.filter(supported)
                 _bookmarkSyncPending.value = it.hasPending
             },
+            resolvePdfPage = resolvePdfPage,
             onStorageFailure = { Logger.getLogger("ReaderBookmarks").warning("bookmark_storage_failed") },
         )
+    }
+
+    suspend fun bindPdfEdition(editionKey: String) {
+        val store = bookmarkStore ?: return
+        try {
+            withContext(Dispatchers.IO) { store.bindPdf(editionKey) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // No valid edition binding: keep the PDF readable, but do not load, edit or sync this collection.
+            session?.close()
+            session = null
+            Logger.getLogger("ReaderBookmarks").log(Level.WARNING, "bookmark_storage_failed", failure)
+        }
     }
 
     fun load() { session?.load() }
@@ -51,10 +71,10 @@ internal class AndroidReaderBookmarkCoordinator(
         val owner = session ?: return null
         val position = currentPosition() ?: return null
         val target = position.presentation
-        val existingTextMark = target.currentHref?.let { href ->
+        val existing = if (resolvePdfPage != null) owner.pdfBookmarkAt(position) else target.currentHref?.let { href ->
             _bookmarks.value.firstOrNull { it.position.presentation.isTextBookmarkAt(href, target.totalProgression) }
         }
-        val id = existingTextMark?.id ?: bookmarkId(position).takeIf(String::isNotBlank) ?: return null
+        val id = existing?.id ?: bookmarkId(position).takeIf(String::isNotBlank) ?: return null
         val added = owner.bookmark(id) == null
         val createdAt = Instant.ofEpochMilli(nowEpochMillis()).toString()
         if (!owner.toggle(id, position, bookmarkLabel(), createdAt)) return null

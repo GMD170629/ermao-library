@@ -69,6 +69,7 @@
     <string name="reader_notes_saved">已保存</string>
     <string name="reader_notes_bookmark_label">书签名称</string>
     <string name="reader_notes_bookmark_rename">重命名书签</string>
+    <string name="reader_pdf_bookmark_filter">搜索书签标题或页码</string>
     <string name="reader_notes_bookmark_filter">搜索书签、章节或原文</string>
     <string name="reader_notes_no_bookmarks">没有匹配的书签</string>
     <string name="reader_notes_failure">操作未完成，请重试</string>

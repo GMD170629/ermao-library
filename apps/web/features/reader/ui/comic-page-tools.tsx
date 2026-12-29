@@ -1,11 +1,12 @@
 'use client';
 
+import { ReaderPageJump } from './reader-page-jump';
 import { ReaderActionSheet } from './reader-action-sheet';
-import { ComicTextTools } from './comic-text-tools';
+import { PageTextTools } from './comic-text-tools';
 import { ComicOfflineControl } from './comic-offline';
 import { ComicAuxiliaryImage } from './comic-auxiliary-image';
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
-import { ScanText, ArrowRight, Check, ChevronRight, Copy, Download, ImageIcon, Maximize, Share2, X, Undo2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ScanText, Check, ChevronRight, Copy, Download, ImageIcon, Maximize, Share2, X, Undo2 } from 'lucide-react';
 import { useI18n } from '../../../i18n/provider';
 import type { ComicReaderAdapter } from '../v3/adapters/comic-adapter';
 import type { Region } from '../v3/adapters/comic-image-region';
@@ -52,30 +53,13 @@ async function clipboardPng(blob: Blob) {
   }
 }
 
-function pagePoint(event: PointerEvent<HTMLElement>) {
-  const bounds = event.currentTarget.getBoundingClientRect();
-  const bounded = (value: number) => Math.min(1, Math.max(0, value));
-  return { x: bounded((event.clientX - bounds.left) / bounds.width), y: bounded((event.clientY - bounds.top) / bounds.height) };
-}
-
 export function ComicPageTools({ tools, target, total, close, jump }: Props) {
   const { t } = useI18n();
   const content = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<ComicPageTarget['mode'] | 'text' | 'cover'>(target.mode);
-  const [value, setValue] = useState(String(target.index + 1));
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const start = useRef<{ x: number; y: number; id: number } | null>(null);
-  const [area, setArea] = useState<Region | undefined>(target.mode === 'focus' ? target.area : undefined);
-  const [draft, setDraft] = useState<Region>();
-  const selection = draft ?? area;
-  function dragRegion(event: PointerEvent<HTMLElement>) {
-    const a = start.current;
-    if (!a || a.id !== event.pointerId) return;
-    const b = pagePoint(event);
-    if (a.x === b.x || a.y === b.y) return;
-    return { left: Math.min(a.x, b.x), top: Math.min(a.y, b.y), right: Math.max(a.x, b.x), bottom: Math.max(a.y, b.y) };
-  }
+  const area = target.mode === 'focus' ? target.area : undefined;
   const [aspect, setAspect] = useState(1);
   const task = useRef<AbortController | null>(null);
   const info = tools.reader.pageInfo(target.index);
@@ -149,22 +133,7 @@ export function ComicPageTools({ tools, target, total, close, jump }: Props) {
       <div key={mode} ref={content} data-pwa-scroll="true" data-comic-preview={wide || undefined}
         className="min-h-0 space-y-3 overflow-auto overscroll-contain p-4 sm:p-5">
         {mode === 'page' ? (
-          <form className="space-y-4" onSubmit={async (event) => {
-            event.preventDefault();
-            const page = Number(value);
-            if (!Number.isSafeInteger(page) || page < 1 || page > total) return setNotice(t('请输入 1 到 {value0} 之间的页码', { value0: total }));
-            if (page !== target.index + 1 && !await jump(page - 1)) return setNotice(t('无法打开这一页，请重试。'));
-            close();
-          }}>
-            <label className="block min-w-0 flex-1 text-sm">{t('页码（1–{value0}）', { value0: total })}
-              <input className="mt-2 min-h-12 w-full rounded-xl border border-current/25 bg-transparent px-3 text-base"
-                inputMode="numeric"
-                value={value} onChange={(event) => setValue(event.target.value)} />
-            </label>
-            <div className="reader-action-row">
-              <button className="min-w-20" disabled={busy}><ArrowRight/>{t('跳转')}</button>
-            </div>
-          </form>
+          <ReaderPageJump current={target.index + 1} total={total} jump={(page) => jump(page - 1)} close={close}/>
         ) : null}
         {mode === 'tools' && info ? (
           <fieldset disabled={busy} className="min-w-0 space-y-3">
@@ -190,35 +159,8 @@ export function ComicPageTools({ tools, target, total, close, jump }: Props) {
             <button disabled={busy} onClick={() => fileAction('cover')}><Check/>{t('替换封面')}</button>
           </div>
         </> : null}
-        {mode === 'text' && info?.source ? <>
-          <div className="reader-setting-group mx-auto max-w-xl p-2">
-            <div className="relative mx-auto w-fit touch-none cursor-crosshair select-none"
-              onPointerDown={(event) => {
-                if (!event.isPrimary) return;
-                event.currentTarget.setPointerCapture(event.pointerId);
-                start.current = { ...pagePoint(event), id: event.pointerId };
-              }}
-              onPointerMove={event => {
-                if (start.current?.id === event.pointerId) setDraft(dragRegion(event));
-              }}
-              onPointerUp={event => {
-                const region = dragRegion(event);
-                if (region) setArea(region);
-              }}
-              onLostPointerCapture={event => {
-                if (start.current?.id !== event.pointerId) return;
-                start.current = null;
-                setDraft(undefined);
-              }}>
-              <ComicAuxiliaryImage request={info.request} src={info.source} alt={pageName} unoptimized width={1024} height={1440} draggable={false}
-                className="pointer-events-none block h-auto max-h-[40dvh] w-auto max-w-full" />
-              {selection ? <div data-comic-selection="" className="pointer-events-none absolute border-2 border-amber-500 bg-amber-400/15"
-                style={{ left: selection.left * 100 + '%', top: selection.top * 100 + '%', width: (selection.right - selection.left) * 100 + '%', height: (selection.bottom - selection.top) * 100 + '%' }} /> : null}
-            </div>
-          </div>
-          <ComicTextTools area={area} clear={() => setArea(undefined)}
-            image={() => content.current?.querySelector('img') ?? null} />
-        </> : null}
+        {mode === 'text' && info?.source
+          ? <PageTextTools request={info.request} src={info.source} pageName={pageName}/> : null}
         {mode === 'focus' && info?.source && area ? <>
           <div className="relative mx-auto overflow-hidden" data-comic-focus=""
             style={{ aspectRatio: aspect, width: `min(100%, ${aspect * 58}dvh)` }}>

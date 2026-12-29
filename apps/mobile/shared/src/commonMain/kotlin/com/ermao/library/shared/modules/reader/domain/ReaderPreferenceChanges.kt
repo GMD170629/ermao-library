@@ -114,8 +114,17 @@ fun mergeReaderPreferenceChanges(base: ReaderPreferences, requested: ReaderPrefe
             pageWidth = select(base.pdf.pageWidth, requested.pdf.pageWidth, current.pdf.pageWidth),
             fit = select(base.pdf.fit, requested.pdf.fit, current.pdf.fit),
             flow = select(base.pdf.flow, requested.pdf.flow, current.pdf.flow),
+            lockHorizontal = select(base.pdf.lockHorizontal, requested.pdf.lockHorizontal, current.pdf.lockHorizontal),
+            turnSeconds = select(base.pdf.turnSeconds, requested.pdf.turnSeconds, current.pdf.turnSeconds),
+            scrollSpeed = select(base.pdf.scrollSpeed, requested.pdf.scrollSpeed, current.pdf.scrollSpeed),
+            paper = select(base.pdf.paper, requested.pdf.paper, current.pdf.paper),
+            preserveColors = select(base.pdf.preserveColors, requested.pdf.preserveColors, current.pdf.preserveColors),
             rotation = select(base.pdf.rotation, requested.pdf.rotation, current.pdf.rotation),
             cropMargins = select(base.pdf.cropMargins, requested.pdf.cropMargins, current.pdf.cropMargins),
+            cropLeft = select(base.pdf.cropLeft, requested.pdf.cropLeft, current.pdf.cropLeft),
+            cropTop = select(base.pdf.cropTop, requested.pdf.cropTop, current.pdf.cropTop),
+            cropRight = select(base.pdf.cropRight, requested.pdf.cropRight, current.pdf.cropRight),
+            cropBottom = select(base.pdf.cropBottom, requested.pdf.cropBottom, current.pdf.cropBottom),
         ),
     )
 }
@@ -199,8 +208,17 @@ fun changedReaderControls(before: ReaderPreferences, after: ReaderPreferences): 
     if (before.comic.pageGap != after.comic.pageGap) add(ReaderControl.ComicPageGap)
     if (before.pdf.zoom != after.pdf.zoom) add(ReaderControl.PdfZoom)
     if (before.pdf.fit != after.pdf.fit) add(ReaderControl.PdfFit)
+    if (before.pdf.flow != after.pdf.flow) add(ReaderControl.PdfFlow)
+    if (before.pdf.lockHorizontal != after.pdf.lockHorizontal) add(ReaderControl.PdfLockHorizontal)
+    if (before.pdf.turnSeconds != after.pdf.turnSeconds) add(ReaderControl.PdfTurnSeconds)
+    if (before.pdf.scrollSpeed != after.pdf.scrollSpeed) add(ReaderControl.PdfScrollSpeed)
+    if (before.pdf.paper != after.pdf.paper) add(ReaderControl.PdfPaper)
+    if (before.pdf.preserveColors != after.pdf.preserveColors) add(ReaderControl.PdfPreserveColors)
     if (before.pdf.rotation != after.pdf.rotation) add(ReaderControl.PdfRotation)
-    if (before.pdf.cropMargins != after.pdf.cropMargins) add(ReaderControl.PdfCrop)
+    if (before.pdf.cropMargins != after.pdf.cropMargins ||
+        before.pdf.cropLeft != after.pdf.cropLeft || before.pdf.cropTop != after.pdf.cropTop ||
+        before.pdf.cropRight != after.pdf.cropRight || before.pdf.cropBottom != after.pdf.cropBottom
+    ) add(ReaderControl.PdfCrop)
     if (before.epub.letterSpacing != after.epub.letterSpacing) {
         add(if (after.epub.letterSpacing < 0) ReaderControl.NegativeLetterSpacing else ReaderControl.LetterSpacing)
     }

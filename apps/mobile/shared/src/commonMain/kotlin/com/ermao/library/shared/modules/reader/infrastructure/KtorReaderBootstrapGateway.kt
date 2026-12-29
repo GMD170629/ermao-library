@@ -242,11 +242,9 @@ class KtorReaderBootstrapGateway internal constructor(
             }
         } else emptyList()
         val pdfPages = if (exactSourceFormat == ReaderSourceFormat.Pdf) {
-            orderedUnits.mapIndexed { index, unit ->
-                ReaderPdfPage(
-                    pageIndex = index,
-                    title = unit.title?.trim().orEmpty().ifEmpty { "${index + 1}" },
-                )
+            orderedUnits.mapNotNull { unit ->
+                val page = unit.pdfPageNumber() ?: return@mapNotNull null
+                ReaderPdfPage(page - 1, unit.title?.trim().orEmpty().ifEmpty { page.toString() })
             }
         } else emptyList()
         val remoteSnapshot = progressSnapshot?.let { snapshot -> runCatching {
@@ -466,6 +464,18 @@ private data class ReaderBootstrapUnitWire(
             startMs?.let { it >= 0 } != false &&
             endMs?.let { it >= 0 } != false &&
             durationMs?.let { it >= 0 } != false
+
+    fun pdfPageNumber(): Int? {
+        // Earlier page lists supplied a one-based pageNumber instead of a PDF destination.
+        val target = href?.trim()
+        val number = if (target?.startsWith("#page=") == true) {
+            val decimal = target.removePrefix("#page=")
+            decimal.takeIf { it.all { char -> char in '0'..'9' } }?.toIntOrNull()
+        } else {
+            (metadata["pageNumber"] as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.intOrNull
+        }
+        return number?.takeIf { it > 0 }
+    }
 
     fun pageIndexOrNull(): Int? {
         val value = metadata["pageIndex"] ?: return null

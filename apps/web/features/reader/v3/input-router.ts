@@ -207,7 +207,7 @@ export function readerSwipeIntent(deltaX: number, deltaY: number, elapsedMs: num
   return deltaX < 0 ? 'next' : 'previous';
 }
 
-export function readerPinchZoom(startZoom: number, startDistance: number, currentDistance: number) {
-  if (startDistance <= 0 || currentDistance <= 0) return Math.max(0.6, Math.min(2.4, startZoom));
-  return Math.max(0.6, Math.min(2.4, startZoom * (currentDistance / startDistance)));
+export function readerPinchZoom(startZoom: number, startDistance: number, currentDistance: number, maximum = 2.4) {
+  if (startDistance <= 0 || currentDistance <= 0) return Math.max(0.6, Math.min(maximum, startZoom));
+  return Math.max(0.6, Math.min(maximum, startZoom * (currentDistance / startDistance)));
 }

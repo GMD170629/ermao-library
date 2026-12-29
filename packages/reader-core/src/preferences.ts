@@ -88,8 +88,17 @@ export const DEFAULT_READER_PREFERENCES: Readonly<ReaderPreferences> = Object.fr
     pageWidth: 1350,
     fit: 'page',
     flow: 'paged',
+    lockHorizontal: false,
+    turnSeconds: 8,
+    scrollSpeed: 36,
+    paper: 'auto',
+    preserveColors: true,
     rotation: 0,
-    cropMargins: 'off'
+    cropMargins: 'off',
+    cropLeft: 5,
+    cropTop: 5,
+    cropRight: 5,
+    cropBottom: 5
   })
 });
 
@@ -154,8 +163,9 @@ function normalizeComicFlow(value: unknown, fallback: 'paginated' | 'scrolled'):
   throw new TypeError('Unsupported comic reader flow');
 }
 
-function normalizePdfFlow(value: unknown): 'paged' {
-  if (value === undefined || value === 'paged') return 'paged';
+function normalizePdfFlow(value: unknown, fallback: 'paged' | 'continuous'): 'paged' | 'continuous' {
+  if (value === undefined) return fallback;
+  if (value === 'paged' || value === 'continuous') return value;
   throw new TypeError('Unsupported PDF reader flow');
 }
 
@@ -204,7 +214,9 @@ export function normalizeReaderPreferences(value: unknown, base: Readonly<Reader
   assertOnlyKeys(comic, ['direction', 'spreadMode', 'pageTurnAnimation', 'imageFit', 'imageVariant', 'zoom', 'pageWidth', 'flow', 'widePageMode', 'trimMargins',
     'verticalPaging', 'stripInset', 'stripGap', 'tapLayout', 'turnSeconds', 'scrollSpeed',
     'brightness', 'contrast', 'whiteBalance', 'sharpen', 'descreen', 'skipRead', 'skipDuplicates', 'coverSingle', 'pageGap'], 'comic');
-  assertOnlyKeys(pdf, ['zoom', 'pageWidth', 'fit', 'flow', 'rotation', 'cropMargins'], 'pdf');
+  assertOnlyKeys(pdf, ['zoom', 'pageWidth', 'fit', 'flow', 'lockHorizontal', 'paper', 'preserveColors', 'rotation',
+    'turnSeconds', 'scrollSpeed',
+    'cropMargins', 'cropLeft', 'cropTop', 'cropRight', 'cropBottom'], 'pdf');
   const fallback = clonePreferences(base);
   const speech = record(source.speech);
   assertOnlyKeys(speech, ['speed', 'voice'], 'speech');
@@ -310,12 +322,21 @@ export function normalizeReaderPreferences(value: unknown, base: Readonly<Reader
       pageGap: choice(comic.pageGap, [0, 8, 16, 24] as const, fallback.comic.pageGap)
     },
     pdf: {
-      zoom: clamp(pdf.zoom, 0.6, 2.4, fallback.pdf.zoom),
+      zoom: clamp(pdf.zoom, 0.6, 5, fallback.pdf.zoom, 2),
       pageWidth: clamp(pdf.pageWidth, 600, 1350, fallback.pdf.pageWidth, 0),
       fit: choice(pdf.fit, ['width', 'page'], fallback.pdf.fit),
-      flow: normalizePdfFlow(pdf.flow),
+      flow: normalizePdfFlow(pdf.flow, fallback.pdf.flow),
+      lockHorizontal: boolean(pdf.lockHorizontal, fallback.pdf.lockHorizontal),
+      turnSeconds: clamp(pdf.turnSeconds, 1, 120, fallback.pdf.turnSeconds, 0),
+      scrollSpeed: clamp(pdf.scrollSpeed, 5, 300, fallback.pdf.scrollSpeed, 0),
+      paper: choice(pdf.paper, ['auto', 'original', 'warm', 'dark'], fallback.pdf.paper),
+      preserveColors: boolean(pdf.preserveColors, fallback.pdf.preserveColors),
       rotation: choice(pdf.rotation, [0, 90, 180, 270] as const, fallback.pdf.rotation),
-      cropMargins: choice(pdf.cropMargins, ['off', 'auto'], fallback.pdf.cropMargins)
+      cropMargins: choice(pdf.cropMargins, ['off', 'auto', 'manual'], fallback.pdf.cropMargins),
+      cropLeft: clamp(pdf.cropLeft, 0, 40, fallback.pdf.cropLeft, 0),
+      cropTop: clamp(pdf.cropTop, 0, 40, fallback.pdf.cropTop, 0),
+      cropRight: clamp(pdf.cropRight, 0, 40, fallback.pdf.cropRight, 0),
+      cropBottom: clamp(pdf.cropBottom, 0, 40, fallback.pdf.cropBottom, 0)
     }
   };
 }

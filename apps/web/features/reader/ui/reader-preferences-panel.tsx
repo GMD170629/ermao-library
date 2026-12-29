@@ -7,7 +7,7 @@ import {
 import {
   AlignHorizontalSpaceAround, AlignLeft, ArrowLeftRight, Bold, BookOpen, Check, Clock, Columns2, Crop,
   FileImage, Gauge, Grid3X3, Hand, Headphones, Image as ImageIcon, IndentIncrease, Keyboard, LayoutPanelTop,
-  LetterText, Maximize, Mic, Minus, MonitorSmartphone, MoonStar, MousePointerClick, MoveHorizontal, Plus,
+  LetterText, LockKeyhole, Maximize, Mic, Minus, MonitorSmartphone, MoonStar, MousePointerClick, MoveHorizontal, Palette, Plus,
   RectangleHorizontal, RotateCcw, Scan, ScrollText, SlidersHorizontal, Sparkles, SunMoon, TextCursorInput,
   Timer, Type, Volume2, WrapText, ZoomIn, type LucideIcon
 } from 'lucide-react';
@@ -35,6 +35,7 @@ const settingIcons: Partial<Record<ReaderSettingId, LucideIcon>> = {
   imageFilter: MoonStar, quickFontSize: Type, lineHeight: AlignHorizontalSpaceAround, fontWeight: Bold,
   letterSpacing: MoveHorizontal, pageMargin: Scan, textPageWidth: MoveHorizontal,
   comicPageWidth: MoveHorizontal, pdfPageWidth: MoveHorizontal, comicZoom: ZoomIn, pdfZoom: ZoomIn,
+  pdfPaper: MoonStar, pdfPreserveColors: Palette, pdfLockHorizontal: LockKeyhole, pdfFlow: ScrollText,
   epubAnimation: BookOpen, comicAnimation: BookOpen, tapZones: Grid3X3, swipePageTurn: Hand,
   textFlow: ScrollText, comicFlow: ScrollText, textSpread: Columns2, comicSpread: Columns2, comicDirection: ArrowLeftRight,
   comicFit: Maximize, pdfFit: Maximize, pdfCrop: Crop, pdfRotation: RotateCcw, comicCoverSingle: BookOpen,
@@ -110,7 +111,8 @@ function ReaderChoiceLink({ icon, title, parent, backLabel, options, disabled, k
   </>;
 }
 
-function ReaderVoiceSelect({ value, change }: {
+function ReaderVoiceSelect({ value, change, localOnly }: {
+  localOnly: boolean;
   value: ReaderSettings['speech']['voice'];
   change: (voice: ReaderSettings['speech']['voice']) => void;
 }) {
@@ -119,11 +121,11 @@ function ReaderVoiceSelect({ value, change }: {
   useEffect(() => {
     const engine = window.speechSynthesis;
     if (!engine) return;
-    const refresh = () => setVoices(engine.getVoices());
+    const refresh = () => setVoices(engine.getVoices().filter(voice => !localOnly || voice.localService));
     refresh();
     engine.addEventListener('voiceschanged', refresh);
     return () => engine.removeEventListener('voiceschanged', refresh);
-  }, []);
+  }, [localOnly]);
   const selected = voices.findIndex((voice) => voice.voiceURI === value?.id && voice.lang === value.language);
   const options = [
     { label: t('默认音色'), voice: null, active: !value, unavailable: false },
@@ -167,6 +169,7 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
         setting.section === section.id && setting.formats.some((format) => format === readerType)
         && (text || !READER_SETTINGS_CATALOG.availabilityRules.textLayout.some((rule) => rule === setting.id))
         && setting.id !== 'comicTurnSeconds' && setting.id !== 'comicScrollSpeed'
+        && setting.id !== 'pdfTurnSeconds' && setting.id !== 'pdfScrollSpeed'
         && (setting.id !== 'imageFilter' || dark))
     }))
     .filter(({ entries }) => entries.length);
@@ -228,6 +231,7 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
       ? READER_SETTINGS_CATALOG.availabilityReasons[state.reason][locale]
       : undefined;
     if (['marginTop', 'marginBottom', 'marginLeft', 'marginRight'].includes(id) && !settings.design.customMargins) return null;
+    if (state.reason === 'manualCropRequired' || state.reason === 'tintedPaperRequired') return null;
     if (id === 'columnGap' && (settings.ebookSpreadMode === 'single' || settings.ebookFlow === 'scrolled' || settings.writingMode === 'vertical')) return null;
     if (id === 'localFonts') return null;
     if (id === 'autoRead') return text && comfort.input ? autoLink(label) : null;
@@ -238,7 +242,7 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
       ? <ReaderStatusItems key={id} title={label} settings={settings} update={updateSettings}/> : null;
     if (id === 'fontFamily') return <ReaderStyleLibrary key={id} userId={userId} settings={settings}
       title={label} change={updateSettings} disabled={disabled} description={description}/>;
-    if (id === 'speechVoice') return <ReaderVoiceSelect key={id} value={settings.speech.voice}
+    if (id === 'speechVoice') return <ReaderVoiceSelect key={id} localOnly={readerType === 'pdf'} value={settings.speech.voice}
       change={(voice) => updateSettings({ speech: { ...settings.speech, voice } })}/>;
     if (id === 'speechSpeed') {
       const step = (delta: number) => update(id, String(Math.min(10, Math.max(0.1, Math.round((speed + delta) * 10) / 10))));
@@ -272,7 +276,7 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
       }
       const zoom = id === 'comicZoom' || id === 'pdfZoom';
       const automatic = (id === 'columnGap' || id === 'optimalLineLength' || id === 'headingScale') && !number;
-      const suffix = 'unit' in setting ? setting.unit : 'px';
+      const suffix = id.startsWith('pdfCrop') ? '%' : 'unit' in setting ? setting.unit : 'px';
       const formatted = automatic ? t('自动') : zoom ? number.toLocaleString(locale, { style: 'percent' }) : number.toLocaleString(locale) + suffix;
       const next = automatic ? (id === 'columnGap' ? 24 : id === 'optimalLineLength' ? 32 : 1.2) : number + step;
       return <CompactStepper key={id} icon={icon} label={label} value={formatted} disabled={disabled} description={description}
@@ -313,8 +317,9 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
     if (section.id === 'turning' && readerType === 'comic' && comicTools) {
       append('turning', <ReaderToggleRow key="doubleTap" icon={Hand} label={t('双击进入逐格阅读')}
         checked={comicTools.doubleTap} onChange={comicTools.setDoubleTap}/>);
-      if (!comicTools.guide && comfort.comic) append('turning', autoLink(t('自动阅读')));
+      if (!comicTools.guide && comfort.format === 'comic') append('turning', autoLink(t('自动阅读')));
     }
+    if (section.id === 'turning' && comfort.format === 'pdf') append('turning', autoLink(t('自动阅读')));
     if (section.id === 'reset' && text) {
       append('reset', <DetailLink key="devices" icon={MonitorSmartphone} title={t('同步阅读设置')} open={() => open('devices')}/>);
     }

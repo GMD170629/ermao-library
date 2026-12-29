@@ -381,6 +381,35 @@ protocol ReaderAutoOwner: ObservableObject {
     func stop()
 }
 
+extension ReaderAutoOwner {
+    /// Timed and scrolling page readers share the clock. Wait for a rendered
+    /// page before advancing and exclude time spent waiting from the interval.
+    func runPageTimer(
+        clock: ComicTurnClock, readyPage: () -> Int?, advance: (CGFloat?) async -> Bool
+    ) async {
+        var last = CACurrentMediaTime()
+        while auto == .running, !Task.isCancelled {
+            do { try await Task.sleep(nanoseconds: scrolling ? 16_666_667 : 50_000_000) }
+            catch { return }
+            guard auto == .running, !Task.isCancelled else { return }
+            let now = CACurrentMediaTime()
+            defer { last = now }
+            guard let index = readyPage() else { clock.pause(); continue }
+            let distance: CGFloat?
+            if scrolling {
+                distance = CGFloat(now - last) * CGFloat(speed)
+            } else {
+                guard clock.begin(index: Int32(index), seconds: Int32(seconds)) == 0 else { continue }
+                clock.reset()
+                distance = nil
+            }
+            let moved = await advance(distance)
+            guard !Task.isCancelled, auto == .running else { return }
+            if !moved { stop(); return }
+        }
+    }
+}
+
 extension IosReaderComfort: ReaderAutoOwner {
     var speedRange: ClosedRange<Double> { 1 ... 150 }
 }

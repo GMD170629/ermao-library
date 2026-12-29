@@ -8,6 +8,8 @@ export type SpeechSource = {
   namespace: string;
   title: string;
   passages: AsyncGenerator<SpeechPassage>;
+  localOnly?: boolean;
+  signal?: AbortSignal;
   release: () => void;
   save: (position: ReaderPositionReport) => void;
 };
@@ -74,6 +76,14 @@ export class ReaderSpeech {
     this.request = { userId, resourceId, title, namespace, status: 'starting' };
     this.publish(this.snapshot);
     void this.prepare(source, preferences);
+    // Cancel only this owner. A pending request may coexist with another book's active voice.
+    return () => {
+      if (this.preparing === source) this.cancelRequest(resourceId, userId);
+      else if (this.source === source) {
+        this.release();
+        this.publish(null);
+      }
+    };
   }
 
   // Opening an empty page or selecting a missing voice must not evict a playing book.
@@ -90,7 +100,13 @@ export class ReaderSpeech {
       const first = await source.passages.next();
       if (source !== this.preparing) return;
       if (first.done) return reject('content');
-      if (preferences.voice && !selectedVoice(preferences.voice)) return reject('voice');
+      if (source.localOnly && !window.speechSynthesis.getVoices().length) {
+        await waitForVoices(window.speechSynthesis, source.signal);
+        if (source !== this.preparing) return;
+      }
+      if ((preferences.voice || source.localOnly) && !selectedVoice(preferences.voice, source.localOnly, first.value.text)) {
+        return reject('voice');
+      }
       this.release();
       this.source = source;
       this.preferences = preferences;
@@ -142,8 +158,8 @@ export class ReaderSpeech {
       const utterance = new SpeechSynthesisUtterance(passage.text);
       if (passage.language) utterance.lang = passage.language;
       const selected = preferences.voice;
-      if (selected) {
-        const voice = selectedVoice(selected);
+      if (selected || source.localOnly) {
+        const voice = selectedVoice(selected, source.localOnly, passage.text);
         if (!voice) return this.fail('voice');
         utterance.voice = voice;
         utterance.lang = voice.lang;
@@ -213,9 +229,32 @@ export class ReaderSpeech {
   };
 }
 
-function selectedVoice(selected: NonNullable<SpeechPreferences['voice']>) {
-  return window.speechSynthesis.getVoices().find((candidate) =>
-    candidate.voiceURI === selected.id && candidate.lang === selected.language);
+// Chromium populates the voice list asynchronously on its first use. Never fall back
+// to an unspecified (possibly remote) voice while a PDF waits for the local list.
+function waitForVoices(engine: SpeechSynthesis, signal?: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    const finish = () => {
+      clearTimeout(timeout);
+      signal?.removeEventListener('abort', finish);
+      engine.removeEventListener('voiceschanged', refresh);
+      resolve();
+    };
+    const refresh = () => { if (engine.getVoices().length) finish(); };
+    const timeout = setTimeout(finish, 2000);
+    engine.addEventListener('voiceschanged', refresh);
+    signal?.addEventListener('abort', finish, { once: true });
+    if (signal?.aborted) finish();
+    else refresh();
+  });
+}
+
+function selectedVoice(selected: SpeechPreferences['voice'], localOnly: boolean | undefined, text: string) {
+  const voices = window.speechSynthesis.getVoices().filter(voice => !localOnly || voice.localService);
+  if (selected) return voices.find(voice => voice.voiceURI === selected.id && voice.lang === selected.language);
+  const language = /[\u3040-\u30ff]/.test(text) ? 'ja' : /[\uac00-\ud7af]/.test(text) ? 'ko'
+    : /\p{Script=Han}/u.test(text) ? 'zh' : /[a-z]/i.test(text) ? 'en' : undefined;
+  const matching = language ? voices.filter(voice => voice.lang.toLowerCase().split(/[-_]/)[0] === language) : voices;
+  return matching.find(voice => voice.default) ?? matching[0] ?? voices.find(voice => voice.default) ?? voices[0];
 }
 
 export const readerSpeech = new ReaderSpeech();

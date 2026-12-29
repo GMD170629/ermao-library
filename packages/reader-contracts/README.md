@@ -81,6 +81,34 @@ See [Reader architecture](../../docs/mobile-reader-architecture.md) for current
 adapters and [acceptance requirements](../../docs/testing/test-execution-policy.md#专项场景) for
 outstanding security/SDK verification.
 
+## PDF text tools
+
+`fixtures/pdf-reader-v1.json` covers PDF bookmarks, view transformations and
+text anchors. `reader-navigation-policy.json` defines limits for interactive
+text operations. Use `generate-reader-settings.py` to regenerate the mobile
+and Web bindings.
+
+A PDF note uses the v5 annotation store. Its edition is the asset ID followed
+by `:` and the original's `X-Asset-Version` (byte count and modification time
+in milliseconds, separated by `:`). The zero-based spine and one-based
+`locations.position` identify the same physical page. `locations.pdfRects`
+contains ordered `[left, top, right, bottom]` rectangles normalized to the
+top-left of the intrinsically oriented page before user rotation, crop and
+zoom. The first top coordinate equals `locations.progression`.
+`text.highlight` must equal the excerpt. The offset is a page-local UTF-16
+hint. A stale or invalid anchor leaves the excerpt in the notebook without
+painting the page or jumping to it.
+
+The Android text adapter requests
+`GET /api/reader/v5/resources/{resource_id}/pdf/pages/{page_index}/text`
+using a zero-based page, `assetId`, `maxUnits` and the original's
+`X-Asset-Version` header. After resource authorization and version checks,
+the server returns only `data.text` and `data.boxes`. Each Unicode scalar has
+one rectangle or a null entry for missing ink. A scan has empty text and an
+empty list. Version mismatch returns 412. A page over the requested UTF-16
+capacity returns 422 without a partial excerpt. No query string contains the
+reader's search words.
+
 ## Reader safety policy
 
 `reader-safety-policy.json` is the only semantic owner for first-party Reader

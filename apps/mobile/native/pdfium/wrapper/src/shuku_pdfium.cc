@@ -10,6 +10,14 @@
 #include "public/fpdf_dataavail.h"
 #include "public/fpdfview.h"
 
+#if defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+
+#include "public/fpdf_text.h"
+#endif
+
 namespace {
 
 int g_library_references = 0;
@@ -293,3 +301,65 @@ ShukuPdfiumStatus shuku_pdfium_render_page_bgra(
   FPDF_ClosePage(page);
   return SHUKU_PDFIUM_OK;
 }
+
+#if defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+ShukuPdfiumStatus shuku_pdfium_page_text(ShukuPdfiumDocument* document,
+                                         int page_index,
+                                         int max_units,
+                                         ShukuPdfiumGlyph** output,
+                                         int* count) {
+  std::lock_guard<std::mutex> lock(PdfiumMutex());
+  if (!output || !count || max_units < 1) {
+    return SHUKU_PDFIUM_INVALID_ARGUMENT;
+  }
+  *output = nullptr;
+  *count = 0;
+  FPDF_PAGE page = nullptr;
+  const ShukuPdfiumStatus status = LoadPage(document, page_index, &page);
+  if (status != SHUKU_PDFIUM_OK) {
+    return status;
+  }
+  FPDF_TEXTPAGE text = FPDFText_LoadPage(page);
+  const int length = text ? FPDFText_CountChars(text) : -1;
+  ShukuPdfiumStatus result =
+      length < 0 ? SHUKU_PDFIUM_PAGE_LOAD_FAILED : SHUKU_PDFIUM_OK;
+  if (length > max_units) {
+    result = SHUKU_PDFIUM_OUT_OF_MEMORY_RISK;
+  } else if (length > 0) {
+    *output = static_cast<ShukuPdfiumGlyph*>(
+        std::calloc(static_cast<size_t>(length), sizeof(ShukuPdfiumGlyph)));
+    if (!*output) {
+      result = SHUKU_PDFIUM_OUT_OF_MEMORY_RISK;
+    } else {
+      *count = length;
+    }
+  }
+  // Use the renderer's own transform (CropBox and /Rotate included). A
+  // virtual square avoids rounding to pixels of a particular zoom level.
+  constexpr int edge = 1 << 20;
+  auto fraction = [](int x) {
+    return std::clamp(static_cast<double>(x) / edge, 0.0, 1.0);
+  };
+  for (int index = 0; index < *count; ++index) {
+    auto& glyph = (*output)[index];
+    glyph.unicode = FPDFText_GetUnicode(text, index);
+    double left, right, bottom, top;
+    int x1, y1, x2, y2;
+    if (FPDFText_GetCharBox(text, index, &left, &right, &bottom, &top) &&
+        std::isfinite(left) && std::isfinite(top) &&
+        std::isfinite(right) && std::isfinite(bottom) &&
+        FPDF_PageToDevice(page, 0, 0, edge, edge, 0, left, top, &x1, &y1) &&
+        FPDF_PageToDevice(page, 0, 0, edge, edge, 0, right, bottom, &x2, &y2)) {
+      glyph.left = fraction(std::min(x1, x2));
+      glyph.right = fraction(std::max(x1, x2));
+      glyph.top = fraction(std::min(y1, y2));
+      glyph.bottom = fraction(std::max(y1, y2));
+    }
+  }
+  if (text) {
+    FPDFText_ClosePage(text);
+  }
+  FPDF_ClosePage(page);
+  return result;
+}
+#endif

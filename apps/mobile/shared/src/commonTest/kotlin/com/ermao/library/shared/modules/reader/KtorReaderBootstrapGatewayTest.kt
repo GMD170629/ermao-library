@@ -150,6 +150,30 @@ class KtorReaderBootstrapGatewayTest {
     }
 
     @Test
+    fun pdfUsesOutlineDestinationsIncludingSharedPagesAndIgnoresInvalidLinks() = runBlocking {
+        fun unit(id: String, order: Int, target: String) =
+            """{"id":"$id","index":$order,"title":"$id","href":"$target"}"""
+        val destinations = listOf(
+            unit("note", 2, "#page=4"),
+            unit("cover", 0, "#page=1"),
+            unit("references", 1, "#page=4"),
+            unit("zero", 3, "#page=0"),
+            unit("overflow", 4, "#page=2147483649"),
+            unit("missing", 5, "page-6"),
+            unit("outside", 6, "#page=13"),
+            unit("malformed", 7, "#page=1junk"),
+        )
+        val response = pdfBootstrap().replace(PDF_UNITS, """"units":[${destinations.joinToString(",")}]""")
+        val entries = assertIs<Content>(gateway(response).load(request())).value.pdfPages
+        assertEquals(listOf(0, 3, 3, 12), entries.map { it.pageIndex })
+        val outline = pdfTableOfContents(entries, 4)
+        assertEquals(listOf("cover", "references", "note"), outline.map { it.title })
+        assertEquals(listOf(0, 3, 3), outline.map { it.pageIndex })
+        assertEquals(listOf("cover", "2", "3", "references"), pdfPhysicalPages(entries, 4).map { it.title })
+        assertEquals(listOf("1", "2"), pdfTableOfContents(entries.takeLast(1), 2).map { it.title })
+    }
+
+    @Test
     fun opaqueLocatorSnapshotDoesNotRequireClientSideLocatorParsing() = runBlocking {
         val mismatch = VALID_BOOTSTRAP.replace(
             "\"locations\":{\"cssSelector\":\"#chapter-title\"},\"text\":{\"highlight\":\"Chapter\"}",

@@ -16,7 +16,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
     @State private var panelHeight: PresentationDetent = .medium
 
     private func adjustHeight() {
-        if let reader = session as? IosReflowableReaderSession, reader.textTools != nil,
+        if (session as? any IosReaderTextHost)?.textTools != nil,
            session.activeControlPanel == .search || session.activeControlPanel == .bookmarks {
             panelHeight = .large
         } else if session.activeControlPanel == nil { panelHeight = .medium }
@@ -95,7 +95,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
         HStack(spacing: 0) {
             panelButton(.contents, title: "reader.toc", image: "list.bullet")
             if session.controlCapabilities.supportsBookmarks {
-                if let reader = session as? IosReflowableReaderSession, reader.textTools != nil {
+                if (session as? any IosReaderTextHost)?.textTools != nil {
                     panelButton(.bookmarks, title: "reader.notes.note", image: "square.and.pencil")
                 } else {
                     panelButton(.bookmarks, title: "reader.bookmarks", image: "bookmark").disabled(!session.controlReady)
@@ -126,6 +126,29 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
             ? Text("reader.catalog.option.READER_COMIC_DIRECTION_OPTIONS.rtl")
             : Text("reader.catalog.option.READER_COMIC_DIRECTION_OPTIONS.ltr"))
         .accessibilityIdentifier("reader.comic.guide.direction")
+    }
+
+    private func cancelPreview() {
+        sliderIsEditing = false
+        sliderValue = session.progress
+    }
+
+    private func editProgress(_ editing: Bool) {
+        sliderIsEditing = editing
+        guard !editing else { return }
+        navigationFailed = false
+        let requested = sliderValue
+        progressSeek?.cancel()
+        progressSeek = Task {
+            let moved = await session.seekControlProgress(requested)
+            guard !Task.isCancelled else { return }
+            progressSeek = nil
+            guard !sliderIsEditing else { return }
+            // A jump within the same page has no location callback.
+            // Show the renderer’s actual position even on that path.
+            sliderValue = session.progress
+            navigationFailed = !moved
+        }
     }
 
     private var toolbar: some View {
@@ -188,7 +211,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                 if let owner = (session as? IosReflowableReaderSession)?.comfort {
                     autoButton { owner.autoPanel = true }
                 }
-                if let reader = session as? IosReflowableReaderSession, let tools = reader.textTools {
+                if let tools = (session as? any IosReaderTextHost)?.textTools {
                     Button {
                         trigger = .search
                         tools.openSearch()
@@ -204,15 +227,32 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                     ReaderSpeechButton(speech: speech, palette: palette, toggle: reader.toggleSpeech)
                 }
                 if session.controlMorphology == .pdf {
-                    Button { session.zoomControl(-1) } label: { PanelIcon(symbol: "minus.magnifyingglass") }
-                        .accessibilityLabel(Text("reader.pdf.zoom.out"))
-                    Button { session.zoomControl(0) } label: { PanelIcon(symbol: "arrow.down.right.and.arrow.up.left") }
-                        .accessibilityLabel(Text("reader.pdf.zoom.fit"))
-                    Button { session.zoomControl(1) } label: { PanelIcon(symbol: "plus.magnifyingglass") }
-                        .accessibilityLabel(Text("reader.pdf.zoom.in"))
+                    Button { Task { await session.toggleCurrentBookmark() } } label: {
+                        PanelIcon(symbol: session.currentBookmarkActive ? "bookmark.fill" : "bookmark")
+                    }
+                    .accessibilityLabel(Text(session.currentBookmarkActive ? "reader.bookmark.remove.current" : "reader.bookmark.add.current"))
+                    .accessibilityIdentifier("reader.pdf.bookmark")
+                    .accessibilityAddTraits(session.currentBookmarkActive ? .isSelected : [])
+                    if let speech = (session as? IosPdfReaderSession)?.speech {
+                        ReaderSpeechButton(speech: speech, palette: palette) { speech.play() }
+                    }
                 }
             }.padding(.horizontal, 8).background(palette.surface)
             Spacer(minLength: 0)
+            if let pdf = session as? IosPdfReaderSession {
+                if sliderIsEditing {
+                    let index = Int(ErmaoShared.PublicKt.pdfPageAtProgress(
+                        progress: sliderValue, pageCount: Int32(pdf.canonicalPageCount)
+                    ))
+                    IosPdfThumbnail(session: pdf, page: index, palette: palette)
+                        .frame(width: 146, height: 190)
+                        .shadow(color: .black.opacity(0.2), radius: .space1)
+                        .allowsHitTesting(false)
+                        .accessibilityIdentifier("reader.pdf.preview")
+                } else {
+                    IosPdfReturnButton(session: pdf, palette: palette) { navigationFailed = !$0 }
+                }
+            }
             if sliderIsEditing, let comic = session as? IosComicReaderSession, comic.pageCount > 0 {
                 let index = Int((sliderValue * Double(comic.pageCount - 1)).rounded())
                 ComicPagePreview(comic: comic, index: index, palette: palette)
@@ -220,6 +260,29 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                     .allowsHitTesting(false)
             }
             VStack(spacing: 8) {
+                if let pdf = session as? IosPdfReaderSession {
+                    HStack(spacing: .space1) {
+                        Button { session.zoomControl(-1) } label: { PanelIcon(symbol: "minus.magnifyingglass") }
+                            .accessibilityLabel(Text("reader.pdf.zoom.out"))
+                        Button {
+                            editor.change {
+                                $0.pdfFit = .page
+                                $0.pdfZoom = 1
+                            }
+                        } label: { PanelIcon(symbol: "arrow.down.right.and.arrow.up.left") }
+                            .accessibilityLabel(Text("reader.pdf.zoom.fit"))
+                        Button { session.zoomControl(1) } label: { PanelIcon(symbol: "plus.magnifyingglass") }
+                            .accessibilityLabel(Text("reader.pdf.zoom.in"))
+                        Spacer(minLength: 0)
+                        autoButton { pdf.autoPanel = true }
+                        Button {
+                            pdf.interruptReading()
+                            pdf.textSheet = IosPdfTextSheet(page: pdf.pageIndex)
+                        } label: { PanelIcon(symbol: "text.viewfinder") }
+                        .accessibilityLabel(Text("reader.comic.text"))
+                        .accessibilityIdentifier("reader.pdf.ocr")
+                    }
+                }
                 if navigationFailed {
                     Text("reader.navigation.failed")
                         .foregroundStyle(.red)
@@ -231,29 +294,21 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                     }.accessibilityLabel(Text(LocalizedStringKey(progressControlLabel(.left))))
                         .accessibilityIdentifier(progressControlLabel(.left))
                         .disabled(!canTurn(.left))
-                    Slider(value: $sliderValue, in: 0 ... 1) { editing in
-                        sliderIsEditing = editing
-                        guard !editing else { return }
-                        navigationFailed = false
-                        let requested = sliderValue
-                        progressSeek?.cancel()
-                        progressSeek = Task {
-                            let moved = await session.seekControlProgress(requested)
-                            guard !Task.isCancelled else { return }
-                            progressSeek = nil
-                            guard !sliderIsEditing else { return }
-                            // A jump within the same page has no location callback.
-                            // Show the renderer’s actual position even on that path.
-                            sliderValue = session.progress
-                            navigationFailed = !moved
+                    Group {
+                        if session.controlMorphology == .pdf {
+                            IosPdfSeekSlider(value: $sliderValue, enabled: session.canSeekControlProgress,
+                                             tint: palette.accent, edit: editProgress, cancel: cancelPreview)
+                                .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget)
+                        } else {
+                            Slider(value: $sliderValue, in: 0 ... 1, onEditingChanged: editProgress)
+                                .tint(palette.accent)
+                                .disabled(!session.canSeekControlProgress)
+                                .accessibilityLabel(Text("reader.progress"))
+                                .accessibilityIdentifier("reader.progress")
                         }
                     }
-                    .tint(palette.accent)
-                    .disabled(!session.canSeekControlProgress)
-                    .accessibilityLabel(Text("reader.progress"))
-                    .accessibilityIdentifier("reader.progress")
                     .overlay {
-                        if sliderIsEditing {
+                        if sliderIsEditing, session.controlMorphology != .pdf {
                             GeometryReader { bounds in
                                 let travel = max(0, bounds.size.width - 28)
                                 Text(sliderValue.formatted(.percent.precision(.fractionLength(0))))
@@ -294,6 +349,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
             if !sliderIsEditing && progressSeek == nil { sliderValue = value }
         }
         .onDisappear {
+            if session.controlMorphology == .pdf { cancelPreview() }
             progressSeek?.cancel()
             progressSeek = nil
         }
@@ -323,11 +379,13 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                 case .bookmarks:
                     if let reader = session as? IosReflowableReaderSession, let tools = reader.textTools {
                         IosReaderNotebookView(session: reader, tools: tools, palette: palette)
+                    } else if let pdf = session as? IosPdfReaderSession, let tools = pdf.textTools {
+                        IosReaderNotebookView(session: pdf, tools: tools, palette: palette)
                     } else {
                         ReaderNotesSheet(session: session, palette: palette)
                     }
                 case .search:
-                    if let tools = (session as? IosReflowableReaderSession)?.textTools {
+                    if let tools = (session as? any IosReaderTextHost)?.textTools {
                         IosReaderSearchView(tools: tools, palette: palette)
                     }
                 case .appearance: ReaderPreferenceSheet(session: session, editor: editor, palette: palette, panel: "appearance", wideViewport: wideViewport)
@@ -337,6 +395,8 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
             .overlay(alignment: .bottom) {
                 if let reader = session as? IosReflowableReaderSession {
                     OperationFeedbackOverlay(presenter: reader.quickActionFeedback, clearsOnDisappear: false)
+                } else if let pdf = session as? IosPdfReaderSession {
+                    OperationFeedbackOverlay(presenter: pdf.quickActionFeedback, clearsOnDisappear: false)
                 }
             }
             .id(session.activeControlPanel)
@@ -394,6 +454,7 @@ struct IosReaderContentStatusLayout<Session: IosReaderControlSession, Content: V
     }
 
     private var automatic: Bool {
+        if let pdf = session as? IosPdfReaderSession { return pdf.auto != .off }
         if let comic = session as? IosComicReaderSession { return comic.auto != .off }
         if let owner = (session as? IosReflowableReaderSession)?.comfort { return owner.auto != .off && !owner.speaking }
         return false
@@ -449,7 +510,9 @@ private struct IosReaderPassiveStatus<Session: IosReaderControlSession>: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            if let comic = session as? IosComicReaderSession, comic.auto != .off {
+            if let pdf = session as? IosPdfReaderSession, pdf.auto != .off {
+                IosReaderAutoBar(owner: pdf, palette: palette)
+            } else if let comic = session as? IosComicReaderSession, comic.auto != .off {
                 IosReaderAutoBar(owner: comic, palette: palette)
             } else if let owner = (session as? IosReflowableReaderSession)?.comfort, owner.auto != .off, !owner.speaking {
                 IosReaderAutoBar(owner: owner, palette: palette)

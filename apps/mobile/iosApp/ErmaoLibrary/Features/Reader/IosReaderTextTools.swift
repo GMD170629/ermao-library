@@ -43,6 +43,23 @@ struct IosReaderQuote: Identifiable {
 }
 
 @MainActor
+protocol IosReaderTextHost: IosReaderControlSession {
+    var resourceID: String { get }
+    var textTools: IosReaderTextTools? { get }
+    var quickActionFeedback: OperationFeedbackPresenter { get }
+}
+
+extension IosReaderTextHost {
+    func renameBookmark(id: String, label: String) -> Bool {
+        quickActionFeedback.clear()
+        return bookmarkOwner?.rename(id: id, name: label) == true
+    }
+}
+
+extension IosReflowableReaderSession: IosReaderTextHost {}
+extension IosPdfReaderSession: IosReaderTextHost {}
+
+@MainActor
 final class IosReaderTextTools: ObservableObject {
     @Published private(set) var state: ErmaoShared.ReaderNotebookState
     @Published var editor: IosReaderDraft?
@@ -57,7 +74,11 @@ final class IosReaderTextTools: ObservableObject {
     let canSync: Bool
     let edition: String
     let author: String?
-    weak var reader: IosReflowableReaderSession?
+    private weak var host: (any IosReaderTextHost)?
+    private var reader: IosReflowableReaderSession? { host as? IosReflowableReaderSession }
+    var pdf: IosPdfReaderSession? { host as? IosPdfReaderSession }
+    @Published private(set) var limited = false
+    @Published private(set) var noText = false
     private let notebook: ErmaoShared.ReaderNotebook
     private var scan: Task<Void, Never>?
     private var sync: Task<Void, Never>?
@@ -70,9 +91,9 @@ final class IosReaderTextTools: ObservableObject {
     private(set) var counts: [String: Int] = [:]
     private var navigator: EPUBNavigatorViewController? { reader?.navigator }
 
-    init(reader: IosReflowableReaderSession, edition: String, title: String, bookID: String,
+    init(reader: any IosReaderTextHost, edition: String, title: String, bookID: String,
          author: String?, storage: IosReaderNoteStorage, port: ErmaoShared.ReaderNoteSyncPort?) {
-        self.reader = reader
+        self.host = reader
         self.edition = edition
         self.author = author
         let book = ErmaoShared.ReaderNotebook(storage: storage, port: port, resourceId: reader.resourceID, bookId: bookID, title: title)
@@ -97,7 +118,7 @@ final class IosReaderTextTools: ObservableObject {
         focusTask?.cancel()
         selectionTask?.cancel()
         feedbackTask?.cancel()
-        reader = nil
+        host = nil
     }
 
     func retryIfNeeded() {
@@ -132,7 +153,7 @@ final class IosReaderTextTools: ObservableObject {
             feedback(String(localized: "reader.notes.unknown_note"))
             return
         }
-        if !(await preview(item.value)) { edit(id) }
+        if !(await preview(item.value, id: id)) { edit(id) }
     }
 
     private func refresh(render: Bool = true) {
@@ -190,9 +211,42 @@ final class IosReaderTextTools: ObservableObject {
         query = next
         selected = nil
         hits = []
-        phase = next.text.isEmpty ? .idle : .searching
+        noText = false
+        limited = false
+        // A PDF query can materialize remote pages. Only an explicit search
+        // submits the keyword, never a partially composed keyboard edit.
+        phase = next.text.isEmpty || (pdf != nil && !immediate) ? .idle : .searching
         renderResults()
-        guard !next.text.isEmpty, let reader, let navigator else { return }
+        guard phase == .searching else { return }
+        if let pdf, let navigator = pdf.navigator {
+            remember()
+            let pages = next.chapterOnly ? pdf.pageIndex..<(pdf.pageIndex + 1) : 0..<pdf.canonicalPageCount
+            scan = Task { [weak self] in
+                let limit = Int(ReaderNavigationPolicy.shared.PDF_TEXT_MAX_HITS)
+                var hasText = false
+                do {
+                    for index in pages {
+                        let page = try await navigator.textPage(index)
+                        guard let self, !Task.isCancelled else { return }
+                        if !page.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { hasText = true }
+                        let matches = page.search(keyword: next.text, caseSensitive: next.matchCase, exact: next.exact)
+                        let items = matches.prefix(limit - hits.count).enumerated().map { offset, passage in
+                            IosReaderHit(id: hits.count + offset, beginsChapter: offset == 0,
+                                         chapter: IosPdfReaderSession.pageNumber(index), target: .pdf(index, passage))
+                        }
+                        if !items.isEmpty { hits.append(contentsOf: items) }
+                        if hits.count >= limit { limited = true; break }
+                    }
+                    try Task.checkCancellation()
+                    self?.noText = !hasText
+                    self?.phase = .complete
+                } catch {
+                    if !Task.isCancelled { self?.phase = .failed }
+                }
+            }
+            return
+        }
+        guard let reader, let navigator else { return }
         if immediate { remember() }
         let search = IosReaderBookSearch(publication: navigator.publication, contents: reader.tableOfContents,
                                          current: navigator.currentLocation, chapterID: reader.currentNavigationEntryID)
@@ -228,20 +282,33 @@ final class IosReaderTextTools: ObservableObject {
     }
 
     func previewResult(_ index: Int) async -> Bool {
-        guard hits.indices.contains(index), let reader else { return false }
+        guard hits.indices.contains(index) else { return false }
         let hit = hits[index]
-        guard await reader.previewText(hit.locator), hits.indices.contains(index),
-              hits[index].locator == hit.locator else { return false }
+        switch hit.target {
+        case .book(let locator):
+            guard await reader?.previewText(locator) == true else { return false }
+        case .pdf(let page, let passage):
+            guard await pdf?.previewText(page: page, boxes: passage.boxes) == true else { return false }
+        }
+        guard hits.indices.contains(index), hits[index].target == hit.target else { return false }
         selected = index
         editor = nil
-        reader.objectWillChange.send()
+        reader?.objectWillChange.send()
         remember()
         renderResults()
         hideControls()
         return true
     }
 
-    func preview(_ note: ErmaoShared.ReaderAnnotation) async -> Bool {
+    func preview(_ note: ErmaoShared.ReaderAnnotation, id: String) async -> Bool {
+        if let pdf {
+            let boxes = pdf.boxes(for: note)
+            guard await pdf.previewText(page: Int(note.anchor.spine), boxes: boxes) else { return false }
+            endPreview()
+            pdf.focusNote(boxes, page: Int(note.anchor.spine), noteID: id)
+            hideControls()
+            return true
+        }
         guard let target = locate(note), let reader, await reader.previewText(target) else { return false }
         focus(target)
         hideControls()
@@ -250,12 +317,12 @@ final class IosReaderTextTools: ObservableObject {
 
     func openSearch(_ quote: String? = nil) {
         if let quote { search(IosReaderQuery(keyword: quote), immediate: true) }
-        reader?.activeControlPanel = .search
+        host?.activeControlPanel = .search
     }
 
     func hideControls() {
-        reader?.activeControlPanel = nil
-        reader?.controlsVisible = false
+        host?.activeControlPanel = nil
+        host?.controlsVisible = false
     }
 
     private func locate(_ note: ErmaoShared.ReaderAnnotation) -> Locator? {
@@ -274,6 +341,7 @@ final class IosReaderTextTools: ObservableObject {
 
     private func renderNotes() {
         counts = Dictionary(grouping: state.notes, by: { $0.value.chapter }).mapValues { $0.count }
+        if let pdf { pdf.renderNotes(state.notes); return }
         reader?.objectWillChange.send()
         let marks = state.notes.compactMap { note -> ReadiumNavigator.Decoration? in
             guard let locator = locate(note.value) else { return nil }
@@ -292,14 +360,21 @@ final class IosReaderTextTools: ObservableObject {
     }
 
     private func renderResults() {
+        if let pdf {
+            pdf.renderMatches(selected == nil ? [] : hits, selected: selected)
+            return
+        }
         let matches = displayResults || selected != nil ? hits : []
-        navigator?.apply(decorations: matches.map {
-            ReadiumNavigator.Decoration(id: "hit-\($0.id)", locator: $0.locator, style: .highlight(tint: .systemYellow))
+        navigator?.apply(decorations: matches.compactMap { hit in
+            guard case let .book(locator) = hit.target else { return nil }
+            return ReadiumNavigator.Decoration(id: "hit-\(hit.id)", locator: locator, style: .highlight(tint: .systemYellow))
         }, in: "reader-search")
         let active = selected.flatMap { hits.indices.contains($0) ? hits[$0] : nil }
-        navigator?.apply(decorations: active.map {
-            [ReadiumNavigator.Decoration(id: "active", locator: $0.locator, style: .highlight(tint: .systemOrange, isActive: true))]
-        } ?? [], in: "reader-search-current")
+        let current: [ReadiumNavigator.Decoration]
+        if case .book(let locator) = active?.target {
+            current = [ReadiumNavigator.Decoration(id: "active", locator: locator, style: .highlight(tint: .systemOrange, isActive: true))]
+        } else { current = [] }
+        navigator?.apply(decorations: current, in: "reader-search-current")
     }
 
     func focus(_ locator: Locator) {

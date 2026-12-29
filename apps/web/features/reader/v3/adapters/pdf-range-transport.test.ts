@@ -44,6 +44,19 @@ function rangeResponse(bytes: Uint8Array, init?: RequestInit, contentType: strin
   return new Response(bytes.slice(begin, end + 1), { status: 206, headers });
 }
 
+test('pending PDF bookmark sync validates the version using only the existing HEAD protocol', async () => {
+  const data = fixtureBytes(1);
+  const requests: string[] = [];
+  const source = new PdfRangeByteSource(access(data), async (_, init) => {
+    requests.push(init?.method ?? 'GET');
+    return rangeResponse(data, init);
+  });
+  assert.equal(await source.probeRevision(new AbortController().signal), ETAG);
+  assert.deepEqual(requests, ['HEAD']);
+  assert.equal(source.metrics().transferredBytes, 0);
+  source.abort();
+});
+
 test('aligns PDF byte requests to 256 KiB and caps requests at one MiB', () => {
   const ranges = planPdfByteRanges(7, PDF_RANGE_MAX_REQUEST_BYTES + 7, PDF_RANGE_MAX_REQUEST_BYTES * 2);
   assert.deepEqual(ranges, [
@@ -196,6 +209,30 @@ test('ignored Range cancels before reading a body that never completes', async (
   assert.equal(source.metrics().transferredBytes, 0);
 });
 
+test('continuous windows reuse validated chunks within the session LRU, paged windows release them', async () => {
+  const capacity = READER_SAFETY_BUDGETS.pdfRangeMemoryCacheMaxBytes / PDF_RANGE_CHUNK_BYTES;
+  const bytes = fixtureBytes(capacity + 2);
+  const source = new PdfRangeByteSource(access(bytes), async (_, init) => rangeResponse(bytes, init));
+  await source.prepare(new AbortController().signal);
+  const readChunk = (i: number) => source.read(i * PDF_RANGE_CHUNK_BYTES, i * PDF_RANGE_CHUNK_BYTES + 8);
+  for (let i = 1; i <= capacity; i++) {
+    await source.activateUnit(i, 'continuous');
+    await readChunk(0);
+    await readChunk(i);
+  }
+  await readChunk(0);
+  assert.equal(source.metrics().requestCount, capacity + 1);
+  await readChunk(1); // The least recently used chunk was evicted.
+  assert.equal(source.metrics().requestCount, capacity + 2);
+  await source.activateUnit(capacity, 'paged');
+  await readChunk(0);
+  assert.equal(source.metrics().requestCount, capacity + 3);
+  await source.activateUnit(capacity + 1);
+  await readChunk(0);
+  assert.equal(source.metrics().requestCount, capacity + 4);
+  source.abort();
+});
+
 test('closing a session cancels access and reopening cannot use its body cache', async () => {
   const bytes = fixtureBytes();
   let requests = 0;
@@ -226,4 +263,33 @@ test('existing PDFs above the import ceiling can request their first range', asy
   try {
     assert.equal((await source.prepare(new AbortController().signal)).length, bytes.length);
   } finally { source.abort(); }
+});
+
+test('a cancelled Range stays cancelled even when the fetch implementation rejects with a network TypeError', async () => {
+  const bytes = fixtureBytes(2);
+  const stopped = new AbortController();
+  const source = new PdfRangeByteSource(access(bytes), async (_input, init) => {
+    if (init?.method === 'HEAD') return rangeResponse(bytes, init);
+    stopped.abort();
+    throw new TypeError('request stopped');
+  });
+  await assert.rejects(source.prepare(stopped.signal), { name: 'AbortError' });
+  source.abort();
+});
+
+test('portable PDF editions require matching HEAD size and canonical milliseconds without replacing the ETag validator', async () => {
+  const bytes = fixtureBytes(1);
+  const version = bytes.length + ':123456';
+  for (const candidate of [version, '3:123456', bytes.length + ':-1', bytes.length + ':9007199254740992', 'other']) {
+    const source = new PdfRangeByteSource(access(bytes), async (_, init) => {
+      if (init?.method !== 'HEAD') assert.equal(new Headers(init?.headers).get('If-Range'), ETAG);
+      const response = rangeResponse(bytes, init);
+      response.headers.set('X-Asset-Version', candidate);
+      return response;
+    });
+    await source.prepare(new AbortController().signal);
+    assert.equal(source.assetVersion, candidate === version ? version : null);
+    assert.equal(source.assetRevision, ETAG);
+    source.abort();
+  }
 });

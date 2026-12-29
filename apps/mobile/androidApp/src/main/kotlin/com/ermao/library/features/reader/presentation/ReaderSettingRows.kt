@@ -1,6 +1,8 @@
 package com.ermao.library.features.reader.presentation
 
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.FileCopy
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SaveAlt
@@ -150,8 +152,12 @@ internal fun settingIcon(id: String): ImageVector = when (id) {
     "pageMargin", "customMargins", "marginTop", "marginRight", "marginBottom", "marginLeft" -> Icons.Outlined.Padding
     "measure", "textPageWidth", "comicPageWidth", "pdfPageWidth", "columnGap", "optimalLineLength" -> Icons.Outlined.WidthNormal
     "epubAnimation", "comicAnimation" -> Icons.Outlined.ViewCarousel
+    "pdfLockHorizontal" -> Icons.Outlined.Lock
+    "pdfFlow" -> Icons.Outlined.ViewAgenda
+    "pdfPaper" -> Icons.Outlined.Layers
+    "pdfPreserveColors" -> Icons.Outlined.Palette
     "pdfRotation" -> Icons.AutoMirrored.Outlined.RotateRight
-    "pdfCrop" -> Icons.Outlined.CropFree
+    "pdfCrop", "pdfCropLeft", "pdfCropTop", "pdfCropRight", "pdfCropBottom" -> Icons.Outlined.CropFree
     "comicImage", "comicQuality" -> Icons.Outlined.Image
     "comicFit", "pdfFit", "comicAppearance", "pdfAppearance" -> Icons.Outlined.AspectRatio
     "showClock" -> Icons.Outlined.Schedule

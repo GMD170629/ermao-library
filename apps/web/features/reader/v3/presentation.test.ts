@@ -1,11 +1,47 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_READER_PREFERENCES } from '@shuku/reader-core';
+import { applyPdfPaperRgba, changeReaderSetting, DEFAULT_READER_PREFERENCES, effectivePdfPaper, normalizeReaderPreferences } from '@shuku/reader-core';
+import pdfReader from '../../../../../packages/reader-contracts/fixtures/pdf-reader-v1.json';
+import { PdfStripLayout } from './adapters/pdf-layout';
 import { locationProgress, preferencesToReaderSettings, readerSettingsToPreferences } from './presentation';
 
 test('round trips the complete book-scoped preference snapshot', () => {
   const settings = preferencesToReaderSettings(DEFAULT_READER_PREFERENCES);
   assert.deepEqual(readerSettingsToPreferences(settings), DEFAULT_READER_PREFERENCES);
+});
+
+test('PDF paper, horizontal lock and continuous layout survive a partial update and presentation round trip', () => {
+  const defaults = normalizeReaderPreferences({ pdf: { rotation: 270, cropLeft: 7 } });
+  assert.equal(defaults.pdf.flow, 'paged');
+  assert.equal(defaults.pdf.paper, 'auto');
+  assert.equal(effectivePdfPaper(defaults.pdf.paper, 'warm'), 'original');
+  assert.equal(effectivePdfPaper(defaults.pdf.paper, 'night'), 'dark');
+  assert.equal(effectivePdfPaper(defaults.pdf.paper, 'black'), 'dark');
+  assert.equal(effectivePdfPaper('original', 'night'), 'original');
+  assert.equal(effectivePdfPaper('warm', 'black'), 'warm');
+  assert.equal(defaults.pdf.preserveColors, true);
+  const layout = changeReaderSetting(changeReaderSetting(defaults, 'pdfFlow', 'continuous'), 'pdfLockHorizontal', 'true');
+  const paper = changeReaderSetting(changeReaderSetting(layout, 'pdfPaper', 'dark'), 'pdfPreserveColors', 'false');
+  const settings = preferencesToReaderSettings(paper);
+  assert.deepEqual(readerSettingsToPreferences(settings).pdf, { ...defaults.pdf,
+    flow: 'continuous', paper: 'dark', preserveColors: false, lockHorizontal: true });
+});
+
+test('PDF page paper transforms match native scans, text backgrounds and saturated illustrations', () => {
+  for (const variant of ['rgb', 'dark', 'warm', 'mono'] as const) {
+    const pixels = new Uint8ClampedArray(pdfReader.paper.flatMap(({ rgb }) => [...rgb, 255]));
+    applyPdfPaperRgba(pixels, variant === 'rgb' ? 'original' : variant === 'mono' ? 'dark' : variant, variant !== 'mono');
+    assert.deepEqual([...pixels], pdfReader.paper.flatMap(item => [...item[variant], 255]));
+  }
+});
+
+test('PDF strip and native readers choose the same physical page on mixed sizes and short first and last pages', () => {
+  const { heights, tops, maxScroll, positions, viewport } = pdfReader.strip;
+  const strip = new PdfStripLayout(heights.length, viewport, viewport, 1);
+  heights.forEach((height, index) => strip.setHeight(index + 1, height));
+  assert.deepEqual(heights.map((_, i) => strip.top(i + 1)), tops);
+  assert.equal(strip.maxScroll, maxScroll);
+  for (const [y, page] of positions) assert.equal(strip.pageAt(y + viewport / 2), page, String(y));
 });
 
 test('projects discriminated locations into the existing visual progress model', () => {

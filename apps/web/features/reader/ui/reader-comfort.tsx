@@ -12,7 +12,11 @@ import type { ReadingComfort } from '../v3/use-reading-comfort';
 import { DetailLink, ReaderSegmentedControl, ReaderSettingLabel, ReaderSlider, ReaderToggleRow } from './reader-control-primitives';
 
 const catalog = READER_SETTINGS_CATALOG.optionGroups;
-const comicSpeed = READER_SETTINGS_CATALOG.settings.find((entry) => entry.id === 'comicScrollSpeed')!.limits!;
+const scrollSpeeds = {
+  comic: READER_SETTINGS_CATALOG.settings.find((entry) => entry.id === 'comicScrollSpeed')!.limits!,
+  pdf: READER_SETTINGS_CATALOG.settings.find((entry) => entry.id === 'pdfScrollSpeed')!.limits!,
+  reflowable: [1, 150]
+};
 const hint = 'px-1 text-xs leading-5 opacity-75';
 
 export type ComfortPage = 'devices' | 'auto';
@@ -177,7 +181,7 @@ export function AutoReadPanel({ comfort, onStart, dark }: {
   const [scrolling, setScrolling] = useState(comfort.continuous);
   const [seconds, setSeconds] = useState(comfort.seconds);
   const [speed, setSpeed] = useState(comfort.speed);
-  const [minSpeed, maxSpeed] = comfort.comic ? comicSpeed : [1, 150];
+  const [minSpeed, maxSpeed] = scrollSpeeds[comfort.format];
   const value = scrolling ? speed : seconds;
   const setValue = scrolling ? setSpeed : setSeconds;
   const stepper = 'flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-current/5 disabled:opacity-35';

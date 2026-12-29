@@ -1944,14 +1944,19 @@ test('comic strip keeps the visible pixels when a delayed image replaces a talle
   const second = stream.locator('[data-comic-continuous-page="1"]');
   await expect(stream.locator('[data-comic-continuous-page="0"]')).toHaveAttribute('data-comic-continuous-loaded', 'true');
   const before = await second.evaluate((node) => {
-    node.parentElement!.scrollTop = node.offsetTop + 120;
+    if (!(node instanceof HTMLElement) || !node.parentElement) throw new Error('COMIC_PAGE_MISSING');
+    node.parentElement.scrollTop = node.offsetTop + 120;
     return node.offsetHeight;
   });
   await expect(stream).toHaveAttribute('data-comic-continuous-current', '1');
   releaseSecondPage();
   await expect(second).toHaveAttribute('data-comic-continuous-loaded', 'true');
-  expect(await second.evaluate((node) => node.offsetHeight)).toBeLessThan(before);
-  expect(await second.evaluate((node) => node.parentElement!.scrollTop - node.offsetTop)).toBe(120);
+  const after = await second.evaluate((node) => {
+    if (!(node instanceof HTMLElement) || !node.parentElement) throw new Error('COMIC_PAGE_MISSING');
+    return { height: node.offsetHeight, offset: node.parentElement.scrollTop - node.offsetTop };
+  });
+  expect(after.height).toBeLessThan(before);
+  expect(after.offset).toBe(120);
 });
 
 test('comic strip margins and automatic scrolling retain a screen overlap and reading line', async ({ page }) => {

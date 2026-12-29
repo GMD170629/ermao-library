@@ -3,7 +3,7 @@
 import { ComicAuxiliaryImage } from './comic-auxiliary-image';
 import { Archive, Bookmark } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { ReaderPagePreview } from './reader-page-preview';
 import { useI18n } from '../../../i18n/provider';
 import { withBasePath } from '../../../lib/base-path';
 import { cn } from '../../../components/ui/cn';
@@ -26,21 +26,9 @@ function ComicPreviewImage({ navigation, index, eager = false }: PreviewProps & 
 }
 
 export function ComicPreview({ index, navigation, peek = false }: PreviewProps & { peek?: boolean }) {
-  const { t } = useI18n();
-  const label = t('第 {value0} 页预览', { value0: index + 1 });
-  return createPortal(
-    <div
-      className={cn('pointer-events-none fixed inset-0 z-[100] flex justify-center', peek ? 'items-center bg-black/65' : 'items-end pb-[calc(9rem+env(safe-area-inset-bottom))]')}
-      data-comic-preview={peek ? 'peek' : 'scrub'} data-comic-preview-page={index}
-    >
-      <div className="overflow-hidden rounded-xl bg-stone-950/95 p-1.5 text-white shadow-2xl" role="status">
-        <div className={cn('relative flex items-center justify-center', peek ? 'h-[75dvh] w-[min(85vw,36rem)]' : 'h-[min(32dvh,13rem)] w-36')}>
-          <ComicPreviewImage navigation={navigation} index={index} eager />
-        </div>
-        <div className="py-1 text-center text-sm tabular-nums">{label}</div>
-      </div>
-    </div>, document.body
-  );
+  return <ReaderPagePreview kind="comic" page={index + 1} peek={peek}>
+    <ComicPreviewImage navigation={navigation} index={index} eager />
+  </ReaderPagePreview>;
 }
 
 type GridProps = {

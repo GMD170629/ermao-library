@@ -10,30 +10,26 @@ import android.view.MenuItem
 import com.ermao.library.R
 import com.ermao.library.features.reader.application.ReaderExcerptAction
 import com.ermao.library.features.reader.application.ReaderExcerptRequest
-import com.ermao.library.features.reader.application.ReaderNotesSnapshot
-import com.ermao.library.features.reader.application.ReaderSearchPage
-import com.ermao.library.features.reader.application.ReaderSearchPhase
 import com.ermao.library.features.reader.application.ReaderSearchQuery
-import com.ermao.library.features.reader.application.ReaderTextTools
+import com.ermao.library.features.reader.application.ReaderSearchHit
+import com.ermao.library.features.reader.application.ReaderBookTextTools
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.emitAll
 import com.ermao.library.shared.modules.reader.ReaderAnnotation
 import com.ermao.library.shared.modules.reader.ReaderDocumentPresentation
 import com.ermao.library.shared.modules.reader.ReaderMarks
 import com.ermao.library.shared.modules.reader.ReaderNotebook
 import com.ermao.library.shared.modules.reader.ReaderTocEntry
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -46,32 +42,23 @@ import org.readium.r2.shared.publication.Publication
 internal class ReadiumTextTools(
     private val context: Context,
     private val publication: Publication,
-    private val notebook: ReaderNotebook,
-    private val canSync: Boolean,
-    override val edition: String,
-    override val author: String?,
+    notebook: ReaderNotebook,
+    canSync: Boolean,
+    edition: String,
+    author: String?,
     private val currentChapter: () -> ReaderTocEntry?,
     private val chapters: suspend () -> Collection<ReaderTocEntry>,
     private val indexOfHref: (String) -> Int?,
     private val jump: (Locator) -> Boolean,
-) : ReaderTextTools, ActionMode.Callback, DecorableNavigator.Listener {
+) : ReaderBookTextTools(notebook, canSync, edition, author), ActionMode.Callback, DecorableNavigator.Listener {
     private var navigator: EpubNavigatorFragment? = null
-    private var scope: CoroutineScope? = null
-    private var initialSync: Job? = null
-    private var scan: Job? = null
     private var focusJob: Job? = null
-    private val showMatches = MutableStateFlow(false)
-    private fun snapshot() = ReaderNotesSnapshot(notebook.state, canSync, notebook.syncFailed, notebook.storageFailed)
-    override val notes = MutableStateFlow(snapshot())
-    override val search = MutableStateFlow(ReaderSearchPage())
-    override val request = MutableStateFlow<ReaderExcerptRequest?>(null)
     var bookmarkLocator: Locator? = null
         private set
 
     fun bind(parent: CoroutineScope, active: EpubNavigatorFragment) {
         navigator = active
-        val owned = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
-        scope = owned
+        val owned = bindTools(parent)
         active.addDecorationListener(NOTE_MARKS, this)
         owned.launch {
             notes.map { it.book.notes }.distinctUntilChanged().collectLatest { marks ->
@@ -106,76 +93,27 @@ internal class ReadiumTextTools(
                 active.applyDecorations(listOfNotNull(mark), ACTIVE_MATCH)
             }
         }
-        initialSync = owned.launch { refresh() }
-    }
-
-    override suspend fun lookup(id: String): ReaderAnnotation? {
-        notes.value.book.notes.firstOrNull { it.id == id }?.let { return it.value }
-        initialSync?.join()
-        return notes.value.book.notes.firstOrNull { it.id == id }?.value
     }
 
     fun release() {
-        scope?.cancel()
-        scope = null
+        releaseTools()
         navigator?.removeDecorationListener(this)
         navigator = null
-        request.value = null
     }
 
-    override fun search(query: ReaderSearchQuery, immediate: Boolean) {
-        scan?.cancel()
-        val searching = query.keyword.isNotBlank()
-        search.value = ReaderSearchPage(query, phase = if (searching) ReaderSearchPhase.Searching else ReaderSearchPhase.Idle)
-        if (!searching) return
-        val href = navigator?.currentLocator?.value?.href?.toString() ?: return
+    override fun matches(query: ReaderSearchQuery): Flow<List<ReaderSearchHit>> {
+        val href = navigator?.currentLocator?.value?.href?.toString()
         val current = currentChapter()
-        scan = scope?.launch {
-            if (!immediate) delay(280)
-            try {
-                if (immediate) remember(query.keyword)
-                val entries = chapters()
-                val spine = indexOfHref(href) ?: error("Missing active resource")
-                publication.findText(query, spine, current ?: currentChapter(), entries, indexOfHref) { index ->
-                    context.getString(R.string.reader_notes_section).replace("{index}", index.toString())
-                }.collect { hits ->
-                    ensureActive()
-                    search.update { it.copy(hits = it.hits + hits) }
-                }
-                ensureActive()
-                search.update { it.copy(phase = ReaderSearchPhase.Complete) }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                ensureActive()
-                search.update { it.copy(phase = ReaderSearchPhase.Failed) }
-            }
+        return flow {
+            val entries = chapters()
+            val spine = href?.let(indexOfHref) ?: error("Missing active resource")
+            emitAll(publication.findText(query, spine, current ?: currentChapter(), entries, indexOfHref) { index ->
+                context.getString(R.string.reader_notes_section).replace("{index}", index.toString())
+            })
         }
     }
 
-    override fun cancelSearch() {
-        scan?.cancel()
-        if (search.value.phase == ReaderSearchPhase.Searching) search.update { it.copy(phase = ReaderSearchPhase.Cancelled) }
-    }
-
-    override fun showResults(visible: Boolean) {
-        showMatches.value = visible || search.value.selected != null
-    }
-
-    fun endPreview() {
-        search.update { it.copy(selected = null) }
-        showMatches.value = false
-    }
-
-    override fun previewResult(index: Int): Boolean {
-        val hit = search.value.hits.getOrNull(index) ?: return false
-        val locator = textLocator(hit.locatorJson) ?: return false
-        if (!jump(locator)) return false
-        remember(search.value.query.keyword)
-        showMatches.value = true
-        search.update { it.copy(selected = index) }
-        return true
-    }
+    override fun visit(hit: ReaderSearchHit): Boolean = textLocator(hit.locatorJson)?.let(jump) == true
 
     override fun previewNote(value: ReaderAnnotation): Boolean {
         val locator = publication.locateNote(value, edition, indexOfHref) ?: return false
@@ -195,44 +133,8 @@ internal class ReadiumTextTools(
         }
     }
 
-    private fun remember(keyword: String) {
-        if (notebook.state.history.firstOrNull() != keyword.trim()) {
-            notebook.remember(keyword)
-            notes.value = snapshot()
-        }
-    }
-
-    override fun clearHistory() {
-        notebook.clearHistory()
-        notes.value = snapshot()
-    }
-
-    override fun save(id: String, value: ReaderAnnotation) = changed(notebook.save(id, value))
-    override fun remove(ids: List<String>) = changed(notebook.remove(ids))
-    override fun resolve(id: String, keep: Boolean) {
-        changed(notebook.resolve(id, keep))
-    }
-
-    private fun changed(saved: Boolean): Boolean {
-        notes.value = snapshot()
-        if (saved && canSync && notebook.state.needsSync) scope?.launch { refresh(pull = false) }
-        return saved
-    }
-
-    override fun synchronize() {
-        if (!canSync) return
-        scope?.launch { refresh() }
-    }
-
-    private suspend fun refresh(pull: Boolean = true) {
-        notebook.synchronize(pull = pull)
-        notes.value = snapshot()
-    }
-
-    override fun consumeRequest() { request.value = null }
-
     override fun onDecorationActivated(event: DecorableNavigator.OnActivatedEvent): Boolean {
-        val note = notebook.state.notes.firstOrNull { it.id == event.decoration.id } ?: return false
+        val note = notes.value.book.notes.firstOrNull { it.id == event.decoration.id } ?: return false
         request.value = ReaderExcerptRequest(ReaderExcerptAction.Edit, note.value, note.id)
         return true
     }

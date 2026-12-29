@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.ermao.library.R
 import com.ermao.library.design.GeneratedDesignTokens.ReaderControls as Metrics
 import com.ermao.library.features.reader.application.AutoReading
+import com.ermao.library.shared.modules.reader.ReaderPdfFlow
 import com.ermao.library.shared.modules.reader.ReaderPreferences
 import com.ermao.library.shared.modules.reader.ReaderReadingMode
 import com.ermao.library.shared.modules.reader.ReaderSettingsCatalog
@@ -57,15 +58,17 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun ReaderAutoSheet(
-    preferences: ReaderPreferences, comic: Boolean, active: Boolean, speaking: Boolean,
+    preferences: ReaderPreferences, comic: Boolean, pdf: Boolean, active: Boolean, speaking: Boolean,
     initialScrolling: Boolean, initialSeconds: Int, initialSpeed: Int,
     apply: suspend (ReaderPreferences) -> Boolean, start: (Boolean, Int, Int) -> Unit, parent: Int?, dismiss: () -> Unit,
 ) {
     var scrolling by remember { mutableStateOf(initialScrolling) }
     var seconds by remember { mutableStateOf(initialSeconds) }
     var speed by remember { mutableStateOf(initialSpeed) }
-    val speedRange = remember(comic) {
-        if (comic) ReaderSettingsCatalog.androidSettings.first { it.id == "comicScrollSpeed" }.let {
+    val speedRange = remember(comic, pdf) {
+        if (comic || pdf) ReaderSettingsCatalog.androidSettings.first {
+            it.id == if (pdf) "pdfScrollSpeed" else "comicScrollSpeed"
+        }.let {
             it.minimum.toInt()..it.maximum.toInt()
         } else 1..150
     }
@@ -79,7 +82,10 @@ internal fun ReaderAutoSheet(
         if (!applying) return@LaunchedEffect
         if (speaking) { applying = false; return@LaunchedEffect }
         val flow = if (scrolling) ReaderReadingMode.ContinuousScroll else ReaderReadingMode.Paged
-        val next = if (comic) preferences.copy(comic = preferences.comic.copy(
+        val next = if (pdf) preferences.copy(pdf = preferences.pdf.copy(
+            flow = if (scrolling) ReaderPdfFlow.Continuous else ReaderPdfFlow.Paged,
+            turnSeconds = seconds, scrollSpeed = speed,
+        )) else if (comic) preferences.copy(comic = preferences.comic.copy(
             flow = flow, turnSeconds = seconds, scrollSpeed = speed,
         )) else preferences.copy(epub = preferences.epub.copy(flow = flow))
         if (next != preferences && !apply(next)) {

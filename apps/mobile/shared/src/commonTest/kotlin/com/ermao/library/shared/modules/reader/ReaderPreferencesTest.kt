@@ -25,6 +25,18 @@ class ReaderPreferencesTest {
     }
 
     @Test
+    fun pdfAutomaticReadingDoesNotAlterComicSpeedsOrDiscardConcurrentViewEdits() {
+        val base = ReaderPreferencesJson.decode("""{"schemaVersion":6}""")
+        val changed = base.copy(pdf = base.pdf.copy(turnSeconds = 23, scrollSpeed = 67))
+        val result = mergeReaderPreferenceChanges(base, changed, base.copy(pdf = base.pdf.copy(rotation = 90)))
+        assertEquals(23, result.pdf.turnSeconds)
+        assertEquals(67, result.pdf.scrollSpeed)
+        assertEquals(90, result.pdf.rotation)
+        assertEquals(base.comic, result.comic)
+        assertEquals(result, ReaderPreferencesJson.decode(ReaderPreferencesJson.encode(result)))
+    }
+
+    @Test
     fun comicLayoutsArePerOrientationWhileOverridesArePerBookAndPairingIsPerVolume() {
         val defaults = ReaderPreferences()
         val first = ComicBookPreferences("first", "rtl", true)
@@ -84,7 +96,7 @@ class ReaderPreferencesTest {
             ReaderSettingsCatalog.settings.filter { it.section == "speech" })
         val settings = ReaderSettingsCatalog.androidSettings.filter { it.section == "speech" }
         assertEquals(listOf("speechSpeed", "speechVoice"), settings.map { it.id })
-        assertTrue(settings.all { it.formats == listOf(ReaderMorphology.Reflowable) })
+        assertTrue(settings.all { it.formats == listOf(ReaderMorphology.Reflowable, ReaderMorphology.Pdf) })
         val base = ReaderPreferencesJson.decode("""{"schemaVersion":6}""")
         assertFalse("speech" in ReaderPreferencesJson.encode(base))
         val voice = ReaderSpeechVoice("zh", "zh-Hant")

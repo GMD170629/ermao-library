@@ -25,10 +25,28 @@ internal class AndroidReaderBookmarkStore(
     )
     val notes = AndroidReaderNoteStorage(context, namespace)
 
-    private val key = listOf(namespace.stableKey, resourceId)
+    private val resourceKey = listOf(namespace.stableKey, resourceId)
         .joinToString("\u0000")
         .sha256()
+    private var key = resourceKey
     private val positionJson = ReaderPositionReportJson()
+
+    fun bindPdf(editionKey: String) {
+        val destination = "$resourceKey:pdf:$editionKey"
+        check(key == resourceKey || key == destination)
+        key = destination
+        synchronized(preferences) {
+            if (preferences.contains(destination)) return
+            // Claim the legacy snapshot once, preserving even a pending deletion with no bookmarks.
+            // Move the untouched record and remove its old key in a single durable edit.
+            val legacy = preferences.getString(resourceKey, null) ?: return
+            decodeSnapshot(JSONObject(legacy), migrating = true)
+            check(preferences.commitReaderData {
+                putString(destination, legacy)
+                remove(resourceKey)
+            })
+        }
+    }
 
     fun visited(edition: String): Set<String> =
         preferences.getStringSet("$key:visited:$edition", emptySet()).orEmpty().toSet()
@@ -40,7 +58,15 @@ internal class AndroidReaderBookmarkStore(
     override fun load(): ReaderBookmarkSnapshot {
         val stored = try { preferences.getString(key, null) } catch (_: ClassCastException) { null }
         val root = stored?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return ReaderBookmarkSnapshot()
+        return decodeSnapshot(root)
+    }
+
+    private fun decodeSnapshot(root: JSONObject, migrating: Boolean = false): ReaderBookmarkSnapshot {
         val pendingIds = root.optJSONArray("pendingIds")
+        if (migrating) {
+            require(root.optJSONArray("bookmarks") != null)
+            require(root.isNull("pendingIds") || pendingIds != null)
+        }
         val records = root.optJSONArray("bookmarks") ?: return ReaderBookmarkSnapshot()
         val bookmarks = (0 until records.length()).mapNotNull { index ->
             runCatching {
@@ -53,6 +79,7 @@ internal class AndroidReaderBookmarkStore(
                 )
             }.getOrNull()
         }
+        if (migrating) require(bookmarks.size == records.length())
         return ReaderBookmarkSnapshot(
             bookmarks = bookmarks,
             pendingIds = when {
@@ -104,7 +131,15 @@ internal class AndroidReaderNoteStorage(context: Context, namespace: ReaderSyncN
         "reader_bookmarks_v5_${sha256(readerAccountStorageKey(namespace))}", Context.MODE_PRIVATE,
     )
     private val prefix = "notes:" + namespace.stableKey.sha256() + ":"
-    override fun read(resourceId: String) = preferences.getString(prefix + resourceId, null)
+    override fun read(resourceId: String): String? = try {
+        preferences.getString(prefix + resourceId, null)
+    } catch (error: ClassCastException) {
+        java.util.logging.Logger.getLogger("MobileReader").log(
+            java.util.logging.Level.WARNING, "reader_notes_load_failed", error,
+        )
+        // ReaderNotebook treats a non-null unreadable record as a storage failure and preserves it.
+        ""
+    }
     override fun save(resourceId: String, payload: String): Boolean =
         preferences.commitReaderData { putString(prefix + resourceId, payload) }
 

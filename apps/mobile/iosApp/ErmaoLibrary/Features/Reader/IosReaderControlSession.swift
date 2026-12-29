@@ -78,7 +78,7 @@ extension IosReaderControlSession {
             morphology: controlMorphology,
             volumeKeys: false,
             pdfZoom: controlMorphology == .pdf,
-            pdfFit: false,
+            pdfFit: controlMorphology == .pdf,
             comic: ErmaoShared.ReaderComicCapabilities(
                 supportsFlow: false,
                 supportsSpread: false,
@@ -367,8 +367,16 @@ extension IosReaderPreferences {
             (comicCoverSingle != previous.comicCoverSingle, .comiccoversingle),
             (pdfZoom != previous.pdfZoom, .pdfzoom),
             (pdfFit != previous.pdfFit, .pdffit),
+            (pdfFlow != previous.pdfFlow, .pdfflow),
+            (pdfTurnSeconds != previous.pdfTurnSeconds, .pdfturnseconds),
+            (pdfScrollSpeed != previous.pdfScrollSpeed, .pdfscrollspeed),
+            (pdfLockHorizontal != previous.pdfLockHorizontal, .pdflockhorizontal),
+            (pdfPaper != previous.pdfPaper, .pdfpaper),
+            (pdfPreserveColors != previous.pdfPreserveColors, .pdfpreservecolors),
             (pdfRotation != previous.pdfRotation, .pdfrotation),
-            (pdfCropMargins != previous.pdfCropMargins, .pdfcrop),
+            (pdfCropMargins != previous.pdfCropMargins || pdfCropLeft != previous.pdfCropLeft ||
+             pdfCropTop != previous.pdfCropTop || pdfCropRight != previous.pdfCropRight ||
+             pdfCropBottom != previous.pdfCropBottom, .pdfcrop),
             (letterSpacing != previous.letterSpacing, letterSpacing < 0 ? .negativeletterspacing : .letterspacing),
         ]
         return Set(changes.filter { $0.0 }.map { $0.1 })
@@ -449,21 +457,32 @@ extension IosReaderPreferences {
         "interaction.tapZones": "tapZones",
         "interaction.volumeKeyPageTurn": "volumeKeyPageTurn",
         "pdf.cropMargins": "pdfCropMargins",
+        "pdf.cropLeft": "pdfCropLeft",
+        "pdf.cropTop": "pdfCropTop",
+        "pdf.cropRight": "pdfCropRight",
+        "pdf.cropBottom": "pdfCropBottom",
         "pdf.fit": "pdfFit",
+        "pdf.flow": "pdfFlow",
+        "pdf.turnSeconds": "pdfTurnSeconds",
+        "pdf.scrollSpeed": "pdfScrollSpeed",
+        "pdf.lockHorizontal": "pdfLockHorizontal",
+        "pdf.paper": "pdfPaper",
+        "pdf.preserveColors": "pdfPreserveColors",
         "pdf.pageWidth": "pdfPageWidth",
         "pdf.rotation": "pdfRotation",
         "pdf.zoom": "pdfZoom"
     ]
 
-    func canonicalJSON() throws -> String {
+    func canonicalJSON(pdfOverride: [String: Any]? = nil) throws -> String {
         let flat = try JSONSerialization.jsonObject(with: JSONEncoder().encode(self)) as? [String: Any] ?? [:]
         let currentVersion = Int(ErmaoShared.ReaderPreferences.companion.SCHEMA_VERSION)
-        var root: [String: Any] = ["schemaVersion": currentVersion, "pdf": ["flow": "paged"]]
+        var root: [String: Any] = ["schemaVersion": currentVersion]
         for (path, field) in Self.wireFields {
             var value = flat[field]
             if field == "readingMode" { value = readingMode == .paged ? "paginated" : "scrolled" }
             Self.setWireValue(value, parts: path.split(separator: ".").map(String.init), in: &root)
         }
+        if let pdfOverride { root["pdf"] = pdfOverride }
         let data = try JSONSerialization.data(withJSONObject: root)
         guard let input = String(data: data, encoding: .utf8),
               let canonical = ReaderPreferencesJson.shared.canonicalizeOrNull(payload: input)

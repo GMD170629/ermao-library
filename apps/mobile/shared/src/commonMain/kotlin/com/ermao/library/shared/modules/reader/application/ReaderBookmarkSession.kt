@@ -5,7 +5,9 @@ import com.ermao.library.shared.modules.reader.domain.ReaderBookmark
 import com.ermao.library.shared.modules.reader.domain.ReaderBookmarkSnapshot
 import com.ermao.library.shared.modules.reader.domain.ReaderBookmarkSyncTarget
 import com.ermao.library.shared.modules.reader.domain.ReaderPositionReport
+import com.ermao.library.shared.modules.reader.domain.orderedPdfBookmarks
 import com.ermao.library.shared.modules.reader.domain.orderedReaderBookmarks
+import com.ermao.library.shared.modules.reader.domain.pdfBookmarkId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -37,6 +39,7 @@ class ReaderBookmarkSession(
     private val resolveComicPage: ((ReaderPositionReport) -> ComicPageReference?)?,
     private val onChange: (ReaderBookmarkSnapshot) -> Unit,
     private val onStorageFailure: () -> Unit,
+    private val resolvePdfPage: ((ReaderPositionReport) -> Int?)? = null,
 ) {
     private var state = ReaderBookmarkSnapshot()
     private var scope: CoroutineScope? = null
@@ -57,7 +60,7 @@ class ReaderBookmarkSession(
         } catch (_: Exception) {
             null
         } ?: return onStorageFailure()
-        state = saved.copy(bookmarks = normalized(saved.bookmarks))
+        state = saved.copy(bookmarks = normalized(saved.bookmarks, saved.pendingIds.orEmpty().toSet()))
         onChange(state)
     }
 
@@ -81,8 +84,24 @@ class ReaderBookmarkSession(
 
     fun bookmark(id: String): ReaderBookmark? = state.bookmarks.firstOrNull { it.id == id }
 
+    fun pdfBookmarkAt(position: ReaderPositionReport): ReaderBookmark? {
+        val resolve = resolvePdfPage ?: return null
+        val index = resolve(position) ?: return null
+        return state.bookmarks.firstOrNull { resolve(it.position) == index }
+    }
+
     fun toggle(id: String, position: ReaderPositionReport, label: String, createdAt: String): Boolean {
-        val key = resolveComicPage?.let { it(position)?.bookmarkId ?: return false } ?: id
+        val key = when {
+            resolvePdfPage != null -> {
+                pdfBookmarkAt(position)?.let { return remove(it.id) }
+                val newId = pdfBookmarkId(resolvePdfPage.invoke(position) ?: return false)
+                // An older record may have a misleading wire ID. Never remove it by ID alone.
+                if (bookmark(newId) != null) return false
+                newId
+            }
+            resolveComicPage != null -> resolveComicPage.invoke(position)?.bookmarkId ?: return false
+            else -> id
+        }
         if (key.isBlank()) return false
         if (bookmark(key) != null) return remove(key)
         val entry = ReaderBookmark(key, position, label.take(500), createdAt)
@@ -113,7 +132,12 @@ class ReaderBookmarkSession(
 
     private fun mutate(id: String, next: List<ReaderBookmark>, change: Change?): Boolean {
         if (closed) return false
-        val pendingIds = if (port == null || target == null) emptyList() else state.pendingIds?.plus(id)?.distinct()
+        val pendingIds = if (port == null || target == null) emptyList() else state.pendingIds?.let { pending ->
+            // A PDF edit follows a physical page even when another device reuses its wire ID.
+            val changed = bookmark(id) ?: next.firstOrNull { it.id == id }
+            val page = changed?.let { resolvePdfPage?.invoke(it.position) }
+            (pending + (page?.let(::pdfEditKey) ?: id)).distinct()
+        }
         if (!commit(ReaderBookmarkSnapshot(normalized(next), pendingIds), change)) return false
         if (etag == null) needsRefresh = true
         requestSync()
@@ -154,7 +178,7 @@ class ReaderBookmarkSession(
         currentCoroutineContext().ensureActive()
         if (!remote.succeeded) return false
         // The user may have edited the list while load() was suspended.
-        val merged = state.reconcile(normalized(remote.bookmarks))
+        val merged = reconcile(remote.bookmarks) ?: return false
         if (merged != state && !commit(merged)) {
             if (merged.hasPending) return false
             // Even if caching failed, the server's bookmarks remain readable.
@@ -190,7 +214,29 @@ class ReaderBookmarkSession(
         }
     }
 
-    private fun normalized(entries: List<ReaderBookmark>): List<ReaderBookmark> {
+    private fun pdfEditKey(page: Int) = "page:" + pdfBookmarkId(page)
+
+    private fun reconcile(remote: List<ReaderBookmark>): ReaderBookmarkSnapshot? {
+        val resolve = resolvePdfPage ?: return state.reconcile(normalized(remote))
+        val pending = state.pendingIds?.toSet() ?: return state
+        if (pending.isEmpty()) return ReaderBookmarkSnapshot(orderedPdfBookmarks(remote, resolve))
+        // Older snapshots only carried wire IDs. Upgrade entries that still have a Locator.
+        val legacy = pending.filterNot { it.startsWith("page:pdf:position:") }.toSet()
+        val local = state.bookmarks.filter { it.id in legacy || resolve(it.position)?.let(::pdfEditKey) in pending }
+        val pagesById = local.associate { it.id to resolve(it.position) }
+        val edits = (pending - pagesById.keys) + pagesById.map { (id, page) -> page?.let(::pdfEditKey) ?: id }
+        val retained = mutableListOf<ReaderBookmark>()
+        for (item in remote) {
+            val page = resolve(item.position)
+            // Two additions cannot be sent under the same wire ID. Preserve the pending edit.
+            if (item.id in pagesById && pagesById[item.id] != page) return null
+            if (item.id !in legacy && page?.let(::pdfEditKey) !in edits) retained.add(item)
+        }
+        return ReaderBookmarkSnapshot(orderedPdfBookmarks(local + retained, resolve), edits.toList())
+    }
+
+    private fun normalized(entries: List<ReaderBookmark>, pending: Set<String> = emptySet()): List<ReaderBookmark> {
+        resolvePdfPage?.let { return orderedPdfBookmarks(entries, it, pending) }
         val canonical = if (resolveComicPage == null) entries else entries.map { entry ->
             val page = entry.comicPage ?: resolveComicPage.invoke(entry.position)
             if (page == null) entry else entry.copy(id = page.bookmarkId, comicPage = page)

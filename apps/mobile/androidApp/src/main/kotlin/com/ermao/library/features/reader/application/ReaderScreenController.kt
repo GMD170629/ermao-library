@@ -9,6 +9,8 @@ import com.ermao.library.shared.modules.reader.ReaderError
 import com.ermao.library.shared.modules.reader.ReaderCapabilities
 import com.ermao.library.shared.modules.reader.ReaderLocation
 import com.ermao.library.shared.modules.reader.ReaderPreferences
+import com.ermao.library.shared.modules.reader.ReaderPdfPreferences
+import com.ermao.library.shared.modules.reader.effectivePdfPaper
 import com.ermao.library.shared.modules.reader.ReaderNavigationResult
 import com.ermao.library.shared.modules.reader.ReaderNavigationTarget
 import com.ermao.library.shared.modules.reader.ReaderCommandResult
@@ -44,6 +46,17 @@ internal data class ReaderResumeNotice(
     val percent: Double,
     val chapterLabel: String?,
     val pageNumber: Int? = null,
+)
+
+/** Readium and its previews consume a resolved copy. Keep the user's choice in ReaderPreferences. */
+internal fun ReaderPreferences.pdfForDisplay(systemDark: Boolean): ReaderPdfPreferences =
+    pdf.copy(paper = effectivePdfPaper(pdf.paper, appearance.resolvedTheme(systemDark)))
+
+internal data class PdfReturnPosition(
+    val pageIndex: Int,
+    val focus: com.ermao.library.shared.modules.reader.ReaderPdfPoint?,
+    val fit: com.ermao.library.shared.modules.reader.ReaderPdfFit,
+    val zoom: Double,
 )
 
 internal data class ReaderBookmarkChange(
@@ -97,6 +110,10 @@ internal interface ReaderScreenController {
     val speech: com.ermao.library.features.reader.ReadAloud? get() = null
     val browsingWhileListening: StateFlow<Boolean>? get() = null
     fun playTts() = Unit
+    fun speakPdfSelection(value: com.ermao.library.shared.modules.reader.ReaderAnnotation) = Unit
+    val pdfAutomatic: ReaderPageAutoPlayback? get() = null
+    suspend fun runPdfAutomatic() = Unit
+    suspend fun pdfOcrSource(index: Int, width: Int, height: Int): android.graphics.Bitmap = error("PDF required")
     fun stopTts() = Unit
     val requestedNavigationTarget: com.ermao.library.shared.modules.reader.ReaderNavigationTarget? get() = null
     val morphology: ReaderMorphology
@@ -117,6 +134,13 @@ internal interface ReaderScreenController {
     val bookmarks: StateFlow<List<ReaderBookmark>>
     val bookmarkSyncPending: StateFlow<Boolean>
     val tableOfContents: List<ReaderTocEntry>
+    /** Physical PDF pages are independent of the optional, sparse outline. */
+    val pdfPageCount: Int? get() = null
+    val pdfReturnPosition: StateFlow<PdfReturnPosition?>? get() = null
+    fun returnFromPdfJump(): Boolean = false
+    fun updatePdfSystemTheme(systemDark: Boolean) = Unit
+    suspend fun pdfPreview(index: Int): android.graphics.Bitmap? = null
+    fun pdfBookmarkPage(bookmark: ReaderBookmark): Int? = null
 
     suspend fun loadTableOfContents(): List<ReaderTocEntry> = tableOfContents
 

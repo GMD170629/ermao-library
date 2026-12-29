@@ -258,31 +258,14 @@ internal class ReadiumSpeechBook(
         publish(core.stop())
     }
 
-    override fun steppedSpeed(current: Double, faster: Boolean): Double {
-        val editor = AndroidTtsEngineProvider(runtime.app)
-            .createPreferencesEditor(publication, AndroidTtsPreferences(speed = current))
-        if (faster) editor.speed.increment() else editor.speed.decrement()
-        return editor.preferences.speed ?: current
-    }
+    override fun steppedSpeed(current: Double, faster: Boolean): Double =
+        runtime.stepSpeechSpeed(publication, current, faster)
 
     override suspend fun availableVoices(): List<TtsVoice> {
-        fun options(voices: Collection<AndroidTtsEngine.Voice>) = voices.map {
-            TtsVoice(it.id.value, it.language.code, it.requiresNetwork)
-        }.sortedWith(compareBy({ it.language }, { it.id }))
-        engine?.let { return options(it.voices) }
-        // Readium initialization suspends. Always close the probe even if the settings UI goes away.
+        engine?.let { return it.voices.speechOptions() }
         retain()
         try {
-            return withContext(NonCancellable) {
-                val probe = AndroidTtsEngineProvider(runtime.app)
-                    .createEngine(publication, AndroidTtsPreferences())
-                    .getOrElse { error("TTS_ENGINE") }
-                try {
-                    options(probe.voices)
-                } finally {
-                    probe.close()
-                }
-            }
+            return runtime.probeVoices(publication)
         } finally {
             detach()
         }
@@ -296,15 +279,7 @@ internal class ReadiumSpeechBook(
     }
 
     private fun submitPreferences(active: SpeechEngine): Boolean {
-        val selected = preferences.voice?.let { preferred ->
-            active.voices.firstOrNull { it.id.value == preferred.id && it.language.code == preferred.language }
-                ?: return false
-        }
-        active.submitPreferences(AndroidTtsPreferences(
-            speed = preferences.speed,
-            language = selected?.language,
-            voices = selected?.let { mapOf(it.language to it.id, it.language.removeRegion() to it.id) },
-        ))
+        active.submitPreferences(preferences.androidSpeech(active.voices) ?: return false)
         return true
     }
 
@@ -343,4 +318,38 @@ internal class ReadiumSpeechBook(
     private companion object {
         val LOGGER = Logger.getLogger("ReaderSpeech")
     }
+}
+
+internal fun ReaderPlayback.stepSpeechSpeed(publication: Publication, current: Double, faster: Boolean): Double {
+    val editor = AndroidTtsEngineProvider(app).createPreferencesEditor(publication, AndroidTtsPreferences(speed = current))
+    if (faster) editor.speed.increment() else editor.speed.decrement()
+    return editor.preferences.speed ?: current
+}
+
+internal fun Collection<AndroidTtsEngine.Voice>.speechOptions() = map {
+    TtsVoice(it.id.value, it.language.code, it.requiresNetwork)
+}.sortedWith(compareBy({ it.language }, { it.id }))
+
+// Readium initialization suspends. Always close the probe even if the settings UI goes away.
+internal suspend fun ReaderPlayback.probeVoices(publication: Publication): List<TtsVoice> = withContext(NonCancellable) {
+    val probe = AndroidTtsEngineProvider(app).createEngine(publication, AndroidTtsPreferences())
+        .getOrElse { error("TTS_ENGINE") }
+    try {
+        probe.voices.speechOptions()
+    } finally {
+        probe.close()
+    }
+}
+
+internal fun ReaderSpeechPreferences.androidSpeech(
+    voices: Collection<AndroidTtsEngine.Voice>, fallback: AndroidTtsEngine.Voice? = null,
+): AndroidTtsPreferences? {
+    val selected = voice?.let { preferred ->
+        voices.firstOrNull { it.id.value == preferred.id && it.language.code == preferred.language } ?: return null
+    } ?: fallback
+    return AndroidTtsPreferences(
+        speed = speed,
+        language = selected?.language,
+        voices = selected?.let { mapOf(it.language to it.id, it.language.removeRegion() to it.id) },
+    )
 }

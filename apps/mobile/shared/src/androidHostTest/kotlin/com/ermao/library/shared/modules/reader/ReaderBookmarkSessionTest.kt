@@ -108,6 +108,136 @@ class ReaderBookmarkSessionTest {
             onChange = { displayed = it },
             onStorageFailure = { saveErrors++ },
         ).also { it.load() }
+
+        fun pdfSession() = ReaderBookmarkSession(
+            store = this,
+            port = this,
+            target = target,
+            resolveComicPage = null,
+            onChange = { displayed = it },
+            onStorageFailure = { saveErrors++ },
+            resolvePdfPage = { position ->
+                // Stand in for SDK decoding. Neither the name nor the displayed percentage identifies a page.
+                pdfEntries.firstOrNull { it.second.position == position }?.first
+            },
+        ).also { it.load() }
+    }
+
+    private fun pdfEntry(index: Int, href: String) = ReaderBookmark(
+        id = pdfBookmarkId(index),
+        position = ReaderPositionReport(
+            locator = ReaderOpaqueLocator.parse(
+                """{"href":"$href","type":"application/pdf","locations":{"position":${index + 1}}}""",
+            ),
+            presentation = ReaderPositionPresentation(0.0, 0.0, href, null, null, null),
+        ),
+        label = "Page ${index + 1}",
+        createdAt = "2026-09-01T00:00:00Z",
+    )
+
+    private val mobilePage = pdfEntry(1, "publication.pdf")
+    private val webPage = pdfEntry(1, "document.pdf").copy(
+        id = "old-web-digest", label = "实验数据", createdAt = "2026-08-20T00:00:00Z",
+    )
+    private val lastPage = pdfEntry(3, "document.pdf")
+    private val pdfEntries = listOf(1 to mobilePage, 1 to webPage, 3 to lastPage)
+
+    @Test
+    fun pdfDuplicateKeepsNamedRecordAndTheOriginalIdDuringRenameToggleUndoAndReconnection() = runBlocking {
+        val device = Device(remote = listOf(mobilePage, webPage))
+        val owner = device.pdfSession()
+        owner.bind(this)
+        yield()
+        assertEquals(listOf(webPage), device.displayed.bookmarks)
+        assertEquals(webPage, owner.pdfBookmarkAt(mobilePage.position))
+        assertTrue(owner.rename(webPage.id, "References"))
+        yield()
+        val renamed = webPage.copy(label = "References")
+        assertEquals(listOf(renamed), device.remote)
+        device.online = false
+        assertTrue(owner.toggle(mobilePage.id, mobilePage.position, mobilePage.label, mobilePage.createdAt))
+        assertEquals(webPage.id, owner.undoId)
+        assertTrue(owner.undo(webPage.id))
+        assertEquals(listOf(renamed), device.displayed.bookmarks)
+        assertTrue(owner.remove(webPage.id))
+        yield()
+        assertEquals(listOf("page:" + mobilePage.id), device.saved.pendingIds)
+        assertTrue(device.saved.bookmarks.isEmpty())
+        owner.close()
+
+        device.online = true
+        device.remote = listOf(mobilePage.copy(id = "another-device"), lastPage)
+        val reopened = device.pdfSession()
+        reopened.bind(this)
+        yield()
+        assertEquals(listOf(lastPage), device.remote)
+        assertFalse(device.displayed.hasPending)
+        reopened.close()
+    }
+
+    @Test
+    fun pdfDeletionDoesNotDeleteAnotherPageThatReusedTheWireIdWhileOffline() = runBlocking {
+        for (original in listOf(webPage, mobilePage)) {
+            val device = Device(saved = ReaderBookmarkSnapshot(listOf(original)))
+            val owner = device.pdfSession()
+            assertTrue(owner.remove(original.id))
+            owner.close()
+
+            val other = lastPage.copy(id = original.id, label = "Saved elsewhere")
+            device.remote = listOf(mobilePage.copy(id = "replacement"), other)
+            val reopened = device.pdfSession()
+            reopened.bind(this)
+            yield()
+            assertEquals(listOf(other), device.remote)
+            assertFalse(device.displayed.hasPending)
+            reopened.close()
+        }
+    }
+
+    @Test
+    fun pdfMisleadingWireIdCannotRemoveAnUnrelatedRecord() {
+        for (foreign in listOf(lastPage, entry(3))) {
+            val existing = foreign.copy(id = mobilePage.id)
+            val device = Device(saved = ReaderBookmarkSnapshot(listOf(existing)))
+            val owner = device.pdfSession()
+            assertFalse(owner.toggle(mobilePage.id, mobilePage.position, mobilePage.label, mobilePage.createdAt))
+            assertEquals(existing, device.displayed.bookmarks.single())
+            assertFalse(device.saved.hasPending)
+            assertTrue(device.uploads.isEmpty())
+            owner.close()
+        }
+    }
+
+    @Test
+    fun pdfOfflineAdditionDoesNotOverwriteAnUnrelatedRemotePageWithTheSameId() = runBlocking {
+        val foreign = lastPage.copy(id = mobilePage.id)
+        val device = Device(remote = listOf(foreign))
+        val owner = device.pdfSession()
+        assertTrue(owner.toggle(mobilePage.id, mobilePage.position, "New page", mobilePage.createdAt))
+        owner.bind(this)
+        yield()
+        assertEquals(listOf(foreign), device.remote)
+        assertTrue(device.uploads.isEmpty())
+        assertTrue(device.saved.hasPending)
+        assertEquals(mobilePage.position, device.saved.bookmarks.single().position)
+        owner.close()
+    }
+
+    @Test
+    fun pdfNewMarkUsesThePageIdAndAStalePutDoesNotRestoreAnotherMarkOnTheSamePage() = runBlocking {
+        val device = Device()
+        val owner = device.pdfSession()
+        owner.bind(this)
+        yield()
+        device.remote = listOf(webPage, lastPage)
+        device.etag = "\"v2\""
+        assertTrue(owner.toggle("ignored-wire-id", mobilePage.position, "Local", mobilePage.createdAt))
+        yield()
+        assertEquals(listOf<String?>("\"v1\"", "\"v2\""), device.preconditions)
+        assertEquals(listOf(mobilePage.copy(label = "Local"), lastPage), device.remote)
+        assertFalse(owner.toggle("invalid", entry(3).position, "Not a PDF page", mobilePage.createdAt))
+        assertFalse(device.displayed.hasPending)
+        owner.close()
     }
 
     @Test

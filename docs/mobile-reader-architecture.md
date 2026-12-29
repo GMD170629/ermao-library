@@ -241,6 +241,22 @@ Web continues using pdf.js. These engines expose normalized findings to the same
 generated PDF policy; SDK defaults may not silently enable actions forbidden by
 `PDF.DISABLE_ACTIVE_CONTENT`.
 
+PDF text tools run on demand. Web and PWA use the pdf.js text layer. iOS reads
+glyphs from the open PDFium document on the existing serial executor. Rebuild
+the local [iOS wrapper](../apps/mobile/native/pdfium/README.md) when updating
+from a revision without the text API. The pinned Android AAR exposes rendering
+only. Android gets text and glyph bounds from its signed-in library server one
+page at a time, including for a downloaded original. Deploy the matching API
+before enabling those tools. Matching stays on the device. With no connection,
+Android can still recognize a rendered page or region locally.
+
+The [PDF text anchor](../packages/reader-contracts/README.md#pdf-text-tools)
+belongs to the existing notebook. Scroll position, search hits and temporary
+speech decorations stay separate. OCR starts only from an explicit page or
+region action. It uses the comic reader's on-device recognizer. Browser OCR
+assets and language packs load on first use. An external dictionary or
+translator receives text only after the user selects that service.
+
 Native Reader uses `ReaderLaunchCoordinator` for verified-local, required-download,
 stream and unavailable decisions. Native admission uses
 `COMMON.ORIGINAL_MAX_BYTES`; IMAGE_DIR member totals use the applicable comic

@@ -14,7 +14,9 @@ enum class ReaderControl {
     ComicVerticalPaging, ComicStripInset, ComicStripGap, ComicTapLayout, ComicTurnSeconds, ComicScrollSpeed,
     ComicBrightness, ComicContrast, ComicWhiteBalance, ComicSharpen, ComicDescreen,
     ComicSkipRead, ComicSkipDuplicates, ComicFlashOnTurn,
-    ComicZoom, ComicFit, ComicQuality, ComicDirection, ComicWidePage, ComicTrimMargins, ComicCoverSingle, ComicPageGap, PdfZoom, PdfFit, PdfRotation, PdfCrop,
+    ComicZoom, ComicFit, ComicQuality, ComicDirection, ComicWidePage, ComicTrimMargins, ComicCoverSingle, ComicPageGap,
+    PdfZoom, PdfFit, PdfRotation, PdfCrop, PdfFlow, PdfLockHorizontal, PdfPaper, PdfPreserveColors,
+    PdfTurnSeconds, PdfScrollSpeed,
 }
 
 enum class ReaderControlAvailability {
@@ -78,7 +80,9 @@ private fun ReaderCapabilities.supportsDeclaredControl(control: ReaderControl): 
     ReaderControl.ComicFit, ReaderControl.ComicWidePage, ReaderControl.ComicTrimMargins -> comic.supportsFit
     ReaderControl.ComicQuality -> comic.supportsQuality
     ReaderControl.PdfZoom -> supportsPdfZoomPreference
-    ReaderControl.PdfFit -> supportsPdfFit
+    ReaderControl.PdfFit, ReaderControl.PdfFlow, ReaderControl.PdfLockHorizontal,
+    ReaderControl.PdfTurnSeconds, ReaderControl.PdfScrollSpeed,
+    ReaderControl.PdfPaper, ReaderControl.PdfPreserveColors -> supportsPdfFit
     ReaderControl.PdfRotation -> supportsPdfRotation
     ReaderControl.PdfCrop -> supportsPdfCropMargins
 }

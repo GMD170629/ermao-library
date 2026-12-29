@@ -1,4 +1,5 @@
 import Foundation
+@preconcurrency import ErmaoShared
 @preconcurrency import ReadiumShared
 
 struct IosReaderQuery: Equatable {
@@ -15,7 +16,19 @@ struct IosReaderHit: Identifiable {
     let id: Int
     let beginsChapter: Bool
     let chapter: String
-    let locator: Locator
+    enum Target: Equatable {
+        case book(Locator)
+        case pdf(Int, ReaderPdfPassage)
+    }
+    let target: Target
+
+    var text: Locator.Text {
+        switch target {
+        case .book(let locator): return locator.text
+        case .pdf(_, let passage):
+            return .init(after: passage.after, before: passage.before, highlight: passage.quote)
+        }
+    }
 }
 
 /// Readium's built-in literal option also forces case sensitivity. Keep the two
@@ -101,7 +114,7 @@ struct IosReaderBookSearch {
                 let currentChapter = entry?.id ?? href.string
                 hits.append(IosReaderHit(
                     id: count, beginsChapter: currentChapter != previousChapter,
-                    chapter: entry?.title ?? locator.title ?? fallback, locator: locator
+                    chapter: entry?.title ?? locator.title ?? fallback, target: .book(locator)
                 ))
                 previousChapter = currentChapter
                 count += 1

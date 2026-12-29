@@ -227,18 +227,19 @@ export function ReaderNotes(props: Props) {
       </div>}
       <ReaderChapterList items={list}>{(note) => {
         const changed = note.anchor.edition !== tools.reader.marks.edition;
+        const missing = changed || actions.missingPdfTarget(note);
         const Icon = note.body ? NotebookPen : Highlighter;
         return <div key={note.id} data-reader-note className="reader-setting-row reader-list-row flex-col">
           <button type="button" aria-keyshortcuts={selected ? undefined : 'Shift+F10'} {...(!selected && menu.bind({ quote: note.quote, edit: () => actions.openEditor(note), select: () => select([note.id]) }))}
             className="flex w-full select-none items-start gap-2.5 px-3.5 py-3 text-left hover:bg-current/5 aria-pressed:bg-[color-mix(in_srgb,var(--shuku-reader-accent)_8%,transparent)] [-webkit-touch-callout:none]"
             aria-pressed={selected ? selected.includes(note.id) : undefined}
-            onClick={() => selected ? toggle(note.id) : changed ? actions.openEditor(note) : void actions.preview(note.anchor, true)}>
+            onClick={() => selected ? toggle(note.id) : missing ? actions.openEditor(note) : void actions.preview(note, true)}>
             {selected ? <span className="reader-list-check mt-1" aria-hidden>
               {selected.includes(note.id) && <Check size={13} strokeWidth={2.5}/>}</span> : <Icon aria-hidden className="reader-list-icon mt-0.5"/>}
             <Summary note={note} compact/>
           </button>
-          {changed && <div className="reader-setting-value flex w-full items-center justify-between gap-2 px-3">
-            <span>{t('原书版本已变，已保留书摘')}</span>
+          {missing && <div className="reader-setting-value flex w-full items-center justify-between gap-2 px-3">
+            <span>{changed ? t('原书版本已变，已保留书摘') : t('找不到原文，书摘仍保留在笔记里')}</span>
             <button type="button" className="reader-list-action" onClick={() => actions.find(note.quote)}><Search aria-hidden/>{t('查找原文')}</button>
           </div>}
         </div>;

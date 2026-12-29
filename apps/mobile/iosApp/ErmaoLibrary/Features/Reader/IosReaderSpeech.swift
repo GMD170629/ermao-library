@@ -7,7 +7,7 @@ import SwiftUI
 @preconcurrency import ReadiumShared
 
 // Readium creates utterances on its engine queue, outside the main actor.
-private final class SpeechRate: AVTTSEngineDelegate, Sendable {
+final class SpeechRate: AVTTSEngineDelegate, Sendable {
     private let speed = OSAllocatedUnfairLock(initialState: 1.0)
 
     func update(_ value: Double) {
@@ -15,13 +15,28 @@ private final class SpeechRate: AVTTSEngineDelegate, Sendable {
     }
 
     func avTTSEngine(_ engine: AVTTSEngine, didCreateUtterance utterance: AVSpeechUtterance) {
-        let requested = AVSpeechUtteranceDefaultSpeechRate * Float(speed.withLock { $0 })
+        Self.apply(speed.withLock { $0 }, to: utterance)
+    }
+
+    static func apply(_ speed: Double, to utterance: AVSpeechUtterance) {
+        let requested = AVSpeechUtteranceDefaultSpeechRate * Float(speed)
         utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, max(AVSpeechUtteranceMinimumSpeechRate, requested))
     }
 }
 
 @MainActor
-final class IosReaderSpeech: ObservableObject {
+protocol IosReaderSpeechPlayback: ObservableObject {
+    var state: TtsPlaybackState { get }
+    var problem: LocalizedStringKey? { get set }
+    var starting: Bool { get }
+    var active: Bool { get }
+    func pause()
+    func resume()
+    func stop()
+}
+
+@MainActor
+final class IosReaderSpeech: IosReaderSpeechPlayback {
     typealias Synth = PublicationSpeechSynthesizer
     @Published private(set) var state: TtsPlaybackState = .idle
     @Published var problem: LocalizedStringKey?
@@ -198,8 +213,8 @@ final class IosReaderSpeech: ObservableObject {
     }
 }
 
-struct ReaderSpeechButton: View {
-    @ObservedObject var speech: IosReaderSpeech
+struct ReaderSpeechButton<Speech: IosReaderSpeechPlayback>: View {
+    @ObservedObject var speech: Speech
     let palette: ReaderPalette
     let toggle: () -> Void
 

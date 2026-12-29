@@ -64,8 +64,17 @@ export function preferencesToReaderSettings(preferences: ReaderPreferences): Rea
     comicCoverSingle: preferences.comic.coverSingle,
     comicPageGap: preferences.comic.pageGap,
     pdfFit: preferences.pdf.fit,
-    pdfFlow: 'paged',
+    pdfFlow: preferences.pdf.flow,
+    pdfLockHorizontal: preferences.pdf.lockHorizontal,
+    pdfTurnSeconds: preferences.pdf.turnSeconds,
+    pdfScrollSpeed: preferences.pdf.scrollSpeed,
+    pdfPaper: preferences.pdf.paper,
+    pdfPreserveColors: preferences.pdf.preserveColors,
     pdfRotation: preferences.pdf.rotation,
+    pdfCropLeft: preferences.pdf.cropLeft,
+    pdfCropTop: preferences.pdf.cropTop,
+    pdfCropRight: preferences.pdf.cropRight,
+    pdfCropBottom: preferences.pdf.cropBottom,
     pdfCropMargins: preferences.pdf.cropMargins
   };
 }
@@ -142,8 +151,17 @@ export function readerSettingsToPreferences(settings: ReaderSettings): ReaderPre
       zoom: settings.pdfZoom,
       pageWidth: settings.pdfPageWidth,
       fit: settings.pdfFit,
-      flow: 'paged',
+      flow: settings.pdfFlow,
+      lockHorizontal: settings.pdfLockHorizontal,
+      turnSeconds: settings.pdfTurnSeconds,
+      scrollSpeed: settings.pdfScrollSpeed,
+      paper: settings.pdfPaper,
+      preserveColors: settings.pdfPreserveColors,
       rotation: settings.pdfRotation,
+      cropLeft: settings.pdfCropLeft,
+      cropTop: settings.pdfCropTop,
+      cropRight: settings.pdfCropRight,
+      cropBottom: settings.pdfCropBottom,
       cropMargins: settings.pdfCropMargins
     }
   };

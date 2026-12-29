@@ -303,6 +303,11 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     return sentence ? { ...position, locator: sentence.serialize() } : position;
   }
 
+  focusAnchor(anchor: TextAnchor) {
+    const locator = this.marks.locator(anchor);
+    if (locator) this.marks.focus(locator);
+  }
+
   positionForAnchor(anchor: TextAnchor) {
     const locator = this.marks.locator(anchor);
     return locator ? positionReport(this.navigation, locator, readiumTotalProgression(locator, this.positions)) : null;

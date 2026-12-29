@@ -306,18 +306,22 @@ struct ReaderTOCSheet<Session: IosReaderControlSession>: View {
             ComicPageGrid(comic: comic, palette: palette)
                 .background(palette.background.ignoresSafeArea())
                 .readerActionSheet("reader.toc", palette: palette, closeIdentifier: "reader.panel.done")
+        } else if let pdf = session as? IosPdfReaderSession {
+            IosPdfPageFinder(session: pdf, palette: palette) { entriesList }
         } else {
-            entriesList
+            entriesList.readerActionSheet("reader.toc", palette: palette, closeIdentifier: "reader.panel.done")
         }
     }
 
     private var entriesList: some View {
         let entries = session.controlContents
-        let visible = query.isEmpty ? entries : entries.filter { $0.title.localizedCaseInsensitiveContains(query) }
+        let pdf = session as? IosPdfReaderSession
+        let visible = pdf?.filteredContents(query) ?? (query.isEmpty ? entries : entries.filter { $0.title.localizedCaseInsensitiveContains(query) })
         return ScrollViewReader { proxy in
             VStack(spacing: 0) {
                 if !entries.isEmpty {
-                    ReaderPanelSearch(hint: "reader.toc.search_item", palette: palette, query: $query, focus: $editing,
+                    ReaderPanelSearch(hint: pdf == nil ? "reader.toc.search_item" : "reader.pdf.find",
+                                      palette: palette, query: $query, focus: $editing,
                                       identifier: "reader.toc.search") {
                         if visible.count == 1, let entry = visible.first { select(entry) }
                         else { editing = false }
@@ -332,13 +336,14 @@ struct ReaderTOCSheet<Session: IosReaderControlSession>: View {
                     ReaderSettingList(palette: palette) {
                         ForEach(visible) { entry in
                             let current = entry.id == currentID
+                            let title = pdf?.entryLabel(entry) ?? entry.title
                             Button { select(entry) } label: {
-                                ReaderChapterLabel(title: entry.title, palette: palette, current: current, pending: pendingEntryID == entry.id)
+                                ReaderChapterLabel(title: title, palette: palette, current: current, pending: pendingEntryID == entry.id)
                                     .padding(.leading, query.isEmpty ? min(CGFloat(entry.depth) * .space1Half, 72) : 0)
                             }
                             .buttonStyle(.plain)
                             .disabled(pendingEntryID != nil)
-                            .accessibilityLabel(Text(verbatim: entry.title))
+                            .accessibilityLabel(Text(verbatim: title))
                             .accessibilityAddTraits(current ? .isSelected : [])
                             .listRowBackground(current ? palette.accent.opacity(0.08) : palette.surface)
                             .id(entry.id)
@@ -359,7 +364,6 @@ struct ReaderTOCSheet<Session: IosReaderControlSession>: View {
             }
         }
         .background(palette.background.ignoresSafeArea())
-        .readerActionSheet("reader.toc", palette: palette, closeIdentifier: "reader.panel.done")
     }
 
     private func select(_ entry: IosReaderTocEntry) {
@@ -394,6 +398,7 @@ struct ReaderBookmarkList: View {
     @Binding var query: String
     var current = false
     var comicPage: Int?
+    var pdf: IosPdfReaderSession?
     var toggle: (() -> Void)?
     var rename: ((IosReaderBookmarkRecord) -> Void)?
     let goTo: (String) -> Void
@@ -403,12 +408,14 @@ struct ReaderBookmarkList: View {
     @ScaledMetric(relativeTo: .subheadline) private var valueSize = CGFloat(ReaderSettingMetrics.settingValueSize)
 
     var body: some View {
-        let visible = bookmarks.filter {
-            query.isEmpty || [$0.displayLabel, $0.chapter ?? "", $0.excerpt ?? ""].contains { $0.localizedCaseInsensitiveContains(query) }
+        let visible = bookmarks.filter { mark in
+            if let pdf { return pdf.matches(mark, query: query) }
+            return query.isEmpty || [mark.displayLabel, mark.chapter ?? "", mark.excerpt ?? ""].contains { $0.localizedCaseInsensitiveContains(query) }
         }
         VStack(spacing: 0) {
             if !bookmarks.isEmpty || toggle != nil || !query.isEmpty {
-                ReaderPanelSearch(hint: "reader.notes.bookmark_filter", palette: palette, query: $query, focus: $editing,
+                ReaderPanelSearch(hint: pdf == nil ? "reader.notes.bookmark_filter" : "reader.pdf.find",
+                                  palette: palette, query: $query, focus: $editing,
                                   identifier: "reader.bookmarks.search") { editing = false }
                     .padding(.horizontal, .space2)
             }
@@ -439,7 +446,7 @@ struct ReaderBookmarkList: View {
     private func row(_ mark: IosReaderBookmarkRecord) -> some View {
         let excerpt = mark.excerpt?.trimmingCharacters(in: .whitespacesAndNewlines)
         let label = mark.displayLabel.trimmingCharacters(in: .whitespacesAndNewlines)
-        let active = comicPage != nil && comicPage == mark.comicPageIndex
+        let active = (comicPage != nil && comicPage == mark.comicPageIndex) || (pdf != nil && pdf?.pageIndex == mark.pdfPageIndex)
         return HStack(spacing: .spaceHalf) {
             Button { editing = false; goTo(mark.id) } label: {
                 HStack(alignment: .top, spacing: .space1Half) {
@@ -450,10 +457,16 @@ struct ReaderBookmarkList: View {
                         if let excerpt, !excerpt.isEmpty, excerpt != label {
                             Text(verbatim: excerpt).font(.system(size: valueSize)).lineLimit(3)
                         }
+                        if let page = mark.pdfPageIndex, let title = pdf?.pageTitle(page), title != label {
+                            Text(verbatim: title).font(.caption).foregroundStyle(palette.secondary).lineLimit(2)
+                        }
                         if let chapter = mark.chapter, !chapter.isEmpty, chapter != label, chapter != excerpt {
                             Text(verbatim: chapter).font(.caption).foregroundStyle(palette.secondary).lineLimit(2)
                         }
                         HStack {
+                            if let page = mark.pdfPageIndex, label != IosPdfReaderSession.pageNumber(page) {
+                                Text(verbatim: IosPdfReaderSession.pageNumber(page))
+                            }
                             if let page = mark.comicPageIndex, mark.comicName != nil {
                                 Text(String(format: String(localized: "reader.comic.page.format"), locale: .current, page + 1))
                             }
@@ -543,7 +556,7 @@ struct ReaderNotesSheet<Session: IosReaderControlSession>: View {
             if navigationFailed { Text("reader.navigation.failed").font(.footnote).foregroundStyle(.red) }
             ReaderBookmarkList(bookmarks: session.bookmarks, pending: session.bookmarkSyncPending,
                                palette: palette, query: $query, current: session.currentBookmarkActive,
-                               comicPage: (session as? IosComicReaderSession)?.pageIndex,
+                               comicPage: (session as? IosComicReaderSession)?.pageIndex, pdf: session as? IosPdfReaderSession,
                                toggle: { Task { await session.toggleCurrentBookmark() } },
                                rename: { renaming = $0 }, goTo: { id in
                 Task {
@@ -555,8 +568,12 @@ struct ReaderNotesSheet<Session: IosReaderControlSession>: View {
         .padding(.top, .space1Half)
         .background(palette.background.ignoresSafeArea())
         .sheet(item: $renaming) { bookmark in
-            ReaderBookmarkNameSheet(mark: bookmark, palette: palette, comic: true) { name in
-                guard let owner = (session as? IosComicReaderSession)?.bookmarkOwner else { return false }
+            ReaderBookmarkNameSheet(mark: bookmark, palette: palette, comic: session is IosComicReaderSession) { name in
+                guard let owner = session.bookmarkOwner else { return false }
+                if let pdf = session as? IosPdfReaderSession {
+                    pdf.quickActionFeedback.clear()
+                    return owner.rename(id: bookmark.id, name: name)
+                }
                 if owner.rename(id: bookmark.id, name: name) { return true }
                 owner.storageFailed?()
                 return false
@@ -650,6 +667,9 @@ private extension IosReaderSettingRow {
             if definition.id.hasSuffix("Zoom") {
                 return Text(number, format: .percent.precision(.fractionLength(0)))
             }
+            if definition.id.hasPrefix("pdfCrop") {
+                return Text(number / 100, format: .percent.precision(.fractionLength(0)))
+            }
             if definition.id.hasSuffix("PageWidth") {
                 return Text(number, format: .number) + Text(verbatim: " px")
             }
@@ -691,7 +711,11 @@ private func settingSymbol(_ id: String) -> String {
     case "comicCoverSingle": "rectangle.portrait"
     case "comicPageGap", "columnGap": "arrow.left.and.right"
     case "pdfRotation": "rotate.right"
-    case "pdfCrop": "crop"
+    case "pdfFlow": "scroll"
+    case "pdfLockHorizontal": "lock"
+    case "pdfPaper": "doc"
+    case "pdfPreserveColors": "paintpalette"
+    case "pdfCrop", "pdfCropLeft", "pdfCropTop", "pdfCropRight", "pdfCropBottom": "crop"
     case "speech": "headphones"
     case "speechSpeed": "speedometer"
     case "optimization": "wand.and.stars"
@@ -743,9 +767,9 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
         let text = reader?.supportsTextDirectionPreferences == true
         if IosReaderComfortRow.settings.contains(setting.id), reader?.comfort == nil { return false }
         switch setting.id {
-        case "speechVoice", "speechSpeed": return reader?.speech != nil
+        case "speechVoice", "speechSpeed": return reader?.speech != nil || (session as? IosPdfReaderSession)?.speech != nil
         case "localFonts": return false // Part of the font picker.
-        case "comicTurnSeconds", "comicScrollSpeed": return false // Edited together in the auto-read sheet.
+        case "comicTurnSeconds", "comicScrollSpeed", "pdfTurnSeconds", "pdfScrollSpeed": return false // Edited together in the auto-read sheet.
         case "customThemes": return text && reader?.styleFiles != nil
         case "imageFilter": return text && (palette.theme == .night || palette.theme == .black)
         case "marginLeft", "marginRight", "marginTop", "marginBottom": return text && editor.draft.customMargins
@@ -819,6 +843,10 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
                         .toggleStyle(PanelToggleStyle(palette: palette))
                         .accessibilityIdentifier("reader.comic.guide.doubleTap")
                         ReaderAutoLink(owner: comic, title: Text("reader.comfort.auto"), palette: palette)
+                    }
+                    if settingsRoot, group.rows.contains(where: { $0.definition.section == "turning" }),
+                       let pdf = session as? IosPdfReaderSession {
+                        ReaderAutoLink(owner: pdf, title: Text("reader.comfort.auto"), palette: palette)
                     }
                     ForEach(group.rows, id: \.definition.id) { row in
                         if sheet.isEmpty && !row.definition.sheet.isEmpty {

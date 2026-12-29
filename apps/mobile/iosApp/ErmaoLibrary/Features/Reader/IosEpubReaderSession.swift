@@ -80,7 +80,9 @@ enum IosComicDirection: String, CaseIterable, Codable, Identifiable, Sendable { 
 enum IosComicSpread: String, CaseIterable, Codable, Identifiable, Sendable { case single, double; var id: Self { self } }
 enum IosComicFlow: String, CaseIterable, Codable, Identifiable, Sendable { case paginated, scrolled; var id: Self { self } }
 enum IosPdfFit: String, CaseIterable, Codable, Identifiable, Sendable { case width, page; var id: Self { self } }
-enum IosPdfCropMargins: String, CaseIterable, Codable, Identifiable, Sendable { case off, auto; var id: Self { self } }
+enum IosPdfFlow: String, Codable, Sendable { case paged, continuous }
+enum IosPdfPaper: String, Codable, Sendable { case auto, original, warm, dark }
+enum IosPdfCropMargins: String, CaseIterable, Codable, Identifiable, Sendable { case off, auto, manual; var id: Self { self } }
 
 struct IosReaderPersonalization: Codable, Equatable, Sendable {
     struct Font: Codable, Equatable, Identifiable, Sendable {
@@ -199,8 +201,18 @@ struct IosReaderPreferences: Codable, Equatable, Sendable {
     var pdfZoom = 1.0
     var pdfPageWidth = 1350
     var pdfFit = IosPdfFit.page
+    var pdfFlow = IosPdfFlow.paged
+    var pdfTurnSeconds = 8
+    var pdfScrollSpeed = 36
+    var pdfLockHorizontal = false
+    var pdfPaper = IosPdfPaper.auto
+    var pdfPreserveColors = true
     var pdfRotation = 0
     var pdfCropMargins = IosPdfCropMargins.off
+    var pdfCropLeft = 5
+    var pdfCropTop = 5
+    var pdfCropRight = 5
+    var pdfCropBottom = 5
 
     init() {}
 
@@ -351,9 +363,27 @@ final class IosReaderPreferencesStore: @unchecked Sendable {
     private let key: String
     var styleFiles: IosReaderStyleFiles { IosReaderStyleFiles(namespace: key) }
 
-    init(serverIdentity: String, userID: String, defaults: UserDefaults = .standard) {
+    private let pdfKey: String?
+
+    init(serverIdentity: String, userID: String, pdfEdition: String? = nil, defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        key = Self.key(serverIdentity: serverIdentity, userID: userID)
+        let account = Self.key(serverIdentity: serverIdentity, userID: userID)
+        key = account
+        pdfKey = pdfEdition.map { "\(account).pdf.\($0)" }
+    }
+
+    /// Device-only focus in the original, unrotated page. Never becomes a v5 location.
+    func pdfFocus(page: Int) -> CGPoint? {
+        guard let pdfKey, let item = defaults.dictionary(forKey: pdfKey + ".focus"),
+              item["page"] as? Int == page, let x = item["x"] as? Double, let y = item["y"] as? Double,
+              (0...1).contains(x), (0...1).contains(y) else { return nil }
+        return CGPoint(x: x, y: y)
+    }
+
+    func savePdfFocus(page: Int, point: CGPoint) {
+        guard let pdfKey else { return }
+        let item: [String: Any] = ["page": page, "x": Double(point.x), "y": Double(point.y)]
+        defaults.set(item, forKey: pdfKey + ".focus")
     }
 
     private var comic: ErmaoShared.ComicBookPreferences?
@@ -441,6 +471,13 @@ final class IosReaderPreferencesStore: @unchecked Sendable {
 
     func load(landscape: Bool = false, restoringDefaults: Bool = false) -> IosReaderPreferences {
         let device = restoringDefaults ? IosReaderPreferences() : loadDefaults()
+        if let pdfKey, !restoringDefaults,
+           let stored = defaults.data(forKey: pdfKey),
+           let pdf = try? JSONSerialization.jsonObject(with: stored) as? [String: Any],
+           let restored = try? device.canonicalJSON(pdfOverride: pdf),
+           let value = try? IosReaderPreferences(canonicalJSON: restored) {
+            return value
+        }
         guard let comic, let saved = try? ReaderPreferencesJson.shared.decode(payload: device.canonicalJSON()) else { return device }
         let current = defaults.string(forKey: bookKey)
         let payload = restoringDefaults ? comic.resetRecord(payload: current) : current
@@ -467,12 +504,29 @@ final class IosReaderPreferencesStore: @unchecked Sendable {
             guard let reset = try? IosReaderPreferences().canonicalJSON() else { return false }
             canonical = reset
             defaults.removeObject(forKey: doubleTapKey)
+            if let pdfKey {
+                defaults.removeObject(forKey: pdfKey)
+                defaults.removeObject(forKey: pdfKey + ".focus")
+            }
             if let comic {
                 defaults.removeObject(forKey: guideKey)
                 let record = comic.resetRecord(payload: defaults.string(forKey: bookKey))
                 defaults.set(record, forKey: bookKey)
                 guard defaults.string(forKey: bookKey) == record else { return false }
             }
+        } else if let pdfKey {
+            // Keep local PDF overrides out of the device default used when opening another book.
+            guard let root = try? JSONSerialization.jsonObject(with: Data(canonical.utf8)) as? [String: Any],
+                  let pdf = root["pdf"] as? [String: Any],
+                  let data = try? JSONSerialization.data(withJSONObject: pdf, options: [.sortedKeys]),
+                  let raw = try? loadDefaults().canonicalJSON(),
+                  let base = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
+                  let original = base["pdf"] as? [String: Any],
+                  let value = try? preferences.canonicalJSON(pdfOverride: original) else { return false }
+            defaults.set(data, forKey: pdfKey)
+            guard defaults.data(forKey: pdfKey) == data else { return false }
+            if value == raw { return true }
+            canonical = value
         } else if let comic {
             guard let device = try? ReaderPreferencesJson.shared.decode(payload: loadDefaults().canonicalJSON()),
                   let updated = try? ReaderPreferencesJson.shared.decode(payload: canonical) else { return false }
@@ -519,11 +573,7 @@ final class IosReaderPreferencesStore: @unchecked Sendable {
         defaults.removeObject(forKey: key)
         defaults.removeObject(forKey: key + ".layers")
         IosReaderStyleFiles(namespace: key).clear()
-        removeComicRecords(key: key, defaults: defaults)
-    }
-
-    private static func removeComicRecords(key: String, defaults: UserDefaults) {
-        for scoped in defaults.dictionaryRepresentation().keys where scoped.hasPrefix("\(key).comic.") {
+        for scoped in defaults.dictionaryRepresentation().keys where scoped.hasPrefix("\(key).comic.") || scoped.hasPrefix("\(key).pdf.") {
             defaults.removeObject(forKey: scoped)
         }
     }
@@ -559,14 +609,17 @@ struct IosReaderTocEntry: Identifiable, Equatable, Sendable {
     let title: String
     let href: String?
     let depth: Int
+    let pdfPageIndex: Int?
 
     init(
         id: String,
         navigationKey: String? = nil,
         title: String,
         href: String?,
-        depth: Int
+        depth: Int,
+        pdfPageIndex: Int? = nil
     ) {
+        self.pdfPageIndex = pdfPageIndex
         self.id = id
         self.navigationKey = navigationKey
         self.title = title
@@ -1550,30 +1603,14 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
             let position = try makePosition(from: captured?.0 ?? locator).position
             guard let id = currentBookmarkID(locator) ?? bookmarkID(locator) else { throw IosReaderFailure(code: .persistenceFailed) }
             let label = currentChapter(for: locator)?.title ?? chapterTitle ?? locator.title ?? displayTitle
-            let added = bookmarkOwner?.bookmark(id: id) == nil
-            bookmarkOwner?.toggle(id: id, position: position, label: String(label.prefix(500)))
-            if (bookmarkOwner?.bookmark(id: id) != nil) == added { offerBookmarkUndo(added: added) }
+            bookmarkOwner?.toggle(id: id, position: position, label: String(label.prefix(500)), feedback: quickActionFeedback)
         } catch {
             presentationError = .persistenceFailed
         }
     }
 
-    private func offerBookmarkUndo(added: Bool) {
-        let message = added ? String(localized: "reader.bookmark.added") : String(localized: "reader.bookmark.removed")
-        quickActionFeedback.presentQuickAction(
-            message: message, id: "undo", title: "common.undo", systemImage: "arrow.uturn.backward"
-        ) { [weak self] in self?.bookmarkOwner?.undo() }
-    }
-
     func removeBookmark(id: String) {
-        guard let bookmarkOwner, bookmarkOwner.bookmark(id: id) != nil else { return }
-        bookmarkOwner.remove(id: id)
-        if bookmarkOwner.bookmark(id: id) == nil { offerBookmarkUndo(added: false) }
-    }
-
-    func renameBookmark(id: String, label: String) -> Bool {
-        quickActionFeedback.clear()
-        return bookmarkOwner?.rename(id: id, name: label) == true
+        bookmarkOwner?.remove(id: id, feedback: quickActionFeedback)
     }
 
     @discardableResult

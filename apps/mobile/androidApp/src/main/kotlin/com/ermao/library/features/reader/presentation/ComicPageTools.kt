@@ -140,7 +140,7 @@ internal fun ComicPageTools(
     val close = actions::closePageTools
     var showText by remember { mutableStateOf(false) }
     if (showText || target.region != null) {
-        ComicImageDialog(actions, target, close)
+        ReaderPageImageDialog(index, target.region, actions::renderOriginal, close)
         return
     }
     var entered by remember { mutableStateOf((index + 1).toString()) }
@@ -301,13 +301,12 @@ internal fun ComicPageTools(
 }
 
 @Composable
-private fun ComicImageDialog(
-    actions: ComicPageActions, target: ComicPageTarget, close: () -> Unit,
+internal fun ReaderPageImageDialog(
+    page: Int, initialRegion: ComicPageRegion?, render: suspend (Int, Int, Int) -> Bitmap, close: () -> Unit,
 ) {
     var region by remember { mutableStateOf<ComicPageRegion?>(null) }
     var textPage by remember { mutableStateOf<Bitmap?>(null) }
-    val page = target.index
-    val recognizing = target.region == null
+    val recognizing = initialRegion == null
     val preview: @Composable (Modifier) -> Unit = { modifier ->
         BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             var failed by remember { mutableStateOf(false) }
@@ -318,7 +317,7 @@ private fun ComicImageDialog(
             } else constraints.maxHeight
             val bitmap by produceState<Bitmap?>(null, page, width, height) {
                 try {
-                    val decoded = actions.renderOriginal(page, width, height)
+                    val decoded = render(page, width, height)
                     if (recognizing) textPage = decoded
                     value = decoded
                 }
@@ -330,7 +329,7 @@ private fun ComicImageDialog(
             if (image == null) {
                 if (failed) Text(stringResource(R.string.reader_comic_tools_failed)) else CircularProgressIndicator()
             } else {
-                val area = target.region ?: ComicPageRegion.Full
+                val area = initialRegion ?: ComicPageRegion.Full
                 val x = (image.width * area.left).toInt().coerceAtMost(image.width - 1)
                 val y = (image.height * area.top).toInt().coerceAtMost(image.height - 1)
                 val w = (ceil(image.width * area.right).toInt() - x).coerceAtLeast(1)
@@ -381,7 +380,7 @@ private fun ComicImageDialog(
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(theme.spacing.one)) {
                     preview(Modifier.weight(1f).readerGroupSurface().padding(theme.spacing.one))
                     textPage?.let { bitmap ->
-                        ComicTextTools(bitmap, region, Modifier.heightIn(max = toolsHeight)) { region = null }
+                        ReaderTranslationTools(bitmap, region, Modifier.heightIn(max = toolsHeight)) { region = null }
                     }
                 }
             }

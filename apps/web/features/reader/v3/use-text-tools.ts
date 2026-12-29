@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReaderPositionReport } from '@shuku/reader-core';
 import { useI18n } from '@/i18n/provider';
+import type { PdfReaderAdapter } from './adapters/pdf-adapter';
 import { createId } from '../../../lib/reader/v5-storage';
 import type { ReadiumWebReaderAdapter } from './adapters/readium-adapter';
 import type { QuoteImage } from './note-sharing';
@@ -11,7 +13,9 @@ import type { ReaderNotebook } from './use-reader-notebook';
 export const readerQuickActionMillis = 2_000;
 
 export type TextTools = {
-  reader: ReadiumWebReaderAdapter;
+  reader: ReadiumWebReaderAdapter | PdfReaderAdapter;
+  visitPdf?: (position: ReaderPositionReport, search: 'first' | 'step' | undefined) => Promise<boolean>;
+  speakSelection?: (selection: TextAnchor) => void;
   notebook: ReaderNotebook;
   title: string;
   author: string | null;
@@ -27,6 +31,7 @@ export function useTextTools(
   const { t } = useI18n();
   const [selection, select] = useState<SelectionExcerpt | null>(null);
   const [picture, setPicture] = useState<QuoteImage | null>(null);
+  const [lookup, setLookup] = useState<string | null>(null);
   const [draft, edit] = useState<NoteDraft | null>(null);
   const [notice, tell] = useState<{ message: string; noteId?: string } | null>(null);
   const [query, setQuery] = useState<SearchOptions>({ keyword: '', caseSensitive: false, chapterOnly: false, exact: false });
@@ -58,6 +63,10 @@ export function useTextTools(
       callbacks.current.showSearch();
     };
     adapter.onFind = find;
+    if ('hasPageText' in adapter) {
+      adapter.onTextUnavailable = () => tell({ message: t('本页没有可选文字，可手动识别页面') });
+      adapter.onTextLimit = () => tell({ message: t('请在同一页内选择较短的文字') });
+    }
     const keys = (e: KeyboardEvent) => {
       if (!e.defaultPrevented && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' &&
         !document.querySelector('dialog[open]') && !(e.target instanceof HTMLTextAreaElement)) {
@@ -69,12 +78,16 @@ export function useTextTools(
     return () => {
       adapter.onFind = undefined;
       adapter.onSelection = undefined;
+      if ('hasPageText' in adapter) {
+        adapter.onTextUnavailable = undefined;
+        adapter.onTextLimit = undefined;
+      }
       adapter.marks.onActivate = undefined;
       window.removeEventListener('keydown', keys);
       job.current?.abort();
       window.clearTimeout(timer.current);
     };
-  }, [adapter, openEditor]);
+  }, [adapter, openEditor, t]);
 
   useEffect(() => {
     if (!notice) return;
@@ -85,24 +98,28 @@ export function useTextTools(
   const notes = tools?.notebook.notes;
   useEffect(() => { if (adapter && notes) adapter.marks.showNotes(notes); }, [adapter, notes]);
 
-  const preview = useCallback(async (anchor: TextAnchor, focus: boolean) => {
+  const missingPdfTarget = useCallback(({ anchor, quote }: TextExcerpt) =>
+    Boolean(adapter && 'hasPageText' in adapter && !adapter.marks.target(anchor, quote)), [adapter]);
+  const preview = useCallback(async (excerpt: TextExcerpt, focus: boolean, stepping = false) => {
     if (!adapter) return false;
-    const position = adapter.positionForAnchor(anchor);
-    const { journey } = callbacks.current;
-    if (!journey || journey.getSnapshot().pending) return false;
-    const moved = position && await journey.move('consult', { type: 'go-to-position', position });
+    const { anchor } = excerpt;
+    const position = !missingPdfTarget(excerpt) && adapter.positionForAnchor(anchor);
+    const { journey, tools } = callbacks.current;
+    if (journey?.getSnapshot().pending) return false;
+    const moved = position && await (tools?.visitPdf
+      ? tools.visitPdf(position, focus ? undefined : stepping ? 'step' : 'first')
+      : journey?.move('consult', { type: 'go-to-position', position }));
     if (!moved) {
       tell({ message: t('找不到原文，书摘仍保留在笔记里') });
       return false;
     }
     if (focus) {
       setActive(null);
-      const locator = adapter.marks.locator(anchor);
-      if (locator) adapter.marks.focus(locator);
+      adapter.focusAnchor(anchor);
     }
     callbacks.current.dismiss();
     return true;
-  }, [adapter, t]);
+  }, [adapter, t, missingPdfTarget]);
 
   const request = tools?.requestedNote;
   const retrieved = tools?.notebook.retrieved;
@@ -112,7 +129,7 @@ export function useTextTools(
     if (!note && !retrieved) return;
     requested.current = request;
     if (!note) { tell({ message: t('未找到这条笔记，请在联网后重试') }); return; }
-    void preview(note.anchor, true).then((moved) => { if (!moved) openEditor(note); });
+    void preview(note, true).then((moved) => { if (!moved) openEditor(note); });
   }, [retrieved, request, notes, preview, t, openEditor]);
 
   const cancel = useCallback(() => {
@@ -163,7 +180,7 @@ export function useTextTools(
 
   async function go(index: number) {
     const hit = hits[index];
-    if (hit && await preview(hit.anchor, false)) {
+    if (hit && await preview(hit, false, active !== null)) {
       edit(null);
       setActive(index);
       void tools?.notebook.remember(query.keyword.trim());
@@ -183,7 +200,7 @@ export function useTextTools(
     adapter?.clearSelection();
   }
   return {
-    selection, picture, setPicture, draft, edit, openEditor, notice, tell, create, preview,
+    selection, picture, setPicture, lookup, setLookup, draft, edit, openEditor, notice, tell, create, preview, missingPdfTarget,
     query, run, phase, cancel, hits, active, go, endMatch: () => setActive(null),
     find: (keyword: string) => {
       adapter?.clearSelection();

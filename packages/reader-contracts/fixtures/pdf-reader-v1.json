@@ -1,0 +1,69 @@
+{
+  "pageCount": 4,
+  "text": {
+    "anchor": {
+      "edition": "asset-1:98765:123456",
+      "spine": 1,
+      "offset": 2,
+      "locator": {
+        "href": "publication.pdf",
+        "type": "application/pdf",
+        "locations": {
+          "position": 2,
+          "progression": 0.18,
+          "pdfRects": [[0.12, 0.18, 0.31, 0.23], [0.12, 0.25, 0.29, 0.3]]
+        },
+        "text": {"highlight": "潮水\n退去"}
+      }
+    },
+    "invalidRects": [[], [[0, 0, 0, 1]], [[-0.1, 0, 1, 1]], [[0, 0.18, 1, 1.1]], [[0, 0.18, 1]], [[0, 0.18, "1", 1]]]
+  },
+  "bookmarks": [
+    { "href": "publication.pdf", "position": 2, "id": "pdf:position:1" },
+    { "href": "document.pdf", "position": 2, "id": "pdf:position:1" },
+    { "href": "publication.pdf#page=4", "position": 4, "id": "pdf:position:3" },
+    { "href": "document.pdf", "position": null, "id": null },
+    { "href": "document.pdf", "position": 0, "id": null },
+    { "href": "document.pdf", "position": 13, "id": null },
+    { "href": "other.pdf", "position": 2, "id": null }
+  ],
+  "seeks": [
+    { "progress": 0, "pageIndex": 0 },
+    { "progress": 0.49, "pageIndex": 1 },
+    { "progress": 0.5, "pageIndex": 2 },
+    { "progress": 1, "pageIndex": 3 }
+  ],
+  "manual": { "cropLeft": 10, "cropTop": 5, "cropRight": 20, "cropBottom": 15 },
+  "doubleTaps": [
+    { "content": [292.5, 390], "viewport": [844, 390], "current": { "fit": "page", "zoom": 1 }, "previous": null, "target": { "fit": "width", "zoom": 1 } },
+    { "content": [844, 1125.3], "viewport": [844, 390], "current": { "fit": "width", "zoom": 1 }, "previous": { "fit": "page", "zoom": 1 }, "target": { "fit": "page", "zoom": 1 } },
+    { "content": [390, 520], "viewport": [390, 844], "current": { "fit": "page", "zoom": 1 }, "previous": { "fit": "page", "zoom": 1 }, "target": { "fit": "width", "zoom": 2 } },
+    { "content": [390, 520], "viewport": [390, 844], "current": { "fit": "width", "zoom": 1 }, "previous": { "fit": "page", "zoom": 2.37 }, "target": { "fit": "page", "zoom": 2.37 } },
+    { "content": [924.3, 1232.4], "viewport": [390, 844], "current": { "fit": "page", "zoom": 2.37 }, "previous": null, "target": { "fit": "width", "zoom": 1 } }
+  ],
+  "paper": [
+    {"rgb": [255,255,255], "dark":[28,31,36], "warm":[248,235,205], "mono":[28,31,36]},
+    {"rgb": [0,0,0], "dark":[226,226,220], "warm":[49,40,28], "mono":[226,226,220]},
+    {"rgb": [170,170,170], "dark":[94,96,97], "warm":[182,170,146], "mono":[94,96,97]},
+    {"rgb": [237,232,223], "dark":[62,64,67], "warm":[231,218,192], "mono":[46,49,53]},
+    {"rgb": [32,121,203], "dark":[32,121,203], "warm":[32,121,203], "mono":[145,146,145]},
+    {"rgb": [240,56,76], "dark":[240,56,76], "warm":[240,56,76], "mono":[137,139,138]},
+    {"rgb": [22,41,46], "dark":[110,120,120], "warm":[50,55,50], "mono":[198,198,194]},
+    {"rgb": [40,35,28], "dark":[198,198,194], "warm":[77,68,53], "mono":[198,198,194]},
+    {"rgb": [23,38,35], "dark":[178,181,176], "warm":[69,62,49], "mono":[200,201,196]},
+    {"rgb": [250,230,210], "dark":[250,230,210], "warm":[250,230,210], "mono":[44,47,51]}
+  ],
+  "strip": {
+    "viewport": 600,
+    "heights": [130, 1150, 270, 950, 98],
+    "tops": [235, 373, 1531, 1809, 2767],
+    "maxScroll": 2516,
+    "positions": [[0, 1], [68, 1], [69, 2], [1226, 2], [1227, 3], [1504, 3], [1505, 4], [2516, 5]]
+  },
+  "rotations": [
+    { "rotation": 0, "box": [0.10, 0.05, 0.80, 0.85] },
+    { "rotation": 90, "box": [0.15, 0.10, 0.95, 0.80] },
+    { "rotation": 180, "box": [0.20, 0.15, 0.90, 0.95] },
+    { "rotation": 270, "box": [0.05, 0.20, 0.85, 0.90] }
+  ]
+}

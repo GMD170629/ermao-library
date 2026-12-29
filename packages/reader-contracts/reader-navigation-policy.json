@@ -2,5 +2,29 @@
   "scrollPageTurn": {
     "viewportFraction": 0.88,
     "boundaryEpsilonCssPixels": 1.0
+  },
+  "pdfStrip": {
+    "pageGap": 8,
+    "windowMaxPages": 7,
+    "thumbnailLongEdge": 240
+  },
+  "pdfText": {
+    "maxRects": 256,
+    "maxQuoteUnits": 4096,
+    "maxPageUnits": 65536,
+    "maxHits": 500
+  },
+  "pdfPaper": {
+    "warm": {"ink": [49, 40, 28], "paper": [248, 235, 205]},
+    "dark": {"ink": [226, 226, 220], "paper": [28, 31, 36]},
+    "neutralChroma": 12,
+    "fullChroma": 36
+  },
+  "pdfCrop": {
+    "sampleLongEdge": 512,
+    "whiteThreshold": 245,
+    "minimumAreaFraction": 0.02,
+    "marginFraction": 0.015,
+    "paddingPixels": 2
   }
 }

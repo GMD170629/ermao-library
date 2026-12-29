@@ -97,7 +97,8 @@ fun readerPlatformCapabilities(
     )
     val comicSurface = morphology == ReaderMorphology.Comic
     return reflowable.copy(
-        supportsBookmarks = comicSurface, supportsFontSize = false, supportsFontFamily = false,
+        supportsBookmarks = comicSurface || morphology == ReaderMorphology.Pdf,
+        supportsFontSize = false, supportsFontFamily = false,
         supportsFontWeight = false, supportsLineHeight = false, supportsPositiveLetterSpacing = false,
         supportsPageMargins = false,
         supportsPageWidth = !comicSurface || comic.supportsPageWidth,
@@ -111,6 +112,8 @@ fun readerPlatformCapabilities(
         supportsComicPageGap = comicSurface && comic.supportsPageGap,
         comic = if (comicSurface) comic else ReaderComicCapabilities(),
         supportsPdfFit = morphology == ReaderMorphology.Pdf && pdfFit,
+        supportsPdfRotation = morphology == ReaderMorphology.Pdf,
+        supportsPdfCropMargins = morphology == ReaderMorphology.Pdf,
         supportsPdfZoomPreference = morphology == ReaderMorphology.Pdf && pdfZoom,
     )
 }
@@ -665,6 +668,7 @@ typealias ComicReaderRuntime = com.ermao.library.shared.modules.reader.domain.Co
 typealias ReaderPdfPreferences = com.ermao.library.shared.modules.reader.domain.ReaderPdfPreferences
 typealias ReaderPdfFit = com.ermao.library.shared.modules.reader.domain.ReaderPdfFit
 typealias ReaderPdfFlow = com.ermao.library.shared.modules.reader.domain.ReaderPdfFlow
+typealias ReaderPdfPaper = com.ermao.library.shared.modules.reader.domain.ReaderPdfPaper
 typealias ReaderPdfCropMargins = com.ermao.library.shared.modules.reader.domain.ReaderPdfCropMargins
 typealias ReaderMorphology = com.ermao.library.shared.modules.reader.domain.ReaderMorphology
 typealias ReaderTextDesign = com.ermao.library.shared.modules.reader.domain.ReaderTextDesign
@@ -800,9 +804,92 @@ typealias ImageBookChapter = com.ermao.library.shared.modules.reader.domain.Imag
 typealias ComicPageIndex = com.ermao.library.shared.modules.reader.domain.ComicPageIndex
 typealias ComicPageReference = com.ermao.library.shared.modules.reader.domain.ComicPageReference
 typealias ReaderPdfPage = com.ermao.library.shared.modules.reader.application.ReaderPdfPage
+typealias ReaderPdfBox = com.ermao.library.shared.modules.reader.domain.ReaderPdfBox
+typealias ReaderPdfPoint = com.ermao.library.shared.modules.reader.domain.ReaderPdfPoint
+typealias ReaderPdfGlyph = com.ermao.library.shared.modules.reader.domain.ReaderPdfGlyph
+typealias ReaderPdfPassage = com.ermao.library.shared.modules.reader.domain.ReaderPdfPassage
+typealias ReaderPdfTextPage = com.ermao.library.shared.modules.reader.domain.ReaderPdfTextPage
+typealias ReaderPdfStrip = com.ermao.library.shared.modules.reader.domain.ReaderPdfStrip
+typealias ReaderPdfStripAnchor = com.ermao.library.shared.modules.reader.domain.ReaderPdfStripAnchor
+typealias ReaderPdfRaster = com.ermao.library.shared.modules.reader.domain.ReaderPdfRaster
+
+fun pdfSpeechSentences(text: String): List<String> =
+    com.ermao.library.shared.modules.reader.domain.pdfSpeechSentences(text)
+
+fun pdfTextAnchor(edition: String, pageIndex: Int, passage: ReaderPdfPassage): ReaderTextAnchor =
+    com.ermao.library.shared.modules.reader.domain.pdfTextAnchor(edition, pageIndex, passage)
+
+fun pdfTextBoxes(anchor: ReaderTextAnchor, edition: String, pageCount: Int, expectedQuote: String): List<ReaderPdfBox> =
+    com.ermao.library.shared.modules.reader.domain.pdfTextBoxes(anchor, edition, pageCount, expectedQuote)
+
+fun effectivePdfPaper(paper: ReaderPdfPaper, theme: ReaderTheme): ReaderPdfPaper =
+    com.ermao.library.shared.modules.reader.domain.effectivePdfPaper(paper, theme)
+
+fun applyPdfPaperArgb(pixels: IntArray, paper: ReaderPdfPaper, preserveColors: Boolean) =
+    com.ermao.library.shared.modules.reader.domain.applyPdfPaperArgb(pixels, paper, preserveColors)
+
+fun pdfStripRasterSize(pageWidth: Double, pageHeight: Double, scale: Double, active: Boolean): ReaderPdfRaster? =
+    com.ermao.library.shared.modules.reader.domain.pdfStripRasterSize(pageWidth, pageHeight, scale, active)
+
+fun pdfRasterSize(pageWidth: Double, pageHeight: Double, scale: Double): ReaderPdfRaster? =
+    com.ermao.library.shared.modules.reader.domain.pdfRasterSize(pageWidth, pageHeight, scale)
+
+fun pdfPhysicalPages(entries: List<ReaderPdfPage>, pageCount: Int): List<ReaderPdfPage> =
+    com.ermao.library.shared.modules.reader.application.pdfPhysicalPages(entries, pageCount)
+
+fun pdfTableOfContents(entries: List<ReaderPdfPage>, pageCount: Int): List<ReaderPdfPage> =
+    com.ermao.library.shared.modules.reader.application.pdfTableOfContents(entries, pageCount)
+
+fun pdfPageAtProgress(progress: Double, pageCount: Int): Int =
+    com.ermao.library.shared.modules.reader.domain.pdfPageAtProgress(progress, pageCount)
+
+fun pdfLocatorPage(locatorHref: String?, locatorPage: Int?, pageCount: Int): Int? =
+    com.ermao.library.shared.modules.reader.domain.pdfLocatorPage(locatorHref, locatorPage, pageCount)
+
+fun pdfBookmarkId(pageIndex: Int): String =
+    com.ermao.library.shared.modules.reader.domain.pdfBookmarkId(pageIndex)
+
+fun pdfLocalEdition(
+    bookId: String?,
+    resourceId: String,
+    assetId: String?,
+    byteCount: Long,
+    modifiedAtMillis: Long?,
+): String = com.ermao.library.shared.modules.reader.domain.pdfLocalEdition(
+    bookId, resourceId, assetId, byteCount, modifiedAtMillis,
+)
+
+fun detectPdfCropBox(pixels: ByteArray, width: Int, height: Int): ReaderPdfBox? =
+    com.ermao.library.shared.modules.reader.domain.detectPdfCropBox(pixels, width, height)
+
+fun pdfCropBox(preferences: ReaderPdfPreferences, detected: ReaderPdfBox?): ReaderPdfBox =
+    com.ermao.library.shared.modules.reader.domain.pdfCropBox(preferences, detected)
+
+fun pdfDoubleTapPreferences(
+    preferences: ReaderPdfPreferences,
+    previous: ReaderPdfPreferences?,
+    contentWidth: Double,
+    contentHeight: Double,
+    viewportWidth: Double,
+    viewportHeight: Double,
+): ReaderPdfPreferences = com.ermao.library.shared.modules.reader.domain.pdfDoubleTapPreferences(
+    preferences, previous, contentWidth, contentHeight, viewportWidth, viewportHeight,
+)
+
+fun pdfPageScale(
+    pageWidth: Double,
+    pageHeight: Double,
+    viewportWidth: Double,
+    viewportHeight: Double,
+    preferences: ReaderPdfPreferences,
+    box: ReaderPdfBox,
+): Double = com.ermao.library.shared.modules.reader.domain.pdfPageScale(
+    pageWidth, pageHeight, viewportWidth, viewportHeight, preferences, box,
+)
 typealias ReaderPublicationBootstrapResult =
     com.ermao.library.shared.modules.reader.application.ReaderPublicationBootstrapResult
 typealias PdfRangeServerPort = com.ermao.library.shared.modules.reader.application.PdfRangeServerPort
+typealias ReaderPdfTextPort = com.ermao.library.shared.modules.reader.application.ReaderPdfTextPort
 typealias PdfRangeProbeResult = com.ermao.library.shared.modules.reader.application.PdfRangeProbeResult
 typealias PdfRangeReadResult = com.ermao.library.shared.modules.reader.application.PdfRangeReadResult
 typealias PdfRangeDrainResult = com.ermao.library.shared.modules.reader.application.PdfRangeDrainResult
@@ -864,6 +951,16 @@ fun createReaderBookmarkSession(
     observer: ReaderBookmarkObserver,
 ): ReaderBookmarkSession = ReaderBookmarkSession(
     store, port, target, resolveComicPage, observer::bookmarksChanged, observer::bookmarkStorageFailed,
+)
+
+fun createReaderPdfBookmarkSession(
+    store: ReaderBookmarkStore,
+    port: ReaderBookmarkSyncPort?,
+    target: ReaderBookmarkSyncTarget?,
+    resolvePdfPage: (ReaderPositionReport) -> Int?,
+    observer: ReaderBookmarkObserver,
+): ReaderBookmarkSession = ReaderBookmarkSession(
+    store, port, target, null, observer::bookmarksChanged, observer::bookmarkStorageFailed, resolvePdfPage,
 )
 
 fun createReaderPositionSyncRuntime(

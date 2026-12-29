@@ -10,7 +10,7 @@ import com.ermao.library.shared.modules.reader.ComicPageIndex
 import com.ermao.library.shared.modules.reader.ComicPageReference
 import com.ermao.library.shared.modules.reader.LocalReaderSource
 import com.ermao.library.features.reader.application.ComicOriginal
-import com.ermao.library.features.reader.application.ComicAutoPlayback
+import com.ermao.library.features.reader.application.ReaderPageAutoPlayback
 import com.ermao.library.features.reader.application.ComicPageActions
 import com.ermao.library.features.reader.application.ComicPageTarget
 import com.ermao.library.shared.modules.reader.ComicGuidedPage
@@ -94,7 +94,7 @@ internal class ReadiumComicSession(
 ) : AndroidReaderNavigatorSession, ComicPageActions {
     private val delivery = comicPageServer?.let(::ComicPageDelivery)
     private val target = MutableStateFlow<ComicPageTarget?>(null)
-    override val automatic = ComicAutoPlayback()
+    override val automatic = ReaderPageAutoPlayback()
     private val guideState = MutableStateFlow<ComicGuidedPage?>(null)
     override val guide = guideState.asStateFlow()
     private val guideGesture = MutableStateFlow(bookPreferences?.guideDoubleTap == true)

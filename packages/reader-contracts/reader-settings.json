@@ -11,6 +11,8 @@
     "publisherStylesActive": {"zh-CN": "出版方样式开启时由出版物控制", "en-US": "Controlled by the publication while Publisher Styles is on"},
     "wakeLockUnavailable": {"zh-CN": "当前环境不支持保持屏幕唤醒", "en-US": "The current environment does not support keeping the screen awake"},
     "zoomUnavailable": {"zh-CN": "当前阅读器不支持可配置缩放", "en-US": "The current reader does not support configurable zoom"},
+    "tintedPaperRequired": {"zh-CN": "选择暖纸或暗纸后可用", "en-US": "Available with warm or dark paper"},
+    "manualCropRequired": {"zh-CN": "请先选择手动裁边", "en-US": "Select manual cropping first"},
     "verticalWritingMode": {"zh-CN": "竖排模式使用滚动阅读", "en-US": "Vertical text uses scrolling mode"}
   },
   "availabilityRules": {
@@ -23,6 +25,8 @@
     "optimizationEnabled": ["deduplicateIndent", "indentUnindented"],
     "publisherStylesOff": ["fontFamily", "fontWeight", "letterSpacing", "lineHeight", "paragraphIndent", "paragraphSpacing", "textAlign", "fineLineHeight", "fineIndent", "fineSpacing", "hyphens", "ligatures", "wordSpacing", "headingScale", "optimization", "deduplicateIndent", "indentUnindented"],
     "wakeLock": ["keepScreenAwake"],
+    "tintedPdfPaper": ["pdfPreserveColors"],
+    "manualPdfCrop": ["pdfCropLeft", "pdfCropTop", "pdfCropRight", "pdfCropBottom"],
     "zoom": ["comicZoom", "pdfZoom"]
   },
   "sections": [
@@ -862,6 +866,52 @@
         }
       }
     ],
+    "READER_PDF_FLOW_OPTIONS": [
+      {
+        "value": "paged",
+        "label": {
+          "zh-CN": "单页",
+          "en-US": "Single Page"
+        }
+      },
+      {
+        "value": "continuous",
+        "label": {
+          "zh-CN": "连续纵向",
+          "en-US": "Continuous"
+        }
+      }
+    ],
+    "READER_PDF_PAPER_OPTIONS": [
+      {
+        "value": "auto",
+        "label": {
+          "zh-CN": "跟随主题",
+          "en-US": "Theme"
+        }
+      },
+      {
+        "value": "original",
+        "label": {
+          "zh-CN": "原色",
+          "en-US": "Original"
+        }
+      },
+      {
+        "value": "warm",
+        "label": {
+          "zh-CN": "暖纸",
+          "en-US": "Warm"
+        }
+      },
+      {
+        "value": "dark",
+        "label": {
+          "zh-CN": "暗纸",
+          "en-US": "Dark"
+        }
+      }
+    ],
     "READER_PDF_FIT_OPTIONS": [
       {
         "value": "width",
@@ -1065,6 +1115,13 @@
           "zh-CN": "自动",
           "en-US": "Auto"
         }
+      },
+      {
+        "value": "manual",
+        "label": {
+          "zh-CN": "手动",
+          "en-US": "Manual"
+        }
       }
     ]
   },
@@ -1228,7 +1285,7 @@
       "control": null,
       "kind": "stepper",
       "options": null,
-      "formats": ["reflowable"],
+      "formats": ["reflowable", "pdf"],
       "limits": null
     },
     {
@@ -1239,7 +1296,7 @@
       "control": null,
       "kind": "voice",
       "options": null,
-      "formats": ["reflowable"],
+      "formats": ["reflowable", "pdf"],
       "limits": null
     },
     {
@@ -1411,6 +1468,38 @@
       ]
     },
     {
+      "id": "pdfPaper",
+      "label": {
+        "zh-CN": "纸面颜色",
+        "en-US": "Paper Color"
+      },
+      "section": "pdfAppearance",
+      "path": "pdf.paper",
+      "control": "PdfPaper",
+      "kind": "choice",
+      "options": "READER_PDF_PAPER_OPTIONS",
+      "formats": [
+        "pdf"
+      ],
+      "limits": null
+    },
+    {
+      "id": "pdfPreserveColors",
+      "label": {
+        "zh-CN": "保留彩色",
+        "en-US": "Preserve Colors"
+      },
+      "section": "pdfAppearance",
+      "path": "pdf.preserveColors",
+      "control": "PdfPreserveColors",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "pdf"
+      ],
+      "limits": null
+    },
+    {
       "id": "pdfZoom",
       "label": {
         "zh-CN": "缩放",
@@ -1426,7 +1515,7 @@
       ],
       "limits": [
         0.6,
-        2.4,
+        5.0,
         0.1
       ]
     },
@@ -1763,6 +1852,46 @@
       ]
     },
     {
+      "id": "pdfTurnSeconds",
+      "label": {
+        "zh-CN": "自动翻页间隔（秒）",
+        "en-US": "Page turn interval (s)"
+      },
+      "section": "turning",
+      "path": "pdf.turnSeconds",
+      "control": "PdfTurnSeconds",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "pdf"
+      ],
+      "limits": [
+        1,
+        120,
+        1
+      ]
+    },
+    {
+      "id": "pdfScrollSpeed",
+      "label": {
+        "zh-CN": "自动滚动速度（每秒像素）",
+        "en-US": "Scroll speed (px/s)"
+      },
+      "section": "turning",
+      "path": "pdf.scrollSpeed",
+      "control": "PdfScrollSpeed",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "pdf"
+      ],
+      "limits": [
+        5,
+        300,
+        1
+      ]
+    },
+    {
       "id": "comicBrightness",
       "label": {
         "zh-CN": "画面亮度（%）",
@@ -2012,6 +2141,38 @@
       "limits": null
     },
     {
+      "id": "pdfFlow",
+      "label": {
+        "zh-CN": "阅读方式",
+        "en-US": "Reading Mode"
+      },
+      "section": "layout",
+      "path": "pdf.flow",
+      "control": "PdfFlow",
+      "kind": "choice",
+      "options": "READER_PDF_FLOW_OPTIONS",
+      "formats": [
+        "pdf"
+      ],
+      "limits": null
+    },
+    {
+      "id": "pdfLockHorizontal",
+      "label": {
+        "zh-CN": "锁定横向滚动",
+        "en-US": "Lock Horizontal Scrolling"
+      },
+      "section": "layout",
+      "path": "pdf.lockHorizontal",
+      "control": "PdfLockHorizontal",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "pdf"
+      ],
+      "limits": null
+    },
+    {
       "id": "pdfFit",
       "label": {
         "zh-CN": "适配",
@@ -2046,8 +2207,8 @@
     {
       "id": "pdfCrop",
       "label": {
-        "zh-CN": "自动裁白边",
-        "en-US": "Auto Crop Margins"
+        "zh-CN": "页面裁边",
+        "en-US": "Crop Margins"
       },
       "section": "layout",
       "path": "pdf.cropMargins",
@@ -2058,6 +2219,86 @@
         "pdf"
       ],
       "limits": null
+    },
+    {
+      "id": "pdfCropLeft",
+      "label": {
+        "zh-CN": "左侧裁边 (%)",
+        "en-US": "Crop Left (%)"
+      },
+      "section": "layout",
+      "path": "pdf.cropLeft",
+      "control": "PdfCrop",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "pdf"
+      ],
+      "limits": [
+        0,
+        40,
+        1
+      ]
+    },
+    {
+      "id": "pdfCropTop",
+      "label": {
+        "zh-CN": "上侧裁边 (%)",
+        "en-US": "Crop Top (%)"
+      },
+      "section": "layout",
+      "path": "pdf.cropTop",
+      "control": "PdfCrop",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "pdf"
+      ],
+      "limits": [
+        0,
+        40,
+        1
+      ]
+    },
+    {
+      "id": "pdfCropRight",
+      "label": {
+        "zh-CN": "右侧裁边 (%)",
+        "en-US": "Crop Right (%)"
+      },
+      "section": "layout",
+      "path": "pdf.cropRight",
+      "control": "PdfCrop",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "pdf"
+      ],
+      "limits": [
+        0,
+        40,
+        1
+      ]
+    },
+    {
+      "id": "pdfCropBottom",
+      "label": {
+        "zh-CN": "下侧裁边 (%)",
+        "en-US": "Crop Bottom (%)"
+      },
+      "section": "layout",
+      "path": "pdf.cropBottom",
+      "control": "PdfCrop",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "pdf"
+      ],
+      "limits": [
+        0,
+        40,
+        1
+      ]
     },
     {
       "id": "optimization",

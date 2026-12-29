@@ -6,6 +6,7 @@ import android.view.WindowManager
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsActions
@@ -32,6 +33,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollTo
@@ -184,6 +186,61 @@ class ReaderScreenContentsInstrumentedTest {
         compose.onNodeWithText("1").assertIsDisplayed().assertIsSelected()
         compose.onNodeWithText("2").performClick()
         compose.waitUntil(5_000) { (controller.currentLocation.value as? PdfReaderLocation)?.pageIndex == 1 }
+        assertEquals(1, controller.chapterNavigationCalls.get())
+    }
+
+    @Test
+    fun pdfRejectionClosesTheFinderAndKeepsTheRetryContainer() {
+        val controller = DeferredContentsController(morphology = ReaderMorphology.Pdf)
+        var retried = false
+        compose.setContent {
+            ReaderScreen(
+                title = "Rejected PDF", controller = controller, opening = false, openError = null,
+                controlsVisible = true, onControlsVisibleChange = {}, onClose = {}, onNavigatorContainerReady = {},
+                onRetryOpen = { retried = true },
+            )
+        }
+        showTestHostOverKeyguard()
+        controller.releaseContents()
+        compose.onNodeWithTag(READER_CONTENTS_TEST_TAG).performClick()
+        compose.onNodeWithTag("reader-pdf-pages").assertIsDisplayed()
+        compose.runOnIdle { controller.contentError.value = ReaderError(ReaderErrorCode.PdfPageLimit) }
+        compose.onNodeWithText(instrumentation.targetContext.getString(R.string.reader_error_pdf_page_limit)).assertIsDisplayed()
+        compose.onNodeWithTag("reader-pdf-pages").assertDoesNotExist()
+        compose.onNodeWithTag(READER_CONTENTS_TEST_TAG).assertDoesNotExist()
+        compose.onNodeWithTag(READER_READY_TEST_TAG).assertDoesNotExist()
+        compose.onNodeWithTag(READER_NAVIGATOR_TEST_TAG).assertExists()
+        compose.onNodeWithText(instrumentation.targetContext.getString(R.string.reader_retry_open)).performClick()
+        assertTrue(retried)
+    }
+
+    @Test
+    fun pdfFinderUsesPhysicalPagesAndCancellingTheThumbnailPreviewDoesNotNavigate() {
+        val controller = DeferredContentsController(morphology = ReaderMorphology.Pdf)
+        compose.setContent {
+            ReaderScreen(
+                title = "PDF page fixture", controller = controller, opening = false, openError = null,
+                controlsVisible = true, onControlsVisibleChange = {}, onClose = {}, onNavigatorContainerReady = {},
+            )
+        }
+        showTestHostOverKeyguard()
+        controller.releaseContents()
+        val slider = compose.onNodeWithTag(READER_PROGRESS_TEST_TAG)
+        slider.performTouchInput { down(center) }
+        compose.onNodeWithTag("reader-pdf-preview-card").assertIsDisplayed()
+        slider.performTouchInput { cancel() }
+        compose.onNodeWithTag("reader-pdf-preview-card").assertDoesNotExist()
+        assertEquals(0, controller.seekCalls.get())
+        assertEquals(0, (controller.currentLocation.value as PdfReaderLocation).pageIndex)
+        compose.onNodeWithTag(READER_CONTENTS_TEST_TAG).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("reader-pdf-page-number").fetchSemanticsNodes().isNotEmpty() }
+        val field = compose.onNodeWithTag("reader-pdf-page-number")
+        val jump = compose.onNodeWithTag("reader-pdf-jump")
+        field.performTextInput("1001")
+        jump.assertIsNotEnabled()
+        field.performTextReplacement("812")
+        jump.assertIsEnabled().performClick()
+        compose.waitUntil(5_000) { (controller.currentLocation.value as? PdfReaderLocation)?.pageIndex == 811 }
         assertEquals(1, controller.chapterNavigationCalls.get())
     }
 
@@ -812,6 +869,41 @@ class ReaderScreenContentsInstrumentedTest {
     }
 
     @Test
+    fun pdfPaperOptionsFitInBothLanguagesAndAllowRestoringAutomaticPaper() {
+        val locale = mutableStateOf(java.util.Locale.US)
+        val controller = DeferredContentsController(morphology = ReaderMorphology.Pdf)
+        val setting = com.ermao.library.shared.modules.reader.ReaderSettingsCatalog.androidSettings.single { it.id == "pdfPaper" }
+        compose.setContent {
+            val configuration = android.content.res.Configuration(LocalConfiguration.current).apply { setLocale(locale.value) }
+            CompositionLocalProvider(
+                LocalConfiguration provides configuration,
+                LocalDensity provides Density(LocalDensity.current.density, 1.3f),
+            ) {
+                ReaderScreen(
+                    title = "PDF paper", controller = controller, opening = false, openError = null,
+                    controlsVisible = true, onControlsVisibleChange = {}, onClose = {}, onNavigatorContainerReady = {},
+                )
+            }
+        }
+        showTestHostOverKeyguard()
+        compose.onNodeWithTag("reader-appearance").performClick()
+        compose.onNodeWithTag("reader-setting-sheet-pdfAppearance").performScrollTo().performClick()
+        for (language in listOf(java.util.Locale.US, java.util.Locale.SIMPLIFIED_CHINESE)) {
+            compose.runOnIdle { locale.value = language }
+            for (option in setting.options.reversed()) {
+                val label = if (language.language == "zh") option.chinese else option.english
+                val layouts = mutableListOf<TextLayoutResult>()
+                val withinSetting = hasText(label) and hasAnyAncestor(hasTestTag("reader-setting-pdfPaper"))
+                compose.onNode(withinSetting, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                assertTrue("$label overflow", !layouts.single().hasVisualOverflow)
+                compose.onNode(withinSetting).performClick().assertIsSelected()
+                assertEquals(option.value, setting.value(controller.preferences.value))
+            }
+        }
+    }
+
+    @Test
     fun largeReaderSettingLabelsFitAndSwitchRemainsTouchable() {
         val controller = DeferredContentsController()
         val initiallyOn = controller.preferences.value.display.showClock
@@ -1233,11 +1325,12 @@ class ReaderScreenContentsInstrumentedTest {
         }
 
         override val capabilities = readerPlatformCapabilities(
-            morphology = morphology, volumeKeys = true, pdfZoom = false, pdfFit = false,
+            morphology = morphology, volumeKeys = true, pdfZoom = false, pdfFit = morphology == ReaderMorphology.Pdf,
         )
             .copy(supportsAnnotations = supportsAnnotations, supportsSmartOptimization = supportsSmartOptimization)
         private val locationState = MutableStateFlow<ReaderLocation?>(entries.first().location)
         override val currentLocation: StateFlow<ReaderLocation?> = locationState
+        override val contentError = MutableStateFlow<ReaderError?>(null)
         private val preferenceState = MutableStateFlow(initialPreferences)
         override val preferences: StateFlow<ReaderPreferences> = preferenceState
         private val navigationEntryIdState = MutableStateFlow(initialNavigationEntryId)

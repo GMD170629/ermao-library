@@ -2,29 +2,91 @@
 
 import { ArrowRight, Copy, ExternalLink, Languages, ScanText, X } from 'lucide-react';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { ComicAuxiliaryImage } from './comic-auxiliary-image';
+import type { ComicRequest } from '../v3/comic-request';
 import { useI18n } from '../../../i18n/provider';
 import type { Region } from '../v3/adapters/comic-image-region';
 import { comicLanguages, openTranslation, recognizeComicText, translateComicText, translationTarget,
   type ComicLanguage } from '../v3/comic-text';
 
-type Selection = { image: () => HTMLImageElement | null; area?: Region; clear: () => void };
+type Selection = { image: () => HTMLImageElement | null; area?: Region; clear: () => void; selected?: never }
+  | { selected: string; image?: never; area?: never; clear?: never };
 
-export function ComicTextTools({ image, area, clear }: Selection) {
+function pagePoint(event: PointerEvent<HTMLElement>) {
+  const bounds = event.currentTarget.getBoundingClientRect();
+  const bounded = (value: number) => Math.min(1, Math.max(0, value));
+  return { x: bounded((event.clientX - bounds.left) / bounds.width), y: bounded((event.clientY - bounds.top) / bounds.height) };
+}
+
+/** Both readers map the pointer into the exact bitmap passed to the on-device recognizer. */
+export function PageTextTools({ src, pageName, request }: { src: string; pageName: string; request?: ComicRequest }) {
+  const content = useRef<HTMLDivElement>(null);
+  const start = useRef<{ x: number; y: number; id: number } | null>(null);
+  const [area, setArea] = useState<Region>();
+  const [draft, setDraft] = useState<Region>();
+  const selection = draft ?? area;
+  function dragRegion(event: PointerEvent<HTMLElement>) {
+    const a = start.current;
+    if (!a || a.id !== event.pointerId) return;
+    const b = pagePoint(event);
+    if (a.x === b.x || a.y === b.y) return;
+    return { left: Math.min(a.x, b.x), top: Math.min(a.y, b.y), right: Math.max(a.x, b.x), bottom: Math.max(a.y, b.y) };
+  }
+  return <div ref={content} className="space-y-3">
+    <div className="reader-setting-group mx-auto max-w-xl p-2">
+      <div className="relative mx-auto w-fit touch-none cursor-crosshair select-none"
+        onPointerDown={(event) => {
+          if (!event.isPrimary) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          start.current = { ...pagePoint(event), id: event.pointerId };
+        }}
+        onPointerMove={event => {
+          if (start.current?.id === event.pointerId) setDraft(dragRegion(event));
+        }}
+        onPointerUp={event => {
+          const region = dragRegion(event);
+          if (region) setArea(region);
+        }}
+        onLostPointerCapture={event => {
+          if (start.current?.id !== event.pointerId) return;
+          start.current = null;
+          setDraft(undefined);
+        }}>
+        <ComicAuxiliaryImage request={request} src={src} alt={pageName} unoptimized width={1024} height={1440} draggable={false}
+          className="pointer-events-none block h-auto max-h-[40dvh] w-auto max-w-full" />
+        {selection ? <div data-comic-selection="" className="pointer-events-none absolute border-2 border-amber-500 bg-amber-400/15"
+          style={{ left: selection.left * 100 + '%', top: selection.top * 100 + '%', width: (selection.right - selection.left) * 100 + '%', height: (selection.bottom - selection.top) * 100 + '%' }} /> : null}
+      </div>
+    </div>
+    <PageTextActions area={area} clear={() => setArea(undefined)}
+      image={() => content.current?.querySelector('img') ?? null} />
+  </div>;
+}
+
+export function PageTextActions(input: Selection) {
   const { locale } = useI18n();
-  const [source, setSource] = useState<ComicLanguage>(locale.startsWith('zh') ? 'zh-CN' : 'en');
+  const [source, setSource] = useState<ComicLanguage>(() => {
+    if (input.selected) {
+      if (/[\u3040-\u30ff]/.test(input.selected)) return 'ja';
+      if (/[\uac00-\ud7af]/.test(input.selected)) return 'ko';
+      if (/\p{Script=Han}/u.test(input.selected)) return 'zh-CN';
+      if (/[a-z]/i.test(input.selected)) return 'en';
+    }
+    return locale.startsWith('zh') ? 'zh-CN' : 'en';
+  });
   const [target, setTarget] = useState(() => translationTarget(source, locale));
-  return <SelectionText key={area ? JSON.stringify(area) : 'page'} image={image} area={area} clear={clear} source={source} target={target}
+  return <SelectionText key={input.area ? JSON.stringify(input.area) : 'page'} {...input} source={source} target={target}
     setSource={setSource} setTarget={setTarget} />;
 }
 
-function SelectionText({ image, area, clear, source, target, setSource, setTarget }: Selection & {
+function SelectionText({ image, area, clear, selected, source, target, setSource, setTarget }: Selection & {
   source: ComicLanguage; target: ComicLanguage;
   setSource: (tag: ComicLanguage) => void; setTarget: (tag: ComicLanguage) => void;
 }) {
   const { t, locale } = useI18n();
-  const [read, setRead] = useState(false);
-  const [text, setText] = useState('');
+  const [read, setRead] = useState(selected !== undefined);
+  const [text, setText] = useState(selected ?? '');
   const [translated, setTranslated] = useState('');
   const [fallback, setFallback] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -48,7 +110,7 @@ function SelectionText({ image, area, clear, source, target, setSource, setTarge
     setBusy(true);
     try {
       if (action === 'read') {
-        const page = image();
+        const page = image?.();
         if (!page?.naturalWidth) throw new Error('COMIC_EMPTY_PAGE');
         setNote(t('正在识别文字…'));
         const result = await recognizeComicText(page, area, source, signal);
@@ -79,6 +141,7 @@ function SelectionText({ image, area, clear, source, target, setSource, setTarge
 
   const recognize = area ? t('识别选区') : t('识别整页');
   const hasText = Boolean(text.trim());
+  const textLabel = image ? t('识别结果') : t('选中的文字');
   return <fieldset disabled={busy} className="mx-auto min-w-0 max-w-xl space-y-3" data-comic-text="">
     {!read && <div className="flex min-h-11 items-center justify-center">
       {area ? <div className="reader-action-row"><button onClick={clear}><X/>{t('清除选区')}</button></div>
@@ -89,10 +152,10 @@ function SelectionText({ image, area, clear, source, target, setSource, setTarge
         <span className="text-xs opacity-70">{t('原文语言')}</span>
         <select className={select} value={source} aria-label={t('原文语言')} onChange={event => {
           const next = event.target.value as ComicLanguage;
-          setRead(false);
+          setRead(selected !== undefined);
           setSource(next);
           setTarget(translationTarget(next, locale));
-          edit('');
+          edit(selected !== undefined ? text : '');
         }}>{options}</select>
       </label>
       <ArrowRight aria-hidden size={18} className="opacity-60"/>
@@ -105,18 +168,18 @@ function SelectionText({ image, area, clear, source, target, setSource, setTarge
       </label>
     </div>
     {read && <label className="reader-setting-group block p-3">
-      <span className="text-xs opacity-70">{t('识别结果')}</span>
+      <span className="text-xs opacity-70">{textLabel}</span>
       <textarea value={text} className="mt-1 block w-full bg-transparent text-base"
-        rows={3} aria-label={t('识别结果')} onChange={event => edit(event.target.value)} />
+        rows={3} aria-label={textLabel} onChange={event => edit(event.target.value)} />
     </label>}
     {read && <div className="reader-action-row">
       {area && <button onClick={clear}><X/>{t('清除选区')}</button>}
-      {hasText && <button onClick={() => run('read')}><ScanText/>{recognize}</button>}
+      {image && hasText && <button onClick={() => run('read')}><ScanText/>{recognize}</button>}
       <button disabled={!hasText} onClick={() => run('copy')}><Copy/>{t('复制文字')}</button>
     </div>}
-    <button className="shuku-reader-accent-solid flex min-h-12 w-full items-center justify-center gap-2 rounded-xl font-medium disabled:opacity-50"
+    <button disabled={!image && !hasText} className="shuku-reader-accent-solid flex min-h-12 w-full items-center justify-center gap-2 rounded-xl font-medium disabled:opacity-50"
       onClick={() => run(hasText ? 'translate' : 'read')}>
-      {hasText ? <><Languages size={18}/>{t('翻译')}</> : <><ScanText size={18}/>{recognize}</>}
+      {!image || hasText ? <><Languages size={18}/>{t('翻译')}</> : <><ScanText size={18}/>{recognize}</>}
     </button>
     {translated && <div className="reader-setting-group space-y-2 p-3">
       <p className="select-text whitespace-pre-wrap break-words" lang={target}>{translated}</p>
@@ -126,6 +189,15 @@ function SelectionText({ image, area, clear, source, target, setSource, setTarge
       <p className="text-sm">{t('本机暂时无法翻译。使用 Google 翻译会在浏览器中打开并发送上方文字。')}</p>
       <div className="reader-action-row"><button onClick={() => openTranslation(text, source, target)}><ExternalLink/>{t('用 Google 翻译打开')}</button></div>
     </>}
+    {!image && <div className="space-y-2">
+      <p className="text-sm opacity-75">{t('在维基词典查词会打开外部网页，并发送上方文字。')}</p>
+      <div className="reader-action-row"><button type="button" disabled={!hasText} onClick={() => {
+        const url = new URL(locale.startsWith('zh')
+          ? 'https://zh.wiktionary.org/wiki/Special:Search' : 'https://en.wiktionary.org/wiki/Special:Search');
+        url.searchParams.set('search', text.trim());
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }}><ExternalLink/>{t('在维基词典查词')}</button></div>
+    </div>}
     {note && <p role="status" className="text-center text-sm">{note}</p>}
   </fieldset>;
 }

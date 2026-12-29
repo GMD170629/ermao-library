@@ -116,15 +116,18 @@ extension IosPdfReaderSession: IosReaderControlSession {
     var controlMorphology: ErmaoShared.ReaderMorphology { .pdf }
     var controlReady: Bool { navigator != nil && (phase == .reading || phase == .background) }
     var currentNavigationEntryID: String? {
-        pageIndex >= 0 && pageIndex < tableOfContents.count ? "pdf:\(pageIndex)" : nil
+        tableOfContents.last { ($0.pdfPageIndex ?? Int.max) <= pageIndex }?.id
     }
     var controlPosition: String { pageLabel }
     var controlContents: [IosReaderTocEntry] { tableOfContents }
     func applyControlPreferences(_ updated: IosReaderPreferences) async -> Bool { await applyPreferences(updated) }
     var canSeekControlProgress: Bool { controlReady && canonicalPageCount > 1 }
-    func seekControlProgress(_ progress: Double) async -> Bool { await goToPage(Int((progress * Double(max(0, canonicalPageCount - 1))).rounded())) }
+    func seekControlProgress(_ progress: Double) async -> Bool {
+        let page = ErmaoShared.PublicKt.pdfPageAtProgress(progress: progress, pageCount: Int32(canonicalPageCount))
+        return await goToPage(Int(page), rememberOrigin: true)
+    }
     func zoomControl(_ direction: Int) {
-        if direction < 0 { zoomOut() } else if direction > 0 { zoomIn() } else { zoomToFit() }
+        if direction < 0 { zoomOut() } else if direction > 0 { zoomIn() }
     }
 }
 

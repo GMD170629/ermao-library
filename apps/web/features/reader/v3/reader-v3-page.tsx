@@ -38,7 +38,7 @@ import type { VolumeTurn } from './reader-volume-order';
 import { comicPageUrl, portablePageType } from './comic-request';
 import { imageBookLayout, type ImageBook } from './adapters/image-book';
 import { comicPageOffset } from './adapters/comic-locator';
-import { requestedPdfPage } from './direct-page-target';
+import { requestedPageNumber } from './direct-page-target';
 import { ReaderEngineRuntime } from './reader-engine-runtime';
 import { useReaderPwaSurface } from './use-reader-pwa-surface';
 import { I18nText, type I18nContextValue } from '@/i18n/provider';
@@ -63,6 +63,7 @@ type PageState = {
   requestId: number;
   status: 'loading' | 'ready' | 'error' | 'locked';
   original?: ReaderBootstrap;
+  canStartOver?: boolean;
   bootstrap: ReaderBootstrap | null;
   preferences: ReaderPreferences | null;
   error: string;
@@ -72,9 +73,10 @@ type PageAction =
   | { type: 'layout'; bootstrap: ReaderBootstrap; preferences: ReaderPreferences }
   | { type: 'load'; requestId: number }
   | { type: 'ready'; requestId: number; bootstrap: ReaderBootstrap; preferences: ReaderPreferences }
-  | { type: 'error'; requestId: number; error: string }
+  | { type: 'error'; requestId: number; error: string; canStartOver?: boolean }
   | { type: 'locked'; requestId: number; error: string }
-  | { type: 'preferences'; preferences: ReaderPreferences };
+  | { type: 'pdf-view'; settings: ReaderPreferences['pdf'] }
+  | { type: 'preferences'; preferences: ReaderPreferences; preservePdf?: boolean };
 
 function comicBookScope(bootstrap: ReaderBootstrap) {
   return bootstrap.readerType === 'comic' ? {
@@ -98,8 +100,11 @@ function pageReducer(state: PageState, action: PageAction): PageState {
   if (action.type !== 'load' && 'requestId' in action && action.requestId !== state.requestId) return state;
   if (action.type === 'load') return { requestId: action.requestId, status: 'loading', bootstrap: null, preferences: null, error: '' };
   if (action.type === 'ready') return { ...state, status: 'ready', original: action.bootstrap, bootstrap: action.bootstrap, preferences: action.preferences, error: '' };
-  if (action.type === 'error' || action.type === 'locked') return { ...state, status: action.type, error: action.error };
-  return { ...state, preferences: action.preferences };
+  if (action.type === 'error' || action.type === 'locked') return { ...state, status: action.type, error: action.error, canStartOver: action.type === 'error' && action.canStartOver };
+  if (action.type === 'pdf-view') return state.preferences && state.bootstrap?.readerType === 'pdf'
+    ? { ...state, preferences: { ...state.preferences, pdf: action.settings } } : state;
+  return { ...state, preferences: action.preservePdf && state.preferences
+    ? { ...action.preferences, pdf: state.preferences.pdf } : action.preferences };
 }
 
 function readOpeningContext(resourceId: string): OpeningContext | null {
@@ -282,8 +287,8 @@ async function prepareOpening(resourceId: string, signal: AbortSignal, requested
     } else {
         emitReaderDebug('warning', '已忽略不属于当前漫画资源的书签页码', { requestedPage });
     }
-  } else if (bootstrap.readerType === 'pdf' && requestedPage) {
-    const pageNumber = requestedPdfPage(requestedPage, bootstrap.resource.pageCount);
+  } else if (bootstrap.readerType === 'pdf' && requestedPage !== null) {
+    const pageNumber = requestedPageNumber(requestedPage, null);
     if (pageNumber !== null) {
       bootstrap = {
         ...bootstrap,
@@ -292,7 +297,7 @@ async function prepareOpening(resourceId: string, signal: AbortSignal, requested
       };
       hasDirectTarget = true;
     } else {
-      emitReaderDebug('warning', '已忽略超出当前 PDF 范围的页码', { requestedPage });
+      throw new ReaderBootstrapError('LOCATION_RESTORE_FAILED', 'LOCATION_RESTORE_FAILED');
     }
   }
   const startupResume = await runtime.progress.resolveStartupProgress({
@@ -479,6 +484,10 @@ export function ReaderV5Page({ resourceId }: { resourceId: string }) {
         dispatch({ type: 'locked', requestId, error: reason.code === 'COMIC_PASSWORD_INVALID' ? translate('密码不正确，请重试') : '' });
         return;
       }
+      if (reason instanceof ReaderBootstrapError && reason.code === 'LOCATION_RESTORE_FAILED') {
+        dispatch({ type: 'error', requestId, error: translate('无法恢复上次的阅读位置。原进度已保留，请重试。'), canStartOver: true });
+        return;
+      }
       const bootstrapMessage = reason instanceof ReaderBootstrapError
         ? ({
             OFFLINE_UNAVAILABLE: '本机没有完整的原文件，请联网后重新打开。',
@@ -583,11 +592,19 @@ export function ReaderV5Page({ resourceId }: { resourceId: string }) {
     dispatch({ type: 'ready', requestId: state.requestId, bootstrap: next, preferences: candidate.preferences ?? state.preferences });
   }, [cancelSwitch, candidate, resourceId, state.preferences, state.requestId]);
 
+  const handlePdfViewChange = useCallback((settings: ReaderPreferences['pdf']) => dispatch({ type: 'pdf-view', settings }), []);
   const savePreferences = useCallback((preferences: ReaderPreferences) => {
     const bootstrap = state.bootstrap;
     if (!bootstrap) return false;
     try {
-      writeDeviceReaderPreferences(bootstrap.userId, preferences, comicBookScope(bootstrap), bootstrap.serverPreferences.settings);
+      // PDF geometry is local to this asset revision. Never leak a zoom or crop
+      // selected for one resource into the defaults for other books.
+      const defaults = bootstrap.readerType === 'pdf'
+        ? readDeviceReaderPreferences(bootstrap.userId, bootstrap.serverPreferences.settings) : null;
+      const global = defaults ? { ...preferences, pdf: defaults.pdf } : preferences;
+      if (!defaults || JSON.stringify(global) !== JSON.stringify(defaults)) {
+        writeDeviceReaderPreferences(bootstrap.userId, global, comicBookScope(bootstrap), bootstrap.serverPreferences.settings);
+      }
       dispatch({ type: 'preferences', preferences });
       setStorageError('');
       return true;
@@ -678,7 +695,8 @@ export function ReaderV5Page({ resourceId }: { resourceId: string }) {
     if (!bootstrap) return undefined;
     const refresh = () => dispatch({
       type: 'preferences',
-      preferences: publicationPreferences(bootstrap)
+      preferences: publicationPreferences(bootstrap),
+      preservePdf: bootstrap.readerType === 'pdf'
     });
     const handleStorage = (event: StorageEvent) => {
       if (event.key?.includes(READER_DEVICE_PREFERENCES_KEY)) refresh();
@@ -804,9 +822,10 @@ export function ReaderV5Page({ resourceId }: { resourceId: string }) {
           <AlertTriangle className="mx-auto text-amber-300" size={30} />
           <div className="mt-4 text-lg font-semibold"><I18nText>阅读器无法启动</I18nText></div>
           <p className="mt-2 text-sm text-slate-300">{state.error}</p>
-          <div className="mt-5 grid grid-cols-2 gap-2">
-            <button type="button" onClick={() => router.push('/library')} className="min-h-11 rounded-xl bg-white/10 px-3 text-sm"><I18nText>返回书库</I18nText></button>
-            <button type="button" onClick={() => setRetry((value) => value + 1)} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 text-sm"><RotateCcw size={16} /><I18nText>重试</I18nText></button>
+          <div className="reader-action-row mt-5 [--shuku-reader-accent:white] [--visual-reader-text-primary:white]">
+            <button type="button" onClick={() => router.push('/library')}><Library/><I18nText>返回书库</I18nText></button>
+            {state.canStartOver && <button type="button" onClick={() => router.replace(readerHref(resourceId, 1))}><BookOpen/><I18nText>从头阅读</I18nText></button>}
+            <button type="button" onClick={() => setRetry((value) => value + 1)}><RotateCcw/><I18nText>重试</I18nText></button>
           </div>
         </div>
       </div>
@@ -832,6 +851,8 @@ export function ReaderV5Page({ resourceId }: { resourceId: string }) {
               onResetPreferences={resetPreferences}
               onPositionChange={preparing ? ignore : saveLocation}
               onBack={() => bootstrap.offlineAuthorizationVersion !== undefined && !navigator.onLine ? window.location.assign(withBasePath('/offline')) : router.push('/books/' + bootstrap.book.id + '?resourceId=' + encodeURIComponent(bootstrap.resource.id))}
+              onPdfViewChange={handlePdfViewChange}
+              onStartOver={() => router.replace(readerHref(entry.resource.id, 1))}
               onRetry={() => { switched.current = null; setRetry((value) => value + 1); }}
               onSelectResource={selectResource}
               onIndexProgress={setIndexProgress}

@@ -136,24 +136,32 @@ internal fun ReaderBookmarkList(
     onRename: (String, String) -> Boolean,
     onRemove: (String) -> Unit,
     comicPage: Int? = null,
+    pdfPages: Map<String, Int> = emptyMap(),
+    pdfPage: Int? = null,
     action: @Composable () -> Unit,
 ) {
     val theme = WarmPageThemeValues
     var query by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<ReaderBookmark?>(null) }
     val locale = LocalResources.current.configuration.locales[0]
+    val searchable = tools != null || pdfPage != null || pdfPages.isNotEmpty()
     val rows = remember(tools, bookmarks) {
         bookmarks.map { it to tools?.bookmarkQuote(it.position.locator.canonicalJson).orEmpty() }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(theme.spacing.half)) {
-        if (tools != null) ReaderFindField(query, R.string.reader_notes_bookmark_filter, { query = it }, Modifier.weight(1f))
-        Box(if (tools == null) Modifier.fillMaxWidth() else Modifier.widthIn(max = 166.dp), contentAlignment = Alignment.Center) {
+        if (searchable) ReaderFindField(query,
+            if (pdfPage != null || pdfPages.isNotEmpty()) R.string.reader_pdf_bookmark_filter else R.string.reader_notes_bookmark_filter,
+            { query = it }, Modifier.weight(1f))
+        Box(if (!searchable) Modifier.fillMaxWidth() else Modifier.widthIn(max = 166.dp), contentAlignment = Alignment.Center) {
             action()
         }
     }
     val filtered = rows.filter { (bookmark, quote) ->
-        listOf(bookmark.label, bookmark.position.presentation.chapter?.title.orEmpty(), quote).any { it.contains(query.trim(), true) }
+        val page = pdfPages[bookmark.id]
+        val term = query.trim()
+        if (page != null) bookmark.label.contains(term, true) || (page + 1).toString().contains(term)
+        else listOf(bookmark.label, bookmark.position.presentation.chapter?.title.orEmpty(), quote).any { it.contains(term, true) }
     }
     val list = rememberLazyListState()
     LaunchedEffect(list) { snapshotFlow { query }.drop(1).collect { list.scrollToItem(0) } }
@@ -163,14 +171,20 @@ internal fun ReaderBookmarkList(
         }
         itemsIndexed(filtered, key = { _, item -> item.first.id }) { index, (bookmark, quote) ->
             val page = bookmark.comicPage?.pageIndex
-            val active = page != null && comicPage == page
+            val pdf = pdfPages[bookmark.id]
+            val active = (page != null && comicPage == page) || (pdf != null && pdfPage == pdf)
             val number = page?.let { stringResource(R.string.reader_comic_page, it + 1) }
-            val title = if (number != null) bookmark.comicName ?: number else bookmark.label
+                ?: pdf?.let { stringResource(R.string.reader_pdf_page, it + 1) }
+            val title = when {
+                page != null -> bookmark.comicName ?: number.orEmpty()
+                pdf != null && (bookmark.label.isBlank() || bookmark.label == (pdf + 1).toString()) -> number.orEmpty()
+                else -> bookmark.label
+            }
             Column(Modifier.fillMaxWidth().readerGroupSurface(index == 0, index == filtered.lastIndex, active)) {
                 if (index > 0) ReaderSettingDivider()
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Row(
-                        Modifier.weight(1f).clickable { onJump(bookmark.id) }.semantics { if (page != null) selected = active }
+                        Modifier.weight(1f).clickable { onJump(bookmark.id) }.semantics { if (number != null) selected = active }
                             .heightIn(min = Metrics.SettingRowHeight.dp).padding(theme.spacing.oneAndHalf),
                         horizontalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf),
                     ) {
@@ -192,7 +206,7 @@ internal fun ReaderBookmarkList(
                                 style = theme.typography.caption, color = theme.colors.textSecondary)
                         }
                     }
-                    if (tools != null || page != null) ReaderPanelIconButton(
+                    if (searchable || page != null) ReaderPanelIconButton(
                         stringResource(if (page != null) R.string.reader_comic_bookmark_rename else R.string.reader_notes_bookmark_rename), Icons.Default.Edit,
                     ) { editing = bookmark }
                     ReaderPanelIconButton(stringResource(R.string.reader_bookmark_remove), Icons.Default.Delete) {
@@ -207,7 +221,7 @@ internal fun ReaderBookmarkList(
         var name by remember(bookmark) { mutableStateOf(if (comic) bookmark.comicName.orEmpty() else bookmark.label) }
         var failed by remember { mutableStateOf(false) }
         ReaderActionSheet(stringResource(if (comic) R.string.reader_comic_bookmark_rename else R.string.reader_notes_bookmark_rename),
-            { editing = null }, if (comic) R.string.reader_bookmarks else R.string.reader_notes) {
+            { editing = null }, if (tools == null) R.string.reader_bookmarks else R.string.reader_notes) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
                 OutlinedTextField(name, { name = it; failed = false }, Modifier.fillMaxWidth(), singleLine = true, isError = failed,
                     label = { Text(stringResource(if (comic) R.string.reader_comic_bookmark_name else R.string.reader_notes_bookmark_label)) },

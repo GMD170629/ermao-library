@@ -1,11 +1,11 @@
-import { chromium, expect, test, type BrowserContext, type Page, type Route, type TestInfo } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page, type Route, type TestInfo } from '@playwright/test';
 import { TextReader, Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js';
 import type { Locator } from '@readium/shared';
 import type { ReaderPreferences } from '@shuku/reader-core';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
-import { installSpeechEngine, revealReaderControls, visibleReaderFrame as visibleReadiumFrame } from './reader-controls';
+import { installSpeechEngine, revealReaderControls, visibleReaderFrame as visibleReadiumFrame, withStandaloneReader } from './reader-controls';
 
 test.beforeEach(async ({ context, baseURL }) => {
   await context.addCookies([{ name: 'shuku_session', value: 'readium-e2e-session', domain: new URL(baseURL ?? 'http://127.0.0.1:3100').hostname, path: '/' }]);
@@ -1729,22 +1729,6 @@ test('standalone reader shows the annotation actions and opens the passage', asy
     expect(notes).toHaveLength(1);
   });
 });
-
-async function withStandaloneReader(context: BrowserContext, baseURL: string | undefined,
-  run: (app: BrowserContext, page: Page) => Promise<void>) {
-  const app = await chromium.launchPersistentContext('', {
-    channel: 'chrome', headless: true, baseURL, viewport: null, deviceScaleFactor: undefined, isMobile: false, hasTouch: true,
-    ignoreDefaultArgs: ['about:blank'], args: ['--window-size=390,844', '--app=' + new URL('/manifest.webmanifest', baseURL).href]
-  });
-  try {
-    await app.addCookies(await context.cookies());
-    const page = app.pages()[0]!;
-    expect(await page.evaluate(() => matchMedia('(display-mode: standalone)').matches)).toBe(true);
-    await run(app, page);
-  } finally {
-    await app.close();
-  }
-}
 
 async function verifyStandaloneReader(context: BrowserContext, page: Page, testInfo: TestInfo) {
   const input = await context.newCDPSession(page);

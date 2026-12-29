@@ -1,12 +1,12 @@
 import { ReaderBookmarkSession } from './bookmark-session';
-import { parseReaderBookmarks, readBookmarkState, type ComicBookmarkResolver, type ReaderBookmark, type ReaderBookmarkState, type RemoteReaderBookmarks } from './bookmarks';
+import { parseReaderBookmarks, readBookmarkState, type BookmarkPageResolver, type ReaderBookmark, type ReaderBookmarkState, type RemoteReaderBookmarks } from './bookmarks';
 
 export type BookmarkSyncStatus = 'saved' | 'pending' | 'offline' | 'failed' | 'storage-error';
 export type BookmarkSnapshot = { bookmarks: ReaderBookmark[]; status: BookmarkSyncStatus };
 type LocalRecord = { bookmarks: ReaderBookmark[]; pending: string | null; pendingIds?: string[] };
 type BookmarkPort = {
   read: () => string | null;
-  resolvePage?: ComicBookmarkResolver;
+  resolvePage?: BookmarkPageResolver;
   supported?: (item: ReaderBookmark) => boolean;
   write: (data: string) => void;
   fetch: (signal: AbortSignal) => Promise<RemoteReaderBookmarks>;

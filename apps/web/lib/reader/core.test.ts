@@ -94,11 +94,38 @@ test('normalizes a partial V6 preference snapshot and invalid current values', (
       zoom: 1.63,
       pageWidth: 1350,
       flow: 'paginated',
+      widePageMode: 'whole',
+      verticalPaging: false,
+      stripInset: 0,
+      stripGap: 0,
+      tapLayout: 'edges',
+      turnSeconds: 8,
+      scrollSpeed: 36,
+      brightness: 100,
+      contrast: 100,
+      whiteBalance: false,
+      sharpen: false,
+      descreen: false,
+      skipRead: false,
+      skipDuplicates: false,
+      trimMargins: false,
       coverSingle: false,
       pageGap: 0
     },
-    pdf: { zoom: 1.63, pageWidth: 1350, fit: 'page', flow: 'paged', rotation: 0, cropMargins: 'off' }
+    pdf: { zoom: 1.63, pageWidth: 1350, fit: 'page', flow: 'paged', lockHorizontal: false, paper: 'auto',
+      turnSeconds: 8, scrollSpeed: 36,
+      preserveColors: true, rotation: 0, cropMargins: 'off', cropLeft: 5, cropTop: 5, cropRight: 5, cropBottom: 5 }
   });
+});
+
+test('PDF timer and scrolling speed stay within the catalog bounds independently of comics', () => {
+  const result = normalizeReaderPreferences({
+    pdf: { turnSeconds: 180, scrollSpeed: 0 }, comic: { turnSeconds: 12, scrollSpeed: 55 }
+  });
+  assert.equal(result.pdf.turnSeconds, 120);
+  assert.equal(result.pdf.scrollSpeed, 5);
+  assert.equal(result.comic.turnSeconds, 12);
+  assert.equal(result.comic.scrollSpeed, 55);
 });
 
 test('preserves an explicitly saved PDF width fit preference', () => {
@@ -118,7 +145,7 @@ test('rejects unsupported preference fields and values', () => {
   assert.throws(() => normalizeReaderPreferences({ schemaVersion: 6, comic: { mode: 'double' } }), /preference fields/);
   assert.throws(() => normalizeReaderPreferences({ schemaVersion: 6, epub: { pageTurnAnimation: 'kindle' } }), /page-turn animation/);
   assert.throws(() => normalizeReaderPreferences({ schemaVersion: 6, comic: { flow: 'vertical' } }), /comic reader flow/);
-  assert.throws(() => normalizeReaderPreferences({ schemaVersion: 6, pdf: { flow: 'continuous' } }), /PDF reader flow/);
+  assert.throws(() => normalizeReaderPreferences({ schemaVersion: 6, pdf: { flow: 'scrolled' } }), /PDF reader flow/);
 });
 
 test('normalizes V6 display, theme, EPUB, comic, and PDF settings', () => {

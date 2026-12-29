@@ -11,7 +11,7 @@ struct IosReaderLaunchRequest: Identifiable, Equatable, Sendable {
     let resourceID: String
     let displayTitle: String
     let managedDownloadRecordID: String?
-    let initialTargetPayload: String?
+    var initialTargetPayload: String?
     var startSpeech: Bool
     var noteID: String?
 
@@ -55,7 +55,12 @@ struct IosReaderNavigationSnapshot: Codable {
 
     let units: [Unit]
     let comicPages: [ComicPage]
-    let pdfPageTitles: [String]
+    struct PdfPage: Codable {
+        let pageIndex: Int32
+        let title: String
+    }
+    // Index-less titles from older caches cannot identify a physical page.
+    let pdfPages: [PdfPage]?
     let pageCount: Int?
 }
 
@@ -89,13 +94,13 @@ final class IosReaderNavigationCache {
                     title: $0.title
                 )
             }
-        let pdfPageTitles = bootstrap.pdfPages.isEmpty
-            ? previous?.pdfPageTitles ?? []
-            : bootstrap.pdfPages.prefix(pdfPageLimit).map(\.title)
+        let pdfPages = bootstrap.pdfPages.prefix(pdfPageLimit).map {
+            IosReaderNavigationSnapshot.PdfPage(pageIndex: $0.pageIndex, title: $0.title)
+        }
         let snapshot = IosReaderNavigationSnapshot(
             units: units,
             comicPages: comicPages,
-            pdfPageTitles: pdfPageTitles,
+            pdfPages: pdfPages,
             pageCount: bootstrap.pageCount?.intValue ?? previous?.pageCount
         )
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
@@ -461,14 +466,36 @@ final class IosReaderComposition: ObservableObject {
             progressStore = IosNonBlockingReaderProgressStore()
             progressCoordination = nil
         }
+        let pdfEdition: String?
+        var pdfTextEdition: String?
+        if exactSourceFormat == .pdf {
+            let remote = source as? ErmaoShared.RemoteByteRangeReaderSource
+            guard let bytes = launchArtifact?.byteCount ?? remote?.expectedSizeBytes else {
+                throw IosReaderFailure(code: .corruptFile)
+            }
+            let modified = launchArtifact != nil
+                ? launchArtifact?.sourceModifiedAtMillis
+                : streamDescriptor?.source.sourceModifiedAtMillis?.int64Value
+            if let modified, let asset = launchArtifact?.assetID ?? source.assetId {
+                pdfTextEdition = ReaderMarks.shared.edition(assetId: asset, size: bytes, modifiedMillis: modified)
+            }
+            pdfEdition = Self.pdfLocalEdition(
+                bookID: request.bookID, resourceID: source.resourceId,
+                assetID: launchArtifact?.assetID ?? source.assetId, byteCount: bytes, modified: modified
+            )
+        } else {
+            pdfEdition = nil
+        }
         let preferencesStore = IosReaderPreferencesStore(
             serverIdentity: request.context.serverIdentity,
-            userID: request.context.userID
+            userID: request.context.userID,
+            pdfEdition: pdfEdition
         )
         let bookmarkStore = IosReaderBookmarkStore(
             serverIdentity: request.context.serverIdentity,
             userID: request.context.userID,
             resourceID: source.resourceId,
+            pdfEdition: pdfEdition,
             authorizationVersion: request.context.authorizationVersion
         )
         let bookmarkSyncPort = IosCompositionKt.createIosReaderBookmarkSyncPort(
@@ -608,16 +635,21 @@ final class IosReaderComposition: ObservableObject {
             return .comic(comic)
         }
         if exactSourceFormat == .pdf {
-            let pageTitleHints = if let onlineBootstrap, !onlineBootstrap.pdfPages.isEmpty {
-                onlineBootstrap.pdfPages.map(\.title)
-            } else {
-                cachedNavigation?.pdfPageTitles ?? []
+            let pageHints = onlineBootstrap?.pdfPages ?? (cachedNavigation?.pdfPages ?? []).compactMap { page in
+                guard page.pageIndex >= 0, !page.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+                return ErmaoShared.ReaderPdfPage(pageIndex: page.pageIndex, title: page.title)
             }
-            return .pdf(IosPdfReaderSession(
+            let pdf = IosPdfReaderSession(
                 resourceID: source.resourceId,
                 displayTitle: source.displayTitle,
                 pageCountHint: onlineBootstrap?.pageCount?.intValue ?? cachedNavigation?.pageCount,
-                pageTitleHints: pageTitleHints,
+                pageHints: pageHints,
+                textEdition: pdfTextEdition, noteAuthor: launchArtifact?.bookAuthor, initialNoteID: request.noteID,
+                speechSession: TtsSession(readerSessionId: UUID().uuidString, namespace: namespace,
+                                          bookId: request.bookID, resourceId: source.resourceId),
+                bookmarkStore: bookmarkStore,
+                bookmarkSyncPort: bookmarkSyncPort,
+                bookmarkSyncTarget: bookmarkSyncTarget,
                 preferences: preferencesStore.load(),
                 preferencesStore: preferencesStore,
                 remoteSource: source as? ErmaoShared.RemoteByteRangeReaderSource,
@@ -650,7 +682,17 @@ final class IosReaderComposition: ObservableObject {
                 bookID: request.bookID,
                 publishProgressUpdate: { ReaderProgressPresentationCenter.shared.publish($0) },
                 deviceIdentity: deviceIdentity
-            ))
+            )
+            pdf.speech?.onPlayback = { [weak self, weak pdf] in
+                guard let self, let pdf, let speech = pdf.speech else { return }
+                if speech.state == .playing || speech.state == .paused {
+                    listening?.speech?.stop()
+                    audio?.presentSpeech(speech, title: pdf.displayTitle)
+                } else if !speech.active {
+                    audio?.dismissSpeech(speech)
+                }
+            }
+            return .pdf(pdf)
         }
         let reader = IosReflowableReaderSession(
             resourceID: source.resourceId,
@@ -689,6 +731,17 @@ final class IosReaderComposition: ObservableObject {
             listening?.speech?.configure(preferences)
         }
         return .reflowable(reader)
+    }
+
+    /// One local key for the PDF viewport, bookmarks and pending edits. The wire target stays resource-scoped.
+    nonisolated static func pdfLocalEdition(
+        bookID: String?, resourceID: String, assetID: String?, byteCount: Int64, modified: Int64?
+    ) -> String {
+        let edition = ErmaoShared.PublicKt.pdfLocalEdition(
+            bookId: bookID, resourceId: resourceID, assetId: assetID, byteCount: byteCount,
+            modifiedAtMillis: modified.map { KotlinLong(longLong: $0) }
+        )
+        return SHA256.hash(data: Data(edition.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     private static func sharedSource(_ existing: IosManagedPublication) -> ErmaoShared.ReaderSource {
@@ -935,6 +988,11 @@ final class IosReaderBootstrapHost: ObservableObject {
                 throw CancellationError()
             }
             if case .failed(let code) = phase {
+                if case .pdf = session, code == .locationRestoreFailed {
+                    // Local files and online sessions share the same explicit recovery actions.
+                    state = .ready(session)
+                    return
+                }
                 await close(session)
                 throw IosReaderFailure(code: code)
             }
@@ -1228,15 +1286,24 @@ final class IosReaderBootstrapHost: ObservableObject {
         await retry()
     }
 
-    func retry() async {
+    func retry(fromFirstPage: Bool = false) async {
         guard !closed else { return }
-        if case .ready(.comic(let comic)) = state {
+        var next = localRequest ?? request
+        if fromFirstPage {
+            guard case .ready(.pdf(let pdf)) = state, pdf.phase == .failed(.locationRestoreFailed) else { return }
+            next.initialTargetPayload = ErmaoShared.PublicKt.encodeReaderLaunchTarget(target: ErmaoShared.ReaderNavigationTargetPdf(pageIndex: 0))
+        }
+        switch state {
+        case .ready(.comic(let comic)):
             state = .loading
             await close(.comic(comic))
-            guard !closed else { return }
+        case .ready(.pdf(let pdf)):
+            state = .loading
+            await close(.pdf(pdf))
+        default: state = .loading
         }
-        state = .loading
-        do { try await open(localRequest ?? request) }
+        guard !closed else { return }
+        do { try await open(next) }
         catch is CancellationError { await shutdown() }
         catch let failure as IosReaderFailure {
             if failure.code == .resourceMissing { await rebuildMissingArtifact() }
@@ -1331,7 +1398,8 @@ struct IosReaderBootstrapView: View {
                 case .comic(let value):
                     IosComicReaderView(session: value, onRetry: { Task { await host.retry() } }).id(value.resourceID)
                 case .pdf(let value):
-                    IosPdfReaderView(session: value, onRetry: { Task { await host.retry() } })
+                    IosPdfReaderView(session: value, onRetry: { Task { await host.retry() } },
+                                     onStart: { Task { await host.retry(fromFirstPage: true) } })
                 }
             case .failure(.comicArchiveEncrypted):
                 archiveUnlock

@@ -1,6 +1,7 @@
 <resources>
     <string name="reader_tts_title">听书</string>
     <string name="reader_tts_stop">结束听书</string>
+    <string name="reader_tts_pause">暂停听书</string>
     <string name="reader_tts_play">继续听书</string>
     <string name="reader_tts_cancel">取消准备听书</string>
     <string name="reader_tts_playing">正在朗读</string>

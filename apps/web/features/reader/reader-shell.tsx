@@ -1,15 +1,18 @@
 'use client';
 
 import {
+  effectivePdfPaper,
   readerPhysicalHorizontalPageTurn,
   type ReaderCapabilities,
   type ReaderKind,
   type ReaderPreferences
 } from '@shuku/reader-core';
+import { PdfPageFinder, PdfThumbnail, type PdfPageFinderProps, type PdfThumbnailRenderer } from './ui/pdf-page-finder';
+import { ReaderPagePreview } from './ui/reader-page-preview';
 import { ReaderPreferencesPanel } from './ui/reader-preferences-panel';
 
 import type { SpeechStatus } from './v3/reader-speech';
-import { Scan, ArrowLeftRight, Ellipsis, Timer, Menu, Headphones, Pause, WifiOff, BookOpen, BookImage, Bookmark, FileText, Highlighter, ChevronLeft, ChevronRight, Pencil, Search, ListTree, NotebookPen, Palette, Settings, Trash2, Undo2, X } from 'lucide-react';
+import { Scan, ScanText, Play, Square, ArrowLeftRight, Ellipsis, Timer, Menu, Headphones, Pause, WifiOff, BookOpen, BookImage, Bookmark, FileText, Highlighter, ChevronLeft, ChevronRight, Pencil, Search, ListTree, NotebookPen, Palette, Settings, Trash2, Undo2, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type SyntheticEvent } from 'react';
 import { cn } from '../../components/ui/cn';
 import { ResourceSelect } from '../../components/ui/resource-select';
@@ -32,9 +35,11 @@ import { LookupField, MatchStepper, SearchResults } from './ui/reader-lookup';
 import { QuoteDesigner } from './ui/reader-quote-designer';
 import { NoteEditor, SelectionToolbar } from './ui/reader-note-editor';
 import { ReaderNotes } from './ui/reader-notes';
+import { PdfPageText } from './ui/pdf-page-text';
+import { PageTextActions } from './ui/comic-text-tools';
 import { bookmarkExcerpt, type ReaderBookmark } from './v3/bookmarks';
 import type { ReaderInteractionPolicy } from './v3/adapters/reader-interaction';
-import { hasActiveTextSelection, isReaderControlTarget, isReaderKeyboardControlTarget, ReaderKeyboardNavigationController, readerKeyIntent, readerPinchZoom, comicTapIntent, readerPointerIntentInViewport, readerSwipeIntent, type ReaderInputIntent } from './v3/input-router';
+import { hasActiveTextSelection, isReaderControlTarget, isReaderKeyboardControlTarget, ReaderKeyboardNavigationController, readerKeyIntent, comicTapIntent, readerPointerIntentInViewport, readerSwipeIntent, type ReaderInputIntent } from './v3/input-router';
 import {
   MOBILE_READER_VIEWPORT_MAXIMUM,
   readerPageWidthSliderMaximum
@@ -43,6 +48,7 @@ import { I18nText } from '@/i18n/provider';
 import { useI18n as useAttributeI18n } from '@/i18n/provider';
 import { ReaderControlNavButton, ReaderSegmentedControl, ReaderSlider } from './ui/reader-control-primitives';
 import { ComicPageTools, type ComicPageTarget, type ComicTools } from './ui/comic-page-tools';
+import { pdfPageAtProgress } from './v3/direct-page-target';
 import { comicBookmarkRegion } from './v3/adapters/comic-locator';
 import { ComicImageFilters, comicImageFilter } from './ui/comic-image-filters';
 import { ComicPageGrid, ComicPreview } from './ui/comic-page-preview';
@@ -69,6 +75,8 @@ export type ReaderProgress = {
 };
 
 export type ReaderControls = {
+  pdfThumbnail?: PdfThumbnailRenderer;
+  pdfReturn?: { page: number; go: () => Promise<boolean> };
   zoomAt?: (x: number, y: number) => void;
   next: () => Promise<boolean>;
   prev: () => Promise<boolean>;
@@ -140,7 +148,16 @@ export type ReaderSettings = {
   comicPageGap: ReaderPreferences['comic']['pageGap'];
   pdfFit: PdfFit;
   pdfFlow: ReaderPreferences['pdf']['flow'];
+  pdfLockHorizontal: boolean;
+  pdfTurnSeconds: number;
+  pdfScrollSpeed: number;
+  pdfPaper: ReaderPreferences['pdf']['paper'];
+  pdfPreserveColors: boolean;
   pdfRotation: ReaderPreferences['pdf']['rotation'];
+  pdfCropLeft: number;
+  pdfCropTop: number;
+  pdfCropRight: number;
+  pdfCropBottom: number;
   pdfCropMargins: ReaderPreferences['pdf']['cropMargins'];
 };
 
@@ -158,7 +175,7 @@ type ReaderShellProps = {
   userId: string;
   offlineReady?: boolean;
   speechNotice?: string;
-  speech?: { status?: SpeechStatus; toggle: () => void };
+  speech?: { status?: SpeechStatus; toggle: () => void; pause: () => void; stop: () => void };
   readerType: ReaderKind;
   progress: ReaderProgress;
   progressExtra?: Record<string, unknown>;
@@ -179,7 +196,7 @@ type ReaderShellProps = {
   onRenameBookmark?: (id: string, label: string) => void;
   bookmarkActive?: boolean;
   currentBookmarkId?: string | null;
-  bookmarks?: Array<ReaderBookmark & { comicName?: string; comicIndex?: number }>;
+  bookmarks?: Array<ReaderBookmark & { pageName?: string; pageIndex?: number }>;
   comicTools?: ComicTools;
   bookmarkStatus?: BookmarkSyncStatus;
   onUndoBookmark?: () => void;
@@ -236,14 +253,16 @@ function numberFromExtra(value: unknown) {
 }
 
 function navigationItemKey(item: ReaderNavigationItem) {
-  return `${item.index}:${item.href ?? ''}:${item.title}`;
+  return item.navigationKey ?? `${item.index}:${item.href ?? ''}:${item.title}`;
 }
 
 function activeNavigationItem(readerType: ReaderKind, items: ReaderNavigationItem[], progress: ReaderProgress, progressExtra: Record<string, unknown>) {
-  if (readerType !== 'reflowable') {
-    const pageIndex = readerType === 'comic' ? progress.page - 1 : progress.page;
-    return items.find((item) => item.index === pageIndex) ?? null;
+  if (readerType === 'pdf') {
+    // Sparse outlines remain active until the next destination.
+    return items.reduce<ReaderNavigationItem | null>((active, item) =>
+      item.index <= progress.page && (!active || item.index > active.index) ? item : active, null);
   }
+  if (readerType === 'comic') return items.find((item) => item.index === progress.page - 1) ?? null;
   const navigationKey = typeof progressExtra.navigationKey === 'string'
     ? progressExtra.navigationKey
     : null;
@@ -309,11 +328,11 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
   const readerViewportRef = useRef<HTMLElement | null>(null);
   const panelRef = useRef<ReaderPanel | null>(null);
   const touchRef = useRef({ x: 0, y: 0, time: 0, singleTouch: false });
-  const pinchRef = useRef({ active: false, startDistance: 0, startZoom: 1, nextZoom: 1 });
   const suppressClickUntilRef = useRef(0);
   const backRequestAtRef = useRef(0);
   const progressJumpTimerRef = useRef<number | null>(null);
   const pendingProgressJumpRef = useRef<number | null>(null);
+  const scrubGesture = useRef<'idle' | 'dragging' | 'cancelled'>('idle');
   const readerDirectionRef = useRef<ComicDirection>('ltr');
   const interactionBlockedRef = useRef(interactionBlocked);
   const capabilitiesRef = useRef<ReaderCapabilities | null>(capabilities);
@@ -325,9 +344,11 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
   const [controlsVisible, setControlsVisible] = useState(false);
   const [panel, selectPanel] = useState<ReaderPanel | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const [detail, setDetail] = useState<ComfortPage | 'search'>();
+  const [detail, setDetail] = useState<ComfortPage | 'search' | 'ocr'>();
+  const [notesTab, setNotesTab] = useState<'bookmarks' | 'annotations'>('bookmarks');
   const panelTitle = panel === 'toc' ? i18nAttribute('目录') : panel === 'notes' ? i18nAttribute('笔记')
-    : panel === 'bookmarks' ? i18nAttribute('书签') : panel === 'appearance' ? i18nAttribute('外观')
+    : panel === 'bookmarks' ? (readerType === 'pdf' && notesTab === 'annotations' ? i18nAttribute('标注') : i18nAttribute('书签'))
+    : panel === 'appearance' ? i18nAttribute('外观')
     : panel === 'settings' ? i18nAttribute('设置') : undefined;
   const backLabel = panel === 'settings' ? i18nAttribute('返回阅读设置') : undefined;
   const closeDetail = () => setDetail(undefined);
@@ -337,9 +358,10 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
     setDetail(undefined);
     setRename(null);
     if (!next) setExpanded(false);
+    else if (next === 'toc' && readerType === 'pdf' &&
+      (!resourceNavigation?.pages.length || window.innerHeight < 520)) setExpanded(true);
     selectPanel(next);
   }
-  const [notesTab, setNotesTab] = useState<'bookmarks' | 'annotations'>('bookmarks');
   const [bookmarkSearch, setBookmarkSearch] = useState('');
   const [rename, setRename] = useState<{ id: string; label: string } | null>(null);
   function openSearch() {
@@ -357,15 +379,17 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
   const wakeLockSupported = wakeLockPort !== null;
   const navItems = navigationItems ?? [];
   const orderedBookmarks = [...bookmarks].sort((left, right) => (
-    left.position.presentation.displayPercent - right.position.presentation.displayPercent
+    (readerType === 'pdf' ? (left.pageIndex ?? Infinity) - (right.pageIndex ?? Infinity)
+      : left.position.presentation.displayPercent - right.position.presentation.displayPercent)
     || left.createdAt.localeCompare(right.createdAt)
   ));
   const [scrubTip, setScrubTip] = useState<{ left: number; top: number; value: number } | null>(null);
-  const bookmarkPanel = readerType === 'comic' ? 'bookmarks' : 'notes';
-  const bookmarkTabLabel = readerType === 'comic' ? i18nAttribute("书签") : i18nAttribute("笔记");
+  const bookmarkPanel = readerType === 'reflowable' ? 'notes' : 'bookmarks';
+  const bookmarkTabLabel = readerType === 'reflowable' ? i18nAttribute("笔记") : i18nAttribute("书签");
   const [progressScrubPercent, setProgressScrubPercent] = useState<number | null>(null);
-  const visibleBookmarks = bookmarkSearch && textTools ? orderedBookmarks.filter((bookmark) =>
-    [bookmark.label, bookmark.comicName, bookmarkExcerpt(bookmark), bookmark.position.presentation.chapter?.title].some((part) =>
+  const visibleBookmarks = bookmarkSearch && (textTools || readerType === 'pdf') ? orderedBookmarks.filter((bookmark) =>
+    (readerType === 'pdf' ? [bookmark.label, bookmark.pageName]
+      : [bookmark.label, bookmark.pageName, bookmarkExcerpt(bookmark), bookmark.position.presentation.chapter?.title]).some((part) =>
       part?.toLocaleLowerCase().includes(bookmarkSearch.trim().toLocaleLowerCase()))) : orderedBookmarks;
   const dark = isDarkReaderTheme(settings.theme);
   const themeSurface = readerType === 'reflowable' ? readerTextSurface(settings.theme, settings.personal) : readerThemeSurfaces[settings.theme];
@@ -383,9 +407,13 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
     ? chapterNavigationItems[currentNavigationIndex + 1] ?? null
     : null;
   const currentNavigationLabel = readerType === 'comic' ? null : currentNavigationItem?.title ?? null;
-  const pageLabel = progress.total
-    ? i18nAttribute('第 {value0} 页 / 共 {value1} 页', { value0: formatNumber(progress.page), value1: formatNumber(progress.total) })
-    : i18nAttribute('第 {value0} 页', { value0: formatNumber(progress.page) });
+  const pageText = (page: number) => progress.total
+    ? i18nAttribute('第 {value0} 页 / 共 {value1} 页', { value0: formatNumber(page), value1: formatNumber(progress.total) })
+    : i18nAttribute('第 {value0} 页', { value0: formatNumber(page) });
+  const pageLabel = pageText(progress.page);
+  const pdfTotal = readerType === 'pdf' ? progress.total : null;
+  const sliderPercent = scrubTip?.value ?? progressScrubPercent ?? (pdfTotal ? progress.percent : clampPercent(progress.percent));
+  const targetPage = pdfTotal ? pdfPageAtProgress(sliderPercent / 100, pdfTotal) : null;
   const guideLabel = !guide?.count ? i18nAttribute('逐格阅读') : [
     i18nAttribute('第 {value0} 页', { value0: formatNumber(guide.page + 1) }),
     guide.count === 1 ? i18nAttribute('整页') : i18nAttribute('第 {value0} / {value1} 格', {
@@ -417,7 +445,7 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
             ? (remainingLabel ?? percentLabel)
             : positionLabel;
   const clockLabel = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(clockTime);
-  const progressDetail = readerType === 'comic' ? pageLabel
+  const progressDetail = readerType === 'comic' || (readerType === 'pdf' && !currentNavigationLabel) ? pageLabel
     : [currentNavigationLabel, locationLabel, selectedProgressLabel].filter(Boolean).join(' · ');
   const readerDirection: ComicDirection = readingDirection ?? (readerType === 'comic' ? settings.comicDirection : 'ltr');
   const leftDirection = readerPhysicalHorizontalPageTurn('left', readerDirection);
@@ -430,17 +458,22 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
   const leftChapterLabel = leftDirection === 'previous' ? previousChapterLabel : nextChapterLabel;
   const rightChapterLabel = rightDirection === 'previous' ? previousChapterLabel : nextChapterLabel;
   const zoomedPannable = readerType === 'pdf'
-    ? settings.pdfZoom > 1
+    ? settings.pdfZoom > 1 || settings.pdfFlow === 'continuous' || settings.pdfLockHorizontal
     : readerType === 'comic' && settings.comicZoom > 1;
   const scrolled = readerType === 'reflowable'
     ? settings.ebookFlow === 'scrolled' || settings.writingMode === 'vertical'
-    : readerType === 'comic' && !guide && settings.comicFlow === 'scrolled';
+    : readerType === 'pdf' ? settings.pdfFlow === 'continuous'
+      : readerType === 'comic' && !guide && settings.comicFlow === 'scrolled';
   const showStatus = settings.progressStyle !== 'hidden' || settings.showClock
     || Boolean(textTools && (settings.comfort.showTitle || settings.comfort.showChapter));
+  const pdfReader = textTools && 'hasPageText' in textTools.reader ? textTools.reader : undefined;
+  const listening = pdfReader && speech && (speech.status === 'playing' || speech.status === 'paused') ? speech : undefined;
   const comfort = useReadingComfort({
-    resume: guide ? undefined : resumeAuto, adapter: textTools?.reader, comic: guide ? undefined : comicTools?.reader, suppressClick: suppressClickUntilRef, controls, settings, dismiss: enterImmersive,
-    speaking: speech?.status === 'playing' || speech?.status === 'starting',
-    blocked: Boolean(guide || panel || detail || comicTarget || (comicTools && controlsVisible) || interactionBlocked || actions.selection || actions.draft || actions.picture || journey?.footnote),
+    resume: guide ? undefined : resumeAuto, adapter: textTools && !('hasPageText' in textTools.reader) ? textTools.reader : undefined,
+    fixed: guide ? undefined : pdfReader ?? comicTools?.reader, pdf: Boolean(pdfReader),
+    suppressClick: suppressClickUntilRef, controls, settings, dismiss: enterImmersive,
+    speaking: speech?.status === 'playing' || speech?.status === 'starting' || Boolean(listening),
+    blocked: Boolean(guide || panel || detail || comicTarget || ((comicTools || pdfReader) && controlsVisible) || interactionBlocked || actions.selection || actions.draft || actions.picture || actions.lookup || journey?.footnote),
     action: (action) => {
       if (isInteractionBlocked() || action === 'none') return;
       if (action === 'next' || action === 'previous') { void goByIntent(action); return; }
@@ -455,6 +488,7 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
   });
   const autoBar = Boolean((textTools || comicTools) && comfort.auto !== 'off' && !comfort.speaking && !comfort.image
     && !actions.picture && !actions.selection && !actions.draft && !journey?.footnote);
+  const speechBar = listening && !actions.lookup && !actions.selection && !actions.draft && !actions.picture ? listening : undefined;
   const supportsTextAnnotations = Boolean(textTools);
   const customPanel = readerType === 'reflowable' && themeSurface !== readerThemeSurfaces[settings.theme];
   const panelBackground = customPanel ? themeSurface.panel : themeSurface.background;
@@ -466,7 +500,7 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
   const pageWidthMaximum = readerPageWidthSliderMaximum(readerViewportWidth);
   const mobilePageWidth = readerViewportWidth <= MOBILE_READER_VIEWPORT_MAXIMUM;
   panelRef.current = panel;
-  interactionBlockedRef.current = interactionBlocked || Boolean(comfort.image || detail);
+  interactionBlockedRef.current = interactionBlocked || Boolean(comfort.image || detail || actions.lookup);
   capabilitiesRef.current = capabilities;
   settingsRef.current = settings;
 
@@ -517,6 +551,7 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
   }
 
   function enterImmersive() {
+    if (pdfTotal && scrubGesture.current !== 'idle') cancelScrub();
     setControlsVisibility(false);
     setPanel(null);
   }
@@ -552,24 +587,28 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
 
   function toggleBookmark(dismissPanel = true) {
     if (!canBookmark || !onToggleBookmark) return;
-    if (!onToggleBookmark()) return;
+    if (!onToggleBookmark()) {
+      setBookmarkNotice({ failed: true, text: i18nAttribute('保存书签失败') });
+      return;
+    }
     if (dismissPanel) dismissPanelWithoutFocusRestore();
     setBookmarkNotice({ text: bookmarkActive ? i18nAttribute('已移除当前书签') : i18nAttribute('已添加当前书签') });
     keepControlsOpen();
   }
 
-  async function jumpToBookmark(bookmark: ReaderBookmark & { comicIndex?: number }) {
+  async function jumpToBookmark(bookmark: ReaderBookmark & { pageIndex?: number }) {
     if (!onJumpBookmark) return;
     if (await onJumpBookmark(bookmark) === false) {
       setBookmarkNotice({ failed: true, text: i18nAttribute('无法打开这条书签，已保留当前阅读位置。') });
       return;
     }
     setBookmarkNotice(null);
-    if (textTools) { actions.endMatch(); enterImmersive(); return; }
+    if (textTools) actions.endMatch();
+    if (journey) { enterImmersive(); return; }
     closePanel();
     keepControlsOpen();
     const area = comicBookmarkRegion(bookmark.position);
-    if (comicTools && area && bookmark.comicIndex !== undefined) setComicTarget({ mode: 'focus', index: bookmark.comicIndex, area });
+    if (comicTools && area && bookmark.pageIndex !== undefined) setComicTarget({ mode: 'focus', index: bookmark.pageIndex, area });
   }
 
   function toggleControls() {
@@ -578,7 +617,7 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
   }
 
   function toggleGuide(x?: number, y?: number) {
-    cancelComicTap();
+    cancelPageTap();
     if (!comicTools?.reader.setGuided(!guide, x, y)) return;
     comfort.stop();
     setComicTarget(null);
@@ -646,7 +685,7 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
     const value = pendingProgressJumpRef.current;
     clearPendingProgressJump();
     if (value === null) return;
-    if (readerType === 'comic') setProgressScrubPercent(null);
+    if (readerType === 'comic' || readerType === 'pdf') setProgressScrubPercent(null);
     void controlsRef.current?.jumpToProgress(value);
   }
 
@@ -663,25 +702,25 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
   }
   handleInputIntentRef.current = handleInputIntent;
 
-  const pendingComicTap = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
-  function cancelComicTap() {
-    if (pendingComicTap.current) clearTimeout(pendingComicTap.current.timer);
-    pendingComicTap.current = null;
+  const pendingPageTap = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  function cancelPageTap() {
+    if (pendingPageTap.current) clearTimeout(pendingPageTap.current.timer);
+    pendingPageTap.current = null;
   }
-  useEffect(() => () => cancelComicTap(), [panel, progress.page]);
+  useEffect(() => () => cancelPageTap(), [panel, progress.page]);
   function handleReaderTap(clientX: number, clientY: number) {
-    const previous = pendingComicTap.current;
-    if (readerType === 'comic' && !guide && controlsRef.current?.zoomAt) {
-      cancelComicTap();
+    const previous = pendingPageTap.current;
+    if ((readerType === 'comic' || readerType === 'pdf') && !guide && controlsRef.current?.zoomAt) {
+      cancelPageTap();
       if (previous && Math.hypot(clientX - previous.x, clientY - previous.y) <= 36) {
         if (comicTools?.doubleTap) toggleGuide(clientX, clientY);
         else controlsRef.current.zoomAt(clientX, clientY);
         return;
       }
-      pendingComicTap.current = {
+      pendingPageTap.current = {
         x: clientX, y: clientY,
         timer: setTimeout(() => {
-          pendingComicTap.current = null;
+          pendingPageTap.current = null;
           invokeReaderTap(clientX, clientY);
         }, 260)
       };
@@ -726,11 +765,11 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
   }, []);
 
   useEffect(() => {
-    if (progressScrubPercent === null) return;
+    if (readerType === 'pdf' || progressScrubPercent === null) return;
     if (Math.abs(clampPercent(progress.percent) - progressScrubPercent) <= 1) {
       setProgressScrubPercent(null);
     }
-  }, [progress.percent, progressScrubPercent]);
+  }, [progress.percent, progressScrubPercent, readerType]);
 
   useEffect(() => {
     const keyboardNavigation = keyboardNavigationRef.current;
@@ -788,7 +827,7 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
       x = event.clientX;
       y = event.clientY;
       timer = window.setTimeout(() => {
-        cancelComicTap();
+        cancelPageTap();
         touchRef.current.singleTouch = false;
         suppressClickUntilRef.current = Date.now() + 700;
         setComicTarget({ mode: 'tools', index });
@@ -868,7 +907,7 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
 
   async function jumpToPercent(value: number, debounce = false) {
     if (capabilitiesRef.current?.canJumpToProgress === false) return;
-    const nextValue = clampPercent(value);
+    const nextValue = readerType === 'pdf' ? Math.max(0, Math.min(100, value)) : clampPercent(value);
     if (!debounce) {
       clearPendingProgressJump();
       setProgressScrubPercent(null);
@@ -883,8 +922,14 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
     progressJumpTimerRef.current = window.setTimeout(flushPendingProgressJump, progressJumpDebounceMs);
   }
 
+  async function jumpByIndex(index: number) {
+    if (capabilitiesRef.current?.canJumpToIndex === false) return false;
+    return controlsRef.current?.jumpToIndex?.(index) ?? false;
+  }
+
   async function navigateToItem(item: ReaderNavigationItem, dismissPanel: boolean) {
-    if (currentNavigationItem && navigationItemKey(item) === navigationItemKey(currentNavigationItem)) {
+    if (readerType === 'pdf' ? progress.page === item.index
+      : currentNavigationItem && navigationItemKey(item) === navigationItemKey(currentNavigationItem)) {
       if (dismissPanel) closePanel();
       keepControlsOpen();
       return;
@@ -895,8 +940,8 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
       accepted = false;
     } else if (readerType === 'reflowable' && item.href && capabilitiesRef.current?.canJumpToHref !== false && activeControls?.jumpToHref) {
       accepted = await activeControls.jumpToHref(item.href);
-    } else if (capabilitiesRef.current?.canJumpToIndex !== false && activeControls?.jumpToIndex) {
-      accepted = await activeControls.jumpToIndex(item.index);
+    } else {
+      accepted = await jumpByIndex(item.index);
     }
     if (dismissPanel && accepted) closePanel();
     keepControlsOpen();
@@ -922,6 +967,13 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
     if (chapter) await navigateToItem(chapter, false);
   }
 
+  function cancelScrub(held = false) {
+    scrubGesture.current = held ? 'cancelled' : 'idle';
+    setScrubTip(null);
+    clearPendingProgressJump();
+    if (pdfTotal) setProgressScrubPercent(null);
+  }
+
   function progressSlider(layout: string) {
     function preview(input: HTMLInputElement) {
       const { left, width, top } = input.getBoundingClientRect();
@@ -929,23 +981,44 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
       setScrubTip({ left: left + 8 + (width - 16) * value / 100, top, value });
     }
     function finish() {
+      const cancelled = scrubGesture.current === 'cancelled';
+      scrubGesture.current = 'idle';
       setScrubTip(null);
-      flushPendingProgressJump();
+      if (!cancelled) flushPendingProgressJump();
     }
     return <div className={cn("relative flex items-center", layout)}>
       <ReaderSlider
         aria-label={i18nAttribute("阅读进度")}
         min={0} max={100} step={0.1}
-        value={scrubTip?.value ?? progressScrubPercent ?? clampPercent(progress.percent)}
-        disabled={!controls || capabilities?.canJumpToProgress === false}
+        value={sliderPercent}
+        aria-valuetext={targetPage ? pageText(targetPage) : undefined}
+        disabled={!controls || capabilities?.canJumpToProgress === false || pdfTotal === 1}
+        onKeyDown={(event) => {
+          if (pdfTotal && scrubGesture.current !== 'idle') {
+            event.preventDefault();
+            event.stopPropagation();
+            if (event.key === 'Escape') cancelScrub(true);
+            return;
+          }
+          if (!pdfTotal || !targetPage || pdfTotal <= 1) return;
+          const delta = event.key === 'ArrowRight' || event.key === 'ArrowUp' ? 1
+            : event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? -1 : 0;
+          if (!delta) return;
+          event.preventDefault();
+          void jumpToPercent((targetPage - 1 + delta) * 100 / (pdfTotal - 1), true);
+          keepControlsOpen();
+        }}
         onPointerDown={(event) => {
           if (!event.isPrimary || event.button !== 0) return;
+          clearPendingProgressJump();
+          scrubGesture.current = 'dragging';
           event.currentTarget.setPointerCapture(event.pointerId);
           preview(event.currentTarget);
           keepControlsOpen();
         }}
         onChange={(event) => {
-          if (scrubTip) {
+          if (scrubGesture.current === 'cancelled') return;
+          if (scrubGesture.current === 'dragging') {
             preview(event.currentTarget);
             clearPendingProgressJump();
             pendingProgressJumpRef.current = event.currentTarget.valueAsNumber;
@@ -954,14 +1027,59 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
           }
           keepControlsOpen();
         }}
-        onPointerUp={finish}
-        onPointerCancel={() => { setScrubTip(null); clearPendingProgressJump(); }}
-        onLostPointerCapture={finish}
-        onBlur={finish}
+        onPointerUp={event => { if (event.isPrimary) finish(); }}
+        onPointerCancel={event => { if (event.isPrimary) cancelScrub(); }}
+        onLostPointerCapture={event => { if (event.isPrimary && scrubGesture.current !== 'idle') cancelScrub(); }}
+        onBlur={() => { if (scrubGesture.current !== 'idle') cancelScrub(true); else finish(); }}
         className="h-full w-full"
       />
     </div>;
   }
+
+  const thumbnailVersion = [settings.pdfRotation, effectivePdfPaper(settings.pdfPaper, settings.theme),
+    settings.pdfPreserveColors].join('/');
+  const pdfFinder = panel === 'toc' && pdfTotal && controls?.pdfThumbnail ? {
+    current: progress.page, total: pdfTotal, render: controls.pdfThumbnail, jump: jumpByIndex,
+    thumbnailVersion, expand: () => setExpanded(true),
+    close: () => { closePanel(); keepControlsOpen(); }
+  } : undefined;
+  const pdfReturn = controls?.pdfReturn;
+  function returnToPage(compact = false) {
+    if (!pdfReturn || pdfReturn.page === progress.page) return null;
+    const label = i18nAttribute('返回第 {value0} 页', { value0: formatNumber(pdfReturn.page) });
+    return <button type="button" title={label} aria-label={label}
+      className={cn('inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-full text-sm font-medium hover:bg-current/5',
+        compact ? 'size-11' : 'shuku-reader-accent-text px-3')}
+      onClick={async () => {
+        if (await pdfReturn.go()) { actions.endMatch(); closePanel(); keepControlsOpen(); }
+      }}>
+      <Undo2 size={compact ? 18 : 17} aria-hidden="true"/>{!compact && label}
+    </button>;
+  }
+
+  const showNoticeInBookmarks = readerType === 'pdf' && panel === 'bookmarks' && notesTab === 'bookmarks';
+  const quickNotice = speechNotice || bookmarkNotice || (quickReturn && !panel) ? (
+        <div role="status" data-reader-control="true" onClick={stopControlEvent}
+          className={cn("shuku-reader-control-border pointer-events-auto mx-auto flex min-h-11 w-fit max-w-[92%] items-center gap-2 rounded-full border bg-[var(--shuku-reading-paper)] px-4 text-sm",
+            !showNoticeInBookmarks && "absolute inset-x-0 z-50 shadow-lg")}
+          style={showNoticeInBookmarks ? undefined : { bottom: 'calc(6rem + var(--shuku-safe-area-bottom))' }}>
+          {speechNotice || (bookmarkNotice
+            ? (bookmarkSaveFailed ? i18nAttribute('书签没有保存到本机') : bookmarkNotice.text)
+            : i18nAttribute('返回原位置'))}
+          {!speechNotice && bookmarkNotice && !bookmarkNotice.failed && onUndoBookmark ? (
+            <button type="button" className={noticeActionClass}
+              aria-label={i18nAttribute('撤销')} title={i18nAttribute('撤销')}
+              onClick={() => { onUndoBookmark(); setBookmarkNotice(null); }}><Undo2 size={19} aria-hidden="true" /></button>
+          ) : !speechNotice && !bookmarkNotice && journey && quickReturn ? (
+            <button type="button" className={noticeActionClass} disabled={journey.state.pending}
+              aria-label={i18nAttribute('返回原位置')} title={i18nAttribute('返回原位置')}
+              onClick={() => {
+                journey.dismissReturn(quickReturn);
+                void journey.move('jump', { type: 'go-to-position', position: quickReturn.position });
+              }}><Undo2 size={19} aria-hidden="true" /></button>
+          ) : null}
+        </div>
+      ) : null;
 
   const autoButton = <button type="button" className="flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-current/5"
     aria-label={i18nAttribute('自动阅读')} onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setDetail('auto'); }}>
@@ -986,7 +1104,7 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
         backgroundColor: guide ? '#000' : themeSurface.background,
         '--shuku-reader-surface': guide ? '#000' : themeSurface.background,
         '--comic-image-filter': readerType === 'comic' ? comicImageFilter(settings, filterId) : undefined,
-        ...(autoBar ? { '--reader-footer-height': '3.25rem' } : {}),
+        ...(autoBar || speechBar ? { '--reader-footer-height': '3.25rem' } : {}),
         '--reader-action-surface': panelBackground,
         '--shuku-reading-paper': themeSurface.background,
         '--shuku-paper-text': themeSurface.color,
@@ -1002,10 +1120,15 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
       } as CSSProperties}
     >
       {readerType === 'reflowable' && <PaperLayer {...pagePaper} />}
-      {scrubTip && <span role="tooltip"
+      {scrubTip && targetPage && controls?.pdfThumbnail ? (
+        <ReaderPagePreview kind="pdf" page={targetPage}>
+          <PdfThumbnail key={thumbnailVersion + targetPage} page={targetPage} render={controls.pdfThumbnail} scrub/>
+        </ReaderPagePreview>
+      ) : scrubTip && <span role="tooltip"
         className="shuku-reader-control-border pointer-events-none absolute z-50 -translate-x-1/2 -translate-y-full rounded-lg border px-2.5 py-1 text-sm font-semibold tabular-nums"
         style={{ left: scrubTip.left, top: scrubTip.top - 8, background: 'var(--visual-reader-canvas)', color: 'var(--visual-reader-text-primary)' }}>
-        {Math.round(scrubTip.value).toLocaleString(locale)}%
+        {targetPage ? i18nAttribute('第 {value0} 页', { value0: formatNumber(targetPage) })
+          : Math.round(scrubTip.value).toLocaleString(locale) + '%'}
       </span>}
       {readerType === 'comic' && <ComicImageFilters settings={settings} id={filterId} />}
       {comicTarget && comicTools && progress.total != null && <ComicPageTools tools={comicTools} target={comicTarget}
@@ -1023,24 +1146,13 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
       }}
       onTouchStart={(event) => {
         if (isInteractionBlocked() || shouldIgnoreReaderInteraction(event.target)) return;
-        if (readerType === 'comic' && comfort.pauseTouch.current) {
+        if ((comicTools || pdfReader) && comfort.pauseTouch.current) {
           comfort.pauseTouch.current = false;
           touchRef.current.singleTouch = false;
           return;
         }
-        if (readerType === 'pdf' && event.touches.length === 2) {
-          touchRef.current.singleTouch = false;
-          const [first, second] = [event.touches[0], event.touches[1]];
-          pinchRef.current = {
-            active: true,
-            startDistance: Math.hypot(second.clientX - first.clientX, second.clientY - first.clientY),
-            startZoom: settings.pdfZoom,
-            nextZoom: settings.pdfZoom
-          };
-          return;
-        }
         if (event.touches.length !== 1) {
-          cancelComicTap();
+          cancelPageTap();
           touchRef.current.singleTouch = false;
           return;
         }
@@ -1050,23 +1162,9 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
       }}
       onTouchMove={(event) => {
         if (event.touches.length !== 1) touchRef.current.singleTouch = false;
-        if (isInteractionBlocked() || readerType !== 'pdf' || !pinchRef.current.active || event.touches.length < 2) return;
-        const [first, second] = [event.touches[0], event.touches[1]];
-        const distance = Math.hypot(second.clientX - first.clientX, second.clientY - first.clientY);
-        pinchRef.current.nextZoom = readerPinchZoom(pinchRef.current.startZoom, pinchRef.current.startDistance, distance);
-        event.preventDefault();
-        event.stopPropagation();
       }}
       onTouchEnd={(event) => {
         if (isInteractionBlocked() || shouldIgnoreReaderInteraction(event.target)) return;
-        if (readerType === 'pdf' && pinchRef.current.active) {
-          if (event.touches.length >= 2) return;
-          const nextZoom = Number(pinchRef.current.nextZoom.toFixed(2));
-          pinchRef.current.active = false;
-          suppressClickUntilRef.current = Date.now() + 450;
-          updateSettings({ pdfZoom: nextZoom });
-          return;
-        }
         if (!touchRef.current.singleTouch) {
           suppressClickUntilRef.current = Date.now() + 450;
           return;
@@ -1093,7 +1191,6 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
         }
       }}
       onTouchCancel={() => {
-        pinchRef.current = { active: false, startDistance: 0, startZoom: settings.pdfZoom, nextZoom: settings.pdfZoom };
         touchRef.current = { x: 0, y: 0, time: 0, singleTouch: false };
         suppressClickUntilRef.current = Date.now() + 450;
       }}
@@ -1107,7 +1204,7 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
         ref={readerViewportRef}
         className="min-h-0 flex-1 w-full overflow-hidden"
         data-reader-viewport="stable"
-        style={comicTools && autoBar ? { paddingBottom: 'calc(var(--reader-footer-height) + var(--shuku-safe-area-bottom))' } : undefined}
+        style={((comicTools || pdfReader) && autoBar) || speechBar ? { paddingBottom: 'calc(var(--reader-footer-height) + var(--shuku-safe-area-bottom))' } : undefined}
         aria-hidden={panel ? true : undefined}
         {...inertWhen(Boolean(panel) && readerType !== 'reflowable')}
       >
@@ -1120,13 +1217,14 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
       {rename && <ReaderActionSheet kind="rename" title={i18nAttribute('重命名书签')} parent={panelTitle} close={() => setRename(null)}>
         <form className="flex flex-col gap-4 overflow-auto p-4 sm:p-5" data-pwa-scroll="true" onSubmit={(event) => {
           event.preventDefault();
-          if (!rename.label.trim()) return;
+          if (!rename.label.trim() || Array.from(rename.label.trim()).length > 500) return;
           onRenameBookmark?.(rename.id, rename.label.trim());
+          setBookmarkNotice(null);
           setRename(null);
         }}>
           <input data-reader-focus type="text" className="shuku-reader-control-border h-11 shrink-0 rounded-xl border bg-transparent px-3"
             aria-label={i18nAttribute('书签名称')} placeholder={i18nAttribute('请输入书签名称')} value={rename.label} onChange={(event) => setRename({ ...rename, label: event.target.value })}/>
-          <button type="submit" disabled={!rename.label.trim()} className="shuku-reader-accent-solid min-h-11 rounded-xl text-sm disabled:opacity-50">{i18nAttribute('保存')}</button>
+          <button type="submit" disabled={!rename.label.trim() || Array.from(rename.label.trim()).length > 500} className="shuku-reader-accent-solid min-h-11 rounded-xl text-sm disabled:opacity-50">{i18nAttribute('保存')}</button>
         </form>
       </ReaderActionSheet>}
       {detail === 'devices' && <ReaderActionSheet kind="devices" title={i18nAttribute('同步阅读设置')} parent={panelTitle} backLabel={backLabel}
@@ -1140,9 +1238,17 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
             const flow = scrolling ? 'scrolled' : 'paginated';
             if (comicTools) {
               updateSettings({ comicFlow: flow, comicTurnSeconds: seconds, comicScrollSpeed: speed });
+            } else if (pdfReader) {
+              updateSettings({ pdfFlow: scrolling ? 'continuous' : 'paged', pdfTurnSeconds: seconds, pdfScrollSpeed: speed });
             } else if (settings.ebookFlow !== flow) updateSettings({ ebookFlow: flow });
             comfort.start(scrolling, seconds, speed);
           }}/>
+        </div>
+      </ReaderActionSheet>}
+      {detail === 'ocr' && pdfReader && <PdfPageText key={progress.page} reader={pdfReader} page={progress.page} close={closeDetail} />}
+      {actions.lookup && pdfReader && <ReaderActionSheet kind="lookup" title={i18nAttribute('查词与翻译')} close={() => actions.setLookup(null)}>
+        <div data-pwa-scroll="true" className="min-h-0 overflow-auto overscroll-contain p-4 text-sm sm:p-5">
+          <PageTextActions selected={actions.lookup}/>
         </div>
       </ReaderActionSheet>}
       {detail === 'search' && textTools && <ReaderActionSheet kind="search" title={i18nAttribute('搜索本书')}
@@ -1151,7 +1257,7 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
         <SearchResults tools={textTools} actions={actions} dark={dark}/>
       </ReaderActionSheet>}
       {comfort.image && <ReaderIllustration src={comfort.image} close={comfort.closeImage}/>}
-      {textTools && !controlsVisible && !comfort.image && !actions.selection && !actions.draft && !journey?.footnote && <>
+      {journey && !controlsVisible && !comfort.image && !actions.selection && !actions.draft && !journey?.footnote && <>
         {settings.comfort.zones.length > 0 && !settings.comfort.zones.includes('menu') &&
           <button type="button" data-reader-control="true" aria-label={i18nAttribute('打开阅读菜单')} onClick={keepControlsOpen}
             className="absolute right-2 top-[calc(0.5rem+var(--shuku-safe-area-top))] z-20 flex size-11 items-center justify-center rounded-full bg-[var(--visual-reader-surface)] opacity-80 shadow-sm"><Menu size={18}/></button>}
@@ -1170,28 +1276,16 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
       </div>}
       {journey && !panel && <VisitBar results={actions.active === null ? undefined : <MatchStepper actions={actions} showList={openSearch} />} journey={journey} visible={controlsVisible} prev={goPrev} next={goNext}
         locate={() => { keepControlsOpen(); setPanel('toc'); }} />}
+      {pdfReader && actions.active !== null && !panel && !detail && !actions.selection && !actions.draft && !autoBar && !speechBar &&
+        <div data-reader-control="true" data-pdf-search-navigation
+          className="shuku-reader-control-border pointer-events-auto absolute inset-x-2 z-30 mx-auto flex w-fit max-w-[95vw] items-center rounded-2xl border bg-[var(--shuku-reading-paper)] p-1 shadow-lg [&>div]:min-w-0 [&>div]:border-b-0"
+          style={{ bottom: controlsVisible ? 'calc(var(--shuku-safe-area-bottom) + clamp(6rem,18vh,10.25rem))' : 'calc(var(--shuku-safe-area-bottom) + 1.5rem)' }}>
+          <MatchStepper actions={actions} showList={openSearch}/>
+          <button type="button" aria-label={i18nAttribute('关闭搜索结果')} className="grid size-11 shrink-0 place-items-center rounded-xl hover:bg-current/5"
+            onClick={actions.endMatch}><X size={18}/></button>
+        </div>}
       {journey?.footnote && <ReaderFootnoteSheet journey={journey} />}
-      {speechNotice || bookmarkNotice || (quickReturn && !panel) ? (
-        <div role="status" data-reader-control="true" onClick={stopControlEvent}
-          className="shuku-reader-control-border pointer-events-auto absolute inset-x-0 z-50 mx-auto flex min-h-11 w-fit max-w-[92%] items-center gap-2 rounded-full border bg-[var(--shuku-reading-paper)] px-4 text-sm shadow-lg"
-          style={{ bottom: 'calc(6rem + var(--shuku-safe-area-bottom))' }}>
-          {speechNotice || (bookmarkNotice
-            ? (bookmarkSaveFailed ? i18nAttribute('书签没有保存到本机') : bookmarkNotice.text)
-            : i18nAttribute('返回原位置'))}
-          {!speechNotice && bookmarkNotice && !bookmarkNotice.failed && onUndoBookmark ? (
-            <button type="button" className={noticeActionClass}
-              aria-label={i18nAttribute('撤销')} title={i18nAttribute('撤销')}
-              onClick={() => { onUndoBookmark(); setBookmarkNotice(null); }}><Undo2 size={19} aria-hidden="true" /></button>
-          ) : !speechNotice && !bookmarkNotice && journey && quickReturn ? (
-            <button type="button" className={noticeActionClass} disabled={journey.state.pending}
-              aria-label={i18nAttribute('返回原位置')} title={i18nAttribute('返回原位置')}
-              onClick={() => {
-                journey.dismissReturn(quickReturn);
-                void journey.move('jump', { type: 'go-to-position', position: quickReturn.position });
-              }}><Undo2 size={19} aria-hidden="true" /></button>
-          ) : null}
-        </div>
-      ) : null}
+      {!showNoticeInBookmarks && quickNotice}
 
       {readerType === 'comic' && scrubTip && resourceNavigation?.pages.length ? (
         <ComicPreview navigation={resourceNavigation} index={Math.round(scrubTip.value / 100 * (resourceNavigation.pages.length - 1))} />
@@ -1241,7 +1335,7 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
           {(readerType === 'reflowable' || guide) && <span data-reader-network className="hidden px-1" role="img" aria-label={i18nAttribute('当前网络不可用')} title={i18nAttribute('当前网络不可用')}>
             <WifiOff size={16} aria-hidden />
           </span>}
-          {comicTools ? (
+          {returnToPage(Boolean(pdfReader && readerViewportWidth < 390)) ?? (comicTools ? (
             <button type="button" className="min-h-11 min-w-0 flex-1 truncate px-1 text-start text-sm font-medium"
               onClick={() => setComicTarget({ mode: 'page', index: progress.page - 1 })}
               aria-label={i18nAttribute('跳转到页码')} title={pageLabel}>
@@ -1251,10 +1345,11 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
                 <span className="block truncate text-xs font-normal tabular-nums opacity-70 sm:hidden">{pageLabel}</span>}
             </button>
           ) : (
-            <span className={cn("pointer-events-none absolute truncate px-2 text-center text-sm font-medium md:hidden", speech ? "inset-x-24" : "inset-x-12")}>
+            <span className={pdfReader ? "pointer-events-none min-w-0 flex-1 truncate px-1 text-start text-sm font-medium" :
+              cn("pointer-events-none absolute truncate px-2 text-center text-sm font-medium md:hidden", speech ? "inset-x-24" : "inset-x-12")}>
               {currentNavigationLabel ?? pageLabel}
             </span>
-          )}
+          ))}
           {!guide && readerType === 'comic' && settings.comicMode === 'double' && settings.comicFlow === 'paginated' && resourceNavigation?.toggleSingle ? (
             <button type="button" data-comic-pairing=""
               className={cn("grid size-11 shrink-0 place-items-center rounded-full hover:bg-current/5",
@@ -1288,16 +1383,26 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
             <button type="button" aria-label={i18nAttribute('本页操作')} className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-current/5"
               onClick={() => setComicTarget({ mode: 'tools', index: progress.page - 1 })}><Ellipsis size={20} /></button>
           ) : null}
+          {pdfReader && <button type="button" aria-label={i18nAttribute('识别与翻译')} title={i18nAttribute('识别与翻译')}
+            className="flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-current/5"
+            onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setDetail('ocr'); }}><ScanText size={19}/></button>}
           {textTools && <button type="button" className="flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-current/5"
             data-reader-panel-trigger="search" aria-label={i18nAttribute('搜索本书')} onClick={(event) => {
               event.currentTarget.focus({ preventScroll: true });
               openSearch();
             }}><Search size={19}/></button>}
           {textTools && autoButton}
-          {speech ? <button type="button" onClick={speech.toggle}
-            className="ml-auto flex size-11 shrink-0 items-center justify-center rounded-full transition active:scale-[0.97]"
+          {speech ? <button type="button" onClick={() => {
+            if (pdfReader && speech.status !== 'playing' && speech.status !== 'starting') {
+              actions.endMatch();
+              comfort.stop();
+              enterImmersive();
+            }
+            speech.toggle();
+          }}
+            className="ml-auto flex size-11 shrink-0 items-center justify-center rounded-full transition hover:bg-current/5 active:scale-[0.97]"
             aria-label={speech.status === 'starting' ? i18nAttribute('取消朗读') : speech.status === 'playing' ? i18nAttribute('结束朗读') : speech.status === 'paused' ? i18nAttribute('继续朗读') : i18nAttribute('开始朗读')}>
-            {speech.status === 'starting' ? <X size={20} /> : speech.status === 'playing' ? <Pause size={20} /> : <Headphones size={20} />}
+            {speech.status === 'starting' ? <X size={19} /> : speech.status === 'playing' ? <Square size={19} /> : <Headphones size={19} />}
           </button> : null}
         </div>
       </div>
@@ -1311,8 +1416,14 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
         aria-hidden={controlsVisible || Boolean(guide)}
       >
         <div className={cn('mx-auto flex h-full items-center gap-3 text-[11px] leading-4 md:text-xs', readerBottomControlsMaxWidth)}
-          style={autoBar ? { opacity: 1 } : undefined}>
-          {autoBar && !controlsVisible ? <AutoReadBar comfort={comfort} adjust={() => setDetail('auto')}/> : <>
+          style={autoBar || speechBar ? { opacity: 1 } : undefined}>
+          {speechBar && !controlsVisible ? <div data-reader-control="true" data-pdf-speech={speechBar.status}
+            className="shuku-reader-accent-text pointer-events-auto mx-auto grid h-full w-full max-w-sm grid-cols-2 items-center text-sm font-medium [&>button]:flex [&>button]:min-h-11 [&>button]:items-center [&>button]:justify-center [&>button]:gap-1.5 [&>button]:rounded-full [&>button]:hover:bg-current/5">
+            <button type="button" onClick={speechBar.status === 'playing' ? speechBar.pause : speechBar.toggle}>
+              {speechBar.status === 'playing' ? <><Pause size={18}/>{i18nAttribute('暂停朗读')}</> : <><Play size={18}/>{i18nAttribute('继续朗读')}</>}
+            </button>
+            <button type="button" onClick={speechBar.stop}><Square size={18}/>{i18nAttribute('结束朗读')}</button>
+          </div> : autoBar && !controlsVisible ? <AutoReadBar comfort={comfort} adjust={() => setDetail('auto')}/> : <>
           {textTools && settings.comfort.showTitle && <span className="min-w-0 flex-1 truncate">{textTools.title}</span>}
           {textTools && settings.comfort.showChapter && currentNavigationLabel && <span className="min-w-0 flex-1 truncate">{currentNavigationLabel}</span>}
           {selectedProgressLabel ? <span className="truncate">{selectedProgressLabel}</span> : null}
@@ -1385,7 +1496,8 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
               <div aria-hidden="true" data-reader-handle className="flex h-6 shrink-0 touch-none items-center justify-center -mt-2 cursor-ns-resize">
                 <span className="h-1 w-8 rounded-full bg-current opacity-60" />
               </div>
-              <div className="reader-setting-header grid shrink-0 grid-cols-[2.75rem_1fr_2.75rem] items-center text-center">
+              <div className="reader-setting-header grid shrink-0 grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center text-center">
+                {panel === 'toc' && returnToPage(true)}
                 <div className="col-start-2 min-w-0">
                   <div id="reader-panel-title" className="text-sm font-semibold">
                     {panelTitle}
@@ -1408,6 +1520,7 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
               ) : null}
               {panel === 'toc' && resourceNavigation && !journey ? (
                 <ResourceNavigationPanel
+                  pdfFinder={pdfFinder}
                   navigation={resourceNavigation}
                   readerType={readerType}
                   activeItemKey={currentNavigationItem ? navigationItemKey(currentNavigationItem) : null}
@@ -1420,7 +1533,8 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
 
               {panel === 'toc' && !resourceNavigation ? (
                 <div data-pwa-scroll="true" className="mt-2 min-h-0 flex-1 overflow-auto overscroll-contain">
-                  {navItems.length === 0 ? <div className="py-6 text-sm opacity-60"><I18nText>暂无可跳转条目</I18nText></div> : null}
+                  {pdfFinder ? <PdfPageFinder dark={dark} {...pdfFinder}/> :
+                    navItems.length === 0 ? <div className="py-6 text-sm opacity-60"><I18nText>暂无可跳转条目</I18nText></div> : null}
                   <div className="reader-setting-group">
                     {navItems.map((item) => (
                       <button
@@ -1440,7 +1554,7 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
                 </div>
               ) : null}
 
-              {panel === 'notes' && supportsTextAnnotations ? (
+              {panel === bookmarkPanel && supportsTextAnnotations ? (
                 <ReaderSegmentedControl
                   ariaLabel={i18nAttribute("笔记")}
                   value={notesTab}
@@ -1455,10 +1569,11 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
                 />
               ) : null}
 
-              {panel === 'bookmarks' || (panel === 'notes' && notesTab === 'bookmarks') ? (
-                <div role={panel === 'notes' ? 'tabpanel' : undefined} aria-label={i18nAttribute("书签")} className="mt-2 flex min-h-0 flex-1 flex-col">
-                  {textTools && orderedBookmarks.length > 0 &&
-                    <LookupField value={bookmarkSearch} update={setBookmarkSearch} label={i18nAttribute('搜索书签、章节或原文')}/>}
+              {panel === bookmarkPanel && (!supportsTextAnnotations || notesTab === 'bookmarks') ? (
+                <div role={supportsTextAnnotations ? 'tabpanel' : undefined} aria-label={i18nAttribute("书签")} className="mt-2 flex min-h-0 flex-1 flex-col">
+                  {(textTools || readerType === 'pdf') && (orderedBookmarks.length > 0 || bookmarkSearch) &&
+                    <LookupField value={bookmarkSearch} update={setBookmarkSearch} label={readerType === 'pdf' ? i18nAttribute('搜索书签名称或页码') : i18nAttribute('搜索书签、章节或原文')}/>}
+                  {showNoticeInBookmarks && quickNotice}
                   {bookmarkStatus !== 'saved' ? (
                     <div role="status" className="flex min-h-11 items-center justify-between gap-2 text-xs">
                       {comicTools && (bookmarkStatus === 'failed' || bookmarkStatus === 'offline') ? i18nAttribute('已保存到本机，待同步')
@@ -1494,23 +1609,23 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
                         {visibleBookmarks.map((bookmark) => {
                           const active = bookmark.id === currentBookmarkId;
                           const dateLabel = bookmarkDateLabel(bookmark.createdAt, locale);
-                          const excerpt = textTools ? bookmarkExcerpt(bookmark).trim() : '';
+                          const excerpt = journey ? bookmarkExcerpt(bookmark).trim() : '';
                           return (
                             <div key={bookmark.id} className={cn('reader-setting-row reader-list-row', active && 'bg-[color-mix(in_srgb,var(--shuku-reader-accent)_8%,transparent)]')}>
                               <button
                                 type="button"
                                 onClick={() => { void jumpToBookmark(bookmark); }}
-                                aria-current={active ? (comicTools ? 'page' : 'location') : undefined}
+                                aria-current={active ? (readerType !== 'reflowable' ? 'page' : 'location') : undefined}
                                 className="flex min-w-0 flex-1 items-start gap-2.5 py-2.5 pl-3.5 text-left hover:bg-current/5"
-                                aria-label={i18nAttribute("跳转到书签：{value0}", { value0: bookmark.comicName ? [bookmark.label, bookmark.comicName].join(' · ') : bookmark.label })}
+                                aria-label={i18nAttribute("跳转到书签：{value0}", { value0: bookmark.pageName ? [bookmark.label, bookmark.pageName].join(' · ') : bookmark.label })}
                               >
                                 <Bookmark aria-hidden className={cn('reader-list-icon mt-0.5', active && 'shuku-reader-accent-text')}/>
                                 <span className="min-w-0 flex-1">
-                                  <span className={cn('block truncate', active && 'shuku-reader-accent-text')}>{bookmark.comicName || bookmark.label}</span>
+                                  <span className={cn('block truncate', active && 'shuku-reader-accent-text')}>{bookmark.pageName || bookmark.label}</span>
                                   {excerpt && excerpt !== bookmark.label.trim() && <span className="line-clamp-2 text-sm leading-6 opacity-80">{excerpt}</span>}
                                   <span className="reader-list-meta mt-1 flex flex-wrap items-center gap-x-2">
-                                    {bookmark.comicName && <span>{bookmark.label}</span>}
-                                    {textTools && bookmark.position.presentation.chapter?.title && !bookmark.label.includes(bookmark.position.presentation.chapter.title)
+                                    {bookmark.pageName && <span>{bookmark.label}</span>}
+                                    {journey && bookmark.position.presentation.chapter?.title && !bookmark.label.includes(bookmark.position.presentation.chapter.title)
                                       && <span className="truncate">{bookmark.position.presentation.chapter.title}</span>}
                                     <span className="tabular-nums">{clampPercent(bookmark.position.presentation.displayPercent)}%</span>
                                     {dateLabel ? <span>{dateLabel}</span> : null}
@@ -1518,12 +1633,12 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
                                   </span>
                                 </span>
                               </button>
-                              {(textTools || comicTools) && onRenameBookmark && <button type="button" className="flex w-11 shrink-0 items-center justify-center rounded-xl hover:bg-current/5"
-                                aria-label={i18nAttribute('重命名书签')} onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setRename({ id: bookmark.id, label: comicTools ? bookmark.comicName ?? '' : bookmark.label }); }}><Pencil size={15}/></button>}
+                              {onRenameBookmark && <button type="button" className="flex w-11 shrink-0 items-center justify-center rounded-xl hover:bg-current/5"
+                                aria-label={i18nAttribute('重命名书签')} onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setRename({ id: bookmark.id, label: bookmark.pageName ?? bookmark.label }); }}><Pencil size={15}/></button>}
                               {onRemoveBookmark ? (
                                 <button
                                   type="button"
-                                  onClick={() => { onRemoveBookmark(bookmark.id); setBookmarkNotice({ text: i18nAttribute('已删除书签') }); }}
+                                  onClick={() => { if (onRemoveBookmark(bookmark.id)) setBookmarkNotice({ text: i18nAttribute('已删除书签') }); }}
                                   className="flex w-11 shrink-0 items-center justify-center rounded-xl hover:bg-current/5"
                                   aria-label={i18nAttribute("删除书签：{value0}", { value0: bookmark.label })}
                                 >
@@ -1539,7 +1654,7 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
                 </div>
               ) : null}
 
-              {textTools && panel === 'notes' && notesTab === 'annotations' && <ReaderNotes tools={textTools} actions={actions}/>}
+              {textTools && panel === bookmarkPanel && notesTab === 'annotations' && <ReaderNotes tools={textTools} actions={actions}/>}
 
               {panel === 'appearance' || panel === 'settings' ? (
                 <ReaderPreferencesPanel comicTools={comicTools} layoutAction={layoutAction} key={panel} comfort={comfort} open={setDetail} userId={userId} speechAvailable={Boolean(speech)} panel={panel} settings={settings} readerType={readerType} dark={dark}
@@ -1583,7 +1698,7 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
             <div data-reader-console-nav="true" className="shuku-reader-control-border grid min-h-[4.75rem] grid-cols-4 border-t px-2 py-1">
               <ReaderControlNavButton icon={ListTree} label={i18nAttribute("目录")} selected={panel === 'toc'} expanded={panel === 'toc'} panelTrigger="toc" onClick={(event) => togglePanel('toc', event.currentTarget)} dark={dark} />
               <ReaderControlNavButton
-                icon={readerType === 'comic' ? Bookmark : NotebookPen}
+                icon={readerType === 'reflowable' ? NotebookPen : Bookmark}
                 label={bookmarkTabLabel}
                 active={bookmarkActive}
                 selected={panel === bookmarkPanel}
@@ -1604,7 +1719,7 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
             {readerType !== 'reflowable' || navItems.length > 0 || resourceNavigation ? (
               <ReaderControlNavButton layout="dock" icon={ListTree} label={i18nAttribute("目录")} selected={panel === 'toc'} expanded={panel === 'toc'} panelTrigger="toc" onClick={(event) => togglePanel('toc', event.currentTarget)} dark={dark} />
             ) : null}
-            <ReaderControlNavButton layout="dock" icon={readerType === 'comic' ? Bookmark : NotebookPen} label={bookmarkTabLabel} active={bookmarkActive} selected={panel === bookmarkPanel} expanded={panel === bookmarkPanel} panelTrigger={bookmarkPanel} onClick={(event) => { setNotesTab('bookmarks'); togglePanel(bookmarkPanel, event.currentTarget); }} dark={dark} />
+            <ReaderControlNavButton layout="dock" icon={readerType === 'reflowable' ? NotebookPen : Bookmark} label={bookmarkTabLabel} active={bookmarkActive} selected={panel === bookmarkPanel} expanded={panel === bookmarkPanel} panelTrigger={bookmarkPanel} onClick={(event) => { setNotesTab('bookmarks'); togglePanel(bookmarkPanel, event.currentTarget); }} dark={dark} />
             <div className="min-w-0 flex-1 items-center gap-2 px-2 md:flex lg:px-4">
             <button type="button" aria-label={i18nAttribute(leftChapterLabel)} data-reader-chapter-target={leftChapter?.href ?? leftChapter?.index} disabled={!canNavigateFromConsole(leftDirection, leftChapter)} onClick={() => { void navigateFromConsole(leftDirection, leftChapter); }} className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition active:scale-[0.97] disabled:opacity-35', dark ? 'hover:bg-white/10' : 'hover:bg-stone-900/5')}>
               <ChevronLeft size={20} />
@@ -1633,11 +1748,46 @@ export function ReaderShell({ resumeAuto, layoutAction, comicTools, userId, offl
   );
 }
 
-function ResourceNavigationPanel({ navigation, readerType, activeItemKey, dark, onJumpItem }: { navigation: ReaderResourceNavigation; readerType: ReaderKind; activeItemKey: string | null; dark: boolean; onJumpItem: (item: ReaderNavigationItem) => void }) {
+function ResourceNavigationPanel({ navigation, readerType, activeItemKey, dark, onJumpItem, pdfFinder }: {
+  navigation: ReaderResourceNavigation;
+  readerType: ReaderKind;
+  activeItemKey: string | null;
+  dark: boolean;
+  onJumpItem: (item: ReaderNavigationItem) => void;
+  pdfFinder?: PdfPageFinderProps;
+}) {
   const { t: i18nAttribute } = useAttributeI18n();
   const showResources = navigation.resourceSections.length > 1;
   const idleText = navigation.loading ? '正在切换...' : null;
   const isComic = readerType === 'comic';
+  const pages = <ResourceNavigationGroup title={pdfFinder ? null : isComic ? (showResources ? i18nAttribute("页码") : null) : (showResources ? i18nAttribute("当前资源章节") : i18nAttribute("章节"))}>
+    {navigation.pages.length === 0 ? <div className="py-6 text-sm opacity-60">{isComic ? i18nAttribute("暂无可跳转页码") : i18nAttribute("暂无可跳转章节")}</div> : null}
+    {isComic ? (
+      <ComicPageGrid navigation={navigation} dark={dark} onJump={onJumpItem}
+        current={navigation.pages.find((item) => navigationItemKey(item) === activeItemKey)?.index ?? 0} />
+    ) : (
+    <div className="space-y-1">
+      {navigation.pages.map((item, itemIndex) => (
+        <button
+          key={item.navigationKey ?? navigationItemKey(item)}
+          type="button"
+          aria-current={activeItemKey && navigationItemKey(item) === activeItemKey ? 'location' : undefined}
+          disabled={navigation.loading || (!isComic && !item.href)}
+          onClick={() => onJumpItem(item)}
+          className={cn(
+            'flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition active:scale-[0.99] disabled:cursor-wait disabled:opacity-60',
+            activeItemKey && navigationItemKey(item) === activeItemKey ? 'shuku-reader-accent-solid' : dark ? 'shuku-reader-control-border border bg-white/[0.05] hover:bg-white/10' : 'shuku-reader-control-border border bg-white/55 hover:bg-white/80'
+          )}
+          style={{ paddingInlineStart: `${0.75 + Math.min(6, item.level ?? 0) * 0.75}rem` }}
+          data-reader-navigation-level={item.level ?? 0}
+        >
+          <span className="w-9 shrink-0 tabular-nums opacity-60">{readerType === 'pdf' ? item.index : itemIndex + 1}</span>
+              <span className="line-clamp-2">{item.title}</span>
+        </button>
+      ))}
+    </div>
+    )}
+      </ResourceNavigationGroup>;
 
   return (
     <div data-pwa-scroll="true" className="mt-2 min-h-0 flex-1 overflow-auto overscroll-contain">
@@ -1683,34 +1833,7 @@ function ResourceNavigationPanel({ navigation, readerType, activeItemKey, dark, 
         </ResourceNavigationGroup>
       ) : null}
 
-      <ResourceNavigationGroup title={isComic ? (showResources ? i18nAttribute("页码") : null) : (showResources ? i18nAttribute("当前资源章节") : i18nAttribute("章节"))}>
-        {navigation.pages.length === 0 ? <div className="py-6 text-sm opacity-60">{isComic ? i18nAttribute("暂无可跳转页码") : i18nAttribute("暂无可跳转章节")}</div> : null}
-        {isComic ? (
-          <ComicPageGrid navigation={navigation} dark={dark} onJump={onJumpItem}
-            current={navigation.pages.find((item) => navigationItemKey(item) === activeItemKey)?.index ?? 0} />
-        ) : (
-        <div className="space-y-1">
-          {navigation.pages.map((item, itemIndex) => (
-            <button
-              key={item.navigationKey ?? navigationItemKey(item)}
-              type="button"
-              aria-current={activeItemKey && navigationItemKey(item) === activeItemKey ? 'location' : undefined}
-              disabled={navigation.loading || (!isComic && !item.href)}
-              onClick={() => onJumpItem(item)}
-              className={cn(
-                'flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition active:scale-[0.99] disabled:cursor-wait disabled:opacity-60',
-                activeItemKey && navigationItemKey(item) === activeItemKey ? 'shuku-reader-accent-solid' : dark ? 'shuku-reader-control-border border bg-white/[0.05] hover:bg-white/10' : 'shuku-reader-control-border border bg-white/55 hover:bg-white/80'
-              )}
-              style={{ paddingInlineStart: `${0.75 + Math.min(6, item.level ?? 0) * 0.75}rem` }}
-              data-reader-navigation-level={item.level ?? 0}
-            >
-              <span className="w-9 shrink-0 tabular-nums opacity-60">{itemIndex + 1}</span>
-                  <span className="line-clamp-2">{item.title}</span>
-            </button>
-          ))}
-        </div>
-        )}
-      </ResourceNavigationGroup>
+      {pdfFinder ? <PdfPageFinder dark={dark} {...pdfFinder} chapters={navigation.pages.length ? pages : null}/> : pages}
     </div>
   );
 }
@@ -1718,7 +1841,7 @@ function ResourceNavigationPanel({ navigation, readerType, activeItemKey, dark, 
 function ResourceNavigationGroup({ title, children }: { title: string | null; children: ReactNode }) {
   return (
     <section className="mb-3">
-      <h3 className="reader-list-meta mb-1.5 px-1">{title}</h3>
+      {title && <h3 className="reader-list-meta mb-1.5 px-1">{title}</h3>}
       {children}
     </section>
   );

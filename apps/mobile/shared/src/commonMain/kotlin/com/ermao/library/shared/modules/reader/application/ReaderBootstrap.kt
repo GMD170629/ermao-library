@@ -118,6 +118,7 @@ data class ReaderBootstrap(
     val units: List<ReaderNavigationUnit> = emptyList(),
     val comicPages: List<ReaderComicPage> = emptyList(),
     val comicAccess: ReaderComicAccess? = null,
+    /** Ordered outline destinations. A physical page may have zero or several titles. */
     val pdfPages: List<ReaderPdfPage> = emptyList(),
     val pageCount: Int? = null,
 ) {
@@ -150,9 +151,6 @@ data class ReaderBootstrap(
         require(pageCount == null || pageCount > 0) { "Reader page count must be positive" }
         require(comicPages.map(ReaderComicPage::pageIndex) == comicPages.indices.toList()) {
             "Comic pages are not canonical and contiguous"
-        }
-        require(pdfPages.map(ReaderPdfPage::pageIndex) == pdfPages.indices.toList()) {
-            "PDF pages are not canonical and contiguous"
         }
         require(book.bookId == resource.bookId)
         require(availableResources.map(ReaderBootstrapResource::resourceId).distinct().size == availableResources.size)
@@ -209,6 +207,18 @@ data class ReaderPdfPage(val pageIndex: Int, val title: String) {
         require(title.isNotBlank())
     }
 }
+
+/** The opened document, not the number of outline entries, determines the reading order. */
+fun pdfPhysicalPages(entries: List<ReaderPdfPage>, pageCount: Int): List<ReaderPdfPage> {
+    val firstTitle = mutableMapOf<Int, ReaderPdfPage>()
+    for (entry in entries) {
+        if (entry.pageIndex < pageCount) firstTitle.getOrPut(entry.pageIndex) { entry }
+    }
+    return List(pageCount) { index -> firstTitle[index] ?: ReaderPdfPage(index, (index + 1).toString()) }
+}
+
+fun pdfTableOfContents(entries: List<ReaderPdfPage>, pageCount: Int): List<ReaderPdfPage> =
+    entries.filter { it.pageIndex < pageCount }.ifEmpty { pdfPhysicalPages(emptyList(), pageCount) }
 
 data class ReaderComicPage(
     val pageIndex: Int,
