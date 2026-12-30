@@ -3,6 +3,7 @@
 import { ArrowRight, Copy, ExternalLink, Languages, ScanText, X } from 'lucide-react';
 
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { Select } from '../../../components/ui/select';
 import { ComicAuxiliaryImage } from './comic-auxiliary-image';
 import type { ComicRequest } from '../v3/comic-request';
 import { useI18n } from '../../../i18n/provider';
@@ -93,8 +94,8 @@ function SelectionText({ image, area, clear, selected, source, target, setSource
   const [note, setNote] = useState('');
   const active = useRef<AbortController | null>(null);
   const names = { 'zh-CN': t('简体中文'), 'zh-TW': t('繁体中文'), ja: t('日语'), ko: t('韩语'), en: t('英语') };
-  const select = 'shuku-reader-accent-text block w-full cursor-pointer bg-transparent text-center text-sm font-medium';
-  const options = comicLanguages.map(tag => <option className="bg-white text-black" key={tag} value={tag}>{names[tag]}</option>);
+  const options = comicLanguages.map(value => ({ value, label: names[value], translate: false }));
+  const trigger = 'shuku-reader-accent-text justify-center gap-1 border-0 px-1 text-sm';
 
   useEffect(() => () => active.current?.abort(), []);
   function edit(value: string) {
@@ -148,24 +149,25 @@ function SelectionText({ image, area, clear, selected, source, target, setSource
         : <p className="text-center text-sm opacity-75">{t('在图片上框选文字，或直接识别整页。')}</p>}
     </div>}
     <div className="reader-setting-group flex items-center gap-2 p-2 text-center">
-      <label className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1">
         <span className="text-xs opacity-70">{t('原文语言')}</span>
-        <select className={select} value={source} aria-label={t('原文语言')} onChange={event => {
-          const next = event.target.value as ComicLanguage;
+        <Select<ComicLanguage> className="w-full" triggerClassName={trigger} tone="reader" size="sm" menuWidth={160}
+          options={options} value={source} ariaLabel={t('原文语言')} onChange={next => {
           setRead(selected !== undefined);
           setSource(next);
           setTarget(translationTarget(next, locale));
           edit(selected !== undefined ? text : '');
-        }}>{options}</select>
-      </label>
+        }}/>
+      </div>
       <ArrowRight aria-hidden size={18} className="opacity-60"/>
-      <label className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1">
         <span className="text-xs opacity-70">{t('译文语言')}</span>
-        <select className={select} value={target} aria-label={t('译文语言')} onChange={event => {
-          setTarget(event.target.value as ComicLanguage);
+        <Select<ComicLanguage> className="w-full" triggerClassName={trigger} tone="reader" size="sm" menuWidth={160}
+          options={options} value={target} ariaLabel={t('译文语言')} onChange={next => {
+          setTarget(next);
           edit(text);
-        }}>{options}</select>
-      </label>
+        }}/>
+      </div>
     </div>
     {read && <label className="reader-setting-group block p-3">
       <span className="text-xs opacity-70">{textLabel}</span>

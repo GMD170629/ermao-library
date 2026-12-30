@@ -5,7 +5,6 @@ struct MeRootView: View {
     @ObservedObject var viewModel: SettingsViewModel
     @ObservedObject var administrativeStore: AdministrativeSettingsStore
     let onOpenRoute: @MainActor @Sendable (SettingsRoute) -> Void
-    let onOpenNotes: @MainActor @Sendable () -> Void
     let onOpenDownloads: @MainActor @Sendable () -> Void
     let downloadStatus: String?
     let onOpenEmailAndKindle: @MainActor @Sendable () -> Void
@@ -22,7 +21,6 @@ struct MeRootView: View {
         viewModel: SettingsViewModel,
         administrativeStore: AdministrativeSettingsStore,
         onOpenRoute: @escaping @MainActor @Sendable (SettingsRoute) -> Void,
-        onOpenNotes: @escaping @MainActor @Sendable () -> Void,
         onOpenDownloads: @escaping @MainActor @Sendable () -> Void,
         downloadStatus: String? = nil,
         onOpenEmailAndKindle: @escaping @MainActor @Sendable () -> Void,
@@ -32,7 +30,6 @@ struct MeRootView: View {
         self.viewModel = viewModel
         self.administrativeStore = administrativeStore
         self.onOpenRoute = onOpenRoute
-        self.onOpenNotes = onOpenNotes
         self.onOpenDownloads = onOpenDownloads
         self.downloadStatus = downloadStatus
         self.onOpenEmailAndKindle = onOpenEmailAndKindle
@@ -228,8 +225,6 @@ struct MeRootView: View {
             }
         case SettingsItemId.security.wireValue:
             SettingsNavigationRow("settings.security.title", systemImage: "lock.shield") { onOpenRoute(.security) }
-        case SettingsItemId.readingNotes.wireValue:
-            SettingsNavigationRow("reader.notes.title", systemImage: "square.and.pencil", action: onOpenNotes)
         case SettingsItemId.downloads.wireValue:
             SettingsNavigationRow(
                 "downloads.title",

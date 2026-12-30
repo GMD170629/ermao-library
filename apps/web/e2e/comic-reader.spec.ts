@@ -1213,7 +1213,8 @@ test('guided comic moves across panels on the decoded page, restores focus and e
   await showComicControls(page);
   await expect(page.getByText('第 1 页 · 第 2 / 4 格')).toBeVisible();
   await expect(comicButton(page, '自动阅读')).toHaveCount(0);
-  await page.getByLabel('所有未指定阅读方向的漫画').selectOption('rtl');
+  await page.getByLabel('所有未指定阅读方向的漫画').click();
+  await page.getByRole('option', { name: '右至左' }).click();
   await expect(page.getByText('第 1 页 · 第 1 / 4 格')).toBeVisible();
   await expectGuideColor(page, 'f08020');
   expect(count()).toBe(before);
@@ -1657,7 +1658,8 @@ test('comic text recognition reads only the selected words locally, allows corre
   await openComicPageTools(page);
   const dialog = page.locator('dialog[data-comic-tools]');
   await dialog.getByRole('button', { name: '识别与翻译' }).click();
-  await dialog.getByLabel('原文语言').selectOption('en');
+  await dialog.getByLabel('原文语言').click();
+  await dialog.getByRole('option', { name: '英语' }).click();
   const image = dialog.locator('img');
   await expect(image).toHaveJSProperty('naturalWidth', 720);
   const bounds = (await image.boundingBox())!;
@@ -1667,7 +1669,7 @@ test('comic text recognition reads only the selected words locally, allows corre
   await expect(dialog.locator('[data-comic-selection]')).toBeVisible();
   await expect(dialog.getByRole('button', { name: '识别整页' })).toBeVisible();
   await page.mouse.up();
-  await expect(dialog.getByLabel('原文语言')).toHaveValue('en');
+  await expect(dialog.getByLabel('原文语言')).toHaveText('英语');
   await dialog.getByRole('button', { name: '识别选区' }).click();
   const text = dialog.getByLabel('识别结果');
   await expect(text).toHaveValue('HELLO READER');
@@ -1696,7 +1698,7 @@ test('comic text recognition reads only the selected words locally, allows corre
   expect(network.some(url => url.includes('translate.google.com'))).toBeFalsy();
   await dialog.getByRole('button', { name: '清除选区' }).click();
   await expect(dialog.getByRole('button', { name: '识别整页' })).toBeVisible();
-  await expect(dialog.getByLabel('原文语言')).toHaveValue('en');
+  await expect(dialog.getByLabel('原文语言')).toHaveText('英语');
   await expect(text).toHaveCount(0);
 });
 

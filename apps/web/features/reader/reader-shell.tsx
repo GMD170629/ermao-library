@@ -18,6 +18,7 @@ import { ArrowLeft, Scan, ScanText, Play, Square, ArrowLeftRight, Ellipsis, Time
 import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type SyntheticEvent } from 'react';
 import { cn } from '../../components/ui/cn';
 import { ResourceSelect } from '../../components/ui/resource-select';
+import { Select } from '../../components/ui/select';
 import { useI18n } from '../../i18n/provider';
 import { ReaderActionSheet } from './ui/reader-action-sheet';
 import { DevicePanel } from './ui/device-settings';
@@ -1107,18 +1108,17 @@ export function ReaderShell({ bookTitle, resumeAuto, layoutAction, comicTools, u
       className={cn('grid size-12 shrink-0 place-items-center rounded-full hover:bg-current/5', guide && 'shuku-reader-accent-text')}
       aria-pressed={Boolean(guide)} aria-label={guide ? i18nAttribute('退出逐格阅读') : i18nAttribute('逐格阅读')}
       onClick={() => toggleGuide()}><Scan size={20}/></button>,
-    direction: comicTools?.setDefaultDirection && <label
+    direction: comicTools?.setDefaultDirection && <div
       className="relative grid size-12 shrink-0 place-items-center rounded-full hover:bg-current/5 focus-within:ring-2">
-      <ArrowLeftRight size={20} aria-hidden/>
-      <select className="absolute inset-0 size-full cursor-pointer opacity-0"
-        aria-label={i18nAttribute('所有未指定阅读方向的漫画')} value={readerDirection}
-        onChange={event => comicTools.setDefaultDirection?.(event.currentTarget.value === 'rtl' ? 'rtl' : 'ltr')}>
-        <optgroup label={i18nAttribute('所有未指定阅读方向的漫画')}>
-          <option value="ltr">{i18nAttribute('左至右')}</option>
-          <option value="rtl">{i18nAttribute('右至左')}</option>
-        </optgroup>
-      </select>
-    </label>,
+      <ArrowLeftRight size={20} aria-hidden className="pointer-events-none absolute"/>
+      <Select<ComicDirection> tone="reader" className="size-full" triggerClassName="h-full cursor-pointer opacity-0"
+        ariaLabel={i18nAttribute('所有未指定阅读方向的漫画')} value={readerDirection} menuWidth={232}
+        options={[
+          { value: 'ltr', label: i18nAttribute('左至右'), group: i18nAttribute('所有未指定阅读方向的漫画') },
+          { value: 'rtl', label: i18nAttribute('右至左'), group: i18nAttribute('所有未指定阅读方向的漫画') }
+        ]}
+        onChange={comicTools.setDefaultDirection}/>
+    </div>,
     pairing: settings.comicMode === 'double' && settings.comicFlow === 'paginated' && resourceNavigation?.toggleSingle ? (
       <button type="button" data-comic-pairing=""
         className={cn("grid size-12 shrink-0 place-items-center rounded-full hover:bg-current/5",

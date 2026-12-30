@@ -15,8 +15,12 @@ import com.ermao.library.features.reader.application.ReaderDirectory
 import com.ermao.library.features.reader.application.ReaderSearchQuery
 import com.ermao.library.features.reader.application.ReaderSearchPhase
 import com.ermao.library.features.reader.infrastructure.ReadiumTextTools
+import com.ermao.library.features.reader.infrastructure.AndroidReaderBookmarkStore
 import com.ermao.library.features.reader.infrastructure.AndroidReaderPublicationStore
 import com.ermao.library.features.reader.presentation.ReaderActivity
+import com.ermao.library.shared.modules.reader.ReaderBookmark
+import com.ermao.library.shared.modules.reader.ReaderBookmarkSnapshot
+import com.ermao.library.shared.modules.reader.ReaderSyncNamespace
 import com.ermao.library.shared.modules.reader.ReaderErrorCode
 import com.ermao.library.shared.modules.reader.ReaderCustomTheme
 import com.ermao.library.shared.modules.reader.ReaderFontFamily
@@ -713,6 +717,39 @@ class ReaderEpubInstrumentedTest {
             assertEquals(saved.resourceKey, restored.resourceKey)
             assertNotEquals(0.0, restored.totalProgression ?: 0.0, 0.0001)
             assertNotNull(restored.resourceKey)
+        }
+    }
+
+    @Test
+    fun hidesMissingAndMismatchedChaptersWithoutDeletingStoredBookmarks() {
+        val store = AndroidReaderBookmarkStore(context, ReaderSyncNamespace("local-reader", "local-user", 0), sourceId)
+        fun mark(id: String, href: String, presented: String = href) = ReaderBookmark(
+            id,
+            ReaderPositionReport(
+                ReaderOpaqueLocator.parse("""{"href":"$href","type":"application/xhtml+xml","locations":{"progression":0.0}}"""),
+                ReaderPositionPresentation(0.0, 0.0, presented, null, null, null),
+            ),
+            id, "2026-12-01T10:00:00Z",
+        )
+        val first = "OEBPS/chapter1.xhtml"
+        val saved = ReaderBookmarkSnapshot(listOf(
+            mark("valid", first),
+            mark("missing", "OEBPS/removed.xhtml"),
+            mark("mismatch", first, "OEBPS/chapter2.xhtml"),
+        ))
+        try {
+            assertTrue(store.save(saved))
+            ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+                scenario.keepReaderTestFixtureVisible()
+                waitForReader(scenario)
+                val reader = controller(scenario)
+                assertEquals(listOf("valid"), reader.bookmarks.value.map { it.id })
+                scenario.onActivity { assertTrue(reader.renameBookmark("valid", "Renamed")) }
+                assertEquals("Renamed", reader.bookmarks.value.single().label)
+            }
+            assertEquals(saved.bookmarks.map { it.id }.toSet(), store.load().bookmarks.map { it.id }.toSet())
+        } finally {
+            store.save(ReaderBookmarkSnapshot())
         }
     }
 

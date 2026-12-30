@@ -115,6 +115,60 @@ final class ReaderSecurityTests: XCTestCase {
     }
 
     @MainActor
+    func testEpubHidesMissingAndMismatchedChaptersWithoutDeletingStoredBookmarks() async throws {
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "reader-v2", withExtension: "epub"))
+        let suite = "epub-bookmarks-\(UUID().uuidString)"
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let publications = try IosManagedPublicationStore(root: root.appendingPathComponent("Publications"))
+        _ = try await publications.importPublication(
+            from: fixture, resourceID: suite, displayTitle: "Bookmarks", sourceFormat: .epub,
+            bookID: "book", assetID: "asset", namespace: suite,
+            parserVersion: IosManagedPublicationStore.parserVersion,
+            normalizationVersion: IosManagedPublicationStore.normalizationVersion
+        )
+        let store = IosReaderBookmarkStore(serverIdentity: suite, userID: "reader", resourceID: suite, defaults: defaults)
+        func mark(_ id: String, _ href: String, presented: String? = nil) throws -> ErmaoShared.ReaderBookmark {
+            let locator = try ErmaoShared.PublicKt.createReaderOpaqueLocator(
+                payloadJson: #"{"href":"\#(href)","type":"application/xhtml+xml","locations":{"progression":0.0}}"#
+            )
+            let position = ReaderPositionReport(locator: locator, presentation: ReaderPositionPresentation(
+                displayPercent: 0, totalProgression: 0, currentHref: presented ?? href, chapter: nil, page: nil, playback: nil
+            ))
+            return ErmaoShared.ReaderBookmark(id: id, position: position, label: id,
+                                              createdAt: "2026-12-01T10:00:00Z", comicPage: nil)
+        }
+        let first = "OEBPS/chapter1.xhtml"
+        let saved = try [mark("valid", first), mark("missing", "OEBPS/removed.xhtml"),
+                         mark("mismatch", first, presented: "OEBPS/chapter2.xhtml")]
+        XCTAssertTrue(store.save(snapshot: ReaderBookmarkSnapshot(bookmarks: saved, pendingIds: [])))
+        let device = IosReaderDeviceIdentity(defaults: defaults)
+        let identity = ErmaoShared.PublicKt.createReaderLocalProgressIdentity(
+            namespace: ErmaoShared.PublicKt.createReaderSyncNamespace(serverIdentity: suite, userId: "reader", authorizationVersion: 0),
+            clientId: device.stableDeviceId(), bookId: "book", resourceId: suite
+        )
+        let database = try IosReaderLocalDatabase(identity: identity, databaseURL: root.appendingPathComponent("Reader.sqlite3"))
+        let session = IosReflowableReaderSession(
+            resourceID: suite, displayTitle: "Bookmarks", managedStore: publications,
+            progressStore: IosLocalOnlyReaderProgressStore(database: database), bookmarkStore: store,
+            namespaceKey: suite, bookID: "book", deviceIdentity: device
+        )
+        await session.open()
+        XCTAssertEqual(session.phase, .reading)
+        XCTAssertEqual(session.bookmarks.map(\.id), ["valid"])
+        XCTAssertTrue(session.bookmarkOwner?.rename(id: "valid", name: "Renamed") == true)
+        XCTAssertEqual(session.bookmarks.map(\.label), ["Renamed"])
+        XCTAssertEqual(Set(store.load()?.bookmarks.map(\.id) ?? []), Set(saved.map(\.id)))
+        try await session.close()
+        await database.close()
+    }
+
+    @MainActor
     func testPhysicalEpubLastPageUploadsTheActualReadiumLocationChangeLocator() async throws {
         let fixture = try XCTUnwrap(
             Bundle(for: Self.self).url(

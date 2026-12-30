@@ -13,7 +13,6 @@ enum class SettingsGroupId(val wireValue: String) {
 enum class SettingsItemId(val wireValue: String) {
     PROFILE("profile"),
     SECURITY("security"),
-    READING_NOTES("readingNotes"),
     DOWNLOADS("downloads"),
     EMAIL_KINDLE("emailKindle"),
     KINDLE_QUEUE("kindleQueue"),
@@ -58,7 +57,6 @@ object SettingsCenterCatalog {
                 SettingsItemId.PROFILE,
                 SettingsItemId.SECURITY,
                 SettingsItemId.LANGUAGE,
-                SettingsItemId.READING_NOTES,
                 SettingsItemId.EMAIL_KINDLE,
                 SettingsItemId.KINDLE_QUEUE,
             ),

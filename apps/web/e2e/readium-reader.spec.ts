@@ -2539,14 +2539,17 @@ test('reader bookmark remembers a sentence, supports rename and filters by quote
   const other = { ...item, id: 'other-device' };
   const incompatible = { ...item, id: 'unavailable', label: '旧章节',
     position: { ...item.position, locator: { ...item.position.locator, href: 'no-such-chapter.xhtml' } } };
-  bookmarks().splice(0, 1, incompatible, other);
+  const missing = { ...incompatible, id: 'missing', label: '已移除的章节',
+    position: { ...incompatible.position, presentation: { ...item.position.presentation, currentHref: 'no-such-chapter.xhtml' } } };
+  bookmarks().splice(0, 1, incompatible, missing, other);
   await page.reload();
   await revealReaderControls(page);
   await page.getByRole('button', { name: '笔记', exact: true }).click();
   await expect(page.getByRole('button', { name: '跳转到书签：开篇' })).toBeVisible();
   await expect(page.getByText('旧章节')).toHaveCount(0);
+  await expect(page.getByText('已移除的章节')).toHaveCount(0);
   await expect(page.getByRole('button', { name: '重命名书签' })).toHaveCount(1);
-  expect(bookmarks()).toHaveLength(2);
+  expect(bookmarks()).toEqual([incompatible, missing, other]);
 });
 
 async function selectReaderPassage(page: Page, selector: string) {

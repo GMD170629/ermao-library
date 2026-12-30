@@ -22,7 +22,8 @@ export function parseBookmarkRecord(raw: string | null, supported?: (item: Reade
   if (Array.isArray(value) || (value && typeof value === 'object' && 'pendingIds' in value)) {
     try {
       const state = readBookmarkState(raw);
-      const bookmarks = supported ? state.bookmarks.filter(supported) : state.bookmarks;
+      // Legacy arrays infer pending additions from IDs. Do not replay a partial migration.
+      const bookmarks = Array.isArray(value) && supported ? state.bookmarks.filter(supported) : state.bookmarks;
       const pendingIds = bookmarks.length === state.bookmarks.length ? state.pendingIds : [];
       return { bookmarks, pendingIds, pending: pendingIds.length ? 'edited' : null };
     } catch { return null; }
@@ -47,7 +48,10 @@ export class ReaderBookmarkSync {
   constructor(private readonly port: BookmarkPort, private readonly notify: (snapshot: BookmarkSnapshot) => void) {}
 
   private show(status: BookmarkSyncStatus) {
-    if (!this.stopped) this.notify({ bookmarks: this.snapshot, status });
+    if (this.stopped) return;
+    // Keep the full set for whole-collection PUTs, even when this edition cannot open a chapter.
+    const bookmarks = this.port.supported ? this.snapshot.filter(this.port.supported) : this.snapshot;
+    this.notify({ bookmarks, status });
   }
 
   private changed = (state: ReaderBookmarkState) => {

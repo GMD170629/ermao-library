@@ -693,6 +693,7 @@ test('mobile drawer supports focus, escape, browser back, and route navigation',
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('body')).toHaveCSS('overflow', 'hidden');
   await expect(drawer.getByRole('link', { name: '首页', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(drawer.locator('a[href="/notes"]')).toHaveCount(0);
   await expect(drawer.getByRole('link', { name: '待读', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '关闭导航菜单' }).last()).toBeFocused();
 
@@ -723,6 +724,7 @@ test('desktop and mobile library navigation expose all and readable library sour
 
   const sidebar = page.locator('aside');
   await expect(sidebar.getByRole('link', { name: '全部', exact: true })).toBeVisible();
+  await expect(sidebar.locator('a[href="/notes"]')).toHaveCount(0);
   const mainLibraryLink = sidebar.getByRole('link', { name: '主书库', exact: true });
   await expect(mainLibraryLink).toHaveAttribute('data-library-id', 'main-library');
   await expect(sidebar.getByRole('link', { name: '漫画库', exact: true })).toHaveAttribute('data-library-id', 'comic-library');

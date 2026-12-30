@@ -12,7 +12,7 @@ const one: ReaderBookmark = {
 };
 const two = { ...one, id: 'native-2' };
 
-function fixture() {
+function fixture(supported?: (item: ReaderBookmark) => boolean) {
   const state = {
     raw: null as string | null,
     remote: [one],
@@ -23,6 +23,7 @@ function fixture() {
     writable: true
   };
   const open = (wait?: () => Promise<void>) => new ReaderBookmarkSync({
+    supported,
     read: () => state.raw,
     write: (raw) => {
       if (!state.writable) throw new Error('unavailable');
@@ -40,6 +41,32 @@ function fixture() {
   }, (next) => { state.snapshot = next; });
   return { state, open };
 }
+
+test('hides missing chapters after fetch and save without losing other devices’ bookmarks or offline edits', async () => {
+  const { state, open } = fixture((item) => item.position.locator.href === 'text.xhtml');
+  const current = { ...one, position: { ...one.position, locator: { href: 'text.xhtml', type: 'application/xhtml+xml' } } };
+  const missing = { ...two, position: {
+    locator: { href: 'missing.xhtml', type: 'application/xhtml+xml' },
+    presentation: { ...two.position.presentation, currentHref: 'missing.xhtml' }
+  } };
+  state.remote = [current, missing];
+  const reader = open();
+  await reader.start();
+  assert.deepEqual(state.snapshot.bookmarks, [current]);
+  assert.deepEqual(state.writes, []);
+
+  state.online = false;
+  const renamed = { ...current, label: 'Renamed' };
+  reader.edit((entries) => entries.map((item) => item.id === current.id ? renamed : item));
+  reader.stop();
+  const reopened = open();
+  await reopened.start();
+  assert.deepEqual(state.snapshot, { bookmarks: [renamed], status: 'offline' });
+  state.online = true;
+  await reopened.sync();
+  assert.deepEqual(state.writes, [[renamed, missing]]);
+  assert.deepEqual(state.snapshot, { bookmarks: [renamed], status: 'saved' });
+});
 
 test('offline empty bookmark set survives close, reopen, failed PUT and a later reconnect', async () => {
   const { state, open } = fixture();

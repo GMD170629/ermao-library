@@ -58,9 +58,7 @@ import com.ermao.library.features.library.ui.WorkDetailScreen
 import com.ermao.library.features.audio.ui.AudioMiniPlayer
 import com.ermao.library.features.audio.model.AndroidAudioPhase
 import com.ermao.library.features.audio.ui.AudioNowPlayingDialog
-import com.ermao.library.features.reader.infrastructure.androidReaderNoteShelf
 import com.ermao.library.features.reader.presentation.ReaderActivity
-import com.ermao.library.features.reader.presentation.ReaderLibraryCenter
 import com.ermao.library.features.reader.presentation.ReaderLaunchMode
 import com.ermao.library.shared.navigation.MobileNavigation
 import com.ermao.library.shared.modules.audio.AudioChromeEvent
@@ -176,9 +174,6 @@ data class FacetRoute(
     val kind: String,
     val facetId: String,
 ) : NavKey
-
-@Serializable
-data object ReadingNotesRoute : NavKey
 
 @Serializable
 data object DownloadsCenterRoute : NavKey
@@ -671,7 +666,6 @@ fun MainShell(
                         onOpenSecurity = { openSettings(MeRoute.Security) },
                         onOpenLanguage = { openSettings(MeRoute.Language) },
                         onOpenAbout = { openSettings(MeRoute.About) },
-                        onOpenNotes = { meBackStack.add(ReadingNotesRoute) },
                         onOpenDownloads = { meBackStack.add(DownloadsCenterRoute) },
                         downloadStatus = downloadRecordsByResource.size.takeIf { it > 0 }?.toString(),
                         appVersion = BuildConfig.VERSION_NAME,
@@ -689,16 +683,6 @@ fun MainShell(
                         onOpenLogs = { openSettings(AdministrativeSettingsRoute.Logs) },
                         onRetry = meViewModel::retryLoad,
                         modifier = Modifier.testTag("tab-me"),
-                    )
-                }
-                entry<ReadingNotesRoute> {
-                    val shelf = remember(session) { androidReaderNoteShelf(appContext, session) }
-                    ReaderLibraryCenter(
-                        shelf = shelf,
-                        onBack = { meBackStack.removeLastOrNull() },
-                        open = { resource, note ->
-                            appContext.startActivity(ReaderActivity.createServerIntent(appContext, session.profile.id, resource, noteId = note))
-                        },
                     )
                 }
                 entry<DownloadsCenterRoute> {

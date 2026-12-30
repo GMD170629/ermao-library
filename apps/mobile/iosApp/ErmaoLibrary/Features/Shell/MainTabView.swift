@@ -68,7 +68,6 @@ enum AppRoute: Hashable, Sendable, Identifiable {
     case work(bookID: String)
     case bookContent(bookID: String, destination: BookContentDestination)
     case downloads
-    case readingNotes
     case facet(kind: FacetKind, facetID: String)
     case collection(HomeCollectionKind)
     case shelf(shelfID: String)
@@ -94,7 +93,6 @@ enum AppRoute: Hashable, Sendable, Identifiable {
         case .work(let bookID): "work:\(bookID)"
         case .bookContent(let bookID, let destination): "book-content:\(bookID):\(destination)"
         case .downloads: "downloads"
-        case .readingNotes: "readingNotes"
         case .facet(let kind, let facetID): "facet:\(kind.rawValue):\(facetID)"
         case .collection(let kind): "collection:\(kind.rawValue)"
         case .shelf(let shelfID): "shelf:\(shelfID)"
@@ -527,7 +525,6 @@ struct MainTabView: View {
                                 viewModel: settingsViewModel,
                                 administrativeStore: administrativeSettingsStore,
                                 onOpenRoute: { open(.settings($0), in: .me) },
-                                onOpenNotes: { open(.readingNotes, in: .me) },
                                 onOpenDownloads: openDownloadsCenter,
                                 downloadStatus: downloads.records.isEmpty ? nil : String(
                                     format: localizedAppString("downloads.resourceCount", locale: locale),
@@ -631,17 +628,6 @@ struct MainTabView: View {
                 openDownloads: openDownloadsCenter,
                 openReader: { openReader($0, context: context) }
             )
-        case .readingNotes:
-            if let readerComposition {
-                IosReaderLibraryCenter(
-                    load: { try await readerComposition.noteShelf(context: context).library() },
-                    open: { row in
-                        readerLaunch = IosReaderLaunchRequest(context: context, bookID: row.bookId, resourceID: row.resourceId,
-                                                              displayTitle: row.title, noteID: row.id)
-                    }
-                )
-                .id(context.namespaceKey)
-            }
         case .downloads:
             DownloadCenterView(
                 cover: { path, title in AnyView(BookCoverView(reference: path.map { CoverReference(path: $0) },

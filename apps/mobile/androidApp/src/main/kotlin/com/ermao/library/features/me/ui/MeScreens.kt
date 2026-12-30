@@ -21,7 +21,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
@@ -97,7 +96,6 @@ fun MeRootScreen(
     modifier: Modifier = Modifier,
     isLoggingOut: Boolean = false,
     downloadStatus: String? = null,
-    onOpenNotes: () -> Unit = {},
     appVersion: String? = null,
     kindleConfigured: Boolean = false,
     failedKindleTaskCount: Int = 0,
@@ -164,7 +162,6 @@ fun MeRootScreen(
                             onOpenProfile = onOpenProfile,
                             onOpenSecurity = onOpenSecurity,
                             onOpenDownloads = onOpenDownloads,
-                            onOpenNotes = onOpenNotes,
                             onOpenEmailAndKindle = onOpenEmailAndKindle,
                             onOpenKindleQueue = onOpenKindleQueue,
                             onOpenUsers = onOpenUsers,
@@ -211,7 +208,6 @@ private fun MeSettingsRow(
     onOpenProfile: () -> Unit,
     onOpenSecurity: () -> Unit,
     onOpenDownloads: () -> Unit,
-    onOpenNotes: () -> Unit,
     onOpenEmailAndKindle: () -> Unit,
     onOpenKindleQueue: () -> Unit,
     onOpenUsers: () -> Unit,
@@ -240,13 +236,6 @@ private fun MeSettingsRow(
             icon = WarmSettingsIcons.Security
             tag = "settings-row-security"
             onClick = onOpenSecurity
-        }
-        SettingsItemId.READING_NOTES -> {
-            title = stringResource(R.string.reader_notes_title)
-            status = null
-            icon = Icons.Outlined.EditNote
-            tag = "settings-row-notes"
-            onClick = onOpenNotes
         }
         SettingsItemId.DOWNLOADS -> {
             title = stringResource(R.string.me_downloads_title)
