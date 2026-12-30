@@ -166,7 +166,11 @@ for required_description_text in (
 with open(ui_config_path, encoding="utf-8") as file:
     ui_config = json.load(file)
 entry_id = manifest.get("desktop_applaunchname")
-entry = ui_config.get(".url", {}).get(entry_id)
+entries = ui_config.get(".url", {})
+gateway_id = app_id + ".gateway"
+if entry_id != app_id + ".main" or set(entries) != {entry_id, gateway_id}:
+    raise SystemExit("fnOS requires one Web launcher and one hidden gateway")
+entry = entries[entry_id]
 expected_entry = {
     "title": manifest.get("display_name"),
     "icon": "images/icon_v2_{0}.png",
@@ -176,8 +180,8 @@ expected_entry = {
     "url": "/",
     "allUsers": True,
 }
-if entry is None:
-    raise SystemExit(f"fnOS desktop entry {entry_id!r} is missing")
+if entry.get("noDisplay", False) is not False or entry.get("control", {}).get("accessPerm") == "hidden":
+    raise SystemExit("fnOS Web launcher must remain visible")
 entry_errors = [
     f"{key}: expected {value!r}, got {entry.get(key)!r}"
     for key, value in expected_entry.items()
@@ -186,7 +190,7 @@ entry_errors = [
 if entry_errors:
     raise SystemExit("Invalid fnOS desktop entry:\n- " + "\n- ".join(entry_errors))
 
-gateway = ui_config[".url"].get(app_id + ".gateway", {})
+gateway = entries[gateway_id]
 prefix = "/app/" + manifest["appname"]
 if (
     prefix != "/app/" + app_id
@@ -197,6 +201,8 @@ if (
     or "port" in gateway
     or gateway.get("allUsers") is not True
     or gateway.get("noDisplay") is not True
+    or gateway.get("control", {}).get("accessPerm") != "hidden"
+    or gateway.get("fileTypes")
 ):
     raise SystemExit("Invalid fnOS mobile gateway registration")
 

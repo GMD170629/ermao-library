@@ -18,6 +18,9 @@
       "gatewaySocket": "app.sock",
       "url": "/app/ermao-books/api/health",
       "noDisplay": true,
+      "control": {
+        "accessPerm": "hidden"
+      },
       "allUsers": true
     }
   }
