@@ -726,7 +726,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     private var openedFile: IosManagedPublication?
     private var declaredFonts: [String: URL] = [:]
     private var documentScript: String?
-    private var styledResource: String?
+    private let chapterViews = NSHashTable<WKWebView>.weakObjects()
     private var styleUpdate: Task<Void, Never>?
     private var chapterProbe: Task<Void, Never>?
 
@@ -1575,10 +1575,19 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         styleUpdate?.cancel()
         styleUpdate = Task { [weak self, weak navigator] in
             guard let self, let navigator, let script = await self.makeDocumentStyle(updated),
-                  !Task.isCancelled, self.navigator === navigator else { return }
+                  !Task.isCancelled, self.navigator === navigator, self.documentScript != script else { return }
             self.documentScript = script
-            navigator.viewIfLoaded?.backgroundColor = .clear
-            _ = await navigator.evaluateJavaScript(script)
+            for page in self.chapterViews.allObjects {
+                self.applyDocumentStyle(script, to: page)
+            }
+        }
+    }
+
+    private func applyDocumentStyle(_ script: String, to page: WKWebView) {
+        page.evaluateJavaScript(script) { [weak self, weak page] result, error in
+            guard let self, let page, chapterViews.contains(page), page.window != nil,
+                  documentScript == script, error != nil || result as? Bool != true else { return }
+            presentationError = .engineError
         }
     }
 
@@ -1794,6 +1803,8 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         speech?.onPlayback = nil
         speech?.stop()
         phase = .closing
+        chapterViews.removeAllObjects()
+        documentScript = nil
         noteLaunch?.cancel()
         textTools?.close()
         textTools = nil
@@ -2171,6 +2182,20 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     }
 }
 
+// Only the isolated client script can announce a loaded main frame. The
+// publication cannot access this handler or supply a page or style to apply.
+@MainActor
+private final class ReaderChapterReady: NSObject, WKScriptMessageHandler {
+    private let ready: (WKWebView) -> Void
+
+    init(_ ready: @escaping (WKWebView) -> Void) { self.ready = ready }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, let page = message.webView else { return }
+        ready(page)
+    }
+}
+
 extension IosReflowableReaderSession: EPUBNavigatorDelegate {
     func navigatorContentInset(_ navigator: VisualNavigator) -> UIEdgeInsets? {
         guard let navigator = navigator as? EPUBNavigatorViewController else { return nil }
@@ -2185,24 +2210,28 @@ extension IosReflowableReaderSession: EPUBNavigatorDelegate {
 
     func navigator(_ navigator: EPUBNavigatorViewController, setupUserScripts controller: WKUserContentController) {
         guard let documentScript else { return }
+        // Readium fills its root view during asynchronous initialization, after
+        // SwiftUI mounts it. Each spread, including a preload, has its own WebView.
+        navigator.viewIfLoaded?.backgroundColor = .clear
         controller.addUserScript(WKUserScript(source: documentScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        let ready = ReaderChapterReady { [weak self, weak navigator] page in
+            guard let self, let navigator, self.navigator === navigator, let current = self.documentScript else { return }
+            page.isOpaque = false
+            page.backgroundColor = .clear
+            page.scrollView.backgroundColor = .clear
+            page.underPageBackgroundColor = .clear
+            self.chapterViews.add(page)
+            // The user may have changed the paper while this chapter was loading.
+            if current != documentScript { self.applyDocumentStyle(current, to: page) }
+        }
+        controller.add(ready, contentWorld: .defaultClient, name: "readerChapterReady")
+        controller.addUserScript(WKUserScript(
+            source: "window.webkit.messageHandlers.readerChapterReady.postMessage(null)",
+            injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient
+        ))
     }
 
     func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {
-        let resource = locator.href.normalized.string
-        if styledResource != resource, let active = self.navigator, let script = documentScript {
-            active.viewIfLoaded?.backgroundColor = .clear
-            styledResource = resource
-            // A neighboring chapter may have been preloaded before a preferences change.
-            if styleUpdate == nil || styleUpdate?.isCancelled == true {
-                styleUpdate = Task { [weak active] in
-                    guard !Task.isCancelled else { return }
-                    _ = await active?.evaluateJavaScript(script)
-                }
-            } else {
-                refreshDocumentStyle(preferences, in: active)
-            }
-        }
         locationChanged(locator)
     }
 

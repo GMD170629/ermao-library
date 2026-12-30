@@ -108,7 +108,7 @@ final class IosReaderTextTools: ObservableObject {
             let id = event.decoration.id
             Task { @MainActor [weak self] in self?.edit(id) }
         }
-        renderNotes()
+        renderNotes(state.notes)
         synchronize()
     }
 
@@ -156,11 +156,21 @@ final class IosReaderTextTools: ObservableObject {
         if !(await preview(item.value, id: id)) { edit(id) }
     }
 
-    private func refresh(render: Bool = true) {
+    private func refresh() {
+        let previous = state
         state = notebook.state
         syncFailed = notebook.syncFailed
         storageFailed = notebook.storageFailed
-        if render { renderNotes() }
+        guard previous !== state else { return }
+        let notes = state.notes
+        // Readium cancels the pending draw for a group on every submission, even
+        // when the next diff is empty. A sync receipt or comment edit must leave
+        // the original draw in flight.
+        guard !previous.notes.elementsEqual(notes, by: { old, new in
+            old.id == new.id && old.value.anchor == new.value.anchor && old.value.quote == new.value.quote &&
+                old.value.chapter == new.value.chapter && old.value.style == new.value.style && old.value.color == new.value.color
+        }) else { return }
+        renderNotes(notes)
     }
 
     private func changed(_ ok: Bool) -> Bool {
@@ -198,12 +208,12 @@ final class IosReaderTextTools: ObservableObject {
     private func remember() {
         guard !query.text.isEmpty, state.history.first != query.text else { return }
         _ = notebook.remember(keyword: query.text)
-        refresh(render: false)
+        refresh()
     }
 
     func clearHistory() {
         _ = notebook.clearHistory()
-        refresh(render: false)
+        refresh()
     }
 
     func search(_ next: IosReaderQuery, immediate: Bool = false) {
@@ -339,11 +349,11 @@ final class IosReaderTextTools: ObservableObject {
         return original
     }
 
-    private func renderNotes() {
-        counts = Dictionary(grouping: state.notes, by: { $0.value.chapter }).mapValues { $0.count }
-        if let pdf { pdf.renderNotes(state.notes); return }
+    private func renderNotes(_ notes: [ReaderNote]) {
+        counts = Dictionary(grouping: notes, by: { $0.value.chapter }).mapValues { $0.count }
+        if let pdf { pdf.renderNotes(notes); return }
         reader?.objectWillChange.send()
-        let marks = state.notes.compactMap { note -> ReadiumNavigator.Decoration? in
+        let marks = notes.compactMap { note -> ReadiumNavigator.Decoration? in
             guard let locator = locate(note.value) else { return nil }
             let hex = ReaderMarks.shared.tint(color: note.value.color)
             let tint = UIColor(SwiftUI.Color(hex: hex))

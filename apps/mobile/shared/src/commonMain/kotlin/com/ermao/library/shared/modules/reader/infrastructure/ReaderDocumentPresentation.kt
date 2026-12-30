@@ -135,7 +135,7 @@ object ReaderDocumentPresentation {
                 // inside an unchanged paginated viewport, including after rotation.
                 let pending = false;
                 node.refreshMarks = () => {
-                  if (pending) return;
+                  if (pending || document.hidden) return;
                   pending = true;
                   requestAnimationFrame(() => {
                     pending = false;
@@ -145,6 +145,12 @@ object ReaderDocumentPresentation {
                     }
                   });
                 };
+                // Readium may commit its CSS variables after our style pass.
+                // A hidden chapter can also return with a different layout.
+                new MutationObserver(node.refreshMarks).observe(document.documentElement, {
+                  attributes: true, attributeFilter: ['style']
+                });
+                document.addEventListener('visibilitychange', node.refreshMarks);
                 window.addEventListener('resize', node.refreshMarks);
                 document.fonts?.addEventListener('loadingdone', node.refreshMarks);
               }

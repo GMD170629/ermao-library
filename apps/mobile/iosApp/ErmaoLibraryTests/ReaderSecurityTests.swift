@@ -364,7 +364,9 @@ final class ReaderSecurityTests: XCTestCase {
         let suite = "reader-controls-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let preferencesStore = IosReaderPreferencesStore(serverIdentity: "controls-server", userID: "controls-user", defaults: defaults)
+        let preferencesStore = IosReaderPreferencesStore(serverIdentity: suite, userID: "controls-user", defaults: defaults)
+        defer { preferencesStore.styleFiles.clear() }
+        let bookmarks = IosReaderBookmarkStore(serverIdentity: suite, userID: "controls-user", resourceID: "controls", defaults: defaults)
         let deviceIdentity = IosReaderDeviceIdentity(defaults: defaults)
         let identity = ErmaoShared.PublicKt.createReaderLocalProgressIdentity(
             namespace: ErmaoShared.PublicKt.createReaderSyncNamespace(
@@ -381,7 +383,7 @@ final class ReaderSecurityTests: XCTestCase {
             IosReflowableReaderSession(
                 resourceID: "controls", displayTitle: "Controls", sourceFormat: .txt,
                 preferences: preferences, managedStore: managedStore, progressStore: progressStore,
-                preferencesStore: preferencesStore, namespaceKey: "test", bookID: "book",
+                preferencesStore: preferencesStore, bookmarkStore: bookmarks, namespaceKey: "test", bookID: "book",
                 publishProgressUpdate: { _ in progressUpdateCount += 1 },
                 deviceIdentity: deviceIdentity
             )
@@ -456,11 +458,56 @@ final class ReaderSecurityTests: XCTestCase {
         let initialProgress = try await progressStore.load(resourceId: "controls")
         XCTAssertNil(initialProgress, "Opening must not manufacture reading progress")
         XCTAssertEqual(progressUpdateCount, 0)
+        // Capture the same selection as the editing menu. Check the painted
+        // boxes against the text, not just the presence of a notebook entry.
+        let tools = try XCTUnwrap(session.textTools)
+        let base = try XCTUnwrap(unpresentedNavigator.currentLocation)
+        _ = try await unpresentedNavigator.evaluateJavaScript("""
+            (() => {
+                const text = document.querySelector('p').firstChild;
+                getSelection().setBaseAndExtent(text, 0, text, 4);
+                return true;
+            })()
+            """).get()
+        let (selected, quoteOffset) = await tools.quoted(base, selected: true)
+        unpresentedNavigator.clearSelection()
+        XCTAssertEqual(selected.text.highlight, "Para")
+        let note = try XCTUnwrap(ReaderMarks.shared.draft(
+            edition: tools.edition, spine: 0, offset: quoteOffset, locatorJson: try selected.jsonString(),
+            quote: "Para", chapter: "第44章 原始章节", now: 1
+        ))
+        let noteID = ReaderMarks.shared.doNewId()
+        func expectMark(_ paint: String) async throws {
+            try await expectRendered("""
+                (() => {
+                    const marks = document.querySelectorAll('[data-group="reader-notes"] [data-writing-mode]');
+                    if (marks.length !== 1) return false;
+                    const range = document.createRange(), text = document.querySelector('p').firstChild;
+                    range.setStart(text, 0);
+                    range.setEnd(text, 4);
+                    const target = range.getBoundingClientRect(), box = marks[0].getBoundingClientRect();
+                    const style = getComputedStyle(marks[0]);
+                    return box.width > 0 && box.height > 0 && Math.abs(box.left - target.left) < 2 &&
+                        Math.abs(box.top - target.top) < 2 && (\(paint));
+                })()
+                """, "The permanent annotation must paint over the selected word after editing or reflow")
+        }
+        XCTAssertTrue(tools.save(noteID, note))
+        try await expectMark("style.backgroundColor !== 'rgba(0, 0, 0, 0)'")
+        let line = note.edited(color: "blue", style: "underline", body: "edited", tags: "", now: 2)
+        XCTAssertTrue(tools.save(noteID, line))
+        try await expectMark("parseFloat(style.borderBottomWidth) > 0")
+        let wave = line.edited(color: "green", style: "wavy", body: "edited", tags: "", now: 3)
+        XCTAssertTrue(tools.save(noteID, wave))
+        XCTAssertTrue(tools.save(noteID, wave.edited(color: "green", style: "wavy", body: "comment", tags: "", now: 4)))
+        let wavePaint = "style.backgroundImage.includes('radial-gradient')"
+        try await expectMark(wavePaint)
         preferences.fontSize = 18
         let restoredDefaultSize = await session.applyControlPreferences(preferences)
         XCTAssertTrue(restoredDefaultSize)
         XCTAssertTrue(session.navigator === unpresentedNavigator)
         try await expectRendered("Math.abs(parseFloat(getComputedStyle(document.querySelector('p')).fontSize) - 18) < 0.7", "The initial 18 px size must render before the mid-chapter regression")
+        try await expectMark(wavePaint)
         let sought = await session.seekControlProgress(0.45)
         XCTAssertTrue(sought, "Move into the middle of the long chapter before testing reflow")
         XCTAssertGreaterThan(session.progress, 0.30, "Seeking must return the new Readium position before another page turn")
@@ -596,6 +643,17 @@ final class ReaderSecurityTests: XCTestCase {
         XCTAssertEqual(preferencesStore.load(), committed)
         XCTAssertTrue(session.navigator === committedNavigator)
 
+        let photo = try XCTUnwrap(UIImage(systemName: "book")?.pngData())
+        let photoID = try await preferencesStore.styleFiles.store(photo)
+        preferences = committed
+        preferences.personal.paper = "image"
+        preferences.personal.paperImage = photoID
+        try await applyNativePreferences()
+        let clearPaper = """
+            [document.documentElement,document.body,document.querySelector('p')].every(
+                element => getComputedStyle(element).backgroundColor === 'rgba(0, 0, 0, 0)')
+            """
+        try await expectRendered(clearPaper, "The chosen image must show through the text surface immediately")
         session.activeControlPanel = nil
         await session.enterBackground()
         try await session.close()
@@ -613,6 +671,8 @@ final class ReaderSecurityTests: XCTestCase {
         await session.open()
         let reopenedNavigator = try XCTUnwrap(session.navigator)
         XCTAssertEqual(session.tableOfContents.count, 3)
+        XCTAssertEqual(session.preferences.personal.paperImage, photoID)
+        XCTAssertEqual(session.textTools?.state.notes.first?.value.body, "comment")
         try await expectRendered("Math.abs(parseFloat(getComputedStyle(document.querySelector('p')).fontSize) - 28) < 0.7", "Normal reopen must apply the saved font size")
 
         func webViews(in view: UIView) -> [WKWebView] {
@@ -620,18 +680,22 @@ final class ReaderSecurityTests: XCTestCase {
         }
         func expectLoadedChapters(scrolled: Bool, size: Int) async throws {
             let script = "document.body.textContent.includes('Paragraph 240.') && Math.abs(parseFloat(getComputedStyle(document.querySelector('p')).fontSize) - \(size)) < 0.7 && (getComputedStyle(document.documentElement).columnWidth === 'auto') === \(scrolled)"
+            let background = cssRGB(session.preferences.theme.colors.background)
+            let paper = session.preferences.personal.paper == "image" ? clearPaper :
+                "getComputedStyle(document.documentElement).backgroundColor === '\(background)'"
             for _ in 0 ..< 100 {
                 let chapters = webViews(in: reopenedNavigator.view).filter { $0.url?.pathExtension == "xhtml" }
-                var correct = chapters.count >= 2
+                var correct = chapters.count >= 2 && reopenedNavigator.view.backgroundColor == .clear
                 for chapter in chapters {
-                    let rendered = try? await chapter.evaluateJavaScript(script)
+                    let rendered = try? await chapter.evaluateJavaScript("(\(script)) && (\(paper))")
                     correct = correct && rendered as? Bool == true
+                    correct = correct && !chapter.isOpaque && chapter.backgroundColor == .clear
                     correct = correct && chapter.scrollView.isPagingEnabled == !scrolled
                 }
                 if correct { return }
                 try await Task.sleep(for: .milliseconds(100))
             }
-            XCTFail("Current and preloaded chapters must all have complete text, \(size) px and scrolled=\(scrolled)")
+            XCTFail("Current and preloaded chapters must have complete text, \(size) px, matching paper and scrolled=\(scrolled)")
         }
         try await expectLoadedChapters(scrolled: false, size: 28)
         for (mode, size) in [(IosReaderReadingMode.continuousScroll, 22), (.paged, 16), (.continuousScroll, 24)] {
@@ -654,6 +718,7 @@ final class ReaderSecurityTests: XCTestCase {
                 let navigated = await session.goToTOCEntry(session.tableOfContents[index])
                 XCTAssertTrue(navigated, "Normal TOC navigation must reach original chapter \(index + 44)")
                 try await expectLoadedChapters(scrolled: mode == .continuousScroll, size: size)
+                if index == 0 { try await expectMark(wavePaint) }
                 try await expectRendered("document.body.textContent.includes('Paragraph 240.') && Math.abs(parseFloat(getComputedStyle(document.querySelector('p')).fontSize) - \(size)) < 0.7", "New and revisited chapters must retain full content and typography")
                 try await expectRendered("Math.abs(window.scrollX) <= 1 && Math.abs(document.scrollingElement.scrollTop) <= 1", "TOC navigation must reach the chapter start in either direction")
             }
@@ -770,6 +835,16 @@ final class ReaderSecurityTests: XCTestCase {
         try await expectRendered("Math.abs(window.scrollX) < \(offset)", "Paged Previous must still move back one viewport")
         XCTAssertEqual(reopenedNavigator.currentLocation?.href.string, pagedHref)
         XCTAssertTrue(session.navigator === reopenedNavigator)
+        var plain = session.preferences
+        plain.personal.paper = "none"
+        let cleared = await session.applyControlPreferences(plain)
+        XCTAssertTrue(cleared)
+        try await expectLoadedChapters(scrolled: false, size: plain.fontSize)
+        try await expectMark(wavePaint)
+        let reopenedTools = try XCTUnwrap(session.textTools)
+        XCTAssertTrue(reopenedTools.remove([noteID]))
+        try await expectRendered("!document.querySelector('[data-group=\"reader-notes\"] [data-writing-mode]')",
+                                 "Only deleting the note should remove its mark")
         try await session.close()
         XCTAssertEqual(try Data(contentsOf: file), original)
         XCTAssertEqual(try Data(contentsOf: managed.fileURL), original)
