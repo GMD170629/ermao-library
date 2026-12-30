@@ -86,8 +86,6 @@ struct BookCoverView: View {
                 CoverProgressView(progress: progress)
                     .padding(.horizontal, CGFloat(GeneratedDesignTokens.Progress.coverHorizontalInset))
                     .padding(.vertical, .spaceHalf)
-                    .background(theme.surface)
-                    .clipShape(Capsule())
                     .padding(.horizontal, .spaceHalf)
                     .padding(.bottom, .spaceHalf)
             }

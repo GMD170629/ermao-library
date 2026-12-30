@@ -485,10 +485,16 @@ struct ReaderAutoForm<Owner: ReaderAutoOwner>: View {
                     }
                     Divider().overlay(palette.divider)
                     if scrolling {
-                        Slider(value: $rate, in: owner.speedRange, step: 1) { Text("reader.comfort.speed") }
+                        Slider(value: Binding(get: { rate }, set: { rate = $0.rounded() }), in: owner.speedRange) {
+                            Text("reader.comfort.speed")
+                        }
                             .labelsHidden()
                             .controlSize(.small)
                             .accessibilityValue(Text(verbatim: amountLabel))
+                            .accessibilityAdjustableAction { direction in
+                                let next = rate + (direction == .increment ? 1 : -1)
+                                if owner.speedRange.contains(next) { rate = next }
+                            }
                             .frame(minHeight: CGFloat(ReaderSettingMetrics.settingRowHeight))
                     } else {
                         PanelSegments(palette: palette) {

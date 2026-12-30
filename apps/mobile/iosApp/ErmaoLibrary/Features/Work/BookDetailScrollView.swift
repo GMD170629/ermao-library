@@ -43,6 +43,7 @@ struct BookDetailScrollView<Content: View>: UIViewControllerRepresentable {
     final class Controller: UIViewController, UIScrollViewDelegate {
         let host: UIHostingController<Content>
         private let scroll = UIScrollView()
+        private lazy var contentHeight = host.view.heightAnchor.constraint(equalToConstant: 0)
         var ready = false
         var savedOffset = 0.0
         var anchors: [String: CGRect] = [:]
@@ -68,7 +69,6 @@ struct BookDetailScrollView<Content: View>: UIViewControllerRepresentable {
             scroll.delegate = self
             view.addSubview(scroll)
             addChild(host)
-            host.sizingOptions = .intrinsicContentSize
             host.safeAreaRegions = []
             host.view.backgroundColor = .clear
             host.view.translatesAutoresizingMaskIntoConstraints = false
@@ -84,12 +84,22 @@ struct BookDetailScrollView<Content: View>: UIViewControllerRepresentable {
                 host.view.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
                 host.view.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
                 host.view.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+                contentHeight,
             ])
         }
 
         override func viewWillAppear(_ animated: Bool) {
             super.viewWillAppear(animated)
             restoring = true
+        }
+
+        override func viewWillLayoutSubviews() {
+            super.viewWillLayoutSubviews()
+            // Intrinsic height is measured without the width that wraps the description.
+            let width = view.bounds.width
+            guard width > 0 else { return }
+            let height = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
+            if contentHeight.constant != height { contentHeight.constant = height }
         }
 
         override func viewDidLayoutSubviews() {

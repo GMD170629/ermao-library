@@ -589,6 +589,12 @@ struct IosReaderSettingRow {
     let options: [ReaderSettingOption]
     let value: String
 
+    func sliderValue(_ proposed: Double) -> Double {
+        let steps = ((proposed - definition.minimum) / definition.step).rounded()
+        let value = definition.minimum + steps * definition.step
+        return min(definition.maximum, max(definition.minimum, (value * 100).rounded() / 100))
+    }
+
     static func visible(
         definitions: [ReaderSettingDefinition],
         preferences: ErmaoShared.ReaderPreferences,
@@ -1025,15 +1031,26 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
         } else {
             ReaderSettingLine(title: label, symbol: symbol, palette: palette, stacksControls: true) {
                 HStack(spacing: .space1) {
-                    Slider(value: Binding(get: { number }, set: { stepSetting(setting, value: $0) }),
-                           in: setting.minimum ... setting.maximum, step: setting.step) { label }
+                    // A native stepped slider adds a second row of ticks. Snap the binding instead.
+                    Slider(value: Binding(get: { number }, set: { value in
+                        let snapped = row.sliderValue(value)
+                        if snapped != number { stepSetting(setting, value: snapped) }
+                    }), in: setting.minimum ... setting.maximum) { label }
                         .labelsHidden()
                         .controlSize(.small)
                         .frame(maxWidth: 136, minHeight: .iosMinimumTouchTarget)
                         .accessibilityLabel(label)
                         .accessibilityValue(row.optionTitle)
                         .accessibilityIdentifier(row.identifier)
-                    row.optionTitle.monospacedDigit().foregroundStyle(palette.secondary).fixedSize()
+                        .accessibilityAdjustableAction { direction in
+                            let delta = direction == .increment ? setting.step : -setting.step
+                            stepSetting(setting, value: row.sliderValue(number + delta))
+                        }
+                    ZStack(alignment: .trailing) {
+                        Text(1.0, format: .percent.precision(.fractionLength(0))).hidden()
+                        row.optionTitle
+                    }
+                    .monospacedDigit().foregroundStyle(palette.secondary).fixedSize()
                 }
             }
         }

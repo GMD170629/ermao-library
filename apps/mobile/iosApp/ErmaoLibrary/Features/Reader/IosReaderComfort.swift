@@ -256,10 +256,15 @@ final class IosReaderComfort: NSObject, ObservableObject {
         return true
     }
 
-    func handleZone(x: CGFloat, y: CGFloat) -> Bool {
+    func zoneAction(x: CGFloat, y: CGFloat) -> String? {
         let index = Int(ReaderComfortPolicy.shared.zone(x: Double(x), y: Double(y)))
-        guard let zones = host?.preferences.comfort.zones, zones.indices.contains(index) else { return false }
-        Task { await perform(zones[index]) }
+        guard let zones = host?.preferences.comfort.zones, zones.indices.contains(index) else { return nil }
+        return zones[index]
+    }
+
+    func handleZone(x: CGFloat, y: CGFloat) -> Bool {
+        guard let action = zoneAction(x: x, y: y) else { return false }
+        Task { await perform(action) }
         return true
     }
 
@@ -486,5 +491,59 @@ extension IosReaderComfort: UIGestureRecognizerDelegate {
         guard let action = host?.preferences.comfort.keys[key] else { return }
         wheelAction?.cancel()
         wheelAction = Task { [weak self] in await self?.perform(action) }
+    }
+}
+
+/// Only a reversible toolbar toggle can run before UIKit rules out a double tap.
+/// Page turns, notes and other bindings still use the confirmed single tap.
+@MainActor
+final class IosReaderMenuTap: UITapGestureRecognizer, UIGestureRecognizerDelegate {
+    private weak var doubleTap: UITapGestureRecognizer?
+    private weak var toggled: (any IosReaderControlSession)?
+    private var previousVisibility = false
+    private var menuTarget: ((UITapGestureRecognizer) -> (any IosReaderControlSession)?)?
+
+    func install(in view: UIView, single: UITapGestureRecognizer, double: UITapGestureRecognizer,
+                 press: UILongPressGestureRecognizer,
+                 target: @escaping (UITapGestureRecognizer) -> (any IosReaderControlSession)?) {
+        doubleTap = double
+        menuTarget = target
+        delegate = self
+        cancelsTouchesInView = false
+        addTarget(self, action: #selector(toggle))
+        require(toFail: press)
+        single.require(toFail: self)
+        single.require(toFail: double)
+        view.addGestureRecognizer(self)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard touch.tapCount <= 1 else { return false }
+        toggled = nil
+        return true
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let tap = gestureRecognizer as? UITapGestureRecognizer else { return false }
+        return menuTarget?(tap) != nil
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        other === doubleTap
+    }
+
+    @objc func toggle(_ tap: UITapGestureRecognizer) {
+        guard let session = menuTarget?(tap) else { return }
+        previousVisibility = session.controlsVisible
+        toggled = session
+        (session as? IosPdfReaderSession)?.interruptReading()
+        session.controlsVisible.toggle()
+    }
+
+    func restoreForDoubleTap() {
+        guard let session = toggled else { return }
+        toggled = nil
+        if session.activeControlPanel == nil { session.controlsVisible = previousVisibility }
     }
 }

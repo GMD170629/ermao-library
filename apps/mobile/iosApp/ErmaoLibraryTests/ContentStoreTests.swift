@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import XCTest
 @preconcurrency import class ErmaoShared.KotlinInt
 @preconcurrency import class ErmaoShared.Asset
@@ -1566,4 +1567,54 @@ private actor RefreshContentClient: ContentClient {
         throw ContentClientError.inaccessible
     }
     func fetchCoverData(context: ContentRequestContext, reference: CoverReference) async throws -> Data { Data() }
+}
+
+extension ContentStoreTests {
+    func testDetailExpansionKeepsHeaderAndScrollExtent() async throws {
+        var frames: [String: CGRect] = [:]
+        func content(_ expanded: Bool) -> AnyView {
+            AnyView(VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Color.red.aspectRatio(BookCoverLayout.aspectRatio, contentMode: .fit)
+                        .frame(width: BookCoverLayout.horizontalCardWidth)
+                        .bookContentAnchor("cover")
+                    BookIdentityTitle(title: "A book title", role: .sectionTitle)
+                        .bookContentAnchor("title")
+                }
+                Text(String(repeating: "长篇简介，随屏幕宽度换行。", count: 80))
+                    .lineLimit(expanded ? nil : 3).fixedSize(horizontal: false, vertical: true)
+                Color.blue.frame(height: 600).bookContentAnchor("contents")
+            }.coordinateSpace(name: "book-content-scroll")
+                .onPreferenceChange(BookContentAnchorFrames.self) { frames = $0 })
+        }
+        let controller = BookDetailScrollView<AnyView>.Controller(content: content(false))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let scroll = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIScrollView }.first)
+        var collapsedHeight: CGFloat?
+        for expanded in [false, true, false] {
+            let previousHeight = scroll.contentSize.height
+            controller.host.rootView = content(expanded)
+            controller.view.setNeedsLayout()
+            for _ in 0..<50 {
+                if let bottom = frames["contents"]?.maxY, scroll.contentSize.height != previousHeight,
+                   abs(scroll.contentSize.height - bottom) < 1 { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            if let collapsedHeight {
+                if expanded { XCTAssertGreaterThan(scroll.contentSize.height, collapsedHeight) }
+                else { XCTAssertEqual(scroll.contentSize.height, collapsedHeight, accuracy: 1) }
+            } else { collapsedHeight = scroll.contentSize.height }
+            let cover = try XCTUnwrap(frames["cover"])
+            let title = try XCTUnwrap(frames["title"])
+            let bottom = try XCTUnwrap(frames["contents"]).maxY
+            XCTAssertEqual(cover.height, BookCoverLayout.horizontalCardHeight, accuracy: 1)
+            XCTAssertEqual(cover.minY, 0, accuracy: 1)
+            XCTAssertEqual(title.midY, cover.midY, accuracy: 1)
+            XCTAssertEqual(scroll.contentSize.height, bottom, accuracy: 1)
+        }
+    }
 }

@@ -180,7 +180,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                 .accessibilityAddTraits(guide == nil ? [] : .isSelected)
                 .accessibilityIdentifier("reader.comic.guide")
             }
-        case .autoRead:
+        case .autoread:
             if let reader = session as? IosReflowableReaderSession, let owner = reader.comfort {
                 autoButton { owner.autoPanel = true }
             } else if let pdf = session as? IosPdfReaderSession {

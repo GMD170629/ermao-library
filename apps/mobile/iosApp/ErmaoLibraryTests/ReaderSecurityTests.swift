@@ -382,6 +382,23 @@ final class ReaderSecurityTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(100))
         }
         XCTAssertNotNil(session.navigator?.viewport)
+        // Deliver the tap through Readium, then keep the document busy. A body tap
+        // must reach the controls without queuing an illustration probe behind it.
+        XCTAssertFalse(session.controlsVisible)
+        _ = try await unpresentedNavigator.evaluateJavaScript("""
+        (() => {
+          const x = innerWidth / 2, y = innerHeight / 2;
+          const target = document.elementFromPoint(x, y);
+          for (const type of ['pointerdown','pointerup']) {
+            target.dispatchEvent(new PointerEvent(type, {bubbles:true, clientX:x, clientY:y, pointerId:1, pointerType:'touch'}));
+          }
+          const end = performance.now() + 350;
+          while (performance.now() < end) {}
+          return true;
+        })()
+        """).get()
+        XCTAssertTrue(session.controlsVisible, "Body taps should not require another WebKit round trip")
+        session.controlsVisible = false
         let initialProgress = try await progressStore.load(resourceId: "controls")
         XCTAssertNil(initialProgress, "Opening must not manufacture reading progress")
         XCTAssertEqual(progressUpdateCount, 0)

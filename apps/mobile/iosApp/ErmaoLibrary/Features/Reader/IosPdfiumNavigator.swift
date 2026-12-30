@@ -445,6 +445,27 @@ final class IosPdfiumNavigatorViewController: UIViewController, UIScrollViewDele
         refine()
     }
 
+    // Resolve the page geometry before accepting zoom and navigation against the new crop.
+    func prepareAutoCrop() async -> Bool {
+        guard !cropChecked, renderedPageIndex == pageIndex else { return true }
+        let page = pageIndex
+        let generation = renderGeneration
+        do {
+            let box = try await document.cropBox(pageIndex: page, points: points)
+            guard !Task.isCancelled, !closed, generation == renderGeneration, page == pageIndex else { return false }
+            detected = box
+            cropChecked = true
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            if !Task.isCancelled, !closed, generation == renderGeneration, page == pageIndex {
+                onFailure?(error as? IosReaderFailure ?? IosReaderFailure(code: .pdfRenderFailed, underlyingError: error as NSError))
+            }
+            return false
+        }
+    }
+
     func apply(_ value: ReaderPdfPreferences, at anchor: CGPoint? = nil) {
         guard !closed, value != settings || anchor != nil else { return }
         if anchor == nil, value == settings.rendering(paper: value.paper, preserveColors: value.preserveColors) {
@@ -614,13 +635,6 @@ final class IosPdfiumNavigatorViewController: UIViewController, UIScrollViewDele
         refinement = Task { [weak self] in
             guard let self else { return }
             do {
-                if settings.cropMargins == ReaderPdfCropMargins.auto_, !cropChecked {
-                    let box = try await document.cropBox(pageIndex: page, points: points)
-                    try Task.checkCancellation()
-                    cropChecked = true
-                    detected = box
-                    fitPage(zoom: scrollView.zoomScale, focus: selectedFocus)
-                }
                 let recolor = renderedSettings?.paper != settings.paper || renderedSettings?.preserveColors != settings.preserveColors
                 if !recolor { try await Task.sleep(for: .milliseconds(160)) }
                 guard let layout, !closed, page == pageIndex, generation == renderGeneration else { return }
@@ -641,6 +655,8 @@ final class IosPdfiumNavigatorViewController: UIViewController, UIScrollViewDele
         }
     }
 
+    private let menuTap = IosReaderMenuTap()
+
     private func installGestures() {
         let left = UISwipeGestureRecognizer(target: self, action: #selector(didSwipe(_:)))
         left.direction = .left
@@ -649,13 +665,22 @@ final class IosPdfiumNavigatorViewController: UIViewController, UIScrollViewDele
         let tap = UITapGestureRecognizer(target: self, action: #selector(didTap(_:)))
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(didDoubleTap(_:)))
         doubleTap.numberOfTapsRequired = 2
-        tap.require(toFail: doubleTap)
         let select = UILongPressGestureRecognizer(target: self, action: #selector(didPressText(_:)))
         view.addGestureRecognizer(select)
         view.addGestureRecognizer(doubleTap)
         view.addGestureRecognizer(left)
         view.addGestureRecognizer(right)
         view.addGestureRecognizer(tap)
+        menuTap.install(in: view, single: tap, double: doubleTap, press: select) { [weak self] tap in
+            guard let self, let session = inputOwner?.host, session.controlReady, session.activeControlPanel == nil,
+                  noteID(at: tap) == nil else { return nil }
+            let point = tap.location(in: view)
+            let x = point.x / max(1, view.bounds.width)
+            if let binding = inputOwner?.zoneAction(x: x, y: point.y / max(1, view.bounds.height)) {
+                return binding == "menu" ? session : nil
+            }
+            return session.isControlTap(fraction: x) ? session : nil
+        }
     }
 
     @objc private func didSwipe(_ gesture: UISwipeGestureRecognizer) {
@@ -665,6 +690,7 @@ final class IosPdfiumNavigatorViewController: UIViewController, UIScrollViewDele
 
     @objc private func didDoubleTap(_ gesture: UITapGestureRecognizer) {
         onInteraction?()
+        menuTap.restoreForDoubleTap()
         toggleZoom(at: gesture.location(in: view))
     }
 
@@ -706,10 +732,14 @@ final class IosPdfiumNavigatorViewController: UIViewController, UIScrollViewDele
         onTextPress?(gesture.state, index, point)
     }
 
+    private func noteID(at gesture: UITapGestureRecognizer) -> String? {
+        guard let (index, point) = textHit(gesture) else { return nil }
+        return marks[index]?.last(where: { $0.noteID != nil && $0.contains(point) })?.noteID
+    }
+
     @objc private func didTap(_ gesture: UITapGestureRecognizer) {
         onInteraction?()
-        if let (index, point) = textHit(gesture),
-           let id = marks[index]?.last(where: { $0.noteID != nil && $0.contains(point) })?.noteID {
+        if let id = noteID(at: gesture) {
             onNote?(id)
             return
         }

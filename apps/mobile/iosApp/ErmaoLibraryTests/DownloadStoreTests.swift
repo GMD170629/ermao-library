@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import XCTest
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 @preconcurrency import ErmaoShared
 @preconcurrency import ReadiumShared
 @testable import ErmaoLibrary
@@ -355,9 +356,9 @@ final class DownloadStoreTests: XCTestCase {
         window.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(100))
 
-        XCTAssertFalse(navigator.view.gestureRecognizers?.contains { gesture in
-            (gesture as? UITapGestureRecognizer)?.numberOfTapsRequired == 2
-        } ?? false)
+        let doubleTaps = navigator.view.gestureRecognizers?.compactMap { $0 as? UITapGestureRecognizer }
+            .filter { $0.numberOfTapsRequired == 2 }
+        XCTAssertEqual(doubleTaps?.count, 1, "Continuous comics retain one double-tap zoom gesture")
         let continuousScrollView = try XCTUnwrap(
             navigator.view.subviews.compactMap { $0 as? UIScrollView }.first
         )
@@ -373,6 +374,12 @@ final class DownloadStoreTests: XCTestCase {
             XCTAssertEqual(continuousFrames[0].height / continuousFrames[0].width, 1.5, accuracy: 0.001)
         }
         XCTAssertLessThanOrEqual(continuousCanvas.subviews.count, 3)
+        let doubleTap = try XCTUnwrap(doubleTaps?.first)
+        doubleTap.state = .ended
+        for _ in 0..<100 where abs(continuousScrollView.zoomScale - 1) > 0.001 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(continuousScrollView.zoomScale, 1, accuracy: 0.001)
         await opened.close()
     }
 

@@ -101,6 +101,7 @@ final class CbzPublicationTests: XCTestCase {
         XCTAssertTrue(first.controlCapabilities.supportsBookmarks)
         let comicNavigator = try XCTUnwrap(first.navigator)
         let center = CGPoint(x: comicNavigator.view.bounds.midX, y: comicNavigator.view.bounds.midY)
+        try assertReaderMenuGestures(in: comicNavigator.view, session: first)
         first.comicNavigator(comicNavigator, didTapAt: center)
         XCTAssertTrue(first.controlsVisible)
         first.comicNavigator(comicNavigator, didTapAt: center)
@@ -577,4 +578,32 @@ private extension Data {
         var little = value.littleEndian
         Swift.withUnsafeBytes(of: &little) { append(contentsOf: $0) }
     }
+}
+
+@MainActor
+func assertReaderMenuGestures(in view: UIView, session: any IosReaderControlSession) throws {
+    final class PageTap: UITapGestureRecognizer {
+        var fraction: CGFloat = 0.5
+        override func location(in view: UIView?) -> CGPoint {
+            guard let view else { return .zero }
+            return CGPoint(x: view.bounds.width * fraction, y: view.bounds.midY)
+        }
+    }
+
+    let taps = try XCTUnwrap(view.gestureRecognizers?.compactMap { $0 as? UITapGestureRecognizer })
+    let menu = try XCTUnwrap(taps.compactMap { $0 as? IosReaderMenuTap }.first)
+    let double = try XCTUnwrap(taps.first { $0.numberOfTapsRequired == 2 })
+    XCTAssertTrue(menu.gestureRecognizer(menu, shouldRecognizeSimultaneouslyWith: double))
+    let tap = PageTap()
+    XCTAssertTrue(menu.gestureRecognizerShouldBegin(tap))
+    for visible in [false, true] {
+        session.controlsVisible = visible
+        menu.toggle(tap)
+        XCTAssertEqual(session.controlsVisible, !visible)
+        menu.restoreForDoubleTap()
+        XCTAssertEqual(session.controlsVisible, visible)
+    }
+    session.controlsVisible = false
+    tap.fraction = 0.95
+    XCTAssertFalse(menu.gestureRecognizerShouldBegin(tap), "A page turn must still wait for double tap recognition")
 }

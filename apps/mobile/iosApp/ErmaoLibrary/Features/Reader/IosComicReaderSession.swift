@@ -962,11 +962,7 @@ extension IosComicReaderSession: IosComicNavigatorDelegate {
 
     func handleTap(_ point: CGPoint, in size: CGSize) {
         if guide == nil, comfort?.handleZone(x: point.x / max(1, size.width), y: point.y / max(1, size.height)) == true { return }
-        let action = ErmaoShared.ComicTapZones.shared.action(
-            x: Double(point.x / max(1, size.width)), y: Double(point.y / max(1, size.height)),
-            layout: preferences.comicTapLayout, zones: preferences.tapZones.rawValue, rtl: preferences.comicDirection == .rtl,
-            vertical: preferences.comicFlow == .paginated && preferences.comicVerticalPaging
-        )
+        let action = tapAction(x: point.x / max(1, size.width), y: point.y / max(1, size.height))
         switch action {
         case "next" where guide != nil: stepGuide(forward: true)
         case "previous" where guide != nil: stepGuide(forward: false)
@@ -974,6 +970,20 @@ extension IosComicReaderSession: IosComicNavigatorDelegate {
         case "previous": Task { await goPrevious() }
         default: controlsVisible.toggle()
         }
+    }
+
+    func isMenuTap(x: CGFloat, y: CGFloat) -> Bool {
+        guard controlReady, activeControlPanel == nil, pageTarget == nil, guide == nil, auto != .running else { return false }
+        if let binding = comfort?.zoneAction(x: x, y: y) { return binding == "menu" }
+        return tapAction(x: x, y: y) == "controls"
+    }
+
+    private func tapAction(x: CGFloat, y: CGFloat) -> String {
+        ErmaoShared.ComicTapZones.shared.action(
+            x: Double(x), y: Double(y),
+            layout: preferences.comicTapLayout, zones: preferences.tapZones.rawValue, rtl: preferences.comicDirection == .rtl,
+            vertical: preferences.comicFlow == .paginated && preferences.comicVerticalPaging
+        )
     }
 
     func comicNavigator(_ navigator: IosComicNavigatorViewController, didRequest navigation: IosComicNavigationRequest) {

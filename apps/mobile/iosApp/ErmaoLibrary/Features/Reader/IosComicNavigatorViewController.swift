@@ -100,7 +100,7 @@ final class IosComicNavigatorViewController: UIViewController {
     private var continuousPageViews: [Int: IosComicContinuousPageView] = [:]
     private var continuousPageFrames: [CGRect] = []
     private var lastLaidOutViewSize = CGSize.zero
-    private var singleTapGesture: UITapGestureRecognizer!
+    private let menuTap = IosReaderMenuTap()
     private var vertical: Bool { plan.flow == .paged && preferences.comicVerticalPaging }
     private var boundary: UIView?
     var delivery: ErmaoShared.ComicPageDelivery?
@@ -698,16 +698,20 @@ final class IosComicNavigatorViewController: UIViewController {
         let press = UILongPressGestureRecognizer(target: self, action: #selector(handlePagePress(_:)))
         press.numberOfTouchesRequired = 1
         view.addGestureRecognizer(press)
-        singleTapGesture = UITapGestureRecognizer(target: self, action: #selector(handleSingleTap(_:)))
+        let singleTapGesture = UITapGestureRecognizer(target: self, action: #selector(handleSingleTap(_:)))
         singleTapGesture.require(toFail: press)
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
         doubleTap.numberOfTapsRequired = 2
         doubleTap.cancelsTouchesInView = false
         view.addGestureRecognizer(doubleTap)
-        singleTapGesture.require(toFail: doubleTap)
         singleTapGesture.numberOfTapsRequired = 1
         singleTapGesture.cancelsTouchesInView = false
         view.addGestureRecognizer(singleTapGesture)
+        menuTap.install(in: view, single: singleTapGesture, double: doubleTap, press: press) { [weak self] tap in
+            guard let self, isPageTouch(tap), let session = inputOwner?.host as? IosComicReaderSession else { return nil }
+            let point = tap.location(in: view)
+            return session.isMenuTap(x: point.x / max(1, view.bounds.width), y: point.y / max(1, view.bounds.height)) ? session : nil
+        }
     }
 
     @objc private func handlePagePress(_ gesture: UILongPressGestureRecognizer) {
@@ -757,6 +761,7 @@ final class IosComicNavigatorViewController: UIViewController {
 
     @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
         guard gesture.state == .ended, isPageTouch(gesture) else { return }
+        menuTap.restoreForDoubleTap()
         if doubleTapGuide, let (index, point) = guideTarget(gesture) {
             delegate?.comicNavigator(self, didRequest: .guide(index, point))
         } else if let scroll = continuousScrollView, let canvas = continuousCanvasView {
@@ -1260,7 +1265,8 @@ final class IosComicNavigatorViewController: UIViewController {
     }
 
     private func updateCurrentPageFromVisibleItems() {
-        guard !isApplyingPreferences else { return }
+        // The initial layout can report the old viewport while a bookmark jump is in progress.
+        guard hasPresentedInitialLocation, !isApplyingPreferences else { return }
         if plan.flow == .continuousscroll {
             guard let visiblePage = Self.visiblePages(in: continuousPageFrames, viewport: continuousVisibleRect()).anchor else { return }
             let displayIndex = displayIndex(containing: visiblePage)

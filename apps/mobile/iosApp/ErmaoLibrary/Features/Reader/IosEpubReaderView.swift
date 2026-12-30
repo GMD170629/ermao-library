@@ -68,7 +68,7 @@ struct IosReflowableReaderView: View {
         }
         .environment(\.colorScheme, effectiveTheme.preferredColorScheme)
         .preferredColorScheme(effectiveTheme.preferredColorScheme)
-        .animation(.easeInOut(duration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.18), value: session.controlsVisible)
+        .animation(session.controlsVisible || UIAccessibility.isReduceMotionEnabled ? nil : .easeOut(duration: 0.18), value: session.controlsVisible)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reader.reflow.screen")
         .accessibilityAction(named: Text("reader.controls.show")) { session.showControls() }
@@ -152,7 +152,7 @@ struct IosReflowableReaderView: View {
             .padding(.horizontal, 16)
             .padding(.bottom, session.controlsVisible ? 178 : 20)
         }
-        .animation(.easeInOut(duration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.18), value: session.controlsVisible)
+        .animation(session.controlsVisible || UIAccessibility.isReduceMotionEnabled ? nil : .easeOut(duration: 0.18), value: session.controlsVisible)
     }
 
     private func resumePromptText(_ prompt: IosReaderResumePrompt) -> String {

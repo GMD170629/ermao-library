@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 @preconcurrency import ErmaoShared
 #if canImport(ShukuPdfium)
 @preconcurrency import ShukuPdfium
@@ -246,6 +247,17 @@ final class PdfReaderTests: XCTestCase {
         XCTAssertTrue(first.controlCapabilities.supportsBookmarks)
         let navigator = try XCTUnwrap(first.navigator)
         let scroll = try await render(first)
+        try assertReaderMenuGestures(in: navigator.view, session: first)
+        let doubleTap = try XCTUnwrap(navigator.view.gestureRecognizers?.compactMap { $0 as? UITapGestureRecognizer }
+            .first { $0.numberOfTapsRequired == 2 })
+        for expected in [IosPdfFit.width, .page] {
+            doubleTap.state = .ended
+            for _ in 0..<50 where first.preferences.pdfFit != expected {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(first.preferences.pdfFit, expected)
+            XCTAssertFalse(first.controlsVisible)
+        }
         // The full 200 × 300 page leaves horizontal margins in this 400 × 300 viewport.
         let tap = CGPoint(x: 200, y: 85)
         XCTAssertEqual(first.preferences.pdfFit, .page)
@@ -360,6 +372,9 @@ final class PdfReaderTests: XCTestCase {
         next.pdfRotation = 90
         let applied = await first.applyPreferences(next)
         XCTAssertTrue(applied)
+        let canvas = try XCTUnwrap(navigator.viewForZooming(in: scroll))
+        let croppedImage = try XCTUnwrap(canvas.subviews.compactMap { $0 as? UIImageView }.first)
+        XCTAssertGreaterThan(croppedImage.frame.width, canvas.bounds.width, "Auto crop must be resolved before zoom input")
         navigator.setZoom(2.5)
         navigator.toggleZoom(at: CGPoint(x: 200, y: 120))
         XCTAssertEqual(first.preferences.pdfZoom, 1, accuracy: 0.001)

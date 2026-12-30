@@ -331,7 +331,13 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
     }
 
     func applyPreferences(_ updated: IosReaderPreferences) async -> Bool {
-        guard canApplyControlPreferences(updated), let layout = updated.renderingPdf(systemDark: systemDark),
+        let previous = preferences
+        guard canApplyControlPreferences(updated) else { return false }
+        if let navigator, updated.pdfCropMargins == .auto {
+            guard await navigator.prepareAutoCrop(), self.navigator === navigator,
+                  preferences == previous else { return false }
+        }
+        guard let layout = updated.renderingPdf(systemDark: systemDark),
               preferencesStore.save(updated) else { return false }
         preferences = updated
         comfort?.publishDevice()

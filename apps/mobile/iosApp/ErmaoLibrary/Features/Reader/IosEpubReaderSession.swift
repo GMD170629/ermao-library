@@ -3,7 +3,7 @@ import CryptoKit
 import Foundation
 import SwiftUI
 @preconcurrency import ErmaoShared
-@preconcurrency import ReadiumNavigator
+@_spi(ExperimentalTargetElement) @preconcurrency import ReadiumNavigator
 @preconcurrency import ReadiumShared
 import UIKit
 import WebKit
@@ -1441,6 +1441,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         return false
     }
 
+    private var tapInputToken: InputObservableToken?
     private var controlInputToken: InputObservableToken?
     let quickActionFeedback = OperationFeedbackPresenter()
 
@@ -1490,6 +1491,14 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
 
     private func installControlNavigator(_ navigator: EPUBNavigatorViewController) {
         navigator.delegate = self
+        // Readium already hit-tests the document on pointer up. Only an image needs
+        // a second trip to WebKit to retrieve pixels for the illustration viewer.
+        tapInputToken = navigator.addObserver(.activate { [weak self, weak navigator] event in
+            guard let self, let navigator, self.navigator === navigator else { return false }
+            await self.handleTap(at: event.location, width: navigator.view.bounds.width,
+                                 onIllustration: event.targetElement != nil)
+            return false
+        })
         controlInputToken = navigator.addObserver(.drag(onStart: { [weak self] event in
             guard let self, self.activeControlPanel == nil, self.navigator?.currentSelection == nil else { return false }
             self.comfort?.pause()
@@ -1658,7 +1667,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         controlsVisible = true
     }
 
-    func handleTap(at point: CGPoint, width: CGFloat) async {
+    func handleTap(at point: CGPoint, width: CGFloat, onIllustration: Bool = false) async {
         guard activeControlPanel == nil, navigator?.currentSelection == nil else { return }
         let now = Date.timeIntervalSinceReferenceDate
         guard now - lastHandledTapAt >= 0.15 else { return }
@@ -1669,10 +1678,12 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         }
         if let comfort, let navigator {
             let x = Double(point.x / max(1, width)), y = Double(point.y / max(1, navigator.view.bounds.height))
-            let script = ReaderDocumentPresentation.shared.illustration(x: x, y: y)
-            let result = await navigator.evaluateJavaScript(script)
-            guard self.navigator === navigator, activeControlPanel == nil, navigator.currentSelection == nil else { return }
-            if case let .success(value) = result, let data = value as? String, comfort.showImage(data) { return }
+            if onIllustration {
+                let script = ReaderDocumentPresentation.shared.illustration(x: x, y: y)
+                let result = await navigator.evaluateJavaScript(script)
+                guard self.navigator === navigator, activeControlPanel == nil, navigator.currentSelection == nil else { return }
+                if case let .success(value) = result, let data = value as? String, comfort.showImage(data) { return }
+            }
             let index = Int(ReaderComfortPolicy.shared.zone(x: x, y: y))
             if preferences.comfort.zones.indices.contains(index) {
                 await comfort.perform(preferences.comfort.zones[index])
@@ -1792,6 +1803,8 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         try? await progressStore.awaitPendingUpload()
         progressCoordination?.close()
         navigator?.delegate = nil
+        if let tapInputToken { navigator?.removeObserver(tapInputToken) }
+        tapInputToken = nil
         if let controlInputToken { navigator?.removeObserver(controlInputToken) }
         controlInputToken = nil
         navigator = nil
@@ -2227,16 +2240,6 @@ extension IosReflowableReaderSession: EPUBNavigatorDelegate {
     func navigator(_ navigator: Navigator, presentExternalURL url: URL) {
         guard ErmaoShared.PublicKt.readerAllowsAuthoredUserNavigation(value: url.absoluteString) else { return }
         UIApplication.shared.open(url)
-    }
-
-    func navigator(_ navigator: VisualNavigator, didTapAt point: CGPoint) {
-        Task { [weak self] in
-            guard let self else { return }
-            await handleTap(
-                at: point,
-                width: self.navigator?.view.bounds.width ?? UIScreen.main.bounds.width
-            )
-        }
     }
 
     func navigator(_ navigator: VisualNavigator, didPressKey event: KeyEvent) {

@@ -324,6 +324,20 @@ final class ReaderPersistenceTests: XCTestCase {
         }
     }
 
+    func testReaderSliderUsesCatalogStepsAndBounds() throws {
+        func row(_ id: String) throws -> IosReaderSettingRow {
+            let setting = try XCTUnwrap(ReaderSettingsCatalog.shared.settings.first { $0.id == id })
+            return IosReaderSettingRow(definition: setting, options: [], value: "")
+        }
+        XCTAssertEqual(try row("comicZoom").sliderValue(1.08), 1.1)
+        XCTAssertEqual(try row("comicStripGap").sliderValue(-1), 0)
+        XCTAssertEqual(try row("comicStripInset").sliderValue(9.8), 10)
+        XCTAssertEqual(try row("comicBrightness").sliderValue(102), 100)
+        XCTAssertEqual(try row("comicContrast").sliderValue(221), 220)
+        XCTAssertEqual(try row("fineLineHeight").sliderValue(1.46), 1.45)
+        XCTAssertEqual(try row("pdfZoom").sliderValue(5.1), 5)
+    }
+
     func testReaderSettingsOnlyShowApplicableControlsAndOptions() throws {
         var draft = IosReaderPreferences()
         draft.letterSpacing = -0.02

@@ -113,9 +113,13 @@ extension IosReaderControlSession {
         return updated.changedControls(from: preferences).allSatisfy(isEnabled)
     }
 
+    func isControlTap(fraction: CGFloat) -> Bool {
+        preferences.tapZones == .disabled || (fraction >= 0.3 && fraction < 0.7)
+    }
+
     func controlTapDirection(fraction: CGFloat) -> ErmaoShared.ReaderPageTurnDirection? {
         guard activeControlPanel == nil else { return nil }
-        guard preferences.tapZones != .disabled, fraction < 0.3 || fraction >= 0.7 else {
+        guard !isControlTap(fraction: fraction) else {
             controlsVisible.toggle()
             return nil
         }
