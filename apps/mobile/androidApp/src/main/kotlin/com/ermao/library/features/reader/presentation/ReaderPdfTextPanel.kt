@@ -78,6 +78,7 @@ internal fun ReaderPdfTextPanel(tools: ReaderPdfTextTools, reader: ReaderScreenC
         return
     }
     val context = LocalContext.current
+    val lookupLabel = stringResource(R.string.reader_pdf_lookup)
     val theme = WarmPageThemeValues
     ReaderActionSheet(stringResource(R.string.reader_pdf_text), tools::dismiss) {
         if (state is PdfTextPanel.Translate) {
@@ -116,7 +117,7 @@ internal fun ReaderPdfTextPanel(tools: ReaderPdfTextTools, reader: ReaderScreenC
                                 .putExtra(Intent.EXTRA_PROCESS_TEXT, value.quote)
                                 .putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
                             try {
-                                context.startActivity(Intent.createChooser(intent, context.getString(R.string.reader_pdf_lookup)))
+                                context.startActivity(Intent.createChooser(intent, lookupLabel))
                             } catch (_: ActivityNotFoundException) {
                                 Toast.makeText(context, R.string.reader_pdf_no_dictionary, Toast.LENGTH_SHORT).show()
                             }

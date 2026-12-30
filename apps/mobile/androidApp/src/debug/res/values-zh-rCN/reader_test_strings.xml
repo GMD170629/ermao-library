@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_bookmark">书签</string>
+    <string name="reader_comic_bookmark_add_current">添加当前页书签</string>
+    <string name="reader_comic_bookmark_remove_current">移除当前页书签</string>
+</resources>

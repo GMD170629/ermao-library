@@ -407,9 +407,6 @@
     <string name="reader_progress_slider">阅读进度</string>
     <string name="reader_settings_title">设置</string>
     <string name="reader_settings_accessibility">阅读设置</string>
-    <string name="reader_bookmark">书签</string>
-    <string name="reader_comic_bookmark_add_current">添加当前页书签</string>
-    <string name="reader_comic_bookmark_remove_current">移除当前页书签</string>
     <string name="reader_notes">笔记</string>
     <string name="reader_appearance">外观</string>
     <string name="reader_bookmarks">书签</string>
@@ -434,7 +431,6 @@
     <string name="reader_done">完成</string>
     <string name="reader_contents_title">目录</string>
     <string name="reader_chapter_heading">章节</string>
-    <string name="reader_page_number_heading">页码</string>
     <string name="reader_comic_toc_detail">第 %1$d 页 / 共 %2$d 页</string>
     <plurals name="reader_pdf_page_count_detail">
         <item quantity="other">第 %1$d 页 / 共 %2$d 页</item>
@@ -716,13 +712,10 @@
     <string name="reader_comic_filter_memory">内存不足，本页暂时无法锐化或去网点。</string>
     <string name="reader_comic_tools_failed">无法打开这一页，请重试。</string>
     <string name="reader_comic_export_failed">无法导出图片，请重试。</string>
-    <string name="reader_comic_image_loading">正在准备图片…</string>
     <string name="reader_comic_volume_cover">设为本卷封面</string>
     <string name="reader_comic_cover_done">已设为本卷封面</string>
     <string name="reader_comic_cover_confirm">用这一页替换《%1$s》的封面？</string>
     <string name="reader_comic_cover_failed">未能更新封面，请检查编辑权限和网络后重试。</string>
-    <string name="reader_comic_turn_start">开始自动阅读</string>
-    <string name="reader_comic_turn_pause">暂停自动阅读</string>
     <string name="reader_comic_full">返回原页</string>
     <string name="reader_comic_password">压缩包密码</string>
     <string name="reader_comic_unlock">解锁本卷</string>
@@ -767,7 +760,9 @@
     <string name="reader_comic_download">下载后续卷</string>
     <string name="reader_comic_fewer">少下载一卷</string>
     <string name="reader_comic_more">多下载一卷</string>
-    <string name="reader_comic_download_count">下载接下来的 %1$d 卷</string>
+    <plurals name="reader_comic_download_count">
+        <item quantity="other">下载接下来的 %1$d 卷</item>
+    </plurals>
     <string name="reader_comic_download_done">已加入下载队列</string>
     <string name="reader_comic_download_fail">部分卷未能加入队列，请在下载管理中查看。</string>
     <string name="reader_comic_close">关闭</string>

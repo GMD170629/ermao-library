@@ -35,8 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -68,6 +67,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -282,7 +282,7 @@ internal fun ComicPageTools(
                             ReaderPanelIconButton(stringResource(R.string.reader_comic_fewer), Icons.Default.Remove,
                                 enabled = count > 1) { count-- }
                             ReaderActionRow(Modifier.weight(1f)) {
-                                ReaderActionButton(stringResource(R.string.reader_comic_download_count, count), Icons.Default.Download) {
+                                ReaderActionButton(pluralStringResource(R.plurals.reader_comic_download_count, count, count), Icons.Default.Download) {
                                     runAction(R.string.reader_comic_download_fail) {
                                         val accepted = download(count)
                                         message(if (accepted) R.string.reader_comic_download_done else R.string.reader_comic_download_fail)
@@ -312,9 +312,7 @@ internal fun ReaderPageImageDialog(
             var failed by remember { mutableStateOf(false) }
             val width = constraints.maxWidth
             // Keep the original resolution when results or the keyboard resize the preview.
-            val height = if (recognizing) with(LocalDensity.current) {
-                LocalConfiguration.current.screenHeightDp.dp.roundToPx()
-            } else constraints.maxHeight
+            val height = if (recognizing) LocalWindowInfo.current.containerSize.height else constraints.maxHeight
             val bitmap by produceState<Bitmap?>(null, page, width, height) {
                 try {
                     val decoded = render(page, width, height)

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_bookmark">Bookmark</string>
+    <string name="reader_comic_bookmark_add_current">Bookmark this page</string>
+    <string name="reader_comic_bookmark_remove_current">Remove bookmark from this page</string>
+</resources>

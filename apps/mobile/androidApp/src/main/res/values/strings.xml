@@ -416,9 +416,6 @@
     <string name="reader_progress_slider">Reading progress</string>
     <string name="reader_settings_title">Settings</string>
     <string name="reader_settings_accessibility">Reading settings</string>
-    <string name="reader_bookmark">Bookmark</string>
-    <string name="reader_comic_bookmark_add_current">Bookmark this page</string>
-    <string name="reader_comic_bookmark_remove_current">Remove bookmark from this page</string>
     <string name="reader_notes">Notes</string>
     <string name="reader_appearance">Appearance</string>
     <string name="reader_bookmarks">Bookmarks</string>
@@ -443,7 +440,6 @@
     <string name="reader_done">Done</string>
     <string name="reader_contents_title">Table of contents</string>
     <string name="reader_chapter_heading">Chapters</string>
-    <string name="reader_page_number_heading">Page</string>
     <string name="reader_comic_toc_detail">Page %1$d of %2$d</string>
     <plurals name="reader_pdf_page_count_detail">
         <item quantity="one">%1$d of %2$d page</item>
@@ -706,8 +702,8 @@
     <string name="reader_comic_changed">This volume has changed. Reload it to continue.</string>
     <string name="reader_comic_load_failed">Page couldn\'t load</string>
     <string name="reader_comic_layout_note">Double-tap for guided reading applies to all comics on this device. Layout and fit are saved for this book in each orientation.</string>
-    <string name="reader_comic_pair_single">Show page %1$d alone</string>
-    <string name="reader_comic_pair_undo">Pair page %1$d again</string>
+    <string name="reader_comic_pair_single">Show only page %1$d</string>
+    <string name="reader_comic_pair_undo">Restore pairing for page %1$d</string>
     <string name="reader_comic_guide">Guided reading</string>
     <string name="reader_comic_guide_exit">Exit guided reading</string>
     <string name="reader_comic_guide_position">Panel %1$d of %2$d</string>
@@ -729,13 +725,10 @@
     <string name="reader_comic_filter_memory">Not enough memory to sharpen or descreen this page.</string>
     <string name="reader_comic_tools_failed">Couldn’t open this page. Try again.</string>
     <string name="reader_comic_export_failed">Couldn’t export the image. Try again.</string>
-    <string name="reader_comic_image_loading">Preparing image…</string>
     <string name="reader_comic_volume_cover">Set as volume cover</string>
     <string name="reader_comic_cover_done">Volume cover updated</string>
     <string name="reader_comic_cover_confirm">Use this page as the cover of “%1$s”?</string>
     <string name="reader_comic_cover_failed">Couldn’t change the cover. Check your editing permissions and connection, then try again.</string>
-    <string name="reader_comic_turn_start">Start automatic reading</string>
-    <string name="reader_comic_turn_pause">Pause automatic reading</string>
     <string name="reader_comic_full">Back to full page</string>
     <string name="reader_comic_password">Archive password</string>
     <string name="reader_comic_unlock">Unlock volume</string>
@@ -780,7 +773,10 @@
     <string name="reader_comic_download">Download next volumes</string>
     <string name="reader_comic_fewer">Download one fewer volume</string>
     <string name="reader_comic_more">Download one more volume</string>
-    <string name="reader_comic_download_count">Download the next %1$d volumes</string>
+    <plurals name="reader_comic_download_count">
+        <item quantity="one">Download the next volume</item>
+        <item quantity="other">Download the next %1$d volumes</item>
+    </plurals>
     <string name="reader_comic_download_done">Added to downloads</string>
     <string name="reader_comic_download_fail">Some volumes couldn’t be queued. Check Downloads.</string>
     <string name="reader_comic_close">Close</string>

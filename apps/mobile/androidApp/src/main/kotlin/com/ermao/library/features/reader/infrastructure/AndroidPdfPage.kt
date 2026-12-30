@@ -8,7 +8,8 @@ import android.content.Context
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.core.graphics.toColorInt
 import com.ermao.library.features.reader.application.ReaderPdfTextTools
-import kotlin.math.hypot
+import androidx.core.graphics.withTranslation
+import com.ermao.library.features.reader.application.PdfMark
 import android.graphics.Matrix
 import android.graphics.Rect
 import android.view.Gravity
@@ -70,7 +71,7 @@ internal suspend fun ShukuPdfiumDocument.sampleCrop(index: Int, width: Double, h
 
 internal fun PdfPageLayout.display(view: PdfPageImage, image: Bitmap) {
     view.pageLayout = this
-    val origin = screenAt(ReaderPdfPoint(0.0, 0.0))
+    val origin = imageOrigin
     val right = screenAt(ReaderPdfPoint(1.0, 0.0))
     val bottom = screenAt(ReaderPdfPoint(0.0, 1.0))
     val matrix = Matrix().apply {
@@ -109,7 +110,9 @@ internal suspend fun ShukuPdfiumDocument.thumbnail(index: Int, preferences: Read
 }
 
 /** Draw marks after the PDF raster. A rotation or a sharper bitmap never mutates an anchor. */
-internal class PdfPageImage(context: Context, private val tools: ReaderPdfTextTools) : AppCompatImageView(context) {
+internal class PdfPageImage @JvmOverloads constructor(
+    context: Context, private val tools: ReaderPdfTextTools? = null,
+) : AppCompatImageView(context) {
     var page = -1
     var pageLayout: PdfPageLayout? = null
     var drag: Pair<ReaderPdfPoint, ReaderPdfPoint>? = null
@@ -121,18 +124,17 @@ internal class PdfPageImage(context: Context, private val tools: ReaderPdfTextTo
         super.onDraw(canvas)
         val layout = pageLayout ?: return
         if (drawable == null) return
-        val marks = tools.marks(page)
+        val marks = tools?.marks(page) ?: return
         if (marks.isEmpty() && drag == null) return
-        val origin = layout.screenAt(ReaderPdfPoint(0.0, 0.0))
-        fun distance(point: ReaderPdfPoint): Float = layout.screenAt(point).let {
-            hypot(it.x - origin.x, it.y - origin.y).toFloat()
+        val origin = layout.imageOrigin
+        canvas.withTranslation(origin.x.toFloat(), origin.y.toFloat()) {
+            rotate(layout.preferences.rotation.toFloat())
+            drawMarks(this, layout.imageWidth, layout.imageHeight, marks)
         }
-        val w = distance(ReaderPdfPoint(1.0, 0.0))
-        val h = distance(ReaderPdfPoint(0.0, 1.0))
+    }
+
+    private fun drawMarks(canvas: Canvas, w: Float, h: Float, marks: List<PdfMark>) {
         val unit = resources.displayMetrics.density
-        val save = canvas.save()
-        canvas.translate(origin.x.toFloat(), origin.y.toFloat())
-        canvas.rotate(layout.preferences.rotation.toFloat())
         for (mark in marks) {
             paint.color = mark.tint.toColorInt()
             paint.style = Paint.Style.FILL
@@ -173,6 +175,5 @@ internal class PdfPageImage(context: Context, private val tools: ReaderPdfTextTo
             canvas.drawRect(minOf(a.x, b.x).toFloat() * w, minOf(a.y, b.y).toFloat() * h,
                 maxOf(a.x, b.x).toFloat() * w, maxOf(a.y, b.y).toFloat() * h, paint)
         }
-        canvas.restoreToCount(save)
     }
 }

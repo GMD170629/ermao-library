@@ -576,8 +576,9 @@ internal class ComicNavigatorFragment : Fragment() {
                     boundary.value = null
                 }
             }
-            if (!paged && mark != null) {
-                Box(Modifier.offset(y = maxHeight * requireNotNull(mark).second.toFloat())
+            val linePosition = mark?.second
+            if (!paged && linePosition != null) {
+                Box(Modifier.offset { IntOffset(0, (maxHeight * linePosition.toFloat()).roundToPx()) }
                     .fillMaxWidth().height(2.dp).background(androidx.compose.material3.MaterialTheme.colorScheme.primary)
                     .testTag("comic-reading-line"))
             }
@@ -1188,12 +1189,14 @@ internal class ComicNavigatorFragment : Fragment() {
     }
 
     fun decodeComicBitmap(bytes: ByteArray, maxWidthPx: Int, maxHeightPx: Int): Bitmap {
-        val extended = if (bytes.size >= 12 && bytes.decodeToString(4, 8) == "ftyp") {
+        // A recognized HEIF signature does not guarantee the bundled codec can read the image.
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val platformSupported = bounds.outWidth > 0 && bounds.outHeight > 0
+        val extended = if (!platformSupported && bytes.size >= 12 && bytes.decodeToString(4, 8) == "ftyp") {
             Coder().takeIf { it.isSupportedImage(bytes) }
         } else null
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         val size = extended?.getSize(bytes)
-        if (size == null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         val width = size?.width ?: bounds.outWidth
         val height = size?.height ?: bounds.outHeight
         require(width > 0 && height > 0) { "Comic page image bounds are invalid" }

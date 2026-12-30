@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -101,10 +102,11 @@ internal fun ReaderTranslationTools(
     var source by remember { mutableStateOf(ComicTextLanguages.source(locale)) }
     var target by remember(source) { mutableStateOf(ComicTextLanguages.target(source, locale)) }
     val context = LocalContext.current
+    val copyLabel = stringResource(R.string.reader_comic_text_result)
     val browser = LocalUriHandler.current
     fun copy(text: String) {
         context.getSystemService(ClipboardManager::class.java)
-            .setPrimaryClip(ClipData.newPlainText(context.getString(R.string.reader_comic_text_result), text))
+            .setPrimaryClip(ClipData.newPlainText(copyLabel, text))
         Toast.makeText(context, R.string.reader_comic_text_copied, Toast.LENGTH_SHORT).show()
     }
     key(area, if (image == null) initialText else source) {
@@ -196,6 +198,7 @@ internal fun ReaderTranslationTools(
                     if (source != target) {
                         Image(
                             painter = painterResource(R.drawable.powered_by_google_translate),
+                            modifier = Modifier.size(176.dp, 16.dp),
                             contentDescription = stringResource(R.string.reader_comic_text_provider),
                         )
                     }

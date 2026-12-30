@@ -1,12 +1,13 @@
 package com.ermao.library.features.reader.infrastructure
 
 import android.graphics.Bitmap
+import androidx.core.graphics.scale
 import com.ermao.library.shared.modules.reader.ComicPageRegion
 
 internal fun <T> sampleComicPage(image: Bitmap, detect: (ByteArray, Int, Int) -> T): T {
     val width = minOf(image.width, ComicPageRegion.SAMPLE_EDGE)
     val height = minOf(image.height, ComicPageRegion.SAMPLE_EDGE)
-    val sample = Bitmap.createScaledBitmap(image, width, height, true)
+    val sample = image.scale(width, height, filter = true)
     val pixels = IntArray(width * height)
     sample.getPixels(pixels, 0, width, 0, 0, width, height)
     if (sample !== image) sample.recycle()

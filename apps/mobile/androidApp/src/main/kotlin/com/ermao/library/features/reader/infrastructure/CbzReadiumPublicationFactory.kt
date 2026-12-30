@@ -45,7 +45,9 @@ internal class CbzReadiumPublicationFactory {
             try {
                 order.readingDirection(archive.readPage(index).decodeToString())
             } catch (error: ArchiveCoreException) {
-                android.util.Log.w("ComicReader", "Could not read the optional ComicInfo declaration", error)
+                java.util.logging.Logger.getLogger("MobileReader").log(
+                    java.util.logging.Level.WARNING, "Could not read the optional ComicInfo declaration", error,
+                )
                 null
             }
         }

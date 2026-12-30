@@ -32,6 +32,9 @@ internal class PdfPageLayout(
     private val left = offset(viewWidth, fullWidth, box.left, box.right, center?.x ?: (box.left + box.right) / 2)
     private val top = if (stripTop == null) offset(viewHeight, fullHeight, box.top, box.bottom, center?.y ?: box.top)
         else stripTop - fullHeight * box.top
+    val imageOrigin = screenAt(ReaderPdfPoint(0.0, 0.0))
+    val imageWidth = (pageWidth * scale).toFloat()
+    val imageHeight = (pageHeight * scale).toFloat()
     val clipLeft = left + fullWidth * box.left
     val clipTop = top + fullHeight * box.top
     val clipRight = left + fullWidth * box.right

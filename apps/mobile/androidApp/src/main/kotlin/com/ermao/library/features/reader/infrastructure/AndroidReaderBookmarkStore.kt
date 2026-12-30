@@ -93,7 +93,7 @@ internal class AndroidReaderBookmarkStore(
 
     override fun save(snapshot: ReaderBookmarkSnapshot): Boolean {
         if (snapshot.bookmarks.isEmpty() && !snapshot.hasPending) {
-            return preferences.edit().remove(key).commit()
+            return preferences.commitReaderData { remove(key) }
         }
         val records = JSONArray()
         snapshot.bookmarks.forEach { value ->
@@ -108,7 +108,7 @@ internal class AndroidReaderBookmarkStore(
             .put("pendingIds", snapshot.pendingIds?.let(::JSONArray))
             .put("pending", if (snapshot.pendingIds == null) records else JSONObject.NULL)
             .toString()
-        return preferences.edit().putString(key, encoded).commit()
+        return preferences.commitReaderData { putString(key, encoded) }
     }
 
     companion object {

@@ -21,6 +21,8 @@ class AndroidReaderCapabilitiesTest {
             ReaderSourceFormat.Zip,
             ReaderSourceFormat.Cbr,
             ReaderSourceFormat.Rar,
+            ReaderSourceFormat.Cb7,
+            ReaderSourceFormat.SevenZ,
             ReaderSourceFormat.ImageDir,
             ReaderSourceFormat.Pdf,
         )

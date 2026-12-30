@@ -414,6 +414,8 @@ internal class ShukuPdfiumDocumentFragment(
         }
     }
 
+    // Single taps call view.performClick() from onSingleTapConfirmed, after the double-tap timeout.
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     private fun installGestures(view: View) {
         var selection: PdfPageImage? = null
         fun pageAt(event: MotionEvent): PdfPageImage? {

@@ -1,6 +1,7 @@
 package com.ermao.library.features.reader.infrastructure
 
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import com.ermao.library.shared.modules.reader.ComicImageTreatment
@@ -59,7 +60,7 @@ internal suspend fun Bitmap.filterComicLines(treatment: ComicImageTreatment): Bi
     var read: (Int, IntArray) -> Unit = { row, out -> getPixels(out, 0, w, 0, row, w, 1) }
     if (treatment.descreen) read = convolution(false, read)
     if (treatment.sharpen) read = convolution(true, read)
-    val output = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val output = createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val row = IntArray(w)
     val context = currentCoroutineContext()
     for (y in 0 until h) {
