@@ -157,7 +157,7 @@ for required_description_text in (
     "进度同步",
     "https://embook.xyz/",
     "核心功能",
-    "https://www.bilibili.com/video/BV1r2KA6FEfL/",
+    "https://www.bilibili.com/video/BV1DaU8zkEBv/",
     "154560969",
 ):
     if required_description_text not in manifest.get("desc", ""):

@@ -6,15 +6,26 @@
 
 应用开发者与发布者均为“六面体”。[官网](https://embook.xyz/)提供功能演示、部署说明和下载入口；[项目源码](https://github.com/GMD170629/ermao-library)托管于 GitHub。
 
-核心功能 / Highlights：
+## 核心功能 / Highlights
 
-1. 多格式阅读：EPUB、PDF、漫画、文本与有声书。 / Read ebooks, comics and audiobooks.
-2. 书库管理：导入、检索、分类与元数据识别。 / Import, search, organize and enrich metadata.
-3. 沉浸阅读：阅读设置、书签与跨设备进度同步。 / Reading preferences, bookmarks and progress sync.
-4. 有声书播放：多分轨、倍速与睡眠定时。 / Multi-track audio, playback speed and sleep timer.
+二毛图书是为家庭 NAS 设计的自托管图书馆。扫描存书的文件夹，就能在电脑和手机上读书、看漫画、听有声书。
 
-- B 站使用视频：[BV1r2KA6FEfL](https://www.bilibili.com/video/BV1r2KA6FEfL/)
-- QQ 交流群：`154560969`
+同一本小说，你读到第三章，家人读到第十章。用各自的账号打开，就能从上次停下的地方继续。你可以为家人分别开放不同的书库，每个人都有自己的书架。
+
+Ermao Books turns the folders on your home NAS into a self-hosted library. Scan your collection to read books and comics or listen to audiobooks on your computer and phone.
+
+You’re on chapter three. Someone else in the family is on chapter ten of the same book. With separate accounts, you each keep your own place and your own shelves. Choose which libraries to share with each person.
+
+| 功能 | 使用场景 | What you can do |
+| --- | --- | --- |
+| 读电子书 | 读 EPUB、TXT 时，选中一段话就能划线、写笔记或制作书摘图片。想歇歇眼睛，就从当前页开始朗读。 | In EPUB and TXT books, highlight a passage, add a note or turn a favorite quote into an image. Give your eyes a rest by listening from the current page. |
+| 看漫画 | 手机上看不清对白？长按页面就能逐格放大。读完一卷，再翻一页就能接着看下一卷。 | If the dialogue is hard to read on a phone, press and hold to zoom in on one panel at a time. Turn the last page of a volume to continue into the next. |
+| 查阅 PDF | 裁去白边，放大正文。搜索关键词，选中文字做标注，遇到扫描页也能识别图中的文字。 | Crop margins to make more room for the text. Search for a phrase, annotate a passage or recognize text on a scanned page. |
+| 听有声书 | 多分轨有声书按顺序连播，可以调整倍速。睡前设好睡眠定时，到点自动暂停。 | Play tracks in order, speed up the narration on your commute or set a sleep timer at bedtime. |
+| 跨设备进度同步 | 电脑上读到一半的章节，换到手机上登录同一账号就能接着读。听书也能从上次暂停的地方继续。 | Sign in with the same account on your computer and phone to pick up where you left off, whether you were reading or listening. |
+| 书库管理 | 用智能书架自动归类，批量编辑图书信息，补全封面。打开「书库体检」，找出重复的书、丢失的文件，看看一套书还缺哪几卷。 | Group books automatically with smart shelves, edit book details in bulk and fill in missing covers. Check for duplicates, missing files and gaps in a series. |
+
+[观看使用视频 / Watch the video guide](https://www.bilibili.com/video/BV1DaU8zkEBv/) · QQ 交流群 154560969
 
 ## 构建
 

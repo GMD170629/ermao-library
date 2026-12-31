@@ -2,23 +2,26 @@
 
 English | [简体中文](README.md)
 
-**Turn your book folders into a library you want to browse.**
+**A home library where everyone keeps their own place.**
 
-Novels, comics, PDFs, audiobooks—give your collection a place to be enjoyed. Run Ermao Books on a NAS or home server to organize your personal or family library, read on your computer, continue on your phone, or settle in with an audiobook.
+Ermao Books runs on your NAS or home server. Scan the folders where you keep ebooks, comics, PDFs and audiobooks, then search by title, author or tag in a browser on your computer or phone.
 
-The official site <https://embook.xyz/> offers feature demos, deployment guides, and downloads for every platform.
+You can be on chapter three while someone else is on chapter ten of the same book. Each account has its own shelves and reading progress. Choose which libraries to share with each person.
 
-## Make time for your books
+[Watch the video guide](https://www.bilibili.com/video/BV1DaU8zkEBv/) · [Visit the website](https://embook.xyz/)
 
-- **Find your next read.** Search by title, author, or tag. Organize collections with custom shelves, smart shelves, and reading statuses; fill in covers and book details.
-- **Open a novel or comic.** Read EPUBs, PDFs, and comics in your browser, jump between chapters, and adjust the display and page-turning options.
-- **Listen while you unwind.** Chapter navigation, playback speed, and a sleep timer make audiobooks a companion for chores or bedtime.
-- **Pick up where you stopped.** Sync reading and listening progress across devices signed in to the same server. Use a desktop or mobile browser, or the Android app.
-- **Read your way.** Configure email delivery to send EPUBs and PDFs to Kindle. Enable OPDS to browse and download books in compatible readers; third-party reading progress is not synced.
+## From sorting your collection to settling in with a book
+
+- **Organize your library.** Add missing covers and edit authors, series and tags in bulk. Use smart shelves to group books automatically and check your collection for duplicates, missing files and gaps in a series.
+- **Read ebooks.** Choose a font, page background and page-turn style. Search a chapter or the whole book, highlight a passage, take notes or turn a quote into an image.
+- **Follow the panels.** Press and hold a comic page to zoom in panel by panel, or switch back to the full page. Turn the last page to continue into the next volume.
+- **Work with PDFs.** Crop margins, scroll continuously, search for a phrase and annotate the original text. You can also recognize text on scanned pages.
+- **Listen as you go.** Have an ebook read aloud from the current page, or play a multi-track audiobook at your preferred speed and set a sleep timer. Sign in with the same account to sync reading and listening progress across devices.
+- **Use another reader.** Set up email delivery to send EPUBs and PDFs to Kindle. Enable OPDS to browse and download books in compatible readers. Third-party reading progress does not sync.
 
 Common formats include EPUB, MOBI, AZW3, TXT, PDF, CBZ/CBR and ZIP/RAR comic archives, plus M4B, MP3, and FLAC audio. Import support does not guarantee playback on every device: audio is not transcoded and requires a compatible decoder. DRM-protected files are unsupported.
 
-[Android APK / fnOS downloads](https://github.com/GMD170629/ermao-library/releases) · [fnOS guide](deploy/fnos/README.md). No iOS IPA is currently published.
+[Download the fnOS package, Android APK or iOS IPA](https://github.com/GMD170629/ermao-library/releases) · [fnOS guide](deploy/fnos/README.md). The iOS IPA is unsigned. Sign it before installing it on your device.
 
 ### Android updates and optional components
 
