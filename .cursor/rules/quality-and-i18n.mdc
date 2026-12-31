@@ -1,8 +1,0 @@
----
-description: 质量、安全、双语与精确测试的权威入口。
-alwaysApply: true
----
-
-# 质量与执行入口
-
-遵守 [AGENTS.md](../../AGENTS.md) 的安全、国际化和完成要求。副作用、错误、安全、日志及双语细则见 [工程实现规范](../../docs/engineering-standards.md)。测试范围、结果复用、扩大与停止条件只按 [测试执行策略](../../docs/testing/test-execution-policy.md)，不把静态检查或专项验收自动扩成全仓回归。

@@ -1,9 +1,0 @@
----
-description: 按业务能力有界重构，复用唯一实现，按风险验证。
-globs: apps/**/*, packages/**/*
-alwaysApply: false
----
-
-# 重构入口
-
-普通代码修改不自动启动重构。仅用户明确要求或直接原因所必需时，读取 [有界重构](../../docs/engineering-standards.md#有界重构)。其余按 [根规则](../../AGENTS.md) 最小修复与停止条件执行，验证遵循 [测试执行策略](../../docs/testing/test-execution-policy.md)。

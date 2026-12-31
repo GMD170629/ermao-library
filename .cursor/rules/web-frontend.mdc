@@ -1,9 +1,0 @@
----
-description: Web/TypeScript 边界、API、状态和双语细则入口。
-globs: apps/web/**/*.{ts,tsx}, packages/**/*.{ts,tsx}
-alwaysApply: false
----
-
-# Web 实现入口
-
-读取 [TypeScript 与 React 实现](../../docs/engineering-standards.md#typescript-与-react-实现)，按需读取跨语言与双语章节。现有职责位置优先最小修复，不为分层复制等价类型；按 [测试执行策略](../../docs/testing/test-execution-policy.md) 验证原失败及实际边界。

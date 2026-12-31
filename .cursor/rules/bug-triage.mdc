@@ -1,8 +1,0 @@
----
-description: 定位直接原因，仅检查同根因消费者与实际受影响行为。
-alwaysApply: true
----
-
-# 缺陷排查入口
-
-遵守 [AGENTS.md](../../AGENTS.md) 的“需求验证与缺陷排查”；相关示例见 [工程实现规范](../../docs/engineering-standards.md#缺陷排查示例)。测试选择见 [测试执行策略](../../docs/testing/test-execution-policy.md)。Reader 交付方式读取当前 ADR，不以旧在线阅读描述替代现行契约。

@@ -1,9 +1,0 @@
----
-description: SQLAlchemy ORM 持久化与迁移细则入口。
-globs: apps/api-python/**/*.py
-alwaysApply: false
----
-
-# 持久化入口
-
-数据库行为读取 [数据库与受控遗留 SQL](../../docs/engineering-standards.md#数据库与受控遗留-sql)，结构变更另读 [数据库迁移](../../docs/engineering-standards.md#数据库迁移)。新增能力使用 ORM/类型化表达式，已定位遗留 SQL 缺陷按受控例外原位修复；验证范围遵循 [测试执行策略](../../docs/testing/test-execution-policy.md)。

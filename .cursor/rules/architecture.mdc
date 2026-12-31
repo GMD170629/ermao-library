@@ -1,8 +1,6 @@
 ---
-description: 全仓工程底线、复用、权威来源与任务文档索引。
+description: 二毛图书项目规则
 alwaysApply: true
 ---
 
-# 全仓规则入口
-
-遵守 [AGENTS.md](../../AGENTS.md) 的默认执行与停止条件、架构边界、强制复用与任务范围、需求验证和完成要求。按其中任务索引读取专项来源；本文件不另定义产品策略、SDK 版本或协作模型。实际能力入口见 [当前代码结构](../../docs/business-code-layering-and-refactoring.md)。
+遵循 [AGENTS.md](../../AGENTS.md)，按任务查阅其中链接的规范。

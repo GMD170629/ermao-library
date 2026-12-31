@@ -1,9 +1,0 @@
----
-description: Python 分层、用例、FastAPI 与 Worker 细则入口。
-globs: apps/api-python/**/*.py
-alwaysApply: false
----
-
-# Python 实现入口
-
-读取 [Python 实现](../../docs/engineering-standards.md#python-实现) 及实际适用的 [跨语言要求](../../docs/engineering-standards.md#跨语言工程要求)。目录是职责示例，不因局部补丁自动拆层；实际归属见 [当前代码结构](../../docs/business-code-layering-and-refactoring.md)。
