@@ -42,11 +42,15 @@ internal suspend fun recognizeComicText(image: Bitmap, region: ComicPageRegion?,
 // ML Kit registers both Chinese script variants under one "zh" language model.
 internal fun comicTranslationLanguage(tag: String): String? = TranslateLanguage.fromLanguageTag(tag.substringBefore('-'))
 
-internal suspend fun translateComicText(text: String, source: String, target: String): String? {
-    if (source == target) return text
+internal fun comicTranslationPair(source: String, target: String): Pair<String, String>? {
     val from = comicTranslationLanguage(source) ?: return null
     val to = comicTranslationLanguage(target) ?: return null
     if (from == to || target == "zh-TW") return null
+    return Pair(from, to)
+}
+
+internal suspend fun translateComicText(text: String, languages: Pair<String, String>): String {
+    val (from, to) = languages
     val translator = Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(from).setTargetLanguage(to).build())
     return try {
         translator.downloadModelIfNeeded().await()

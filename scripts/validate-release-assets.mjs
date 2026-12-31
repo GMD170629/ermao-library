@@ -1,3 +1,4 @@
+import { androidPackages } from './android-release-assets.mjs';
 import { parseAndroidInput } from './release-request.mjs';
 import { releaseMode } from './release-mode.mjs';
 import { validateAppPackages, validateDependencyPackages } from './validate-app-packages.mjs';
@@ -19,13 +20,16 @@ export function validateReleaseAssets(root, tag, remote, mode = 'full', buildAnd
   if (!buildAndroid && (existsSync(join(root, 'android')) || readdirSync(root, { recursive: true }).some(name => /\.(?:apk|ipa)(?:\.sha256)?$/.test(name)) || remote?.assets.some(asset => /\.(?:apk|ipa)(?:\.sha256)?$/.test(asset.name)))) {
     throw Error(`${tag} must not contain mobile release assets when Android is not selected`);
   }
+  const androidFiles = buildAndroid ? readdirSync(join(root, 'android')) : [];
+  const packages = androidPackages(tag, androidFiles);
+  if (buildAndroid && !packages) throw Error('Incomplete android components');
   const expected = [
-    ...(buildAndroid ? [['android', `ermao-library-${tag}-android.apk`]] : []),
+    ...Object.values(packages?.files ?? {}).map(name => ['android', name]),
     ['fnos', `ermao-books-${tag.slice(1)}-all.fpk`],
   ];
   for (const [directory, name] of expected) {
     const files = readdirSync(join(root, directory));
-    if (files.length !== 2 || !files.includes(name) || !files.includes(`${name}.sha256`)) {
+    if (files.length !== (directory === 'android' ? 6 : 2) || !files.includes(name) || !files.includes(`${name}.sha256`)) {
       throw Error(`Incomplete or unexpected release assets: ${directory}`);
     }
     const bytes = readFileSync(join(root, directory, name));

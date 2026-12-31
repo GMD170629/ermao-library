@@ -29,6 +29,18 @@ import com.ermao.library.features.audio.infrastructure.AndroidAudioTransportRegi
 import com.ermao.library.features.audio.infrastructure.AuthenticatedAudioDataSourceProvider
 import com.ermao.library.features.audio.infrastructure.RegisteredAuthenticatedAudioDataSourceProvider
 class ErmaoLibraryApplication : Application() {
+    private val downloadClientFactory by lazy {
+        com.ermao.library.shared.core.network.ApiClientFactory(
+            com.ermao.library.shared.core.network.AndroidEncryptedCookieVault(this),
+            requestTimeoutMillis = 30L * 60L * 1000L,
+        )
+    }
+    internal val packageUpdates by lazy {
+        com.ermao.library.features.updates.AndroidPackageUpdates(
+            mobileRuntime, downloadClientFactory, com.ermao.library.features.updates.AndroidPackageInstaller(this),
+        )
+    }
+
     private val downloadsViewModelStore = androidx.lifecycle.ViewModelStore()
     private data class DownloadConnection(
         val namespace: PrivateDataNamespace,
@@ -58,10 +70,7 @@ class ErmaoLibraryApplication : Application() {
         val factory = com.ermao.library.features.downloads.AccountDownloads.factory(
             downloadCatalog, sharedDownloadCatalog, downloadFiles,
             com.ermao.library.shared.modules.downloads.createDownloadsGateway(
-                com.ermao.library.shared.core.network.ApiClientFactory(
-                    com.ermao.library.shared.core.network.AndroidEncryptedCookieVault(this),
-                    requestTimeoutMillis = 30L * 60L * 1000L,
-                ), session.profile,
+                downloadClientFactory, session.profile,
             ),
             com.ermao.library.shared.modules.downloads.DownloadRequestContext(
                 session.profile,

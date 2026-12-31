@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from app.bootstrap.outbound_http import outbound_opener
 from app.core.exception_diagnostics import capture_exception
 
+from ..application.android import AndroidPart, AndroidRelease
 from ..application.models import (
     REPOSITORY,
     GHCRReleaseReference,
@@ -132,6 +133,26 @@ class OfficialReleases:
             ):
                 raise ValueError("release identity")
             yield summary, release
+
+    def android_release(self, version: str) -> AndroidRelease | None:
+        try:
+            for summary, entry in self._entries():
+                if version not in ("latest", summary.version) or "android" not in entry:
+                    continue
+                return AndroidRelease(version=summary.version, **entry["android"])
+            return None
+        except (ValueError, TypeError, KeyError) as error:
+            capture_exception(error, persist=False)
+            raise UpdateError("INVALID_MANIFEST") from error
+
+    def android_chunks(
+        self, release: AndroidRelease, part: AndroidPart
+    ) -> Iterator[bytes]:
+        return self.transport.chunks(
+            artifact_url(release.version, release.filename(part)),
+            release.artifact(part).size,
+            1800,
+        )
 
     def feed(self) -> ReleaseFeed:
         try:

@@ -116,3 +116,23 @@ test('quick Release without installer assets requires both verified OCI referenc
   f.release.isDraft = true;
   assert.throws(() => build(references), /published/);
 });
+
+test('Android release feed binds both components to one stable APK and build', () => {
+  const { release, build } = fixture();
+  const add = suffix => release.assets.push({
+    name: `ermao-library-v1.0.5-android${suffix}.apk`, state: 'uploaded', size: 123, digest: `sha256:${'a'.repeat(64)}`,
+  });
+  add('');
+  assert.equal(build().releases[0].android, undefined);
+  add('-ocr-29');
+  assert.throws(build, /Incomplete/);
+  add('-translate-30');
+  assert.throws(build, /Incomplete/);
+  release.assets.pop();
+  add('-translate-29');
+  const { android } = build().releases[0];
+  assert.equal(android.code, 29);
+  for (const key of ['base', 'ocr', 'translate']) assert.deepEqual(android[key], { size: 123, sha256: 'a'.repeat(64) });
+  release.assets.at(-1).digest = 'sha256:invalid';
+  assert.throws(build, /Invalid published/);
+});

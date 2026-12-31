@@ -185,7 +185,7 @@ jobs:
 
       - name: Install signing tools
         if: needs.prepare.outputs.build_android == 'true'
-        run: sdkmanager 'build-tools;36.0.0'
+        run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
 
       - name: Sign and verify stable Android APK
         if: needs.prepare.outputs.build_android == 'true'

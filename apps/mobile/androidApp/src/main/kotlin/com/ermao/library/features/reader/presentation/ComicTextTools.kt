@@ -1,5 +1,8 @@
 package com.ermao.library.features.reader.presentation
 
+import com.ermao.library.ErmaoLibraryApplication
+import com.ermao.library.features.updates.ReaderComponentDownload
+import com.ermao.library.shared.modules.updates.AndroidPart
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.Bitmap
@@ -55,6 +58,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.ermao.library.R
 import com.ermao.library.features.reader.infrastructure.recognizeComicText
+import com.ermao.library.features.reader.infrastructure.comicTranslationPair
 import com.ermao.library.features.reader.infrastructure.translateComicText
 import com.ermao.library.shared.modules.reader.ComicPageRegion
 import com.ermao.library.shared.modules.reader.ComicTextBrowser
@@ -111,23 +115,44 @@ internal fun ReaderTranslationTools(
     }
     key(area, if (image == null) initialText else source) {
         var operation by remember { mutableStateOf<TextOperation?>(null) }
+        var component by remember { mutableStateOf<AndroidPart?>(null) }
         var text by remember { mutableStateOf(initialText) }
         var translation by remember(text, source, target) { mutableStateOf<String?>(null) }
         var fallback by remember(text, source, target) { mutableStateOf(false) }
         var failure by remember { mutableStateOf<Int?>(null) }
+        component?.let { part ->
+            ReaderComponentDownload(part) {
+                component = null
+                if (part == AndroidPart.Translate) fallback = true
+            }
+        }
         val busy = operation != null
         LaunchedEffect(operation, target) {
             val request = operation ?: return@LaunchedEffect
             failure = null
             try {
+                val installer = (context.applicationContext as ErmaoLibraryApplication).packageUpdates.installer
                 if (request == TextOperation.Read) {
+                    if (AndroidPart.Ocr !in installer.installed()) {
+                        component = AndroidPart.Ocr
+                        return@LaunchedEffect
+                    }
                     val result = recognizeComicText(requireNotNull(image), area, source)
                     text = result
                     fallback = false
                     translation = null
                     if (result.isBlank()) failure = R.string.reader_comic_text_empty
                 } else {
-                    translation = translateComicText(text.orEmpty(), source, target)
+                    val languages = comicTranslationPair(source, target)
+                    translation = when {
+                        source == target -> text
+                        languages == null -> null
+                        AndroidPart.Translate !in installer.installed() -> {
+                            component = AndroidPart.Translate
+                            return@LaunchedEffect
+                        }
+                        else -> translateComicText(text.orEmpty(), languages)
+                    }
                     fallback = translation.isNullOrBlank()
                 }
             } catch (cancelled: CancellationException) {

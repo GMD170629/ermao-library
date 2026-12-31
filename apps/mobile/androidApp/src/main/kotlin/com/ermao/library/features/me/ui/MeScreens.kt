@@ -70,6 +70,8 @@ import com.ermao.library.ui.components.WarmSettingsContentState
 import com.ermao.library.ui.components.WarmSettingsContentStateKind
 import com.ermao.library.ui.components.WarmSettingsDivider
 import com.ermao.library.ui.components.WarmSettingsGroup
+import com.ermao.library.features.updates.AndroidUpdateRow
+import com.ermao.library.features.updates.ReaderComponentsRow
 import com.ermao.library.ui.components.WarmSettingsIcons
 import com.ermao.library.ui.components.WarmSettingsIdentityHeader
 import com.ermao.library.ui.components.WarmSettingsInlineMessage
@@ -173,6 +175,7 @@ fun MeRootScreen(
                         )
                         if (index < group.itemIds.lastIndex) WarmSettingsDivider(afterIcon = true)
                     }
+                    if (group.id == SettingsGroupId.DEVICE) ReaderComponentsRow()
                 }
             }
         }
@@ -588,6 +591,7 @@ fun AboutScreen(
                     value = state.serverVersion ?: stringResource(if (state.isLoading) R.string.me_loading else R.string.me_not_available),
                     modifier = Modifier.testTag("settings-row-value-server-version"),
                 )
+                AndroidUpdateRow()
             }
             state.failure?.let {
                 WarmSettingsContentState(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from app.core.config import Settings
+from app.modules.updates.application.android import AndroidUpdates
 from app.modules.updates.application.preparation import UpdatePreparation
 from app.modules.updates.infrastructure.environment import (
     fixed_environment,
@@ -22,6 +23,7 @@ class UpdateRuntime:
         environment = fixed_environment(settings.resolved_storage_root)
         protocol = fixed_protocol()
         self.releases = OfficialReleases(transport, protocol)
+        self.android = AndroidUpdates(self.releases)
         self.worker = PreparationWorker(
             settings.resolved_storage_root, transport, environment
         )

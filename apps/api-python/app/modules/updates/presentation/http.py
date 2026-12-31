@@ -1,12 +1,13 @@
-"""Administrator-only update inspection, preparation and installation requests."""
+"""Authenticated release downloads and administrator-only server updates."""
 
 from __future__ import annotations
 
 import logging
+from itertools import chain
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Request
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import Field
 from sqlalchemy.orm import Session
 
@@ -26,6 +27,7 @@ from app.core.exception_diagnostics import capture_exception, record_exception
 from app.db.session import get_db, release_read_transaction
 from app.schemas.responses import fail, ok
 
+from ..application.android import AndroidPart, AndroidRelease, AndroidUpdates
 from ..application.models import (
     PreparationState,
     ReleaseFeed,
@@ -120,6 +122,68 @@ def release_notes(
         response.headers["Cache-Control"] = "no-store"
         return SuccessEnvelope(
             data=request.app.state.update_runtime.releases.notes(version)
+        )
+    except UpdateError as rejected:
+        return update_error(rejected)
+
+
+def android_updates(request: Request) -> AndroidUpdates:
+    return request.app.state.update_runtime.android
+
+
+_ANDROID_VERSION = r"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})"
+
+
+@router.get(
+    "/updates/android/{version}", response_model=SuccessEnvelope[AndroidRelease]
+)
+def android_release(
+    version: Annotated[str, Path(pattern=rf"^(latest|{_ANDROID_VERSION})$")],
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    updates: AndroidUpdates = Depends(android_updates),
+) -> Annotated[
+    SuccessEnvelope[AndroidRelease] | Response,
+    ErrorResponses(BasicBadRequestError, BasicUnauthorizedError),
+]:
+    user, error = require_user(db, request, settings)
+    if error is not None:
+        return error
+    assert user is not None
+    actor = user.id
+    release_read_transaction(db)
+    try:
+        response.headers["Cache-Control"] = "no-store"
+        return SuccessEnvelope(data=updates.release(actor, version))
+    except UpdateError as rejected:
+        return update_error(rejected)
+
+
+@router.get("/updates/android/{version}/{part}", response_class=StreamingResponse)
+def android_download(
+    version: Annotated[str, Path(pattern=rf"^{_ANDROID_VERSION}$")],
+    part: AndroidPart,
+    request: Request,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    updates: AndroidUpdates = Depends(android_updates),
+) -> Annotated[Response, ErrorResponses(BasicBadRequestError, BasicUnauthorizedError)]:
+    user, error = require_user(db, request, settings)
+    if error is not None:
+        return error
+    assert user is not None
+    actor = user.id
+    release_read_transaction(db)
+    try:
+        size, chunks = updates.download(actor, version, part)
+        # Resolve proxy and origin errors before committing the HTTP success headers.
+        first = next(chunks)
+        return StreamingResponse(
+            chain((first,), chunks),
+            media_type="application/vnd.android.package-archive",
+            headers={"Cache-Control": "private, no-store", "Content-Length": str(size)},
         )
     except UpdateError as rejected:
         return update_error(rejected)

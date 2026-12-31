@@ -44,16 +44,36 @@ if grep -q '^application-debuggable' <<< "$badging"; then
   exit 1
 fi
 mkdir -p "$output_dir"
-"$tools/zipalign" -P 16 -f 4 "${apks[0]}" "$temporary/aligned.apk"
-"$tools/apksigner" sign --ks "$temporary/signing.p12" --ks-key-alias "$ANDROID_SIGNING_KEY_ALIAS" \
-  --ks-pass env:ANDROID_SIGNING_KEYSTORE_PASSWORD --key-pass env:ANDROID_SIGNING_KEY_PASSWORD \
-  --v4-signing-enabled false --out "$output_dir/$name" "$temporary/aligned.apk"
-"$tools/zipalign" -c -P 16 4 "$output_dir/$name"
-"$tools/apksigner" verify --verbose --print-certs "$output_dir/$name" > "$temporary/signature.txt"
 keytool -exportcert -keystore "$temporary/signing.p12" -storepass:env ANDROID_SIGNING_KEYSTORE_PASSWORD \
   -alias "$ANDROID_SIGNING_KEY_ALIAS" -file "$temporary/certificate.der" 2>/dev/null
 certificate="$(sha256sum "$temporary/certificate.der" | cut -d' ' -f1)"
-grep -qi "Signer #1 certificate SHA-256 digest: $certificate" "$temporary/signature.txt"
-(cd "$output_dir" && sha256sum "$name" > "$name.sha256")
-echo "Verified $channel APK: $name (versionCode $code)"
-echo "Certificate SHA-256: $certificate"
+sign_package() {
+  local input="$1" name="$2"
+  "$tools/zipalign" -P 16 -f 4 "$input" "$temporary/aligned.apk"
+  "$tools/apksigner" sign --ks "$temporary/signing.p12" --ks-key-alias "$ANDROID_SIGNING_KEY_ALIAS" \
+    --ks-pass env:ANDROID_SIGNING_KEYSTORE_PASSWORD --key-pass env:ANDROID_SIGNING_KEY_PASSWORD \
+    --v4-signing-enabled false --out "$output_dir/$name" "$temporary/aligned.apk"
+  "$tools/zipalign" -c -P 16 4 "$output_dir/$name"
+  "$tools/apksigner" verify --verbose --print-certs "$output_dir/$name" > "$temporary/signature.txt"
+  grep -qi "Signer #1 certificate SHA-256 digest: $certificate" "$temporary/signature.txt"
+  (cd "$output_dir" && sha256sum "$name" > "$name.sha256")
+  echo "Verified $channel APK: $name (versionCode $code)"
+  echo "Certificate SHA-256: $certificate"
+}
+
+if [[ "$channel" == stable ]]; then
+  min_sdk="$(sed -n "s/^sdkVersion:'\([0-9]*\)'$/\1/p" <<< "$badging")"
+  target_sdk="$(sed -n "s/^targetSdkVersion:'\([0-9]*\)'$/\1/p" <<< "$badging")"
+  python3 scripts/android-reader-splits.py "${apks[0]}" "$temporary" "$tools" \
+    "$ANDROID_HOME/platforms/android-37.0/android.jar" "$version" "$code" "$min_sdk" "$target_sdk"
+  for feature in ocr translate; do
+    split="${name%.apk}-$feature-$code.apk"
+    sign_package "$temporary/$feature.apk" "$split"
+    # Pin exact signed splits inside the signed base even on an untrusted LAN.
+    printf '%s=%s\n' "$feature" "$(cut -d' ' -f1 "$output_dir/$split.sha256")" >> "$temporary/components.properties"
+  done
+  (cd "$temporary" && mkdir assets && mv components.properties assets/ && zip -q base.apk assets/components.properties)
+  sign_package "$temporary/base.apk" "$name"
+else
+  sign_package "${apks[0]}" "$name"
+fi

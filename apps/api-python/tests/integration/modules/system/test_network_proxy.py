@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import socket
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import StreamRequestHandler, ThreadingTCPServer
@@ -220,8 +221,24 @@ def test_new_requests_observe_saved_proxy_and_draft_does_not_publish(
                 == 400
             )
             assert new_opener_read() == b"routed"
-            with pytest.raises((URLError, HTTPError)):
-                old_opener.open("http://metadata.example.test", timeout=1)
+            # A system DNS proxy may synthesize an IP even for reserved .test
+            # names. Verify the old opener still resolves directly, without
+            # sending a real request outside the test.
+            queries = []
+            resolve = socket.getaddrinfo
+
+            def lookup(host, *args, **kwargs):
+                if host == "metadata.example.test":
+                    queries.append(host)
+                    raise socket.gaierror(socket.EAI_NONAME, "test host")
+                return resolve(host, *args, **kwargs)
+
+            with monkeypatch.context() as local:
+                local.setattr(socket, "getaddrinfo", lookup)
+                local.setenv("no_proxy", "*")
+                with pytest.raises((URLError, HTTPError)):
+                    old_opener.open("http://metadata.example.test", timeout=1)
+            assert queries == ["metadata.example.test"]
             draft = {
                 "connection": None,
                 "presets": [],

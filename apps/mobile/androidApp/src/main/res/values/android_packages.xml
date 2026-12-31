@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="packages_components">Optional components</string>
+    <string name="packages_ocr">Text recognition</string>
+    <string name="packages_translate">On-device translation</string>
+    <string name="packages_base">App update</string>
+    <string name="packages_check">Check for updates</string>
+    <string name="packages_checking">Checking for updates…</string>
+    <string name="packages_available">Version %1$s available</string>
+    <string name="packages_latest">Up to date</string>
+    <string name="packages_installed">Installed</string>
+    <string name="packages_absent">Not installed</string>
+    <string name="packages_install">Download and install</string>
+    <string name="packages_size">Download %1$s through the current server. Save your reading progress first. Android may close the app during installation.</string>
+    <string name="packages_ocr_hint">Recognize text in comics and scanned PDFs offline after installation.</string>
+    <string name="packages_translate_hint">On first use, Google ML Kit also downloads language models directly from Google, outside the library server.</string>
+    <string name="packages_update_hint">Installed components will be updated with the app.</string>
+    <string name="packages_remove">Remove component</string>
+    <string name="packages_remove_hint">To use this feature again, reinstall the component. Downloaded books will be kept.</string>
+    <string name="packages_progress">Downloading %1$s of %2$s</string>
+    <string name="packages_retry">Retry</string>
+    <string name="packages_failed">Could not retrieve or verify the package. Check the server version, update proxy and connection, then retry.</string>
+    <string name="packages_permission">Allow this app to install packages, then return to continue.</string>
+    <string name="packages_settings">Open settings</string>
+    <string name="packages_done">Package changes applied</string>
+    <string name="packages_cancelled">Installation cancelled</string>
+    <string name="packages_install_failed">Installation failed. Check the version and installation permission.</string>
+    <string name="packages_processing">Preparing installation…</string>
+</resources>

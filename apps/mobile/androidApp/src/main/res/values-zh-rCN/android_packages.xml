@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="packages_components">功能组件</string>
+    <string name="packages_ocr">文字识别</string>
+    <string name="packages_translate">本地翻译</string>
+    <string name="packages_base">客户端更新</string>
+    <string name="packages_check">检查更新</string>
+    <string name="packages_checking">正在检查版本…</string>
+    <string name="packages_available">发现新版本 %1$s</string>
+    <string name="packages_latest">已是最新版本</string>
+    <string name="packages_installed">已安装</string>
+    <string name="packages_absent">未安装</string>
+    <string name="packages_install">下载并安装</string>
+    <string name="packages_size">将通过当前服务器下载 %1$s。安装时系统可能会关闭应用，请先保存阅读进度。</string>
+    <string name="packages_ocr_hint">安装后，可离线识别漫画和扫描版 PDF 中的文字。</string>
+    <string name="packages_translate_hint">首次翻译时，Google ML Kit 还需从 Google 下载对应语言包，语言包不经过图书服务器。</string>
+    <string name="packages_update_hint">已安装的功能组件会随应用一起更新。</string>
+    <string name="packages_remove">移除组件</string>
+    <string name="packages_remove_hint">移除后，需重新安装才能使用该功能。已下载的图书不受影响。</string>
+    <string name="packages_progress">正在下载 %1$s / %2$s</string>
+    <string name="packages_retry">重试</string>
+    <string name="packages_failed">无法获取或验证安装包，请检查服务器版本、更新代理和网络连接后重试。</string>
+    <string name="packages_permission">请允许二毛图书安装应用，然后返回继续。</string>
+    <string name="packages_settings">前往设置</string>
+    <string name="packages_done">安装更改已完成</string>
+    <string name="packages_cancelled">已取消安装</string>
+    <string name="packages_install_failed">安装失败，请重新检查版本和安装权限。</string>
+    <string name="packages_processing">正在准备安装…</string>
+</resources>

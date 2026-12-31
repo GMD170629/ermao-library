@@ -11,8 +11,10 @@ test('publication requires both intact packages locally and remotely', t => {
   const root = mkdtempSync(join(tmpdir(), 'release-assets-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const remote = { assets: [] };
-  for (const [dir, name] of [['android', 'ermao-library-v1.0.1-android.apk'], ['fnos', 'ermao-books-1.0.1-all.fpk']]) {
-    mkdirSync(join(root, dir));
+  for (const [dir, name] of [['android', 'ermao-library-v1.0.1-android.apk'],
+    ['android', 'ermao-library-v1.0.1-android-ocr-1.apk'],
+    ['android', 'ermao-library-v1.0.1-android-translate-1.apk'], ['fnos', 'ermao-books-1.0.1-all.fpk']]) {
+    mkdirSync(join(root, dir), { recursive: true });
     const digest = createHash('sha256').update('fixture').digest('hex');
     for (const [file, data] of [[name, 'fixture'], [`${name}.sha256`, `${digest}  ${name}\n`]]) {
       writeFileSync(join(root, dir, file), data);

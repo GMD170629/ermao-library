@@ -20,6 +20,12 @@ Common formats include EPUB, MOBI, AZW3, TXT, PDF, CBZ/CBR and ZIP/RAR comic arc
 
 [Android APK / fnOS downloads](https://github.com/GMD170629/ermao-library/releases) · [fnOS guide](deploy/fnos/README.md). No iOS IPA is currently published.
 
+### Android updates and optional components
+
+For a stable release with optional components, install the main file ending in `-android.apk` first. Sign in to an updated library server and open **Me → About** to check for updates. Install text recognition or on-device translation when prompted in a comic or scanned PDF, or manage them under **Me → Optional components**. Save your reading progress before confirming the Android installation prompt.
+
+App and component downloads use the library server’s update proxy settings. App updates include any components already installed. Google ML Kit downloads translation language models directly from Google on your device.
+
 ## Install with Docker
 
 Supports amd64 / arm64. Create `library` and `data/storage` folders in your deployment directory, then save this as `compose.yaml`:

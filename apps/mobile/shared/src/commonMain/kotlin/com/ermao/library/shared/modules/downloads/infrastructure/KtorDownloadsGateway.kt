@@ -140,19 +140,32 @@ class KtorDownloadsGateway(
         }
     }
 
-    /** The only original-asset HTTP/body-copy implementation, including IMAGE_DIR members. */
     private suspend fun transferAsset(
         source: DownloadSource,
         resumeFromBytes: Long,
         preservePartialOnCancellation: Boolean,
         begin: suspend () -> DownloadByteSinkSession,
         progress: (Long) -> Unit,
+    ): CompletedTransfer = transferFile(
+        source.apiPath, source.totalBytes, source.sourceModifiedAtMillis, resumeFromBytes,
+        preservePartialOnCancellation, begin, progress,
+    )
+
+    // Reader assets and signed application downloads share authenticated, bounded IO.
+    internal suspend fun transferFile(
+        apiPath: String,
+        totalBytes: Long,
+        sourceModifiedAtMillis: Long?,
+        resumeFromBytes: Long,
+        preservePartialOnCancellation: Boolean,
+        begin: suspend () -> DownloadByteSinkSession,
+        progress: (Long) -> Unit,
     ): CompletedTransfer {
         var session: DownloadByteSinkSession? = null
-        val expectedVersion = source.sourceModifiedAtMillis?.let { "${source.totalBytes}:$it" }
+        val expectedVersion = sourceModifiedAtMillis?.let { "${totalBytes}:$it" }
         try {
             return apiClient.authenticatedHttpClient().prepareGet(
-                apiClient.resolveAuthenticatedApiPath(source.apiPath),
+                apiClient.resolveAuthenticatedApiPath(apiPath),
             ) {
                 expectedVersion?.let { header("X-Asset-Version", it) }
                 if (resumeFromBytes > 0) {
@@ -165,7 +178,7 @@ class KtorDownloadsGateway(
                 }
                 val contract = validateResponse(response.status.value,
                     response.headers[HttpHeaders.ContentLength], response.headers[HttpHeaders.ContentRange],
-                    source.totalBytes, resumeFromBytes,
+                    totalBytes, resumeFromBytes,
                 ) ?: run {
                     response.bodyAsChannel().cancel(null)
                     throw DownloadProtocolException("Download response does not match the original asset contract")
@@ -184,9 +197,9 @@ class KtorDownloadsGateway(
                     progress(resumeFromBytes + received)
                 }
                 if (received != contract.contentLength) throw DownloadProtocolException("Response ended before Content-Length")
-                val reference = active.commit(source.totalBytes)
+                val reference = active.commit(totalBytes)
                 require(reference.isNotBlank()) { "Sink returned an empty local reference" }
-                CompletedTransfer(reference, source.totalBytes, response.headers[HttpHeaders.ETag], response.headers[HttpHeaders.LastModified])
+                CompletedTransfer(reference, totalBytes, response.headers[HttpHeaders.ETag], response.headers[HttpHeaders.LastModified])
             }
         } catch (error: Throwable) {
             withContext(NonCancellable) {

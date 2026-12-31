@@ -1,3 +1,4 @@
+import { androidFeedEntry } from './android-release-assets.mjs';
 import { serverUpdate } from './validate-release-notes.mjs';
 // Rebuild optional install metadata from published, digest-verified official assets.
 // Also used by notes synchronization: it cannot erase published appPackages accidentally.
@@ -54,7 +55,7 @@ export function assembleFeed(index, getRelease, readManifest, ghcr = new Map()) 
     const published = getRelease(release.tag);
     if (published === null) {
       if (release === index.releases[0] || ghcr.has(release.version) ||
-          ['appPackages', 'dependencyReleases', 'ghcrDependencyReleases'].some(key => release[key]?.length)) {
+          release.android || ['appPackages', 'dependencyReleases', 'ghcrDependencyReleases'].some(key => release[key]?.length)) {
         throw Error('Installable or latest Release is missing');
       }
       return release; // Historic notes without install metadata need no binary Release.
@@ -62,8 +63,8 @@ export function assembleFeed(index, getRelease, readManifest, ghcr = new Map()) 
     const read = name => readManifest(release.tag, name);
     const packages = publishedPackages(published, release.version, read);
     const dependencies = publishedDependencies(published, release.version, read);
-    const { appPackages: _old, dependencyReleases: _dependencies, ghcrDependencyReleases: _ghcr, ...notes } = release;
-    return { ...notes, ...(ghcr.has(release.version) ? { ghcrDependencyReleases: ghcr.get(release.version) } : {}), ...(packages.length ? { appPackages: packages } : {}), ...(dependencies.length ? { dependencyReleases: dependencies } : {}) };
+    const { android: _android, appPackages: _old, dependencyReleases: _dependencies, ghcrDependencyReleases: _ghcr, ...notes } = release;
+    return { ...notes, ...androidFeedEntry(published), ...(ghcr.has(release.version) ? { ghcrDependencyReleases: ghcr.get(release.version) } : {}), ...(packages.length ? { appPackages: packages } : {}), ...(dependencies.length ? { dependencyReleases: dependencies } : {}) };
   }) };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
@@ -88,7 +89,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       tag => {
         if (!availableTags.has(tag)) {
           const previous = existing.releases.find(item => item.tag === tag);
-          if (!previous || ['appPackages', 'dependencyReleases', 'ghcrDependencyReleases'].some(key => previous[key]?.length)) throw Error(`Published Release disappeared: ${tag}`);
+          if (!previous || previous.android || ['appPackages', 'dependencyReleases', 'ghcrDependencyReleases'].some(key => previous[key]?.length)) throw Error(`Published Release disappeared: ${tag}`);
           return null;
         }
         return JSON.parse(gh(['release', 'view', tag, '--repo', 'GMD170629/ermao-library', '--json', 'tagName,isDraft,isPrerelease,assets']));
