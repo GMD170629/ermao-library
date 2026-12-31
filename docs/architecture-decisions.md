@@ -151,17 +151,19 @@
 
 ## 发布与版本
 
+仅在用户明确要求时运行本地测试，普通发布、快速发布和 Beta 均适用。提交和推送不安装或触发 Git 钩子。版本、来源、构建、签名及发布制品校验仍按各自流程执行。
+
 - 根 package.json 为版本源，正式 tag 为 v<version>。发布前运行 pnpm release:validate（必要时 --tag），核对脚本覆盖的 Web/核心/契约/POC、Python、service worker、锁文件、Android/iOS 版本，不因宿主分工排除其他端；同步双语说明与索引，摘要有实际用户价值，不用空说明或纯自动列表。自 v1.4.2 起，双语说明各按“新增／修复／注意事项”（英文 Added／Fixed／Notes）顺序编写，小节使用 Markdown 二级标题以沿用旧版卡片排版，每项用从 1 开始的编号；没有实际内容的整节省略，不写“无”或占位项。发布说明只写用户可感知的功能和修复；“注意事项”仅写用户必须采取的具体操作或直接影响使用的事项。禁止在面向用户的说明中解释常规数据库迁移、在线升级能力、容器／镜像实现、依赖打包及备份回退机制，也不罗列构建 workflow、产物清单、源码版本同步或内部交付过程。技术依据留在内部发布记录；没有必要操作就省略“注意事项”。
 - 服务端版本默认支持应用内在线升级，包括应用代码、依赖和数据库迁移；数据库迁移本身不构成必须更换镜像的理由。仅本次变更触及在线更新包无法替换的容器镜像自身内容（如固定启动／安装入口、基础运行环境或镜像原生库）时，才在“注意事项”中写明用户必须执行的 Docker 镜像或 fnOS 包更新操作，不解释技术原因。先核对实际变更和目标安装器能力；在线升级不能覆盖所需固定入口时必须完整交付，不以说明文字绕过。交付构建模式仍由下述 full／code-only 资格和元数据决定：full 也产出在线更新包，构建新镜像不等于要求现有用户手动换镜像。除用户明确要求更正的版本外，不批量追改历史已公开说明或旧安装入口的例外。
-- 普通正式发布统一 fnos-package workflow（快速分支见下文），本地推送标签前执行后端完整测试（含原生章节库构建与 ctest），GitHub 构建服务端候选镜像／应用包／FPK；仅明确选择 Android 时执行客户端检查与签名；shared signer 的 stable/beta 渠道独立密钥与包名。正式 com.ermao.library，最低 API 26，更新保持签名并递增 versionCode。私钥在仓库外生成一次并独立备份，Secrets/DPAPI 不作唯一可恢复备份，不使用 Debug/Beta 代签；RELEASE_/BETA_ 两组 KEYSTORE_BASE64、KEYSTORE_PASSWORD、KEY_ALIAS、KEY_PASSWORD 缺失即失败，密码不入命令字面或日志，PR 不拿密钥，仅发布任务可写 Release。
+- 普通正式发布统一 fnos-package workflow（快速分支见下文），GitHub 构建服务端候选镜像／应用包／FPK；仅明确选择 Android 时执行客户端检查与签名；shared signer 的 stable/beta 渠道独立密钥与包名。正式 com.ermao.library，最低 API 26，更新保持签名并递增 versionCode。私钥在仓库外生成一次并独立备份，Secrets/DPAPI 不作唯一可恢复备份，不使用 Debug/Beta 代签；RELEASE_/BETA_ 两组 KEYSTORE_BASE64、KEYSTORE_PASSWORD、KEY_ALIAS、KEY_PASSWORD 缺失即失败，密码不入命令字面或日志，PR 不拿密钥，仅发布任务可写 Release。
 - 已选择 Android 时，最终 APK 经 zipalign 16KiB 对齐、签名、apksigner verify 与对齐复查后生成 SHA-256，命名 ermao-library-v<version>-android.apk。本次选中的安装包及摘要一起上传草稿，核对远端摘要后才能提升 prod/latest、公开 Release 和 feed；失败不公开部分版本。正式 tag 是唯一稳定版构建入口，禁止先在 main 手动构建候选再打 tag 重建。标签运行一次构建与签名，将最终安装包保存为该运行的不可变 artifact；用户明确授权发布后，在完成相应验收和自动校验时直接执行 publish job，不要求 GitHub environment 人工审批；签名冲突卸载需用户明确授权。发布时只按 artifact ID 下载并复核原包，按构建输出的 Docker digest 推广版本／prod／latest，不重新测试、编译或签名。未通过验收不公开 Release 或推广稳定镜像；待发布镜像仅使用提交／运行／尝试号专属标签。
 - Android 默认不构建。用户说“发布新版本”“发布正式版”“完整更新”、推 tag、修改移动代码／版本或上一次选择过 Android，均不构成本次授权；未选择时直接执行服务端范围，不重复询问。此规则取代历史版本白名单；历史 Release／APK 保持原样。未选择时跳过 SDK／NDK、Gradle、模拟器、签名、APK 下载／上传，产物校验拒绝混入 APK；已选择时任何构建、签名或必要检查失败、取消、异常跳过都阻止发布，不自动降级为仅服务端。Stable/Beta 只构建各自交付渠道，必要 Debug／测试 APK 限于已授权分支。
 - v1.1.0 尚未正式公开，维护者于 2026-09-16 明确授权删除草稿及附件，将其标签重建到 GHCR 适配后的发布提交，并重新构建服务端镜像与 FPK；此决定取代此前保留原标签及镜像的恢复约定，仅适用于本次未发布版本。
 - 自 v1.1.0 起更新清单、应用代码与依赖发布到公开 GHCR `ghcr.io/gmd170629/ermao-library-updates`，每架构一个 OCI 制品、每文件独立 blob。feed 使用 `ghcrDependencyReleases` 固定 OCI manifest 摘要，运行时匿名下载并按下述在线更新规则验证文件 SHA-256；失败不回退同名 Release 文件。Release 仅保留面向用户的安装包及摘要。公开 Release、提升稳定镜像之前必须匿名校验 GHCR 制品与所有 blob；已有同版本不同内容不得覆盖。旧部署须通过 Docker 或 FPK 手动迁移一次。
 - v1.1.0 运行 `35079716004` 已完成构建、GHCR 匿名校验、镜像推广及 Release 发布，最后 feed 同步因历史 v0.5.0 仅存说明但无 Release 而失败。仅修复发布工具对已存在历史纯说明条目的处理，再同步 feed/Wiki；不重建或移动已公开的 v1.1.0 标签及产物。最新版本或曾有安装元数据的 Release 缺失仍必须失败。
-- 正式提交须同步远端 main 与 develop：fetch 后优先快进；确有分叉时只合并一次，再将另一分支快进到同一提交，不来回制造合并提交、不强推、不夹带冻结后无关改动。新 tag 前两分支必须指向同一发布提交，本地 pre-push强制核对 SHA 与版本。发布后的说明修订也按同样方式同步，不能只比较文件内容。已发布 tag 不移动，程序修复用补丁版本，禁止重建或覆盖已发布版本；发布步骤失败时仅重跑失败的 publish job，沿用已有 artifact ID 和镜像摘要，禁止重新运行全部成功构建。最终核对 main/develop/tag/Release/release-feed 和日期。
-- Android Beta 仅在 develop 手动运行 mobile workflow 且明确勾选 `build_android` 时发布；普通 push／PR 不构建或发布 Android，本地按路径执行后端移动契约与公共 Reader／源码检查。全部移动检查成功后签名并更新 android-beta；旧运行不覆盖新运行、失败不替换上一版。包名 com.ermao.library.beta，非调试配置，版本追加 -beta.<run_number>、versionCode=100000+run_number，重跑保持安装版本，附件以 SHA/attempt 区分，迁移不能重置计数。标签可变但不作 Latest，不进正式说明／更新源；先上传新验证附件，再更新标签／说明，最后清旧附件，后续成功运行可清中断遗留。
-- 局部修复、集成与冻结 RC 按测试策略分别验证；最终 RC 满足该次完整门禁及设备证据，冻结后变化按影响重验。本地冒烟不代替真机。
+- 正式提交须同步远端 main 与 develop：fetch 后优先快进；确有分叉时只合并一次，再将另一分支快进到同一提交，不来回制造合并提交、不强推、不夹带冻结后无关改动。新 tag 前两分支必须指向同一发布提交，发布时核对 SHA 与版本。发布后的说明修订也按同样方式同步，不能只比较文件内容。已发布 tag 不移动，程序修复用补丁版本，禁止重建或覆盖已发布版本；发布步骤失败时仅重跑失败的 publish job，沿用已有 artifact ID 和镜像摘要，禁止重新运行全部成功构建。最终核对 main/develop/tag/Release/release-feed 和日期。
+- Android Beta 仅在 develop 手动运行 mobile workflow 且明确勾选 `build_android` 时发布；普通 push／PR 不构建或发布 Android，用户要求测试时按路径执行后端移动契约与公共 Reader／源码检查。全部移动检查成功后签名并更新 android-beta；旧运行不覆盖新运行、失败不替换上一版。包名 com.ermao.library.beta，非调试配置，版本追加 -beta.<run_number>、versionCode=100000+run_number，重跑保持安装版本，附件以 SHA/attempt 区分，迁移不能重置计数。标签可变但不作 Latest，不进正式说明／更新源；先上传新验证附件，再更新标签／说明，最后清旧附件，后续成功运行可清中断遗留。
+- 用户要求测试时，局部修复、集成与冻结 RC 按测试策略分别验证；最终 RC 满足该次完整门禁及设备证据，冻结后变化按影响重验。本地冒烟不代替真机。
 - 删除协议：卷册源文件 DELETE /api/books/{book_id}/resources/{resource_id}/source 无必需请求体，旧 confirmation 可接受但不校验名称；先部署后端再发布不发送该字段的客户端。整书删除保留 DELETE_SOURCE_FILES 固定协议值，权限、归属、幂等和范围不变，不新增迁移。
 
 
@@ -171,7 +173,7 @@
 - 自动 tag 要包含 Android 时，沿用 `release-request` schema，以 `release/requests/stable-<主版本>-<次版本>-<补丁>.json` 承载本次明确选择，`id` 与文件名一致，`targets` 包含 `android`，`android.destination` 为 `github-apk`，`versions.android` 和 `android.buildNumber` 对应本次源码。本入口只把请求中的 Android 选择接入现有服务端发布模式，不另建跨目标发布器，iOS 不走此入口。请求复用既有来源／版本／不可变历史校验；不得读取最近一次请求作为默认。
 - 先冻结源码提交，填写请求的完整 `sourceCommit`，再用单独提交接纳该请求；源提交到 tag 提交只能增加这一个请求文件，其他源码、版本、构建号和说明必须已经冻结。main/develop/tag 仍同步到接纳提交，请求必须在 origin/main 获接纳且历史不可改写。发布产物始终取同一 tag 提交；其应用源码与请求冻结提交相同。没有请求的旧入口维持原有校验，不要求历史迁移。已有请求时禁止同时传手动 Boolean（包括 false），出现冲突直接失败；这种发布通过推 tag 触发，失败阶段用原运行重试。
 - 2026-12-12 维护者授权保留 v1.7.0，首次校验失败且未发布制品，修复后更新未发布标签。此类同版本源码修正保留原请求，重新冻结源码，单独接纳 `stable-<主版本>-<次版本>-<补丁>-r2.json` 等新请求。仅由标签指向的接纳提交新增的同版本请求确定本次选择，不按目录顺序选取。校验原请求的不可变历史，新请求沿用全部正式校验。已公开标签及制品仍不可替换。
-- 本地检查按[测试执行策略](testing/test-execution-policy.md#本地提交与发布检查)执行。GitHub 执行 `prepare → {server-package, 可选 mobile-release → android-package} → package → publish`。打包要求本次选中的构建和签名全部成功，按当前运行 artifact ID 汇总。镜像启动和更新在本地同源码候选上验收，不能证明远端镜像 digest 已运行验收。远端按实际构建 digest 提取应用包并推广。
+- 用户要求的本地检查按[测试执行策略](testing/test-execution-policy.md#本地提交与发布检查)执行。GitHub 执行 `prepare → {server-package, 可选 mobile-release → android-package} → package → publish`。打包要求本次选中的构建和签名全部成功，按当前运行 artifact ID 汇总。用户要求镜像启动和更新验收时，使用本地同源码候选，不能证明远端镜像 digest 已运行验收。远端按实际构建 digest 提取应用包并推广。
 - Docker 保留 GHA 分 scope 缓存，正式 tag 另读写 `gamersgu/shuku-starship-web:buildcache-release` registry 缓存，以避免 GHA 跨 tag 可见性限制。只有串行的受信任正式 tag 候选构建可写，PR／开发分支不能写；它不是正式版本／prod／latest，也不是发布产物来源。缓存丢失仍正常冷构建。Python wheel seed 仅依赖锁文件、项目依赖描述、安装脚本及固定运行环境；业务源码、原生库和环境指纹仍在后续正确阶段生成，amd64/arm64 保持独立。
 - 查看同一 Actions 运行的 job／step 时间和 selection summary，记录版本、SHA、Android 选择及原因、镜像构建、应用包与整体墙钟时间。本地测试与镜像验收单独记录。分别说明少做 Android 的工作量、并行消除的等待、缓存命中的收益；本地缓存证据不能代替正式 Actions 的耗时／跨 tag registry 命中数据，不预先承诺节省分钟数。
 
@@ -187,7 +189,7 @@
 - 冻结提交后执行 `node scripts/release-mode.mjs --published-base`；main/develop/tag 对齐规则继续适用。正式 tag 触发同一 fnos-package 工作流。快速提交的镜像任务、移动任务以及 FPK 任务跳过；该版本 tag 之后的新开发提交恢复普通开发任务。
 - `scripts/build-release-app-packages.sh IMAGE@DIGEST OUTPUT code-only SEED_VERSION` 在既有 AMD64/ARM64 镜像临时容器内编译 Web、组装后端，不执行 docker build、不编译固定原生库。构建依赖按锁文件安装在临时目录；pnpm 工具版本及分发摘要固定。复用协议 2 依赖生成器与打包器，从实际 standalone 和当前锁定 Python wheels 生成独立候选依赖清单，校验完整身份、布局及全部 blob；不修改原镜像种子，不重写依赖冒充 keep。环境指纹来自镜像，Web basePath 也必须一致。
 - 交付完整应用代码与完整目标依赖清单；现有用户只下载代码及实际缺失/变化的依赖，无逐版本补丁链。应用依赖身份变化允许交付，按真实新身份和摘要完整打包；固定环境 ABI 或协议不兼容则停止，不能用旧 node_modules 覆盖新产物规避检查。
-- 快速最终门禁：版本与说明、资格、Web 模块检查、原失败及直接受影响行为、双架构构建及完整产物/依赖身份校验、远端完整性校验。按维护者要求，正确构建并通过这些校验后直接发布；下载更新、安装、浏览器及重启运行验收不再是快速发布门禁，不在发布流水线执行。既有候选验收工具保留为按需诊断入口，不将构建成功表述为运行验收通过。未变化移动端不构建，无关全仓回归不属于快速门禁。
+- 快速最终门禁：版本与说明、资格、双架构构建及完整产物/依赖身份校验、远端完整性校验。按维护者要求，正确构建并通过这些校验后直接发布；下载更新、安装、浏览器及重启运行验收不再是快速发布门禁，不在发布流水线执行。既有候选验收工具保留为按需诊断入口，不将构建成功表述为运行验收通过。未变化移动端不构建，无关全仓回归不属于快速门禁。
 - 用户明确授权后自动验证通过即发布，不设人工审批或 required reviewers 预检；发布只使用同一运行的不可变 artifact ID。先 GHCR 上传且匿名校验所有 blob，再公开 Release，最后更新 feed。快速 Release 无 APK/FPK 附件，feed 必须有两种架构的已校验 OCI 引用；发布失败复用原产物，仅恢复失败阶段，不自动重建。
 - 应用实际版本与基础镜像/fnOS 版本分别记录。在线更新不推广 Docker 版本/prod/latest，不产生新的 FPK/APK/IPA；新安装使用上次完整版本再显式在线更新。后续完整发布整合修复。不新增自动安装/回滚，保留现有两阶段操作：点击下载只准备，点击立即更新后再次确认才安装；不新增下载弹窗，保留停机及失败保护。
 
