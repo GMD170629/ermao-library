@@ -837,7 +837,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     if (offset !== null) {
       this.emit({ type: 'activity' }, context.operation);
       this.pageOffset = offset;
-      this.continuous.turnTo(this.currentPage, offset, step);
+      this.continuous.scrollToPage(this.currentPage, offset);
       this.emitLocation(context.operation);
       return this.ack(context.operation, true, { location: this.location(), position: this.positionReport() });
     }
@@ -850,7 +850,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
     this.pageOffset = step < 0 ? this.continuous.offsetForProgress(this.units[target].anchor, 1) : 0;
     this.selectUnit(target);
     this.status = 'ready';
-    this.continuous.turnTo(this.currentPage, this.pageOffset, step);
+    this.continuous.scrollToPage(this.currentPage, this.pageOffset);
     this.notifyView();
     this.emitLocation(context.operation);
     return this.ack(context.operation, true, { location: this.location() });

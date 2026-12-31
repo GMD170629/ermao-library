@@ -689,6 +689,29 @@
         }
       }
     ],
+    "READER_COMIC_DOUBLE_TAP_OPTIONS": [
+      {
+        "value": "off",
+        "label": {
+          "zh-CN": "关闭",
+          "en-US": "Off"
+        }
+      },
+      {
+        "value": "zoom",
+        "label": {
+          "zh-CN": "放大",
+          "en-US": "Zoom"
+        }
+      },
+      {
+        "value": "guide",
+        "label": {
+          "zh-CN": "逐格阅读",
+          "en-US": "Guided Reading"
+        }
+      }
+    ],
     "READER_COMIC_FLOW_OPTIONS": [
       {
         "value": "paginated",
@@ -1590,6 +1613,23 @@
         "reflowable",
         "comic",
         "pdf"
+      ],
+      "limits": null
+    },
+    {
+      "id": "comicDoubleTap",
+      "label": {
+        "zh-CN": "双击操作",
+        "en-US": "Double-tap Action"
+      },
+      "section": "turning",
+      "direct": true,
+      "path": "",
+      "control": null,
+      "kind": "choice",
+      "options": "READER_COMIC_DOUBLE_TAP_OPTIONS",
+      "formats": [
+        "comic"
       ],
       "limits": null
     },

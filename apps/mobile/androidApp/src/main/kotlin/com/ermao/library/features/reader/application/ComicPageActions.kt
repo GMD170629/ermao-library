@@ -1,5 +1,6 @@
 package com.ermao.library.features.reader.application
 
+import com.ermao.library.shared.modules.reader.ComicDoubleTapAction
 import com.ermao.library.shared.modules.reader.ComicGuidedPage
 import com.ermao.library.shared.modules.reader.ComicPageRegion
 import com.ermao.library.shared.modules.reader.ReaderComicDirection
@@ -14,10 +15,10 @@ internal interface ComicPageActions {
     val pageTarget: StateFlow<ComicPageTarget?>
     val automatic: ReaderPageAutoPlayback
     val guide: StateFlow<ComicGuidedPage?>
-    val doubleTapGuide: StateFlow<Boolean>
+    val doubleTapAction: StateFlow<ComicDoubleTapAction>
     val canSetDefaultDirection: Boolean
     fun setGuided(enabled: Boolean)
-    fun setGuideDoubleTap(enabled: Boolean)
+    fun setDoubleTapAction(action: ComicDoubleTapAction)
     fun setDefaultDirection(direction: ReaderComicDirection): Boolean
     fun turnVolume(forward: Boolean): Boolean = false
     fun openPageTools(index: Int? = null, jump: Boolean = false)

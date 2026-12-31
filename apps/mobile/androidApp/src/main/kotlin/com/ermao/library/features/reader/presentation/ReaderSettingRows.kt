@@ -164,7 +164,7 @@ internal fun settingIcon(id: String): ImageVector = when (id) {
     "keepScreenAwake" -> Icons.Outlined.SettingsBrightness
     "autoRead" -> Icons.Outlined.Timer
     "swipePageTurn", "turning" -> Icons.Outlined.Swipe
-    "controls", "tapZones", "inputBindings", "comicGuideDoubleTap" -> Icons.Outlined.TouchApp
+    "controls", "tapZones", "inputBindings", "comicDoubleTap" -> Icons.Outlined.TouchApp
     "layout" -> Icons.Outlined.Dashboard
     "advanced" -> Icons.Outlined.Tune
     "speech" -> Icons.Outlined.Headphones

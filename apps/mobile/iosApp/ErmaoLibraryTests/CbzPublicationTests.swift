@@ -294,10 +294,17 @@ final class CbzPublicationTests: XCTestCase {
         }
         let reader = await open()
         XCTAssertNil(reader.guide)
-        XCTAssertFalse(reader.doubleTapGuide)
-        reader.doubleTapGuide = true
+        XCTAssertEqual(reader.doubleTapAction, .off)
         let navigator = try XCTUnwrap(reader.navigator)
-        XCTAssertTrue(navigator.doubleTapGuide)
+        let doubleTap = try XCTUnwrap(navigator.view.gestureRecognizers?.compactMap { $0 as? UITapGestureRecognizer }
+            .first { $0.numberOfTapsRequired == 2 })
+        XCTAssertFalse(doubleTap.isEnabled)
+        reader.doubleTapAction = .zoom
+        XCTAssertTrue(doubleTap.isEnabled)
+        XCTAssertEqual(navigator.doubleTapAction, .zoom)
+        XCTAssertEqual(prefs.doubleTapAction, .zoom)
+        reader.doubleTapAction = .guide
+        XCTAssertEqual(navigator.doubleTapAction, .guide)
         reader.start()
         reader.comicNavigator(navigator, didRequest: .guide(0, CGPoint(x: 0.75, y: 0.2)))
         await reader.loadGuide()
@@ -355,7 +362,7 @@ final class CbzPublicationTests: XCTestCase {
         let reopened = await open()
         await reopened.loadGuide()
         XCTAssertEqual(reopened.guide?.index, 1)
-        XCTAssertTrue(reopened.doubleTapGuide)
+        XCTAssertEqual(reopened.doubleTapAction, .guide)
         var rtl = reopened.preferences
         rtl.comicDirection = .rtl
         let applied = await reopened.applyPreferences(rtl)
@@ -365,7 +372,7 @@ final class CbzPublicationTests: XCTestCase {
         reopened.handleTap(CGPoint(x: 20, y: 400), in: bounds)
         XCTAssertEqual(reopened.guide?.index, 1)
         XCTAssertNotEqual(reopened.guide?.focus, focus)
-        XCTAssertTrue(otherBook.guideDoubleTap)
+        XCTAssertEqual(otherBook.doubleTapAction, .guide)
         XCTAssertEqual(otherBook.load().comicDirection, .ltr)
         XCTAssertNil(otherBook.guidedPanel(resource: resource, page: 0))
         XCTAssertEqual(prefs.guidedPanel(resource: "next-volume", page: 0)?.index, 0)
@@ -374,8 +381,9 @@ final class CbzPublicationTests: XCTestCase {
         XCTAssertNil(prefs.guidedPanel(resource: resource, page: 0))
         XCTAssertEqual(reopened.pageIndex, 0)
         _ = await reopened.resetPreferences()
-        XCTAssertFalse(reopened.doubleTapGuide)
-        XCTAssertFalse(otherBook.guideDoubleTap)
+        XCTAssertEqual(reopened.doubleTapAction, .off)
+        XCTAssertEqual(reopened.navigator?.doubleTapAction, .off)
+        XCTAssertEqual(otherBook.doubleTapAction, .off)
         try await reopened.close()
     }
 
@@ -605,5 +613,5 @@ func assertReaderMenuGestures(in view: UIView, session: any IosReaderControlSess
     }
     session.controlsVisible = false
     tap.fraction = 0.95
-    XCTAssertFalse(menu.gestureRecognizerShouldBegin(tap), "A page turn must still wait for double tap recognition")
+    XCTAssertFalse(menu.gestureRecognizerShouldBegin(tap), "The early menu recognizer must not consume page turns")
 }

@@ -2,6 +2,20 @@ import SwiftUI
 
 typealias ReaderSettingMetrics = GeneratedDesignTokens.ReaderControls
 
+/// Keep keyboard focus visible independently of the selected value and its checkmark.
+struct ReaderOptionFocus: ViewModifier {
+    let palette: ReaderPalette
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .focused($focused)
+            .focusEffectDisabled()
+            .background(focused ? palette.foreground.opacity(0.12) : .clear,
+                        in: RoundedRectangle(cornerRadius: .space1))
+    }
+}
+
 /// The visual sizes of accessory controls are independent of the row's touch target.
 struct ReaderSettingList<Content: View>: View {
     let palette: ReaderPalette
@@ -91,6 +105,7 @@ struct ReaderSettingLink: View {
             }
         }
         .buttonStyle(.plain)
+        .modifier(ReaderOptionFocus(palette: palette))
         .accessibilityLabel(title)
         .accessibilityValue(value ?? Text(verbatim: ""))
     }
@@ -114,6 +129,7 @@ struct ReaderSettingOptionButton: View {
             }
         }
         .buttonStyle(.plain)
+        .modifier(ReaderOptionFocus(palette: palette))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -146,6 +162,7 @@ struct ReaderSettingAmount: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .modifier(ReaderOptionFocus(palette: palette))
         .accessibilityLabel(Text(direction < 0 ? "reader.auto.less" : "reader.auto.more") + Text(" ") + title)
         .accessibilityValue(Text(verbatim: value))
         .accessibilityIdentifier(identifier + (direction < 0 ? ".less" : ".more"))
@@ -179,6 +196,7 @@ struct ReaderSettingPicker: View {
                                 PanelSegment(selected: selected == option.id, palette: palette, choose: {
                                     choose(option.id)
                                 }) { option.title.fixedSize() }
+                                .modifier(ReaderOptionFocus(palette: palette))
                             }
                         }
                         .frame(minWidth: 156)

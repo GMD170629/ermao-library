@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
 import com.ermao.library.features.reader.infrastructure.RemoteComicReadiumPublicationFactory
+import com.ermao.library.shared.modules.reader.ComicDoubleTapAction
 import com.ermao.library.shared.modules.reader.ComicPageDelivery
 import com.ermao.library.shared.modules.reader.ComicPageServerPort
 import com.ermao.library.shared.modules.reader.ReaderPreferences
@@ -136,7 +137,9 @@ class ReaderCbzInstrumentedTest {
     fun sharedReadingControlsOpenAndKeepCustomInput() {
         val store = ReaderActivity.localReaderPreferences(context)
         val original = store.load()
+        val originalDoubleTap = store.doubleTapAction
         try {
+            store.doubleTapAction = ComicDoubleTapAction.Off
             ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
                 scenario.keepReaderTestFixtureVisible()
                 waitUntil(scenario, "reader ready") { it.controllerForTesting?.currentLocation?.value != null }
@@ -144,6 +147,12 @@ class ReaderCbzInstrumentedTest {
                     it.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ESCAPE))
                 }
                 compose.onNodeWithTag("reader-settings").performClick()
+                compose.onNodeWithTag("reader-comic-double-tap-off").performScrollTo().assertIsSelected()
+                for (action in listOf(ComicDoubleTapAction.Zoom, ComicDoubleTapAction.Guide, ComicDoubleTapAction.Off)) {
+                    compose.onNodeWithTag("reader-comic-double-tap-${action.wireValue}")
+                        .performScrollTo().performClick().assertIsSelected()
+                    assertEquals(action, store.doubleTapAction)
+                }
                 for (tag in listOf("statusItems", "auto", "inputBindings")) {
                     compose.onNodeWithTag("reader-comfort-$tag").performScrollTo().assertIsDisplayed()
                 }
@@ -158,6 +167,7 @@ class ReaderCbzInstrumentedTest {
                 compose.onNodeWithTag("reader-comfort-brightness").performScrollTo().assertIsDisplayed()
             }
         } finally {
+            store.doubleTapAction = originalDoubleTap
             store.save(original)
         }
     }
@@ -803,18 +813,25 @@ class ReaderCbzInstrumentedTest {
 
     @Test
     fun magnifiedDragPansThenANewSwipeAtTheEdgeTurnsOnePage() {
-        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
-            scenario.keepReaderTestFixtureVisible()
-            waitForPage(scenario, 0)
-            val view = compose.onNodeWithTag("comic-viewport")
-            tapViewport(scenario, count = 2)
-            compose.waitForIdle()
-            assertFalse(scenarioActivity(scenario).controlsVisibleForTesting)
-            view.performTouchInput { swipe(Offset(width * 0.92f, centerY), Offset(width * 0.08f, centerY), 360) }
-            compose.waitForIdle()
-            assertEquals(0, scenarioActivity(scenario).comicNavigatorOrNull()?.presentation?.value?.plan?.currentPageIndex)
-            view.performTouchInput { swipe(Offset(width * 0.8f, centerY), Offset(width * 0.2f, centerY), 330) }
-            waitForPage(scenario, 1)
+        val store = ReaderActivity.localReaderPreferences(context)
+        val original = store.doubleTapAction
+        try {
+            store.doubleTapAction = ComicDoubleTapAction.Zoom
+            ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+                scenario.keepReaderTestFixtureVisible()
+                waitForPage(scenario, 0)
+                val view = compose.onNodeWithTag("comic-viewport")
+                tapViewport(scenario, count = 2)
+                compose.waitForIdle()
+                assertFalse(scenarioActivity(scenario).controlsVisibleForTesting)
+                view.performTouchInput { swipe(Offset(width * 0.92f, centerY), Offset(width * 0.08f, centerY), 360) }
+                compose.waitForIdle()
+                assertEquals(0, scenarioActivity(scenario).comicNavigatorOrNull()?.presentation?.value?.plan?.currentPageIndex)
+                view.performTouchInput { swipe(Offset(width * 0.8f, centerY), Offset(width * 0.2f, centerY), 330) }
+                waitForPage(scenario, 1)
+            }
+        } finally {
+            store.doubleTapAction = original
         }
     }
 
@@ -1096,6 +1113,12 @@ class ReaderCbzInstrumentedTest {
                 )
                 kotlin.math.abs(current.withinPage - initial.nextOffset(true)) < 0.001 && value > 13.34 / 42
             }
+            // Page 14 is solid across the viewport. The overlap must keep the page's pixels.
+            val pixels = compose.onNodeWithTag("comic-viewport").captureToImage().toPixelMap()
+            val center = pixels.width / 2
+            val pageColor = pixels[center, pixels.height / 2]
+            assertTrue(pageColor.red > pageColor.green && pageColor.green > pageColor.blue)
+            assertTrue((pixels.height / 20 until pixels.height / 4).all { pixels[center, it] == pageColor })
             runBlocking { scenarioActivity(scenario).controllerForTesting?.flush() }
             val advanced = checkNotNull(runBlocking { loadLocalReaderV5Position(context, source) })
             assertEquals(

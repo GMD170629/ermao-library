@@ -54,7 +54,10 @@ final class IosComicNavigatorViewController: UIViewController {
     func canTurn(forward: Bool) -> Bool {
         plan.canTurn(forward: forward, position: scrollPosition)
     }
-    var doubleTapGuide = false
+    private weak var doubleTapGesture: UITapGestureRecognizer?
+    var doubleTapAction: ComicDoubleTapAction = .off {
+        didSet { doubleTapGesture?.isEnabled = doubleTapAction != .off }
+    }
     var turnVolume: ((Bool) -> Bool)?
     private var dragEdges = (previous: false, next: false)
     private var dragStarted: CFTimeInterval = 0
@@ -102,7 +105,6 @@ final class IosComicNavigatorViewController: UIViewController {
     private var lastLaidOutViewSize = CGSize.zero
     private let menuTap = IosReaderMenuTap()
     private var vertical: Bool { plan.flow == .paged && preferences.comicVerticalPaging }
-    private var boundary: UIView?
     var delivery: ErmaoShared.ComicPageDelivery?
     var bookTitle = ""
     var volumeTitle = ""
@@ -245,7 +247,6 @@ final class IosComicNavigatorViewController: UIViewController {
     }
 
     func close() {
-        boundary?.removeFromSuperview()
         temporaryImage = nil
         treatedImages.removeAll()
         cancelLoads()
@@ -364,16 +365,6 @@ final class IosComicNavigatorViewController: UIViewController {
 
     private func scrollInsidePage(forward: Bool) -> Bool {
         guard let position = scrollPosition, position.canScroll(forward: forward) else { return false }
-        let delta = (position.nextOffset(forward: forward) - position.withinPage) * position.height / position.viewport
-        let line = UIView(frame: CGRect(x: 0, y: view.bounds.height * CGFloat(forward ? 1 - delta : -delta),
-                                        width: view.bounds.width, height: 2))
-        line.isUserInteractionEnabled = false
-        line.backgroundColor = view.tintColor
-        boundary?.removeFromSuperview()
-        boundary = line
-        view.addSubview(line)
-        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.15, delay: 0.7, options: [],
-                       animations: { line.alpha = 0 }, completion: { _ in line.removeFromSuperview() })
         return applyNavigationResult(
             runtime.navigateToUnit(unitIndex: plan.unitIndex), animated: false,
             offset: position.nextOffset(forward: forward)
@@ -701,6 +692,9 @@ final class IosComicNavigatorViewController: UIViewController {
         let singleTapGesture = UITapGestureRecognizer(target: self, action: #selector(handleSingleTap(_:)))
         singleTapGesture.require(toFail: press)
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
+        doubleTapGesture = doubleTap
+        // A disabled recognizer cannot hold up the single tap while waiting for another touch.
+        doubleTap.isEnabled = doubleTapAction != .off
         doubleTap.numberOfTapsRequired = 2
         doubleTap.cancelsTouchesInView = false
         view.addGestureRecognizer(doubleTap)
@@ -762,9 +756,14 @@ final class IosComicNavigatorViewController: UIViewController {
     @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
         guard gesture.state == .ended, isPageTouch(gesture) else { return }
         menuTap.restoreForDoubleTap()
-        if doubleTapGuide, let (index, point) = guideTarget(gesture) {
-            delegate?.comicNavigator(self, didRequest: .guide(index, point))
-        } else if let scroll = continuousScrollView, let canvas = continuousCanvasView {
+        if doubleTapAction == .guide {
+            if let (index, point) = guideTarget(gesture) {
+                delegate?.comicNavigator(self, didRequest: .guide(index, point))
+            }
+            return
+        }
+        guard doubleTapAction == .zoom else { return }
+        if let scroll = continuousScrollView, let canvas = continuousCanvasView {
             scroll.toggleComicZoom(at: gesture, in: canvas)
         } else if let collectionView,
                   let path = collectionView.indexPathForItem(at: gesture.location(in: collectionView)),

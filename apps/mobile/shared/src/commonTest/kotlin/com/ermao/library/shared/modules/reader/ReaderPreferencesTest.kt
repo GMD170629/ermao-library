@@ -7,6 +7,19 @@ import kotlin.test.assertTrue
 
 class ReaderPreferencesTest {
     @Test
+    fun comicDoubleTapIsOptInAndKeepsLegacyGuideSelections() {
+        val setting = ReaderSettingsCatalog.settings.single { it.id == "comicDoubleTap" }
+        assertEquals(listOf(ReaderMorphology.Comic), setting.formats)
+        assertEquals(ComicDoubleTapAction.entries.map { it.wireValue }, setting.options.map { it.value })
+        assertEquals(ComicDoubleTapAction.Off, ComicDoubleTapAction.fromStored(null, false))
+        assertEquals(ComicDoubleTapAction.Guide, ComicDoubleTapAction.fromStored(null, true))
+        assertEquals(ComicDoubleTapAction.Off, ComicDoubleTapAction.fromStored("invalid", true))
+        for (action in ComicDoubleTapAction.entries) {
+            assertEquals(action, ComicDoubleTapAction.fromStored(action.wireValue, true))
+        }
+    }
+
+    @Test
     fun sharedActionsAndResetsRespectReaderScope() {
         for (id in listOf("brightness", "statusItems", "inputBindings", "autoRead")) {
             val row = ReaderSettingsCatalog.settings.single { it.id == id }
@@ -41,7 +54,7 @@ class ReaderPreferencesTest {
     fun readerSheetsKeepQuickControlsAndDirectActionsOnTheParent() {
         val rows = ReaderSettingsCatalog.androidSettings
         assertEquals(listOf("brightness", "fontSize", "theme"), rows.filter { it.section == "top" }.map { it.id })
-        assertEquals(listOf("autoRead", "inputBindings"),
+        assertEquals(listOf("comicDoubleTap", "autoRead", "inputBindings"),
             rows.filter { it.section == "turning" && it.sheet.isEmpty() }.map { it.id })
         for (id in listOf("epubAnimation", "comicAnimation", "comicTapLayout", "comicTurnSeconds", "comicScrollSpeed")) {
             assertEquals("turning", rows.single { it.id == id }.sheet)

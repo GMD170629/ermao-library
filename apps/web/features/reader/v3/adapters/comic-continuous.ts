@@ -65,8 +65,6 @@ export class ComicContinuousController {
   private currentOffset = 0;
   private viewportPage?: HTMLElement;
   private viewportPageTop = 0;
-  private marker?: HTMLDivElement;
-  private markerTimer?: ReturnType<typeof setTimeout>;
   private autoRemainder = 0;
   private readonly input = new AbortController();
 
@@ -125,8 +123,6 @@ export class ComicContinuousController {
     if (this.root.parentElement !== this.container) this.container.append(this.root);
     this.root.style.display = enabled ? 'block' : 'none';
     if (!enabled && this.slots.size) {
-      clearTimeout(this.markerTimer);
-      this.marker?.remove();
       // A temporary focus on this page must preserve the exact visible line, even across a gap.
       // Release the strip as soon as a different physical page is selected.
       if (guidedPage === this.currentPage) return;
@@ -250,28 +246,8 @@ export class ComicContinuousController {
     return true;
   }
 
-  turnTo(page: number, offsetRatio: number, step: -1 | 1) {
-    const previousTop = this.root.scrollTop;
-    this.scrollToPage(page, offsetRatio);
-    const distance = Math.abs(this.root.scrollTop - previousTop);
-    const overlap = this.root.clientHeight - distance;
-    if (distance < 1 || overlap < 1 || !this.container.isConnected) return;
-    const line = this.marker ??= this.document.createElement('div');
-    line.dataset.comicReadingLine = 'true';
-    line.setAttribute('aria-hidden', 'true');
-    Object.assign(line.style, {
-      position: 'absolute', pointerEvents: 'none', left: '0', right: '0', height: '2px',
-      top: `${step > 0 ? overlap : distance}px`, background: 'var(--shuku-reader-accent, #c56a29)', opacity: '.65'
-    });
-    this.container.append(line);
-    clearTimeout(this.markerTimer);
-    this.markerTimer = setTimeout(() => line.remove(), 650);
-  }
-
   destroy() {
     this.input.abort();
-    clearTimeout(this.markerTimer);
-    this.marker?.remove();
     for (const slot of this.slots.values()) releaseComicImage(slot.image);
     this.root.removeEventListener('scroll', this.handleScroll);
     this.preloadObserver?.disconnect();

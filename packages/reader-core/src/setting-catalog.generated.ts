@@ -862,6 +862,29 @@ export const READER_SETTINGS_CATALOG = {
         }
       }
     ],
+    "READER_COMIC_DOUBLE_TAP_OPTIONS": [
+      {
+        "value": "off",
+        "label": {
+          "zh-CN": "关闭",
+          "en-US": "Off"
+        }
+      },
+      {
+        "value": "zoom",
+        "label": {
+          "zh-CN": "放大",
+          "en-US": "Zoom"
+        }
+      },
+      {
+        "value": "guide",
+        "label": {
+          "zh-CN": "逐格阅读",
+          "en-US": "Guided Reading"
+        }
+      }
+    ],
     "READER_COMIC_FLOW_OPTIONS": [
       {
         "value": "paginated",
@@ -1785,6 +1808,23 @@ export const READER_SETTINGS_CATALOG = {
         "reflowable",
         "comic",
         "pdf"
+      ],
+      "limits": null,
+      "sheet": ""
+    },
+    {
+      "id": "comicDoubleTap",
+      "label": {
+        "zh-CN": "双击操作",
+        "en-US": "Double-tap Action"
+      },
+      "section": "turning",
+      "path": "",
+      "control": null,
+      "kind": "choice",
+      "options": "READER_COMIC_DOUBLE_TAP_OPTIONS",
+      "formats": [
+        "comic"
       ],
       "limits": null,
       "sheet": ""
@@ -3196,6 +3236,7 @@ export function readerSettingValue(preferences: ReaderPreferences, id: ReaderSet
     case "showClock": return String(preferences.display.showClock);
     case "statusItems": return '';
     case "keepScreenAwake": return String(preferences.interaction.keepScreenAwake);
+    case "comicDoubleTap": return '';
     case "autoRead": return '';
     case "epubAnimation": return String(preferences.epub.pageTurnAnimation);
     case "comicAnimation": return String(preferences.comic.pageTurnAnimation);
@@ -3294,6 +3335,7 @@ export function changeReaderSetting(preferences: ReaderPreferences, id: ReaderSe
     case "showClock": return normalizeReaderPreferences({ ...preferences, display: { ...preferences.display, showClock: value === 'true' } });
     case "statusItems": throw new TypeError('Use the reader style library');
     case "keepScreenAwake": return normalizeReaderPreferences({ ...preferences, interaction: { ...preferences.interaction, keepScreenAwake: value === 'true' } });
+    case "comicDoubleTap": throw new TypeError('Use the reader style library');
     case "autoRead": throw new TypeError('Use the reader style library');
     case "epubAnimation": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, pageTurnAnimation: value } });
     case "comicAnimation": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, pageTurnAnimation: value } });

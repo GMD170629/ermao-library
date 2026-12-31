@@ -405,11 +405,20 @@ final class IosReaderPreferencesStore: @unchecked Sendable {
 
     // Keep the iOS viewing position local. The synchronized locator is still a physical page.
     private var guideKey: String { bookKey + ".guided" }
-    private var doubleTapKey: String { key + ".comic.guide.doubleTap" }
+    private var doubleTapKey: String { key + ".comic.doubleTap" }
+    private var legacyGuideKey: String { key + ".comic.guide.doubleTap" }
 
-    var guideDoubleTap: Bool {
-        get { defaults.bool(forKey: doubleTapKey) }
-        set { defaults.set(newValue, forKey: doubleTapKey) }
+    var doubleTapAction: ComicDoubleTapAction {
+        get {
+            ComicDoubleTapAction.companion.fromStored(
+                value: defaults.string(forKey: doubleTapKey), legacyGuide: defaults.bool(forKey: legacyGuideKey)
+            )
+        }
+        set {
+            if newValue == .off { defaults.removeObject(forKey: doubleTapKey) }
+            else { defaults.set(newValue.wireValue, forKey: doubleTapKey) }
+            defaults.removeObject(forKey: legacyGuideKey)
+        }
     }
 
     var followsDeviceComicDirection: Bool {
@@ -513,12 +522,12 @@ final class IosReaderPreferencesStore: @unchecked Sendable {
         if restoringDefaults {
             guard let reset = try? comicDefaults().canonicalJSON() else { return false }
             canonical = reset
-            defaults.removeObject(forKey: doubleTapKey)
             if let pdfKey {
                 defaults.removeObject(forKey: pdfKey)
                 defaults.removeObject(forKey: pdfKey + ".focus")
             }
             if let comic {
+                doubleTapAction = .off
                 defaults.removeObject(forKey: guideKey)
                 let record = comic.resetRecord(payload: defaults.string(forKey: bookKey))
                 defaults.set(record, forKey: bookKey)

@@ -49,10 +49,10 @@ const settingIcons: Partial<Record<ReaderSettingId, LucideIcon>> = {
   keyboardPageTurn: Keyboard, volumeKeyPageTurn: Volume2
 };
 
-function CompactSettingOptions({ icon, label, value, options, onChange, dark, disabled, description }: {
-  icon: LucideIcon; label: string; value: string;
-  options: ReadonlyArray<{ value: string; label: string; ariaLabel?: string }>;
-  onChange: (value: string) => void; dark: boolean; disabled: boolean; description?: string;
+function CompactSettingOptions<T extends string>({ icon, label, value, options, onChange, dark, disabled, description }: {
+  icon: LucideIcon; label: string; value: T;
+  options: ReadonlyArray<{ value: T; label: string; ariaLabel?: string }>;
+  onChange: (value: T) => void; dark: boolean; disabled: boolean; description?: string;
 }) {
   const descriptionId = useId();
   return <div className="reader-setting-row flex-wrap gap-y-0">
@@ -234,6 +234,9 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
     if (state.reason === 'manualCropRequired' || state.reason === 'tintedPaperRequired') return null;
     if (id === 'columnGap' && (settings.ebookSpreadMode === 'single' || settings.ebookFlow === 'scrolled' || settings.writingMode === 'vertical')) return null;
     if (id === 'localFonts') return null;
+    if (id === 'comicDoubleTap') return comicTools ? <CompactSettingOptions key={id} icon={Hand} label={label}
+      options={READER_SETTINGS_CATALOG.optionGroups[setting.options].map(option => ({ value: option.value, label: option.label[locale] }))}
+      value={comicTools.doubleTap} onChange={comicTools.setDoubleTap} dark={dark} disabled={disabled}/> : null;
     if (id === 'autoRead') return !comicTools?.guide && comfort.input ? autoLink(label) : null;
     if (id === 'inputBindings') return comfort.input
       ? <DetailLink key={id} icon={MousePointerClick} title={label} open={() => setBindings(true)}/> : null;
@@ -314,10 +317,6 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
     groups.set(group, rows);
   }
   for (const section of sections) {
-    if (section.id === 'turning' && readerType === 'comic' && comicTools) {
-      append('turning', <ReaderToggleRow key="doubleTap" icon={Hand} label={t('双击进入逐格阅读')}
-        checked={comicTools.doubleTap} onChange={comicTools.setDoubleTap}/>);
-    }
     if (section.id === 'reset') {
       append('reset', <DetailLink key="devices" icon={MonitorSmartphone} title={t('同步阅读设置')} open={() => open('devices')}/>);
     }
@@ -347,7 +346,7 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
         {layoutAction.message ? <p role="status" className="px-4 pb-3 text-sm">{layoutAction.message}</p> : null}
       </div> : null}
       {panel === 'settings' && readerType === 'comic' && (
-        <p className="px-3 text-xs opacity-75">{t('双击进入逐格阅读适用于本机所有漫画。组页和适配按本书的横竖屏分别保存。')}</p>
+        <p className="px-3 text-xs opacity-75">{t('双击操作适用于本机所有漫画。关闭后轻点立即响应，仍可双指缩放。组页和适配按本书的横竖屏分别保存。')}</p>
       )}
       {Array.from(groups, ([id, rows]) => <div key={id} className="reader-setting-group">{rows}</div>)}
     </div>

@@ -701,14 +701,13 @@
     <string name="reader_comic_reload">Reload volume</string>
     <string name="reader_comic_changed">This volume has changed. Reload it to continue.</string>
     <string name="reader_comic_load_failed">Page couldn\'t load</string>
-    <string name="reader_comic_layout_note">Double-tap for guided reading applies to all comics on this device. Layout and fit are saved for this book in each orientation.</string>
+    <string name="reader_comic_layout_note">The double-tap action applies to all comics on this device. Turn it off for immediate single taps. Pinch to zoom still works. Layout and fit are saved for this book in each orientation.</string>
     <string name="reader_comic_pair_single">Show only page %1$d</string>
     <string name="reader_comic_pair_undo">Restore pairing for page %1$d</string>
     <string name="reader_comic_guide">Guided reading</string>
     <string name="reader_comic_guide_exit">Exit guided reading</string>
     <string name="reader_comic_guide_position">Panel %1$d of %2$d</string>
     <string name="reader_comic_guide_whole">Full page</string>
-    <string name="reader_comic_guide_double_tap">Double-tap to read by panel</string>
     <string name="reader_comic_guide_direction">Default for comics without a reading direction</string>
     <string name="reader_comic_guide_ltr">Left to right</string>
     <string name="reader_comic_guide_rtl">Right to left</string>

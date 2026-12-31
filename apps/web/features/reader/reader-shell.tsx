@@ -361,8 +361,10 @@ export function ReaderShell({ bookTitle, resumeAuto, layoutAction, comicTools, u
     panelSwipe.current = null;
     setDetail(undefined);
     setRename(null);
-    if (!next) setExpanded(false);
-    else if (next === 'toc' && readerType === 'pdf' &&
+    if (!next) {
+      panelReturnFocusRef.current = null;
+      setExpanded(false);
+    } else if (next === 'toc' && readerType === 'pdf' &&
       (!resourceNavigation?.pages.length || window.innerHeight < 520)) setExpanded(true);
     selectPanel(next);
   }
@@ -560,19 +562,23 @@ export function ReaderShell({ bookTitle, resumeAuto, layoutAction, comicTools, u
     setPanel(null);
   }
 
-  function closePanel() {
+  function closePanel(pointerDismissal = false) {
     const closingPanel = panelRef.current;
+    const returnFocus = panelReturnFocusRef.current;
+    // Clicking the already focused Close button can carry its keyboard ring over to the trigger.
+    const focusOptions = pointerDismissal ? { preventScroll: true, focusVisible: false } : undefined;
     setPanel(null);
     window.requestAnimationFrame(() => {
-      if (panelReturnFocusRef.current?.isConnected) {
-        panelReturnFocusRef.current.focus();
+      if (panelRef.current) return;
+      if (returnFocus?.isConnected && returnFocus.getClientRects().length) {
+        returnFocus.focus(focusOptions);
         return;
       }
       if (!closingPanel) return;
       const matchingTriggers = Array.from(document.querySelectorAll<HTMLElement>(
         `[data-reader-controller="bottom-console"] [data-reader-panel-trigger="${closingPanel}"]`
       ));
-      matchingTriggers.find((trigger) => trigger.getClientRects().length > 0)?.focus();
+      matchingTriggers.find((trigger) => trigger.getClientRects().length > 0)?.focus(focusOptions);
     });
   }
 
@@ -711,13 +717,14 @@ export function ReaderShell({ bookTitle, resumeAuto, layoutAction, comicTools, u
     if (pendingPageTap.current) clearTimeout(pendingPageTap.current.timer);
     pendingPageTap.current = null;
   }
-  useEffect(() => () => cancelPageTap(), [panel, progress.page]);
+  const doubleTapAction = readerType === 'pdf' ? 'zoom' : comicTools?.doubleTap ?? 'off';
+  useEffect(() => () => cancelPageTap(), [panel, progress.page, doubleTapAction]);
   function handleReaderTap(clientX: number, clientY: number) {
     const previous = pendingPageTap.current;
-    if ((readerType === 'comic' || readerType === 'pdf') && !guide && controlsRef.current?.zoomAt) {
+    if (doubleTapAction !== 'off' && !guide && controlsRef.current?.zoomAt) {
       cancelPageTap();
       if (previous && Math.hypot(clientX - previous.x, clientY - previous.y) <= 36) {
-        if (comicTools?.doubleTap) toggleGuide(clientX, clientY);
+        if (doubleTapAction === 'guide') toggleGuide(clientX, clientY);
         else controlsRef.current.zoomAt(clientX, clientY);
         return;
       }
@@ -1506,7 +1513,7 @@ export function ReaderShell({ bookTitle, resumeAuto, layoutAction, comicTools, u
                   )}
                   {panel === 'toc' && <div className="reader-list-meta mt-0.5 truncate">{progressDetail}</div>}
                 </div>
-                <button type="button" onClick={() => { closePanel(); keepControlsOpen(); }} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition active:scale-[0.98] hover:bg-white/10" aria-label={i18nAttribute("关闭面板")}>
+                <button type="button" onClick={(event) => { closePanel(event.detail > 0); keepControlsOpen(); }} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition active:scale-[0.98] hover:bg-white/10" aria-label={i18nAttribute("关闭面板")}>
                   <X size={18} />
                 </button>
               </div>

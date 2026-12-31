@@ -39,10 +39,14 @@ struct IosReaderComfortRow: View {
                     ReaderSettingList(palette: palette) {
                         Toggle(isOn: editor.binding(\.comfort.showTitle)) {
                             ReaderSettingLabel(title: Text("reader.comfort.title"), symbol: "book", palette: palette)
-                        }.accessibilityIdentifier("reader.setting.showTitle")
+                        }
+                        .modifier(ReaderOptionFocus(palette: palette))
+                        .accessibilityIdentifier("reader.setting.showTitle")
                         Toggle(isOn: editor.binding(\.comfort.showChapter)) {
                             ReaderSettingLabel(title: Text("reader.comfort.chapter"), symbol: "list.bullet", palette: palette)
-                        }.accessibilityIdentifier("reader.setting.showChapter")
+                        }
+                        .modifier(ReaderOptionFocus(palette: palette))
+                        .accessibilityIdentifier("reader.setting.showChapter")
                     }
                     .toggleStyle(PanelToggleStyle(palette: palette))
                     .readerActionSheet("reader.catalog.statusItems", parent: "reader.settings", palette: palette)
@@ -79,6 +83,7 @@ struct IosReaderBrightnessOptions: View {
                 ReaderSettingLabel(title: Text("reader.comfort.edge"), symbol: "hand.draw", palette: palette)
             }
             .toggleStyle(PanelToggleStyle(palette: palette))
+            .modifier(ReaderOptionFocus(palette: palette))
             .accessibilityIdentifier("reader.setting.edgeLight")
         } footer: {
             Text("reader.comfort.light_hint").font(.footnote).foregroundStyle(palette.secondary)

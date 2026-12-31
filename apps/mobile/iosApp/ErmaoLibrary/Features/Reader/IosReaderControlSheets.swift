@@ -708,6 +708,7 @@ private func settingSymbol(_ id: String) -> String {
     case "showClock": "clock"
     case "keepScreenAwake": "lightbulb"
     case "turning", "epubAnimation", "comicAnimation": "book.pages"
+    case "comicDoubleTap": "hand.tap"
     case "tapZones": "square.grid.3x3"
     case "swipePageTurn": "hand.draw"
     case "layout", "textSpread", "comicSpread": "rectangle.split.2x1"
@@ -862,14 +863,6 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
             }
             ForEach(groups) { group in
                 Section {
-                    if settingsRoot, group.rows.contains(where: { $0.definition.section == "turning" }),
-                       let comic = session as? IosComicReaderSession {
-                        Toggle(isOn: Binding(get: { comic.doubleTapGuide }, set: { comic.doubleTapGuide = $0 })) {
-                            ReaderSettingLabel(title: Text("reader.comic.guide.doubleTap"), symbol: "hand.tap", palette: palette)
-                        }
-                        .toggleStyle(PanelToggleStyle(palette: palette))
-                        .accessibilityIdentifier("reader.comic.guide.doubleTap")
-                    }
                     ForEach(group.rows, id: \.definition.id) { row in
                         if sheet.isEmpty && !row.definition.sheet.isEmpty {
                             detailLink(row, visible: rows)
@@ -961,7 +954,15 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
         let setting = row.definition
         let label = Text(LocalizedStringKey(setting.key))
         let symbol = settingSymbol(setting.id)
-        if setting.id == "tapZones", !editor.draft.comfort.zones.isEmpty, let owner = session.comfort {
+        if setting.id == "comicDoubleTap", let comic = session as? IosComicReaderSession {
+            ReaderSettingPicker(title: LocalizedStringKey(setting.key), symbol: symbol, palette: palette, parent: title,
+                                selected: comic.doubleTapAction.wireValue, options: row.options.map {
+                ReaderSettingChoice(id: $0.value, title: Text(LocalizedStringKey($0.key)))
+            }, compact: true) { value in
+                comic.doubleTapAction = ComicDoubleTapAction.companion.fromStored(value: value, legacyGuide: false)
+            }
+            .accessibilityIdentifier(row.identifier)
+        } else if setting.id == "tapZones", !editor.draft.comfort.zones.isEmpty, let owner = session.comfort {
             IosReaderComfortRow(owner: owner, editor: editor, id: setting.id, title: label, palette: palette)
         } else if setting.id == "autoRead", let comic = session as? IosComicReaderSession {
             ReaderAutoLink(owner: comic, title: label, palette: palette)
@@ -1005,6 +1006,7 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
                 ReaderSettingLabel(title: label, symbol: symbol, palette: palette)
             }
             .toggleStyle(PanelToggleStyle(palette: palette))
+            .modifier(ReaderOptionFocus(palette: palette))
             .accessibilityIdentifier(row.identifier)
         } else if setting.kind == "number" {
             numberRow(row, label: label, symbol: symbol)

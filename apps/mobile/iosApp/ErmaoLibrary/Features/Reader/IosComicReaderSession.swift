@@ -309,12 +309,12 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
         return shown
     }
 
-    var doubleTapGuide: Bool {
-        get { preferencesStore.guideDoubleTap }
+    var doubleTapAction: ComicDoubleTapAction {
+        get { preferencesStore.doubleTapAction }
         set {
             objectWillChange.send()
-            preferencesStore.guideDoubleTap = newValue
-            navigator?.doubleTapGuide = newValue
+            preferencesStore.doubleTapAction = newValue
+            navigator?.doubleTapAction = newValue
         }
     }
 
@@ -398,7 +398,7 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
         navigator.inputOwner = comfort
         navigator.turnVolume = { [weak self] forward in self?.turnVolume(forward: forward) == true }
         navigator.delivery = delivery
-        navigator.doubleTapGuide = doubleTapGuide
+        navigator.doubleTapAction = doubleTapAction
         navigator.bookTitle = bookTitle ?? displayTitle
         navigator.volumeTitle = displayTitle
         navigator.layoutChanged = { [weak self] in self?.objectWillChange.send() }
@@ -522,7 +522,7 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
         let updated = preferencesStore.load(landscape: landscape, restoringDefaults: true)
         guard await applyPreferences(updated, restoringDefaults: true) else { return nil }
         if guide != nil { endGuide() }
-        navigator?.doubleTapGuide = false
+        navigator?.doubleTapAction = doubleTapAction
         navigator?.setSinglePages([])
         return updated
     }

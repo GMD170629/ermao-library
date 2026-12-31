@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import sharp from 'sharp';
-import { checkSharedReadingControls } from './reader-controls';
+import { checkSharedReadingControls, withStandaloneReader } from './reader-controls';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -479,7 +479,14 @@ test('IMAGE_DIR comic paging streams PAGE images, avoids assets, and returns fro
   expect(requests.some((pathname) => pathname.includes('/api/assets/'))).toBe(false);
 });
 
-test('comic shared reading controls route custom input', async ({ page }) => {
+test('comic shared reading controls route custom input', async ({ page, context, baseURL, isMobile }) => {
+  await checkComicControls(page);
+  if (isMobile) await withStandaloneReader(context, baseURL, (_, standalone) => checkComicControls(standalone));
+});
+
+async function checkComicControls(page: Page) {
+  const start = new Date();
+  await page.clock.install({ time: start });
   const { releaseSecondPage } = await installRoutes(page);
   releaseSecondPage();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -488,7 +495,22 @@ test('comic shared reading controls route custom input', async ({ page }) => {
   await expect(page.locator('[data-reader-opening-cover]')).toHaveCount(0);
   await page.mouse.click(195, 422);
   await checkSharedReadingControls(page);
-});
+  await comicButton(page, '关闭面板').click();
+  const contents = page.locator('[data-reader-panel-trigger="toc"]:visible');
+  await expect(contents).toBeFocused();
+  await expect(contents).toHaveCSS('outline-style', 'none');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('[data-reader-panel-trigger]:focus-visible')).toBeVisible();
+
+  // The custom top-left cell must work before the double-tap window could expire.
+  await page.mouse.click(195, 422);
+  await expect(page.locator('[data-reader-controller="top-minimal"]')).toHaveAttribute('aria-hidden', 'true');
+  await page.clock.pauseAt(new Date(start.getTime() + 60_000));
+  await page.mouse.click(60, 160);
+  await page.clock.runFor(50);
+  await expect(page.locator('[data-reader-panel="appearance"]')).toBeVisible();
+  await page.clock.resume();
+}
 
 test('comic console uses physical page numbers and keeps previous available on the last page', async ({ page }) => {
   const { releaseSecondPage } = await installRoutes(page);
@@ -524,7 +546,7 @@ test('comic console uses physical page numbers and keeps previous available on t
   await expect(next).toBeEnabled();
 });
 
-test('comic keeps the selected physical page through spread, direction, fit and scroll changes', async ({ page }) => {
+test('comic keeps the selected physical page through spread, direction, fit and scroll changes', async ({ page, isMobile }) => {
   const errors: Error[] = [];
   page.on('pageerror', (error) => errors.push(error));
   const { releaseSecondPage } = await installRoutes(page);
@@ -540,8 +562,10 @@ test('comic keeps the selected physical page through spread, direction, fit and 
   const choose = async (group: string, option: string) => {
     const button = page.getByRole('group', { name: group, exact: true })
       .getByRole('button', { name: option, exact: true });
-    await button.click();
+    if (isMobile) await button.tap();
+    else await button.click();
     await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await expect(button).toHaveCSS('outline-style', 'none');
   };
   await choose('模式', '双页');
   await choose('方向', '右至左');
@@ -689,6 +713,31 @@ async function selectComicSetting(page: Page, group: string, option: string) {
   const button = page.getByRole('group', { name: group, exact: true }).getByRole('button', { name: option, exact: true });
   await button.click();
   await expect(button).toHaveAttribute('aria-pressed', 'true');
+}
+
+test('comic single taps start turning immediately with double tap off', async ({ page, context, baseURL, isMobile }) => {
+  await checkSingleTurn(page, isMobile);
+  if (isMobile) await withStandaloneReader(context, baseURL, (_, standalone) => checkSingleTurn(standalone, true));
+});
+
+async function checkSingleTurn(page: Page, touch: boolean) {
+  const start = new Date();
+  await page.clock.install({ time: start });
+  const { releaseSecondPage } = await installRoutes(page, 3);
+  releaseSecondPage();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/reader/comic-resource');
+  await expectComicPixel(page, 0, [48, 96, 224, 255]);
+  await expect(page.locator('[data-reader-opening-cover]')).toHaveCount(0);
+  await page.clock.pauseAt(new Date(start.getTime() + 60_000));
+  const left = () => pageSlot(page, 0).evaluate(node => node.getBoundingClientRect().left);
+  const before = await left();
+  if (touch) await page.touchscreen.tap(350, 422);
+  else await page.mouse.click(350, 422);
+  await page.clock.runFor(80);
+  expect(await left()).toBeLessThan(before);
+  await page.clock.resume();
+  await expectComicPixel(page, 1, [240, 128, 32, 255]);
 }
 
 test('child archive shortcuts jump directly to the correct physical page in a nested volume', async ({ page }) => {
@@ -1275,7 +1324,7 @@ test('guided comic double tap selects the second page of a spread and restores t
   await page.setViewportSize({ width: 914, height: 411 });
   await showComicControls(page);
   await comicButton(page, '阅读设置').click();
-  await page.getByText('双击进入逐格阅读', { exact: true }).click();
+  await selectComicSetting(page, '双击操作', '逐格阅读');
   await comicButton(page, '排版').click();
   await selectComicSetting(page, '模式', '双页');
   await comicButton(page, '返回阅读设置').click();
@@ -1344,10 +1393,9 @@ test('guided comic supports opt-in double tap, two-finger overview, swipe and pi
   await installGuidedComic(page);
   await showComicControls(page);
   await comicButton(page, '阅读设置').click();
-  const toggle = page.getByRole('checkbox', { name: '双击进入逐格阅读' });
-  await expect(toggle).not.toBeChecked();
-  await page.getByText('双击进入逐格阅读', { exact: true }).click();
-  await expect(toggle).toBeChecked();
+  const choices = page.getByRole('group', { name: '双击操作' });
+  await expect(choices.getByRole('button', { name: '关闭' })).toHaveAttribute('aria-pressed', 'true');
+  await selectComicSetting(page, '双击操作', '逐格阅读');
   await page.reload();
   await expect(pageSlot(page, 0).locator('img')).toHaveJSProperty('naturalWidth', 320);
   await page.mouse.dblclick(302, 340);
@@ -1377,6 +1425,11 @@ test('comic double tap zoom anchors the touched detail and hands off only a new 
   releaseSecondPage();
   await page.goto('/reader/comic-resource');
   await expectComicPixel(page, 0, [48, 96, 224, 255]);
+  await showComicControls(page);
+  await comicButton(page, '阅读设置').click();
+  await selectComicSetting(page, '双击操作', '放大');
+  await comicButton(page, '关闭面板').click();
+  await activeComic(page).click();
   const engine = page.locator('[data-reader-engine="comic-v3"]');
   const slot = page.locator('[data-comic-spread-slot="current"]');
   const area = await slot.boundingBox();
@@ -1838,6 +1891,11 @@ test('comic page actions keep zoom on a one-page original and use the actual del
   const picture = pageSlot(page, 0).locator('img');
   await expect(picture).toHaveAttribute('data-comic-variant', 'data-saver');
   await expectComicPixel(page, 0, [240, 128, 32, 255]);
+  await showComicControls(page);
+  await comicButton(page, '阅读设置').click();
+  await selectComicSetting(page, '双击操作', '放大');
+  await comicButton(page, '关闭面板').click();
+  await activeComic(page).click();
   const slot = page.locator('[data-comic-spread-slot="current"]');
   const bounds = (await slot.boundingBox())!;
   await page.mouse.dblclick(bounds.x + bounds.width * 0.55, bounds.y + bounds.height * 0.5);
@@ -1977,7 +2035,12 @@ test('comic strip keeps the visible pixels when a delayed image replaces a talle
   expect(after.offset).toBe(120);
 });
 
-test('comic strip margins and automatic scrolling retain a screen overlap and reading line', async ({ page }) => {
+test('comic strip turns overlap without drawing a line and keep margins and automatic scrolling', async ({ page, context, baseURL, isMobile }) => {
+  await checkStripTurns(page);
+  if (isMobile) await withStandaloneReader(context, baseURL, (_, standalone) => checkStripTurns(standalone));
+});
+
+async function checkStripTurns(page: Page) {
   const { releaseSecondPage } = await installRoutes(page, 2);
   releaseSecondPage();
   const tall = await sharp({ create: { width: 320, height: 4800, channels: 3, background: '#dce' } }).png().toBuffer();
@@ -1990,13 +2053,19 @@ test('comic strip margins and automatic scrolling retain a screen overlap and re
   const stream = page.locator('[data-comic-continuous="true"]');
   const first = stream.locator('[data-comic-continuous-page="0"]');
   await expect(first.locator('img')).toHaveJSProperty('naturalHeight', 4800);
+  await expect(page.locator('[data-reader-opening-cover]')).toHaveCount(0);
   expect(await first.evaluate((node) => getComputedStyle(node).marginBottom)).toBe('14px');
   expect(await first.evaluate((node) => node.parentElement!.clientWidth - node.clientWidth)).toBe(36);
-  await page.keyboard.press('PageDown');
-  await expect(page.locator('[data-comic-reading-line]')).toBeVisible();
   const offset = () => stream.evaluate((node) => node.scrollTop);
   const height = await stream.evaluate((node) => node.clientHeight);
-  await expect.poll(async () => (await offset()) / height).toBeCloseTo(0.88, 2);
+  for (const key of ['PageDown', 'PageUp', 'PageDown']) {
+    await page.keyboard.press(key);
+    await expect.poll(async () => (await offset()) / height).toBeCloseTo(key === 'PageDown' ? 0.88 : 0, 2);
+    // Sample the solid page immediately. Waiting for a marker to disappear misses a flash.
+    const strip = await page.screenshot({ clip: { x: 200, y: 50, width: 2, height: 760 } });
+    const { channels } = await sharp(strip).removeAlpha().stats();
+    expect(channels.map(({ min, max }) => [min, max])).toEqual([[221, 221], [204, 204], [238, 238]]);
+  }
   await stream.click();
   await comicButton(page, '自动阅读').click();
   await comicButton(page, '开始滚屏').click();
@@ -2006,7 +2075,7 @@ test('comic strip margins and automatic scrolling retain a screen overlap and re
   const paused = await offset();
   await page.waitForTimeout(400);
   expect(await offset()).toBe(paused);
-});
+}
 
 test('comic strip restored at the end of a long image keeps its last screen before crossing a gap in either direction', async ({ page }) => {
   const resume = nativeProgress('pages/0');

@@ -688,14 +688,13 @@
     <string name="reader_comic_reload">刷新卷册</string>
     <string name="reader_comic_changed">本卷内容已更新，请刷新卷册。</string>
     <string name="reader_comic_load_failed">本页加载失败</string>
-    <string name="reader_comic_layout_note">双击进入逐格阅读适用于本机所有漫画。组页和适配按本书的横竖屏分别保存。</string>
+    <string name="reader_comic_layout_note">双击操作适用于本机所有漫画。关闭后轻点立即响应，仍可双指缩放。组页和适配按本书的横竖屏分别保存。</string>
     <string name="reader_comic_pair_single">第 %1$d 页单独显示</string>
     <string name="reader_comic_pair_undo">恢复第 %1$d 页配对</string>
     <string name="reader_comic_guide">逐格阅读</string>
     <string name="reader_comic_guide_exit">退出逐格阅读</string>
     <string name="reader_comic_guide_position">第 %1$d / %2$d 格</string>
     <string name="reader_comic_guide_whole">整页</string>
-    <string name="reader_comic_guide_double_tap">双击进入逐格阅读</string>
     <string name="reader_comic_guide_direction">所有未指定阅读方向的漫画</string>
     <string name="reader_comic_guide_ltr">左至右</string>
     <string name="reader_comic_guide_rtl">右至左</string>

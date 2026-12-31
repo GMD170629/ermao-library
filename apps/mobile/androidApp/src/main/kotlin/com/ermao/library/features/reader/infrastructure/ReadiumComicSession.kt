@@ -13,6 +13,7 @@ import com.ermao.library.features.reader.application.ComicOriginal
 import com.ermao.library.features.reader.application.ReaderPageAutoPlayback
 import com.ermao.library.features.reader.application.ComicPageActions
 import com.ermao.library.features.reader.application.ComicPageTarget
+import com.ermao.library.shared.modules.reader.ComicDoubleTapAction
 import com.ermao.library.shared.modules.reader.ComicGuidedPage
 import com.ermao.library.shared.modules.reader.ComicPageRegion
 import com.ermao.library.shared.modules.reader.ReaderComicDirection
@@ -97,17 +98,17 @@ internal class ReadiumComicSession(
     override val automatic = ReaderPageAutoPlayback()
     private val guideState = MutableStateFlow<ComicGuidedPage?>(null)
     override val guide = guideState.asStateFlow()
-    private val guideGesture = MutableStateFlow(bookPreferences?.guideDoubleTap == true)
-    override val doubleTapGuide = guideGesture.asStateFlow()
+    private val doubleTap = MutableStateFlow(bookPreferences?.doubleTapAction ?: ComicDoubleTapAction.Off)
+    override val doubleTapAction = doubleTap.asStateFlow()
     override val canSetDefaultDirection get() = bookPreferences?.followsDeviceDirection == true
 
     override fun setGuided(enabled: Boolean) {
         navigator?.setGuided(enabled)
     }
 
-    override fun setGuideDoubleTap(enabled: Boolean) {
-        bookPreferences?.guideDoubleTap = enabled
-        guideGesture.value = enabled
+    override fun setDoubleTapAction(action: ComicDoubleTapAction) {
+        bookPreferences?.doubleTapAction = action
+        doubleTap.value = action
     }
 
     override fun setDefaultDirection(direction: ReaderComicDirection): Boolean {
@@ -615,7 +616,7 @@ internal class ReadiumComicSession(
         try {
             persistPreferences(updated, reset)
             if (reset) {
-                guideGesture.value = false
+                doubleTap.value = ComicDoubleTapAction.Off
                 currentNavigator?.setGuided(false)
                 singlePages.value = emptyList()
                 currentNavigator?.setSinglePages(emptyList())

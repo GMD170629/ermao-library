@@ -14,7 +14,7 @@ test('the Reader catalog groups details without burying direct controls or actio
   const top = settings.filter(({ section, sheet }) => section === 'top' && !sheet);
   assert.deepEqual(top.map(({ id }) => id), ['brightness', 'fontSize', 'theme']);
   const turning = settings.filter(({ section }) => section === 'turning');
-  assert.deepEqual(turning.filter(({ sheet }) => !sheet).map(({ id }) => id), ['autoRead', 'inputBindings']);
+  assert.deepEqual(turning.filter(({ sheet }) => !sheet).map(({ id }) => id), ['comicDoubleTap', 'autoRead', 'inputBindings']);
   assert.deepEqual(turning.filter(({ sheet }) => sheet === 'turning').map(({ id }) => id),
     ['epubAnimation', 'comicAnimation', 'tapZones', 'swipePageTurn', 'comicTapLayout',
       'comicTurnSeconds', 'comicScrollSpeed', 'pdfTurnSeconds', 'pdfScrollSpeed']);

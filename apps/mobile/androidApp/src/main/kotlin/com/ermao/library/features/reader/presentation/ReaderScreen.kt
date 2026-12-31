@@ -209,6 +209,7 @@ import com.ermao.library.shared.modules.reader.ReaderPreferences
 import com.ermao.library.shared.modules.reader.ReaderStyleLibrary
 import com.ermao.library.shared.modules.reader.ReaderProgressStyle
 import com.ermao.library.features.reader.application.physicalTurn
+import com.ermao.library.shared.modules.reader.ComicDoubleTapAction
 import com.ermao.library.shared.modules.reader.ComicGuidedPage
 import com.ermao.library.shared.modules.reader.ReaderComicDirection
 import com.ermao.library.shared.modules.reader.ReaderReadingMode
@@ -407,8 +408,8 @@ internal fun ReaderScreen(
     LaunchedEffect(panel, comicTarget, detail, editor != null, pdfPanel) {
         onPanelVisibilityChange(panel != null || comicTarget != null || editor != null || detail != null || pdfPanel != null)
         if (editor != null || detail != null) return@LaunchedEffect
-        // Back restores the trigger. Opening another tool must not leave that trigger highlighted.
-        if (controlsVisible && (panel == null || inputMode.inputMode == InputMode.Keyboard)) {
+        // Restore keyboard navigation without highlighting the last touch target.
+        if (controlsVisible && inputMode.inputMode == InputMode.Keyboard) {
             panelTrigger?.let { panelFocus[it]?.requestFocus() }
         } else {
             focusManager.clearFocus()
@@ -1930,6 +1931,7 @@ private fun ReaderPreferencePanel(
                         settingState(it).availability == ReaderControlAvailability.Available
                     "comicTurnSeconds", "comicScrollSpeed", "pdfTurnSeconds", "pdfScrollSpeed" -> false // Edited together in the auto-read sheet.
                     in comfortRows -> inputs != null && (it.id != "autoRead" || !guided)
+                    "comicDoubleTap" -> controller is ComicPageActions
                     "localFonts" -> false
                     "customThemes" -> text && controller.styleAssets != null && !preferences.appearance.eInk &&
                         settingState(it).availability == ReaderControlAvailability.Available
@@ -1981,6 +1983,18 @@ private fun ReaderPreferencePanel(
             val state = settingState(setting)
             val parent = titles[setting.sheet]
             when {
+                setting.id == "comicDoubleTap" && controller is ComicPageActions -> {
+                    val action by controller.doubleTapAction.collectAsStateWithLifecycle()
+                    ReaderCompactOptions(
+                        id = setting.id, label = label, value = action.wireValue,
+                        options = setting.options.map {
+                            ReaderCompactOption(it.value, if (chinese) it.chinese else it.english, tag = "reader-comic-double-tap-${it.value}")
+                        },
+                        enabled = true, description = null,
+                        onChange = { value -> controller.setDoubleTapAction(ComicDoubleTapAction.entries.first { it.wireValue == value }) },
+                        modifier = Modifier.testTag("reader-setting-control-${setting.id}"),
+                    )
+                }
                 inputs != null && (setting.id in comfortRows ||
                     (setting.id == "tapZones" && preferences.epub.comfort.zones.isNotEmpty())) -> {
                     var bindings by remember { mutableStateOf(false) }
@@ -2036,14 +2050,6 @@ private fun ReaderPreferencePanel(
             layoutControls()
             groups.forEach { (group, settings) ->
                 ReaderSettingGroup(Modifier.testTag("reader-setting-section-card-$group")) {
-                    if (group == "turning" && controller is ComicPageActions) {
-                        val doubleTap by controller.doubleTapGuide.collectAsStateWithLifecycle()
-                        ReaderCompactToggle(
-                            "comicGuideDoubleTap", stringResource(R.string.reader_comic_guide_double_tap),
-                            doubleTap, controller::setGuideDoubleTap, Modifier.testTag("reader-comic-guide-double-tap"),
-                        )
-                        ReaderSettingDivider()
-                    }
                     if (group == "reset" && devices != null) {
                         ComfortLink(stringResource(R.string.reader_comfort_sync), tag = "devices") { open(ReaderDetail.Devices) }
                         ReaderSettingDivider()

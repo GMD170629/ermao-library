@@ -69,15 +69,20 @@ test('guidance belongs to the book, focus belongs to a volume and double tap is 
   withComicStorage(records => {
     const scope = { bookId: 'book', resourceId: 'first' };
     const position = { page: 3, index: 2, point: { x: 0.125, y: 0.75 } };
-    assert.equal(readComicDoubleTap('alice'), false);
+    assert.equal(readComicDoubleTap('alice'), 'off');
     rememberComicGuide('alice', scope, position);
     toggleComicSinglePage('alice', scope, 4);
-    writeComicDoubleTap('alice', true);
+    writeComicDoubleTap('alice', 'zoom');
+    assert.equal(readComicDoubleTap('alice'), 'zoom');
+    const gestureKey = [...records.keys()].find(key => key.endsWith(':comic-double-tap'))!;
+    records.set(gestureKey, 'invalid');
+    assert.equal(readComicDoubleTap('alice'), 'off');
+    records.set(gestureKey, 'guide'); // Existing opt-in from the old toggle.
     assert.deepEqual(readComicGuide('alice', scope), position);
     assert.deepEqual(readComicGuide('alice', { ...scope, resourceId: 'next' }), { page: 0, index: 0 });
     assert.equal(readComicGuide('alice', { ...scope, bookId: 'other' }), undefined);
     assert.equal(readComicGuide('bob', scope), undefined);
-    assert.equal(readComicDoubleTap('bob'), false);
+    assert.equal(readComicDoubleTap('bob'), 'off');
     const key = [...records.keys()].find(key => key.endsWith(':comic:book'))!;
     const record = JSON.parse(records.get(key)!);
     record.guide.point.x = -1;
@@ -88,11 +93,11 @@ test('guidance belongs to the book, focus belongs to a volume and double tap is 
     assert.equal(readComicGuide('alice', scope), undefined);
     rememberComicGuide('alice', scope);
     assert.deepEqual(readComicSinglePages('alice', scope), [4]);
-    assert.equal(readComicDoubleTap('alice'), true);
+    assert.equal(readComicDoubleTap('alice'), 'guide');
     rememberComicGuide('alice', scope, position);
     clearDeviceReaderPreferences('alice', {}, scope);
     assert.equal(readComicGuide('alice', scope), undefined);
-    assert.equal(readComicDoubleTap('alice'), false);
+    assert.equal(readComicDoubleTap('alice'), 'off');
   });
 });
 

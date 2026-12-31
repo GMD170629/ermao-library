@@ -12,7 +12,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
     @State private var progressSeek: Task<Void, Never>?
     @State private var wideViewport = false
     @State private var navigationFailed = false
-    @State private var trigger: IosReaderPanel?
+    @State private var trigger: (panel: IosReaderPanel, hadKeyboardFocus: Bool)?
     @State private var panelHeight: PresentationDetent = .medium
 
     private func adjustHeight() {
@@ -158,7 +158,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
         case .search:
             if let tools = (session as? any IosReaderTextHost)?.textTools {
                 Button {
-                    trigger = .search
+                    trigger = (.search, keyboardPanel == .search)
                     tools.openSearch()
                 } label: {
                     PanelIcon(symbol: "magnifyingglass")
@@ -372,15 +372,18 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
             get: { session.activeControlPanel != nil },
             set: { if !$0 { session.activeControlPanel = nil } }
         ), onDismiss: {
+            defer { trigger = nil }
             if let comic = session as? IosComicReaderSession {
                 comic.presentPendingBookmarkPreview()
                 if comic.pageTarget != nil { return }
             }
-            focusedPanel = trigger
-            keyboardPanel = trigger
+            guard let trigger else { return }
+            focusedPanel = trigger.panel
+            // Returning from a touch-opened sheet must not create keyboard focus.
+            if trigger.hadKeyboardFocus { keyboardPanel = trigger.panel }
         }) {
             Group {
-                switch session.activeControlPanel ?? trigger ?? .contents {
+                switch session.activeControlPanel ?? trigger?.panel ?? .contents {
                 case .contents:
                     if let text = session as? IosReflowableReaderSession, text.supportsTextDirectionPreferences {
                         IosReaderTextContents(session: text, palette: palette)
@@ -435,7 +438,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
 
     private func panelButton(_ panel: IosReaderPanel, title: LocalizedStringKey, image: String) -> some View {
         Button {
-            trigger = panel
+            trigger = (panel, keyboardPanel == panel)
             session.activeControlPanel = session.activeControlPanel == panel ? nil : panel
         } label: {
             PanelShortcutLabel(title: title, symbol: image)

@@ -848,6 +848,8 @@ final class ContentDiscoveryUITests: XCTestCase {
         dismissReaderNotificationBanner()
         done.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 5), "Shared panel must finish dismissing")
+        XCTAssertFalse(appearance.isSelected)
+        attachScreenshot(named: "live-reader-\(format.lowercased())-appearance-dismissed", app: app)
         XCTAssertFalse(app.staticTexts["Unable to apply reading settings. Try again."].exists)
         XCTAssertFalse(app.staticTexts["阅读设置应用失败，请重试"].exists)
         XCTAssertTrue(app.buttons["reader.settings"].exists, "\(format) shared settings entry")
@@ -861,11 +863,19 @@ final class ContentDiscoveryUITests: XCTestCase {
         back.tap()
         XCTAssertTrue(back.waitForNonExistence(timeout: 5))
         XCTAssertTrue(progressStyle.waitForExistence(timeout: 5), "Back returns to reader settings")
+        progressStyle.tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        let selected = try XCTUnwrap(app.buttons.allElementsBoundByIndex.first { $0.isSelected && $0.isHittable })
+        selected.tap()
+        XCTAssertTrue(back.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(progressStyle.isHittable)
         attachScreenshot(named: "live-reader-\(format.lowercased())-settings", app: app)
         if format == "EPUB" { checkReaderSettingDetails(app) }
         dismissReaderNotificationBanner()
         done.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 5), "Shared panel must finish dismissing")
+        XCTAssertFalse(app.buttons["reader.settings"].isSelected)
+        attachScreenshot(named: "live-reader-\(format.lowercased())-settings-dismissed", app: app)
         if ["EPUB", "PDF", "CBZ"].contains(format) {
             checkReaderNavigationPanels(app, text: format == "EPUB")
         }

@@ -3,6 +3,7 @@ import {
   resetReaderPreferences,
   normalizeReaderPreferences,
   READER_PREFERENCES_VERSION,
+  READER_SETTINGS_CATALOG,
   type ReaderPreferences
 } from '@shuku/reader-core';
 import { userDevicePreferenceKey } from './user-preferences';
@@ -85,14 +86,19 @@ function doubleTapKey(userId: string) {
   return userDevicePreferenceKey(READER_DEVICE_PREFERENCES_KEY, userId) + ':comic-double-tap';
 }
 
-export function readComicDoubleTap(userId: string) {
-  try { return window.localStorage.getItem(doubleTapKey(userId)) === 'guide'; }
-  catch { return false; }
+const doubleTapOptions = READER_SETTINGS_CATALOG.optionGroups.READER_COMIC_DOUBLE_TAP_OPTIONS;
+export type ComicDoubleTapAction = typeof doubleTapOptions[number]['value'];
+
+export function readComicDoubleTap(userId: string): ComicDoubleTapAction {
+  try {
+    const stored = window.localStorage.getItem(doubleTapKey(userId));
+    return doubleTapOptions.find(option => option.value === stored)?.value ?? 'off';
+  } catch { return 'off'; }
 }
 
-export function writeComicDoubleTap(userId: string, enabled: boolean) {
-  if (enabled) window.localStorage.setItem(doubleTapKey(userId), 'guide');
-  else window.localStorage.removeItem(doubleTapKey(userId));
+export function writeComicDoubleTap(userId: string, action: ComicDoubleTapAction) {
+  if (action === 'off') window.localStorage.removeItem(doubleTapKey(userId));
+  else window.localStorage.setItem(doubleTapKey(userId), action);
 }
 
 export function followsComicDeviceDirection(userId: string, scope: ComicResourceScope, declared?: Comic['direction'] | null) {
@@ -171,7 +177,7 @@ export function clearDeviceReaderPreferences(
 ) {
   if (typeof window === 'undefined' || !userId) return;
   if (scope) window.localStorage.removeItem(bookKey(userId, scope));
-  if (!format || format === 'comic') writeComicDoubleTap(userId, false);
+  if (!format || format === 'comic') writeComicDoubleTap(userId, 'off');
   const current = readDeviceReaderPreferences(userId, fallback);
   if (format) {
     const reset = resetReaderPreferences(current, fallback);

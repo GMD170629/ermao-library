@@ -10246,13 +10246,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Double-tap for guided reading applies to all comics on this device. Layout and fit are saved for this book in each orientation."
+            "value": "The double-tap action applies to all comics on this device. Turn it off for immediate single taps. Pinch to zoom still works. Layout and fit are saved for this book in each orientation."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "双击进入逐格阅读适用于本机所有漫画。组页和适配按本书的横竖屏分别保存。"
+            "value": "双击操作适用于本机所有漫画。关闭后轻点立即响应，仍可双指缩放。组页和适配按本书的横竖屏分别保存。"
           }
         }
       }
@@ -10365,22 +10365,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "所有未指定阅读方向的漫画"
-          }
-        }
-      }
-    },
-    "reader.comic.guide.doubleTap": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Double-tap to read by panel"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "双击进入逐格阅读"
           }
         }
       }
@@ -22896,6 +22880,23 @@
         }
       }
     },
+    "reader.catalog.comicDoubleTap": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Double-tap Action"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "双击操作"
+          }
+        }
+      }
+    },
     "reader.catalog.autoRead": {
       "extractionState": "manual",
       "localizations": {
@@ -25425,6 +25426,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "隐藏"
+          }
+        }
+      }
+    },
+    "reader.catalog.option.READER_COMIC_DOUBLE_TAP_OPTIONS.off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭"
+          }
+        }
+      }
+    },
+    "reader.catalog.option.READER_COMIC_DOUBLE_TAP_OPTIONS.zoom": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zoom"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放大"
+          }
+        }
+      }
+    },
+    "reader.catalog.option.READER_COMIC_DOUBLE_TAP_OPTIONS.guide": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guided Reading"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "逐格阅读"
           }
         }
       }

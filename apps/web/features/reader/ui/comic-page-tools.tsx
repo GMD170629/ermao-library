@@ -8,6 +8,7 @@ import { ComicAuxiliaryImage } from './comic-auxiliary-image';
 import { useEffect, useRef, useState } from 'react';
 import { Hash, ScanText, Check, ChevronRight, Copy, Download, ImageIcon, Maximize, Share2, X, Undo2 } from 'lucide-react';
 import { useI18n } from '../../../i18n/provider';
+import type { ComicDoubleTapAction } from '../../../lib/reader-device-preferences';
 import type { ComicReaderAdapter } from '../v3/adapters/comic-adapter';
 import type { Region } from '../v3/adapters/comic-image-region';
 import { COMIC_RESOURCE_CHANGED } from '../v3/adapters/comic-model';
@@ -20,8 +21,8 @@ export type ComicTools = {
   offline?: import('../v3/offline-comic').OfflineComic;
   reader: Pick<ComicReaderAdapter, 'pageInfo' | 'readOriginal' | 'showOriginal' | 'scrollAutomatically' | 'automaticState' | 'setGuided'>;
   guide?: import('../v3/adapters/comic-guide').ComicGuideView;
-  doubleTap: boolean;
-  setDoubleTap: (enabled: boolean) => void;
+  doubleTap: ComicDoubleTapAction;
+  setDoubleTap: (action: ComicDoubleTapAction) => void;
   setDefaultDirection?: (direction: 'ltr' | 'rtl') => void;
   bookId: string;
   volume: string;

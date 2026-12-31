@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.ermao.library.features.reader.application.ReaderPreferenceSaveFailure
 import com.ermao.library.shared.modules.reader.ComicBookPreferences
+import com.ermao.library.shared.modules.reader.ComicDoubleTapAction
 import com.ermao.library.shared.modules.reader.ComicGuidedPage
 import com.ermao.library.shared.modules.reader.ReaderComicDirection
 import com.ermao.library.shared.modules.reader.ReaderSpeechPreferences
@@ -74,9 +75,16 @@ internal class AndroidReaderPreferencesStore(
         return load()
     }
 
-    var guideDoubleTap: Boolean
-        get() = preferences.getBoolean("$key-guideDoubleTap", false)
-        set(value) = preferences.edit { putBoolean("$key-guideDoubleTap", value) }
+    var doubleTapAction: ComicDoubleTapAction
+        get() = ComicDoubleTapAction.fromStored(
+            preferences.getString("$key-comicDoubleTap", null),
+            preferences.getBoolean("$key-guideDoubleTap", false),
+        )
+        set(value) = preferences.edit {
+            remove("$key-guideDoubleTap")
+            if (value == ComicDoubleTapAction.Off) remove("$key-comicDoubleTap")
+            else putString("$key-comicDoubleTap", value.wireValue)
+        }
 
     val followsDeviceDirection: Boolean
         get() = comic?.followsDeviceDirection(preferences.getString(bookKey, null)) == true
@@ -215,7 +223,7 @@ internal class AndroidReaderPreferencesStore(
     fun reset(): ReaderPreferences {
         val scope = comic
         persist(if (scope == null) ReaderPreferences() else comicDefaults(), scope?.resetRecord(preferences.getString(bookKey, null)))
-        guideDoubleTap = false
+        if (scope != null) doubleTapAction = ComicDoubleTapAction.Off
         rememberGuide(null)
         return load()
     }

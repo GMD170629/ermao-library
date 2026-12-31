@@ -375,11 +375,43 @@ final class DownloadStoreTests: XCTestCase {
         }
         XCTAssertLessThanOrEqual(continuousCanvas.subviews.count, 3)
         let doubleTap = try XCTUnwrap(doubleTaps?.first)
+        XCTAssertFalse(doubleTap.isEnabled)
+        XCTAssertTrue(continuousScrollView.pinchGestureRecognizer?.isEnabled == true)
+        navigator.doubleTapAction = .zoom
+        XCTAssertTrue(doubleTap.isEnabled)
         doubleTap.state = .ended
         for _ in 0..<100 where abs(continuousScrollView.zoomScale - 1) > 0.001 {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(continuousScrollView.zoomScale, 1, accuracy: 0.001)
+
+        navigator.doubleTapAction = .off
+        XCTAssertFalse(doubleTap.isEnabled)
+        XCTAssertTrue(continuousScrollView.pinchGestureRecognizer?.isEnabled == true)
+
+        // Zoom the fixture past one screen and check the overlapping pixels during each turn.
+        continuousScrollView.setZoomScale(continuousScrollView.maximumZoomScale, animated: false)
+        continuousScrollView.setContentOffset(.zero, animated: false)
+        navigator.scrollViewDidEndDecelerating(continuousScrollView)
+        XCTAssertEqual(navigator.currentPageIndex, 0)
+        XCTAssertTrue(navigator.canSeekInImage)
+        navigator.view.tintColor = .magenta
+        for forward in [true, false] {
+            let before = continuousScrollView.contentOffset.y
+            let moved = forward ? await navigator.goForward(animated: false) : await navigator.goBackward(animated: false)
+            XCTAssertTrue(moved)
+            XCTAssertEqual(navigator.currentPageIndex, 0)
+            let distance = abs(continuousScrollView.contentOffset.y - before)
+            XCTAssertGreaterThan(distance, 0)
+            XCTAssertLessThan(distance, window.bounds.height)
+            let edge = forward ? window.bounds.height - distance : distance
+            // The model layer already has the final alpha during a delayed fade.
+            try await Task.sleep(for: .milliseconds(80))
+            let visible = try XCTUnwrap(window.layer.presentation())
+            let frame = UIGraphicsImageRenderer(bounds: window.bounds).image { visible.render(in: $0.cgContext) }
+            let pixel = try XCTUnwrap(Self.rgbaPixel(in: frame, point: CGPoint(x: 20, y: edge + 1)))
+            Self.assertFixtureBackground(pixel, pageIndex: 0)
+        }
         await opened.close()
     }
 

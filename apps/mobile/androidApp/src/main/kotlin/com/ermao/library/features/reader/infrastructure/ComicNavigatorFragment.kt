@@ -38,7 +38,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Rect
@@ -97,6 +96,7 @@ import androidx.compose.ui.unit.dp
 import androidx.fragment.app.Fragment
 import com.ermao.library.R
 import com.ermao.library.features.reader.application.readerAnimationsEnabled
+import com.ermao.library.shared.modules.reader.ComicDoubleTapAction
 import com.ermao.library.shared.modules.reader.ComicGuidedPage
 import com.ermao.library.shared.modules.reader.ReaderComicPreferences
 import com.ermao.library.shared.modules.reader.ReaderComicSpreadMode
@@ -152,7 +152,6 @@ internal class ComicNavigatorFragment : Fragment() {
     private lateinit var guide: MutableStateFlow<ComicGuidedPage?>
     private val temporary = MutableStateFlow<Pair<Int, Bitmap>?>(null)
     val originalIndex: Int? get() = temporary.value?.first
-    private val boundary = MutableStateFlow<Pair<Long, Double>?>(null)
     private enum class PageState { Ready, Failed }
     private val settled = MutableStateFlow<Map<Int, PageState>>(emptyMap())
 
@@ -186,11 +185,14 @@ internal class ComicNavigatorFragment : Fragment() {
             widePageMode = ReaderComicWidePageMode.Whole, zoom = 1.0, trimMargins = false,
         )
 
-    private fun doubleTap(point: Offset, zoom: () -> Unit) {
-        if (!actions.doubleTapGuide.value) {
-            zoom()
-            return
+    private fun doubleTapHandler(action: ComicDoubleTapAction, zoom: (Offset) -> Unit): ((Offset) -> Unit)? =
+        when (action) {
+            ComicDoubleTapAction.Off -> null
+            ComicDoubleTapAction.Zoom -> zoom
+            ComicDoubleTapAction.Guide -> ::guideAt
         }
+
+    private fun guideAt(point: Offset) {
         val viewport = viewportFrame?.takeIf { it.isAttached } ?: return
         val root = viewport.localToRoot(point)
         val hit = pageFrames.entries.firstOrNull { it.value.contains(root) }?.key ?: return
@@ -209,7 +211,6 @@ internal class ComicNavigatorFragment : Fragment() {
         if (enabled == (guide.value != null) || target.page !in pages.indices) return
         actions.automatic.stop()
         actions.closePageTools()
-        boundary.value = null
         scrollPosition = null
         if (target.page != focusedPageIndex) pageOffset = 0.0
         guide.value = target.takeIf { enabled }
@@ -357,11 +358,7 @@ internal class ComicNavigatorFragment : Fragment() {
         }
         val position = scrollPosition
         if (position != null && position.canScroll(forward)) {
-            val target = position.nextOffset(forward)
-            val moved = (target - position.withinPage) * position.height / position.viewport
-            val line = if (forward) 1.0 - moved else -moved
-            boundary.value = System.nanoTime() to line.coerceIn(0.0, 1.0)
-            return goTo(focusedPageIndex, animated = false, offset = target)
+            return goTo(focusedPageIndex, animated = false, offset = position.nextOffset(forward))
         }
         val view = presentation.value ?: return false
         if (if (forward) view.atEnd else view.atStart) return actions.turnVolume(forward)
@@ -569,19 +566,6 @@ internal class ComicNavigatorFragment : Fragment() {
                         presentation = currentPresentation,
                     )
             }
-            val mark by boundary.collectAsState()
-            LaunchedEffect(mark) {
-                if (mark != null) {
-                    delay(850)
-                    boundary.value = null
-                }
-            }
-            val linePosition = mark?.second
-            if (!paged && linePosition != null) {
-                Box(Modifier.offset { IntOffset(0, (maxHeight * linePosition.toFloat()).roundToPx()) }
-                    .fillMaxWidth().height(2.dp).background(androidx.compose.material3.MaterialTheme.colorScheme.primary)
-                    .testTag("comic-reading-line"))
-            }
             var prior by remember { mutableIntStateOf(currentPlan.unitIndex) }
             var flash by remember { mutableStateOf<Color?>(null) }
             LaunchedEffect(currentPlan.unitIndex, preferences.comic.flashOnTurn, paged) {
@@ -615,6 +599,7 @@ internal class ComicNavigatorFragment : Fragment() {
         animated: Boolean,
         preferences: ReaderPreferences,
     ) {
+        val doubleTap by actions.doubleTapAction.collectAsState()
         val currentUnit = plan.unitIndex
         val vertical = preferences.comic.verticalPaging
         val completed by fragment.settled.collectAsState()
@@ -679,9 +664,11 @@ internal class ComicNavigatorFragment : Fragment() {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(currentUnit, plan.zoom, plan.imageVariant, viewportWidthPx, viewportHeightPx) {
+                    .pointerInput(doubleTap, currentUnit, plan.zoom, plan.imageVariant, viewportWidthPx, viewportHeightPx) {
                         detectTapGestures(
-                            onDoubleTap = { point -> fragment.doubleTap(point) { zoomAt(point, if (totalScale > 1f) 1f else 2f) } },
+                            onDoubleTap = fragment.doubleTapHandler(doubleTap) { point ->
+                                zoomAt(point, if (totalScale > 1f) 1f else 2f)
+                            },
                             onLongPress = fragment::toolsAt,
                             onTap = { fragment.onUnhandledTap(it.x / viewportWidthPx, it.y / size.height.coerceAtLeast(1)) },
                         )
@@ -765,6 +752,7 @@ internal class ComicNavigatorFragment : Fragment() {
         presentation: Presentation,
     ) {
         val plan = presentation.plan
+        val doubleTap by actions.doubleTapAction.collectAsState()
         // Continuous mode always has exactly one image per list item.
         val listState = rememberLazyListState(initialFirstVisibleItemIndex = plan.anchorPageIndex)
         LaunchedEffect(listState, units, presentation.scrollTarget, presentation.targetOffset, plan.effectivePageWidth) {
@@ -872,9 +860,11 @@ internal class ComicNavigatorFragment : Fragment() {
                     .volumeSwipe(vertical = true, rtl = false, enabled = { totalScale <= 1.0001f },
                         atStart = { !listState.canScrollBackward }, atEnd = { !listState.canScrollForward },
                         turn = actions::turnVolume)
-                    .pointerInput(horizontalScrollState, streamWidthPx, viewportWidthPx) {
+                    .pointerInput(doubleTap, horizontalScrollState, streamWidthPx, viewportWidthPx) {
                         detectTapGestures(
-                            onDoubleTap = { point -> fragment.doubleTap(point) { zoomAt(point, if (totalScale > 1f) 1f else 2f) } },
+                            onDoubleTap = fragment.doubleTapHandler(doubleTap) { point ->
+                                zoomAt(point, if (totalScale > 1f) 1f else 2f)
+                            },
                             onLongPress = fragment::toolsAt,
                             onTap = { fragment.onUnhandledTap(it.x / viewportWidthPx, it.y / size.height.coerceAtLeast(1)) },
                         )

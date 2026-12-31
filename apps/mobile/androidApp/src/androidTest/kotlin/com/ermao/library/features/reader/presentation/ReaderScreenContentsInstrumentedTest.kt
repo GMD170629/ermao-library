@@ -460,9 +460,10 @@ class ReaderScreenContentsInstrumentedTest {
         assertEquals(sheetId, compose.onNodeWithTag(READER_SHEET_TEST_TAG).fetchSemanticsNode().id)
 
         val done = instrumentation.targetContext.getString(R.string.reader_done)
-        compose.onNodeWithContentDescription(done).performClick()
+        compose.onNodeWithContentDescription(done).performTouchInput { click() }
         assertStableSheetAndProgress()
         assertFixedFooter()
+        compose.onNodeWithTag(READER_CONTENTS_TEST_TAG).assertIsNotFocused()
         assertEquals(sheetId, compose.onNodeWithTag(READER_SHEET_TEST_TAG).fetchSemanticsNode().id)
         compose.onNodeWithTag(READER_SETTINGS_TEST_TAG).performClick()
         compose.onNodeWithTag(READER_CONTENTS_TEST_TAG).assertIsNotFocused()

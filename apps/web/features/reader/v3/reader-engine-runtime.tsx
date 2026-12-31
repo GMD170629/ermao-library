@@ -236,7 +236,7 @@ export function ReaderEngineRuntime({
   const [singlePages, setSinglePages] = useState(initialSingles);
   const [initialGuide] = useState(() => bootstrap.readerType === 'comic' ? readComicGuide(bootstrap.userId, comicScope) : undefined);
   const [guide, setGuide] = useState<ComicGuideView>();
-  const [doubleTap, setDoubleTap] = useState(() => bootstrap.readerType === 'comic' && readComicDoubleTap(bootstrap.userId));
+  const [doubleTap, setDoubleTap] = useState(() => bootstrap.readerType === 'comic' ? readComicDoubleTap(bootstrap.userId) : 'off');
   const guideWarning = useCallback(() => onStorageWarning(i18nAttribute('本机阅读设置保存失败')), [onStorageWarning, i18nAttribute]);
   useEffect(() => {
     if (preparing || bootstrap.readerType !== 'comic' || !adapter || !('pageInfo' in adapter)) return;
@@ -832,10 +832,10 @@ export function ReaderEngineRuntime({
       comicTools={bootstrap.readerType === 'comic' && adapter && 'pageInfo' in adapter ? {
         reader: adapter as ComicReaderAdapter,
         guide, doubleTap,
-        setDoubleTap: enabled => {
+        setDoubleTap: action => {
           try {
-            writeComicDoubleTap(bootstrap.userId, enabled);
-            setDoubleTap(enabled);
+            writeComicDoubleTap(bootstrap.userId, action);
+            setDoubleTap(action);
           } catch { guideWarning(); }
         },
         setDefaultDirection: guide && followsComicDeviceDirection(bootstrap.userId, comicScope, bootstrap.comicReadingDirection)
