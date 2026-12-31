@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "emscriptenVersion": "3.1.74",
   "abiVersion": 1,
-  "moduleSha256": "3edb97889238c2d92518120ec6f30391b21ba406c6b5fbc699cf36f06e0019f7",
-  "wasmSha256": "48940214c74fcc9be2a18784e61dd2ceae39f068ee483cf7cd2c6a1bb311befc",
-  "sourceSha256": "dc3c64b0c857c1a7f8fd38d859e965adf2a05301a8d58cc858f5d0f1c0ca400c",
+  "moduleSha256": "28384636bc06f4a31bf81624efd0eb26f5ad94aa4a68d385f71303d9075d322c",
+  "wasmSha256": "9f9c0c0dbda2ca756db7b02e448d4b742b0743411a8a944f6aa3a3a563ad50cd",
+  "sourceSha256": "5573594e58ff8c58702435c8aa96d2b33dcdad785c62ba42bd904d382346df8d",
   "webGlueSha256": "36a52c12ad334f03c884609dc8cc17291791c16a4839b8d55b5cd067a5bdce42"
 }
