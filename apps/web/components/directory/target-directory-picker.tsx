@@ -227,15 +227,15 @@ export function TargetDirectoryPicker({
           <ChevronDown size={16} className={cn('shrink-0 text-slate-400 transition', open && 'rotate-180')} />
         </button>
       </label>
-      <div className={cn('mt-2 text-xs leading-5', value ? (selectedAutoImport ? 'text-emerald-700' : 'text-amber-700') : 'text-red-600')}>
-        {value
-          ? processingMode === 'queue'
+      {value ? (
+        <div className={cn('mt-2 text-xs leading-5', selectedAutoImport ? 'text-emerald-700' : 'text-amber-700')}>
+          {processingMode === 'queue'
             ? i18nExpression("上传文件会由后台自动处理并导入书库")
             : selectedAutoImport
               ? i18nExpression("保存到书库后会由扫描器自动识别")
-              : i18nExpression("该目录不属于已启用的书库，文件将只保存不入库")
-          : requiredMessage}
-      </div>
+              : i18nExpression("该目录不属于已启用的书库，文件将只保存不入库")}
+        </div>
+      ) : null}
       {open ? (
         <div className="absolute left-0 right-0 top-full z-50 mt-2 rounded-2xl border border-slate-200 bg-white p-3 text-sm text-slate-700 shadow-xl shadow-slate-200/60">
           <div className="mb-2 flex items-center justify-between gap-3">

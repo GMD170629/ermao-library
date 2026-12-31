@@ -251,7 +251,7 @@ export function ManagementLogsPage({ embedded = false }: { embedded?: boolean })
 
   return (
     <div className={embedded ? 'space-y-4' : 'space-y-6'}>
-      {!embedded ? <PageTitle title={i18nAttribute("系统日志")} desc={i18nAttribute("按级别、来源和关键字查看系统事件。")} action={<Button variant="secondary" icon={RefreshCw} loading={loading} loadingText={i18nAttribute("刷新中")} onClick={() => void load()}><I18nText>刷新</I18nText></Button>} /> : null}
+      {!embedded ? <PageTitle title={i18nAttribute("系统日志")} desc={i18nAttribute("按级别、来源和关键字查看系统事件。")} /> : null}
       <section className="rounded-[22px] border border-[#DEDAD4] bg-white p-4" aria-labelledby="log-storage-title">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -260,7 +260,7 @@ export function ManagementLogsPage({ embedded = false }: { embedded?: boolean })
               {i18nAttribute('按天保存（包含今天） · 当前 {size} MB', { size: (storage.sizeBytes / 1024 / 1024).toLocaleString(locale, { maximumFractionDigits: 2 }) })}
             </p>
           </div>
-          <div className="flex w-full flex-wrap items-end gap-3 sm:w-auto">
+          <div className="grid w-full grid-cols-[minmax(0,0.85fr)_minmax(0,1fr)_auto] items-end gap-2 sm:flex sm:w-auto sm:gap-3">
             <label className="text-xs text-[#716B64]">
               <I18nText>保留天数</I18nText>
               <input
@@ -270,28 +270,30 @@ export function ManagementLogsPage({ embedded = false }: { embedded?: boolean })
                 step={1}
                 value={retentionDays}
                 onChange={(event) => setRetentionDays(Number(event.target.value))}
-                className="mt-1 block h-11 w-24 rounded-xl border border-[#DEDAD4] px-3 text-sm text-[#2A2825] outline-none focus:border-[#F0A28F] focus:ring-2 focus:ring-[#FAD9D0]"
+                className="mt-1 block h-11 w-full sm:w-24 rounded-xl border border-[#DEDAD4] px-3 text-sm text-[#2A2825] outline-none focus:border-[#F0A28F] focus:ring-2 focus:ring-[#FAD9D0]"
               />
             </label>
-            <div className="grid gap-1 text-xs text-[#716B64]">
+            <div className="grid min-w-0 gap-1 text-xs text-[#716B64]">
               <span><I18nText>最低记录级别</I18nText></span>
               <Select
+                className="max-sm:!min-w-0"
+                triggerClassName="max-sm:!gap-1 max-sm:!px-2"
                 value={minimumLevel}
                 onChange={setMinimumLevel}
                 ariaLabel="最低记录级别"
                 options={(['debug', 'info', 'warning', 'error'] as const).map((value) => ({ value, label: levelLabel(value) }))}
               />
             </div>
-            <Button variant="secondary" icon={Save} loading={savingLimit} loadingText={i18nAttribute("保存中")} onClick={() => void saveLogLimit()}><I18nText>保存</I18nText></Button>
+            <Button className="max-sm:!gap-1 max-sm:!px-2 max-[360px]:[&>svg]:hidden" variant="secondary" icon={Save} loading={savingLimit} loadingText={i18nAttribute("保存中")} onClick={() => void saveLogLimit()}><I18nText>保存</I18nText></Button>
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#EEEAE6] pt-4" aria-label={i18nAttribute("日志筛选")}>
-          <Select value={level} onChange={(value) => { setLevel(value); setPage(1); }} ariaLabel="级别"
+        <div className="mt-4 grid grid-cols-2 items-center gap-2 max-sm:[&>div]:!min-w-0 sm:flex sm:flex-wrap border-t border-[#EEEAE6] pt-4" aria-label={i18nAttribute("日志筛选")}>
+          <Select value={level} onChange={(value) => { setLevel(value); setPage(1); }} ariaLabel="级别" triggerClassName="max-sm:!gap-1 max-sm:!px-2"
             options={['', 'debug', 'info', 'warning', 'error'].map((value) => ({ value, label: value ? levelLabel(value) : '全部级别' }))} />
-          <Select value={source} onChange={(value) => { setSource(value); setPage(1); }} ariaLabel="来源"
+          <Select value={source} onChange={(value) => { setSource(value); setPage(1); }} ariaLabel="来源" triggerClassName="max-sm:!gap-1 max-sm:!px-2"
             options={['', 'import', 'download', 'folder', 'library', 'system'].map((value) => ({ value, label: value ? sourceLabel(value) : '全部来源' }))} />
-          <div className="flex min-w-0 basis-full items-center gap-2 sm:min-w-64 sm:flex-1 sm:basis-auto">
+          <div className="col-span-full flex min-w-0 basis-full items-center gap-2 sm:min-w-64 sm:flex-1 sm:basis-auto">
             <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-[#DEDAD4] px-3 focus-within:border-[#F0A28F] focus-within:ring-2 focus-within:ring-[#FAD9D0]">
               <span className="sr-only"><I18nText>关键字</I18nText></span>
               <Search size={15} className="shrink-0 text-[#958F88]" />
@@ -299,7 +301,7 @@ export function ManagementLogsPage({ embedded = false }: { embedded?: boolean })
             </label>
             <Button variant="secondary" onClick={applySearch}><I18nText>搜索</I18nText></Button>
           </div>
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="col-span-full flex flex-wrap items-center justify-between gap-1 max-sm:[&>button]:!gap-1 max-sm:[&>button]:!px-1 max-[360px]:[&>button>svg]:hidden max-sm:[&:lang(en)]:grid max-sm:[&:lang(en)]:grid-cols-2">
             <Button variant="ghost" icon={RefreshCw} loading={loading} loadingText={i18nAttribute("刷新中")} onClick={() => void load()}><I18nText>刷新</I18nText></Button>
             <Button variant="ghost" icon={Download} loading={exporting} loadingText={i18nAttribute("导出中")} onClick={() => void exportLogs()}><I18nText>导出</I18nText></Button>
             <Button variant="ghost" icon={Trash2} loading={clearing} loadingText={i18nAttribute('清理中')} onClick={() => void clearLogs()}><I18nText>清理</I18nText></Button>

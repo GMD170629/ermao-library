@@ -109,7 +109,7 @@ export function CatalogBooks({ tab, selection }: { tab: BookTab; selection: Book
       <CatalogToolbar search={search} label="搜索书名、作者、系列或简介" libraryId={libraryId} onChange={change}
         loading={data === undefined} refresh={query.refresh}>
         <Button variant={advanced || conditions.length ? 'primary' : 'secondary'} icon={SlidersHorizontal}
-          aria-expanded={advanced} onClick={() => setAdvanced(!advanced)} className="!px-3">
+          aria-expanded={advanced} onClick={() => setAdvanced(!advanced)} className="!px-3 max-[360px]:!gap-1 max-[360px]:!px-1.5">
           {conditions.length ? t('筛选 ({count})', { count: formatNumber(conditions.length) }) : t('高级筛选')}
         </Button>
       </CatalogToolbar>

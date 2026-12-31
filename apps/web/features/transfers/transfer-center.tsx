@@ -78,11 +78,7 @@ function Picker({ hub, target, phone = false }: { hub: Transfers; target: Target
       />
       <strong>{phone ? t('选择要发送的图书') : t('拖拽文件或文件夹到这里')}</strong>
       <small>
-        {!target
-          ? t('请选择保存目录')
-          : phone
-            ? t('选择后立即发送，可继续添加')
-            : t('支持多选，保留文件夹结构')}
+        {phone ? t('选择后立即发送，可继续添加') : t('支持多选，保留文件夹结构')}
       </small>
       <div className="buttons">
         <button className="primary" disabled={!target} onClick={() => files.current?.click()}>
@@ -549,7 +545,7 @@ export function TransferCenter({ addresses }: {
                   disabled={creating || !target}
                   onClick={() => target && start(target)}
                 >
-                  {!target ? t('请选择保存目录') : creating ? t('正在连接') : t('开启传书')}
+                  {creating ? t('正在连接') : t('开启传书')}
                 </button>
               </div>
             ))}

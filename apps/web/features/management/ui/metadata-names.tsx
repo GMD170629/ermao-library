@@ -80,7 +80,7 @@ export function MetadataNames({ tab }: { tab: NamesTab }) {
     <CatalogToolbar search={search} label={names[tab].search} libraryId={libraryId}
       onChange={change} loading={data === undefined} refresh={refresh}>
       <Select<MetadataOrder> value={order} options={[...metadataOrders]} ariaLabel={t('排序方式')}
-        className="!min-w-0 max-sm:w-[7.5rem] sm:w-40" triggerClassName="max-sm:!gap-1 max-sm:!px-2"
+        className="!min-w-0 max-[360px]:w-[6.5rem] min-[360px]:max-sm:w-[7.5rem] sm:w-40" triggerClassName="max-sm:!gap-1 max-sm:!px-2"
         onChange={(order) => change({ order })} align="right" menuWidth={176} />
     </CatalogToolbar>
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-sm">

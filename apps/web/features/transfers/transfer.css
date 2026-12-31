@@ -1068,8 +1068,16 @@
     .phoneBody {
       padding-inline: 16px;
     }
+    .filters {
+      justify-content: space-between;
+      gap: 4px;
+    }
+    .filters span {
+      padding-inline: 4px;
+      min-width: 16px;
+    }
     .filters button {
-      font-size: 13px;
+      font-size: clamp(12px, 3.5vw, 13px);
       gap: 4px;
     }
     .row .fileIcon {

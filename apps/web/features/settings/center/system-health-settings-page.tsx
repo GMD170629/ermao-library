@@ -38,7 +38,7 @@ const LABELS: Record<string, string> = {
   'health.group.queues': '后台队列',
   'health.group.configuration': '功能配置',
   'health.item.systemDirectories': '系统目录',
-  'health.item.providers': '元数据数据源',
+  'health.item.providers': '元数据来源',
   'health.item.database': '数据库连接',
   'health.item.importFolder': '启用的导入目录',
   'health.item.storageRoot': '存储根目录',
@@ -53,7 +53,7 @@ const LABELS: Record<string, string> = {
   'health.item.kindleQueue': 'Kindle 发送队列',
   'health.item.metadataQueue': '元数据识别队列',
   'health.item.smtp': 'Kindle / SMTP 配置',
-  'health.item.metadataProviders': '元数据数据源'
+  'health.item.metadataProviders': '元数据来源'
 };
 
 const MESSAGES: Record<string, string> = {
@@ -78,7 +78,7 @@ const MESSAGES: Record<string, string> = {
   'health.smtp.connectionFailed': 'SMTP 连接或认证失败',
   'health.smtp.noRecipients': 'SMTP 正常，但尚无用户配置 Kindle 邮箱',
   'health.smtp.ok': 'SMTP 连接、加密与认证正常',
-  'health.providers.noneEnabled': '尚未启用元数据数据源',
+  'health.providers.noneEnabled': '尚未启用元数据来源',
   'health.providers.failed': '一个或多个数据源连接失败',
   'health.providers.ok': '已启用的数据源连接正常',
   'health.check.failed': '检查执行失败',
@@ -292,12 +292,18 @@ export function SystemHealthSettingsPage() {
       </section>
 
       <div className="mt-6 space-y-5">
-        {groups.map((group) => {
-          const items = run?.items.filter((item) => item.group === group.id) ?? [];
+        {!run ? (
+          <section className="rounded-[22px] border border-[#DEDAD4] bg-white p-4 sm:p-5">
+            <ul className="flex flex-wrap justify-between gap-x-2 gap-y-2 text-sm font-medium text-[#2A2825] sm:justify-start sm:gap-x-5">
+              {groups.map((group) => <li key={group.id}>{t(LABELS[group.labelCode] ?? group.labelCode)}</li>)}
+            </ul>
+            <p className="mt-3 text-sm text-[#817B75]"><I18nText>执行后将在此实时显示检查项目。</I18nText></p>
+          </section>
+        ) : groups.map((group) => {
+          const items = run.items.filter((item) => item.group === group.id);
           return (
             <section key={group.id} className="rounded-[22px] border border-[#DEDAD4] bg-white p-4 sm:p-5" aria-labelledby={`health-group-${group.id}`}>
               <h2 id={`health-group-${group.id}`} className="text-base font-semibold text-[#2A2825]">{t(LABELS[group.labelCode] ?? group.labelCode)}</h2>
-              {!run ? <p className="mt-3 text-sm text-[#817B75]"><I18nText>执行后将在此实时显示检查项目。</I18nText></p> : null}
               <div className="mt-3 grid gap-3 lg:grid-cols-2">
                 {items.map((item) => {
                   const visual = statusVisual(item.status);

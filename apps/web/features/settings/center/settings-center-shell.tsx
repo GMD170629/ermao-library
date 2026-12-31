@@ -17,10 +17,10 @@ export function SettingsCenterShell({
 }) {
   return (
     <div className="min-h-[calc(100vh-9rem)] rounded-[30px] bg-[#FCFBF9] px-1 py-3 text-[#272522] sm:px-7 sm:py-6 lg:px-9 lg:py-8">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4">
         <div className="flex min-w-0 items-center gap-3 sm:gap-4">
           <MobileNavigationTrigger />
-          <h1 className="truncate text-3xl font-semibold tracking-[-0.035em] text-[#20201F] lg:text-[40px]"><I18nText>设置</I18nText></h1>
+          <h1 className="text-3xl font-semibold max-sm:[&:lang(en)]:text-2xl tracking-[-0.035em] text-[#20201F] lg:text-[40px]"><I18nText>设置</I18nText></h1>
         </div>
         {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
       </div>

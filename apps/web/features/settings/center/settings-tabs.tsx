@@ -14,8 +14,8 @@ export type SettingsTab = {
 
 export function SettingsTabs({ tabs, active }: { tabs: SettingsTab[]; active: string }) {
   const { t, locale } = useI18n();
-  const compactRow = locale === 'zh-CN' && (tabs.length === 3 || tabs.length === 4);
-  const grid = !compactRow && tabs.length > 2;
+  const compactRow = locale === 'zh-CN' && tabs.length > 2;
+  const grid = locale === 'en-US' && tabs.length > 2;
   const [pendingKey, setPendingKey] = useState<string | null>(null);
 
   useEffect(() => {
@@ -31,8 +31,11 @@ export function SettingsTabs({ tabs, active }: { tabs: SettingsTab[]; active: st
     <nav aria-label={t('页面分区')} className={cn(
       'flex flex-wrap gap-x-4 gap-y-1 border-b border-[#DEDAD4] sm:gap-x-7',
       compactRow && 'max-sm:justify-between max-sm:gap-x-1',
+      compactRow && tabs.length === 5 && 'max-[360px]:grid max-[360px]:grid-cols-3',
+      compactRow && tabs.length > 5 && 'max-[420px]:grid max-[420px]:grid-cols-3',
       grid && 'max-sm:grid max-sm:gap-x-1',
-      grid && (locale === 'en-US' && tabs.length !== 3 ? 'max-sm:grid-cols-2' : 'max-sm:grid-cols-3')
+      grid && tabs.length > 3 && tabs.length % 2 === 1 && 'max-sm:[&>a:last-child]:col-span-2',
+      grid && (tabs.length !== 3 ? 'max-sm:grid-cols-2' : 'max-sm:grid-cols-3')
     )}>
       {tabs.map((tab) => {
         const selected = pendingKey ? pendingKey === tab.key : active === tab.key;
@@ -47,7 +50,7 @@ export function SettingsTabs({ tabs, active }: { tabs: SettingsTab[]; active: st
             data-pending-navigation={selected && !current ? 'true' : undefined}
             className={cn(
               'relative inline-flex min-h-11 items-center gap-2 pb-3 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--visual-color-app-focus-ring)]',
-              compactRow && 'max-sm:text-[clamp(12px,3.7vw,14px)]',
+              compactRow && 'max-sm:justify-center max-sm:text-center max-sm:text-[clamp(12px,3.35vw,14px)]',
               grid && 'max-sm:justify-center max-sm:text-center max-sm:text-[13px]',
               selected ? 'text-[#ED4D2D]' : 'text-[#716B64] hover:text-[#2C2926]'
             )}

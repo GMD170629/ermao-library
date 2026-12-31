@@ -460,10 +460,11 @@ test('AI generated fields are previewed, applied, reloaded and isolated when cha
 
 test('single same-node resource exposes recognition with its explicit target', async ({ page }) => {
   let saved = false;
+  let description = '书级简介保留';
   const generated = { id: 'ai-identity', source: 'ai', title: '活着', author: '余华', description: '资源生成简介', tags: [], generatedFields: ['description'], generationSource: 'AI_GENERATED', generationRevision: 'book|resource', coverUrl: 'https://example.test/cover.jpg' };
   const other = { id: 'bangumi:2', source: 'bangumi', title: '另一条目', author: '余华', tags: [] };
   await page.route(/\/api\/books\/book-1(?:\?|$)/, (route) => route.fulfill({ json: { ok: true, data: { book: {
-    id: 'book-1', sourceNodeId: 'book-node', title: '活着', author: '余华', description: '书级简介保留', tags: [], metadataPending: true,
+    id: 'book-1', sourceNodeId: 'book-node', title: '活着', author: '余华', description, tags: [], metadataPending: true,
     resources: [{ ...epubResource, sourceNodeId: 'book-node', title: '活着', description: saved ? generated.description : '', generatedFields: saved ? ['description'] : [] }]
   } } } }));
   await page.route('**/api/metadata/providers', (route) => route.fulfill({ json: { ok: true, data: { providers: [{ id: 'bangumi', name: 'Bangumi', enabled: true, priority: 1 }] } } }));
@@ -498,8 +499,15 @@ test('single same-node resource exposes recognition with its explicit target', a
   await expect(page.getByText('简介 · AI 生成', { exact: true })).toHaveCount(0);
   await expect(page.getByText('资源生成简介', { exact: true })).toHaveCount(0);
   await expect(page.getByText('书级简介保留', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '展开简介', exact: true }).click();
-  await expect(page.getByRole('button', { name: '收起', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  const expand = page.getByRole('button', { name: '展开简介', exact: true });
+  await expect(expand).toHaveCount(0);
+  description = '第一段\n第二段\n第三段\n第四段';
+  await page.reload();
+  await expand.click();
+  const collapse = page.getByRole('button', { name: '收起', exact: true });
+  await expect(collapse).toHaveAttribute('aria-expanded', 'true');
+  await collapse.click();
+  await expect(expand).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('manual metadata selection applies conflicting candidates and every available field', async ({ page }) => {

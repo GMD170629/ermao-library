@@ -22,7 +22,7 @@ export function LibraryPicker({ value, onChange }: { value: string; onChange: (i
   if (data === null) return <Button variant="secondary" icon={RefreshCw} onClick={refresh}>重新读取书库</Button>;
   return (
     <Select
-      ariaLabel={t('筛选书库')} className="col-span-2 w-full !min-w-0 sm:w-48" menuWidth={248} triggerClassName="max-sm:!gap-1 max-sm:!px-2"
+      ariaLabel={t('筛选书库')} className="col-span-2 w-full !min-w-0 sm:w-48" menuWidth={248} triggerClassName="max-sm:!gap-1 max-sm:!px-2 max-[360px]:!px-1.5 max-[360px]:!text-[13px]"
       value={value} onChange={onChange} disabled={!data}
       placeholder={data ? t('书库不可用') : t('正在加载')}
       options={[
@@ -40,13 +40,15 @@ export function Toolbar({ query, children, refreshing }: {
 }) {
   const { t, locale } = useI18n();
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-2 max-[360px]:[&>a>svg]:hidden">
       {children}
-      <div className="ml-auto flex items-center gap-3">
+      <div className="ml-auto flex items-center gap-1.5 sm:gap-3">
         {query.updated && <span className="text-xs tabular-nums text-[#706A64]">
           {t('更新于 {time}', { time: query.updated.toLocaleTimeString(locale, { timeStyle: 'medium' }) })}
         </span>}
-        <Button variant="secondary" icon={RefreshCw} loading={refreshing || query.data === undefined} onClick={query.refresh}>刷新</Button>
+        <Button className="max-sm:!w-11 max-sm:!px-0" aria-label={t('刷新')} variant="secondary" icon={RefreshCw} loading={refreshing || query.data === undefined} onClick={query.refresh}>
+          <span className="max-sm:sr-only">{t('刷新')}</span>
+        </Button>
       </div>
     </div>
   );
@@ -120,7 +122,7 @@ export function Metric({ label, value, icon, href }: {
 }) {
   const { t } = useI18n();
   const body = <>
-    <div className="flex items-center gap-2 text-sm font-medium text-[#665F59]">
+    <div className="flex items-center gap-2 text-sm font-medium text-[#665F59] max-[360px]:gap-1 max-[360px]:text-xs">
       <span className="text-[#C44325]" aria-hidden="true">{icon}</span>
       {t(label)}
       {href && <ArrowUpRight aria-hidden="true" className="ml-auto hidden text-[#918880] sm:block" size={16} />}

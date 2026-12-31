@@ -188,6 +188,39 @@ function ResourceEditor({
   </div>;
 }
 
+function BookDescription({ description }: { description: string }) {
+  const { t } = useI18n();
+  const paragraph = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+
+  useEffect(() => {
+    const element = paragraph.current;
+    if (!element) return;
+    const measure = () => {
+      const lineHeight = parseFloat(getComputedStyle(element).lineHeight);
+      setOverflows(element.scrollHeight > 3 * lineHeight + 1);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    measure();
+    return () => observer.disconnect();
+  }, [description]);
+
+  return (
+    <>
+      <p ref={paragraph} id="book-description" data-i18n-skip className={`${expanded ? '' : 'line-clamp-3 '}whitespace-pre-line text-sm leading-7 text-[var(--visual-color-app-text-secondary)]`}>{description}</p>
+      {overflows ? <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls="book-description"
+        onClick={() => setExpanded(!expanded)}
+        className="mt-1 inline-flex min-h-10 items-center rounded-md text-sm font-medium text-[var(--visual-color-app-brand-accent)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--visual-color-app-focus-ring)]"
+      >{expanded ? t('收起') : t('展开简介')}</button> : null}
+    </>
+  );
+}
+
 export function BookDetailPage({ bookId }: { bookId: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -199,7 +232,6 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
   const readerRuntime = getReaderRuntime();
   const canManage = session?.authorization?.canManageSystem === true;
   const [book, setBook] = useState<BookView | null>(null);
-  const [expandedDescriptionBookId, setExpandedDescriptionBookId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [contentLayout, setContentLayout] = useState<BookContentLayout>('grid');
@@ -635,6 +667,9 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
   const authorName = authorDisplayLabel(book.author);
   const seriesName = book.seriesName?.trim() ?? '';
   const tags = [...new Set(book.tags.map((tag) => tag.trim()).filter(Boolean))];
+  const positionLabel = bookResumeResource
+    ? currentPositionLabel(bookResumeResource, requestedResource?.id === bookResumeResource.id ? displayedResourceDetail : null, t, localResumePresentation)
+    : '';
   const hasBookMetadata = Boolean(seriesName || tags.length > 0);
 
 
@@ -686,18 +721,16 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
           <ExternalEntries entries={book.externalEntries} label={t('外部条目')} />
           {requestedResource && <ExternalEntries entries={requestedResource.externalEntries} label={t('资源条目')} />}
           {book.description ? <div className={`${hasBookMetadata ? 'mt-4' : 'mt-5'} max-w-3xl`}>
-            <p id="book-description" data-i18n-skip className={`${expandedDescriptionBookId === book.id ? '' : 'line-clamp-3 '}whitespace-pre-line text-sm leading-7 text-[var(--visual-color-app-text-secondary)]`}>{book.description}</p>
-            <button
-              type="button"
-              aria-expanded={expandedDescriptionBookId === book.id}
-              aria-controls="book-description"
-              onClick={() => setExpandedDescriptionBookId(expandedDescriptionBookId === book.id ? null : book.id)}
-              className="mt-1 inline-flex min-h-10 items-center rounded-md text-sm font-medium text-[var(--visual-color-app-brand-accent)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--visual-color-app-focus-ring)]"
-            >{expandedDescriptionBookId === book.id ? t('收起') : t('展开简介')}</button>
+            <BookDescription key={book.id} description={book.description} />
           </div> : <p className={hasBookMetadata ? "mt-4 text-sm text-[var(--visual-color-app-text-tertiary)]" : "mt-5 text-sm text-[var(--visual-color-app-text-tertiary)]"}><I18nText>暂无简介</I18nText></p>}
           {bookCopy ? <div className="mt-7 max-w-3xl">
             <div className="flex items-center gap-4"><span className="shrink-0 text-sm font-medium text-[var(--visual-color-app-text-primary)]">{t(bookCopy.progress)}</span><div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-[var(--visual-color-app-divider)]"><div className="h-full rounded-full bg-[var(--visual-color-app-brand-accent)]" style={{ width: `${bookProgress}%` }} /></div><span className="w-14 text-right text-sm font-medium tabular-nums text-[var(--visual-color-app-text-primary)]">{Math.round(bookProgress)}%</span></div>
-          <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm"><span className="font-medium text-[var(--visual-color-app-text-primary)]">{t(bookCopy.position)}</span><span data-i18n-skip className="text-[var(--visual-color-app-text-primary)]">{bookResumeResource ? currentPositionLabel(bookResumeResource, requestedResource?.id === bookResumeResource.id ? displayedResourceDetail : null, t, localResumePresentation) : ''}</span></div>
+            {positionLabel && positionLabel !== book.title ? (
+              <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+                <span className="font-medium text-[var(--visual-color-app-text-primary)]">{t(bookCopy.position)}</span>
+                <span data-i18n-skip className="text-[var(--visual-color-app-text-primary)]">{positionLabel}</span>
+              </div>
+            ) : null}
           </div> : null}
           {error ? <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p> : null}
         </div>

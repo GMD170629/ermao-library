@@ -194,6 +194,9 @@ export function AudioMiniPlayer() {
   const isPlaying = player.lifecycle === 'playing';
   const isLoading = player.lifecycle === 'loading';
   const playbackError = player.loadError ?? player.error;
+  const trackTitle = player.chapter?.title ?? player.track?.title;
+  const repeatsBookTitle = trackTitle === bootstrap.book.title ||
+    trackTitle?.replace(/\.(mp3|m4a|m4b|aac|wav|flac|ogg|opus|wma)$/i, '') === bootstrap.book.title;
   const progressMaximum = Math.max(player.totalDurationMs, 1);
   const elapsedLabel = formatAudioTime(player.absolutePositionMs, true);
   const durationLabel = formatAudioTime(player.totalDurationMs, true);
@@ -292,7 +295,9 @@ export function AudioMiniPlayer() {
           <div className="mt-3">
             <div className="flex items-center justify-between gap-3 text-sm">
               <span className="font-medium text-[#4C4843]"><I18nText>播放速度</I18nText></span>
-              <span className="font-semibold tabular-nums text-[#C8452B]">{player.playbackRate}×</span>
+              {!AUDIO_PLAYBACK_RATE_OPTIONS.some((rate) => rate === player.playbackRate) && (
+                <span className="font-semibold tabular-nums text-[#C8452B]">{player.playbackRate}×</span>
+              )}
             </div>
             <div className="mt-2 grid grid-cols-4 gap-1.5" role="group" aria-label={i18nAttribute("选择播放速度")}>
               {AUDIO_PLAYBACK_RATE_OPTIONS.map((rate) => (
@@ -364,14 +369,14 @@ export function AudioMiniPlayer() {
             </span>
             <span className="min-w-0 pr-1">
               <span data-i18n-skip className="block truncate text-sm font-semibold tracking-[-0.01em] text-[#292724]">{bootstrap.book.title}</span>
-              <span
+              {playbackError || !repeatsBookTitle ? <span
                 className={cn('mt-1 block truncate text-xs', playbackError ? 'text-[#C84A32]' : 'text-[#77716B]')}
-                title={playbackError ?? player.chapter?.title ?? player.track?.title ?? undefined}
+                title={playbackError ?? trackTitle ?? undefined}
                 role={playbackError ? 'status' : undefined}
                 aria-live={playbackError ? 'polite' : undefined}
               >
-                {playbackError ? i18nAttribute("播放失败：{value0}", { value0: playbackError }) : player.chapter?.title ?? player.track?.title ?? i18nAttribute("准备播放")}
-              </span>
+                {playbackError ? i18nAttribute("播放失败：{value0}", { value0: playbackError }) : trackTitle ?? i18nAttribute("准备播放")}
+              </span> : null}
             </span>
           </Link>
 

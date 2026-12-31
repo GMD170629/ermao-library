@@ -45,14 +45,14 @@ export function LanguageSettings() {
           </div>
         </div>
 
-        <fieldset className="grid grid-cols-2 gap-2" disabled={busy}>
+        <fieldset className="flex min-w-0 flex-wrap gap-2" disabled={busy}>
         <legend className="sr-only">{t('选择界面语言')}</legend>
         {LOCALE_OPTIONS.map((option) => {
           const selected = option.value === locale;
           return (
             <label
               key={option.value}
-              className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 transition ${
+              className={`flex grow cursor-pointer items-center gap-2 rounded-xl border px-2 py-2.5 transition sm:px-3 ${
                 selected
                   ? 'border-[#EF8C73] bg-[#FFF2ED] ring-2 ring-[#FAD9D0]'
                   : 'border-[#DEDAD4] bg-[#FCFBF9] hover:border-[#CFC9C1]'

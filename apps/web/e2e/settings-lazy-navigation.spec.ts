@@ -273,11 +273,12 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
       body: 'event: run.completed\ndata: ' + JSON.stringify({ run: snapshot(true) }) + '\n\n'
     }));
     await page.goto('/settings/health');
+    await expect(page.getByText(zh ? '执行后将在此实时显示检查项目。' : 'Check items will appear here live after you start a run.')).toHaveCount(1);
     const button = page.getByRole('button', { name: zh ? '运行健康检查' : 'Run health check' });
     await button.click();
     await expect(page.getByText(zh ? '系统目录异常数量：2' : 'System directories with errors: 2')).toBeVisible();
     await expect(page.locator('article')).toHaveCount(4);
-    await expect(page.getByRole('heading', { name: zh ? '元数据数据源' : 'Metadata Providers' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: zh ? '元数据来源' : 'Metadata sources' })).toBeVisible();
     for (const name of ['小说', '/books/1']) {
       await expect(page.getByRole('heading', { name: (zh ? '导入目录：' : 'Import directory: ') + name })).toBeVisible();
     }
@@ -993,7 +994,7 @@ test('the previous OPDS page opens the shared service panel without loading SMTP
   await page.goto('/settings/opds');
   await expect(page).toHaveURL(/\/settings\/services$/);
   await expect(page.getByRole('navigation', { name: '页面分区' }).getByRole('link')).toHaveText([
-    '阅读服务（OPDS）', '发件服务（SMTP）', 'MCP 服务'
+    'OPDS 阅读', 'SMTP 发件', 'MCP 服务'
   ]);
   const toggle = page.getByRole('switch');
   await expect(toggle).toBeEnabled();

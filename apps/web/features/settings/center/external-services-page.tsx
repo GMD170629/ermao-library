@@ -15,8 +15,8 @@ export function ExternalServicesPage() {
   const session = useAppSession();
   const tab = useSearchParams().get('tab');
   const tabs = [
-    { key: 'opds', label: '阅读服务（OPDS）', href: serviceSettings.opds },
-    { key: 'smtp', label: '发件服务（SMTP）', href: serviceSettings.smtp },
+    { key: 'opds', label: 'OPDS 阅读', href: serviceSettings.opds },
+    { key: 'smtp', label: 'SMTP 发件', href: serviceSettings.smtp },
     ...(session?.authorization?.isAdmin ? [{ key: 'mcp', label: 'MCP 服务', href: serviceSettings.mcp }] : [])
   ];
   const active = tabs.find(({ key }) => key === tab)?.key ?? 'opds';

@@ -345,7 +345,7 @@ test('book detail resource covers support selection, keyboard-accessible context
   await expect(topBookMenu.getByRole('menuitem')).toHaveCount(8);
   await expect(topBookMenu.getByRole('menuitem')).toHaveText(['编辑', '重新生成图片', '设为已读', '加入书架', '下载', '识别', '重新扫描文件', '删除']);
   await expectMenuHorizontallyAlignedToAnchor(page, topBookActions, topBookMenu);
-  expect(await topBookMenu.evaluate((menu) => menu.offsetWidth)).toBeLessThan(252);
+  expect(await topBookMenu.evaluate((menu: HTMLElement) => menu.offsetWidth)).toBeLessThan(252);
   expect(await topBookMenu.evaluate((menu) => menu.scrollWidth <= menu.clientWidth)).toBe(true);
   const membershipRequests: unknown[] = [];
   let rejectMembership = true;
@@ -1273,6 +1273,9 @@ test('mobile data-heavy views use cards instead of compressed desktop tables', a
   await page.setViewportSize({ width: 320, height: 844 });
 
   await page.goto('/library');
+  const libraryTitle = page.getByRole('heading', { name: '全部图书', exact: true });
+  await expect(libraryTitle).toBeVisible();
+  expect(await libraryTitle.evaluate((title) => title.scrollWidth <= title.clientWidth)).toBe(true);
   await page.getByRole('button', { name: '管理图书', exact: true }).click();
   const mobileStatusSelect = page.getByRole('button', { name: '阅读状态', exact: true });
   await expect(mobileStatusSelect).toBeVisible();
@@ -1379,6 +1382,11 @@ test('mobile data-heavy views use cards instead of compressed desktop tables', a
   await logsPage.setViewportSize({ width: 390, height: 844 });
   await logsPage.goto('/management/logs');
   await expect(logsPage.getByTestId('system-event-mobile-card')).toBeVisible();
+  await expect(logsPage.getByRole('button', { name: '刷新', exact: true })).toHaveCount(1);
+  const actions = await Promise.all(['刷新', '导出', '清理', '报告问题'].map((name) =>
+    logsPage.getByRole('button', { name, exact: true }).evaluate((button) => button.getBoundingClientRect().top)
+  ));
+  expect(new Set(actions).size).toBe(1);
   await expect(logsPage.getByTestId('system-event-desktop-table')).toBeHidden();
   await logsPage.close();
 });
@@ -1511,6 +1519,7 @@ test('desktop book list opens details from both the cover and title', async ({ p
   const managementViewport = page.getByTestId('library-management-viewport');
   const tableViewport = page.getByTestId('book-list-desktop-table');
   const titleHeader = page.getByRole('columnheader', { name: '标题排序' });
+  await expect.poll(() => tableViewport.evaluate((table) => table.scrollWidth <= table.clientWidth)).toBe(true);
   const initialHeaderTop = await titleHeader.evaluate((element) => element.getBoundingClientRect().top);
   await expect.poll(() => tableViewport.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
   await tableViewport.evaluate((element) => { element.scrollTop = element.scrollHeight; });

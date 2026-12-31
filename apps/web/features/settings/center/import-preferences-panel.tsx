@@ -102,25 +102,23 @@ function PreferenceEditor({ initial, signal }: { initial: ImportPreferences; sig
   return (
     <div className="space-y-8" aria-busy={saving || undefined}>
       <section aria-labelledby="extensions-title" className="border-b border-[#E5E0DA] pb-8">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h3 id="extensions-title" className="text-lg font-semibold text-[#2A2825]"><I18nText>允许导入的文件后缀</I18nText></h3>
-            <p className="mt-1 text-sm leading-6 text-[#77716A]"><I18nText>默认全部开启。关闭后缀会同时影响手动上传、书库和后台导入。</I18nText></p>
-          </div>
+        <div className="flex items-center justify-between gap-2">
+          <h3 id="extensions-title" className="text-lg font-semibold text-[#2A2825]"><I18nText>允许导入的文件后缀</I18nText></h3>
           <button
             type="button"
             disabled={saving}
             onClick={() => editPreferences((current) => ({ ...current, allowedExtensions: allSelected ? [] : allExtensions }))}
-            className="min-h-10 rounded-xl px-3 text-sm font-medium text-[#D94724] hover:bg-[#FFF3EE] disabled:opacity-50"
+            className="min-h-10 shrink-0 rounded-xl px-2 text-sm font-medium text-[#D94724] hover:bg-[#FFF3EE] disabled:opacity-50"
           >
             {allSelected ? i18nAttribute("全部关闭") : i18nAttribute("全部开启")}
           </button>
         </div>
+        <p className="mt-1 text-sm leading-6 text-[#77716A]"><I18nText>默认全部开启。关闭后缀会同时影响手动上传、书库和后台导入。</I18nText></p>
         <div className="mt-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {formatGroups.map((group) => (
-            <fieldset key={group.id}>
+            <fieldset key={group.id} className="min-w-0">
               <legend className="mb-2 text-sm font-medium text-[#4F4B47]">{formatGroupLabel(group.id, i18nAttribute)}</legend>
-              <div className="flex flex-wrap gap-2">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-1.5">
                 {group.formats.map((extension) => {
                   const selected = preferences.allowedExtensions.includes(extension);
                   return (
@@ -131,7 +129,7 @@ function PreferenceEditor({ initial, signal }: { initial: ImportPreferences; sig
                       disabled={saving}
                       onClick={() => toggleExtension(extension)}
                       className={cn(
-                        'inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-sm font-medium uppercase transition-colors disabled:opacity-50',
+                        'inline-flex min-h-10 items-center justify-center gap-1 rounded-xl border px-1 text-[13px] font-medium uppercase transition-colors disabled:opacity-50',
                         selected ? 'border-[#F2A18C] bg-[#FFF2ED] text-[#D94724]' : 'border-[#DED8D1] bg-white text-[#77716A] hover:border-[#C9C2BA]'
                       )}
                     >

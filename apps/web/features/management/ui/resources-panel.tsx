@@ -155,7 +155,7 @@ export function ResourcesPanel() {
     )}
     <CatalogToolbar label="搜索文件名、路径、书名或 ISBN" search={search} libraryId={libraryId} singleBook={Boolean(bookId)}
       onChange={change} refresh={() => { formats.refresh(); query.refresh(); }} loading={query.data === undefined} />
-    <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
+    <div className="grid grid-cols-2 items-center gap-2 min-[360px]:max-sm:[&:lang(zh)]:grid-cols-3 max-sm:[&:lang(zh)_button]:!gap-1 max-sm:[&:lang(zh)_button]:!px-1.5 sm:flex sm:flex-wrap">
       {formats.data === null ? <Button variant="secondary" onClick={formats.refresh}>重新读取格式</Button> : (
         <Select className="!min-w-0 sm:w-36" ariaLabel={t('资源格式')} value={format} onChange={(value) => change({ format: value })}
           disabled={!formats.data} placeholder={format || t('全部格式')} size="sm"
@@ -165,7 +165,7 @@ export function ResourcesPanel() {
         options={[...resourceStates]} onChange={(value) => change({ state: value })} size="sm" />
       <Select<ResourceFilters['order']> className="!min-w-0 sm:w-48" triggerClassName="max-sm:!gap-1 max-sm:!px-2" ariaLabel={t('资源排序')} value={order}
         options={[...resourceOrders]} onChange={(value) => change({ order: value })} size="sm" menuWidth={224} />
-      {constrained && <Link className={actionLink + ' min-h-10 justify-end sm:ml-auto'} href={catalogHref('resources', { bookId })}>{t('清除筛选')}</Link>}
+      {constrained && <Link className={actionLink + ' min-h-10 justify-end min-[360px]:max-sm:[&:lang(zh)]:col-span-full sm:ml-auto'} href={catalogHref('resources', { bookId })}>{t('清除筛选')}</Link>}
     </div>
     {state === 'readable' && <p className={subtle}>{t('可读资源包含所有已启用且已就绪的资源，部分关联文件可能存在异常。')}</p>}
     {!query.data ? <CatalogState query={query} /> : (

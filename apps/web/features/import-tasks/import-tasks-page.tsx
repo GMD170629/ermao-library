@@ -128,7 +128,7 @@ export function ImportTasksPage({ embedded = false, taskId, taskLink }: {
   const [error, setError] = useState('');
   const scoped = Boolean(taskLink);
   const compact = scoped && !taskId;
-  const selectStyle = compact ? '!gap-1 !px-3 max-sm:!px-2 max-[375px]:!px-1.5 max-[375px]:!text-xs' : 'h-10';
+  const selectStyle = '!gap-1 !px-3 max-sm:!px-2 max-[375px]:!px-1.5 max-[375px]:!text-xs';
   const [revision, refresh] = useState(0);
   const requestIdRef = useRef(0);
   const retryRequest = useRef<AbortController | null>(null);
@@ -270,7 +270,7 @@ export function ImportTasksPage({ embedded = false, taskId, taskLink }: {
       ) : null}
 
       <div className={cn('items-center rounded-[20px] border border-[#DEDAD4] bg-[#FAF9F7] p-3',
-        compact ? 'grid grid-cols-[minmax(0,1fr)_auto] gap-2.5 sm:grid-cols-[minmax(0,1fr)_8.5rem_9rem] xl:grid-cols-[minmax(0,1fr)_10rem_8.5rem_9rem_auto]'
+        !taskId ? 'grid grid-cols-[minmax(0,1fr)_auto] gap-2.5 sm:grid-cols-[minmax(0,1fr)_8.5rem_9rem] xl:grid-cols-[minmax(0,1fr)_10rem_8.5rem_9rem_auto]'
           : 'flex flex-wrap gap-3')}>
         {taskId ? (
           <Link className="px-3 text-sm font-medium text-[#BC3D21] hover:underline" href={taskUrl(null)}>{t('全部导入任务')}</Link>
@@ -279,11 +279,10 @@ export function ImportTasksPage({ embedded = false, taskId, taskLink }: {
           type="search"
           value={keywordInput}
           onChange={(event) => setKeywordInput(event.target.value)}
-          placeholder={t(compact ? '关键字筛选' : '搜索书名、资源标题、来源名称或路径')}
+          placeholder={t('关键字筛选')}
           title={t('搜索书名、资源标题、来源名称或路径')}
           aria-label={t('关键字筛选')}
-          className={cn('h-10 w-full rounded-xl border border-[#DEDAD4] bg-white px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-[#E64A2E]',
-            compact ? 'min-w-0 !h-11 sm:max-xl:col-span-2' : 'sm:w-72')}
+          className="h-11 w-full min-w-0 rounded-xl border border-[#DEDAD4] bg-white px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-[#E64A2E] sm:max-xl:col-span-2"
         />
         <Select
           value={selectedLibraryId}
@@ -292,13 +291,12 @@ export function ImportTasksPage({ embedded = false, taskId, taskLink }: {
           ariaLabel={t('书库')}
           disabled={librariesLoading}
           placeholder={t('书库不可用')}
-          className={compact ? 'w-full !min-w-0 max-sm:col-span-full' : 'min-w-[180px]'}
-          triggerClassName="h-10"
+          className="w-full !min-w-0 max-sm:col-span-full"
+          triggerClassName={selectStyle}
           menuClassName="min-w-[220px]"
         />
-        <div className={compact ? 'grid min-w-0 grid-cols-[1fr_1.12fr] gap-2 max-sm:col-span-full sm:contents' : 'contents'}>
-          <div className={compact ? 'min-w-0' : 'flex flex-wrap items-center gap-3'}>
-            <span className={scoped ? 'sr-only' : 'text-sm font-medium text-[#4F4A45]'}><I18nText>按状态筛选</I18nText></span>
+        <div className="grid min-w-0 grid-cols-[1fr_1.12fr] gap-2 max-sm:col-span-full sm:contents">
+          <div className="min-w-0">
             <Select
               value={stateFilter}
               options={[
@@ -310,28 +308,27 @@ export function ImportTasksPage({ embedded = false, taskId, taskLink }: {
               ]}
               onChange={(state: ImportFilters['state']) => changeFilters({ state })}
               ariaLabel={t('按状态筛选')}
-              className={compact ? 'w-full !min-w-0' : 'min-w-[132px]'}
+              className="w-full !min-w-0"
               triggerClassName={selectStyle}
               menuClassName="min-w-[160px]"
             />
           </div>
-          <div className={compact ? 'min-w-0' : 'flex flex-wrap items-center gap-3'}>
-            <span className={scoped ? 'sr-only' : 'text-sm text-[#77716A]'}><I18nText>每页显示数量</I18nText></span>
+          <div className="min-w-0">
             <Select
               value={String(pageSize)}
               options={pageSizes.map((size) => ({ value: String(size), label: `${size} ${t('条/页')}` }))}
               onChange={(value) => changeFilters({ pageSize: Number(value) as ImportFilters['pageSize'] })}
               ariaLabel={t('每页显示数量')}
-              className={compact ? 'w-full !min-w-0' : 'min-w-[112px]'}
+              className="w-full !min-w-0"
               triggerClassName={selectStyle}
               menuClassName="min-w-[128px]"
             />
           </div>
         </div>
         </>}
-        <Button className={compact ? 'max-xl:col-start-[-2] max-xl:row-start-1 max-sm:!px-3' : 'sm:ml-auto'}
-          variant="secondary" icon={RefreshCw} loading={loading} loadingText={compact ? undefined : t('刷新中')} onClick={() => refresh((value) => value + 1)}>
-          <span className={compact ? 'max-sm:sr-only' : undefined}><I18nText>刷新</I18nText></span>
+        <Button className={!taskId ? 'max-xl:col-start-[-2] max-xl:row-start-1 max-sm:!px-3' : 'sm:ml-auto'}
+          variant="secondary" icon={RefreshCw} loading={loading} loadingText={!taskId ? undefined : t('刷新中')} onClick={() => refresh((value) => value + 1)}>
+          <span className={!taskId ? 'max-sm:sr-only' : undefined}><I18nText>刷新</I18nText></span>
         </Button>
       </div>
 
@@ -344,7 +341,7 @@ export function ImportTasksPage({ embedded = false, taskId, taskLink }: {
             { label: '失败', value: summary.failed },
             { label: '筛选结果', value: total }
           ].map(({ label, value }) => (
-            <div key={label} className="rounded-[22px] border border-slate-200 bg-white p-4 shadow-sm">
+            <div key={label} className="max-md:last:col-span-2 rounded-[22px] border border-slate-200 bg-white p-4 shadow-sm">
               <div className="text-xs text-slate-500">{t(label)}</div>
               <div className="mt-1 text-2xl font-semibold text-slate-950">{value}</div>
             </div>

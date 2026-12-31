@@ -476,22 +476,22 @@ export function LibraryPage() {
 
   return (
     <div>
-      <header className="flex items-start justify-between gap-6">
-        <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+      <header className="flex items-center justify-between gap-2 sm:items-start sm:gap-6">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-4">
           <MobileNavigationTrigger />
-          <div className="flex min-w-0 items-baseline gap-3 sm:gap-4">
-            <h1 className="truncate text-[30px] font-semibold leading-none tracking-[-0.035em] text-[#1E1D1B] sm:text-[44px]">{pageTitle}</h1>
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 sm:gap-x-4">
+            <h1 className="truncate text-[clamp(20px,6vw,30px)] font-semibold leading-none tracking-[-0.035em] text-[#1E1D1B] sm:text-[44px]">{pageTitle}</h1>
             {!loading ? <span className="shrink-0 text-[13px] text-[#8A847E] sm:text-[15px]">{meta.total} <I18nText>本</I18nText></span> : null}
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <button
             type="button"
             onClick={() => updateView(view === 'grid' ? 'list' : 'grid')}
-            className="inline-flex h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium text-[#625D58] transition hover:bg-black/[0.035] hover:text-[#2D2926] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F6B7A5]"
+            className="inline-flex h-11 min-w-11 items-center justify-center gap-2 rounded-xl px-1.5 text-sm font-medium text-[#625D58] min-[360px]:max-[430px]:[&:lang(zh)>svg]:hidden sm:px-3 transition hover:bg-black/[0.035] hover:text-[#2D2926] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F6B7A5]"
           >
             {view === 'grid' ? <List size={17} strokeWidth={1.8} /> : <BookOpen size={17} strokeWidth={1.8} />}
-            {view === 'grid' ? <I18nText>管理图书</I18nText> : <I18nText>返回书架</I18nText>}
+            <span className="max-[360px]:sr-only max-[480px]:[&:lang(en)]:sr-only">{view === 'grid' ? <I18nText>管理图书</I18nText> : <I18nText>返回书架</I18nText>}</span>
           </button>
           {canManageSystem ? <button
             type="button"
@@ -507,14 +507,16 @@ export function LibraryPage() {
 
 
       {view === 'list' ? <div className="mt-8 flex min-w-0 items-center gap-2">
-        <label className="flex h-12 min-w-0 flex-1 items-center gap-3 rounded-xl border border-black/[0.1] bg-white/65 px-4">
+        <label className="relative flex h-12 min-w-0 flex-1 items-center gap-2 rounded-xl border border-black/[0.1] bg-white/65 px-2 sm:gap-3 sm:px-4">
           <Search size={18} className="shrink-0 text-[#8A847E]" strokeWidth={1.8} />
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
+            aria-label={i18nAttribute("搜索书名、作者或标签")}
             placeholder={i18nAttribute("搜索书名、作者或标签")}
-            className="min-w-0 flex-1 bg-transparent text-sm text-[#2A2724] outline-none placeholder:text-[#98928C]"
+            className="peer min-w-0 flex-1 bg-transparent text-sm text-[#2A2724] outline-none placeholder:text-transparent sm:placeholder:text-[#98928C]"
           />
+          <span aria-hidden="true" className="pointer-events-none absolute left-[34px] hidden text-sm text-[#98928C] max-sm:peer-placeholder-shown:inline"><I18nText>搜索</I18nText></span>
         </label>
 
         <div className="flex min-w-0 items-center gap-2">

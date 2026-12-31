@@ -599,9 +599,9 @@ export function ShelvesPage() {
             : i18nAttribute("填写基本信息，也可以现在就加入第一批图书。")
           : activeShelf
             ? activeShelf.description ?? ''
-            : i18nAttribute("创建自定义书架，按主题、系列或阅读计划整理图书。")}
+            : shelves.length ? i18nAttribute("创建自定义书架，按主题、系列或阅读计划整理图书。") : ''}
         translateDescription={!activeShelf}
-        action={pageAction}
+        action={activeId || shelves.length ? pageAction : undefined}
       />
 
       {activeShelf?.rulesStatus === 'UNSUPPORTED' ? (
@@ -617,10 +617,10 @@ export function ShelvesPage() {
 
       {activeId && !detailLoading && editing ? (
         <section className="rounded-[24px] border border-[#E5DED8] bg-white p-5 shadow-[0_12px_36px_rgba(63,48,40,0.06)] md:p-6">
-          <div className="flex flex-col gap-3 border-b border-[#EEE8E3] pb-5 sm:flex-row sm:items-center sm:justify-between">
-            <div>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-b border-[#EEE8E3] pb-5">
+            <div className="contents">
               <div className="flex items-center gap-2 font-semibold text-[#2A2825]"><Edit3 size={17} /> {activeIsNew ? i18nAttribute("书架信息") : i18nAttribute("编辑书架")}</div>
-              <div className="mt-1 text-sm text-[#7C756F]">
+              <div className="col-span-full row-start-2 mt-1 text-sm text-[#7C756F]">
                 {activeIsNew && activeIsSmart
                   ? i18nAttribute("使用与全部图书相同的筛选条件，匹配结果会自动更新。")
                   : activeIsCollection

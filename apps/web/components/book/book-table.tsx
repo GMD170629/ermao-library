@@ -175,18 +175,18 @@ export function BookTable({
                   if (selectable) onSelect?.(book);
                 }}
               >
-                <div className="flex w-full min-w-0 items-start gap-3 pr-10">
+                <div className="flex w-full min-w-0 items-start gap-3">
                   {selectable ? <input type="checkbox" checked={selectedIds.includes(book.id)} onChange={() => onSelect?.(book)} onClick={(event) => event.stopPropagation()} className="sr-only" aria-label={i18nAttribute(selectedIds.includes(book.id) ? "取消选择《{value0}》" : "选择《{value0}》", { value0: book.title })} /> : null}
                   <button type="button" onClick={(event) => openMobileBookDetails(event, book)} className="shrink-0 rounded-md outline-none transition hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-[#F6B7A5]" aria-label={i18nAttribute("查看《{value0}》封面", { value0: book.title })}>
                     <Cover book={book} className="h-20 w-14 shrink-0 rounded-md" small />
                   </button>
                   <span className="min-w-0 flex-1">
-                    <button data-i18n-skip type="button" onClick={(event) => openMobileBookDetails(event, book)} className="line-clamp-2 w-full rounded-sm text-left font-medium leading-5 text-[#272421] outline-none transition hover:text-[#D94724] hover:underline focus-visible:ring-2 focus-visible:ring-[#F6B7A5]" aria-label={i18nAttribute("查看《{value0}》详情", { value0: book.title })}>{book.title}</button>
-                    <span data-i18n-skip className="mt-1 block truncate text-xs text-[#8A847E]">{authorLabel}</span>
-                    <span data-testid="book-list-mobile-metadata" className="mt-2 flex min-w-0 flex-nowrap gap-1.5 overflow-hidden">
-                      <Badge className="shrink-0 whitespace-nowrap">{resourceStatusLabel(book)}</Badge>
+                    <button data-i18n-skip type="button" onClick={(event) => openMobileBookDetails(event, book)} className="line-clamp-2 w-full pr-10 rounded-sm text-left font-medium leading-5 text-[#272421] outline-none transition hover:text-[#D94724] hover:underline focus-visible:ring-2 focus-visible:ring-[#F6B7A5]" aria-label={i18nAttribute("查看《{value0}》详情", { value0: book.title })}>{book.title}</button>
+                    <span data-i18n-skip className="mt-1 block truncate pr-10 text-xs text-[#8A847E]">{authorLabel}</span>
+                    <span data-testid="book-list-mobile-metadata" className="mt-2 flex min-w-0 flex-nowrap gap-1.5 overflow-hidden max-[400px]:[&>span]:px-1.5">
+                      <Badge className="min-w-0 truncate whitespace-nowrap">{resourceStatusLabel(book)}</Badge>
                       <Badge className="shrink-0 whitespace-nowrap" tone={statusTone(book)}>{readingLabels[book.statusValue]}</Badge>
-                      {(book.tags ?? []).slice(0, 1).map((tag) => <Badge key={tag} className="min-w-0 truncate whitespace-nowrap" translate={false}>{tag}</Badge>)}
+                      {(book.tags ?? []).slice(0, 1).map((tag) => <Badge key={tag} className="min-w-0 max-w-[35%] truncate whitespace-nowrap" translate={false}>{tag}</Badge>)}
                     </span>
                   </span>
                 </div>
@@ -198,17 +198,17 @@ export function BookTable({
       </div>
 
       <div data-testid="book-list-desktop-table" tabIndex={0} aria-label={i18nAttribute("图书列表")} className="hidden max-w-full overflow-x-auto overscroll-contain rounded-2xl border border-black/[0.07] bg-white/70 outline-none focus-visible:border-[#EFAE9B] focus-visible:ring-2 focus-visible:ring-[#F9D8CE] md:block lg:h-full lg:overflow-auto">
-        <table className="w-full min-w-[1200px] table-fixed text-left text-sm">
+        <table className="w-full min-w-[912px] [&:lang(en)]:min-w-[990px] table-fixed text-left text-sm">
         <thead className="sticky top-0 z-20 border-b border-black/[0.06] bg-[#F7F4F0] text-xs font-medium text-[#837D77] shadow-[0_1px_0_rgba(54,43,36,0.06)]">
           <tr>
             {selectable ? <th className="w-12 p-4"><input type="checkbox" checked={allSelected} onChange={(event) => onSelectAll?.(event.target.checked)} className="h-4 w-4 accent-[#EF4D2F]" aria-label={allSelected ? i18nAttribute("取消全选当前页") : i18nAttribute("全选当前页")} /></th> : null}
-            <th className="w-[250px] p-2">{sortableHeader('标题', 'title')}</th>
+            <th className="py-2 pl-1">{sortableHeader('标题', 'title')}</th>
             <th className="w-[86px]">{sortableHeader('作者', 'author')}</th>
-            <th className="w-[140px]">{sortableHeader('系列', 'series')}</th>
-            <th className="w-[118px]"><I18nText>标签</I18nText></th>
-            <th className="w-[70px]"><I18nText>状态</I18nText></th>
-            <th className="w-[104px]">{sortableHeader('最近阅读', 'recent_read', 'desc')}</th>
-            <th className="w-[104px]">{sortableHeader('加入时间', 'recent_import', 'desc')}</th>
+            <th className="w-[110px]">{sortableHeader('系列', 'series')}</th>
+            <th className="w-[102px] px-2"><I18nText>标签</I18nText></th>
+            <th className="w-[84px] px-2 [&:lang(en)]:w-[110px]"><I18nText>状态</I18nText></th>
+            <th className="w-[104px] [&:lang(en)]:w-[116px]">{sortableHeader('最近阅读', 'recent_read', 'desc')}</th>
+            <th className="w-[104px] [&:lang(en)]:w-[116px]">{sortableHeader('加入时间', 'recent_import', 'desc')}</th>
             <th className="w-[64px] px-2 text-center"><I18nText>操作</I18nText></th>
           </tr>
         </thead>

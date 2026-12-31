@@ -255,14 +255,14 @@ export function UsersPermissionsPage() {
     <SettingsCenterShell
       title="用户与权限"
       description="管理账户状态、系统管理能力和每位用户可访问的书库来源。"
-      actions={(
-        <Button onClick={startCreating}>
+      actions={!creating && (
+        <Button className="max-sm:!px-2" onClick={startCreating}>
           <Plus size={17} />
           {t('创建用户')}
         </Button>
       )}
     >
-      <div className="grid gap-6 xl:grid-cols-[minmax(250px,0.75fr)_minmax(0,1.55fr)]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(250px,0.75fr)_minmax(0,1.55fr)]">
         <section aria-label={t('用户列表')} className="overflow-hidden rounded-[22px] border border-[#E2DED8] bg-white">
           {loading ? <div className="p-5 text-sm text-[#77716A]" role="status">{t('正在读取用户…')}</div> : null}
           {!loading && users.length === 0 ? <div className="p-5 text-sm text-[#77716A]">{t('暂无用户')}</div> : null}
@@ -299,7 +299,7 @@ export function UsersPermissionsPage() {
           </div>
         </section>
 
-        <form onSubmit={submit} className="rounded-[22px] border border-[#E2DED8] bg-white p-5 sm:p-6">
+        <form onSubmit={submit} className="min-w-0 rounded-[22px] border border-[#E2DED8] bg-white p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <h3 className="text-xl font-semibold text-[#272522]">{creating ? t('创建用户') : t('编辑用户')}</h3>
@@ -308,7 +308,7 @@ export function UsersPermissionsPage() {
               ) : null}
             </div>
             {!creating && selected ? (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:[&>button]:grow max-sm:[&>button]:!px-1.5 max-sm:[&>button>svg]:hidden max-sm:[&:lang(en)]:grid max-sm:[&:lang(en)]:grid-cols-2 max-sm:[&:lang(en)>button:last-child]:col-span-2">
                 <Button type="button" variant="secondary" onClick={() => { setPasswordTarget(selected); setPassword(''); }}>
                   <KeyRound size={16} />
                   {t('重置密码')}
@@ -393,7 +393,7 @@ export function UsersPermissionsPage() {
             </div>
           ) : (
             <>
-              <fieldset className="mt-6">
+              <fieldset className="mt-6 min-w-0">
                 <legend className="text-sm font-semibold text-[#35312D]">{t('管理权限')}</legend>
                 <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-2xl border border-[#E3DED8] bg-[#FCFBF9] p-4">
                   <input type="checkbox" checked={form.canManageSystem} onChange={(event) => setForm({ ...form, canManageSystem: event.target.checked })} className="mt-0.5 h-4 w-4 accent-[#E9583A]" />
@@ -404,10 +404,10 @@ export function UsersPermissionsPage() {
                 </label>
               </fieldset>
 
-              <fieldset className="mt-6">
+              <fieldset className="mt-6 min-w-0">
                 <legend className="text-sm font-semibold text-[#35312D]">{t('书库权限')}</legend>
                 <p className="mt-1 text-xs leading-5 text-[#817A73]">{t('未选择任何范围时，该用户默认看不到书库内容。')}</p>
-                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[#E3DED8] px-3.5 py-3">
                     <input type="checkbox" checked={form.canViewManualImports} onChange={(event) => setForm({ ...form, canViewManualImports: event.target.checked })} className="mt-0.5 h-4 w-4 accent-[#E9583A]" />
                     <span>
@@ -420,7 +420,7 @@ export function UsersPermissionsPage() {
                       <input type="checkbox" checked={form.libraryIds.includes(folder.id)} onChange={() => toggleFolder(folder.id)} className="mt-0.5 h-4 w-4 accent-[#E9583A]" />
                       <span className="min-w-0">
                         <span data-i18n-skip className="block truncate text-sm font-medium text-[#35312D]">{folder.name}</span>
-                        <span data-i18n-skip className="mt-0.5 block truncate text-xs text-[#817A73]">{folder.rootPath}</span>
+                        <span data-i18n-skip title={folder.rootPath} className="mt-0.5 block truncate text-xs text-[#817A73]">{folder.rootPath}</span>
                       </span>
                     </label>
                   ))}

@@ -73,9 +73,9 @@ export function OpdsSettingsPanel() {
   return (
     <div className="max-w-[920px] space-y-4">
       <section aria-labelledby="opds-toggle-title" className="rounded-[20px] border border-[#E2DED8] bg-white p-5">
-        <div className="flex items-start justify-between gap-5">
+        <div className="flex items-start justify-between gap-2 sm:gap-5">
           <div className="flex min-w-0 gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FCE5DE] text-[#D94A2E]">
+            <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FCE5DE] sm:flex text-[#D94A2E]">
               <BookOpenText size={20} aria-hidden="true" />
             </div>
             <div>
