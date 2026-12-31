@@ -475,7 +475,12 @@ private fun ManagementPresentation(controller: BookManagementController, state: 
                                 Row { Checkbox(field in state.selectedFields, { session.setRecognizedField(field, it) }, enabled = state.operation == null)
                                     Column { Text(fieldLabel(field.field)); Text(stringResource(R.string.management_field_current, session.currentValue(field))); Text(stringResource(R.string.management_field_candidate, managementCandidateValue(candidate, field.field))) } }
                             } else Text(candidate.description.orEmpty())
-                            Button(onClick = { controller.perform { applyRecognition() } }, enabled = state.operation == null && (state.target?.kind == ManagementObject.Directory || state.selectedFields.isNotEmpty())) { Text(stringResource(R.string.management_apply)) }
+                            Button(
+                                onClick = { controller.perform { applyRecognition() } },
+                                enabled = state.operation == null && state.canApplyRecognition,
+                            ) {
+                                Text(stringResource(if (state.linkOnly) R.string.management_link_only else R.string.management_apply))
+                            }
                         }
                     }
                     else -> Unit

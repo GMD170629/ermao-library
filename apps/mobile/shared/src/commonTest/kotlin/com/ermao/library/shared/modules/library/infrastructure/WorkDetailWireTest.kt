@@ -26,6 +26,21 @@ class WorkDetailWireTest {
     }
 
     @Test
+    fun keepsBookAndResourceEntriesSeparateAndPreservesOpaqueIds() {
+        val response = BOOK_DETAIL_FIXTURE
+            .replace("\"title\":\"Book 1\",", """"title":"Book 1","externalEntries":[{"providerId":"douban","providerName":"豆瓣图书","externalId":"123","url":"https://book.douban.com/subject/123/"}],""")
+            .replace("\"title\":\"Resource 1\",", """"title":"Resource 1","externalEntries":[{"providerId":"audio","providerName":"Audio","externalId":"00-A/42","url":null}],""")
+        val result = decoder.decode(200, response, BookPayloadWire.serializer())
+        val book = assertIs<ApiResult.Success<BookPayloadWire>>(result).value.toDomain()
+        assertEquals("123", book.externalEntries.single().externalId)
+        assertEquals("https://book.douban.com/subject/123/", book.externalEntries.single().url)
+        val resourceEntry = book.resources.single().externalEntries.single()
+        assertEquals("audio", resourceEntry.providerId)
+        assertEquals("00-A/42", resourceEntry.externalId)
+        assertNull(resourceEntry.url)
+    }
+
+    @Test
     fun acceptsGenerationMetadataOnBooksAndNestedResources() {
         for (metadata in listOf(
             "\"generatedFields\":[],\"generationSource\":null,",

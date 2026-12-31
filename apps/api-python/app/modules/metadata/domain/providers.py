@@ -47,6 +47,7 @@ class ProviderManifest:
     default_priority: int
     enabled_by_default: bool = False
     automatic_rate_limit: AutomaticRateLimit | None = None
+    entry_url_template: str | None = None
 
 
 DOUBAN_DEFAULT_URL = "https://book.douban.com"
@@ -61,6 +62,7 @@ def douban_base_url(config: Mapping[str, object]) -> str:
 BUILTIN_MANIFESTS: tuple[ProviderManifest, ...] = (
     ProviderManifest(
         id="douban",
+        entry_url_template="https://book.douban.com/subject/{id}/",
         name="豆瓣图书",
         version="builtin",
         description="通过豆瓣读书网页获取图书信息。",
@@ -97,6 +99,7 @@ BUILTIN_MANIFESTS: tuple[ProviderManifest, ...] = (
     ),
     ProviderManifest(
         id="bangumi",
+        entry_url_template="https://bgm.tv/subject/{id}",
         name="Bangumi",
         version="builtin",
         description="通过 Bangumi 官方 API 获取条目与别名。",

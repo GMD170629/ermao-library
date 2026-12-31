@@ -47,6 +47,10 @@ data class HomeContent(
 
 @Immutable
 @Serializable
+data class ExternalEntryContent(val providerId: String, val providerName: String, val externalId: String, val url: String?)
+
+@Immutable
+@Serializable
 data class ResourceContent(
     val id: String,
     val sourceNodeId: String = "",
@@ -77,6 +81,7 @@ data class ResourceContent(
     val completed: Boolean = false,
     val readable: Boolean,
     val selected: Boolean,
+    val externalEntries: List<ExternalEntryContent> = emptyList(),
 ) {
     // Null means unstarted; zero retains a positive position below one percent.
     val hasReadingProgress: Boolean get() = progressPercent != null
@@ -139,6 +144,7 @@ data class BookDetailContent(
     val pendingResourceImportCount: Int = 0,
     val failedResourceImportCount: Int = 0,
     val failedFileImportCount: Int = 0,
+    val externalEntries: List<ExternalEntryContent> = emptyList(),
 ) {
     val continueResource: ResourceContent? get() = resources.firstOrNull { it.id == continueResourceId }
     val hasDescription: Boolean get() = !description.isNullOrBlank()

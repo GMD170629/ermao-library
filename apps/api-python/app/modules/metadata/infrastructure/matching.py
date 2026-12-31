@@ -1,31 +1,32 @@
 """Match bounded real source records, shared by manual and queued recognition."""
 
 import logging
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
 from app.contracts.bibliographic_identity import normalize_identity_part
-from app.contracts.metadata_identity import MetadataIdentity
+from app.contracts.metadata_identity import ExternalEntry, MetadataIdentity
 from app.core.exception_diagnostics import capture_exception, record_exception
 from app.core.i18n import configured_locale
 from app.modules.metadata.application.rate_limits import AutomaticMetadataRequestGate
+from app.modules.metadata.domain.providers import douban_base_url
 from app.modules.metadata.infrastructure.ai_client import (
     match_metadata,
     model_configured,
 )
 from app.modules.metadata.infrastructure.identity_context import identity_clues
-from app.services.metadata_provider_registry import metadata_provider_runtime_config
+from app.services.metadata_provider_registry import (
+    metadata_provider_registry,
+    metadata_provider_runtime_config,
+    provider_entry,
+    selected_provider_entries,
+)
 from app.services.organize_service import (
     choose_metadata_candidate,
-    douban_base_url,
-    douban_crawler_headers,
     external_metadata_cache_get,
     external_metadata_cache_put,
-    fetch_douban_subject,
-    normalize_douban_candidate,
 )
 
 
@@ -45,6 +46,25 @@ class MetadataMatch:
     identity: MetadataIdentity | None
     primary_candidate_id: str | None = None
     related_candidate_ids: tuple[str, ...] = ()
+
+    def external_entries(
+        self, candidates: Sequence[Mapping[str, object]]
+    ) -> tuple[ExternalEntry, ...]:
+        """Retain only selected records, in primary/related order, never AI guesses."""
+        if not self.primary_candidate_id or (self.identity and self.identity.needs_review):
+            return ()
+        indexed = {candidate_key(item): item for item in candidates}
+        primary = indexed.get(self.primary_candidate_id)
+        if primary is None:
+            return ()
+        return selected_provider_entries(
+            str(primary["source"]),
+            self.primary_candidate_id,
+            (
+                (str(indexed[key]["source"]), str(indexed[key]["id"]))
+                for key in self.related_candidate_ids if key in indexed
+            ),
+        )
 
     def application_candidate(
         self, candidates: Sequence[Mapping[str, object]]
@@ -73,6 +93,41 @@ class MetadataMatch:
         return applied
 
 
+def load_entry_details(
+    db: Session,
+    entry: ExternalEntry,
+    automatic_request_gate: AutomaticMetadataRequestGate | None = None,
+) -> dict[str, object] | None:
+    """Look up a confirmed ID. Disabled or search-only providers are skipped."""
+    source, identifier = entry.provider_id, entry.external_id
+    if provider_entry(source, identifier) is None:
+        return None
+    plugin = metadata_provider_registry().require(source)
+    lookup = getattr(plugin, "lookup", None)
+    config = metadata_provider_runtime_config(db, source)
+    if not callable(lookup) or config is None:
+        return None
+    base_url = douban_base_url(config) if source == "douban" else config.get("baseUrl", "")
+    cache_key = f"subject-detail:{base_url}:{identifier}"
+    cached = external_metadata_cache_get(db, source, cache_key)
+    db.close()
+    if cached:
+        records = cached.get("candidates", [])
+        if records and records[0].get("id") == identifier and records[0].get("_detailFetched") is True:
+            return dict(records[0])
+    fetched = lookup(identifier, config=config, automatic_request_gate=automatic_request_gate)
+    if not fetched or fetched.get("id") is None or str(fetched["id"]) != identifier:
+        raise ValueError(f"{source.upper()}_SUBJECT_DETAIL_UNAVAILABLE")
+    normalized = {key: value for key, value in fetched.items() if value not in (None, "", [])}
+    normalized.update(id=identifier, source=source, _detailFetched=True)
+    try:
+        external_metadata_cache_put(db, source, cache_key, {"candidates": [normalized]})
+    except Exception as error:  # noqa: BLE001 - cache failure must not lose fetched fields.
+        capture_exception(error, persist=False)
+        record_exception(logging.getLogger(__name__), "metadata.subject_detail_cache_failed", error)
+    return normalized
+
+
 def prepare_matched_metadata(
     db: Session,
     match: MetadataMatch,
@@ -90,41 +145,14 @@ def prepare_matched_metadata(
         if item.get("source") != "douban" or item.get("_detailFetched") is True:
             return item
         try:
-            identifier = str(item["id"])
-            if not re.fullmatch(r"[0-9]{1,20}", identifier):
-                raise ValueError("DOUBAN_INVALID_SUBJECT_ID")
-            config = metadata_provider_runtime_config(db, "douban")
-            if config is None:
-                return item
-            base_url = douban_base_url(config)
-            cache_key = f"subject-detail:{base_url}:{identifier}"
-            cached = external_metadata_cache_get(db, "douban", cache_key)
-            db.close()
-            if cached:
-                records = cached.get("candidates", [])
-                if records and records[0].get("id") == identifier and records[0].get("_detailFetched") is True:
-                    return {**item, **records[0]}
-            # Never use a model/raw URL; the configured source and validated ID own it.
-            fetched = fetch_douban_subject(
-                base_url, f"/subject/{identifier}/", douban_crawler_headers(config),
-                {"id": identifier, "confidence": item.get("confidence", 0)},
-                automatic_request_gate=automatic_request_gate,
+            fetched = load_entry_details(
+                db, ExternalEntry("douban", str(item["id"])), automatic_request_gate
             )
-            if not fetched or str(fetched.get("id")) != identifier:
-                raise ValueError("DOUBAN_SUBJECT_DETAIL_UNAVAILABLE")
-            normalized = normalize_douban_candidate(fetched)
-            normalized = {key: value for key, value in normalized.items() if value not in (None, "", [])}
-            normalized["_detailFetched"] = True
+            return {**item, **fetched} if fetched else item
         except Exception as error:  # noqa: BLE001 - optional detail preserves the search record.
             capture_exception(error, persist=False)
             record_exception(logging.getLogger(__name__), "metadata.subject_detail_failed", error)
             return {**item, "sourceIssues": ["douban:detail_failed"]}
-        try:
-            external_metadata_cache_put(db, "douban", cache_key, {"candidates": [normalized]})
-        except Exception as error:  # noqa: BLE001 - cache failure must not lose fetched fields.
-            capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "metadata.subject_detail_cache_failed", error)
-        return {**item, **normalized}
 
     indexed[match.primary_candidate_id or ""] = detail(primary)
     fields = ("description", "tags", "coverUrl")
@@ -136,7 +164,7 @@ def prepare_matched_metadata(
         related = indexed.get(key)
         if related is None:
             continue
-        # Fetch only gaps this parser can provide; tags come from the search record.
+        # Use tags from the search response without fetching another detail page just for tags.
         if any(not applied.get(field) and not related.get(field) for field in ("description", "coverUrl")):
             indexed[key] = detail(related)
         related_keys.append(key)

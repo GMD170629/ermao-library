@@ -34,6 +34,7 @@ data class Resource(
     val hidden: Boolean,
     val completed: Boolean,
     val assets: List<Asset>,
+    val externalEntries: List<ExternalEntry> = emptyList(),
 )
 
 data class Asset(

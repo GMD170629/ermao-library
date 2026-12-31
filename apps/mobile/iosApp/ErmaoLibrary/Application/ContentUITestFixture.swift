@@ -485,7 +485,7 @@ private final class FixtureWorkManagementRepository: NSObject, ErmaoShared.WorkM
     func saveBookFields(context: BookManagementContext, bookId: String, draft: BookMetadataDraft) async throws -> any WorkManagementResult { readOnly }
     func saveResourceFields(context: BookManagementContext, bookId: String, resourceId: String, fields: [ManagementFieldValue]) async throws -> any WorkManagementResult { readOnly }
     func saveSourcePresentation(context: BookManagementContext, bookId: String, sourceNodeId: String, title: String, description: String) async throws -> any WorkManagementResult { readOnly }
-    func searchMetadata(context: BookManagementContext, bookId: String, sourceNodeId: String, providerId: String, query: String) async throws -> any WorkManagementResult { readOnly }
+    func searchMetadata(context: BookManagementContext, target: ManagementTarget, sourceNodeId: String, providerId: String, query: String) async throws -> any WorkManagementResult { readOnly }
     func sendToKindle(context: BookManagementContext, bookId: String, assetId: String) async throws -> any WorkManagementResult { readOnly }
     func setBookReadingStatus(context: BookManagementContext, bookId: String, status: ManagedReadingStatus) async throws -> any WorkManagementResult { readOnly }
     func setReadingStatus(context: BookManagementContext, resourceId: String, status: ManagedReadingStatus) async throws -> any WorkManagementResult { readOnly }

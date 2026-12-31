@@ -69,6 +69,14 @@ data class ManagementSessionState(
 ) {
     val presentation: ManagementPresentation get() = phase.presentation
 
+    val linkOnly: Boolean
+        get() = target?.kind != ManagementObject.Directory && selectedFields.isEmpty() &&
+            !selectedCandidate?.externalEntries.isNullOrEmpty()
+
+    val canApplyRecognition: Boolean
+        get() = selectedCandidate != null && target != null &&
+            (target.kind == ManagementObject.Directory || selectedFields.isNotEmpty() || linkOnly)
+
     val feedbackKind: OperationFeedbackKind
         get() = when (notice) {
             "refreshFailed", "metadataPartial" -> OperationFeedbackKind.PartialSuccess
@@ -250,11 +258,12 @@ class BookManagementSession(
         if (!recognitionAvailable()) return@runOperation
         val target = current.target ?: return@runOperation
         if (current.providerId.isBlank() || current.query.isBlank()) return@runOperation
-        when (val result = repository.searchMetadata(context, target.bookId, sourceNodeId(), current.providerId, current.query)) {
+        when (val result = repository.searchMetadata(context, target, sourceNodeId(), current.providerId, current.query)) {
             is WorkManagementResult.Failure -> fail(token, result)
             is WorkManagementResult.Content -> if (token == generation) {
                 mutableState.value = current.copy(candidates = result.value.candidates, selectedCandidate = null, selectedFields = emptyList())
-                val candidate = result.value.candidates.firstOrNull()
+                val candidate = result.value.candidates.firstOrNull { it.id == result.value.selectedId }
+                    ?: result.value.candidates.firstOrNull()
                 if (candidate != null) mutableState.value = current.copy(selectedCandidate = candidate,
                     selectedFields = recognitionFields.filter { candidateValue(candidate, it.field).let { value -> value.isNotBlank() && !sameRecognizedValue(it.field, value, currentValue(it)) } })
             }
@@ -307,7 +316,7 @@ class BookManagementSession(
                 candidate.title?.trim()?.ifBlank { null } ?: target.title,
                 candidate.description?.trim()?.ifBlank { null } ?: current.snapshot?.directory?.description.orEmpty()))) complete(token, target, "saved")
         } else {
-            if (current.selectedFields.isEmpty()) return@runOperation
+            if (!current.canApplyRecognition) return@runOperation
             when (val result = repository.applyRecognizedFields(context, target, candidate, current.selectedFields)) {
                 is WorkManagementResult.Failure -> fail(token, result)
                 is WorkManagementResult.Content -> if (token == generation) {

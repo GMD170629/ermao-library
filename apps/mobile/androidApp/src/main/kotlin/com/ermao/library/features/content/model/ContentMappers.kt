@@ -6,6 +6,7 @@ import com.ermao.library.shared.modules.library.HomeSection
 import com.ermao.library.shared.modules.library.HomeSnapshot
 import com.ermao.library.shared.modules.library.domain.BookDetailSummary
 import com.ermao.library.shared.modules.library.domain.BookSummary
+import com.ermao.library.shared.modules.library.domain.ExternalEntry
 import com.ermao.library.shared.modules.library.domain.Resource
 import java.time.Instant
 
@@ -93,13 +94,17 @@ fun BookDetailSummary.toUiContent(): BookDetailContent {
         metadataPending = metadataPending,
         metadataState = metadataState,
         metadataOnlineState = metadataOnlineState,
+        externalEntries = externalEntries.map(ExternalEntry::toUiContent),
         pendingResourceImportCount = pendingResourceImportCount,
         failedResourceImportCount = failedResourceImportCount,
         failedFileImportCount = failedFileImportCount,
     )
 }
 
+private fun ExternalEntry.toUiContent() = ExternalEntryContent(providerId, providerName, externalId, url)
+
 fun Resource.toUiContent(selected: Boolean = false): ResourceContent = ResourceContent(
+    externalEntries = externalEntries.map(ExternalEntry::toUiContent),
     id = id,
     sourceNodeId = sourceNodeId,
     title = title,

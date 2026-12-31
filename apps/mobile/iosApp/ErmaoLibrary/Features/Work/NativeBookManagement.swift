@@ -1007,8 +1007,16 @@ private struct NativeManagementSheet: View {
                         }.disabled(store.running)
                     }
                 }
-                Button("management.applyMetadata") { store.run { try await session.applyRecognition() } }
-                    .disabled(store.running || (state.target?.kind != .directory && state.selectedFields.isEmpty))
+                Button {
+                    store.run { try await session.applyRecognition() }
+                } label: {
+                    if state.linkOnly {
+                        Text("management.linkOnly")
+                    } else {
+                        Text("management.applyMetadata")
+                    }
+                }
+                .disabled(store.running || !state.canApplyRecognition)
             }
         }
     }

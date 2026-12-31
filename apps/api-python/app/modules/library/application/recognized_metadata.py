@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Literal, NotRequired, Protocol, TypedDict
 
 from app.contracts.diagnostics import FailureDiagnostics
+from app.contracts.metadata_identity import ExternalEntry
 from app.core.exception_diagnostics import capture_exception
 from app.modules.library.application.resource_commands import LibraryActor
 
@@ -94,6 +95,7 @@ class RecognizedMetadataCandidate:
     abridged: bool | None = None
     resource_index: float | None = None
     cover_url: str | None = None
+    external_entries: tuple[ExternalEntry, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,6 +171,7 @@ class RecognizedMetadataPort(Protocol):
         tags: tuple[str, ...] | None,
         now: datetime,
         generated_fields: tuple[str, ...] = (),
+        external_entries: tuple[ExternalEntry, ...] = (),
     ) -> None: ...
 
 
@@ -414,9 +417,10 @@ class ApplyRecognizedMetadata:
     ) -> ApplyRecognizedMetadataResult:
         if not command.actor.can_manage_system:
             raise RecognizedMetadataAuthorizationError
-        if not command.fields or len(set(command.fields)) != len(command.fields):
+        entries = command.candidate.external_entries
+        if (not command.fields and not entries) or len(set(command.fields)) != len(command.fields):
             raise InvalidRecognizedMetadataError(
-                "metadata fields are empty or repeated"
+                "a confirmed entry or distinct metadata fields are required"
             )
         allowed = (
             BOOK_SCOPE_FIELDS
@@ -491,7 +495,8 @@ class ApplyRecognizedMetadata:
             self._unit_of_work.rollback()
             raise
 
-        if book_changes or resource_changes or next_tags is not None:
+        link_only = not command.fields and bool(entries)
+        if book_changes or resource_changes or next_tags is not None or (cover_field and entries) or link_only:
             try:
                 self._port.apply_changes(
                     book_id=command.book_id,
@@ -500,7 +505,8 @@ class ApplyRecognizedMetadata:
                     resource_changes=resource_changes,
                     tags=next_tags,
                     now=command.now,
-                    **({"generated_fields": command.candidate.generated_fields} if command.candidate.generated_fields else {}),
+                    external_entries=entries,
+                    generated_fields=command.candidate.generated_fields,
                 )
                 self._unit_of_work.commit()
             except Exception as _caught_error:

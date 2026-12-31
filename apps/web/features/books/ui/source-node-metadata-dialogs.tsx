@@ -11,6 +11,7 @@ import type { BookView } from '../../../types/book';
 import { manualMetadataProviders } from '../application/manual-metadata';
 import { applyRecognizedMetadata, searchSourceNodeMetadata, updateSourceNodeMetadata, updateSourceNodePresentation } from '../api/client';
 import type { BookContentEntry, SourceNodeMetadataCandidate } from '../model/book-contents';
+import { onlyGeneratedFields, type RecognizedMetadataField } from '../model/recognized-metadata';
 
 type SharedProps = Readonly<{
   bookId: string;
@@ -163,17 +164,21 @@ export function SourceNodeMetadataRecognitionDialog({ bookId, bookSourceNodeId, 
     setBusy(true);
     try {
       const resolved = candidate.id === selectedMetadata?.id && candidate.source === selectedMetadata.source ? selectedMetadata
-        : candidate.source === 'douban' || candidate.source === 'bangumi'
+        : candidate.source !== 'ai'
           ? (await searchSourceNodeMetadata(bookId, entry.sourceNodeId, providerId, query.trim(), controller.signal, candidate, target)).selectedMetadata ?? candidate
           : candidate;
       if (controller.signal.aborted) return;
-      if (resolved.generatedFields?.length) {
-        const isBook = target?.scope === "book";
-        const result = await applyRecognizedMetadata(bookId, {
-          scope: isBook ? 'book' : 'resource', resourceId: isBook ? null : entry.resourceId,
-          candidate: resolved, fields: [isBook ? 'book.title' : 'resource.title', ...(resolved.description ? [isBook ? 'book.description' as const : 'resource.description' as const] : [])]
-        }, controller.signal);
-        if (!result.appliedFields.length) throw new Error(t('生成字段未应用：目标已变化或已有内容。'));
+      let linkOnly = false;
+      if (target) {
+        const fields: RecognizedMetadataField[] = [];
+        if (resolved.title?.trim()) fields.push(`${target.scope}.title`);
+        if (resolved.description?.trim()) fields.push(`${target.scope}.description`);
+        linkOnly = !fields.length && Boolean(resolved.externalEntries?.length);
+        if (!fields.length && !linkOnly) throw new Error(t('此条目没有书名或简介，请选择其他条目。'));
+        const result = await applyRecognizedMetadata(bookId, { ...target, candidate: resolved, fields }, controller.signal);
+        if (!result.appliedFields.length && onlyGeneratedFields(resolved, fields)) {
+          throw new Error(t('生成字段未应用：目标已变化或已有内容。'));
+        }
       } else {
         await updateSourceNodeMetadata(bookId, entry.sourceNodeId, {
           title: resolved.title?.trim() || entry.title,
@@ -181,7 +186,7 @@ export function SourceNodeMetadataRecognitionDialog({ bookId, bookSourceNodeId, 
         });
       }
       await onSaved();
-      feedback.success(t('识别结果已应用到来源目录'));
+      feedback.success(linkOnly ? t('已关联外部条目') : target ? t('已应用所选字段') : t('识别结果已应用到来源目录'));
       onClose();
     } catch (reason) {
       if (!controller.signal.aborted) feedback.error(reason instanceof Error ? reason.message : t('操作失败'));

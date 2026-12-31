@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -77,9 +78,13 @@ def test_provider_queries_remain_readable_while_another_writer_holds_lock(
         regular_engine.dispose()
 
 
+@pytest.mark.parametrize("same_millisecond", [False, True])
 def test_provider_network_test_runs_after_the_read_transaction_is_closed(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch, same_millisecond: bool
 ) -> None:
+    if same_millisecond:
+        instant = datetime.now(UTC)
+        monkeypatch.setattr("app.services.metadata_provider_registry._now", lambda: instant)
     settings = Settings(storage_root=str(tmp_path / "storage"))
     engine = create_sqlite_engine(settings.database_path)
     bootstrap_database(engine, settings)

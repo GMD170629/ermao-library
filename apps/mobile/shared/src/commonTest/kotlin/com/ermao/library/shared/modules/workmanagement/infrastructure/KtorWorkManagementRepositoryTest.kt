@@ -19,6 +19,7 @@ import com.ermao.library.shared.modules.workmanagement.domain.ManagementSnapshot
 import com.ermao.library.shared.modules.workmanagement.domain.RecognizedField
 import com.ermao.library.shared.modules.workmanagement.domain.MetadataApplyOutcome
 import com.ermao.library.shared.modules.workmanagement.domain.MetadataCandidate
+import com.ermao.library.shared.modules.workmanagement.domain.MetadataEntryRef
 import com.ermao.library.shared.modules.workmanagement.domain.BookManagementContext
 import com.ermao.library.shared.modules.workmanagement.domain.BookMetadataDraft
 import com.ermao.library.shared.modules.workmanagement.domain.BookMutationOutcome
@@ -168,14 +169,46 @@ class KtorWorkManagementRepositoryTest {
         val harness = Harness(METADATA_SEARCH_RESPONSE)
 
         val result = assertIs<WorkManagementResult.Content<*>>(
-            harness.repository.searchMetadata(context, "book-1", "source-1", "openlibrary", "Book"),
+            harness.repository.searchMetadata(context,
+                ManagementTarget(ManagementObject.Book, "book-1", "book-1", "Title"), "source-1", "openlibrary", " Book "),
         ).value
 
         val request = harness.requests[0]
         assertEquals("POST", request.method)
         assertEquals("/base/api/books/book-1/source-nodes/source-1/metadata/search", request.path)
         assertTrue(request.body.contains("\"providerId\":\"openlibrary\""))
-        assertEquals("Candidate", (result as com.ermao.library.shared.modules.workmanagement.domain.MetadataSearchResult).candidates.single().title)
+        assertTrue(request.body.contains("\"manualQuery\":true"))
+        assertTrue(request.body.contains("\"query\":\"Book\""))
+        assertTrue(request.body.contains("\"scope\":\"book\""))
+        assertFalse(request.body.contains("\"resourceId\""))
+        val search = result as com.ermao.library.shared.modules.workmanagement.domain.MetadataSearchResult
+        assertEquals("candidate", search.selectedId)
+        val candidate = search.candidates.single()
+        assertEquals("Candidate", candidate.title)
+        assertEquals("Detail", candidate.description)
+        assertEquals(listOf(MetadataEntryRef("audio", "00-A/42")), candidate.externalEntries)
+    }
+
+    @Test
+    fun resourceSearchKeepsTargetAndGeneratedFieldRevisionThroughApply() = runBlocking {
+        val harness = Harness(METADATA_SEARCH_RESPONSE,
+            """{"ok":true,"data":{"appliedFields":["resource.description"],"skippedFields":[],"coverStatus":"notSelected"}}""")
+        val target = ManagementTarget(ManagementObject.Resource, "book-1", "resource-2", "Volume")
+        val search = assertIs<WorkManagementResult.Content<com.ermao.library.shared.modules.workmanagement.domain.MetadataSearchResult>>(
+            harness.repository.searchMetadata(context, target, "source-1", "openlibrary", "Volume")
+        ).value
+        val request = harness.requests.single()
+        assertTrue(request.body.contains("\"scope\":\"resource\""))
+        assertTrue(request.body.contains("\"resourceId\":\"resource-2\""))
+        assertTrue(request.body.contains("\"manualQuery\":true"))
+        val candidate = search.candidates.single()
+        assertIs<WorkManagementResult.Content<MetadataApplyOutcome>>(harness.repository.applyRecognizedFields(
+            context, target, candidate, listOf(RecognizedField(ManagementObject.Resource, ManagementField.Description))))
+        val body = harness.requests.last().body
+        assertTrue(body.contains("\"externalId\":\"00-A/42\""))
+        assertTrue(body.contains("\"description\":\"Detail\""))
+        assertTrue(body.contains("\"generatedFields\":[\"description\"]"))
+        assertTrue(body.contains("\"generationRevision\":\"rev-1\""))
     }
 
     @Test
@@ -321,7 +354,8 @@ class KtorWorkManagementRepositoryTest {
     fun recognitionUsesFullApplyContractAndRetainsPartialResult() = runBlocking {
         val harness = Harness("""{"ok":true,"data":{"appliedFields":["book.author"],"skippedFields":["resource.cover"],"coverStatus":"failed"}}""")
         val candidate = MetadataCandidate("candidate", "provider", "Title", "Author", null, listOf("tag"), null,
-            null, null, null, null, "https://covers.example/cover.jpg", 0.9, identifier = "abc", narrator = "Narrator", abridged = false)
+            null, null, null, null, "https://covers.example/cover.jpg", 0.9, identifier = "abc", narrator = "Narrator", abridged = false,
+            externalEntries = listOf(MetadataEntryRef("audio", "00-A/42")))
         val outcome = assertIs<WorkManagementResult.Content<MetadataApplyOutcome>>(harness.repository.applyRecognizedFields(context,
             ManagementTarget(ManagementObject.Resource, "book-1", "resource-2", "卷二"), candidate,
             listOf(RecognizedField(ManagementObject.Book, ManagementField.Author), RecognizedField(ManagementObject.Resource, ManagementField.Cover)))).value
@@ -330,6 +364,7 @@ class KtorWorkManagementRepositoryTest {
         assertEquals("POST", request.method)
         assertTrue(request.body.contains("\"resourceId\":\"resource-2\""))
         assertTrue(request.body.contains("\"abridged\":false"))
+        assertTrue(request.body.contains("\"externalEntries\":[{\"providerId\":\"audio\",\"externalId\":\"00-A/42\"}]"))
         assertEquals(listOf("book.author"), outcome.appliedFields)
         assertEquals(listOf("resource.cover"), outcome.skippedFields)
         assertEquals("failed", outcome.coverStatus)
@@ -417,7 +452,7 @@ class KtorWorkManagementRepositoryTest {
         const val RESOURCE_RESPONSE = """{"ok":true,"data":{"resource":{"id":"resource-1","bookId":"book-1"}}}"""
         const val RESOURCE_COVER_RESPONSE = """{"ok":true,"data":{"resource":{"id":"resource-1","bookId":"book-1","coverUrl":"/api/resources/resource-1/cover"}}}"""
         const val MISMATCHED_RESOURCE_COVER_RESPONSE = """{"ok":true,"data":{"resource":{"id":"resource-2","bookId":"book-1","coverUrl":"/api/resources/resource-2/cover"}}}"""
-        const val METADATA_SEARCH_RESPONSE = """{"ok":true,"data":{"sourceNodeId":"source-1","providerId":"openlibrary","query":"Book","message":null,"candidates":[{"id":"candidate","source":"openlibrary","title":"Candidate","description":null,"coverUrl":null,"confidence":0.9}]}}"""
+        const val METADATA_SEARCH_RESPONSE = """{"ok":true,"data":{"sourceNodeId":"source-1","providerId":"openlibrary","query":"Book","message":null,"selectedMetadata":{"id":"candidate","source":"openlibrary","description":"Detail","generatedFields":["description"],"generationRevision":"rev-1","externalEntries":[{"providerId":"audio","externalId":"00-A/42"}]},"candidates":[{"id":"candidate","source":"openlibrary","title":"Candidate","description":null,"coverUrl":null,"confidence":0.9}]}}"""
         const val KINDLE_RESPONSE = """{"ok":true,"data":{"alreadyQueued":true}}"""
         const val DELETE_RESPONSE = """{"ok":true,"data":{"deletedBookIds":["book-1"]}}"""
     }

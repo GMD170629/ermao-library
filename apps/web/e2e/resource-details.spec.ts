@@ -215,6 +215,56 @@ test('directory-anchored audiobook resources open directly without a folder dril
 });
 
 
+test('linking only keeps book fields and displays book and resource entries after reload', async ({ page }) => {
+  const entry = { providerId: 'douban', externalId: '12345' };
+  const url = 'https://book.douban.com/subject/12345/';
+  const candidate = { id: 'douban:12345', source: 'douban', title: '道诡异仙', author: '狐尾的笔', externalEntries: [entry] };
+  const searches: unknown[] = [];
+  const writes: unknown[] = [];
+  await page.route(/\/api\/books\/book-1(?:\?|$)/, route => route.fulfill({ json: { ok: true, data: { book: {
+    id: 'book-1', sourceNodeId: 'book-node', title: candidate.title, author: candidate.author,
+    externalEntries: writes.length ? [{ ...entry, providerName: '豆瓣图书', url }] : [],
+    resources: [{ ...epubResource, externalEntries: [
+      { providerId: 'audio', externalId: '00-A/42', providerName: 'Audio', url: null }
+    ] }]
+  } } } }));
+  await page.route('**/api/metadata/providers', route => route.fulfill({ json: { ok: true, data: {
+    providers: [{ id: 'douban', name: '豆瓣', enabled: true, priority: 1 }]
+  } } }));
+  await page.route('**/metadata/search', route => {
+    searches.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true, data: {
+      query: candidate.title, selectedId: candidate.id, selectedMetadata: candidate,
+      preferLocalMetadata: true, candidates: [candidate]
+    } } });
+  });
+  await page.route('**/metadata/apply', route => {
+    writes.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true, data: { appliedFields: [], skippedFields: [], coverStatus: 'notSelected' } } });
+  });
+  await page.goto('/books/book-1');
+  const resourceEntries = page.getByRole('list', { name: '资源条目' });
+  const bookEntries = page.getByRole('list', { name: '外部条目' });
+  await expect(resourceEntries).toContainText('Audio 00-A/42');
+  await expect(resourceEntries.getByRole('link')).toHaveCount(0);
+  await expect(bookEntries).toHaveCount(0);
+  await page.getByRole('button', { name: '管理图书 道诡异仙' }).click();
+  await page.getByRole('menuitem', { name: '识别', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '元数据识别', exact: true });
+  await dialog.getByRole('button', { name: '搜索', exact: true }).click();
+  await dialog.getByRole('button', { name: '仅关联条目' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(writes).toEqual([expect.objectContaining({
+    scope: 'book', resourceId: null, fields: [], candidate: expect.objectContaining({ externalEntries: [entry] })
+  })]);
+  const link = bookEntries.getByRole('link', { name: '豆瓣图书 12345' });
+  await expect(link).toHaveAttribute('href', url);
+  await page.reload();
+  await expect(link).toHaveAttribute('href', url);
+  await expect(resourceEntries).toContainText('Audio 00-A/42');
+  expect(searches).toHaveLength(1);
+});
+
 test('manual lookup applies selected corrections without the AI analysis panel', async ({ page }) => {
   let saved = false;
   let detailReads = 0;

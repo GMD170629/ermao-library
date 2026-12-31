@@ -153,6 +153,7 @@ class OrganizeJobListBook(HttpContractModel):
     id: str
     title: str
     author: str
+    cover_url: str = Field(alias="coverUrl")
 
 
 class OrganizeJobListItem(HttpContractModel):

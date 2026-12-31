@@ -43,7 +43,15 @@ export type ResourceAssetView = Readonly<{
   downloadUrl: string;
 }>;
 
+export type ExternalEntry = Readonly<{
+  providerId: string;
+  externalId: string;
+  providerName: string;
+  url: string | null;
+}>;
+
 export type ReadableResourceView = Readonly<{
+  externalEntries?: readonly ExternalEntry[];
   id: string;
   bookId: string;
   sourceNodeId: string;
@@ -79,6 +87,7 @@ export type ReadableResourceView = Readonly<{
 }>;
 
 export type BookView = Readonly<{
+  externalEntries?: readonly ExternalEntry[];
   id: string;
   sourceNodeId: string;
   title: string;

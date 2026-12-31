@@ -33,6 +33,7 @@ export type BookContentsPage = Readonly<{
 }>;
 
 export type SourceNodeMetadataCandidate = Readonly<{
+  externalEntries?: ReadonlyArray<{ providerId: string; externalId: string }>;
   generatedFields?: string[];
   sourceIssues?: string[];
   generationSource?: "AI_GENERATED" | null;

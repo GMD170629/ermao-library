@@ -264,6 +264,7 @@ def _book_record(
         "author": metadata.author if metadata else None,
         "description": metadata.description if metadata else None,
         "generatedFields": sorted(set(json.loads(metadata.generated_fields or "[]")) - set(json.loads(metadata.protected_fields or "[]"))) if metadata else [],
+        "externalEntries": metadata.external_entries if metadata else [],
         "seriesName": metadata.series_name if metadata else None,
         "seriesIndex": metadata.series_index if metadata else None,
         "tags": list(tags),

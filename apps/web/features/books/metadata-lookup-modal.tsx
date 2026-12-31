@@ -27,6 +27,7 @@ import {
   currentMetadataValue,
   defaultRecognizedMetadataFields,
   hasMetadataValue,
+  onlyGeneratedFields,
   recognizedMetadataFields,
   type MetadataTargetScope,
   type RecognizedMetadataField
@@ -113,6 +114,7 @@ export function MetadataLookupModal({ book, currentResourceId, fixedScope = null
   const applyControllerRef = useRef<AbortController | null>(null);
 
   const selected = useMemo(() => selectedMetadata?.id === selectedId ? selectedMetadata : candidateDetails[selectedId] ?? candidates.find((candidate) => candidate.id === selectedId) ?? null, [candidates, selectedId, selectedMetadata, candidateDetails]);
+  const linkOnly = selectedFields.length === 0 && Boolean(selected?.externalEntries?.length);
   const options = useMemo(() => providers.map((provider) => ({
     value: provider.id,
     label: provider.name,
@@ -249,16 +251,17 @@ export function MetadataLookupModal({ book, currentResourceId, fixedScope = null
         fields: selectedFields
       }, controller.signal);
       if (controller.signal.aborted) return;
-      if (selected.generatedFields?.length && result.appliedFields.length === 0) {
+      if (result.coverStatus === 'failed' && result.appliedFields.length === 0) {
+        setError(i18nAttribute('封面更新失败，请稍后重试'));
+        await onApplied();
+        return;
+      }
+      if (result.appliedFields.length === 0 && onlyGeneratedFields(selected, selectedFields)) {
         setError(i18nAttribute('生成字段未应用：目标已变化或已有内容。'));
         return;
       }
-      if (result.coverStatus === 'failed' && result.appliedFields.length === 0) {
-        setError(i18nAttribute('封面更新失败，请稍后重试'));
-        return;
-      }
       if (result.coverStatus === 'failed') feedback.info(i18nAttribute('其他字段已应用，封面更新失败'));
-      else feedback.success(i18nAttribute('已应用所选字段'));
+      else feedback.success(i18nAttribute(linkOnly ? '已关联外部条目' : '已应用所选字段'));
       await completeMetadataApply({ close: onClose, refresh: onApplied });
     } catch (reason) {
       if (controller.signal.aborted) return;
@@ -430,7 +433,9 @@ export function MetadataLookupModal({ book, currentResourceId, fixedScope = null
 
         <div className="flex flex-col gap-2 px-5 py-4 sm:flex-row sm:justify-end">
           <Button variant="secondary" onClick={onClose}><I18nText>取消</I18nText></Button>
-          <Button disabled={busy || !selected || selectedFields.length === 0 || (scope === 'resource' && !targetResource)} icon={CheckCircle2} onClick={() => void applySelected()}><I18nText>应用所选字段</I18nText></Button>
+          <Button disabled={busy || !selected || (!linkOnly && selectedFields.length === 0) || (scope === 'resource' && !targetResource)} icon={CheckCircle2} onClick={() => void applySelected()}>
+            {linkOnly ? <I18nText>仅关联条目</I18nText> : <I18nText>应用所选字段</I18nText>}
+          </Button>
         </div>
       </div>
 

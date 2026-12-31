@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.bootstrap.outbound_http import outbound_opener as build_opener
+from app.contracts.metadata_identity import ExternalEntry
 from app.core.authorization import (
     AuthorizationContext,
     book_visibility_predicate,
@@ -168,6 +169,7 @@ class SqlAlchemyRecognizedMetadata(RecognizedMetadataPort, RecognizedCoverMetada
         tags: tuple[str, ...] | None,
         now: datetime,
         generated_fields: tuple[str, ...] = (),
+        external_entries: tuple[ExternalEntry, ...] = (),
     ) -> None:
         metadata = self._db.get(LibraryBookMetadata, book_id)
         if metadata is None:
@@ -188,7 +190,8 @@ class SqlAlchemyRecognizedMetadata(RecognizedMetadataPort, RecognizedCoverMetada
             )
         metadata.updated_at = now
 
-        if resource_changes:
+        target: LibraryBookMetadata | LibraryReadableResourceMetadata = metadata
+        if resource_changes or (external_entries and resource_id is not None):
             if resource_id is None:
                 raise LookupError("resourceId")
             resource_metadata = self._db.get(
@@ -205,6 +208,14 @@ class SqlAlchemyRecognizedMetadata(RecognizedMetadataPort, RecognizedCoverMetada
             for field, value in resource_changes.items():
                 setattr(resource_metadata, field, value)
             resource_metadata.updated_at = now
+            target = resource_metadata
+
+        if external_entries:
+            replaced = {entry.provider_id for entry in external_entries}
+            target.external_entries = [
+                *(entry.payload() for entry in external_entries),
+                *(old for old in target.external_entries if old["providerId"] not in replaced),
+            ]
 
         facet_fields_changed = bool(
             {"author", "series_name"}.intersection(book_changes)

@@ -62,8 +62,10 @@ from app.services.metadata_file_writeback import (
 )
 from app.services.metadata_provider_registry import (
     enabled_metadata_provider_ids,
+    external_entry_views,
     recognize_metadata_identity,
     search_with_metadata_provider,
+    selected_provider_entries,
 )
 from app.services.organize_service import choose_metadata_candidate
 
@@ -102,6 +104,7 @@ __all__ = [
     "choose_metadata_candidate",
     "cover_media_type",
     "enabled_metadata_provider_ids",
+    "external_entry_views",
     "load_metadata_writeback_projection",
     "match_filename_template",
     "metadata_from_source_name",
@@ -113,6 +116,7 @@ __all__ = [
     "recognize_metadata_identity",
     "resolve_local_metadata",
     "search_with_metadata_provider",
+    "selected_provider_entries",
     "serialize_opf_metadata",
     "validate_filename_template",
 ]

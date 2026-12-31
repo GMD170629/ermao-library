@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 
 import pytest
 from sqlalchemy import select, update
@@ -221,6 +222,257 @@ def test_cancelled_lookup_cannot_be_reopened_by_a_stale_worker(db_session) -> No
         db_session.scalar(select(OrganizeJob.id).where(OrganizeJob.book_id == book.id))
         is None
     )
+
+
+def test_cover_download_failure_keeps_other_fields_and_fails_job(
+    db_session, test_settings, monkeypatch
+):
+    book, resource = _seed_lookup_graph(db_session)
+    job = OrganizeJob(
+        book_id=book.id, trigger="SCHEDULE", status="LOOKUP_PENDING", issue_codes="[]"
+    )
+    db_session.add(job)
+    db_session.flush()
+    task = _lookup_task(db_session, book, resource, status="RUNNING")
+    task.organize_job_id = job.id
+    task.provider_order = '["bangumi"]'
+    db_session.commit()
+    candidate = {
+        "id": "1", "title": "黑暗坡食人树", "author": "岛田庄司",
+        "description": "远程简介", "coverUrl": "https://example.test/cover.jpg",
+    }
+
+    def fail_download(*args, **kwargs):
+        raise OSError("HTTP 418")
+
+    monkeypatch.setattr(queue, "recognize_metadata_identity", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        queue, "_search_provider", lambda *args: {"enabled": True, "candidates": [candidate]}
+    )
+    monkeypatch.setattr(queue, "urlopen", fail_download)
+    result = queue.process_metadata_lookup_task(
+        db_session, test_settings, queue.lookup_persist.lookup_task_to_dict(task)
+    )
+    saved_job = db_session.get(OrganizeJob, job.id)
+    saved_task = db_session.get(MetadataLookupTask, task.id)
+    saved_book = db_session.get(LibraryBookMetadata, book.id)
+    assert result == saved_job.status == saved_task.status == "FAILED"
+    assert saved_job.error_summary == saved_task.error_summary
+    assert "封面下载失败" in saved_job.error_summary
+    assert saved_book.description == "远程简介"
+    assert saved_book.external_entries == [{"providerId": "bangumi", "externalId": "1"}]
+    assert saved_book.cover_path is None
+    assert "cover" not in json.loads(saved_task.applied_fields)
+
+
+def _forbid_search(*args, **kwargs):
+    pytest.fail("A linked book must not be identified or searched again")
+
+
+def test_linked_book_loads_only_missing_fields_by_id_then_stops(
+    db_session, test_settings, monkeypatch,
+):
+    from app.models.import_pipeline import Source
+    from app.models.organize import OrganizePolicy
+    from app.services import organize_service
+
+    book, resource = _seed_lookup_graph(db_session)
+    metadata = db_session.get(LibraryBookMetadata, book.id)
+    metadata.external_entries = [
+        {"providerId": "bangumi", "externalId": "123"},
+        {"providerId": "douban", "externalId": "456"},
+    ]
+    metadata.description = "本地简介"
+    metadata.series_name = "本地系列"
+    metadata.protected_fields = '["cover_path"]'
+    db_session.add(OrganizePolicy(id="default", prefer_local_metadata=False))
+    db_session.add(Source(
+        id="linked-bgm", kind="metadata", name="Bangumi", provider_type="bangumi",
+        enabled=True, config='{"baseUrl":"https://catalog.test"}',
+    ))
+    db_session.commit()
+    requests = []
+
+    def read_entry(request, **kwargs):
+        assert not db_session.in_transaction()
+        requests.append((request.get_method(), request.full_url))
+        return BytesIO(json.dumps({
+            "id": 123, "name": "站点上的书名", "summary": "站点上的简介",
+            "infobox": [{"key": "作者", "value": "站点上的作者"}],
+            "tags": [{"name": "推理"}], "images": {"large": "https://catalog.test/image.jpg"},
+        }).encode())
+
+    monkeypatch.setattr(organize_service, "urlopen", read_entry)
+    monkeypatch.setattr(queue, "_search_provider", _forbid_search)
+    monkeypatch.setattr(queue, "recognize_metadata_identity", _forbid_search)
+    monkeypatch.setattr(queue, "match_metadata_candidates", _forbid_search)
+    monkeypatch.setattr(queue, "complete_missing_metadata", _forbid_search)
+    monkeypatch.setattr(queue, "_download_remote_cover", _forbid_search)
+    for index in range(2):
+        task = _lookup_task(db_session, book, resource, status="RUNNING", task_id=f"linked-{index}")
+        task.provider_order = '["bangumi", "douban"]'
+        db_session.commit()
+        if index:
+            monkeypatch.setattr(queue, "load_entry_details", _forbid_search)
+        assert process_metadata_lookup_task(
+            db_session, test_settings, queue.lookup_persist.lookup_task_to_dict(task)
+        ) == "COMPLETED"
+        saved_task = db_session.get(MetadataLookupTask, task.id)
+        assert json.loads(saved_task.applied_fields) == (["tags"] if not index else [])
+        saved = db_session.get(LibraryBookMetadata, book.id)
+        assert (saved.title, saved.author) == ("黑暗坡食人树", "岛田庄司")
+        assert (saved.description, saved.series_name, saved.cover_path) == ("本地简介", "本地系列", None)
+        assert saved.external_entries == metadata.external_entries
+        assert json.loads(queue.load_book_facet_projections(db_session, (book.id,))[0].tags_source) == ["推理"]
+        if not index:
+            first_modified = saved.updated_at
+        else:
+            assert saved.updated_at == first_modified
+    assert requests == [("GET", "https://catalog.test/v0/subjects/123")]
+
+
+def test_audio_plugin_preserves_opaque_ids_and_only_fills_remaining_gaps(
+    db_session, test_settings, monkeypatch,
+):
+    from app.models.import_pipeline import Source
+    from app.modules.metadata.domain.providers import ProviderManifest
+    from app.services import metadata_provider_registry as providers
+
+    reads = []
+
+    class AudioCatalogue:
+        manifest = ProviderManifest(
+            id="audio", name="Audio", description="", version="1", mode="search",
+            fields=("description",), capabilities=("automatic",), config_fields=(),
+            default_priority=1, entry_url_template="https://audio.test/albums/{id}",
+        )
+
+        def lookup(self, external_id, *, config, automatic_request_gate):
+            assert not db_session.in_transaction()
+            reads.append(external_id)
+            return {"id": external_id, "description": "专辑简介", "title": "不可覆盖"}
+
+        def search(self, *args, **kwargs):
+            pytest.fail("A linked audio entry must be looked up by ID")
+
+        def test(self, config):
+            return {}
+
+    registry = providers.MetadataProviderRegistry()
+    registry.register(AudioCatalogue())
+    monkeypatch.setattr(providers, "_REGISTRY", registry)
+    book, resource = _seed_lookup_graph(db_session)
+    book_id = book.id
+    db_session.add(Source(id="audio", kind="metadata", name="Audio", provider_type="audio", enabled=True, config="{}"))
+    db_session.commit()
+    task = _lookup_task(db_session, book, resource, task_id="identify", status="RUNNING")
+    task.provider_order = '["audio", "bangumi"]'
+    db_session.commit()
+
+    def search(db, context, provider, query, gate):
+        return {"enabled": True, "candidates": [{
+            "id": "00-A/42" if provider == "audio" else "42",
+            "title": "黑暗坡食人树", "author": "岛田庄司",
+        }]}
+
+    monkeypatch.setattr(queue, "_search_provider", search)
+    monkeypatch.setattr(queue, "recognize_metadata_identity", lambda *args, **kwargs: None)
+    assert process_metadata_lookup_task(
+        db_session, test_settings, queue.lookup_persist.lookup_task_to_dict(task)
+    ) == "COMPLETED"
+    saved = db_session.get(LibraryBookMetadata, book_id)
+    assert saved.external_entries == [
+        {"providerId": "audio", "externalId": "00-A/42"},
+        {"providerId": "bangumi", "externalId": "42"},
+    ]
+    assert providers.external_entry_views(saved.external_entries)[0]["url"] == "https://audio.test/albums/00-A%2F42"
+    assert saved.description is None
+    monkeypatch.setattr(queue, "_search_provider", _forbid_search)
+    monkeypatch.setattr(queue, "recognize_metadata_identity", _forbid_search)
+    follow_up = _lookup_task(db_session, book, resource, task_id="fill", status="RUNNING")
+    follow_up.provider_order = '["audio"]'
+    db_session.commit()
+    assert process_metadata_lookup_task(
+        db_session, test_settings, queue.lookup_persist.lookup_task_to_dict(follow_up)
+    ) == "COMPLETED"
+    refreshed = db_session.get(LibraryBookMetadata, book_id)
+    assert reads == ["00-A/42"]
+    assert (refreshed.title, refreshed.description) == ("黑暗坡食人树", "专辑简介")
+    assert refreshed.external_entries == saved.external_entries
+
+
+@pytest.mark.parametrize("scenario", ["disabled", "wrong-id", "explicit-rematch"])
+def test_linked_entry_never_falls_back_to_title_search(
+    db_session, test_settings, monkeypatch, scenario,
+):
+    from app.models.import_pipeline import Source
+    from app.services import organize_service
+
+    book, resource = _seed_lookup_graph(db_session)
+    metadata = db_session.get(LibraryBookMetadata, book.id)
+    metadata.external_entries = [{"providerId": "bangumi", "externalId": "123"}]
+    rematch = scenario == "explicit-rematch"
+    job = OrganizeJob(
+        book_id=book.id, trigger="MANUAL", status="LOOKUP_PENDING", issue_codes="[]",
+        reason_codes='["MANUAL_RECOGNIZE"]' if rematch else '["MISSING_METADATA"]',
+    )
+    db_session.add(job)
+    db_session.add(Source(
+        id="linked-bgm", kind="metadata", name="Bangumi", provider_type="bangumi",
+        enabled=scenario != "disabled", config='{"baseUrl":"https://catalog.test"}',
+    ))
+    db_session.commit()
+    task = _lookup_task(db_session, book, resource, status="RUNNING")
+    task.provider_order = '["bangumi"]'
+    task.organize_job_id = job.id
+    db_session.commit()
+    monkeypatch.setattr(queue, "recognize_metadata_identity", (lambda *a, **kw: None) if rematch else _forbid_search)
+    candidate = {"id": "456", "title": "黑暗坡食人树", "author": "岛田庄司", "description": "新条目"}
+    monkeypatch.setattr(queue, "_search_provider",
+                        (lambda *a: {"enabled": True, "candidates": [candidate]}) if rematch else _forbid_search)
+    monkeypatch.setattr(organize_service, "urlopen",
+                        (lambda *a, **kw: BytesIO(b'{"id":456,"name":"other"}')) if scenario == "wrong-id" else _forbid_search)
+    status = process_metadata_lookup_task(db_session, test_settings, queue.lookup_persist.lookup_task_to_dict(task))
+    assert status == {"disabled": "NO_PROVIDER", "wrong-id": "PENDING", "explicit-rematch": "COMPLETED"}[scenario]
+    saved = db_session.get(LibraryBookMetadata, book.id)
+    assert saved.external_entries == [{"providerId": "bangumi", "externalId": "456" if rematch else "123"}]
+    assert saved.description == ("新条目" if rematch else None)
+
+
+def test_link_changed_during_lookup_discards_old_details_even_at_same_timestamp(
+    db_session, test_settings, monkeypatch,
+):
+    from sqlalchemy.orm import Session
+
+    book, resource = _seed_lookup_graph(db_session)
+    metadata = db_session.get(LibraryBookMetadata, book.id)
+    metadata.external_entries = [{"providerId": "bangumi", "externalId": "old"}]
+    db_session.commit()
+    task = _lookup_task(db_session, book, resource, status="RUNNING")
+    task.provider_order = '["bangumi"]'
+    db_session.commit()
+    replacement = [{"providerId": "bangumi", "externalId": "new"}]
+
+    def rebind_during_request(db, entry, gate):
+        assert entry.external_id == "old"
+        db.close()
+        with Session(db.get_bind()) as other:
+            other.execute(
+                update(LibraryBookMetadata).where(LibraryBookMetadata.book_id == book.id)
+                .values(external_entries=replacement, updated_at=LibraryBookMetadata.updated_at)
+            )
+            other.commit()
+        return {"description": "旧条目的简介", "tags": ["旧标签"]}
+
+    monkeypatch.setattr(queue, "load_entry_details", rebind_during_request)
+    monkeypatch.setattr(queue, "_search_provider", _forbid_search)
+    assert process_metadata_lookup_task(
+        db_session, test_settings, queue.lookup_persist.lookup_task_to_dict(task)
+    ) == "PENDING"
+    saved = db_session.get(LibraryBookMetadata, book.id)
+    assert saved.external_entries == replacement
+    assert saved.description is None
+    assert "BOOK_METADATA_CHANGED" in db_session.get(MetadataLookupTask, task.id).error_summary
 
 
 @pytest.mark.parametrize("publish_fails", [False, True])
@@ -556,6 +808,7 @@ def test_queue_reads_selected_subject_detail_through_real_provider(db_session, t
     assert gate.providers == ["douban", "douban"]
     db_session.expire_all()
     saved = db_session.get(LibraryBookMetadata, book_id)
+    assert saved.external_entries == ([] if interruption else [{"providerId": "douban", "externalId": "12345"}])
     if interruption == "deleted":
         assert status == "CANCELLED"
         assert saved.title == "错误下载书名"

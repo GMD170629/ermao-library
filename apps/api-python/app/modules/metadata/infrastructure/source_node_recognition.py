@@ -10,6 +10,7 @@ from typing import Literal, cast
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.contracts.metadata_identity import ExternalEntry
 from app.core.exception_diagnostics import capture_exception, record_exception
 from app.core.i18n import configured_locale
 from app.models import (
@@ -38,6 +39,7 @@ from app.modules.metadata.public import (
     enabled_metadata_provider_ids,
     recognize_metadata_identity,
     search_with_metadata_provider,
+    selected_provider_entries,
 )
 
 
@@ -239,6 +241,7 @@ class ProviderSourceNodeMetadataRecognition(SourceNodeMetadataRecognitionPort):
                 identity=identity, candidates=values, manual_query=manual_query,
             )
             identity = match.identity
+            entries = match.external_entries(values)
             selected = prepare_matched_metadata(self._db, match, values)
             selected = complete_missing_metadata(self._db, book_id=book_id, source_node_id=source_node_id, candidate=selected, scope=scope, resource_id=resource_id, is_active=is_active)
             if selected:
@@ -266,13 +269,14 @@ class ProviderSourceNodeMetadataRecognition(SourceNodeMetadataRecognitionPort):
             selected_id=str(selected["id"]) if selected else None,
             prefer_local_metadata=prefer_local,
             message=identity.reason if identity else disabled_message if provider_id == "ai" else None,
-            selected_metadata=self._candidate(selected, provider_id) if selected else None,
+            selected_metadata=self._candidate(selected, provider_id, entries) if selected else None,
             candidates=candidates,
         )
 
     @staticmethod
     def _candidate(
-        value: Mapping[str, object], provider_id: str
+        value: Mapping[str, object], provider_id: str,
+        external_entries: tuple[ExternalEntry, ...] = (),
     ) -> SourceNodeMetadataCandidate | None:
         identifier = str(value.get("id") or "").strip()
         if not identifier:
@@ -315,9 +319,11 @@ class ProviderSourceNodeMetadataRecognition(SourceNodeMetadataRecognitionPort):
             return parsed if math.isfinite(parsed) else None
 
         abridged_value = value.get("abridged")
+        source = str(value.get("source") or provider_id)
         return SourceNodeMetadataCandidate(
             id=identifier,
-            source=str(value.get("source") or provider_id),
+            external_entries=external_entries or selected_provider_entries(source, identifier, ()),
+            source=source,
             title=optional_string("title"),
             author=optional_string("author"),
             description=optional_string("description"),

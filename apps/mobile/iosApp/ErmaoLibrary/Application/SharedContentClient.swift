@@ -134,6 +134,7 @@ actor SharedContentClient: ContentClient, ReaderVolumeProviding {
                 progress: selectedProgress
             ),
             description: value.description_,
+            externalEntries: value.externalEntries.map { Self.mapExternalEntry($0) },
             tags: value.tags,
             seriesFacet: value.seriesFacet.map(mapFacet),
             seriesIndex: value.seriesIndex?.doubleValue,
@@ -405,7 +406,9 @@ actor SharedContentClient: ContentClient, ReaderVolumeProviding {
     private func mapResource(_ value: ErmaoShared.Resource, selectedResourceID: String?) -> BookResource {
         BookResource(
             id: value.id, bookID: value.bookId, sourceNodeID: value.sourceNodeId, title: value.title,
-            description: value.description_, format: value.format, readerType: value.readerType,
+            description: value.description_,
+            externalEntries: value.externalEntries.map { Self.mapExternalEntry($0) },
+            format: value.format, readerType: value.readerType,
             resourceIndex: value.resourceIndex?.doubleValue, cover: cover(value.coverUrl),
             sizeLabel: ByteCountFormatter.string(fromByteCount: value.sizeBytes, countStyle: .file),
             sizeBytes: value.sizeBytes,
@@ -417,6 +420,13 @@ actor SharedContentClient: ContentClient, ReaderVolumeProviding {
             kindleSendAvailable: value.kindleSendAvailable,
             assets: value.assets.map { Self.mapResourceAsset($0) },
             importStatus: value.importStatus
+        )
+    }
+
+    nonisolated static func mapExternalEntry(_ entry: ErmaoShared.ExternalEntry) -> ExternalEntryContent {
+        ExternalEntryContent(
+            providerID: entry.providerId, externalID: entry.externalId,
+            providerName: entry.providerName, url: entry.url
         )
     }
 

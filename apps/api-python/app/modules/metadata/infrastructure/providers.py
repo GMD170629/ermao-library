@@ -117,6 +117,7 @@ def update_source_test_result(
     source_id: str,
     *,
     expected_updated_at: datetime,
+    expected_config: str | None,
     status: str,
     error: str | None,
     now: datetime,
@@ -125,7 +126,11 @@ def update_source_test_result(
         CursorResult[Any],
         db.execute(
             update(Source)
-            .where(Source.id == source_id, Source.updated_at == expected_updated_at)
+            .where(
+                Source.id == source_id,
+                Source.updated_at == expected_updated_at,
+                Source.config == expected_config,
+            )
             .values(
                 last_test_at=now,
                 last_test_status=status,

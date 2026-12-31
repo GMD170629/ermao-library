@@ -484,6 +484,42 @@ def _douban_detail_transport(db_session, monkeypatch, *, failure=False, direct=F
     return requests, prompts
 
 
+def test_link_only_keeps_manual_fields_and_deduplicates_site_ids(client, db_session):
+    _add_book(db_session, book_id="linked")
+    metadata = db_session.get(LibraryBookMetadata, "linked")
+    metadata.description = "保留的简介"
+    metadata.protected_fields = '["description"]'
+    db_session.commit()
+    _login(client, db_session, role="admin")
+    url = "/api/books/linked/metadata/apply"
+    entries = [
+        {"providerId": "bangumi", "externalId": "42"},
+        {"providerId": "douban", "externalId": "42"},
+    ]
+    candidate = {
+        "source": "bangumi", "id": "bangumi:42", "title": "不同书名",
+        "description": "站点简介", "externalEntries": entries,
+    }
+    for _ in range(2):
+        response = client.post(url, json={"scope": "book", "candidate": candidate, "fields": []})
+        assert response.status_code == 200, response.text
+        assert response.json()["data"]["appliedFields"] == []
+    for source, identifier in (("ai", "ai-identity"), ("douban", "douban:douban-0")):
+        response = client.post(url, json={
+            "scope": "book", "candidate": {**candidate, "source": source, "id": identifier}, "fields": [],
+        })
+        assert response.status_code == 422
+    saved = db_session.get(LibraryBookMetadata, "linked")
+    assert saved.external_entries == entries
+    assert (saved.title, saved.description) == ("linked title", "保留的简介")
+    assert json.loads(saved.protected_fields) == ["description"]
+    detail = client.get("/api/books/linked").json()["data"]["book"]
+    assert [entry["url"] for entry in detail["externalEntries"]] == [
+        "https://bgm.tv/subject/42", "https://book.douban.com/subject/42/",
+    ]
+    assert not detail["resources"][0]["externalEntries"]
+
+
 @pytest.mark.parametrize("direct", [False, True])
 def test_selected_douban_detail_http_preview_save_reopen(client, db_session, monkeypatch, direct):
     _add_book(db_session, book_id="detail-book")
@@ -500,13 +536,19 @@ def test_selected_douban_detail_http_preview_save_reopen(client, db_session, mon
     assert raw["description"] is None
     assert len(prompts) == (1 if direct else 2)
     selected = data["selectedMetadata"]
+    assert selected["externalEntries"] == raw["externalEntries"] == [{"providerId": "douban", "externalId": "12345"}]
     assert selected["description"] == "详情才有的简介"
     assert selected["author"] == "村上春树"
     assert len(requests) == 2 and requests[-1] == "http://douban.test/subject/12345/"
+    assert client.get("/api/books/detail-book").json()["data"]["book"]["externalEntries"] == []
     saved = client.post("/api/books/detail-book/metadata/apply", json={"scope": "book", "candidate": selected,
                         "fields": ["book.title", "book.author", "book.description"]})
     assert saved.status_code == 200, saved.text
     reopened = client.get("/api/books/detail-book").json()["data"]["book"]
+    assert reopened["externalEntries"] == [{
+        "providerId": "douban", "externalId": "12345", "providerName": "豆瓣图书",
+        "url": "https://book.douban.com/subject/12345/",
+    }]
     assert (reopened["title"], reopened["author"], reopened["description"]) == ("海边的卡夫卡", "村上春树", "详情才有的简介")
     # A switched record uses its own ID and raw identity; no search/model rerun.
     other = next(item for item in data["candidates"] if item["id"] == "douban:67890")
@@ -520,6 +562,13 @@ def test_selected_douban_detail_http_preview_save_reopen(client, db_session, mon
     again = client.post(path, json={"providerId": "douban", "selectedCandidate": raw})
     assert again.json()["data"]["selectedMetadata"]["description"] == "详情才有的简介"
     assert len(requests) == 3  # Completed detail cache prevents a duplicate request.
+    assert client.get("/api/books/detail-book").json()["data"]["book"]["externalEntries"] == reopened["externalEntries"]
+    changed = client.post("/api/books/detail-book/metadata/apply", json={
+        "scope": "book", "candidate": preview["selectedMetadata"], "fields": ["book.description"],
+    })
+    assert changed.status_code == 200, changed.text
+    entries = client.get("/api/books/detail-book").json()["data"]["book"]["externalEntries"]
+    assert [item["externalId"] for item in entries] == ["67890"]
 
 
 def test_selected_douban_detail_failure_preserves_search(client, db_session, monkeypatch, caplog):
@@ -692,6 +741,11 @@ def test_generated_resource_description_preserves_book_scope(client, db_session,
     detail = client.get("/api/books/generated-book").json()["data"]["book"]
     assert detail["description"] is None
     assert detail["resources"][0]["description"] == "资源生成介绍"
+    assert detail["externalEntries"] == []
+    assert detail["resources"][0]["externalEntries"] == [{
+        "providerId": "bangumi", "externalId": "3", "providerName": "Bangumi",
+        "url": "https://bgm.tv/subject/3",
+    }]
     assert detail["resources"][0]["generatedFields"] == ["description"]
     assert detail["resources"][0]["generationSource"] == "AI_GENERATED"
 

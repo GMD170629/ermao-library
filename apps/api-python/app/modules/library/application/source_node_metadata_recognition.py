@@ -6,7 +6,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-from app.contracts.metadata_identity import MetadataIdentity
+from app.contracts.metadata_identity import ExternalEntry, MetadataIdentity
 
 
 class MetadataProviderSearchError(Exception):
@@ -39,6 +39,7 @@ class SourceNodeMetadataCandidate:
     generation_reason: str | None = None
     generation_revision: str | None = None
     source_issues: tuple[str, ...] = ()
+    external_entries: tuple[ExternalEntry, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

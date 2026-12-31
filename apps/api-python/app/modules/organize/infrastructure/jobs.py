@@ -295,6 +295,7 @@ def reset_job_for_recognition(
     db: Session,
     *,
     job_id: str,
+    rematch: bool,
     now: Any,
 ) -> None:
     db.execute(
@@ -305,7 +306,7 @@ def reset_job_for_recognition(
             summary="等待本地元数据识别",
             error_summary=None,
             trigger="MANUAL",
-            reason_codes='["MANUAL_RECOGNIZE"]',
+            reason_codes='["MANUAL_RECOGNIZE"]' if rematch else '["MANUAL_SELECTED"]',
             started_at=None,
             finished_at=None,
             updated_at=now,

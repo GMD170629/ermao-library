@@ -23,6 +23,7 @@ func bookDetailPageIdentity(
             progress: resource?.progress
         ),
         description: identity == .resource ? resource?.description : node?.description,
+        externalEntries: identity == .resource ? resource?.externalEntries : nil,
         tags: [], seriesFacet: nil,
         seriesIndex: nil, authorFacets: [], resources: detail.resources,
         selectedResourceID: selectedResourceID, readingStatus: resource == nil ? nil : resourceReadingStatus(resource),
@@ -487,6 +488,7 @@ struct WorkDetailView: View {
                 detailActions(detail)
                     .padding(.bottom, .space3)
 
+                externalEntriesSection(detail)
                 if normalizedDescription(detail) != nil {
                     aboutSection(detail)
                         .padding(.bottom, .space3)
@@ -513,6 +515,7 @@ struct WorkDetailView: View {
                 detailActions(detail)
                     .padding(.bottom, .space3)
 
+                externalEntriesSection(presented)
                 if normalizedDescription(presented) != nil {
                     aboutSection(presented)
                         .padding(.bottom, .space3)
@@ -940,6 +943,35 @@ struct WorkDetailView: View {
     private func quickActionLabel(_ title: LocalizedStringKey, systemImage: String) -> some View {
         PanelShortcutLabel(title: title, symbol: systemImage)
             .foregroundStyle(theme.textPrimary)
+    }
+
+    @ViewBuilder
+    private func externalEntriesSection(_ detail: BookDetailContent) -> some View {
+        if let entries = detail.externalEntries, !entries.isEmpty {
+            VStack(alignment: .leading, spacing: .spaceHalf) {
+                Text("work.externalEntries")
+                    .appTextStyle(.caption)
+                    .foregroundStyle(theme.textSecondary)
+                ForEach(entries, id: \.self) { entry in
+                    let name = entry.providerID == "douban" ? String(localized: "work.doubanBooks") : entry.providerName
+                    let title = Text(verbatim: "\(name) \(entry.externalID)")
+                    if let address = entry.url, let url = URL(string: address) {
+                        Link(destination: url) {
+                            HStack(spacing: .spaceHalf) {
+                                title
+                                Image(systemName: "arrow.up.right.square")
+                            }
+                            .frame(minHeight: .iosMinimumTouchTarget)
+                        }
+                        .foregroundStyle(theme.actionAccent)
+                    } else {
+                        title.foregroundStyle(theme.textPrimary)
+                    }
+                }
+            }
+            .appTextStyle(.label)
+            .padding(.bottom, .space3)
+        }
     }
 
     @ViewBuilder

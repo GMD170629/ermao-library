@@ -484,7 +484,7 @@ def parse_douban_subject_html(
         meta_content(html, "og:url"),
         fallback.get("id"),
     )
-    subject_match = re.search(r"/subject/(\d+)/", url or "")
+    subject_match = re.search(r"/subject/([0-9]+)(?:[/?#]|$)", url or "")
     title = first_string(
         json_ld.get("name"), meta_content(html, "og:title"), fallback.get("title")
     )
@@ -522,7 +522,7 @@ def parse_douban_subject_html(
         "title": title,
         "author": author,
         "description": description,
-        "tags": fallback.get("tags") if isinstance(fallback.get("tags"), list) else [],
+        "tags": string_array(json_ld.get("keywords")) or string_array(fallback.get("tags")),
         "seriesName": series_name,
         "coverUrl": cover_url,
         "confidence": float(fallback.get("confidence") or 0.78),
@@ -567,7 +567,7 @@ def parse_douban_search_html(html: str, confidence: float) -> list[dict[str, Any
             continue
         abstract = first_string(item.get("abstract"))
         abstract_parts = douban_abstract_parts(abstract)
-        subject_match = re.search(r"/subject/(\d+)/", str(item.get("url") or ""))
+        subject_match = re.search(r"/subject/([0-9]+)(?:[/?#]|$)", str(item.get("url") or ""))
         cover_url = first_url(item.get("cover_url"))
         candidates.append(
             {
@@ -713,7 +713,7 @@ def run_douban_crawler_provider(
             base_url,
             f"/subject/{subject_match.group(1)}/",
             headers,
-            {"confidence": confidence},
+            {"id": subject_match.group(1), "confidence": confidence},
             automatic_request_gate=automatic_request_gate,
         )
         if candidate:
@@ -952,6 +952,33 @@ def bangumi_candidate_suggestions(
     return [item for item in raw if item]
 
 
+def _bangumi_request_settings(config: dict[str, Any]) -> tuple[str, dict[str, str]]:
+    base_url = string_value(config.get("baseUrl")).rstrip("/") or "https://api.bgm.tv"
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "User-Agent": string_value(config.get("userAgent"))
+        or "ShukuStarship/0.1 (https://github.com/GMD170629/ermao-library)",
+    }
+    access_token = string_value(config.get("accessToken"))
+    if access_token:
+        headers["Authorization"] = f"Bearer {access_token}"
+    return base_url, headers
+
+
+def fetch_bangumi_subject(
+    config: dict[str, Any], external_id: str,
+    automatic_request_gate: AutomaticMetadataRequestGate | None = None,
+) -> dict[str, Any] | None:
+    base_url, headers = _bangumi_request_settings(config)
+    request = UrlRequest(f"{base_url}/v0/subjects/{external_id}", headers=headers)
+    if automatic_request_gate is not None:
+        automatic_request_gate.wait("bangumi")
+    with urlopen(request, timeout=30) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    return next(iter(bangumi_candidates(payload, 0.82)), None)
+
+
 def run_bangumi_metadata_provider(
     context: dict[str, Any],
     config: dict[str, Any],
@@ -960,28 +987,7 @@ def run_bangumi_metadata_provider(
     match_title: str | None = None,
     automatic_request_gate: AutomaticMetadataRequestGate | None = None,
 ) -> dict[str, Any]:
-    user_agent = (
-        string_value(config.get("userAgent"))
-        or "ShukuStarship/0.1 (https://github.com/GMD170629/ermao-library)"
-    )
-    if not user_agent:
-        return {
-            "provider": "bangumi",
-            "enabled": False,
-            "added": 0,
-            "cacheHit": False,
-            "message": "Bangumi User-Agent 未配置",
-            "suggestions": [],
-        }
-    base_url = string_value(config.get("baseUrl")).rstrip("/") or "https://api.bgm.tv"
-    headers = {
-        "Accept": "application/json",
-        "Content-Type": "application/json",
-        "User-Agent": user_agent,
-    }
-    access_token = string_value(config.get("accessToken"))
-    if access_token:
-        headers["Authorization"] = f"Bearer {access_token}"
+    base_url, headers = _bangumi_request_settings(config)
     title = (
         query
         or first_string(context["book"].get("seriesName"), context["book"].get("title"))

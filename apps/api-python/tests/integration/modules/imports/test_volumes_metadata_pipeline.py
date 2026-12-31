@@ -639,6 +639,225 @@ def _scan_and_finish(db: Session, settings: Settings, library_id: str) -> None:
     pytest.fail("import did not finish")
 
 
+def _import_catalogue_book(
+    db: Session, settings: Settings, tmp_path: Path, mode: str = "FLAT",
+) -> tuple[str, Path]:
+    from app.models.import_pipeline import Source
+
+    root = tmp_path / "lib"
+    path = root / ("道诡异仙.txt" if mode == "FLAT" else "道诡异仙/01.txt")
+    path.parent.mkdir(parents=True)
+    path.write_text("第一章\n正文\n", encoding="utf-8")
+    db.add_all([
+        Library(id="lib", name="Library", root_path=str(root), organization_mode=mode, min_file_size_bytes=0),
+        OrganizePolicy(id="default", prefer_local_metadata=False),
+        Source(id="catalogue", kind="metadata", name="Bangumi", provider_type="bangumi", enabled=True),
+    ])
+    db.commit()
+    _scan_and_finish(db, settings, "lib")
+    return db.scalars(select(LibraryBook.id)).one(), path
+
+
+@pytest.mark.parametrize("mode", ["FLAT", "VOLUMES"])
+def test_linked_book_keeps_online_fields_on_manual_queue_and_file_rescan(
+    db_session, test_settings, tmp_path, monkeypatch, mode,
+):
+    from app.models import MetadataLookupTask
+    from app.services import metadata_lookup_queue as lookup
+    from app.services.organize_scheduler import create_organize_run
+
+    db = db_session
+    book_id, path = _import_catalogue_book(db, test_settings, tmp_path, mode)
+    image = _png((170, 50, 60))
+    monkeypatch.setattr(lookup, "_search_provider", lambda *args: {
+        "enabled": True, "candidates": [{
+            "id": "42", "title": "道诡异仙", "author": "狐尾的笔", "description": "在线简介",
+            "tags": ["玄幻"], "seriesName": "在线系列", "coverUrl": "https://catalogue.test/42.png",
+        }],
+    })
+    monkeypatch.setattr(lookup, "urlopen", lambda *args, **kwargs: BytesIO(image))
+    assert create_organize_run(db, trigger="SCHEDULE", book_ids=[book_id])["queuedCount"] == 1
+    assert lookup.process_next_metadata_lookup_task(db, test_settings)
+
+    def verify_metadata():
+        db.expire_all()
+        current = db.get(LibraryBookMetadata, book_id)
+        assert current.external_entries == [{"providerId": "bangumi", "externalId": "42"}]
+        assert (current.title, current.author, current.description, current.series_name) == (
+            "道诡异仙", "狐尾的笔", "在线简介", "在线系列",
+        )
+        assert json.loads(lookup.load_book_facet_projections(db, (book_id,))[0].tags_source) == ["玄幻"]
+        assert (test_settings.resolved_storage_root / current.cover_path).read_bytes() == image
+        return current.cover_path
+
+    first_cover = verify_metadata()
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("A complete linked book should not require online lookup")
+
+    for operation in ("_search_provider", "recognize_metadata_identity", "load_entry_details", "urlopen"):
+        monkeypatch.setattr(lookup, operation, forbidden)
+    assert create_organize_run(db, book_ids=[book_id])["queuedCount"] == 1
+    worker = build_readable_resource_worker(build_readable_resource_pipeline(db, test_settings))
+    assert worker.process_once() == "book"
+    assert verify_metadata() == first_cover
+    assert lookup.process_next_metadata_lookup_task(db, test_settings)
+    assert verify_metadata() == first_cover
+    tasks = db.scalars(select(MetadataLookupTask)).all()
+    assert len(tasks) == 2 and all(task.status == "COMPLETED" for task in tasks)
+    assert sum(json.loads(task.applied_fields) == [] for task in tasks) == 1
+
+    volume = db.scalars(select(LibraryReadableResourceMetadata)).one()
+    volume.external_entries = [{"providerId": "audio", "externalId": "album/01"}]
+    volume.description, volume.generated_fields = "分卷简介", '["description"]'
+    db.commit()
+    path.write_text("第一章\n正文\n第二章\n新增内容\n", encoding="utf-8")
+    _scan_and_finish(db, test_settings, "lib")
+    assert verify_metadata() == first_cover
+    volume = db.scalars(select(LibraryReadableResourceMetadata)).one()
+    assert volume.external_entries == [{"providerId": "audio", "externalId": "album/01"}]
+    assert volume.description == "分卷简介"
+    assert json.loads(volume.generated_fields) == ["description"]
+
+
+@pytest.mark.parametrize("series", [None, "已有系列"])
+@pytest.mark.parametrize("stale_cover", [False, True])
+def test_linked_book_local_refresh_fills_gaps_without_overwriting_or_locking_fields(
+    db_session, test_settings, tmp_path, monkeypatch, series, stale_cover,
+):
+    from app.models import MetadataLookupTask
+    from app.services import metadata_lookup_queue as lookup
+    from app.services.organize_scheduler import create_organize_run
+
+    db = db_session
+    book_id, path = _import_catalogue_book(db, test_settings, tmp_path)
+    metadata = db.get(LibraryBookMetadata, book_id)
+    metadata.external_entries = [{"providerId": "bangumi", "externalId": "123"}]
+    metadata.title, metadata.author = "已确认书名", "未知作者"
+    metadata.series_name = series
+    metadata.description, metadata.protected_fields = None, '["description"]'
+    metadata.cover_path, metadata.cover_status = "covers/no-longer-present.png", "READY"
+    if stale_cover:
+        metadata.cover_path, metadata.cover_status = "covers/failed.png", "FAILED"
+        stale = test_settings.resolved_storage_root / metadata.cover_path
+        stale.parent.mkdir(parents=True, exist_ok=True)
+        stale.write_bytes(_png((250, 250, 250)))
+    db.commit()
+    image = _png((60, 100, 130))
+    path.with_name("new.png").write_bytes(image)
+    path.with_suffix(".opf").write_text(
+        '<package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata>'
+        '<dc:title>另一个标题</dc:title><dc:creator>狐尾的笔</dc:creator>'
+        '<dc:description>不能恢复主动清空的简介</dc:description><dc:subject>玄幻</dc:subject>'
+        '<meta name="cover" content="cover"/></metadata><manifest>'
+        '<item id="cover" href="new.png" media-type="image/png"/></manifest></package>',
+        encoding="utf-8",
+    )
+
+    details = []
+
+    def read_entry(session, entry, gate):
+        if series is not None:
+            pytest.fail("Local metadata filled every available field")
+        details.append(entry.external_id)
+        return {
+            "title": "站点书名", "author": "站点作者", "description": "站点简介",
+            "seriesName": "站点系列", "coverUrl": "https://catalogue.test/replacement.png",
+        }
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("A linked book with a local cover must not search or download another cover")
+
+    monkeypatch.setattr(lookup, "load_entry_details", read_entry)
+    for operation in ("_search_provider", "recognize_metadata_identity", "urlopen"):
+        monkeypatch.setattr(lookup, operation, forbidden)
+    assert create_organize_run(db, book_ids=[book_id])["queuedCount"] == 1
+    worker = build_readable_resource_worker(build_readable_resource_pipeline(db, test_settings))
+    assert worker.process_once() == "book"
+    db.expire_all()
+    saved = db.get(LibraryBookMetadata, book_id)
+    assert (saved.title, saved.author, saved.description) == ("已确认书名", "狐尾的笔", None)
+    assert json.loads(saved.protected_fields) == ["description"]
+    assert saved.cover_status == "READY"
+    assert json.loads(lookup.load_book_facet_projections(db, (book_id,))[0].tags_source) == ["玄幻"]
+    assert (test_settings.resolved_storage_root / saved.cover_path).read_bytes() == image
+    assert lookup.process_next_metadata_lookup_task(db, test_settings)
+    task = db.scalars(select(MetadataLookupTask)).one()
+    assert task.status == "COMPLETED"
+    assert json.loads(task.applied_fields) == (["seriesName"] if series is None else [])
+    assert details == (["123"] if series is None else [])
+    final = db.get(LibraryBookMetadata, book_id)
+    assert (final.title, final.author, final.description) == ("已确认书名", "狐尾的笔", None)
+    assert final.series_name == (series or "站点系列")
+    assert final.cover_path == saved.cover_path
+
+
+def test_retry_after_cover_failure_uses_saved_entry_but_explicit_rematch_can_rebind(
+    db_session, test_settings, tmp_path, monkeypatch,
+):
+    from app.models import MetadataLookupTask
+    from app.models.organize import OrganizeJob
+    from app.services import metadata_lookup_queue as lookup
+    from app.services.organize_scheduler import (
+        create_organize_run,
+        recognize_organize_job,
+        retry_organize_job,
+    )
+
+    db = db_session
+    book_id, _ = _import_catalogue_book(db, test_settings, tmp_path)
+    worker = build_readable_resource_worker(build_readable_resource_pipeline(db, test_settings))
+    image = _png((80, 120, 160))
+    requests = []
+
+    def search(*args):
+        identifier = "1" if not requests else "2"
+        requests.append(("search", identifier))
+        return {"enabled": True, "candidates": [{
+            "id": identifier, "title": "道诡异仙", "author": "狐尾的笔", "description": f"简介{identifier}",
+            "tags": ["玄幻"], "coverUrl": f"https://catalogue.test/{identifier}.png",
+        }]}
+
+    def detail(session, entry, gate):
+        requests.append(("detail", entry.external_id))
+        return {"description": "不应写入", "coverUrl": "https://catalogue.test/recovered.png"}
+
+    def download(request, **kwargs):
+        if request.full_url == "https://catalogue.test/1.png":
+            raise OSError("HTTP 418")
+        return BytesIO(image)
+
+    monkeypatch.setattr(lookup, "_search_provider", search)
+    monkeypatch.setattr(lookup, "load_entry_details", detail)
+    monkeypatch.setattr(lookup, "urlopen", download)
+    assert create_organize_run(db, trigger="SCHEDULE", book_ids=[book_id])["queuedCount"] == 1
+    assert lookup.process_next_metadata_lookup_task(db, test_settings)
+    job = db.scalars(select(OrganizeJob)).one()
+    job_id = job.id
+    assert job.status == db.get(LibraryBook, book_id).curation_state == "FAILED"
+    first = db.get(LibraryBookMetadata, book_id)
+    assert first.external_entries == [{"providerId": "bangumi", "externalId": "1"}]
+    assert first.description == "简介1" and first.cover_path is None
+
+    retry_organize_job(db, job_id)
+    assert worker.process_once() == "book"
+    assert lookup.process_next_metadata_lookup_task(db, test_settings)
+    assert requests == [("search", "1"), ("detail", "1")]
+    retry = db.scalars(select(MetadataLookupTask)).one()
+    assert retry.status == "COMPLETED" and json.loads(retry.applied_fields) == ["cover"]
+    recovered = db.get(LibraryBookMetadata, book_id)
+    assert recovered.description == "简介1" and recovered.external_entries == first.external_entries
+    assert (test_settings.resolved_storage_root / recovered.cover_path).read_bytes() == image
+
+    recognize_organize_job(db, job_id)
+    assert worker.process_once() == "book"
+    assert lookup.process_next_metadata_lookup_task(db, test_settings)
+    assert requests == [("search", "1"), ("detail", "1"), ("search", "2")]
+    rebound = db.get(LibraryBookMetadata, book_id)
+    assert rebound.external_entries == [{"providerId": "bangumi", "externalId": "2"}]
+    assert rebound.description == "简介2"
+
+
 def test_template_only_fills_missing_embedded_and_opf_fields(
     db_session: Session, test_settings: Settings, tmp_path: Path
 ) -> None:

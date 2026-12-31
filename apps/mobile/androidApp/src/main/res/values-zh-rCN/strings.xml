@@ -285,6 +285,9 @@
     <string name="work_identity_status_reading">正在阅读</string>
     <string name="work_identity_status_finished">已完成</string>
     <string name="work_expand">展开</string>
+    <string name="work_external_entries">外部条目</string>
+    <string name="work_external_entry_open_failed">无法打开链接，请在对应网站搜索条目 ID。</string>
+    <string name="work_douban_books">豆瓣图书</string>
     <string name="work_collapse">收起</string>
     <string name="work_shelf_picker_title">加入书架</string>
     <string name="work_shelf_load_failed">暂时无法加载书架，请稍后重试。</string>
@@ -550,6 +553,7 @@
     <string name="management_query">书名或关键词</string>
     <string name="management_search">搜索</string>
     <string name="management_apply">应用</string>
+    <string name="management_link_only">仅关联条目</string>
     <string name="management_rescan">重新扫描文件</string>
     <string name="management_choose_cover_file">从文件选择</string>
     <string name="management_cover_upload_hint">支持 JPEG、PNG 或 WebP，最大 10 MiB；照片会在不裁切的情况下转换。</string>

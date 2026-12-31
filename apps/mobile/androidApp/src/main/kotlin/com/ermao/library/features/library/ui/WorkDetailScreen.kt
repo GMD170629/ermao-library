@@ -98,6 +98,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -667,6 +668,9 @@ private fun WorkDetailBody(
                 onOpenSelectedResource = onOpenSelectedResource,
                 onListen = onListen,
             )
+        }
+        if (hasIdentity && content.externalEntries.isNotEmpty()) {
+            item { WorkExternalEntries(content) }
         }
         if (hasIdentity && content.hasDescription) {
             item { WorkAboutSection(content) }
@@ -1255,6 +1259,38 @@ private fun WorkMediaVerticalChoices(
                     color = theme.colors.divider,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun WorkExternalEntries(content: BookDetailContent) {
+    val theme = WarmPageThemeValues
+    val uriHandler = LocalUriHandler.current
+    var openFailed by remember(content.externalEntries) { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(theme.spacing.half)) {
+        Text(stringResource(R.string.work_external_entries), style = theme.typography.caption, color = theme.colors.textSecondary)
+        content.externalEntries.forEach { entry ->
+            val url = entry.url
+            val name = if (entry.providerId == "douban") stringResource(R.string.work_douban_books) else entry.providerName
+            val label = "$name ${entry.externalId}"
+            if (url != null) {
+                TextButton(onClick = {
+                    openFailed = try {
+                        uriHandler.openUri(url)
+                        false
+                    } catch (_: IllegalArgumentException) {
+                        true
+                    }
+                }) {
+                    Text(label, style = theme.typography.label, color = theme.colors.actionAccent)
+                }
+            } else {
+                Text(label, style = theme.typography.label, color = theme.colors.textPrimary)
+            }
+        }
+        if (openFailed) {
+            Text(stringResource(R.string.work_external_entry_open_failed), style = theme.typography.caption)
         }
     }
 }
@@ -2522,6 +2558,7 @@ internal fun workDetailPageContent(state: WorkDetailUiState): BookDetailContent?
             progressPercent = resource?.progressPercent,
         ),
         description = if (isResource) resource?.description else node?.description,
+        externalEntries = if (isResource) resource?.externalEntries.orEmpty() else emptyList(),
         completed = resource?.completed == true,
         seriesId = null, seriesName = null, seriesIndex = null, authorFacetId = null,
         tags = emptyList(),

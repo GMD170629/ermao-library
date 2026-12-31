@@ -1346,7 +1346,7 @@ test('mobile data-heavy views use cards instead of compressed desktop tables', a
             statusCategory: 'FAILED', trigger: 'MANUAL',
             issueCodes: ['MISSING_AUTHOR'], reasonCodes: ['MANUAL_SELECTED'], metadataSources: [],
             createdAt: '2026-07-17T08:30:00.000Z', updatedAt: '2026-07-17T08:30:00.000Z',
-            book: { id: mobileBook.id, title: mobileBook.title, author: mobileBook.author }
+            book: { id: mobileBook.id, title: mobileBook.title, author: mobileBook.author, coverUrl: '' }
           }],
           total: 1, page: 1, pageSize: 20, totalPages: 1, providerNames: {},
           statusCounts: { SUCCESS: 0, FAILED: 1, WAITING: 0, RECOGNIZING: 0 }

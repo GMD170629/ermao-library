@@ -98,6 +98,8 @@ enum class MetadataField(val wireValue: String) {
     Isbn("isbn"),
 }
 
+data class MetadataEntryRef(val providerId: String, val externalId: String)
+
 data class MetadataCandidate(
     val id: String,
     val source: String,
@@ -117,11 +119,15 @@ data class MetadataCandidate(
     val narrator: String? = null,
     val abridged: Boolean? = null,
     val resourceIndex: Double? = null,
+    val externalEntries: List<MetadataEntryRef> = emptyList(),
+    val generatedFields: List<String> = emptyList(),
+    val generationRevision: String? = null,
 )
 
 data class MetadataSearchResult(
     val candidates: List<MetadataCandidate>,
     val message: String?,
+    val selectedId: String? = null,
 )
 
 data class CoverUpload(

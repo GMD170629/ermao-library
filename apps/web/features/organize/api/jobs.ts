@@ -17,7 +17,10 @@ function parseRow(row: unknown): OrganizeJobListItem {
     issueCodes: list(row.issueCodes, text), reasonCodes: list(row.reasonCodes, text),
     metadataSources: list(row.metadataSources, text),
     createdAt: timestamp(row.createdAt), updatedAt: timestamp(row.updatedAt),
-    book: { id: id(row.book.id), title: text(row.book.title), author: text(row.book.author) }
+    book: {
+      id: id(row.book.id), title: text(row.book.title), author: text(row.book.author),
+      coverUrl: text(row.book.coverUrl)
+    }
   };
 }
 

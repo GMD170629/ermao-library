@@ -40,6 +40,7 @@ from app.modules.library.infrastructure.source_paths import (
     resolve_existing_library_file,
 )
 from app.modules.media.public import CoverUrlResolver
+from app.modules.metadata.public import external_entry_views
 from app.modules.reader.public import (
     ReaderV5LibraryPresentationQueryPort,
     ResourceReadingState,
@@ -246,6 +247,7 @@ def _resource_view(
         "title": metadata.title if metadata else "",
         "description": metadata.description if metadata else None,
         "generatedFields": sorted(set(json.loads(metadata.generated_fields or "[]")) - set(json.loads(metadata.protected_fields or "[]"))) if metadata else [],
+        "externalEntries": external_entry_views(metadata.external_entries) if metadata else [],
         "resourceIndex": metadata.resource_index if metadata else None,
         "sortOrder": reading_state.sort_order,
         "format": format_value,
@@ -337,6 +339,7 @@ def book_view(
     selected = next((item for item in resources if item["id"] == selected_id), None)
     return {
         **book,
+        "externalEntries": external_entry_views(book.get("externalEntries") or []),
         "metadataOnlineState": online.get("status") if online else None,
         "tags": list(book.get("tags") or []),
         "ignored": book.get("visibilityState") != "VISIBLE",

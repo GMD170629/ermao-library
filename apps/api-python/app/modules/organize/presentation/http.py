@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from typing import Annotated, Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
@@ -13,7 +14,8 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_user
 from app.api.management_access import AdminAccess, LibraryId
 from app.api.typed_route import TypedContractRoute
-from app.bootstrap.library import book_view, get_book
+from app.bootstrap.library import book_view, effective_book_cover_paths, get_book
+from app.bootstrap.media import versioned_cover_url
 from app.bootstrap.organize import organize_job_queries, organize_runs
 from app.contracts.http_errors import ErrorResponses
 from app.core.config import Settings, get_settings
@@ -112,7 +114,9 @@ def _positive_int(value: Any, fallback: int, maximum: int) -> int:
     return min(maximum, max(1, parsed))
 
 
-def _organize_job_list_view(job: OrganizeJobListItem) -> dict[str, object]:
+def _organize_job_list_view(
+    job: OrganizeJobListItem, *, cover_url: str
+) -> dict[str, object]:
     return {
         "id": job.id,
         "trigger": job.trigger,
@@ -126,6 +130,7 @@ def _organize_job_list_view(job: OrganizeJobListItem) -> dict[str, object]:
             "id": job.book.id,
             "title": job.book.title,
             "author": job.book.author,
+            "coverUrl": cover_url,
         },
     }
 
@@ -164,15 +169,10 @@ def _organize_job_view(
     provider_order = _parse_json((lookup or {}).get("providerOrder"), [])
     if not isinstance(provider_order, list):
         provider_order = []
-    metadata_sources: list[str] = []
-    for source in [
-        (lookup or {}).get("resultSource"),
-        *[execution.get("providerId") for execution in executions],
-        *provider_order,
-    ]:
-        normalized_source = str(source or "").strip()
-        if normalized_source and normalized_source not in metadata_sources:
-            metadata_sources.append(normalized_source)
+    metadata_sources = organize_job_queries.metadata_sources(
+        lookup,
+        [str(item["providerId"]) for item in executions if item.get("providerId") and item.get("status") != "SKIPPED"],
+    )
     return {
         "id": job.get("id"),
         "runId": job.get("runId"),
@@ -299,6 +299,7 @@ def list_organize_jobs(
     request: Request,
     access: AdminAccess,
     db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
     run_id: str | None = Query(
         default=None, alias="runId", min_length=1, max_length=191
     ),
@@ -328,7 +329,19 @@ def list_organize_jobs(
         run_id=run_id,
         library_id=library_id,
     )
-    jobs = [_organize_job_list_view(row) for row in page_result.rows]
+    book_ids = tuple(dict.fromkeys(row.book.id for row in page_result.rows))
+    cover_paths = effective_book_cover_paths(db, book_ids)
+    db.close()
+    cover_urls = {
+        book_id: versioned_cover_url(
+            f"/api/books/{quote(book_id, safe='')}/cover", path, settings, size="small"
+        )
+        for book_id, path in cover_paths.items()
+    }
+    jobs = [
+        _organize_job_list_view(row, cover_url=cover_urls.get(row.book.id, ""))
+        for row in page_result.rows
+    ]
     referenced_provider_ids = {
         source for row in page_result.rows for source in row.metadata_sources if source
     }

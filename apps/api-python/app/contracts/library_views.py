@@ -8,6 +8,16 @@ from pydantic import Field, model_validator
 from app.contracts.http import HttpContractModel
 
 
+class ExternalEntryRef(HttpContractModel):
+    provider_id: str = Field(alias="providerId")
+    external_id: str = Field(alias="externalId")
+
+
+class ExternalEntryView(ExternalEntryRef):
+    provider_name: str = Field(alias="providerName")
+    url: str | None
+
+
 class ResourceAssetView(HttpContractModel):
     path: str | None = None
     id: str
@@ -33,6 +43,7 @@ class ResourceAssetView(HttpContractModel):
 
 
 class ResourceView(HttpContractModel):
+    external_entries: list[ExternalEntryView] = Field(default_factory=list, alias="externalEntries")
     id: str
     book_id: str = Field(alias="bookId")
     source_node_id: str = Field(alias="sourceNodeId")
@@ -88,6 +99,7 @@ class ResourceImportSummary(HttpContractModel):
 
 
 class BookView(HttpContractModel):
+    external_entries: list[ExternalEntryView] = Field(default_factory=list, alias="externalEntries")
     id: str
     library_id: str = Field(alias="libraryId")
     source_node_id: str = Field(alias="sourceNodeId")

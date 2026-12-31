@@ -35,12 +35,14 @@ class ImportedBookSnapshot:
     organization_mode: LibraryOrganizationMode = LibraryOrganizationMode.VOLUMES
     filename_template: str | None = None
     filename_only: bool = False
+    linked_cover_ready: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class IdentifiedBookMetadata:
     metadata: PublicationMetadata
     cover: bytes | None
+    keep_existing_cover: bool = False
 
 
 class ImportedBookMetadataPort(Protocol):

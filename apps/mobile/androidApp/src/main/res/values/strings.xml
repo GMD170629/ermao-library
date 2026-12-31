@@ -294,6 +294,9 @@
     <string name="work_identity_status_reading">Reading</string>
     <string name="work_identity_status_finished">Finished</string>
     <string name="work_expand">Expand</string>
+    <string name="work_external_entries">External entries</string>
+    <string name="work_external_entry_open_failed">Couldn’t open the link. Search for the entry ID on the source website.</string>
+    <string name="work_douban_books">Douban Books</string>
     <string name="work_collapse">Collapse</string>
     <string name="work_shelf_picker_title">Add to Shelf</string>
     <string name="work_shelf_load_failed">Shelves could not be loaded. Try again later.</string>
@@ -560,6 +563,7 @@
     <string name="management_query">Title or keyword</string>
     <string name="management_search">Search</string>
     <string name="management_apply">Apply</string>
+    <string name="management_link_only">Link entry only</string>
     <string name="management_rescan">Rescan files</string>
     <string name="management_choose_cover_file">Choose from files</string>
     <string name="management_cover_upload_hint">JPEG, PNG, or WebP, up to 10 MiB. Photos are converted without cropping.</string>

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 
 import pytest
 from sqlalchemy import select
@@ -151,6 +153,92 @@ def _seed_book(
     db_session.flush()
     db_session.commit()
     return book, resource
+
+
+def test_scheduled_lookup_searches_once_then_loads_only_the_linked_cover(
+    db_session, test_settings, monkeypatch,
+):
+    from PIL import Image
+
+    from app.models.import_pipeline import Source
+    from app.services import metadata_lookup_queue as lookup
+    from app.services import organize_service
+
+    book, _ = _seed_book(db_session, "scheduled")
+    book_id = book.id
+    db_session.add(Source(
+        id="catalogue", kind="metadata", name="Bangumi", provider_type="bangumi",
+        enabled=True, config='{"baseUrl":"https://catalogue.test"}',
+    ))
+    db_session.commit()
+    seen = []
+    cover = BytesIO()
+    Image.new("RGB", (3, 4), (60, 50, 90)).save(cover, "PNG")
+
+    def transport(request, **kwargs):
+        assert not db_session.in_transaction()
+        seen.append((request.get_method(), request.full_url))
+        if request.full_url == "https://catalogue.test/v0/search/subjects":
+            assert json.loads(request.data)["keyword"] == "Book scheduled"
+            response = {"data": [{
+                "id": 123, "name": "Book scheduled", "summary": "原简介",
+                "infobox": [{"key": "作者", "value": "原作者"}], "tags": ["原标签"],
+            }]}
+        elif request.full_url == "https://catalogue.test/v0/subjects/123":
+            response = {
+                "id": 123, "name": "不同书名", "summary": "新简介",
+                "infobox": [{"key": "作者", "value": "新作者"}], "tags": ["新标签"],
+                "images": {"large": "https://catalogue.test/cover.png"},
+            }
+        elif request.full_url == "https://catalogue.test/cover.png":
+            return BytesIO(cover.getvalue())
+        else:
+            pytest.fail(f"Unexpected request: {request.full_url}")
+        return BytesIO(json.dumps(response).encode())
+
+    def due_tick(minutes_ago):
+        update_organize_policy(db_session, {
+            "enabled": True, "scheduleMode": "INTERVAL", "autoRunOnNew": False,
+            "rules": {"missingMetadata": True, "unrecognized": False},
+            "preferLocalMetadata": False,
+            "nextRunAt": datetime.now(UTC) - timedelta(minutes=minutes_ago),
+        })
+        return process_organize_schedule_tick(db_session)
+
+    monkeypatch.setattr(organize_service, "urlopen", transport)
+    monkeypatch.setattr(lookup, "urlopen", transport)
+    assert due_tick(3) == 1
+    assert lookup.process_next_metadata_lookup_task(db_session, test_settings)
+    first = db_session.get(LibraryBookMetadata, book_id)
+    assert first.external_entries == [{"providerId": "bangumi", "externalId": "123"}]
+    assert first.cover_path is None
+    assert (first.author, first.description) == ("原作者", "原简介")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("A second scheduled run must not search or repeat identification")
+
+    for operation in ("_search_provider", "recognize_metadata_identity", "match_metadata_candidates",
+                      "metadata_context_for_book", "complete_missing_metadata"):
+        monkeypatch.setattr(lookup, operation, forbidden)
+    assert due_tick(2) == 1
+    assert lookup.process_next_metadata_lookup_task(db_session, test_settings)
+    assert seen == [
+        ("POST", "https://catalogue.test/v0/search/subjects"),
+        ("GET", "https://catalogue.test/v0/subjects/123"),
+        ("GET", "https://catalogue.test/cover.png"),
+    ]
+    saved = db_session.get(LibraryBookMetadata, book_id)
+    assert (saved.title, saved.author, saved.description, saved.series_name) == (
+        "Book scheduled", "原作者", "原简介", "Book scheduled",
+    )
+    assert json.loads(lookup.load_book_facet_projections(db_session, (book_id,))[0].tags_source) == ["原标签"]
+    assert saved.external_entries == first.external_entries
+    assert (test_settings.resolved_storage_root / saved.cover_path).read_bytes() == cover.getvalue()
+    tasks = db_session.scalars(select(MetadataLookupTask)).all()
+    assert len(tasks) == 2 and all(task.status == "COMPLETED" for task in tasks)
+    assert [json.loads(task.applied_fields) for task in tasks if "cover" in task.applied_fields] == [["cover"]]
+    assert db_session.get(LibraryBook, book_id).curation_state == "APPLIED"
+    assert due_tick(1) == 0
 
 
 def test_manual_organize_run_queues_book_resource_lookup_once(db_session) -> None:

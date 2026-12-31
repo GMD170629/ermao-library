@@ -10,6 +10,7 @@ from pydantic import Field, field_validator
 from app.contracts.http import HttpContractModel, SuccessEnvelope
 from app.contracts.library_views import (
     BookView,
+    ExternalEntryRef,
     ResourceAssetView,
     ResourceImportSummary,
     ResourceView,
@@ -478,6 +479,7 @@ class SourceNodeMetadataSearchRequest(HttpContractModel):
 
 
 class SourceNodeMetadataCandidateView(HttpContractModel):
+    external_entries: list[ExternalEntryRef] = Field(default_factory=list, alias="externalEntries")
     generated_fields: list[Literal["description", "tags"]] = Field(default_factory=list, alias="generatedFields", max_length=2)
     generation_source: Literal["AI_GENERATED"] | None = Field(default=None, alias="generationSource")
     generation_needs_review: bool = Field(default=False, alias="generationNeedsReview")
@@ -524,6 +526,7 @@ class SourceNodeMetadataSearchPayload(HttpContractModel):
 
 
 class RecognizedMetadataCandidateInput(HttpContractModel):
+    external_entries: list[ExternalEntryRef] = Field(default_factory=list, alias="externalEntries")
     generated_fields: list[Literal["description", "tags"]] = Field(default_factory=list, alias="generatedFields", max_length=2)
     generation_source: Literal["AI_GENERATED"] | None = Field(default=None, alias="generationSource")
     generation_needs_review: bool = Field(default=False, alias="generationNeedsReview")
@@ -560,7 +563,7 @@ class ApplyRecognizedMetadataRequest(HttpContractModel):
     scope: MetadataTargetScope
     resource_id: str | None = Field(default=None, alias="resourceId", max_length=191)
     candidate: RecognizedMetadataCandidateInput
-    fields: list[RecognizedMetadataField] = Field(min_length=1, max_length=18)
+    fields: list[RecognizedMetadataField] = Field(max_length=18)
 
 
 class ApplyRecognizedMetadataPayload(HttpContractModel):

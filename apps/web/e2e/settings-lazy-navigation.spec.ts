@@ -311,6 +311,29 @@ test('settings tab starts its selected animation before the route is confirmed',
   await expect(providersTab).toHaveAttribute('aria-current', 'page');
 });
 
+test('organize queue loads the versioned book cover in both layouts', async ({ page, isMobile }) => {
+  const coverUrl = '/api/books/book-1/cover?v=123&size=small';
+  await page.route('**/api/organize/jobs?**', route => route.fulfill({ json: { ok: true, data: {
+    ...organizeJobs, total: 1, statusCounts: { ...organizeJobs.statusCounts, SUCCESS: 1 },
+    jobs: [{
+      id: 'job-1', statusCategory: 'SUCCESS', trigger: 'SCHEDULE',
+      reasonCodes: ['MISSING_METADATA'], issueCodes: [], metadataSources: ['bangumi'],
+      createdAt: '2026-12-31T16:44:00Z', updatedAt: '2026-12-31T16:44:00Z',
+      book: { id: 'book-1', title: '道诡异仙', author: '狐尾的笔', coverUrl }
+    }]
+  } } }));
+  await page.route('**/api/books/book-1/cover?**', route => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="64"><rect width="48" height="64" fill="navy"/></svg>'
+  }));
+  await page.goto('/settings/queue');
+  const row = page.getByTestId(isMobile ? 'organize-job-mobile-card' : 'organize-job-desktop-table');
+  const image = row.getByRole('img', { name: '道诡异仙', exact: true });
+  await expect(image).toBeVisible();
+  await expect(image).toHaveJSProperty('src', new URL(coverUrl, page.url()).href);
+  await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(48);
+});
+
 test('settings navigation keeps session and shelves stable while tabs load on demand', async ({ page }) => {
   const counts = await mockSettingsApi(page);
   await page.goto('/settings/queue');

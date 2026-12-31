@@ -11,6 +11,7 @@ from typing import Protocol
 from sqlalchemy import case, func, literal, select, update
 from sqlalchemy.orm import Session
 
+from app.contracts.bibliographic_identity import has_bibliographic_value
 from app.contracts.library_layout import LibraryOrganizationMode
 from app.contracts.local_metadata import filename_source_order
 from app.contracts.local_metadata_snapshot import (
@@ -40,8 +41,11 @@ from app.modules.library.application.imported_book_metadata import (
     ImportedBookSnapshot,
 )
 from app.modules.library.application.metadata_ownership import protected_fields
-from app.modules.library.domain.facets import normalize_facet_name
-from app.modules.library.infrastructure.book_covers import first_readable_resource_query
+from app.modules.library.domain.facets import normalize_facet_name, parse_tag_names
+from app.modules.library.infrastructure.book_covers import (
+    effective_book_cover_exists,
+    first_readable_resource_query,
+)
 from app.modules.library.infrastructure.facet_sync import (
     execute_book_facet_write,
     load_book_facet_projections,
@@ -139,6 +143,10 @@ class SqlAlchemyImportedBookMetadata:
             )
             .returning(
                 model.import_revision, model.protected_fields, model.cover_path, model.updated_at,
+                (
+                    effective_book_cover_exists(model.book_id)
+                    & (func.json_array_length(model.external_entries) > 0)
+                ).label("linked_cover_ready"),
             )
         ).one_or_none()
         if metadata is None:
@@ -159,9 +167,16 @@ class SqlAlchemyImportedBookMetadata:
             metadata.updated_at,
             LibraryOrganizationMode(row.organization_mode),
             row.filename_template,
+            linked_cover_ready=metadata.linked_cover_ready,
         )
 
     def inspect(self, snapshot: ImportedBookSnapshot) -> IdentifiedBookMetadata:
+        keep_cover = bool(
+            snapshot.linked_cover_ready and not snapshot.cover_protected
+            and self._cover_url_resolver("/cover", snapshot.previous_cover_path)
+        )
+        if keep_cover:
+            snapshot = replace(snapshot, cover_protected=True)
         root = Path(snapshot.root_path).resolve()
         source = (root / snapshot.relative_path).resolve()
         source.relative_to(root)
@@ -205,7 +220,7 @@ class SqlAlchemyImportedBookMetadata:
         cover = valid_local_cover(result.cover)
         if cover is None and not snapshot.cover_protected:
             cover = self._read_cover(snapshot.resource_cover_path)
-        return IdentifiedBookMetadata(result.metadata, cover)
+        return IdentifiedBookMetadata(result.metadata, cover, keep_existing_cover=keep_cover)
 
     def _candidate_cover(
         self,
@@ -294,6 +309,20 @@ class SqlAlchemyImportedBookMetadata:
             "series_name": result.metadata.series_name,
             "series_index": result.metadata.series_index,
         }
+        # Local identification also runs on manual queueing. Preserve populated
+        # fields for this pass without turning automatic matches into manual locks.
+        tags_source = json.dumps(result.metadata.subjects, ensure_ascii=False)
+        if metadata.external_entries or "tags" in protected:
+            existing_tags = load_book_facet_projections(self._db, (snapshot.book_id,))[0].tags_source
+            if "tags" in protected or parse_tag_names(existing_tags):
+                protected = protected.union({"tags"})
+                tags_source = existing_tags
+        if metadata.external_entries:
+            protected = protected.union(
+                field for field in values if has_bibliographic_value(field, getattr(metadata, field))
+            )
+            if result.keep_existing_cover:
+                protected = protected.union({"cover_path"})
         replaced = (values.keys() | {"tags"}) - protected
         if replaced:
             generated = set(json.loads(metadata.generated_fields or "[]"))
@@ -319,15 +348,12 @@ class SqlAlchemyImportedBookMetadata:
         metadata.metadata_pending = False
         metadata.metadata_state = "COMPLETED"
         self._db.flush()
-        if "tags" in protected:
-            projection = load_book_facet_projections(self._db, (snapshot.book_id,))[0]
-        else:
-            projection = BookFacetProjection(
-                book_id=snapshot.book_id,
-                author=metadata.author,
-                tags_source=json.dumps(result.metadata.subjects, ensure_ascii=False),
-                series_name=metadata.series_name,
-            )
+        projection = BookFacetProjection(
+            book_id=snapshot.book_id,
+            author=metadata.author,
+            tags_source=tags_source,
+            series_name=metadata.series_name,
+        )
         execute_book_facet_write(
             self._db,
             prepare_book_facet_write(

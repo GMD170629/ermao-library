@@ -282,6 +282,15 @@ def cancel_organize_job(db: Session, job_id: str) -> dict[str, Any]:
 
 
 def recognize_organize_job(db: Session, job_id: str) -> dict[str, Any]:
+    return _restart_organize_job(db, job_id, rematch=True)
+
+
+def retry_organize_job(db: Session, job_id: str) -> dict[str, Any]:
+    """Retry the work against any saved entries, including partial successes."""
+    return _restart_organize_job(db, job_id, rematch=False)
+
+
+def _restart_organize_job(db: Session, job_id: str, *, rematch: bool) -> dict[str, Any]:
     job = organize_runs.get_job_row(db, job_id)
     if not job:
         raise InvalidOrganizeRequestError("整理记录不存在")
@@ -323,15 +332,10 @@ def recognize_organize_job(db: Session, job_id: str) -> dict[str, Any]:
         resource_id=resource_id,
         provider_order=tuple(providers),
         run_id=run_id,
+        rematch=rematch,
         timestamp=now,
     )
     return organize_runs.get_job_row(db, job_id) or {}
-
-
-def retry_organize_job(db: Session, job_id: str) -> dict[str, Any]:
-    """Restart metadata recognition for an organize job."""
-
-    return recognize_organize_job(db, job_id)
 
 
 def delete_organize_job(db: Session, job_id: str) -> dict[str, Any]:

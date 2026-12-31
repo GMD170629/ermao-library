@@ -471,6 +471,7 @@ export type OrganizeJobListBook = {
   id: string;
   title: string;
   author: string;
+  coverUrl: string;
 };
 
 export type OrganizeJobListItem = {

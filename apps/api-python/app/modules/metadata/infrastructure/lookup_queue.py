@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
@@ -11,6 +12,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.base import Executable
 
+from app.core.exception_diagnostics import capture_exception
 from app.core.library_lifecycle import active_book
 from app.models import (
     LibraryBook,
@@ -46,6 +48,7 @@ _LOOKUP_TASK_CAMEL_TO_SNAKE: dict[str, str] = {
 }
 
 _BOOK_METADATA_CAMEL_TO_SNAKE: dict[str, str] = {
+    "externalEntries": "external_entries",
     "title": "title",
     "author": "author",
     "description": "description",
@@ -100,14 +103,25 @@ def lookup_task_to_dict(task: MetadataLookupTask) -> dict[str, Any]:
     }
 
 
-def automatic_rate_limit_applies(db: Session, task: dict[str, Any]) -> bool:
-    """Manual recognition is explicit; every background trigger stays safe."""
+def lookup_job_intent(db: Session, task: dict[str, Any]) -> tuple[bool, bool]:
+    """Distinguish background requests and explicit re-identification from gap filling."""
 
     job_id = str(task.get("organizeJobId") or "").strip()
     if not job_id:
-        return True
-    trigger = db.scalar(select(OrganizeJob.trigger).where(OrganizeJob.id == job_id, active_book(OrganizeJob.book_id)))
-    return str(trigger or "SCHEDULE").upper() != "MANUAL"
+        return True, False
+    row = db.execute(
+        select(OrganizeJob.trigger, OrganizeJob.reason_codes).where(
+            OrganizeJob.id == job_id, active_book(OrganizeJob.book_id)
+        )
+    ).one_or_none()
+    if row is None or row.trigger.upper() != "MANUAL":
+        return True, False
+    try:
+        reasons = json.loads(row.reason_codes or "[]")
+    except json.JSONDecodeError as error:
+        capture_exception(error)
+        reasons = []
+    return False, isinstance(reasons, list) and "MANUAL_RECOGNIZE" in reasons
 
 
 def book_row_to_dict(row: Any) -> dict[str, Any]:
@@ -166,12 +180,17 @@ def lookup_task_is_active(db: Session, task_id: str) -> bool:
     )
 
 
-def lock_active_lookup_task(db: Session, task_id: str) -> bool:
-    result = db.execute(update(MetadataLookupTask).where(
+def lock_active_lookup_task(
+    db: Session, task_id: str, *, owner_id: str | None = None,
+) -> bool:
+    statement = update(MetadataLookupTask).where(
         MetadataLookupTask.id == task_id,
         MetadataLookupTask.status.in_(("PENDING", "RUNNING")),
         active_book(MetadataLookupTask.book_id),
-    ).values(updated_at=MetadataLookupTask.updated_at))
+    )
+    if owner_id is not None:
+        statement = statement.where(MetadataLookupTask.lease_owner_id == owner_id)
+    result = db.execute(statement.values(updated_at=MetadataLookupTask.updated_at))
     return bool(cast(CursorResult[Any], result).rowcount)
 
 
@@ -405,7 +424,7 @@ def get_book(db: Session, book_id: str | None) -> dict[str, Any] | None:
         "title": metadata.title if metadata else "",
         "author": metadata.author if metadata else None,
         "description": metadata.description if metadata else None,
-        "tags": "[]",
+        "externalEntries": metadata.external_entries if metadata else [],
         "seriesName": metadata.series_name if metadata else None,
         "seriesIndex": metadata.series_index if metadata else None,
         "coverPath": metadata.cover_path if metadata else None,
@@ -564,7 +583,19 @@ def finish_organize_job(
     clause = OrganizeJob.id == job_id
     if only_if_not_cancelled:
         clause = and_(clause, OrganizeJob.status != "CANCELLED")
-    db.execute(update(OrganizeJob).where(clause).values(**values))
+    book_id = db.scalar(
+        update(OrganizeJob).where(clause).values(**values).returning(OrganizeJob.book_id)
+    )
+    if book_id:
+        db.execute(
+            update(LibraryBook)
+            .where(
+                LibraryBook.id == book_id,
+                LibraryBook.curation_state == "LOOKUP_PENDING",
+                active_book(LibraryBook.id),
+            )
+            .values(curation_state=status, updated_at=now)
+        )
 
 
 def mark_organize_job_retry_wait(
@@ -582,14 +613,23 @@ def mark_organize_job_retry_wait(
     )
 
 
-def book_metadata_guard(
-    db: Session, book_id: str
-) -> tuple[int, str, str, str, bool] | None:
+@dataclass(frozen=True, slots=True)
+class BookMetadataGuard:
+    revision: int
+    updated_at: datetime
+    protected_fields: str
+    local_priority: str
+    external_entries: list[dict[str, str]]
+    metadata_pending: bool
+
+
+def book_metadata_guard(db: Session, book_id: str) -> BookMetadataGuard | None:
     row = db.execute(
         select(
             LibraryBookMetadata.import_revision,
             LibraryBookMetadata.updated_at,
             LibraryBookMetadata.protected_fields,
+            LibraryBookMetadata.external_entries,
             LibraryBookMetadata.metadata_pending,
         ).where(LibraryBookMetadata.book_id == book_id, active_book(LibraryBookMetadata.book_id))
     ).one_or_none()
@@ -600,7 +640,10 @@ def book_metadata_guard(
             OrganizePolicy.id == "default"
         )
     )
-    return row[0], row[1].isoformat(), row[2], str(priority or ""), row[3]
+    return BookMetadataGuard(
+        row.import_revision, row.updated_at, row.protected_fields, str(priority or ""),
+        row.external_entries, row.metadata_pending,
+    )
 
 
 def lock_book_metadata_write(db: Session, book_id: str) -> bool:

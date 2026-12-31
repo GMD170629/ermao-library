@@ -52,6 +52,7 @@ from app.bootstrap.library_resource_actions import (
 )
 from app.bootstrap.media import build_cover_url_resolver, versioned_cover_url
 from app.bootstrap.readable_resource_pipeline import build_readable_resource_pipeline
+from app.contracts.library_views import ExternalEntryRef
 from app.core.authorization import (
     authorization_context,
     can_access_asset,
@@ -239,6 +240,7 @@ from app.modules.library.presentation.views import (
     management_book_list_view,
     resource_view,
 )
+from app.modules.metadata.public import selected_provider_entries
 from app.modules.publications.public import (
     PublicationCorruptError,
     PublicationNotFoundError,
@@ -1565,6 +1567,7 @@ def search_book_source_node_metadata(
     def candidate_view(candidate: SourceNodeMetadataCandidate) -> SourceNodeMetadataCandidateView:
         return SourceNodeMetadataCandidateView(
             id=candidate.id,
+            externalEntries=[ExternalEntryRef.model_validate(entry.payload()) for entry in candidate.external_entries],
             source=candidate.source,
             title=candidate.title,
             author=candidate.author,
@@ -1632,6 +1635,10 @@ def apply_book_recognized_metadata(
                 resource_id=payload.resource_id,
                 candidate=RecognizedMetadataCandidate(
                     id=candidate.id,
+                    external_entries=selected_provider_entries(
+                        candidate.source, candidate.id,
+                        ((entry.provider_id, entry.external_id) for entry in candidate.external_entries),
+                    ),
                     generated_fields=tuple(candidate.generated_fields), generation_revision=candidate.generation_revision,
                     source=candidate.source,
                     title=candidate.title,

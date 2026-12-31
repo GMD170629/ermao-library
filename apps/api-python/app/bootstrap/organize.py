@@ -122,6 +122,7 @@ def recognize_organize_job_command(
     resource_id: str | None,
     provider_order: tuple[str, ...],
     run_id: str | None,
+    rematch: bool,
     timestamp: datetime,
 ) -> None:
     prepared_task_ids = list(task_ids)
@@ -139,7 +140,7 @@ def recognize_organize_job_command(
         )
         _request_local_identification(db, (book_id,))
         organize_jobs.insert_prepared_lookup_task(db, prepared_task)
-        organize_jobs.reset_job_for_recognition(db, job_id=job_id, now=timestamp)
+        organize_jobs.reset_job_for_recognition(db, job_id=job_id, rematch=rematch, now=timestamp)
         organize_jobs.mark_book_curation_state(
             db, book_id=book_id, status="LOOKUP_PENDING", now=timestamp
         )

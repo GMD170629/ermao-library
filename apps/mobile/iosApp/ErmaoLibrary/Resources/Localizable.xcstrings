@@ -6352,6 +6352,38 @@
         }
       }
     },
+    "work.externalEntries": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External entries"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外部条目"
+          }
+        }
+      }
+    },
+    "work.doubanBooks": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douban Books"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "豆瓣图书"
+          }
+        }
+      }
+    },
     "work.description.expand": {
       "localizations": {
         "en": {
@@ -13749,6 +13781,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "识别元数据"
+          }
+        }
+      }
+    },
+    "management.linkOnly": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link entry only"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅关联条目"
           }
         }
       }

@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any, cast
 
-from sqlalchemy import ColumnElement, case, exists, func, or_, select
+from sqlalchemy import ColumnElement, and_, case, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import AuthorizationContext, visible_library_ids_statement
@@ -168,6 +168,7 @@ def _search_predicates(
             exists(
                 select(MetadataProviderExecution.id).where(
                     MetadataProviderExecution.job_id == OrganizeJob.id,
+                    MetadataProviderExecution.status != "SKIPPED",
                     func.lower(
                         func.coalesce(MetadataProviderExecution.provider_id, "")
                     ).like(term),
@@ -180,9 +181,10 @@ def _search_predicates(
                         func.lower(
                             func.coalesce(MetadataLookupTask.result_source, "")
                         ).like(term),
-                        func.lower(
-                            func.coalesce(MetadataLookupTask.provider_order, "")
-                        ).like(term),
+                        and_(
+                            MetadataLookupTask.status == "PENDING",
+                            func.lower(func.coalesce(MetadataLookupTask.provider_order, "")).like(term),
+                        ),
                     ),
                 )
             ),
@@ -209,6 +211,7 @@ def _search_predicates(
                 exists(
                     select(MetadataProviderExecution.id).where(
                         MetadataProviderExecution.job_id == OrganizeJob.id,
+                        MetadataProviderExecution.status != "SKIPPED",
                         func.lower(
                             func.coalesce(MetadataProviderExecution.provider_id, "")
                         )
@@ -223,9 +226,10 @@ def _search_predicates(
                                 func.coalesce(MetadataLookupTask.result_source, "")
                             )
                             == provider_key,
-                            func.lower(
-                                func.coalesce(MetadataLookupTask.provider_order, "")
-                            ).like(f'%"{provider_key}"%'),
+                            and_(
+                                MetadataLookupTask.status == "PENDING",
+                                func.lower(func.coalesce(MetadataLookupTask.provider_order, "")).like(f'%"{provider_key}"%'),
+                            ),
                         ),
                     )
                 ),
@@ -397,7 +401,7 @@ def paginate_organize_jobs(
     rows = [
         replace(
             row,
-            metadata_sources=_metadata_sources(
+            metadata_sources=metadata_sources(
                 lookups.get(row.id),
                 execution_sources.get(row.id, []),
             ),
@@ -483,7 +487,10 @@ def execution_provider_ids_by_job(
             MetadataProviderExecution.job_id,
             MetadataProviderExecution.provider_id,
         )
-        .where(MetadataProviderExecution.job_id.in_(job_ids))
+        .where(
+            MetadataProviderExecution.job_id.in_(job_ids),
+            MetadataProviderExecution.status != "SKIPPED",
+        )
         .distinct()
         .order_by(
             MetadataProviderExecution.job_id.asc(),
@@ -499,12 +506,16 @@ def execution_provider_ids_by_job(
     return result
 
 
-def _metadata_sources(
+def metadata_sources(
     lookup: dict[str, Any] | None,
     execution_sources: Sequence[str],
 ) -> list[str]:
     sources: list[str] = []
-    provider_order = _json_string_list((lookup or {}).get("providerOrder"))
+    # The configured order describes a pending task, not which sites were used.
+    provider_order = (
+        _json_string_list(lookup.get("providerOrder"))
+        if lookup and lookup.get("status") == "PENDING" else []
+    )
     for source in [
         (lookup or {}).get("resultSource"),
         *execution_sources,

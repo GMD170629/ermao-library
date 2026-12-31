@@ -1092,6 +1092,7 @@ private extension BookDetailContent {
         BookDetailContent(
             book: book,
             description: description,
+            externalEntries: externalEntries,
             tags: tags,
             seriesFacet: seriesFacet,
             seriesIndex: seriesIndex,
@@ -1119,6 +1120,7 @@ private extension BookDetailContent {
         return BookDetailContent(
             book: book,
             description: description,
+            externalEntries: externalEntries,
             tags: tags,
             seriesFacet: seriesFacet,
             seriesIndex: seriesIndex,
@@ -1156,6 +1158,7 @@ private extension BookDetailContent {
                 sourceNodeID: resource.sourceNodeID,
                 title: resource.title,
                 description: resource.description,
+                externalEntries: resource.externalEntries,
                 format: resource.format,
                 readerType: resource.readerType,
                 resourceIndex: resource.resourceIndex,
@@ -1198,6 +1201,7 @@ private extension BookDetailContent {
         return BookDetailContent(
             book: updatedBook,
             description: description,
+            externalEntries: externalEntries,
             tags: tags,
             seriesFacet: seriesFacet,
             seriesIndex: seriesIndex,

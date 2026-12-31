@@ -692,7 +692,7 @@ private class FixtureManagementRepository : WorkManagementRepository {
 
     override suspend fun searchMetadata(
         context: BookManagementContext,
-        bookId: String,
+        target: ManagementTarget,
         sourceNodeId: String,
         providerId: String,
         query: String,

@@ -1,4 +1,4 @@
-import type { ReaderType, ReadableResourceView, ResourceFormat, ResourceImportSummary, BookView } from '../../../types/book';
+import type { ReaderType, ReadableResourceView, ResourceFormat, ResourceImportSummary, BookView, ExternalEntry } from '../../../types/book';
 import { withBasePath } from '../../../lib/base-path';
 import { updateBulkBookCovers, type BulkBookCoverResult } from '../../library/public';
 import { parseReaderV5Presentation } from '../../../lib/reader';
@@ -29,6 +29,21 @@ function stringArray(value: unknown): string[] {
 
 function nullableString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value : null;
+}
+
+function externalEntries(value: unknown): ExternalEntry[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((raw) => {
+    const entry = record(raw);
+    const providerId = nullableString(entry.providerId);
+    const externalId = nullableString(entry.externalId);
+    if (!providerId || !externalId) return [];
+    const url = nullableString(entry.url);
+    return [{
+      providerId, externalId, providerName: nullableString(entry.providerName) ?? providerId,
+      url: url && /^https?:\/\//i.test(url) ? url : null
+    }];
+  });
 }
 
 function finiteNumber(value: unknown, fallback = 0): number {
@@ -117,6 +132,7 @@ export function mapReadableResourceView(value: unknown): ReadableResourceView | 
     title: stringValue(item.title, id),
     description: stringValue(item.description),
     generatedFields: stringArray(item.generatedFields),
+    externalEntries: externalEntries(item.externalEntries),
     resourceIndex: nullableNumber(item.resourceIndex),
     sortOrder: finiteNumber(item.sortOrder),
     format,
@@ -170,6 +186,7 @@ export function mapBookView(value: unknown): BookView {
     author: stringValue(root.author, ''),
     description: stringValue(root.description),
     generatedFields: stringArray(root.generatedFields),
+    externalEntries: externalEntries(root.externalEntries),
     seriesName: nullableString(root.seriesName),
     seriesIndex: nullableNumber(root.seriesIndex),
     tags: Array.isArray(root.tags) ? root.tags.filter((tag): tag is string => typeof tag === 'string') : [],
@@ -372,8 +389,10 @@ export async function searchSourceNodeMetadata(bookId: string, sourceNodeId: str
     const item = record(value);
     const id = stringValue(item.id).trim();
     if (!id) return [];
+    const entries = externalEntries(item.externalEntries).map(({ providerId, externalId }) => ({ providerId, externalId }));
     return [{
       id,
+      ...(entries.length ? { externalEntries: entries } : {}),
       ...(Array.isArray(item.sourceIssues) && item.sourceIssues.length ? { sourceIssues: stringArray(item.sourceIssues) } : {}),
       ...(Array.isArray(item.generatedFields) && item.generatedFields.length ? { generatedFields: stringArray(item.generatedFields), generationSource: "AI_GENERATED" as const, generationNeedsReview: item.generationNeedsReview === true, generationReason: nullableString(item.generationReason), generationRevision: nullableString(item.generationRevision) } : {}),
       source: stringValue(item.source, providerId),

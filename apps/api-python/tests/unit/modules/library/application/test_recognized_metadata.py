@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from app.contracts.metadata_identity import ExternalEntry
 from app.core.failure_diagnostics import RuntimeFailureDiagnostics
 from app.modules.library.application.recognized_metadata import (
     ApplyRecognizedMetadata,
@@ -95,8 +96,10 @@ class FakePort:
         resource_changes: RecognizedResourceChanges,
         tags: tuple[str, ...] | None,
         now: datetime,
+        generated_fields: tuple[str, ...] = (),
+        external_entries: tuple[ExternalEntry, ...] = (),
     ) -> None:
-        del now
+        del now, generated_fields, external_entries
         self.calls.append((book_id, resource_id, book_changes, resource_changes, tags))
 
 

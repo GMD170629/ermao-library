@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -454,6 +455,9 @@ class LibraryBookMetadata(Base):
         server_default="NOT_TRACKING",
     )
     generated_fields: Mapped[str] = mapped_column("generatedFields", Text, nullable=False, default="[]", server_default="[]")
+    external_entries: Mapped[list[dict[str, str]]] = mapped_column(
+        "externalEntries", JSON, nullable=False, default=list, server_default="[]"
+    )
     protected_fields: Mapped[str] = mapped_column(
         "protectedFields", Text, nullable=False, default="[]", server_default="[]"
     )
@@ -670,6 +674,9 @@ class LibraryReadableResourceMetadata(Base):
         server_default="PENDING",
     )
     generated_fields: Mapped[str] = mapped_column("generatedFields", Text, nullable=False, default="[]", server_default="[]")
+    external_entries: Mapped[list[dict[str, str]]] = mapped_column(
+        "externalEntries", JSON, nullable=False, default=list, server_default="[]"
+    )
     protected_fields: Mapped[str] = mapped_column(
         "protectedFields", Text, nullable=False, default="[]", server_default="[]"
     )

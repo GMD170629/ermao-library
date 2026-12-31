@@ -2,17 +2,19 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from importlib import metadata as importlib_metadata
 from typing import Any, Protocol
+from urllib.parse import quote
 from urllib.request import Request as UrlRequest
 
 from sqlalchemy.orm import Session
 
 from app.bootstrap.outbound_http import open_outbound as urlopen
 from app.bootstrap.system import write_prepared_system_events
-from app.contracts.metadata_identity import MetadataIdentity
+from app.contracts.metadata_identity import ExternalEntry, MetadataIdentity
 from app.core.exception_diagnostics import capture_exception, record_exception
 from app.core.i18n import configured_locale
 from app.modules.metadata.application.commands import MetadataWriteTransaction
@@ -145,6 +147,28 @@ class BuiltinMetadataProvider:
             use_cache=use_cache,
             automatic_request_gate=automatic_request_gate,
         )
+
+    def lookup(
+        self, external_id: str, *, config: dict[str, Any],
+        automatic_request_gate: AutomaticMetadataRequestGate | None = None,
+    ) -> dict[str, Any] | None:
+        from app.services.organize_service import (
+            douban_crawler_headers,
+            fetch_bangumi_subject,
+            fetch_douban_subject,
+            normalize_douban_candidate,
+        )
+
+        if self.manifest.id == "douban":
+            result = fetch_douban_subject(
+                douban_base_url(config), f"/subject/{external_id}/",
+                douban_crawler_headers(config), {"id": external_id},
+                automatic_request_gate=automatic_request_gate,
+            )
+            return normalize_douban_candidate(result) if result else None
+        if self.manifest.id == "bangumi":
+            return fetch_bangumi_subject(config, external_id, automatic_request_gate)
+        return None
 
     def test(self, config: dict[str, Any]) -> dict[str, Any]:
         provider_id = self.manifest.id
@@ -523,6 +547,7 @@ def test_metadata_provider(
             db,
             source_id,
             expected_updated_at=source_updated_at,
+            expected_config=source.get("config"),
             status=status,
             error=error,
             now=now,
@@ -540,6 +565,49 @@ def test_metadata_provider(
 
 def enabled_metadata_provider_ids(db: Session) -> list[str]:
     return list_enabled_provider_ids(db)
+
+
+def provider_entry(provider_id: str, external_id: str) -> ExternalEntry | None:
+    """Only persist catalogue identities. Search placeholders and AI have no entry."""
+    plugin = metadata_provider_registry().get(provider_id)
+    if not plugin or plugin.manifest.mode == "infer" or not external_id.strip():
+        return None
+    if provider_id in ("douban", "bangumi") and not (
+        external_id.isascii() and external_id.isdecimal()
+    ):
+        return None
+    return ExternalEntry(provider_id, external_id)
+
+
+def selected_provider_entries(
+    source: str, candidate_id: str, related: Iterable[tuple[str, str]],
+) -> tuple[ExternalEntry, ...]:
+    """Strip the candidate namespace once, preserving the site's original identifier."""
+    primary = provider_entry(source, candidate_id.removeprefix(f"{source}:"))
+    if primary is None:
+        return ()
+    entries = [primary]
+    for provider_id, identifier in related:
+        entry = provider_entry(provider_id, identifier)
+        if entry is not None and entry not in entries:
+            entries.append(entry)
+    return tuple(entries)
+
+
+def external_entry_views(entries: Iterable[dict[str, str]]) -> list[dict[str, str | None]]:
+    """Resolve public links without exposing configured API hosts or credentials."""
+    views: list[dict[str, str | None]] = []
+    for entry in entries:
+        provider_id, external_id = entry["providerId"], entry["externalId"]
+        plugin = metadata_provider_registry().get(provider_id)
+        template = getattr(plugin.manifest, "entry_url_template", None) if plugin else None
+        url = template.replace("{id}", quote(external_id, safe="")) if template else None
+        views.append({
+            "providerId": provider_id, "externalId": external_id,
+            "providerName": plugin.manifest.name if plugin else provider_id,
+            "url": url if url and url.startswith(("https://", "http://")) else None,
+        })
+    return views
 
 
 def metadata_provider_runtime_config(

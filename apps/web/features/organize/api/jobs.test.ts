@@ -8,7 +8,8 @@ const ok = (data: unknown) => Response.json({ ok: true, data });
 const date = '2026-11-14T17:10:09Z';
 const row = {
   id: 'job', createdAt: date, updatedAt: date, trigger: 'MANUAL', metadataSources: ['test'],
-  statusCategory: 'SUCCESS', issueCodes: [], reasonCodes: ['MANUAL_SELECTED'], book: { id: 'b', title: '书简', author: '作者' }
+  statusCategory: 'SUCCESS', issueCodes: [], reasonCodes: ['MANUAL_SELECTED'],
+  book: { id: 'b', title: '书简', author: '作者', coverUrl: '/api/books/b/cover?v=123&size=small' }
 };
 const counts = { SUCCESS: 1, FAILED: 0, WAITING: 0, RECOGNIZING: 0 };
 const page = {

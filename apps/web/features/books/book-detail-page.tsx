@@ -1,6 +1,7 @@
 'use client';
 
 import { ReadAloudButton } from './ui/read-aloud-button';
+import { ExternalEntries } from './ui/external-entries';
 
 import { authorDisplayLabel, readingLabels } from '@/types/book';
 
@@ -682,6 +683,8 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
               >{tag}</Link>)}
             </div> : null}
           </div> : null}
+          <ExternalEntries entries={book.externalEntries} label={t('外部条目')} />
+          {requestedResource && <ExternalEntries entries={requestedResource.externalEntries} label={t('资源条目')} />}
           {book.description ? <div className={`${hasBookMetadata ? 'mt-4' : 'mt-5'} max-w-3xl`}>
             <p id="book-description" data-i18n-skip className={`${expandedDescriptionBookId === book.id ? '' : 'line-clamp-3 '}whitespace-pre-line text-sm leading-7 text-[var(--visual-color-app-text-secondary)]`}>{book.description}</p>
             <button

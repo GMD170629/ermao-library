@@ -48,7 +48,7 @@ interface WorkManagementRepository {
     suspend fun deleteBook(context: BookManagementContext, bookId: String): WorkManagementResult<BookDeletionOutcome>
 
     suspend fun loadMetadataProviders(context: BookManagementContext): WorkManagementResult<List<MetadataProvider>>
-    suspend fun searchMetadata(context: BookManagementContext, bookId: String, sourceNodeId: String, providerId: String, query: String): WorkManagementResult<MetadataSearchResult>
+    suspend fun searchMetadata(context: BookManagementContext, target: ManagementTarget, sourceNodeId: String, providerId: String, query: String): WorkManagementResult<MetadataSearchResult>
 
     suspend fun loadKindleSettings(context: BookManagementContext): WorkManagementResult<KindleSettings>
     suspend fun sendToKindle(context: BookManagementContext, bookId: String, assetId: String): WorkManagementResult<KindleSendOutcome>

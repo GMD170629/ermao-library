@@ -211,12 +211,20 @@ struct FacetPage: Codable, Equatable, Sendable {
     let totalPages: Int
 }
 
+struct ExternalEntryContent: Codable, Hashable, Sendable {
+    let providerID: String
+    let externalID: String
+    let providerName: String
+    let url: String?
+}
+
 struct BookResource: Identifiable, Codable, Equatable, Sendable {
     let id: String
     let bookID: String
     let sourceNodeID: String
     let title: String
     let description: String?
+    let externalEntries: [ExternalEntryContent]?
     let format: String
     let readerType: String
     let resourceIndex: Double?
@@ -246,6 +254,7 @@ struct BookResource: Identifiable, Codable, Equatable, Sendable {
         sourceNodeID: String = "mobile",
         title: String,
         description: String? = nil,
+        externalEntries: [ExternalEntryContent]? = nil,
         format: String,
         readerType: String = "reflowable",
         resourceIndex: Double? = nil,
@@ -274,6 +283,7 @@ struct BookResource: Identifiable, Codable, Equatable, Sendable {
         self.sourceNodeID = sourceNodeID
         self.title = title
         self.description = description
+        self.externalEntries = externalEntries
         self.format = format
         self.readerType = readerType
         self.resourceIndex = resourceIndex
@@ -519,6 +529,7 @@ struct BookDetailContent: Codable, Equatable, Sendable {
     let rootSourceNodeID: String?
     let book: BookCard
     let description: String?
+    let externalEntries: [ExternalEntryContent]?
     let tags: [String]
     let seriesFacet: FacetIdentity?
     let seriesIndex: Double?
@@ -549,6 +560,7 @@ struct BookDetailContent: Codable, Equatable, Sendable {
     init(
         book: BookCard,
         description: String?,
+        externalEntries: [ExternalEntryContent]? = nil,
         tags: [String],
         seriesFacet: FacetIdentity?,
         seriesIndex: Double? = nil,
@@ -573,6 +585,7 @@ struct BookDetailContent: Codable, Equatable, Sendable {
         self.book = book
         self.rootSourceNodeID = rootSourceNodeID
         self.description = description
+        self.externalEntries = externalEntries
         self.tags = tags
         self.seriesFacet = seriesFacet
         self.seriesIndex = seriesIndex

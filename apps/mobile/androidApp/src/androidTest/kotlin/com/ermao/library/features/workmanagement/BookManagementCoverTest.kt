@@ -508,7 +508,7 @@ private open class UnusedManagementRepository : WorkManagementRepository {
     override suspend fun deleteBook(context: BookManagementContext, bookId: String): WorkManagementResult<BookDeletionOutcome> = error("Unexpected call: deleteBook")
 
     override suspend fun loadMetadataProviders(context: BookManagementContext): WorkManagementResult<List<MetadataProvider>> = error("Unexpected call: loadMetadataProviders")
-    override suspend fun searchMetadata(context: BookManagementContext, bookId: String, sourceNodeId: String, providerId: String, query: String): WorkManagementResult<MetadataSearchResult> = error("Unexpected call: searchMetadata")
+    override suspend fun searchMetadata(context: BookManagementContext, target: ManagementTarget, sourceNodeId: String, providerId: String, query: String): WorkManagementResult<MetadataSearchResult> = error("Unexpected call: searchMetadata")
 
     override suspend fun loadKindleSettings(context: BookManagementContext): WorkManagementResult<KindleSettings> = error("Unexpected call: loadKindleSettings")
     override suspend fun sendToKindle(context: BookManagementContext, bookId: String, assetId: String): WorkManagementResult<KindleSendOutcome> = error("Unexpected call: sendToKindle")

@@ -9,6 +9,13 @@ data class BookSummary(
     val completed: Boolean? = null,
 )
 
+data class ExternalEntry(
+    val providerId: String,
+    val externalId: String,
+    val providerName: String,
+    val url: String?,
+)
+
 data class BookDetailSummary(
     val id: String,
     val sourceNodeId: String,
@@ -32,6 +39,7 @@ data class BookDetailSummary(
     val pendingResourceImportCount: Int = 0,
     val failedResourceImportCount: Int = 0,
     val failedFileImportCount: Int = 0,
+    val externalEntries: List<ExternalEntry> = emptyList(),
 )
 
 data class AppliedFacet(

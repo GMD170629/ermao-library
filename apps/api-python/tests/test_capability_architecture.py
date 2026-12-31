@@ -554,6 +554,7 @@ def test_readable_resource_migrations_are_linear_and_baseline_is_self_contained(
         "0067_library_custom_fields.py",
         "0068_reader_annotations.py",
         "0069_reader_preference_files.py",
+        "0070_external_entries.py",
     ]
     path = versions_dir / "0001_library_topology_baseline.py"
     source = path.read_text(encoding="utf-8")

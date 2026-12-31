@@ -4,6 +4,17 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True, slots=True)
+class ExternalEntry:
+    """The identifier is opaque outside the provider's own namespace."""
+
+    provider_id: str
+    external_id: str
+
+    def payload(self) -> dict[str, str]:
+        return {"providerId": self.provider_id, "externalId": self.external_id}
+
+
+@dataclass(frozen=True, slots=True)
 class MetadataIdentity:
     title: str | None
     author: str | None

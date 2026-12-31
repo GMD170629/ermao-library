@@ -92,6 +92,10 @@ export function currentMetadataValue(book: BookView, resource: ReadableResourceV
   return resource.coverUrl;
 }
 
+export function onlyGeneratedFields(candidate: SourceNodeMetadataCandidate, fields: readonly RecognizedMetadataField[]): boolean {
+  return fields.length > 0 && fields.every(field => candidate.generatedFields?.includes(field.split('.').at(-1) ?? ''));
+}
+
 export function hasMetadataValue(value: unknown): boolean {
   if (Array.isArray(value)) return value.length > 0;
   return value !== null && value !== undefined && value !== '';

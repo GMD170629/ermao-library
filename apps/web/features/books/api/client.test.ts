@@ -60,6 +60,16 @@ test('full book responses reject summary projections before reaching detail UI',
   assert.throws(() => mapBookView({ id: 'book-1', title: 'Summary only' }), /资源结构/);
 });
 
+test('keeps external entries on the correct book or resource, including opaque site identifiers', () => {
+  const entry = { providerId: 'audio', providerName: 'Audio', externalId: '00-A/42', url: 'https://audio.test/00-A%2F42' };
+  const book = mapBookView({
+    id: 'book-1', sourceNodeId: 'root', title: 'Book', externalEntries: [entry],
+    resources: [{ ...resource('resource-1'), externalEntries: [{ ...entry, externalId: 'vol:1', url: null }] }]
+  });
+  assert.deepEqual(book.externalEntries, [entry]);
+  assert.deepEqual(book.resources[0].externalEntries, [{ ...entry, externalId: 'vol:1', url: null }]);
+});
+
 test('maps a direct book resource collection with physical identities', () => {
   const mappedResource = {
     ...resource('resource-1'),
@@ -503,7 +513,8 @@ test('keeps source identity separate from matched application metadata', async (
     query: '海边的卡夫卡', selectedId: 'bangumi:1',
     candidates: [{ id: 'bangumi:1', source: 'bangumi', title: '海辺のカフカ', author: '村上春樹', description: null },
       { id: 'douban:1', source: 'douban', title: 'Kafka on the Shore', author: 'Haruki Murakami', description: '关联简介' }],
-    selectedMetadata: { id: 'bangumi:1', source: 'bangumi', title: '海边的卡夫卡', author: '村上春树', description: '关联简介' },
+    selectedMetadata: { id: 'bangumi:1', source: 'bangumi', title: '海边的卡夫卡', author: '村上春树', description: '关联简介',
+      externalEntries: [{ providerId: 'bangumi', externalId: '1' }, { providerId: 'douban', externalId: '1' }] },
     identity: { title: '海边的卡夫卡', author: '村上春树', needsReview: false, reason: '同一作品' }
   } }), { status: 200, headers: { 'content-type': 'application/json' } });
   try {
@@ -512,6 +523,8 @@ test('keeps source identity separate from matched application metadata', async (
     assert.equal(result.candidates[0].description, null);
     assert.equal(result.selectedMetadata?.author, '村上春树');
     assert.equal(result.selectedMetadata?.description, '关联简介');
+    assert.deepEqual(result.selectedMetadata?.externalEntries, [{ providerId: 'bangumi', externalId: '1' }, { providerId: 'douban', externalId: '1' }]);
+    assert.equal(result.candidates[1].externalEntries, undefined);
     assert.equal(result.selectedMetadata?.id, result.selectedId);
     assert.equal(result.candidates[1].id, 'douban:1');
   } finally { globalThis.fetch = originalFetch; }

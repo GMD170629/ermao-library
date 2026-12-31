@@ -1,6 +1,7 @@
 package com.ermao.library.shared.modules.library.infrastructure
 
 import com.ermao.library.shared.modules.library.domain.BookDetailSummary
+import com.ermao.library.shared.modules.library.domain.ExternalEntry
 import com.ermao.library.shared.modules.library.domain.Resource
 import com.ermao.library.shared.modules.library.domain.Asset
 import kotlinx.serialization.Serializable
@@ -12,6 +13,19 @@ data class FacetReferenceWire(val id: String, val kind: String, val name: String
 data class BookPayloadWire(
     val book: BookWire,
 )
+
+@Serializable
+data class ExternalEntryWire(
+    val providerId: String,
+    val externalId: String,
+    val providerName: String,
+    val url: String? = null,
+) {
+    fun toDomain() = ExternalEntry(
+        providerId, externalId, providerName,
+        url?.takeIf { it.startsWith("https://", true) || it.startsWith("http://", true) },
+    )
+}
 
 @Serializable
 data class BookWire(
@@ -49,6 +63,7 @@ data class BookWire(
     val continueResourceId: String? = null,
     val continueResourceTitle: String? = null,
     val continueResourceProgress: Double = 0.0,
+    val externalEntries: List<ExternalEntryWire> = emptyList(),
 )
 
 @Serializable
@@ -89,6 +104,7 @@ data class ResourceWire(
     val readable: Boolean = true,
     val resourceCompleted: Boolean = false,
     val assets: List<AssetWire> = emptyList(),
+    val externalEntries: List<ExternalEntryWire> = emptyList(),
 )
 
 @Serializable
@@ -139,6 +155,7 @@ fun BookWire.toBookDetailSummary(): BookDetailSummary {
         continueResourceProgress = continueResourceProgress,
         completed = completed,
         resources = resources.map(ResourceWire::toDomain),
+        externalEntries = externalEntries.map(ExternalEntryWire::toDomain),
         metadataPending = metadataPending,
         metadataState = metadataState,
         metadataOnlineState = metadataOnlineState,
@@ -189,6 +206,7 @@ fun ResourceWire.toDomain(): Resource {
         hidden = hidden,
         completed = resourceCompleted,
         assets = assets.map(AssetWire::toDomain),
+        externalEntries = externalEntries.map(ExternalEntryWire::toDomain),
     )
 }
 

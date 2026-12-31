@@ -24,6 +24,7 @@ import com.ermao.library.shared.modules.workmanagement.domain.MetadataCandidate
 import com.ermao.library.shared.modules.workmanagement.domain.MetadataField
 import com.ermao.library.shared.modules.workmanagement.domain.MetadataProvider
 import com.ermao.library.shared.modules.workmanagement.domain.MetadataSearchResult
+import com.ermao.library.shared.modules.workmanagement.domain.MetadataEntryRef
 import com.ermao.library.shared.modules.workmanagement.domain.ResourceMetadataDraft
 import com.ermao.library.shared.modules.workmanagement.domain.WorkManagementError
 import com.ermao.library.shared.modules.workmanagement.domain.WorkManagementErrorKind
@@ -299,21 +300,39 @@ class KtorWorkManagementRepository(
 
     override suspend fun searchMetadata(
         context: BookManagementContext,
-        bookId: String,
+        target: ManagementTarget,
         sourceNodeId: String,
         providerId: String,
         query: String,
     ): WorkManagementResult<MetadataSearchResult> = call(
         context,
         ApiMethod.Post,
-        "${bookPath(bookId)}/source-nodes/${sourceNodeId.encodeURLPathPart()}/metadata/search",
-        encoder.encodeToString(MetadataSearchRequest(providerId, query.trim().ifBlank { null })),
+        "${bookPath(target.bookId)}/source-nodes/${sourceNodeId.encodeURLPathPart()}/metadata/search",
+        encoder.encodeToString(MetadataSearchRequest(
+            providerId = providerId,
+            query = query.trim().ifBlank { null },
+            manualQuery = true,
+            scope = when (target.kind) {
+                ManagementObject.Book -> "book"
+                ManagementObject.Resource -> "resource"
+                ManagementObject.Directory -> null
+            },
+            resourceId = target.id.takeIf { target.kind == ManagementObject.Resource },
+        )),
     ) { data ->
         val candidates = data.array("candidates") ?: return@call protocolFailure("METADATA_CANDIDATES_MISSING")
+        val selected = data.objectValue("selectedMetadata")
         WorkManagementResult.Content(
             MetadataSearchResult(
-                candidates = candidates.mapNotNull(::metadataCandidate),
+                candidates = candidates.mapNotNull { raw ->
+                    val item = raw as? JsonObject ?: return@mapNotNull null
+                    val detail = selected?.takeIf {
+                        it.string("id") == item.string("id") && it.string("source") == item.string("source")
+                    }
+                    metadataCandidate(if (detail != null) JsonObject(item + detail) else item)
+                },
                 message = data.string("message"),
+                selectedId = data.string("selectedId") ?: selected?.string("id"),
             ),
         )
     }
@@ -448,7 +467,10 @@ private data class ResourceMetadataRequest(
 )
 
 @Serializable
-private data class MetadataSearchRequest(val providerId: String, val query: String?)
+private data class MetadataSearchRequest(
+    val providerId: String, val query: String?, val manualQuery: Boolean,
+    val scope: String?, val resourceId: String?,
+)
 
 @Serializable
 private data class KindleSendRequest(val bookId: String, val assetId: String)
@@ -483,9 +505,18 @@ private fun metadataCandidate(element: JsonElement): MetadataCandidate? {
     return MetadataCandidate(
         id = id,
         source = source,
+        externalEntries = value.array("externalEntries").orEmpty().mapNotNull { raw ->
+            val entry = raw as? JsonObject ?: return@mapNotNull null
+            MetadataEntryRef(
+                entry.string("providerId") ?: return@mapNotNull null,
+                entry.string("externalId") ?: return@mapNotNull null,
+            )
+        },
         title = value.string("title"),
         author = value.string("author"),
         description = value.string("description"),
+        generatedFields = value.array("generatedFields").orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
+        generationRevision = value.string("generationRevision"),
         tags = value.array("tags").orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
         seriesName = value.string("seriesName"),
         publisher = value.string("publisher"),
@@ -548,6 +579,18 @@ private fun managedResource(element: JsonElement): ManagedResource? {
 }
 
 private fun candidateJson(candidate: MetadataCandidate): JsonObject = buildJsonObject {
+    if (candidate.generatedFields.isNotEmpty()) {
+        put("generatedFields", JsonArray(candidate.generatedFields.map(::JsonPrimitive)))
+        put("generationRevision", candidate.generationRevision)
+    }
+    if (candidate.externalEntries.isNotEmpty()) {
+        put("externalEntries", JsonArray(candidate.externalEntries.map { entry ->
+            buildJsonObject {
+                put("providerId", entry.providerId)
+                put("externalId", entry.externalId)
+            }
+        }))
+    }
     put("id", candidate.id); put("source", candidate.source); put("title", candidate.title)
     put("author", candidate.author); put("description", candidate.description)
     put("tags", JsonArray(candidate.tags.map(::JsonPrimitive))); put("seriesName", candidate.seriesName)

@@ -23,6 +23,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import InstrumentedAttribute, Session, load_only
 
+from app.contracts.bibliographic_identity import has_bibliographic_value
 from app.contracts.local_metadata import LocalMetadataSource
 from app.contracts.local_metadata_snapshot import (
     LocalMetadataObservation,
@@ -1053,7 +1054,9 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
                         resource_id=resource_id, title=title
                     )
                 )
-            elif "title" not in protected_fields(metadata.protected_fields):
+            elif "title" not in protected_fields(metadata.protected_fields) and not (
+                metadata.external_entries and has_bibliographic_value("title", metadata.title)
+            ):
                 metadata.title = title
         self._session.flush()
 
@@ -1132,13 +1135,13 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
         resource = LibraryReadableResource
         local = LibraryReadableResourceMetadata
         columns: list[InstrumentedAttribute[Any]] = [
-            local.protected_fields, local.title, local.subtitle, local.publisher,
+            local.title, local.subtitle, local.publisher,
             local.published_at, local.published_partial,
         ]
         if not filename_only:
             columns.extend((
                 local.description, local.language, local.identifier, local.isbn, local.narrator,
-                local.abridged, local.resource_index, local.cover_path, local.cover_status,
+                local.abridged, local.resource_index,
             ))
         row = self._session.execute(
             select(resource.book_id, LibraryBookMetadata.title, local)
@@ -1146,7 +1149,10 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
             .outerjoin(LibraryBook, LibraryBook.id == resource.book_id)
             .outerjoin(LibraryBookMetadata, LibraryBookMetadata.book_id == LibraryBook.id)
             .outerjoin(local, local.resource_id == resource.id)
-            .options(load_only(*columns))
+            .options(load_only(
+                local.protected_fields, local.external_entries, *columns,
+                *((local.cover_path, local.cover_status) if not filename_only else ()),
+            ))
             .where(resource.id == resource_id)
             .execution_options(populate_existing=True)
         ).one_or_none()
@@ -1163,6 +1169,16 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
             )
             self._session.add(resource_metadata)
         protected = protected_fields(resource_metadata.protected_fields)
+        if resource_metadata.external_entries:
+            # A resource can have an independent link, even when its book has none.
+            protected = protected.union(
+                column.key for column in columns
+                if has_bibliographic_value(column.key, getattr(resource_metadata, column.key))
+            )
+            if resource_metadata.published_partial:
+                protected = protected.union({"published_at"})
+            if not filename_only and resource_metadata.cover_status == "READY" and resource_metadata.cover_path:
+                protected = protected.union({"cover_path"})
         if "title" not in protected:
             resource_metadata.title = resource_title
         if "subtitle" not in protected:
