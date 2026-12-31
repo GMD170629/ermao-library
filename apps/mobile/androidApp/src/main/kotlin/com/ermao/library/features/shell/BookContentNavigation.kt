@@ -23,7 +23,7 @@ import com.ermao.library.shared.modules.library.BookContentTarget
 import com.ermao.library.shared.modules.library.ContentRepository
 import com.ermao.library.shared.modules.library.ContentRequestContext
 import com.ermao.library.shared.modules.library.domain.ReadingUnit
-import com.ermao.library.shared.modules.shelf.application.ShelfRepository
+import com.ermao.library.shared.modules.shelf.ShelfRepository
 import com.ermao.library.shared.modules.workmanagement.application.WorkManagementRepository
 import com.ermao.library.shared.navigation.TabId
 import kotlinx.serialization.Serializable
@@ -52,6 +52,7 @@ internal fun BookContentNavigation(
     onBack: () -> Unit,
     onUnauthorized: () -> Unit,
     onViewShelves: () -> Unit,
+    onShelfEditFinished: () -> Unit,
     onOpenFacet: (LibraryScope, String) -> Unit,
     onOpenResource: (ResourceContent) -> Unit,
     onListen: (ResourceContent) -> Unit,
@@ -128,7 +129,7 @@ internal fun BookContentNavigation(
                     onOpenShelfPicker = detail::openShelfPicker,
                     onDismissShelfPicker = detail::dismissShelfPicker,
                     onToggleShelf = detail::toggleShelf,
-                    onSaveShelves = detail::saveShelves,
+                    onSaveShelves = { detail.saveShelves(onShelfEditFinished) },
                     onShelfSaveFeedbackShown = detail::consumeShelfSaveCompleted,
                     onViewShelves = onViewShelves, onOpenFacet = onOpenFacet,
                     onRetry = detail::retry, onRefresh = detail::refresh,

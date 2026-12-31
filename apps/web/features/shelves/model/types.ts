@@ -40,3 +40,9 @@ export type ShelfWriteInput = {
 
 
 export type ShelfNavigationItem = Pick<ShelfView, 'id' | 'name' | 'kind' | 'collectionIds'>;
+
+export type BookShelfMembership = Readonly<{
+  id: string;
+  name: string;
+  containsBook: boolean;
+}>;

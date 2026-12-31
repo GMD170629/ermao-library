@@ -106,8 +106,19 @@ class ShelfNavigationItem:
     collection_ids: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class BookShelfMembership:
+    id: str
+    name: str
+    contains_book: bool
+
+
 class ShelfNavigationQueryPort(Protocol):
     def list_navigation(self, *, user_id: str) -> tuple[ShelfNavigationItem, ...]: ...
+
+    def editable_memberships(
+        self, *, context: AuthorizationContext, book_id: str
+    ) -> tuple[BookShelfMembership, ...] | None: ...
 
 
 @dataclass(frozen=True)
@@ -116,3 +127,9 @@ class ListShelfNavigation:
 
     def execute(self, *, user_id: str) -> tuple[ShelfNavigationItem, ...]:
         return self.query.list_navigation(user_id=user_id)
+
+    def for_book(
+        self, *, context: AuthorizationContext, book_id: str
+    ) -> tuple[BookShelfMembership, ...] | None:
+        """An inaccessible book is distinct from a visible book with no shelves."""
+        return self.query.editable_memberships(context=context, book_id=book_id)

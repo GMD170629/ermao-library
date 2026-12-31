@@ -155,6 +155,21 @@ class BulkBookShelfMembershipRequest(HttpContractModel):
     membership: Literal["ADD", "REMOVE"]
 
 
+ShelfId = Annotated[str, Field(min_length=1, max_length=191, pattern=r"\S")]
+
+
+class BookShelfChangesRequest(HttpContractModel):
+    add_shelf_ids: list[ShelfId] = Field(alias="addShelfIds", max_length=500)
+    remove_shelf_ids: list[ShelfId] = Field(alias="removeShelfIds", max_length=500)
+
+
+class BookShelfChangesPayload(HttpContractModel):
+    updated: int = Field(ge=0)
+
+
+BookShelfChangesResponse = SuccessEnvelope[BookShelfChangesPayload]
+
+
 class BulkBookReadingStatusRequest(HttpContractModel):
     ids: list[str] = Field(min_length=1, max_length=500)
     status: Literal["UNREAD", "FINISHED"]

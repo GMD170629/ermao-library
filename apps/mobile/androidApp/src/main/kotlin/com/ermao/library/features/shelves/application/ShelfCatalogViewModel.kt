@@ -17,8 +17,8 @@ import com.ermao.library.shared.modules.shelf.ShelfCatalogScope
 import com.ermao.library.shared.modules.shelf.ShelfError
 import com.ermao.library.shared.modules.shelf.ShelfErrorKind
 import com.ermao.library.shared.modules.shelf.ShelfKind
+import com.ermao.library.shared.modules.shelf.ShelfRequestContext
 import com.ermao.library.shared.modules.shelf.catalogEntries
-import com.ermao.library.shared.modules.shelf.domain.ShelfRequestContext
 import com.ermao.library.shared.modules.shelf.domain.ShelfResult
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,6 +74,7 @@ class ShelfCatalogViewModel(
     private var loadJob: Job? = null
     private var generation = 0
     private var observedRevision: Long? = null
+    private var observedMembershipRevision: Long? = null
 
     init { refresh() }
 
@@ -81,11 +82,13 @@ class ShelfCatalogViewModel(
     fun search(query: String) = mutableState.update { it.copy(queries = it.queries + (it.scope to query)) }
 
     // A NavDisplay entry survives a trip to a book, while the activity-scoped model can outlive the entry.
-    fun enter(visit: String, revision: Long) {
+    fun enter(visit: String, revision: Long, membershipRevision: Long = 0L) {
         val previousVisit = state.value.visitId
         val newVisit = previousVisit != null && previousVisit != visit
-        val changed = observedRevision != null && observedRevision != revision
+        val changed = (observedRevision != null && observedRevision != revision) ||
+            (observedMembershipRevision != null && observedMembershipRevision != membershipRevision)
         observedRevision = revision
+        observedMembershipRevision = membershipRevision
         if (previousVisit != visit) {
             mutableState.value = (if (newVisit) initialState() else state.value).copy(visitId = visit)
         }

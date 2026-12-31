@@ -6,6 +6,7 @@ struct ShelfCatalogView: View {
     let contentClient: any ContentClient
     let cache: AuthenticatedCoverCache
     let shelfID: String?
+    let membershipRevision: Int
     let openShelf: (String) -> Void
     let openBook: (String) -> Void
     @StateObject private var store: ShelfCatalogStore
@@ -17,9 +18,11 @@ struct ShelfCatalogView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(context: ContentRequestContext, client: any ShelfCatalogClient, contentClient: any ContentClient,
-         cache: AuthenticatedCoverCache, shelfID: String? = nil, onUnauthorized: @escaping @MainActor () -> Void,
+         cache: AuthenticatedCoverCache, shelfID: String? = nil, membershipRevision: Int,
+         onUnauthorized: @escaping @MainActor () -> Void,
          openShelf: @escaping (String) -> Void, openBook: @escaping (String) -> Void) {
         self.context = context; self.contentClient = contentClient; self.cache = cache; self.shelfID = shelfID
+        self.membershipRevision = membershipRevision
         self.openShelf = openShelf; self.openBook = openBook
         _store = StateObject(wrappedValue: ShelfCatalogStore(
             context: context, client: client, shelfID: shelfID,
@@ -77,7 +80,7 @@ struct ShelfCatalogView: View {
             }
             .appCanvas()
             .onChange(of: managementRevision) { _, _ in refresh() }
-            .task { await store.loadIfNeeded() }
+            .task(id: membershipRevision) { await store.loadIfNeeded(membershipRevision: membershipRevision) }
             .onDisappear { action?.cancel(); action = nil }
     }
 

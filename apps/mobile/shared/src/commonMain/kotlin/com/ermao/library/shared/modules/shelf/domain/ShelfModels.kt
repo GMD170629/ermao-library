@@ -17,20 +17,28 @@ enum class ShelfKind { Static, Smart, Collection }
 data class ShelfSummary(
     val id: String,
     val name: String,
-    val kind: ShelfKind,
     val containsBook: Boolean,
 )
 
-enum class ShelfMembership { Add, Remove }
-
-data class ShelfMembershipChange(
+/** Only editable, personal shelves belong to this book's selection. */
+data class BookShelfSelection(
+    val context: ShelfRequestContext,
     val bookId: String,
-    val shelfId: String,
-    val shelfKind: ShelfKind,
-    val membership: ShelfMembership,
+    val shelves: List<ShelfSummary>,
+    val supportsAtomicChanges: Boolean,
 ) {
-    init { require(shelfKind == ShelfKind.Static) { "Only static shelf membership can be changed" } }
+    val initialShelfIds: Set<String> = shelves.filter(ShelfSummary::containsBook).mapTo(mutableSetOf(), ShelfSummary::id)
+
+    internal fun changes(selectedShelfIds: Set<String>): BookShelfChanges? {
+        if (!shelves.mapTo(mutableSetOf(), ShelfSummary::id).containsAll(selectedShelfIds)) return null
+        return BookShelfChanges(
+            add = shelves.filter { !it.containsBook && it.id in selectedShelfIds }.map(ShelfSummary::id),
+            remove = shelves.filter { it.containsBook && it.id !in selectedShelfIds }.map(ShelfSummary::id),
+        )
+    }
 }
+
+internal data class BookShelfChanges(val add: List<String>, val remove: List<String>)
 
 enum class ShelfErrorKind {
     Unauthorized,

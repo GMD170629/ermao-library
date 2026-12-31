@@ -12,11 +12,14 @@ from pathlib import Path
 from typing import Any
 
 from PIL import Image, ImageOps, UnidentifiedImageError
-from sqlalchemy import delete, select
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.authorization import AuthorizationContext, book_visibility_predicate
+from app.core.authorization import (
+    ACTIVE_STATUS,
+    AuthorizationContext,
+    book_visibility_predicate,
+)
 from app.core.exception_diagnostics import capture_exception, record_exception
 from app.db.session import release_read_transaction
 from app.models import (
@@ -28,8 +31,10 @@ from app.models import (
     LibraryReadableResourceMetadata,
     LibrarySourceNodeMetadata,
 )
-from app.models.shelf import Shelf, ShelfBook
+from app.models.auth import User
 from app.modules.library.application.bulk_operations import (
+    BookShelfChanges,
+    BulkBookAccessError,
     BulkBookOperationPort,
     BulkBookOperationResult,
     BulkCoverCommand,
@@ -687,82 +692,71 @@ class SqlAlchemyBulkBookOperations(BulkBookOperationPort):
             operation=operation,
         )
 
-    def update_shelf_membership(
-        self, command: BulkShelfMembershipCommand
-    ) -> BulkBookOperationResult:
-        shelf = self._db.scalar(
-            select(Shelf).where(
-                Shelf.id == command.shelf_id,
-                Shelf.owner_user_id == command.context.user_id,
-                Shelf.kind == "STATIC",
+    def begin_book_shelf_edit(self, command: BookShelfChanges, now: datetime) -> None:
+        context = command.context
+        audit = operation_store.prepare_operation_write(
+            user_id=context.user_id,
+            action="BULK_SHELF_MEMBERSHIP",
+            target_type="book",
+            target_id=command.book_id,
+            summary="调整书架",
+            payload={
+                "bookIds": [command.book_id],
+                "addShelfIds": command.add_shelf_ids,
+                "removeShelfIds": command.remove_shelf_ids,
+            },
+            inverse={},
+            now=now,
+            undoable=False,
+        )
+        # The audit insert establishes the SQLite write transaction. Recheck the
+        # actor and all targets under that lock before changing any membership.
+        # A rejected request rolls back the audit row with the entire edit.
+        operation_store.write_prepared_operation(self._db, audit)
+        visible_book = self._db.scalar(
+            select(LibraryBook.id)
+            .select_from(LibraryBook)
+            .join(User, User.id == context.user_id)
+            .where(
+                LibraryBook.id == command.book_id,
+                book_visibility_predicate(context),
+                User.status == ACTIVE_STATUS,
+                User.authz_version == context.authz_version,
             )
         )
-        if shelf is None:
-            raise InvalidBulkBookOperationError("STATIC_SHELF_REQUIRED")
-        existing = {
-            str(book_id)
-            for book_id in self._db.scalars(
-                select(ShelfBook.book_id).where(
-                    ShelfBook.shelf_id == shelf.id,
-                    ShelfBook.book_id.in_(command.book_ids),
-                )
-            ).all()
-        }
-        now = _now()
-        if command.membership == "ADD":
-            changed = tuple(
-                book_id for book_id in command.book_ids if book_id not in existing
-            )
-            if changed:
-                self._db.execute(
-                    sqlite_insert(ShelfBook)
-                    .values(
-                        [
-                            {
-                                "shelf_id": shelf.id,
-                                "book_id": book_id,
-                                "created_at": now,
-                            }
-                            for book_id in changed
-                        ]
-                    )
-                    .on_conflict_do_nothing(
-                        index_elements=[ShelfBook.shelf_id, ShelfBook.book_id]
-                    )
-                )
-        else:
-            changed = tuple(
-                book_id for book_id in command.book_ids if book_id in existing
-            )
-            if changed:
-                self._db.execute(
-                    delete(ShelfBook).where(
-                        ShelfBook.shelf_id == shelf.id,
-                        ShelfBook.book_id.in_(changed),
-                    )
-                )
+        if visible_book is None:
+            raise BulkBookAccessError
+
+    def record_shelf_membership(
+        self,
+        command: BulkShelfMembershipCommand,
+        *,
+        existing: tuple[str, ...],
+        updated: int,
+        now: datetime,
+    ) -> BulkBookOperationResult:
         operation = operation_store.create_operation(
             self._db,
             user_id=command.context.user_id,
             action="BULK_SHELF_MEMBERSHIP",
             target_type="shelf",
-            target_id=shelf.id,
+            target_id=command.shelf_id,
             summary=(
-                f"批量加入书架 {len(changed)} 本图书"
+                f"批量加入书架 {updated} 本图书"
                 if command.membership == "ADD"
-                else f"批量移除书架 {len(changed)} 本图书"
+                else f"批量移除书架 {updated} 本图书"
             ),
             payload={
                 "bookIds": list(command.book_ids),
-                "shelfId": shelf.id,
+                "shelfId": command.shelf_id,
                 "membership": command.membership,
             },
-            inverse={"existingBookIds": sorted(existing)},
+            inverse={"existingBookIds": list(existing)},
             now=now,
             undoable=False,
         )
         return _operation_result(
-            updated=len(changed), changed_values=len(changed), operation=operation
+            updated=updated, changed_values=updated, operation=operation
         )
 
     def update_reading_status(

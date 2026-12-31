@@ -1,6 +1,57 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fetchShelf, fetchShelfNavigation, writeShelf } from './client';
+import {
+  addBookToShelf,
+  fetchBookShelfMemberships,
+  fetchShelf,
+  fetchShelfNavigation,
+  ShelfApiError,
+  writeShelf
+} from './client';
+
+test('single-book picker reads only its memberships and only adds the chosen shelf', async () => {
+  const original = globalThis.fetch;
+  const requests: Array<{ url: string; init?: RequestInit }> = [];
+  const memberships = [
+    { id: 'mine', name: 'My list', containsBook: true },
+    { id: 'next', name: 'Next', containsBook: false }
+  ];
+  const controller = new AbortController();
+  globalThis.fetch = async (url, init) => {
+    requests.push({ url: String(url), init });
+    return Response.json({ ok: true, data: init?.method === 'PATCH' ? { updated: 0 } : { memberships } });
+  };
+  try {
+    assert.deepEqual(await fetchBookShelfMemberships('book+1', controller.signal), memberships);
+    await addBookToShelf('book+1', 'next', controller.signal);
+    assert.deepEqual(requests.map(({ url }) => url), [
+      '/api/shelves/navigation?bookId=book%2B1',
+      '/api/books/book%2B1/shelf-memberships'
+    ]);
+    assert.ok(requests.every(({ init }) => init?.signal === controller.signal));
+    assert.equal(requests[1].init?.method, 'PATCH');
+    assert.deepEqual(JSON.parse(String(requests[1].init?.body)), { addShelfIds: ['next'], removeShelfIds: [] });
+  } finally { globalThis.fetch = original; }
+});
+
+test('invalid membership data cannot silently enable a shelf or confirm a write', async () => {
+  const original = globalThis.fetch;
+  const signal = new AbortController().signal;
+  const row = { id: 's', name: 'My list', containsBook: false };
+  try {
+    for (const data of [
+      { shelves: [] }, { memberships: [{ id: 's', name: 'My list' }] },
+      { memberships: [{ ...row, containsBook: 'false' }] }, { memberships: [row, row] }
+    ]) {
+      globalThis.fetch = async () => Response.json({ ok: true, data });
+      await assert.rejects(fetchBookShelfMemberships('book', signal), ShelfApiError);
+    }
+    for (const updated of [undefined, '1', -1, 2]) {
+      globalThis.fetch = async () => Response.json({ ok: true, data: { updated } });
+      await assert.rejects(addBookToShelf('book', 's', signal), ShelfApiError);
+    }
+  } finally { globalThis.fetch = original; }
+});
 
 test('shelf browsing and writes request a page without the complete membership', async () => {
   const original = globalThis.fetch;

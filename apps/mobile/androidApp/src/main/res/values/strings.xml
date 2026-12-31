@@ -297,6 +297,7 @@
     <string name="work_collapse">Collapse</string>
     <string name="work_shelf_picker_title">Add to Shelf</string>
     <string name="work_shelf_load_failed">Shelves could not be loaded. Try again later.</string>
+    <string name="work_shelf_save_failed">Could not confirm your changes. Retry to reload the current shelves.</string>
     <string name="work_shelf_empty">No standard shelves are available. Create one from Shelves first.</string>
     <string name="work_shelf_save">Save</string>
     <string name="work_shelves_updated">Shelves updated</string>

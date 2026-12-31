@@ -8,35 +8,35 @@ actor SharedShelfClient: ShelfClient {
         self.repository = repository
     }
 
-    func fetchShelves(context: ContentRequestContext, bookID: String) async throws -> [ShelfOption] {
+    func fetchShelves(context: ContentRequestContext, bookID: String) async throws -> BookShelfOptions {
         let result = try await repository.loadShelves(
             context: sharedContext(context),
             bookId: bookID
         )
-        if let content = result as? ErmaoShared.ShelfResultContent<NSArray> {
-            return (content.value ?? []).compactMap { value -> ShelfOption? in
-                guard let shelf = value as? ErmaoShared.ShelfSummary else { return nil }
-                return ShelfOption(
-                    id: shelf.id,
-                    name: shelf.name,
-                    containsWork: shelf.containsBook,
-                    isMembershipEditable: shelf.kind == .static_
-                )
-            }
+        guard let content = result as? ErmaoShared.ShelfResultContent<ErmaoShared.BookShelfSelection>,
+              let selection = content.value else {
+            throw mapFailure(result)
         }
-        throw mapFailure(result)
+        return BookShelfOptions(
+            context: context, bookID: selection.bookId,
+            shelves: selection.shelves.map { ShelfOption(id: $0.id, name: $0.name) },
+            initialIDs: selection.initialShelfIds,
+            supportsAtomicChanges: selection.supportsAtomicChanges
+        )
     }
 
-    func updateShelf(context: ContentRequestContext, bookID: String, shelf: ShelfOption, add: Bool) async throws {
-        guard shelf.isMembershipEditable else { throw ContentClientError.invalidResponse }
-        let result = try await repository.updateMembership(
+    func saveShelves(context: ContentRequestContext, options: BookShelfOptions, selectedIDs: Set<String>) async throws {
+        let selection = ErmaoShared.BookShelfSelection(
+            context: sharedContext(options.context), bookId: options.bookID,
+            shelves: options.shelves.map {
+                ErmaoShared.ShelfSummary(id: $0.id, name: $0.name, containsBook: options.initialIDs.contains($0.id))
+            },
+            supportsAtomicChanges: options.supportsAtomicChanges
+        )
+        let result = try await repository.saveMemberships(
             context: sharedContext(context),
-            change: ErmaoShared.ShelfMembershipChange(
-                bookId: bookID,
-                shelfId: shelf.id,
-                shelfKind: .static_,
-                membership: add ? .add : .remove
-            )
+            selection: selection,
+            selectedShelfIds: selectedIDs
         )
         if result is ErmaoShared.ShelfResultContent<AnyObject> { return }
         throw mapFailure(result)

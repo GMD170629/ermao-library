@@ -5,11 +5,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, cast
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import ColumnElement, Delete, Insert, delete, func, or_, select, update
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import CursorResult
-from sqlalchemy.orm import Mapper, Session
+from sqlalchemy.orm import InstrumentedAttribute, Mapper, Session
 
 from app.core.authorization import (
     AuthorizationContext,
@@ -336,32 +336,26 @@ def add_shelf_book(
 ) -> None:
     if not shelf_accepts_books(db, shelf_id):
         raise ValueError("COLLECTION_CANNOT_CONTAIN_BOOKS")
-    db.execute(
-        sqlite_insert(ShelfBook)
-        .values(shelf_id=shelf_id, book_id=book_id, created_at=now)
-        .on_conflict_do_nothing(index_elements=[ShelfBook.shelf_id, ShelfBook.book_id])
-    )
+    apply_shelf_links(db, prepare_shelf_additions(links=((shelf_id, book_id),), now=now))
 
 
-def add_shelf_books(
-    db: Session,
+def prepare_shelf_additions(
     *,
-    shelf_id: str,
-    book_ids: tuple[str, ...],
+    links: tuple[tuple[str, str], ...],
     now: datetime,
-) -> None:
-    rows = tuple(
-        {"shelf_id": shelf_id, "book_id": book_id, "created_at": now}
-        for book_id in book_ids
-    )
-    for chunk in sqlite_parameter_chunks(rows, parameters_per_row=3):
-        db.execute(
-            sqlite_insert(ShelfBook)
-            .values(list(chunk))
-            .on_conflict_do_nothing(
-                index_elements=[ShelfBook.shelf_id, ShelfBook.book_id]
-            )
+) -> tuple[Insert, ...]:
+    return tuple(
+        sqlite_insert(ShelfBook)
+        .values(
+            [
+                {"shelf_id": shelf_id, "book_id": book_id, "created_at": now}
+                for shelf_id, book_id in chunk
+            ]
         )
+        .on_conflict_do_nothing(index_elements=[ShelfBook.shelf_id, ShelfBook.book_id])
+        .execution_options(preserve_rowcount=True)
+        for chunk in sqlite_parameter_chunks(links, parameters_per_row=3)
+    )
 
 
 def remove_shelf_book(
@@ -370,27 +364,34 @@ def remove_shelf_book(
     shelf_id: str,
     book_id: str,
 ) -> None:
-    db.execute(
-        delete(ShelfBook).where(
-            ShelfBook.shelf_id == shelf_id,
-            ShelfBook.book_id == book_id,
-        )
+    removals = prepare_shelf_removals(
+        scope=ShelfBook.shelf_id == shelf_id, member=ShelfBook.book_id, ids=(book_id,)
+    )
+    apply_shelf_links(db, removals)
+
+
+def prepare_shelf_removals(
+    *,
+    scope: ColumnElement[bool],
+    member: InstrumentedAttribute[str],
+    ids: tuple[str, ...],
+) -> tuple[Delete, ...]:
+    return tuple(
+        delete(ShelfBook).where(scope, member.in_(chunk))
+        for chunk in sqlite_parameter_chunks(ids, parameters_per_row=1, fixed_parameters=1)
     )
 
 
-def remove_shelf_books(
-    db: Session,
-    *,
-    shelf_id: str,
-    book_ids: tuple[str, ...],
-) -> None:
-    for chunk in sqlite_parameter_chunks(book_ids, parameters_per_row=1):
-        db.execute(
-            delete(ShelfBook).where(
-                ShelfBook.shelf_id == shelf_id,
-                ShelfBook.book_id.in_(chunk),
-            )
-        )
+def apply_shelf_links(
+    db: Session, statements: tuple[Insert | Delete, ...]
+) -> int:
+    updated = 0
+    for statement in statements:
+        result = db.execute(statement)
+        if not isinstance(result, CursorResult) or result.rowcount < 0:
+            raise RuntimeError("Shelf change count unavailable")
+        updated += result.rowcount
+    return updated
 
 
 def delete_shelf(db: Session, shelf_id: str) -> bool:

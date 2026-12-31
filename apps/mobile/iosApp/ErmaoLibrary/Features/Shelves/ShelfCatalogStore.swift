@@ -28,6 +28,7 @@ final class ShelfCatalogStore: ObservableObject {
     private let preferences: BookDisplayPreferences?
     private let onUnauthorized: @MainActor () -> Void
     private var generation = UUID()
+    private var observedMembershipRevision: Int?
 
     init(context: ContentRequestContext, client: any ShelfCatalogClient, shelfID: String?,
          preferences: BookDisplayPreferences? = nil, onUnauthorized: @escaping @MainActor () -> Void) {
@@ -75,8 +76,15 @@ final class ShelfCatalogStore: ObservableObject {
     }
     var visibleShelves: [ShelfCatalogItem] { filteredShelves(catalog, scope: scope, query: query, collectionID: shelfID) }
 
-    func loadIfNeeded() async {
-        if case .loading = state { await refresh() }
+    func loadIfNeeded(membershipRevision: Int = 0) async {
+        // A retained navigation destination can miss changes while a book is open.
+        let changed = observedMembershipRevision.map { $0 != membershipRevision } ?? false
+        if case .loading = state {
+            await refresh()
+        } else if changed {
+            await refresh()
+        }
+        if !Task.isCancelled { observedMembershipRevision = membershipRevision }
     }
 
     func refresh(fromFirstPage: Bool = false) async {

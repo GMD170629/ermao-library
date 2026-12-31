@@ -19,6 +19,8 @@
 
 - 系统日志的格式与异常入口归属 `core/exception_diagnostics.py`，每日 JSONL 存储／保留设置归属 `modules/system/infrastructure/log_files.py`；Web 使用 `lib/server-exceptions.ts` 运行时适配，查询／导出／反馈均读取文件，日志不再写入业务数据库。
 - 书库身份为 SourceNode／Book／ReadableResource／ResourceAsset，见[书库结构](library-root-layout.md)。
+- 单本图书的书架归属由 `shelf` 查询。`GET /api/shelves/navigation?bookId=…` 只返回本人普通书架的 `id`、`name`、`containsBook`，放在 `data.memberships` 中。省略 `bookId` 仍返回原导航。图书不可访问时返回 `BOOK_NOT_FOUND`，没有普通书架时返回空列表。
+- `PATCH /api/books/{bookId}/shelf-memberships` 由 `library` 的 `ExecuteBulkShelfMembership.for_book` 授权并控制事务。必填的 `addShelfIds` 和 `removeShelfIds` 每组至多 500 个，两组不能同时为空或含重复 ID。只修改指定的归属，任一目标无效则全部回滚。返回的 `updated` 是实际变动数，零变动不新增操作记录。单书和批量操作共用 `ShelfBookMembershipPort`。
 - Web 上传中心经 `features/transfers` 服务 `/transfers` 和免登录发送页 `/t`。WiFi 授权、状态与接收进度由 download 负责，Web 与手机文件统一进入 imports 的发布与局部扫描入口。
 - [图书获取](book-acquisition.md)由 `modules/sources` 提供远程目录契约，`modules/download` 提供传输请求、HTTP 流、发布记录及结果查询。现有 `services/download_queue.py` 和 `services/download_executor.py` 执行下载。新增协议从各模块 `public.py` 接入。
 - 导入的发现、资源识别和任务处理由 imports 能力与 bootstrap 装配协作，HTTP 与 Worker 复用应用入口。

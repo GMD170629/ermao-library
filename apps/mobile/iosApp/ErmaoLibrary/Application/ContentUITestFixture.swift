@@ -92,12 +92,15 @@ private struct FixtureSettingsClient: SettingsClient {
 private actor FixtureShelfClient: ShelfClient {
     private var selected = false
 
-    func fetchShelves(context: ContentRequestContext, bookID: String) async throws -> [ShelfOption] {
-        [ShelfOption(id: "favorites", name: "Favorites", containsWork: selected, isMembershipEditable: true)]
+    func fetchShelves(context: ContentRequestContext, bookID: String) async throws -> BookShelfOptions {
+        BookShelfOptions(
+            context: context, bookID: bookID, shelves: [ShelfOption(id: "favorites", name: "Favorites")],
+            initialIDs: selected ? ["favorites"] : [], supportsAtomicChanges: true
+        )
     }
 
-    func updateShelf(context: ContentRequestContext, bookID: String, shelf: ShelfOption, add: Bool) async throws {
-        selected = add
+    func saveShelves(context: ContentRequestContext, options: BookShelfOptions, selectedIDs: Set<String>) async throws {
+        selected = selectedIDs.contains("favorites")
     }
 }
 

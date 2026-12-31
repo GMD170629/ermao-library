@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
@@ -19,7 +20,15 @@ class ShelfReference:
 
 
 class ShelfBookMembershipPort(Protocol):
-    """Public shelf capability for changing a static shelf's Book links."""
+    """Personal static-shelf links, in the caller's transaction."""
+
+    def owns_static_shelves(
+        self, *, user_id: str, shelf_ids: tuple[str, ...]
+    ) -> bool: ...
+
+    def existing_book_ids(
+        self, *, shelf_id: str, book_ids: tuple[str, ...]
+    ) -> tuple[str, ...]: ...
 
     def add_books(
         self,
@@ -27,14 +36,25 @@ class ShelfBookMembershipPort(Protocol):
         shelf_id: str,
         book_ids: tuple[str, ...],
         now: datetime,
-    ) -> None: ...
+    ) -> int: ...
 
     def remove_books(
         self,
         *,
         shelf_id: str,
         book_ids: tuple[str, ...],
-    ) -> None: ...
+    ) -> int: ...
+
+    def prepare_book_shelf_edit(
+        self,
+        *,
+        book_id: str,
+        add_shelf_ids: tuple[str, ...],
+        remove_shelf_ids: tuple[str, ...],
+        now: datetime,
+    ) -> Callable[[], int]:
+        """Prepare bounded writes without starting the caller's transaction."""
+        ...
 
 
 def validate_member_replacement(

@@ -298,7 +298,8 @@ fun WorkDetailScreen(
     val shelfPickerSheetStrings = ShelfPickerSheetStrings(
         title = stringResource(R.string.work_shelf_picker_title),
         loadFailed = stringResource(R.string.work_shelf_load_failed),
-        cancel = stringResource(R.string.cancel_action),
+        saveFailed = stringResource(R.string.work_shelf_save_failed),
+        retry = stringResource(R.string.retry_action),
         empty = stringResource(R.string.work_shelf_empty),
         save = stringResource(R.string.work_shelf_save),
     )
@@ -514,6 +515,7 @@ fun WorkDetailScreen(
             state = state,
             strings = shelfPickerSheetStrings,
             onDismiss = onDismissShelfPicker,
+            onRetry = onOpenShelfPicker,
             onToggleShelf = onToggleShelf,
             onSave = onSaveShelves,
         )
@@ -2542,12 +2544,14 @@ private fun ShelfPickerSheet(
     state: WorkDetailUiState,
     strings: ShelfPickerSheetStrings,
     onDismiss: () -> Unit,
+    onRetry: () -> Unit,
     onToggleShelf: (String) -> Unit,
     onSave: () -> Unit,
 ) {
     val theme = WarmPageThemeValues
     WarmPageModalBottomSheet(
         onDismissRequest = onDismiss,
+        canDismiss = { !state.isSavingShelves },
         modifier = Modifier.testTag("work-shelf-picker-sheet"),
     ) {
         Column(
@@ -2569,30 +2573,34 @@ private fun ShelfPickerSheet(
                 )
                 state.shelfErrorCode != null -> WarmPageErrorState(
                     title = strings.title,
-                    message = strings.loadFailed,
-                    retryLabel = strings.cancel,
-                    onRetry = onDismiss,
+                    message = if (state.shelfSelection == null) strings.loadFailed else strings.saveFailed,
+                    retryLabel = strings.retry,
+                    onRetry = onRetry,
                 )
                 state.shelves.isEmpty() -> WarmPageEmptyState(
                     title = strings.title,
                     message = strings.empty,
                 )
                 else -> {
-                    state.shelves.forEach { shelf ->
-                        val isSelected = shelf.id in state.selectedShelfIds
-                        val editable = shelf.kind == com.ermao.library.shared.modules.shelf.domain.ShelfKind.Static
-                        WarmSettingsCheckboxRow(
-                            label = shelf.name, checked = isSelected, icon = Icons.AutoMirrored.Outlined.MenuBook,
-                            onCheckedChange = { onToggleShelf(shelf.id) },
-                            enabled = editable && !state.isSavingShelves,
-                            modifier = Modifier.testTag("work-shelf-row-${shelf.id}"),
-                        )
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                        verticalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf),
+                    ) {
+                        itemsIndexed(state.shelves, key = { _, shelf -> shelf.id }) { _, shelf ->
+                            WarmSettingsCheckboxRow(
+                                label = shelf.name, checked = shelf.id in state.selectedShelfIds,
+                                icon = Icons.AutoMirrored.Outlined.MenuBook,
+                                onCheckedChange = { onToggleShelf(shelf.id) },
+                                enabled = !state.isSavingShelves,
+                                modifier = Modifier.testTag("work-shelf-row-${shelf.id}"),
+                            )
+                        }
                     }
                     WarmPagePrimaryAction(
                         label = strings.save,
                         leadingIcon = Icons.Outlined.Check,
                         onClick = onSave,
-                        enabled = !state.isSavingShelves,
+                        enabled = state.canSaveShelves,
                         loading = state.isSavingShelves,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -2605,7 +2613,8 @@ private fun ShelfPickerSheet(
 private data class ShelfPickerSheetStrings(
     val title: String,
     val loadFailed: String,
-    val cancel: String,
+    val saveFailed: String,
+    val retry: String,
     val empty: String,
     val save: String,
 )

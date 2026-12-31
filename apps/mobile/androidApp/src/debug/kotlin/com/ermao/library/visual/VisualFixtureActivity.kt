@@ -79,8 +79,9 @@ import com.ermao.library.shared.modules.servers.domain.ServerBaseUrl
 import com.ermao.library.shared.modules.servers.domain.ServerBaseUrlParseResult
 import com.ermao.library.shared.modules.servers.domain.ServerProfile
 import com.ermao.library.shared.modules.servers.domain.TlsMode
-import com.ermao.library.shared.modules.shelf.domain.ShelfKind
-import com.ermao.library.shared.modules.shelf.domain.ShelfSummary
+import com.ermao.library.shared.modules.shelf.BookShelfSelection
+import com.ermao.library.shared.modules.shelf.ShelfRequestContext
+import com.ermao.library.shared.modules.shelf.ShelfSummary
 import com.ermao.library.shared.modules.workmanagement.application.WorkManagementRepository
 import com.ermao.library.shared.modules.workmanagement.domain.BookManagementContext
 import com.ermao.library.shared.modules.workmanagement.domain.BookDeletionOutcome
@@ -465,7 +466,10 @@ private fun FixtureBookDetail(
                 selectedResourceId = selectedResourceId,
                 presentation = presentation,
                 contents = contents,
-                shelves = fixtureShelves,
+                shelfSelection = BookShelfSelection(
+                    ShelfRequestContext(fixtureRequestContext.profile, fixtureRequestContext.namespace),
+                    renderedContent.book.id, fixtureShelves, supportsAtomicChanges = true,
+                ),
                 selectedShelfIds = setOf(fixtureShelves.first().id),
                 isShelfPickerVisible = showShelfPicker,
                 isMultiDownloadVisible = showMultiDownload,
@@ -724,7 +728,6 @@ private val fixtureShelves = listOf(
     ShelfSummary(
         id = "shelf-reading-list",
         name = "稍后阅读",
-        kind = ShelfKind.Static,
         containsBook = true,
     ),
 )

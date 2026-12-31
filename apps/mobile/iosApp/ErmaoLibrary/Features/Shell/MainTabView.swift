@@ -208,6 +208,7 @@ struct MainTabView: View {
     @State private var selectedTabID = RootTabContract.orderedIDs.first ?? ""
     @State private var visitedTabIDs: Set<String> = Set(RootTabContract.orderedIDs.prefix(1))
     @State private var paths = RootTabPaths()
+    @State private var shelfMembershipRevision = 0
     @State private var restoredNavigationNamespace: String?
     @State private var readerLaunch: IosReaderLaunchRequest?
     @State private var readerLaunchFailure: LocalizedStringKey?
@@ -424,6 +425,7 @@ struct MainTabView: View {
             if let contentContext {
                 if restoredNavigationNamespace != contentContext.namespaceKey {
                     restoredNavigationNamespace = contentContext.namespaceKey
+                    shelfMembershipRevision = 0
                     let namespace = contentContext.namespaceKey
                     if !ContentUITestFixture.isEnabled {
                         paths = restoreContentPaths(namespace: namespace)
@@ -550,6 +552,7 @@ struct MainTabView: View {
                     case .shelves:
                         ShelfCatalogView(
                             context: context, client: shelfCatalogClient, contentClient: contentClient, cache: cache,
+                            membershipRevision: shelfMembershipRevision,
                             onUnauthorized: store.refreshForForeground,
                             openShelf: { open(.shelf(shelfID: $0), in: .shelves) },
                             openBook: { open(.work(bookID: $0), in: .shelves) }
@@ -616,6 +619,7 @@ struct MainTabView: View {
                 context: context,
                 client: contentClient,
                 shelfClient: shelfClient,
+                onShelfEditFinished: { shelfMembershipRevision += 1 },
                 cache: cache,
                 downloads: downloads,
                 managementRepository: workManagementRepository,
@@ -658,6 +662,7 @@ struct MainTabView: View {
         case .shelf(let shelfID):
             ShelfCatalogView(
                 context: context, client: shelfCatalogClient, contentClient: contentClient, cache: cache, shelfID: shelfID,
+                membershipRevision: shelfMembershipRevision,
                 onUnauthorized: store.refreshForForeground,
                 openShelf: { open(.shelf(shelfID: $0), in: presentation) },
                 openBook: { open(.work(bookID: $0), in: presentation) }

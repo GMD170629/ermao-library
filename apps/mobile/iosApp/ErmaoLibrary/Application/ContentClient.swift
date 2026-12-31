@@ -33,15 +33,21 @@ protocol PrivateContentCacheClearing: Sendable {
 }
 
 protocol ShelfClient: Sendable {
-    func fetchShelves(context: ContentRequestContext, bookID: String) async throws -> [ShelfOption]
-    func updateShelf(context: ContentRequestContext, bookID: String, shelf: ShelfOption, add: Bool) async throws
+    func fetchShelves(context: ContentRequestContext, bookID: String) async throws -> BookShelfOptions
+    func saveShelves(context: ContentRequestContext, options: BookShelfOptions, selectedIDs: Set<String>) async throws
+}
+
+struct BookShelfOptions: Sendable {
+    let context: ContentRequestContext
+    let bookID: String
+    let shelves: [ShelfOption]
+    let initialIDs: Set<String>
+    let supportsAtomicChanges: Bool
 }
 
 struct ShelfOption: Identifiable, Equatable, Sendable {
     let id: String
     let name: String
-    let containsWork: Bool
-    let isMembershipEditable: Bool
 }
 
 enum ContentClientError: Error, Equatable, Sendable {

@@ -18,8 +18,8 @@ import com.ermao.library.shared.modules.shelf.ShelfCatalogScope
 import com.ermao.library.shared.modules.shelf.ShelfError
 import com.ermao.library.shared.modules.shelf.ShelfErrorKind
 import com.ermao.library.shared.modules.shelf.ShelfKind
+import com.ermao.library.shared.modules.shelf.ShelfRequestContext
 import com.ermao.library.shared.modules.shelf.createShelfRequestContext
-import com.ermao.library.shared.modules.shelf.domain.ShelfRequestContext
 import com.ermao.library.shared.modules.shelf.domain.ShelfResult
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -121,6 +121,23 @@ class ShelfCatalogViewModelTest {
         advanceUntilIdle()
         assertEquals(1, assertIs<ShelfLoadState.Ready>(model.state.value.content).detail?.shelf?.books?.size)
         assertEquals(2, assertIs<ShelfLoadState.Ready>(model.state.value.content).detail?.page)
+    }
+
+    @Test fun returningFromAShelfEditRefreshesRetainedPagesOnlyOnce() = runTest(dispatcher) {
+        val fake = Fake()
+        val model = model(fake, "s")
+        model.enter("visit", 0, membershipRevision = 4)
+        advanceUntilIdle()
+        model.loadMore()
+        advanceUntilIdle()
+        model.updateScrollAnchor("b", 11)
+        model.enter("visit", 0, membershipRevision = 5)
+        advanceUntilIdle()
+        model.enter("visit", 0, membershipRevision = 5)
+        advanceUntilIdle()
+        assertEquals(listOf(1, 2, 1, 2), fake.pages)
+        assertEquals(11, model.state.value.scrollAnchor?.offset)
+        assertEquals(0, fake.catalogLoads)
     }
 
     @Test fun displayChoicesAffectAllPagesAndOnlyExplicitSortAndViewPersist() = runTest(dispatcher) {

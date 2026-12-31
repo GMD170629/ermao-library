@@ -170,6 +170,7 @@ from app.modules.library.infrastructure.source_node_cover import (
 from app.modules.metadata.infrastructure.source_node_recognition import (
     ProviderSourceNodeMetadataRecognition,
 )
+from app.modules.shelf.infrastructure.memberships import SqlAlchemyShelfBookMembership
 
 
 def bookshelf_items(db: Session) -> ListBookshelfItems:
@@ -212,6 +213,7 @@ def bulk_shelf_membership(db: Session) -> ExecuteBulkShelfMembership:
     return ExecuteBulkShelfMembership(
         SqlAlchemyBulkBookOperations(db, reader_queries=reader_v5_library_queries(db)),
         db,
+        SqlAlchemyShelfBookMembership(db),
     )
 
 

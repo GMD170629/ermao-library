@@ -39,9 +39,9 @@ import com.ermao.library.shared.modules.servers.domain.ServerBaseUrl
 import com.ermao.library.shared.modules.servers.domain.ServerBaseUrlParseResult
 import com.ermao.library.shared.modules.servers.domain.ServerProfile
 import com.ermao.library.shared.modules.servers.domain.TlsMode
-import com.ermao.library.shared.modules.shelf.application.ShelfRepository
-import com.ermao.library.shared.modules.shelf.domain.ShelfMembershipChange
-import com.ermao.library.shared.modules.shelf.domain.ShelfRequestContext
+import com.ermao.library.shared.modules.shelf.BookShelfSelection
+import com.ermao.library.shared.modules.shelf.ShelfRepository
+import com.ermao.library.shared.modules.shelf.ShelfRequestContext
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -327,7 +327,9 @@ class ReaderPresentationQueryOrderInstrumentedTest {
 
     private val unusedShelves = object : ShelfRepository {
         override suspend fun loadShelves(context: ShelfRequestContext, bookId: String): Nothing = error("Unexpected loadShelves")
-        override suspend fun updateMembership(context: ShelfRequestContext, change: ShelfMembershipChange): Nothing = error("Unexpected updateMembership")
+        override suspend fun saveMemberships(
+            context: ShelfRequestContext, selection: BookShelfSelection, selectedShelfIds: Set<String>,
+        ): Nothing = error("Unexpected saveMemberships")
     }
 
     private companion object {

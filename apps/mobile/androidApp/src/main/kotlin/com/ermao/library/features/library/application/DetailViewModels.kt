@@ -43,13 +43,12 @@ import com.ermao.library.shared.modules.reader.ReaderPositionPresentationQuery
 import com.ermao.library.shared.modules.reader.ReaderSyncNamespace
 import com.ermao.library.features.reader.infrastructure.AndroidReaderDeviceIdentity
 import com.ermao.library.features.reader.infrastructure.AndroidReaderV5PresentationQuery
-import com.ermao.library.shared.modules.shelf.application.ShelfRepository
-import com.ermao.library.shared.modules.shelf.domain.ShelfErrorKind
-import com.ermao.library.shared.modules.shelf.domain.ShelfMembership
-import com.ermao.library.shared.modules.shelf.domain.ShelfMembershipChange
-import com.ermao.library.shared.modules.shelf.domain.ShelfRequestContext
+import com.ermao.library.shared.modules.shelf.BookShelfSelection
+import com.ermao.library.shared.modules.shelf.ShelfErrorKind
+import com.ermao.library.shared.modules.shelf.ShelfRepository
+import com.ermao.library.shared.modules.shelf.ShelfRequestContext
+import com.ermao.library.shared.modules.shelf.ShelfSummary
 import com.ermao.library.shared.modules.shelf.domain.ShelfResult
-import com.ermao.library.shared.modules.shelf.domain.ShelfSummary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -198,7 +197,7 @@ data class WorkDetailUiState(
     val isSurfaceLoading: Boolean = false,
     val surfaceErrorCode: String? = null,
     val errorCode: String? = null,
-    val shelves: List<ShelfSummary> = emptyList(),
+    val shelfSelection: BookShelfSelection? = null,
     val selectedShelfIds: Set<String> = emptySet(),
     val isShelfPickerVisible: Boolean = false,
     val isLoadingShelves: Boolean = false,
@@ -218,6 +217,9 @@ data class WorkDetailUiState(
     val multiDownloadResources: List<ResourceContent> = emptyList(),
     val multiDownloadErrorCode: String? = null,
 ) {
+    val shelves: List<ShelfSummary> get() = shelfSelection?.shelves.orEmpty()
+    val canSaveShelves: Boolean get() = isShelfPickerVisible && !isLoadingShelves && !isSavingShelves &&
+        shelfErrorCode == null && shelfSelection != null && selectedShelfIds != shelfSelection.initialShelfIds
 }
 
 /** The download panel is scoped to the page object that opened it. */
@@ -235,6 +237,8 @@ class WorkDetailViewModel(
     private val durablePresentationQuery: ReaderPositionPresentationQuery =
         AndroidReaderV5PresentationQuery(appContext.applicationContext),
 ) : ViewModel() {
+    private var shelfRequest: Job? = null
+    private val shelfContext = ShelfRequestContext(context.profile, context.namespace)
     private var multiDownloadGeneration = 0L
     private var multiDownloadResourcesJob: Job? = null
     private val multiDownloadFolderJobs = mutableMapOf<String, Job>()
@@ -306,23 +310,48 @@ class WorkDetailViewModel(
     }
 
     fun openShelfPicker() {
-        mutableUiState.update { it.copy(isShelfPickerVisible = true, isLoadingShelves = true, shelfErrorCode = null, shelfSaveCompleted = false) }
-        viewModelScope.launch {
-            when (val result = shelfRepository.loadShelves(ShelfRequestContext(context.profile, context.namespace), bookId)) {
-                is ShelfResult.Content -> mutableUiState.update { it.copy(
-                    shelves = result.value,
-                    selectedShelfIds = result.value.filter(ShelfSummary::containsBook).map(ShelfSummary::id).toSet(),
-                    isLoadingShelves = false,
-                ) }
-                is ShelfResult.Failure -> mutableUiState.update {
-                    if (result.error.kind == ShelfErrorKind.Unauthorized) onSessionUnauthorized()
-                    it.copy(isLoadingShelves = false, shelfErrorCode = result.error.code)
+        if (mutableUiState.value.isSavingShelves) return
+        shelfRequest?.cancel()
+        mutableUiState.update {
+            it.copy(
+                isShelfPickerVisible = true, isLoadingShelves = true, shelfErrorCode = null,
+                shelfSelection = null, selectedShelfIds = emptySet(), shelfSaveCompleted = false,
+            )
+        }
+        shelfRequest = viewModelScope.launch {
+            val result = shelfRepository.loadShelves(shelfContext, bookId)
+            currentCoroutineContext().ensureActive()
+            when (result) {
+                is ShelfResult.Content -> mutableUiState.update {
+                    it.copy(
+                        shelfSelection = result.value,
+                        selectedShelfIds = result.value.initialShelfIds,
+                        isLoadingShelves = false,
+                    )
                 }
+                is ShelfResult.Failure -> shelfRequestFailed(result)
             }
         }
     }
 
-    fun dismissShelfPicker() = mutableUiState.update { it.copy(isShelfPickerVisible = false, shelfErrorCode = null, shelfSaveCompleted = false) }
+    private fun shelfRequestFailed(result: ShelfResult.Failure) {
+        mutableUiState.update {
+            it.copy(isLoadingShelves = false, isSavingShelves = false, shelfErrorCode = result.error.code)
+        }
+        if (result.error.kind == ShelfErrorKind.Unauthorized) onSessionUnauthorized()
+    }
+
+    fun dismissShelfPicker() {
+        if (mutableUiState.value.isSavingShelves) return
+        shelfRequest?.cancel()
+        mutableUiState.update {
+            it.copy(
+                isShelfPickerVisible = false, isLoadingShelves = false, shelfErrorCode = null,
+                shelfSelection = null, selectedShelfIds = emptySet(), shelfSaveCompleted = false,
+            )
+        }
+    }
+
     fun consumeShelfSaveCompleted() = mutableUiState.update { it.copy(shelfSaveCompleted = false) }
 
     fun openMultiDownload() {
@@ -461,45 +490,34 @@ class WorkDetailViewModel(
             loadMultiDownloadFolder(sourceNodeId, expand = false, generation = multiDownloadGeneration)
         }
     }
+
     fun toggleShelf(shelfId: String) = mutableUiState.update { state ->
-        val shelf = state.shelves.firstOrNull { it.id == shelfId }
-        if (state.isSavingShelves || shelf?.kind != com.ermao.library.shared.modules.shelf.domain.ShelfKind.Static) state
+        if (!state.isShelfPickerVisible || state.isSavingShelves || state.shelfErrorCode != null ||
+            state.shelves.none { it.id == shelfId }
+        ) state
         else state.copy(selectedShelfIds = state.selectedShelfIds.toMutableSet().apply { if (!add(shelfId)) remove(shelfId) })
     }
 
-    fun saveShelves() {
+    fun saveShelves(onShelfEditFinished: () -> Unit) {
         val state = mutableUiState.value
-        if (state.isSavingShelves || state.isLoadingShelves) return
-        val original = state.shelves.filter(ShelfSummary::containsBook).map(ShelfSummary::id).toSet()
-        val additions = state.selectedShelfIds - original
-        val removals = original - state.selectedShelfIds
-        if (additions.isEmpty() && removals.isEmpty()) {
-            mutableUiState.update { it.copy(isShelfPickerVisible = false, shelfSaveCompleted = true) }
-            return
-        }
-        mutableUiState.update { it.copy(isSavingShelves = true, shelfErrorCode = null) }
-        viewModelScope.launch {
-            val shelfContext = ShelfRequestContext(context.profile, context.namespace)
-            val staticShelves = state.shelves.associateBy(ShelfSummary::id)
-            val changes = additions.mapNotNull { id -> staticShelves[id]?.let { ShelfMembershipChange(bookId, id, it.kind, ShelfMembership.Add) } } +
-                removals.mapNotNull { id -> staticShelves[id]?.let { ShelfMembershipChange(bookId, id, it.kind, ShelfMembership.Remove) } }
-            var failure: ShelfResult.Failure? = null
-            for (change in changes) {
-                when (val result = shelfRepository.updateMembership(shelfContext, change)) {
-                    is ShelfResult.Content -> Unit
-                    is ShelfResult.Failure -> { failure = result; break }
-                }
+        val selection = state.shelfSelection ?: return
+        if (!state.canSaveShelves || selection.bookId != bookId) return
+        mutableUiState.update { it.copy(isSavingShelves = true) }
+        shelfRequest = viewModelScope.launch {
+            val result = shelfRepository.saveMemberships(shelfContext, selection, state.selectedShelfIds)
+            currentCoroutineContext().ensureActive()
+            // A lost reply or partial legacy save can also leave retained shelf pages stale.
+            if (result !is ShelfResult.Failure || result.error.kind != ShelfErrorKind.Unauthorized) {
+                onShelfEditFinished()
             }
-            mutableUiState.update { current ->
-                if (failure == null) current.copy(
-                    shelves = current.shelves.map { it.copy(containsBook = it.id in current.selectedShelfIds) },
-                    isShelfPickerVisible = false,
-                    isSavingShelves = false,
-                    shelfSaveCompleted = true,
-                ) else {
-                    if (failure.error.kind == ShelfErrorKind.Unauthorized) onSessionUnauthorized()
-                    current.copy(isSavingShelves = false, shelfErrorCode = failure.error.code)
+            when (result) {
+                is ShelfResult.Content -> mutableUiState.update {
+                    it.copy(
+                        isShelfPickerVisible = false, isSavingShelves = false, shelfSaveCompleted = true,
+                        shelfSelection = null, selectedShelfIds = emptySet(),
+                    )
                 }
+                is ShelfResult.Failure -> shelfRequestFailed(result)
             }
         }
     }

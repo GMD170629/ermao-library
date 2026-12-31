@@ -1,18 +1,18 @@
 package com.ermao.library.shared.modules.shelf.application
 
-import com.ermao.library.shared.modules.shelf.domain.ShelfMembershipChange
+import com.ermao.library.shared.modules.shelf.domain.BookShelfSelection
 import com.ermao.library.shared.modules.shelf.domain.ShelfRequestContext
 import com.ermao.library.shared.modules.shelf.domain.ShelfResult
-import com.ermao.library.shared.modules.shelf.domain.ShelfSummary
 
 interface ShelfRepository {
     suspend fun loadShelves(
         context: ShelfRequestContext,
         bookId: String,
-    ): ShelfResult<List<ShelfSummary>>
+    ): ShelfResult<BookShelfSelection>
 
-    suspend fun updateMembership(
+    suspend fun saveMemberships(
         context: ShelfRequestContext,
-        change: ShelfMembershipChange,
+        selection: BookShelfSelection,
+        selectedShelfIds: Set<String>,
     ): ShelfResult<Unit>
 }

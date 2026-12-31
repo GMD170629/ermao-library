@@ -8,8 +8,9 @@ from io import BytesIO
 
 import pytest
 from PIL import Image
-from sqlalchemy import select
+from sqlalchemy import event, select
 
+from app.bootstrap.library import bulk_shelf_membership
 from app.bootstrap.library_resource_actions import bulk_covers
 from app.core.auth import hash_password
 from app.core.authorization import authorization_context
@@ -29,7 +30,11 @@ from app.models import (
 )
 from app.models.auth import User, UserLibraryAccess
 from app.models.shelf import Shelf, ShelfBook
-from app.modules.library.application.bulk_operations import BulkCoverCommand
+from app.modules.library.application.bulk_operations import (
+    BookShelfChanges,
+    BulkBookAccessError,
+    BulkCoverCommand,
+)
 from app.modules.library.infrastructure import operations as operation_store
 from app.modules.library.infrastructure.source_node_cover import (
     FilesystemSourceNodeCoverPublication,
@@ -311,6 +316,207 @@ def test_bulk_find_replace_previews_and_updates_resource_titles(
     )
 
 
+def _personal_shelves(db_session, user_id: str) -> None:
+    other = User(
+        id="shelf-owner", account="other@example.com", name="Other",
+        password_hash="unused", role="member",
+    )
+    db_session.add(other)
+    db_session.flush()
+    db_session.add_all([
+        Shelf(id="first", name="First", owner_user_id=user_id, pinned=True),
+        Shelf(id="second", name="第二个", owner_user_id=user_id),
+        Shelf(id="smart", name="Smart", owner_user_id=user_id, kind="SMART"),
+        Shelf(id="collection", name="Group", owner_user_id=user_id, kind="COLLECTION"),
+        Shelf(id="other", name="Other person's shelf", owner_user_id=other.id),
+    ])
+    db_session.flush()
+    db_session.add_all([
+        ShelfBook(shelf_id="first", book_id="bulk-book-1"),
+        ShelfBook(shelf_id="second", book_id="bulk-book-2"),
+        ShelfBook(shelf_id="other", book_id="bulk-book-1"),
+    ])
+    db_session.commit()
+
+
+@pytest.mark.parametrize("role", ["member", "admin"])
+def test_book_shelf_navigation_only_reads_the_authorized_book_and_owned_static_shelves(
+    client, db_session, role
+) -> None:
+    user = _login(client, db_session, role=role)
+    book_id, _ = _seed_books(db_session)
+    url = "/api/shelves/navigation"
+    assert client.get(url, params={"bookId": book_id}).json()["data"] == {"memberships": []}
+    _personal_shelves(db_session, user.id)
+    statements = []
+
+    def before(_connection, _cursor, sql, _parameters, _context, _many):
+        statements.append(sql)
+
+    engine = db_session.get_bind()
+    event.listen(engine, "before_cursor_execute", before)
+    try:
+        response = client.get(url, params={"bookId": book_id})
+    finally:
+        event.remove(engine, "before_cursor_execute", before)
+    assert response.status_code == 200, response.text
+    assert response.json()["data"] == {"memberships": [
+        {"id": "first", "name": "First", "containsBook": True},
+        {"id": "second", "name": "第二个", "containsBook": False},
+    ]}
+    assert len([sql for sql in statements if '"Shelf"' in sql or '"ShelfBook"' in sql]) == 1
+    assert not any(
+        table in sql for sql in statements
+        for table in ("LibraryBookMetadata", "LibraryReadableResource", "ShelfCollectionMembership", "rulesJson")
+    )
+
+
+def test_book_shelf_edit_changes_only_selected_links_in_one_operation(client, db_session) -> None:
+    user = _login(client, db_session, role="member")
+    book_id, other_id = _seed_books(db_session)
+    _personal_shelves(db_session, user.id)
+    # Another device added this shelf after the picker opened.
+    db_session.add(Shelf(id="later", name="Later", owner_user_id=user.id))
+    db_session.flush()
+    db_session.add(ShelfBook(shelf_id="later", book_id=book_id))
+    db_session.commit()
+    path = f"/api/books/{book_id}/shelf-memberships"
+    changes = {"addShelfIds": ["second"], "removeShelfIds": ["first"]}
+    response = client.patch(path, json=changes)
+    assert response.status_code == 200, response.text
+    assert response.json()["data"] == {"updated": 2}
+    operation = db_session.scalars(
+        select(LibraryOperation).where(LibraryOperation.action == "BULK_SHELF_MEMBERSHIP")
+    ).one()
+    assert (operation.user_id, operation.target_id, operation.status) == (user.id, book_id, "FINALIZED")
+    assert client.patch(path, json=changes).json()["data"] == {"updated": 0}
+    assert list(db_session.scalars(select(LibraryOperation.id))) == [operation.id]
+    assert set(db_session.execute(select(ShelfBook.shelf_id, ShelfBook.book_id))) == {
+        ("second", book_id), ("second", other_id), ("later", book_id), ("other", book_id),
+    }
+    reloaded = client.get("/api/shelves/navigation", params={"bookId": book_id})
+    assert {s["id"] for s in reloaded.json()["data"]["memberships"] if s["containsBook"]} == {
+        "second", "later",
+    }
+
+
+def test_book_shelf_edit_rejects_non_owned_or_non_static_targets_without_partial_changes(
+    client, db_session,
+) -> None:
+    user = _login(client, db_session)
+    book_id, _ = _seed_books(db_session)
+    _personal_shelves(db_session, user.id)
+    path = f"/api/books/{book_id}/shelf-memberships"
+    for target in ("missing", "other", "smart", "collection"):
+        response = client.patch(path, json={"addShelfIds": ["second", target], "removeShelfIds": ["first"]})
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "INVALID_BULK_BOOK_OPERATION"
+        assert response.json()["error"]["message"] == "STATIC_SHELF_REQUIRED"
+    for add, remove in [
+        ([], []), (["second", "second"], []), (["first"], ["first"]), ([" "], []),
+        (["second"], ["first", "first"]),
+    ]:
+        assert client.patch(path, json={"addShelfIds": add, "removeShelfIds": remove}).status_code == 422
+    assert set(db_session.scalars(select(ShelfBook.shelf_id).where(ShelfBook.book_id == book_id))) == {"first", "other"}
+    assert db_session.scalar(select(LibraryOperation.id)) is None
+
+
+def test_book_shelf_permissions_hide_revoked_and_trashed_books(client, db_session) -> None:
+    book_id, other_id = _seed_books(db_session)
+    path = "/api/shelves/navigation"
+    changes = {"addShelfIds": ["second"], "removeShelfIds": []}
+    assert client.get(path, params={"bookId": book_id}).status_code == 401
+    assert client.patch(f"/api/books/{book_id}/shelf-memberships", json=changes).status_code == 401
+    user = _login(client, db_session, role="member")
+    _personal_shelves(db_session, user.id)
+    db_session.get(LibraryBook, book_id).visibility_state = "TRASHED"
+    db_session.commit()
+    assert client.get(path, params={"bookId": " "}).status_code == 422
+    for target in (book_id, "missing", other_id):
+        if target == other_id:
+            db_session.delete(db_session.scalars(select(UserLibraryAccess)).one())
+            db_session.commit()
+        for result in (
+            client.get(path, params={"bookId": target}),
+            client.patch(f"/api/books/{target}/shelf-memberships", json=changes),
+        ):
+            assert result.status_code == 404
+            assert result.json()["error"]["code"] == "BOOK_NOT_FOUND"
+    assert db_session.scalar(select(LibraryOperation.id)) is None
+
+
+def test_book_shelf_removal_failure_rolls_back_additions_and_history(client, db_session) -> None:
+    user = _login(client, db_session, role="member")
+    book_id, _ = _seed_books(db_session)
+    _personal_shelves(db_session, user.id)
+    changes = BookShelfChanges(authorization_context(db_session, user), book_id, ("second",), ("first",))
+    engine = db_session.get_bind()
+
+    def reject_delete(_connection, _cursor, sql, _parameters, _context, _many):
+        if sql.startswith('DELETE FROM "ShelfBook"'):
+            raise RuntimeError("shelf removal failed")
+
+    event.listen(engine, "before_cursor_execute", reject_delete)
+    try:
+        with pytest.raises(RuntimeError, match="shelf removal failed"):
+            bulk_shelf_membership(db_session).for_book(changes)
+    finally:
+        event.remove(engine, "before_cursor_execute", reject_delete)
+    assert set(db_session.scalars(select(ShelfBook.shelf_id).where(ShelfBook.book_id == book_id))) == {"first", "other"}
+    assert db_session.scalar(select(LibraryOperation.id)) is None
+
+
+def test_book_shelf_edit_rechecks_the_authorization_version_before_writing(client, db_session) -> None:
+    user = _login(client, db_session, role="member")
+    book_id, _ = _seed_books(db_session)
+    _personal_shelves(db_session, user.id)
+    stale = authorization_context(db_session, user)
+    user.authz_version += 1
+    db_session.commit()
+    with pytest.raises(BulkBookAccessError):
+        bulk_shelf_membership(db_session).for_book(
+            BookShelfChanges(stale, book_id, ("second",), ("first",))
+        )
+    assert set(db_session.scalars(select(ShelfBook.shelf_id).where(ShelfBook.book_id == book_id))) == {"first", "other"}
+    assert db_session.scalar(select(LibraryOperation.id)) is None
+
+
+def test_large_shelf_edit_keeps_sql_bounded_and_rolls_back_all_chunks(client, db_session) -> None:
+    user = _login(client, db_session)
+    book_id, _ = _seed_books(db_session)
+    shelf_ids = tuple(f"shelf-{index}" for index in range(301))
+    db_session.add_all(
+        Shelf(id=shelf_id, name=shelf_id, owner_user_id=user.id) for shelf_id in shelf_ids
+    )
+    db_session.commit()
+    engine = db_session.get_bind()
+    changes = BookShelfChanges(authorization_context(db_session, user), book_id, shelf_ids, ())
+    inserts = []
+
+    def interrupt_second_chunk(_connection, _cursor, sql, parameters, _context, _many):
+        if sql.startswith('INSERT INTO "ShelfBook"'):
+            inserts.append(len(parameters))
+            if len(inserts) == 2:
+                raise RuntimeError("second chunk failed")
+
+    event.listen(engine, "before_cursor_execute", interrupt_second_chunk)
+    try:
+        with pytest.raises(RuntimeError, match="second chunk failed"):
+            bulk_shelf_membership(db_session).for_book(changes)
+    finally:
+        event.remove(engine, "before_cursor_execute", interrupt_second_chunk)
+    assert len(inserts) == 2 and max(inserts) <= 900
+    assert db_session.scalar(select(ShelfBook.book_id)) is None
+    assert db_session.scalar(select(LibraryOperation.id)) is None
+    response = client.patch(
+        f"/api/books/{book_id}/shelf-memberships",
+        json={"addShelfIds": list(shelf_ids), "removeShelfIds": []},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"] == {"updated": len(shelf_ids)}
+    assert set(db_session.scalars(select(ShelfBook.shelf_id))) == set(shelf_ids)
+
+
 def test_personal_bulk_shelf_and_reading_status_are_not_manager_only(
     client, db_session
 ) -> None:
@@ -342,6 +548,21 @@ def test_personal_bulk_shelf_and_reading_status_are_not_manager_only(
             select(ShelfBook.book_id).where(ShelfBook.shelf_id == "bulk-shelf")
         ).all()
     ) == set(book_ids)
+
+    for membership, ids, expected in [
+        ("ADD", list(book_ids), 0),
+        ("REMOVE", [book_ids[0]], 1),
+        ("REMOVE", [book_ids[0]], 0),
+        ("ADD", list(book_ids), 1),
+    ]:
+        result = client.post(
+            "/api/library/operations/books/shelf-membership",
+            json={"ids": ids, "shelfId": "bulk-shelf", "membership": membership},
+        )
+        assert result.status_code == 200, result.text
+        assert result.json()["data"]["updated"] == expected
+        assert result.json()["data"]["changedValues"] == expected
+        assert result.json()["data"]["operation"]["undoAvailable"] is False
 
     reading_response = client.post(
         "/api/library/operations/books/reading-status",

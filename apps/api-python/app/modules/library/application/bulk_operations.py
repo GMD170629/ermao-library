@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from datetime import UTC, datetime
+from typing import Literal, Protocol, TypeVar
 
 from app.contracts.mutation_receipt import MutationReceipt
 from app.core.authorization import AuthorizationContext
 from app.core.exception_diagnostics import capture_exception
 from app.modules.library.application.resource_commands import OperationSummary
+from app.modules.shelf.public import ShelfBookMembershipPort
 
 BulkFindReplaceField = Literal[
     "title",
@@ -50,6 +52,14 @@ class BulkShelfMembershipCommand:
     book_ids: tuple[str, ...]
     shelf_id: str
     membership: Literal["ADD", "REMOVE"]
+
+
+@dataclass(frozen=True, slots=True)
+class BookShelfChanges:
+    context: AuthorizationContext
+    book_id: str
+    add_shelf_ids: tuple[str, ...]
+    remove_shelf_ids: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,9 +142,16 @@ class BulkBookOperationPort(Protocol):
         self, command: BulkFindReplaceCommand
     ) -> BulkBookOperationResult: ...
 
-    def update_shelf_membership(
-        self, command: BulkShelfMembershipCommand
+    def record_shelf_membership(
+        self,
+        command: BulkShelfMembershipCommand,
+        *,
+        existing: tuple[str, ...],
+        updated: int,
+        now: datetime,
     ) -> BulkBookOperationResult: ...
+
+    def begin_book_shelf_edit(self, command: BookShelfChanges, now: datetime) -> None: ...
 
     def update_reading_status(
         self, command: BulkReadingStatusCommand
@@ -187,10 +204,13 @@ def _validate_selection(
         raise BulkBookAccessError
 
 
+_Result = TypeVar("_Result")
+
+
 def _execute(
     unit_of_work: BulkBookOperationUnitOfWork,
-    callback,
-):
+    callback: Callable[[], _Result],
+) -> _Result:
     try:
         result = callback()
         unit_of_work.commit()
@@ -267,10 +287,52 @@ class ExecuteBulkFindReplace:
 
 class ExecuteBulkShelfMembership:
     def __init__(
-        self, port: BulkBookOperationPort, unit_of_work: BulkBookOperationUnitOfWork
+        self,
+        port: BulkBookOperationPort,
+        unit_of_work: BulkBookOperationUnitOfWork,
+        memberships: ShelfBookMembershipPort,
     ) -> None:
         self._port = port
         self._unit_of_work = unit_of_work
+        self._memberships = memberships
+
+    def _require_static_shelves(self, user_id: str, shelf_ids: tuple[str, ...]) -> None:
+        if not self._memberships.owns_static_shelves(user_id=user_id, shelf_ids=shelf_ids):
+            raise InvalidBulkBookOperationError("STATIC_SHELF_REQUIRED")
+
+    def for_book(self, changes: BookShelfChanges) -> int:
+        shelf_ids = changes.add_shelf_ids + changes.remove_shelf_ids
+        if not shelf_ids or any(not item.strip() for item in shelf_ids):
+            raise InvalidBulkBookOperationError("SHELF_REQUIRED")
+        if len(shelf_ids) != len(set(shelf_ids)):
+            raise InvalidBulkBookOperationError("DUPLICATE_SHELF_IDS")
+        _validate_selection(
+            self._port, context=changes.context, book_ids=(changes.book_id,)
+        )
+        # This standalone edit has no pending mutation receipt. End the request
+        # read before preparing the audit write and acquiring the writer.
+        self._unit_of_work.rollback()
+        try:
+            now = datetime.now(UTC)
+            apply_changes = self._memberships.prepare_book_shelf_edit(
+                book_id=changes.book_id,
+                add_shelf_ids=changes.add_shelf_ids,
+                remove_shelf_ids=changes.remove_shelf_ids,
+                now=now,
+            )
+            self._port.begin_book_shelf_edit(changes, now)
+            self._require_static_shelves(changes.context.user_id, shelf_ids)
+            updated = apply_changes()
+            if updated:
+                self._unit_of_work.commit()
+            else:
+                # A replay after a lost response must not duplicate history.
+                self._unit_of_work.rollback()
+            return updated
+        except Exception as error:
+            capture_exception(error)
+            self._unit_of_work.rollback()
+            raise
 
     def execute(
         self,
@@ -283,16 +345,32 @@ class ExecuteBulkShelfMembership:
         )
         if not command.shelf_id:
             raise InvalidBulkBookOperationError("SHELF_REQUIRED")
-        try:
-            result = self._port.update_shelf_membership(command)
+
+        def save() -> BulkBookOperationResult:
+            self._require_static_shelves(command.context.user_id, (command.shelf_id,))
+            existing = self._memberships.existing_book_ids(
+                shelf_id=command.shelf_id, book_ids=command.book_ids
+            )
+            now = datetime.now(UTC)
+            if command.membership == "ADD":
+                linked = set(existing)
+                updated = self._memberships.add_books(
+                    shelf_id=command.shelf_id,
+                    book_ids=tuple(book_id for book_id in command.book_ids if book_id not in linked),
+                    now=now,
+                )
+            else:
+                updated = self._memberships.remove_books(
+                    shelf_id=command.shelf_id, book_ids=existing
+                )
+            result = self._port.record_shelf_membership(
+                command, existing=existing, updated=updated, now=now
+            )
             if receipt is not None:
                 receipt.complete(result)
-            self._unit_of_work.commit()
-        except Exception as _caught_error:
-            capture_exception(_caught_error)
-            self._unit_of_work.rollback()
-            raise
-        return result
+            return result
+
+        return _execute(self._unit_of_work, save)
 
 
 class ExecuteBulkReadingStatus:
@@ -353,6 +431,7 @@ class ExecuteBulkCovers:
 
 
 __all__ = [
+    "BookShelfChanges",
     "BulkBookAccessError",
     "BulkBookAuthorizationError",
     "BulkBookOperationPort",

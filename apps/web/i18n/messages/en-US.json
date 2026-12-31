@@ -2253,6 +2253,8 @@
   "图书信息已更新": "Book details updated",
   "图书选择无效": "The book selection is invalid",
   "图书已加入所选书架": "Book added to the selected shelf",
+  "{value0}（已加入）": "{value0} (already added)",
+  "这本书已在所有普通书架中": "This book is already on all your standard shelves.",
   "图书与文件": "Books and files",
   "图书与资源": "Books and resources",
   "图书元数据": "Book metadata",

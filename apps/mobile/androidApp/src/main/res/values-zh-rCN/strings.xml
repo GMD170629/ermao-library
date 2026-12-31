@@ -288,6 +288,7 @@
     <string name="work_collapse">收起</string>
     <string name="work_shelf_picker_title">加入书架</string>
     <string name="work_shelf_load_failed">暂时无法加载书架，请稍后重试。</string>
+    <string name="work_shelf_save_failed">无法确认是否保存成功。点“重试”重新读取当前书架。</string>
     <string name="work_shelf_empty">暂无普通书架，请先前往书架页创建。</string>
     <string name="work_shelf_save">保存</string>
     <string name="work_shelves_updated">书架已更新</string>

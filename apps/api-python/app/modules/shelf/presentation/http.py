@@ -9,7 +9,7 @@ from functools import partial
 from time import time_ns
 from typing import Any, cast
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -574,12 +574,28 @@ def _collection_policy_response(
 
 @router.get("/shelves/navigation", response_model=ShelfNavigationResponse)
 def get_shelf_navigation(
-    request: Request, db: Session = Depends(get_db), settings: Settings = Depends(get_settings),
+    request: Request,
+    book_id: str | None = Query(default=None, alias="bookId", min_length=1, max_length=191, pattern=r"\S"),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> ShelfNavigationResponse | Response:
     user, auth_error = _auth(db, request, settings)
     if auth_error:
         return auth_error
-    items = shelf_navigation(db).execute(user_id=user.id)
+    navigation = shelf_navigation(db)
+    if book_id is not None:
+        memberships = navigation.for_book(
+            context=authorization_context(db, user), book_id=book_id
+        )
+        if memberships is None:
+            return fail("图书不存在", status_code=404, code="BOOK_NOT_FOUND")
+        return ok({
+            "memberships": [
+                {"id": item.id, "name": item.name, "containsBook": item.contains_book}
+                for item in memberships
+            ]
+        })
+    items = navigation.execute(user_id=user.id)
     return ok({"shelves": [{"id": item.id, "name": item.name, "kind": item.kind,
         "collectionIds": list(item.collection_ids)} for item in items]})
 

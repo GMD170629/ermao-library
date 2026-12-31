@@ -1,6 +1,7 @@
 """Stable shelf application contracts."""
 
 from app.modules.shelf.application.catalog import (
+    BookShelfMembership,
     CatalogShelf,
     CatalogShelfBookPage,
     CatalogShelfPage,
@@ -23,6 +24,7 @@ from app.modules.shelf.application.memberships import ShelfBookMembershipPort
 from app.modules.shelf.domain.policies import ShelfKind
 
 __all__ = [
+    "BookShelfMembership",
     "CatalogShelf",
     "CatalogShelfBookPage",
     "CatalogShelfPage",

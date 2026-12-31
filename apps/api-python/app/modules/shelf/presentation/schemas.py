@@ -143,4 +143,14 @@ class ShelfNavigationPayload(HttpContractModel):
     shelves: list[ShelfNavigationView]
 
 
-ShelfNavigationResponse = SuccessEnvelope[ShelfNavigationPayload]
+class BookShelfMembershipView(HttpContractModel):
+    id: str
+    name: str
+    contains_book: bool = Field(alias="containsBook")
+
+
+class BookShelfMembershipsPayload(HttpContractModel):
+    memberships: list[BookShelfMembershipView]
+
+
+ShelfNavigationResponse = SuccessEnvelope[ShelfNavigationPayload | BookShelfMembershipsPayload]

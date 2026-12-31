@@ -67,6 +67,19 @@ final class ShelfCatalogTests: XCTestCase {
         XCTAssertEqual(store.creation, .failed)
     }
 
+    func testReturningFromAShelfEditRefreshesRetainedPagesOnlyOnce() async {
+        let client = FakeShelfCatalogClient()
+        let store = makeStore(client, id: "s")
+        await store.loadIfNeeded(membershipRevision: 4)
+        await store.loadMore()
+        await store.loadIfNeeded(membershipRevision: 5)
+        await store.loadIfNeeded(membershipRevision: 5)
+        let calls = await client.requests
+        let catalogs = await client.catalogCalls
+        XCTAssertEqual(calls.map(\.page), [1, 2, 1, 2])
+        XCTAssertEqual(catalogs, 0)
+    }
+
     func testShelfServerQueriesStartAtPageOneAndKeepFilterOnLoadMore() async {
         let client = FakeShelfCatalogClient()
         let store = makeStore(client, id: "s")

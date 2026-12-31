@@ -1,5 +1,7 @@
-import type { ShelfNavigationItem, ShelfView, ShelfWriteInput } from '../model/types';
+import type { BookShelfMembership, ShelfNavigationItem, ShelfView, ShelfWriteInput } from '../model/types';
 import {
+  parseBookShelfAddition,
+  parseBookShelfMemberships,
   parseDeletedShelfPayload,
   parseShelfEnvelope,
   parseShelfListPayload,
@@ -52,6 +54,28 @@ export async function fetchShelfNavigation(signal?: AbortSignal): Promise<ShelfN
     await fetch('/api/shelves/navigation', { signal }), '读取书架失败', parseShelfNavigationPayload
   );
   return data.shelves;
+}
+
+export async function fetchBookShelfMemberships(bookId: string, signal: AbortSignal): Promise<BookShelfMembership[]> {
+  const query = new URLSearchParams({ bookId });
+  return readEnvelope(
+    await fetch(`/api/shelves/navigation?${query}`, { signal, cache: 'no-store' }),
+    '读取书架失败',
+    parseBookShelfMemberships
+  );
+}
+
+export async function addBookToShelf(bookId: string, shelfId: string, signal: AbortSignal): Promise<void> {
+  return readEnvelope(
+    await fetch(`/api/books/${encodeURIComponent(bookId)}/shelf-memberships`, {
+      method: 'PATCH',
+      signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ addShelfIds: [shelfId], removeShelfIds: [] })
+    }),
+    '保存书架失败',
+    parseBookShelfAddition
+  );
 }
 
 export async function fetchShelf(

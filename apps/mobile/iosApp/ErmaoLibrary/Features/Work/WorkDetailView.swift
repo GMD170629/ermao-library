@@ -168,6 +168,7 @@ struct WorkDetailView: View {
     let context: ContentRequestContext
     let client: any ContentClient
     let shelfClient: any ShelfClient
+    let onShelfEditFinished: @MainActor () -> Void
     private let onUnauthorized: @MainActor () -> Void
     let cache: AuthenticatedCoverCache
     @ObservedObject var downloads: DownloadCenterStore
@@ -180,7 +181,7 @@ struct WorkDetailView: View {
 
     @StateObject private var store: BookDetailStore
     @State private var activeSheet: WorkDetailSheet?
-    @State private var shelves: [ShelfOption] = []
+    @State private var shelfOptions: BookShelfOptions?
     @State private var selectedShelfIDs: Set<String> = []
     @State private var shelfRequestGeneration = UUID()
     @State private var isLoadingShelves = false
@@ -214,6 +215,7 @@ struct WorkDetailView: View {
         context: ContentRequestContext,
         client: any ContentClient,
         shelfClient: any ShelfClient,
+        onShelfEditFinished: @escaping @MainActor () -> Void,
         cache: AuthenticatedCoverCache,
         downloads: DownloadCenterStore,
         managementRepository: (any ErmaoShared.WorkManagementRepository)? = nil,
@@ -229,6 +231,7 @@ struct WorkDetailView: View {
         self.context = context
         self.client = client
         self.shelfClient = shelfClient
+        self.onShelfEditFinished = onShelfEditFinished
         self.onUnauthorized = onUnauthorized
         self.cache = cache
         self.downloads = downloads
@@ -299,7 +302,7 @@ struct WorkDetailView: View {
 
     private var sheetScreen: some View {
         baseScreen
-        .sheet(item: $activeSheet, onDismiss: handleDownloadSheetDismissal) { sheet in
+        .sheet(item: $activeSheet, onDismiss: handleSheetDismissal) { sheet in
             switch sheet {
             case .shelves:
                 shelfPicker
@@ -326,7 +329,10 @@ struct WorkDetailView: View {
         }
     }
 
-    private func handleDownloadSheetDismissal() {
+    private func handleSheetDismissal() {
+        if activeSheet == nil, shelfOptions != nil || isLoadingShelves || shelfError != nil || isSavingShelves {
+            resetShelfPicker()
+        }
         if let pendingSheetSuccessMessage {
             self.pendingSheetSuccessMessage = nil
             showFeedback(pendingSheetSuccessMessage, kind: .success)
@@ -1928,18 +1934,27 @@ struct WorkDetailView: View {
         }
     }
 
-    private func openShelfPicker() {
-        shelves = []
+    private func resetShelfPicker() {
+        shelfOptions = nil
         selectedShelfIDs = []
-        isLoadingShelves = true
+        isLoadingShelves = false
         isSavingShelves = false
         shelfError = nil
         shelfRequestGeneration = UUID()
+    }
+
+    private func openShelfPicker() {
+        guard !isSavingShelves else { return }
+        resetShelfPicker()
+        isLoadingShelves = true
         activeSheet = .shelves
     }
 
-    private var membershipChanges: [ShelfOption] {
-        shelves.filter { $0.containsWork != selectedShelfIDs.contains($0.id) }
+    private var canSaveShelves: Bool {
+        guard let options = shelfOptions, options.context == context, options.bookID == store.bookIDValue else {
+            return false
+        }
+        return !isSavingShelves && !isLoadingShelves && shelfError == nil && selectedShelfIDs != options.initialIDs
     }
 
     @ViewBuilder
@@ -1952,22 +1967,22 @@ struct WorkDetailView: View {
                     ContentStatusView(
                         systemImage: "wifi.exclamationmark",
                         title: shelfError,
-                        message: "work.shelf.error.message",
+                        message: shelfOptions == nil ? "work.shelf.error.message" : "work.shelf.reload",
                         actionTitle: "common.retry", action: openShelfPicker
                     )
-                } else if shelves.isEmpty {
+                } else if let options = shelfOptions, !options.shelves.isEmpty {
+                    AppGroupedList {
+                        ForEach(options.shelves) { shelf in
+                            AppSelectionRow(shelf.name, id: shelf.id, selection: $selectedShelfIDs)
+                                .disabled(isSavingShelves)
+                        }
+                    }
+                } else {
                     ContentStatusView(
                         systemImage: "rectangle.split.2x1",
                         title: "work.shelf.empty.title",
                         message: "work.shelf.empty.message"
                     )
-                } else {
-                    AppGroupedList {
-                        ForEach(shelves) { shelf in
-                            AppSelectionRow(shelf.name, id: shelf.id, selection: $selectedShelfIDs)
-                                .disabled(isSavingShelves)
-                        }
-                    }
                 }
             }
             .navigationTitle("work.action.shelf")
@@ -1978,15 +1993,14 @@ struct WorkDetailView: View {
                         .disabled(isSavingShelves)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    if isSavingShelves {
-                        ProgressView()
-                    } else {
-                        Button("common.save") {
-                            isSavingShelves = true
-                            shelfRequestGeneration = UUID()
-                        }
-                        .disabled(isLoadingShelves || shelfError != nil || membershipChanges.isEmpty)
+                    Button {
+                        guard canSaveShelves else { return }
+                        isSavingShelves = true
+                        shelfRequestGeneration = UUID()
+                    } label: {
+                        Text(isSavingShelves ? LocalizedStringKey("work.shelf.saving") : "common.save")
                     }
+                    .disabled(!canSaveShelves)
                 }
             }
         }
@@ -2001,21 +2015,19 @@ struct WorkDetailView: View {
             if isLoadingShelves {
                 let loaded = try await shelfClient.fetchShelves(context: context, bookID: bookID)
                 guard !Task.isCancelled, shelfRequestGeneration == generation, case .shelves? = activeSheet else { return }
-                shelves = loaded.filter(\.isMembershipEditable)
-                selectedShelfIDs = Set(shelves.filter(\.containsWork).map(\.id))
+                shelfOptions = loaded
+                selectedShelfIDs = loaded.initialIDs
                 isLoadingShelves = false
                 return
             }
-            let changes = membershipChanges
-            // Keep the original memberships if adding a new destination fails.
-            for adding in [true, false] {
-                for shelf in changes where shelf.containsWork != adding {
-                    try Task.checkCancellation()
-                    try await shelfClient.updateShelf(context: context, bookID: bookID, shelf: shelf, add: adding)
-                }
+            guard let options = shelfOptions, options.bookID == bookID, options.context == context else {
+                throw ContentClientError.inaccessible
             }
+            try Task.checkCancellation()
+            try await shelfClient.saveShelves(context: context, options: options, selectedIDs: selectedShelfIDs)
             guard !Task.isCancelled, shelfRequestGeneration == generation, case .shelves? = activeSheet else { return }
             isSavingShelves = false
+            onShelfEditFinished()
             pendingSheetSuccessMessage = localizedAppString("work.shelf.saved", locale: locale)
             activeSheet = nil
         } catch {
@@ -2025,7 +2037,8 @@ struct WorkDetailView: View {
                 onUnauthorized()
                 return
             }
-            // A partial write must be reloaded before another edit; don't replay completed changes.
+            // A lost response may follow a successful commit. Retry reloads the selection.
+            if isSavingShelves { onShelfEditFinished() }
             shelfError = isSavingShelves ? "work.shelf.saveFailed" : "work.shelf.error.title"
             isLoadingShelves = false
             isSavingShelves = false

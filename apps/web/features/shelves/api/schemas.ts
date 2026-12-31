@@ -1,6 +1,6 @@
 import type { BookshelfItem } from '../../../components/book/bookshelf';
 import type { SmartShelfCondition, SmartShelfRules } from '../smart-shelf-rules';
-import type { ShelfKind, ShelfNavigationItem, ShelfView } from '../model/types';
+import type { BookShelfMembership, ShelfKind, ShelfNavigationItem, ShelfView } from '../model/types';
 
 type JsonObject = Record<string, unknown>;
 
@@ -137,6 +137,25 @@ export function parseShelfListPayload(value: unknown): { shelves: ShelfView[] } 
     throw new Error('Invalid shelf list response');
   }
   return { shelves: value.shelves.map(parseShelfView) };
+}
+
+export function parseBookShelfMemberships(value: unknown): BookShelfMembership[] {
+  if (!isObject(value) || !Array.isArray(value.memberships)) throw new Error('Invalid shelf memberships');
+  const seen = new Set<string>();
+  return value.memberships.map((row: unknown) => {
+    if (!isObject(row) || typeof row.containsBook !== 'boolean') throw new Error('Invalid shelf membership');
+    const id = requiredString(row.id, 'id');
+    const name = requiredString(row.name, 'name');
+    if (!id.trim() || !name.trim() || seen.has(id)) throw new Error('Invalid shelf identity');
+    seen.add(id);
+    return { id, name, containsBook: row.containsBook };
+  });
+}
+
+export function parseBookShelfAddition(value: unknown): void {
+  if (!isObject(value) || (value.updated !== 0 && value.updated !== 1)) {
+    throw new Error('Invalid shelf addition');
+  }
 }
 
 export function parseShelfPayload(value: unknown): { shelf: ShelfView } {

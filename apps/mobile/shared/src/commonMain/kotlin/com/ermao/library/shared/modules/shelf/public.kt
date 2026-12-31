@@ -5,8 +5,11 @@ import com.ermao.library.shared.modules.servers.domain.ServerBaseUrl
 import com.ermao.library.shared.modules.servers.domain.ServerBaseUrlParseResult
 import com.ermao.library.shared.modules.servers.domain.ServerProfile
 import com.ermao.library.shared.modules.servers.domain.TlsMode
-import com.ermao.library.shared.modules.shelf.domain.ShelfRequestContext
 
+typealias BookShelfSelection = com.ermao.library.shared.modules.shelf.domain.BookShelfSelection
+typealias ShelfRepository = com.ermao.library.shared.modules.shelf.application.ShelfRepository
+typealias ShelfRequestContext = com.ermao.library.shared.modules.shelf.domain.ShelfRequestContext
+typealias ShelfSummary = com.ermao.library.shared.modules.shelf.domain.ShelfSummary
 typealias ShelfCatalogRepository = com.ermao.library.shared.modules.shelf.application.ShelfCatalogRepository
 typealias ShelfCatalogEntry = com.ermao.library.shared.modules.shelf.domain.ShelfCatalogEntry
 typealias ShelfCatalogPage = com.ermao.library.shared.modules.shelf.domain.ShelfCatalogPage

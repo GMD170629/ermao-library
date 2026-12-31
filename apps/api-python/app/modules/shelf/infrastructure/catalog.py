@@ -6,7 +6,7 @@ import json
 import logging
 from collections.abc import Callable
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session, aliased
 
 from app.core.authorization import AuthorizationContext, book_visibility_predicate
@@ -14,12 +14,20 @@ from app.core.exception_diagnostics import capture_exception, record_exception
 from app.models import LibraryBook
 from app.models.shelf import Shelf, ShelfBook
 from app.modules.shelf.application.catalog import (
+    BookShelfMembership,
     CatalogShelf,
     CatalogShelfBookPage,
     CatalogShelfPage,
     ShelfNavigationItem,
 )
 from app.modules.shelf.infrastructure.models import ShelfCollectionMembership
+
+
+_NAVIGATION_ORDER = (
+    func.coalesce(Shelf.pinned, False).desc(),
+    Shelf.updated_at.desc(),
+    Shelf.id.asc(),
+)
 
 
 class SqlAlchemyCatalogShelfQueries:
@@ -36,7 +44,7 @@ class SqlAlchemyCatalogShelfQueries:
     def list_navigation(self, *, user_id: str) -> tuple[ShelfNavigationItem, ...]:
         rows = self._db.execute(select(Shelf.id, Shelf.name, Shelf.kind).where(
             Shelf.owner_user_id == user_id,
-        ).order_by(func.coalesce(Shelf.pinned, False).desc(), Shelf.updated_at.desc(), Shelf.id.asc())).all()
+        ).order_by(*_NAVIGATION_ORDER)).all()
         if not rows:
             return ()
         collection = aliased(Shelf)
@@ -52,6 +60,33 @@ class SqlAlchemyCatalogShelfQueries:
             id=row.id, name=row.name, kind=str(row.kind or "STATIC").upper(),
             collection_ids=tuple(memberships.get(row.id, ())),
         ) for row in rows)
+
+    def editable_memberships(
+        self, *, context: AuthorizationContext, book_id: str
+    ) -> tuple[BookShelfMembership, ...] | None:
+        # Start at the authorized book. The outer join leaves one null shelf for
+        # a new user, and no row at all for a missing or inaccessible book.
+        rows = self._db.execute(
+            select(Shelf.id, Shelf.name, ShelfBook.book_id.is_not(None))
+            .select_from(LibraryBook)
+            .outerjoin(
+                Shelf,
+                and_(Shelf.owner_user_id == context.user_id, Shelf.kind == "STATIC"),
+            )
+            .outerjoin(
+                ShelfBook,
+                and_(ShelfBook.shelf_id == Shelf.id, ShelfBook.book_id == LibraryBook.id),
+            )
+            .where(LibraryBook.id == book_id, book_visibility_predicate(context))
+            .order_by(*_NAVIGATION_ORDER)
+        ).all()
+        if not rows:
+            return None
+        return tuple(
+            BookShelfMembership(shelf_id, name, contains_book)
+            for shelf_id, name, contains_book in rows
+            if shelf_id is not None
+        )
 
     def list_shelves(
         self,

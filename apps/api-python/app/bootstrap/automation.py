@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
-from app.bootstrap.library import file_move_planner
+from app.bootstrap.library import bulk_shelf_membership, file_move_planner
 from app.bootstrap.readable_resource_pipeline import build_readable_resource_pipeline
 from app.bootstrap.reader import reader_v5_library_queries
 from app.core.config import Settings, get_settings
@@ -62,10 +62,7 @@ from app.modules.imports.infrastructure.readable_resource.filesystem import (
 from app.modules.imports.infrastructure.readable_resource.source_node_deletion import (
     LibrarySourceNodeDeletionAdapter,
 )
-from app.modules.library.application.bulk_operations import (
-    ExecuteBulkMetadata,
-    ExecuteBulkShelfMembership,
-)
+from app.modules.library.application.bulk_operations import ExecuteBulkMetadata
 from app.modules.library.application.file_deletions import FileDeletions
 from app.modules.library.application.metadata_patches import ApplyMetadataPatches
 from app.modules.library.application.queries import (
@@ -235,7 +232,7 @@ def build_automation_writes(db: Session) -> AutomationWrites:
     return AutomationWrites(
         build_automation_catalog(db),
         CreateShelf(cast(ShelfWriteStore, shelf_store), db),
-        ExecuteBulkShelfMembership(port, db),
+        bulk_shelf_membership(db),
         ExecuteBulkMetadata(port, db),
         SqlAlchemyReceiptStore(db),
         db,

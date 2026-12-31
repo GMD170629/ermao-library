@@ -14841,19 +14841,53 @@
         }
       }
     },
+    "work.shelf.reload": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry to reload the current shelves."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点“重试”重新读取当前书架。"
+          }
+        }
+      }
+    },
     "work.shelf.saveFailed": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn’t save shelf changes"
+            "value": "Couldn’t confirm shelf changes"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未能保存书架更改"
+            "value": "无法确认书架更改是否已保存"
+          }
+        }
+      }
+    },
+    "work.shelf.saving": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存中…"
           }
         }
       }

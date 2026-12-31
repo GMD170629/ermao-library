@@ -10,7 +10,8 @@ from typing import Annotated, Literal, cast
 from urllib.parse import quote
 
 from anyio import from_thread
-from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Path, Query, Request, UploadFile
+from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -77,6 +78,7 @@ from app.modules.library.application.book_contents import (
 )
 from app.modules.library.application.book_list import BookListQuery, ReadingState
 from app.modules.library.application.bulk_operations import (
+    BookShelfChanges,
     BulkBookAccessError,
     BulkBookAuthorizationError,
     BulkCoverCommand,
@@ -158,6 +160,9 @@ from app.modules.library.presentation.schemas import (
     BookImportStatusSummary,
     BookPayload,
     BookResponse,
+    BookShelfChangesPayload,
+    BookShelfChangesRequest,
+    BookShelfChangesResponse,
     BookshelfBookSummary,
     BooksPayload,
     BooksResponse,
@@ -746,6 +751,35 @@ def execute_bulk_book_shelf_membership(
     return BulkBookOperationResponse(
         data=BulkBookOperationPayload.model_validate(asdict(result))
     )
+
+
+@router.patch(
+    "/books/{book_id}/shelf-memberships",
+    response_model=BookShelfChangesResponse,
+)
+def update_book_shelves(
+    book_id: Annotated[str, Path(min_length=1, max_length=191, pattern=r"\S")],
+    payload: BookShelfChangesRequest,
+    request: Request,
+    db: DatabaseSession,
+    settings: ApplicationSettings,
+) -> BookShelfChangesResponse | Response:
+    user, auth_error = _auth(db, request, settings)
+    if auth_error:
+        return auth_error
+    try:
+        updated = bulk_shelf_membership(db).for_book(
+            BookShelfChanges(
+                context=authorization_context(db, user),
+                book_id=book_id,
+                add_shelf_ids=tuple(payload.add_shelf_ids),
+                remove_shelf_ids=tuple(payload.remove_shelf_ids),
+            )
+        )
+    except (BulkBookAccessError, InvalidBulkBookOperationError) as error:
+        capture_exception(error)
+        return _bulk_error(error)
+    return BookShelfChangesResponse(data=BookShelfChangesPayload(updated=updated))
 
 
 @router.post(

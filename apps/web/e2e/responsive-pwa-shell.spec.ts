@@ -349,23 +349,26 @@ test('book detail resource covers support selection, keyboard-accessible context
   expect(await topBookMenu.evaluate((menu) => menu.scrollWidth <= menu.clientWidth)).toBe(true);
   const membershipRequests: unknown[] = [];
   let rejectMembership = true;
-  await page.route('**/api/shelves', async (route) => {
-    await route.fulfill({ json: { ok: true, data: { shelves: [
-      { id: 'chosen-shelf', name: '我的指定书架', kind: 'STATIC' },
-      { id: 'smart-shelf', name: '智能书架不可选', kind: 'SMART' },
-      { id: 'collection', name: '合集不可选', kind: 'COLLECTION' }
+  let joined = false;
+  await page.route('**/api/shelves/navigation?bookId=context-book', async (route) => {
+    await route.fulfill({ json: { ok: true, data: { memberships: [
+      { id: 'old-shelf', name: '已有书架', containsBook: true },
+      { id: 'chosen-shelf', name: '我的指定书架', containsBook: joined }
     ] } } });
   });
-  await page.route('**/api/library/operations/books/shelf-membership', async (route) => {
+  await page.route('**/api/books/context-book/shelf-memberships', async (route) => {
+    expect(route.request().method()).toBe('PATCH');
     membershipRequests.push(route.request().postDataJSON());
+    if (!rejectMembership) joined = true;
     await route.fulfill(rejectMembership
       ? { status: 500, json: { ok: false } }
-      : { json: { ok: true, data: { updated: 1, changedValues: 1, operation: { id: 'shelf-operation' } } } });
+      : { json: { ok: true, data: { updated: 1 } } });
   });
   await topBookMenu.getByRole('menuitem', { name: '加入书架', exact: true }).click();
   const shelfDialog = page.getByRole('dialog', { name: '加入书架', exact: true });
   await expect(shelfDialog.getByRole('button', { name: '加入书架', exact: true })).toBeDisabled();
-  await expect(shelfDialog.getByRole('radio')).toHaveCount(1);
+  await expect(shelfDialog.getByRole('radio')).toHaveCount(2);
+  await expect(shelfDialog.getByRole('radio', { name: '已有书架（已加入）' })).toBeDisabled();
   await expect(shelfDialog.getByRole('radio', { name: '我的指定书架' })).toBeVisible();
   await expect(shelfDialog.getByText('不会从其他书架移除')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -380,9 +383,14 @@ test('book detail resource covers support selection, keyboard-accessible context
   rejectMembership = false;
   await shelfDialog.getByRole('button', { name: '加入书架', exact: true }).click();
   await expect(shelfDialog).toHaveCount(0);
+  await topBookActions.click();
+  await topBookMenu.getByRole('menuitem', { name: '加入书架', exact: true }).click();
+  await expect(shelfDialog.getByRole('status')).toHaveText('这本书已在所有普通书架中');
+  await expect(shelfDialog.getByRole('button', { name: '加入书架', exact: true })).toBeDisabled();
+  await shelfDialog.getByRole('button', { name: '取消' }).click();
   expect(membershipRequests).toEqual([
-    { ids: ['context-book'], shelfId: 'chosen-shelf', membership: 'ADD' },
-    { ids: ['context-book'], shelfId: 'chosen-shelf', membership: 'ADD' }
+    { addShelfIds: ['chosen-shelf'], removeShelfIds: [] },
+    { addShelfIds: ['chosen-shelf'], removeShelfIds: [] }
   ]);
   await topBookActions.click();
 

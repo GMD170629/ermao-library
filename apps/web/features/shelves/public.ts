@@ -1,5 +1,7 @@
 export {
+  addBookToShelf,
   deleteShelfById,
+  fetchBookShelfMemberships,
   fetchShelf,
   fetchShelves,
   fetchShelfNavigation,
@@ -7,4 +9,4 @@ export {
   writeShelf
 } from './api/client';
 export { topLevelShelves } from './model/navigation';
-export type { ShelfKind, ShelfNavigationItem, ShelfView, ShelfWriteInput } from './model/types';
+export type { BookShelfMembership, ShelfKind, ShelfNavigationItem, ShelfView, ShelfWriteInput } from './model/types';

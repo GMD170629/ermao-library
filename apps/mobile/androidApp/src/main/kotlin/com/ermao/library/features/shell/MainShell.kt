@@ -240,6 +240,7 @@ fun MainShell(
     }
     val selectedTab = MobileNavigation.tabIdOrDefault(selectedTabValue)
     val contentContext = ContentRequestContext(session.profile, session.identity.namespace)
+    var shelfMembershipRevision by remember(contentContext.namespace) { mutableStateOf(0L) }
     val downloadNamespace = AndroidDownloadNamespace(
         session.identity.namespace.serverIdentity,
         session.identity.namespace.userId,
@@ -637,6 +638,7 @@ fun MainShell(
                 entry<ShelvesRoot> {
                     com.ermao.library.features.shelves.ShelfCatalogRoute(
                         repository = shelfCatalogRepository, contentRepository = contentRepository, context = contentContext,
+                        membershipRevision = shelfMembershipRevision,
                         onUnauthorized = onSessionUnauthorized, onBack = {},
                         onOpenShelf = { id -> shelvesBackStack.add(ShelfDetailRoute(id)) },
                         onOpenBook = { id -> shelvesBackStack.add(BookDetailRoute(id)) },
@@ -645,6 +647,7 @@ fun MainShell(
                 entry<ShelfDetailRoute> { route ->
                     com.ermao.library.features.shelves.ShelfCatalogRoute(
                         repository = shelfCatalogRepository, contentRepository = contentRepository, context = contentContext,
+                        membershipRevision = shelfMembershipRevision,
                         shelfId = route.shelfId, onUnauthorized = onSessionUnauthorized,
                         onBack = { shelvesBackStack.removeLastOrNull() },
                         onOpenShelf = { id ->
@@ -794,6 +797,7 @@ fun MainShell(
                                     downloads = downloadActionsViewModel, canManageSystem = session.authorization.canManageSystem,
                                     onBack = { popShellDestination(currentBackStack) }, onUnauthorized = onSessionUnauthorized,
                                     onViewShelves = onViewShelves,
+                                    onShelfEditFinished = { shelfMembershipRevision++ },
                                     onOpenFacet = { kind, id -> currentBackStack.add(FacetRoute(kind.name, id)) },
                                     onOpenResource = { resource ->
                                         if (resource.readerType.equals("audio", ignoreCase = true)) {
