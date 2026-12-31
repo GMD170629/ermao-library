@@ -1,7 +1,7 @@
 import { currentReaderServerIdentity, readerNotebooks } from '../../../lib/reader/v5-storage';
 import { currentAuthorizationVersion, currentUserId } from '../../../lib/user-preferences';
 import {
-  markColors, markStyles, receiveNotes, visibleNotes, type Annotation, type LibraryNote,
+  changedMarkAppearance, markAppearance, markColors, markStyles, receiveNotes, visibleNotes, type Annotation, type LibraryNote,
   type Notebook, type NoteChange
 } from './notebook';
 
@@ -69,7 +69,13 @@ export function browserNotebook(scope: string, identity: BookIdentity, signal: A
     if (!isNotebook(raw) || raw.resourceId !== resourceId) throw new Error('READER_NOTEBOOK_INVALID');
     return raw;
   };
-  async function access(edit?: (value: Notebook) => Notebook) {
+  async function markStyle() {
+    signal.throwIfAborted();
+    const raw = await readerNotebooks.markStyle(scope);
+    signal.throwIfAborted();
+    return markAppearance(raw);
+  }
+  async function access(edit?: (value: Notebook) => Notebook, markId?: string) {
     signal.throwIfAborted();
     let changed = false;
     const result = await readerNotebooks.access(scope, resourceId, edit ? (raw) => {
@@ -77,7 +83,11 @@ export function browserNotebook(scope: string, identity: BookIdentity, signal: A
       const current = read(raw);
       const next = edit(current);
       changed = current !== next;
-      return changed ? { ...next, bookId, title } : raw;
+      if (!changed) return { book: raw };
+      return {
+        book: { ...next, bookId, title },
+        markStyle: markId ? changedMarkAppearance(current, next, markId) : undefined
+      };
     } : undefined);
     signal.throwIfAborted();
     const book = read(result);
@@ -118,7 +128,7 @@ export function browserNotebook(scope: string, identity: BookIdentity, signal: A
     if (navigator.locks) await navigator.locks.request(name, { signal }, run);
     else await run();
   }
-  return { access, sync, channel };
+  return { access, markStyle, sync, channel };
 }
 
 export async function flushPendingReaderNotes(userId: string, signal: AbortSignal) {

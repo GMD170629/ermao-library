@@ -528,7 +528,21 @@ final class PdfReaderTests: XCTestCase {
         XCTAssertEqual(note.value.anchor.spine, 0)
         XCTAssertEqual(reader.boxes(for: note.value), selection.passage.boxes)
         XCTAssertEqual(navigator.marks[0]?.first?.noteID, note.id)
-        let value = note.value
+        XCTAssertEqual(tools.editor?.mode, .mark)
+        XCTAssertEqual(tools.editor?.noteID, note.id)
+        tools.restyle(note.id, color: "green")
+        tools.restyle(note.id, style: "wavy")
+        tools.edit(note.id, writing: true)
+        XCTAssertEqual(tools.editor?.mode, .write)
+        XCTAssertEqual(tools.editor?.noteID, note.id)
+        let value = try XCTUnwrap(tools.editor?.value)
+        XCTAssertEqual(value.color, "green")
+        XCTAssertEqual(value.style, "wavy")
+        XCTAssertEqual(tools.state.notes.count, 1)
+        tools.editor = nil
+        XCTAssertEqual(navigator.marks[0]?.first?.noteID, note.id)
+        XCTAssertEqual(navigator.marks[0]?.first?.style, "wavy")
+        XCTAssertEqual(navigator.marks[0]?.first?.boxes, selection.passage.boxes)
         let revised = value.doCopy(
             anchor: value.anchor, quote: "A different excerpt", chapter: value.chapter, color: value.color,
             style: value.style, body: value.body, tags: value.tags, createdAt: value.createdAt, updatedAt: value.updatedAt + 1
@@ -652,6 +666,7 @@ final class PdfReaderTests: XCTestCase {
         try await reader.close()
         let same = try await open(1)
         XCTAssertEqual(same.noteMarks[0]?.first?.noteID, note.id)
+        XCTAssertEqual(same.noteMarks[0]?.first?.style, "wavy")
         XCTAssertEqual(same.preferences.pdfScrollSpeed, 40)
         XCTAssertEqual(same.preferences.pdfTurnSeconds, 12)
         try await same.close()

@@ -1,7 +1,9 @@
 package com.ermao.library.features.reader.presentation
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -13,6 +15,9 @@ import android.graphics.Shader
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -43,8 +48,10 @@ import com.ermao.library.shared.core.feedback.OperationFeedbackKind
 import com.ermao.library.shared.modules.reader.ReaderQuoteCards
 import com.ermao.library.ui.components.showFeedback
 import java.io.File
+import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -95,17 +102,59 @@ internal suspend fun Context.copyExcerpt(quote: String, snackbar: SnackbarHostSt
     }
 }
 
-internal suspend fun Context.sendReaderImage(bitmap: Bitmap, target: Uri?) {
-    val uri = withContext(Dispatchers.IO) {
-        if (target != null) {
-            checkNotNull(contentResolver.openOutputStream(target)).use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-            return@withContext null
+@Composable
+internal fun rememberReaderImageSave(denied: () -> Unit, save: () -> Unit): () -> Unit {
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) save() else denied()
+    }
+    return {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) save()
+        else permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+    }
+}
+
+internal suspend fun Context.saveReaderImage(filename: String, mediaType: String, write: (OutputStream) -> Unit): Uri =
+    withContext(Dispatchers.IO) {
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+            put(MediaStore.Images.Media.MIME_TYPE, mediaType)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Ermao")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
         }
+        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        } else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val uri = checkNotNull(contentResolver.insert(collection, values))
+        try {
+            ensureActive()
+            checkNotNull(contentResolver.openOutputStream(uri)).use(write)
+            ensureActive()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val ready = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                check(contentResolver.update(uri, ready, null, null) == 1)
+            }
+            uri
+        } catch (failure: Throwable) {
+            try { contentResolver.delete(uri, null, null) }
+            catch (cleanup: Exception) { failure.addSuppressed(cleanup) }
+            throw failure
+        }
+    }
+
+internal suspend fun Context.sendReaderImage(bitmap: Bitmap, saveAs: String?) {
+    fun write(output: OutputStream) = check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+    if (saveAs != null) {
+        saveReaderImage(saveAs, "image/png", ::write)
+        return
+    }
+    val uri = withContext(Dispatchers.IO) {
         val folder = File(cacheDir, "reader-quotes").apply { mkdirs() }
         val file = File.createTempFile("quote-", ".png", folder)
-        file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        file.outputStream().use(::write)
         FileProvider.getUriForFile(this@sendReaderImage, "$packageName.reader.quotes", file)
-    } ?: return
+    }
     val label = getString(R.string.reader_notes_share_quote)
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "image/png"

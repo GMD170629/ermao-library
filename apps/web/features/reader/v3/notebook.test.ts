@@ -2,13 +2,40 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import example from '../../../../../packages/reader-contracts/fixtures/reader-annotations-v1.json';
 import searches from '../../../../../packages/reader-contracts/fixtures/reader-text-search-v1.json';
-import { changeNote, groupLibraryNotes, noteExport, receiveNotes, resolveNote, visibleNotes, type NoteChange, type Notebook } from './notebook';
+import {
+  changedMarkAppearance, changeNote, groupLibraryNotes, markAppearance, noteExport, receiveNotes, resolveNote,
+  restyleNote, visibleNotes, type NoteChange, type Notebook
+} from './notebook';
 import { textMatcher } from './text-search';
 
 const initial: Notebook = { bookId: 'b', resourceId: 'r', title: 'Book', entries: [], history: [], cursor: 0 };
 const remote = { ...example, revision: 1 } as NoteChange;
 const base = receiveNotes(initial, [remote], true);
 const edited = changeNote(base, remote.id, { ...remote.value!, body: 'My comment' }, 'mine');
+
+test('quick changes preserve the same passage, comment and the most recent color and line style', () => {
+  const { id } = remote;
+  const now = remote.value!.updatedAt;
+  const green = restyleNote(edited, id, { color: 'green' }, 'color', now + 1);
+  const wavy = restyleNote(green, id, { style: 'wavy' }, 'style', now + 2);
+  assert.deepEqual(visibleNotes(wavy), [
+    { ...remote.value, id, body: 'My comment', color: 'green', style: 'wavy', updatedAt: now + 2 }
+  ]);
+  assert.deepEqual(changedMarkAppearance(green, wavy, id), { color: 'green', style: 'wavy' });
+  assert.equal(changedMarkAppearance(base, edited, id), undefined);
+  const removed = changeNote(wavy, id, null, 'delete');
+  assert.equal(changedMarkAppearance(wavy, removed, id), undefined);
+  assert.equal(restyleNote(removed, id, { color: 'pink' }, 'stale', now + 3), removed);
+});
+
+test('new marks use a validated pair of preferences or the initial yellow highlight', () => {
+  const expected = { color: 'yellow', style: 'highlight' };
+  assert.deepEqual(markAppearance(undefined), expected);
+  assert.deepEqual(markAppearance({ color: 'pink', style: 'unknown' }), expected);
+  assert.deepEqual(markAppearance({ color: 'unknown', style: 'wavy' }), expected);
+  assert.deepEqual(markAppearance({ key: [], color: 'pink', style: 'wavy' }), { color: 'pink', style: 'wavy' });
+  assert.deepEqual(changedMarkAppearance(initial, changeNote(initial, remote.id, remote.value, 'new'), remote.id), expected);
+});
 
 test('library groups use book IDs, local calendar days and all tags', () => {
   const note = { ...visibleNotes(base)[0]!, bookId: 'first', resourceId: 'r', title: 'Book', tags: ['A', 'B'] };

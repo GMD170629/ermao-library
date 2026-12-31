@@ -4,7 +4,7 @@ import Image from 'next/image';
 import { Download, Minus, Plus, Share2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { useI18n } from '@/i18n/provider';
-import { download } from '../v3/note-sharing';
+import { useReaderImageExport } from './reader-image-export';
 
 const original = { scale: 1, x: 0, y: 0 };
 type Point = { x: number; y: number };
@@ -24,7 +24,7 @@ export function ReaderIllustration({ src, close }: { src: string; close: () => v
     const bytes = Uint8Array.from(atob(src.slice(src.indexOf(',') + 1)), (c) => c.charCodeAt(0));
     return new File([bytes], 'illustration.png', { type: 'image/png' });
   }, [src]);
-  const canShare = typeof navigator.share === 'function' && navigator.canShare?.({ files: [file] });
+  const images = useReaderImageExport();
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
@@ -86,7 +86,7 @@ export function ReaderIllustration({ src, close }: { src: string; close: () => v
       lastTap.current = null;
     } else lastTap.current = { point, time };
   }
-  return <dialog data-reader-control="true" ref={dialog} aria-label={t('查看插图')}
+  return <><dialog data-reader-control="true" ref={dialog} aria-label={t('查看插图')}
     className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden bg-black text-white backdrop:bg-black open:flex open:flex-col"
     onCancel={(event) => { event.preventDefault(); close(); }}
     onKeyDown={(event) => {
@@ -111,13 +111,15 @@ export function ReaderIllustration({ src, close }: { src: string; close: () => v
         {pose.scale.toLocaleString(locale, { style: 'percent', maximumFractionDigits: 0 })}</button>
       <button type="button" className={button} aria-label={t('放大')} onClick={() => transform(1.25)}><Plus size={18}/></button>
       <button className={button} type="button" onClick={() => {
-        try { download(file, file.name); } catch { setError(t('图片保存失败，请重试')); }
+        try { images.save(file); } catch { setError(t('图片保存失败，请重试')); }
       }}><Download size={18}/>{t('保存图片')}</button>
-      {canShare && <button className={button} type="button" onClick={() => {
-        void navigator.share({ files: [file] }).catch((reason) => {
-          if (reason?.name !== 'AbortError') setError(t('分享失败，请先保存图片再分享'));
+      {images.canShare(file) && <button className={button} type="button" onClick={() => {
+        void images.share(file).catch((reason: unknown) => {
+          if (dialog.current && !(reason instanceof DOMException && reason.name === 'AbortError')) {
+            setError(t('分享失败，请先保存图片再分享'));
+          }
         });
       }}><Share2 size={18}/>{t('分享图片')}</button>}
     </div>
-  </dialog>;
+  </dialog>{images.sheet}</>;
 }

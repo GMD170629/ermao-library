@@ -134,8 +134,9 @@ internal class ReadiumTextTools(
     }
 
     override fun onDecorationActivated(event: DecorableNavigator.OnActivatedEvent): Boolean {
-        val note = notes.value.book.notes.firstOrNull { it.id == event.decoration.id } ?: return false
-        request.value = ReaderExcerptRequest(ReaderExcerptAction.Edit, note.value, note.id)
+        val id = event.decoration.id
+        val value = notes.value.book.annotation(id) ?: return false
+        request.value = ReaderExcerptRequest(ReaderExcerptAction.Edit, value, id)
         return true
     }
 

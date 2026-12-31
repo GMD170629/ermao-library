@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReaderPositionReport } from '@shuku/reader-core';
 import { useI18n } from '@/i18n/provider';
 import type { PdfReaderAdapter } from './adapters/pdf-adapter';
-import { createId } from '../../../lib/reader/v5-storage';
 import type { ReadiumWebReaderAdapter } from './adapters/readium-adapter';
 import type { QuoteImage } from './note-sharing';
 import type { Annotation, ReaderNote, TextAnchor, TextExcerpt } from './notebook';
@@ -21,7 +20,7 @@ export type TextTools = {
   author: string | null;
   requestedNote?: string | null;
 };
-export type NoteDraft = { id?: string; value: Annotation; writing: boolean };
+export type NoteDraft = { mode: 'mark'; id: string } | { mode: 'write' | 'edit'; id?: string; value: Annotation };
 type SearchState = 'idle' | 'searching' | 'cancelled' | 'complete' | 'failed';
 
 export function useTextTools(
@@ -33,7 +32,7 @@ export function useTextTools(
   const [picture, setPicture] = useState<QuoteImage | null>(null);
   const [lookup, setLookup] = useState<string | null>(null);
   const [draft, edit] = useState<NoteDraft | null>(null);
-  const [notice, tell] = useState<{ message: string; noteId?: string } | null>(null);
+  const [notice, tell] = useState<{ message: string } | null>(null);
   const [query, setQuery] = useState<SearchOptions>({ keyword: '', caseSensitive: false, chapterOnly: false, exact: false });
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [active, setActive] = useState<number | null>(null);
@@ -42,12 +41,13 @@ export function useTextTools(
   const job = useRef<AbortController | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const requested = useRef<string | null>(null);
+  const creating = useRef(false);
   const callbacks = useRef({ showSearch, tools, journey, dismiss });
   callbacks.current = { showSearch, tools, journey, dismiss };
 
-  const openEditor = useCallback((note: ReaderNote) => {
+  const openEditor = useCallback((note: ReaderNote, writing = false) => {
     const { id, ...value } = note;
-    edit({ id, value, writing: false });
+    edit({ id, value, mode: writing ? 'write' : 'edit' });
     tell(null);
   }, []);
 
@@ -91,7 +91,7 @@ export function useTextTools(
 
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(() => tell(null), notice.noteId ? readerQuickActionMillis : 3300);
+    const timer = window.setTimeout(() => tell(null), 3300);
     return () => window.clearTimeout(timer);
   }, [notice]);
 
@@ -188,16 +188,17 @@ export function useTextTools(
   }
 
   async function create(excerpt: TextExcerpt, writing: boolean) {
-    const { quote, chapter, anchor } = excerpt;
-    const now = Date.now();
-    const value: Annotation = { quote, chapter, anchor, body: '', tags: [], color: 'yellow', style: 'highlight', createdAt: now, updatedAt: now };
-    if (writing) edit({ value, writing });
-    else {
-      const id = createId('note');
-      if (!await tools?.notebook.save(id, value)) { tell({ message: t('未能保存，请检查本机可用空间') }); return; }
-      tell({ message: t('已划线'), noteId: id });
+    if (!tools || creating.current) return;
+    creating.current = true;
+    try {
+      const result = await tools.notebook.startAnnotation(excerpt, writing);
+      if (!result || callbacks.current.tools?.reader !== tools.reader) return;
+      tools.reader.clearSelection();
+      tell(null);
+      edit(result.id ? { mode: 'mark', id: result.id } : { mode: 'write', value: result.value });
+    } finally {
+      creating.current = false;
     }
-    adapter?.clearSelection();
   }
   return {
     selection, picture, setPicture, lookup, setLookup, draft, edit, openEditor, notice, tell, create, preview, missingPdfTarget,

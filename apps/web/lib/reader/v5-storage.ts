@@ -228,13 +228,22 @@ async function withTransaction<T>(
 
 // The read and edit run in one transaction, including when two reader tabs are open.
 export const readerNotebooks = {
-  async access<T>(scope: string, resource: string, update?: (current: unknown) => T) {
+  markStyle(scope: string): Promise<unknown> {
+    return withTransaction(META_STORE, 'readonly', (store) =>
+      requestResult(store(META_STORE).get(['reader-mark-style', scope])));
+  },
+  async access(scope: string, resource: string, update?: (current: unknown) => {
+    book: unknown; markStyle?: { color: string; style: string }
+  }) {
     return withTransaction(META_STORE, update ? 'readwrite' : 'readonly', async (store) => {
       const key = ['reader-notes', scope, resource];
       const record = await requestResult(store(META_STORE).get(key));
       if (!update) return record?.book as unknown;
-      const book = update(record?.book);
-      if (book !== record?.book) await requestResult(store(META_STORE).put({ key, book }));
+      const { book, markStyle } = update(record?.book);
+      if (book !== record?.book) {
+        await requestResult(store(META_STORE).put({ key, book }));
+        if (markStyle) await requestResult(store(META_STORE).put({ key: ['reader-mark-style', scope], ...markStyle }));
+      }
       return book;
     });
   },

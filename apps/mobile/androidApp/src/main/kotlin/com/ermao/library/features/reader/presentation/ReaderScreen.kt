@@ -957,7 +957,7 @@ internal fun ReaderScreen(
                     onResult = {
                         if (tools.previewResult(it)) { editor = null; showPassage() } else reportFailure(missingText)
                     },
-                    parent = if (editor != null) R.string.reader_notes_edit else parentTitle,
+                    parent = editor?.editorTitle ?: parentTitle,
                     close = { detail = null })
             }
             resumeNotice?.takeUnless { consulting }?.let { notice ->

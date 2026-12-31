@@ -2,6 +2,7 @@
 
 import { ReaderPageJump } from './reader-page-jump';
 import { ReaderActionSheet } from './reader-action-sheet';
+import { useReaderImageExport } from './reader-image-export';
 import { PageTextTools } from './comic-text-tools';
 import { ComicOfflineControl } from './comic-offline';
 import { ComicAuxiliaryImage } from './comic-auxiliary-image';
@@ -60,6 +61,7 @@ export function ComicPageTools({ tools, target, total, close, jump }: Props) {
   const [mode, setMode] = useState<ComicPageTarget['mode'] | 'text' | 'cover'>(target.mode);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const images = useReaderImageExport();
   const area = target.mode === 'focus' ? target.area : undefined;
   const [aspect, setAspect] = useState(1);
   const task = useRef<AbortController | null>(null);
@@ -93,12 +95,7 @@ export function ComicPageTools({ tools, target, total, close, jump }: Props) {
       const ext = blob.type.split('/')[1]?.replace('jpeg', 'jpg') || 'img';
       const file = new File([blob], `${tools.volume}-${target.index + 1}.${ext}`, { type: blob.type });
       if (action === 'save') {
-        const link = document.createElement('a');
-        link.download = file.name;
-        link.href = URL.createObjectURL(blob);
-        link.click();
-        window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-        setNotice(t('已开始下载原图'));
+        if (images.save(file) === 'download') setNotice(t('已开始下载原图'));
       } else if (action === 'copy') {
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': clipboardPng(blob) })]);
         setNotice(t('已复制图片'));
@@ -109,11 +106,9 @@ export function ComicPageTools({ tools, target, total, close, jump }: Props) {
         change('tools');
         setNotice(t('已设为本卷封面'));
       } else {
-        if (!navigator.canShare?.({ files: [file] })) {
+        if (!(await images.share(file)) && !controller.signal.aborted) {
           setNotice(t('此浏览器不支持分享图片，请先保存原图。'));
-          return;
         }
-        await navigator.share({ files: [file], title: tools.volume });
       }
     } catch (error) {
       if (!controller.signal.aborted && !(error instanceof DOMException && error.name === 'AbortError')) {
@@ -179,6 +174,7 @@ export function ComicPageTools({ tools, target, total, close, jump }: Props) {
         {busy ? <p role="status" className="text-sm">{t('正在准备图片…')}</p> : null}
         {notice ? <p role="status" className="text-sm">{notice}</p> : null}
       </div>
+      {images.sheet}
     </ReaderActionSheet>
   );
 }

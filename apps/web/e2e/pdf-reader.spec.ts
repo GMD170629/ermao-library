@@ -688,9 +688,11 @@ test('PDF text selection keeps multiline notes aligned, editable and exportable 
     await button(reader, '划线').click();
     const marks = paper(reader).locator('[data-pdf-mark="note"]');
     await expect(marks).toHaveCount(3);
+    await button(reader, '绿色').click();
+    await button(reader, '完成').click();
     const quote = [42, 74, 106].map(line => 'Reading line ' + line + ' on page 2.').join('\n');
-    await expect.poll(() => state.noteChanges[0]?.value).toMatchObject({
-      quote, anchor: { edition: 'pdf-original:' + mixed.bytes.length + ':123456', spine: 1,
+    await expect.poll(() => state.noteChanges.at(-1)?.value).toMatchObject({
+      quote, color: 'green', anchor: { edition: 'pdf-original:' + mixed.bytes.length + ':123456', spine: 1,
         locator: { locations: { position: 2 }, text: { highlight: quote } } }
     });
     await reader.reload();
@@ -702,7 +704,9 @@ test('PDF text selection keeps multiline notes aligned, editable and exportable 
     await reader.getByLabel('批注', { exact: true }).fill('书摘正文的批注');
     await button(reader, '下划线').click();
     await button(reader, '保存').click();
-    await expect.poll(() => state.noteChanges[1]?.value?.body).toBe('书摘正文的批注');
+    await expect.poll(() => state.noteChanges.at(-1)?.value).toMatchObject({
+      body: '书摘正文的批注', color: 'green', style: 'underline'
+    });
     await expect(marks.first()).toHaveCSS('border-bottom-width', '2px');
     await openPdfNotes(reader);
     const search = reader.getByLabel('搜索书摘、批注和标签', { exact: true });

@@ -10,7 +10,6 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.GridView
-import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -19,8 +18,6 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -166,17 +163,12 @@ internal fun ComicPageTools(
             finally { busy = false }
         }
     }
-    var toSave by remember { mutableStateOf<ComicOriginal?>(null) }
-    val document = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val image = toSave
-        toSave = null
-        val uri = result.data?.data
-        if (result.resultCode == Activity.RESULT_OK && uri != null && image != null) {
-            runAction {
-                withContext(Dispatchers.IO) { requireNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(image.bytes) } }
-                message(R.string.reader_comic_saved)
-                close()
-            }
+    val save = rememberReaderImageSave(denied = { message(R.string.reader_image_permission) }) {
+        runAction(R.string.reader_notes_save_error) {
+            val image = actions.original(index)
+            context.saveReaderImage("${index + 1}.${image.extension}", image.mediaType) { it.write(image.bytes) }
+            message(R.string.reader_image_saved)
+            close()
         }
     }
     val theme = WarmPageThemeValues
@@ -235,17 +227,7 @@ internal fun ComicPageTools(
                     ReaderSettingLink("comicText", stringResource(R.string.reader_comic_text), "") { showText = true }
                 }
                 ReaderSettingGroup {
-                    ReaderSettingAction("comicSave", stringResource(R.string.reader_comic_save)) {
-                        runAction {
-                            val image = actions.original(index)
-                            toSave = image
-                            document.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                                addCategory(Intent.CATEGORY_OPENABLE)
-                                type = image.mediaType
-                                putExtra(Intent.EXTRA_TITLE, "${index + 1}.${image.extension}")
-                            })
-                        }
-                    }
+                    ReaderSettingAction("comicSave", stringResource(R.string.reader_comic_save), enabled = !busy, onClick = save)
                     ReaderSettingDivider()
                     ReaderSettingAction("comicCopy", stringResource(R.string.reader_comic_copy)) {
                         runAction {

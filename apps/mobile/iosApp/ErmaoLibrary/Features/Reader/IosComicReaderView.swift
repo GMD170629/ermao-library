@@ -177,28 +177,6 @@ extension IosComicOriginal {
     }
 }
 
-private struct ComicPageDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.image] }
-    var data: Data
-
-    init(data: Data) { self.data = data }
-    init(configuration: ReadConfiguration) throws {
-        guard let data = configuration.file.regularFileContents else { throw CocoaError(.fileReadUnknown) }
-        self.data = data
-    }
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
-    }
-}
-
-private struct ComicPageShare: UIViewControllerRepresentable {
-    let image: UIImage
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [image], applicationActivities: nil)
-    }
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-}
-
 private struct IosComicPageTools: View {
     enum Operation: Equatable {
         case original, copy, save, share, cover, download, jump
@@ -217,10 +195,8 @@ private struct IosComicPageTools: View {
     @State private var confirming = false
     @State private var choosingDownloads = false
     @State private var original: IosComicOriginal?
-    @State private var exporting = false
-    @State private var shareImage: UIImage?
+    @State private var shareImage: IosReaderImageExport?
     @State private var textImage: UIImage?
-    @State private var sharing = false
     @FocusState private var focused: Bool
 
     init(session: IosComicReaderSession, target: IosComicPageTarget, palette: ReaderPalette) {
@@ -277,16 +253,7 @@ private struct IosComicPageTools: View {
                 .presentationDetents([.height(260), .large])
             }
         }
-        .fileExporter(isPresented: $exporting, document: original.map { ComicPageDocument(data: $0.data) },
-                      contentType: original?.contentType ?? .image, defaultFilename: String(target.index + 1)) { result in
-            switch result {
-            case .success: notice = String(localized: "reader.comic.saved")
-            case .failure: notice = String(localized: "reader.comic.export.failed")
-            }
-        }
-        .sheet(isPresented: $sharing) {
-            if let shareImage { ComicPageShare(image: shareImage) }
-        }
+        .sheet(item: $shareImage) { ReaderActivityShare(image: $0) }
         .presentationDetents(detents)
     }
 
@@ -436,10 +403,11 @@ private struct IosComicPageTools: View {
                     UIPasteboard.general.setData(file.data, forPasteboardType: file.contentType.identifier)
                     notice = String(localized: "reader.comic.copy.done")
                 case .share:
-                    guard let image = UIImage(data: file.data) else { throw IosReaderFailure(code: .engineError) }
-                    shareImage = image
-                    sharing = true
-                case .save: exporting = true
+                    shareImage = IosReaderImageExport(file.data, type: file.contentType)
+                case .save:
+                    let message = await IosReaderImageExport(file.data, type: file.contentType).saveToPhotos()
+                    try Task.checkCancellation()
+                    notice = message
                 default: break
                 }
             }

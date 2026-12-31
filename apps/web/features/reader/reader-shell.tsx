@@ -374,6 +374,7 @@ export function ReaderShell({ bookTitle, resumeAuto, layoutAction, comicTools, u
     setDetail('search');
   }
   const actions = useTextTools(textTools, journey, detail === 'search', openSearch, enterImmersive);
+  const noteParent = actions.draft ? (actions.draft.mode === 'write' ? i18nAttribute('写笔记') : i18nAttribute('编辑标注')) : panelTitle;
   const [bookmarkNotice, setBookmarkNotice] = useState<{ text: string; failed?: boolean } | null>(null);
   const [comicTarget, setComicTarget] = useState<ComicPageTarget | null>(null);
   const filterId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
@@ -1316,7 +1317,7 @@ export function ReaderShell({ bookTitle, resumeAuto, layoutAction, comicTools, u
         </div>
       </ReaderActionSheet>}
       {detail === 'search' && textTools && <ReaderActionSheet kind="search" title={i18nAttribute('搜索本书')}
-        parent={actions.draft ? i18nAttribute('编辑标注') : panelTitle} backLabel={backLabel}
+        parent={noteParent} backLabel={backLabel}
         close={closeDetail} closeLabel={i18nAttribute('关闭面板')}>
         <SearchResults tools={textTools} actions={actions} dark={dark}/>
       </ReaderActionSheet>}
@@ -1328,15 +1329,10 @@ export function ReaderShell({ bookTitle, resumeAuto, layoutAction, comicTools, u
       </>}
       {textTools && !panel && !actions.draft && actions.selection && <SelectionToolbar tools={textTools} actions={actions}/>}
       {textTools && actions.draft && <NoteEditor parent={panelTitle} draft={actions.draft} tools={textTools} actions={actions}/>}
-      {textTools && actions.picture && <QuoteDesigner parent={actions.draft ? (actions.draft.id ? i18nAttribute('编辑标注') : i18nAttribute('写笔记')) : panelTitle} page={pagePaper} text={actions.picture} close={() => actions.setPicture(null)}/>}
+      {textTools && actions.picture && <QuoteDesigner parent={noteParent} page={pagePaper} text={actions.picture} close={() => actions.setPicture(null)}/>}
       {actions.notice && !actions.draft && !panel && <div role="status" data-reader-control="true" onClick={stopControlEvent}
         className="shuku-reader-control-border pointer-events-none absolute inset-x-0 bottom-[calc(2.5rem+var(--shuku-safe-area-bottom))] z-[65] mx-auto flex min-h-11 w-fit max-w-[92%] items-center gap-2 rounded-2xl border bg-[var(--shuku-reading-paper)] px-4 text-sm shadow-lg">
         {actions.notice.message}
-        {actions.notice.noteId && <button type="button" className={noticeActionClass}
-          aria-label={i18nAttribute('编辑')} title={i18nAttribute('编辑')} onClick={() => {
-          const note = textTools?.notebook.notes.find((row) => row.id === actions.notice?.noteId);
-          if (note) actions.openEditor(note);
-        }}><Pencil size={19} aria-hidden="true" /></button>}
       </div>}
       {journey && !panel && <VisitBar results={actions.active === null ? undefined : <MatchStepper actions={actions} showList={openSearch} />} journey={journey} visible={controlsVisible} prev={goPrev} next={goNext}
         locate={() => { keepControlsOpen(); setPanel('toc'); }} />}

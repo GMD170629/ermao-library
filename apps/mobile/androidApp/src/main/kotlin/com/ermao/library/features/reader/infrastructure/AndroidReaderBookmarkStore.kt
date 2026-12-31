@@ -131,6 +131,10 @@ internal class AndroidReaderNoteStorage(context: Context, namespace: ReaderSyncN
         "reader_bookmarks_v5_${sha256(readerAccountStorageKey(namespace))}", Context.MODE_PRIVATE,
     )
     private val prefix = "notes:" + namespace.stableKey.sha256() + ":"
+    private val styleKey = "mark-style:" + namespace.stableKey.sha256()
+    override fun readMarkStyle(): String? = try {
+        preferences.getString(styleKey, null)
+    } catch (_: ClassCastException) { null }
     override fun read(resourceId: String): String? = try {
         preferences.getString(prefix + resourceId, null)
     } catch (error: ClassCastException) {
@@ -140,8 +144,11 @@ internal class AndroidReaderNoteStorage(context: Context, namespace: ReaderSyncN
         // ReaderNotebook treats a non-null unreadable record as a storage failure and preserves it.
         ""
     }
-    override fun save(resourceId: String, payload: String): Boolean =
-        preferences.commitReaderData { putString(prefix + resourceId, payload) }
+    override fun save(resourceId: String, payload: String, markStyle: String?): Boolean =
+        preferences.commitReaderData {
+            putString(prefix + resourceId, payload)
+            if (markStyle != null) putString(styleKey, markStyle)
+        }
 
     override fun all() = preferences.all.mapNotNull { (key, value) -> if (key.startsWith(prefix)) value as? String else null }
 }

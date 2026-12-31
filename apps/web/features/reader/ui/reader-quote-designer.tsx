@@ -3,8 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import cards from '../../../../../packages/reader-contracts/reader-quote-cards.json';
 import { useI18n } from '@/i18n/provider';
 import { withBasePath } from '@/lib/base-path';
-import { download, paintQuote, quoteFile, type CardOptions, type PagePaper, type QuoteImage } from '../v3/note-sharing';
+import { paintQuote, quoteFile, type CardOptions, type PagePaper, type QuoteImage } from '../v3/note-sharing';
 import { ReaderActionSheet } from './reader-action-sheet';
+import { useReaderImageExport } from './reader-image-export';
 import { readerAction } from './reader-lookup';
 import { PaperLayer } from './reader-style-library';
 
@@ -51,8 +52,7 @@ export function QuoteDesigner({ page, text, close, parent }: { parent?: string; 
     ...[t('山岚'), t('落霞'), t('星夜'), t('秋枝')].map((name, index) => ({ name, index }))
   ];
   const sizes = [t('小'), t('中'), t('大')];
-  const canShare = typeof navigator.share === 'function' && typeof navigator.canShare === 'function'
-    && (!file || navigator.canShare({ files: [file] }));
+  const images = useReaderImageExport();
   function update(change: Partial<CardOptions>) {
     ready(undefined);
     report('');
@@ -62,7 +62,7 @@ export function QuoteDesigner({ page, text, close, parent }: { parent?: string; 
     if (!file || sharing) return;
     setSharing(true);
     report('');
-    try { await navigator.share({ files: [file] }); }
+    try { await images.share(file); }
     catch (reason) {
       if (body.current && !(reason instanceof DOMException && reason.name === 'AbortError')) {
         report(t('分享失败，请重试或保存图片'));
@@ -111,13 +111,14 @@ export function QuoteDesigner({ page, text, close, parent }: { parent?: string; 
             <button type="button"
               disabled={!file || sharing} onClick={() => {
                 if (!file) return;
-                try { download(file, file.name); } catch { report(t('图片保存失败，请重试')); }
+                try { images.save(file); } catch { report(t('图片保存失败，请重试')); }
               }}><Download/>{t('保存图片')}</button>
-            {canShare && <button type="button" disabled={!file || sharing}
+            {images.canShare(file) && <button type="button" disabled={!file || sharing}
               onClick={() => void share()}><Share2/>{t('分享图片')}</button>}
           </div>
         </div>
       </div>
     </div>
+    {images.sheet}
   </ReaderActionSheet>;
 }

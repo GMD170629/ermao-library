@@ -5,7 +5,7 @@ import type { ReaderPreferences } from '@shuku/reader-core';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
-import { installSpeechEngine, revealReaderControls, visibleReaderFrame as visibleReadiumFrame, withStandaloneReader } from './reader-controls';
+import { checkReaderImageSave, installSpeechEngine, revealReaderControls, visibleReaderFrame as visibleReadiumFrame, withStandaloneReader } from './reader-controls';
 
 test.beforeEach(async ({ context, baseURL }) => {
   await context.addCookies([{ name: 'shuku_session', value: 'readium-e2e-session', domain: new URL(baseURL ?? 'http://127.0.0.1:3100').hostname, path: '/' }]);
@@ -1726,6 +1726,10 @@ test('standalone reader shows the annotation actions and opens the passage', asy
     const toolbar = await selectReaderPassage(page, '#opening');
     await toolbar.getByText('划线', { exact: true }).tap();
     await expect.poll(() => notes.length).toBe(1);
+    const mark = page.getByRole('dialog', { name: '已划线' });
+    await expect(mark.locator('.reader-action-row > button')).toHaveText(['写笔记', '完成']);
+    await expect(mark.locator('.reader-action-row > button > svg')).toHaveCount(2);
+    await mark.getByRole('button', { name: '完成' }).tap();
     await frame.locator('#opening').tap({ position: { x: 72, y: 15 } });
     const editor = page.getByRole('dialog', { name: '编辑标注' });
     await expect(editor.locator('.reader-action-row > button')).toHaveText(['删除', '查看原文', '保存']);
@@ -2426,6 +2430,40 @@ test('reader search switches scopes, previews matches and returns without saving
   await expect(page.getByRole('button', { name: '山间来信', exact: true })).toHaveCount(0);
 });
 
+test('quick mark choices persist on the same note and are reused after reopening the reader', async ({ page }) => {
+  const { notes } = await openAnnotatedReader(page);
+  const mark = page.getByRole('dialog', { name: '已划线' });
+  const write = page.getByRole('dialog', { name: '写笔记' });
+  const toolbar = await selectReaderPassage(page, '#opening');
+  await toolbar.getByText('划线', { exact: true }).click();
+  await expect(mark.getByRole('button', { name: '黄色' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(mark.getByRole('button', { name: '高亮' })).toHaveAttribute('aria-pressed', 'true');
+  await mark.getByRole('button', { name: '蓝色' }).click();
+  await mark.getByRole('button', { name: '波浪线' }).click();
+  await mark.getByRole('button', { name: '写笔记' }).click();
+  await expect(write.getByLabel('批注', { exact: true })).toBeFocused();
+  await write.getByLabel('批注', { exact: true }).fill('开篇批注');
+  await write.getByText('保存', { exact: true }).click();
+  await expect.poll(() => notes.at(-1)?.value).toMatchObject({
+    quote: '天地玄黄，宇宙洪荒。', body: '开篇批注', color: 'blue', style: 'wavy'
+  });
+  expect(new Set(notes.map((item) => item.id)).size).toBe(1);
+  await page.reload();
+  await expectReaderTarget((await visibleReadiumFrame(page)).contentFrame(), '#opening');
+  await (await selectReaderPassage(page, '#filler-0')).getByText('笔记', { exact: true }).click();
+  await expect(write.getByRole('button', { name: '蓝色' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(write.getByRole('button', { name: '波浪线' })).toHaveAttribute('aria-pressed', 'true');
+  await write.getByRole('button', { name: '粉色' }).click();
+  await write.getByRole('button', { name: '关闭' }).click();
+  await page.getByRole('dialog', { name: '放弃' }).getByRole('button', { name: '放弃' }).click();
+  await (await selectReaderPassage(page, '#filler-0')).getByText('划线', { exact: true }).click();
+  await expect(mark.getByRole('button', { name: '蓝色' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(mark.getByRole('button', { name: '波浪线' })).toHaveAttribute('aria-pressed', 'true');
+  await mark.getByRole('button', { name: '完成' }).click();
+  await expect.poll(() => notes.at(-1)?.value).toMatchObject({ body: '', color: 'blue', style: 'wavy' });
+  expect(new Set(notes.map((item) => item.id)).size).toBe(2);
+});
+
 test('reader selection creates a note, opens the mark, saves offline edits and exports the quote', async ({ page }, testInfo) => {
   const { frame, notes, setOffline } = await openAnnotatedReader(page);
   const toolbar = await selectReaderPassage(page, '#opening');
@@ -2577,6 +2615,7 @@ test('reader library notes open the passage as a temporary visit', async ({ page
   const toolbar = await selectReaderPassage(page, '#second-opening');
   await toolbar.getByText('划线', { exact: true }).click();
   await expect.poll(() => notes.length).toBe(1);
+  await page.getByRole('dialog', { name: '已划线' }).getByRole('button', { name: '完成' }).click();
   await page.goto('/notes');
   await page.getByPlaceholder('搜索书名、书摘、批注或标签').fill('Readium E2E');
   const link = page.getByRole('link', { name: /第二章正文/ });
@@ -2720,13 +2759,17 @@ test('reader selection searches the selected phrase and exports a quote image', 
     await page.screenshot({ path: testInfo.outputPath('quote-landscape.png') });
     await dialog.getByRole('button', { name: '分享图片' }).click();
     await expect(page.locator('body')).toHaveAttribute('data-shared-image', 'image/png,1080,1350');
-    return;
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'canShare', { value: () => false, configurable: true });
+    });
+    await dialog.getByRole('button', { name: '分享图片' }).click();
+    const fallback = page.getByRole('dialog', { name: '分享图片' });
+    await expect(fallback.getByText(/微信中从相册发送/)).toBeVisible();
+    await expect(fallback.getByRole('img', { name: '图片预览' })).toHaveJSProperty('naturalWidth', 1080);
+    await fallback.getByRole('button', { name: '关闭' }).click();
   }
-  const download = page.waitForEvent('download');
-  await save.click();
-  const image = await download;
-  expect(image.suggestedFilename()).toBe('书摘图片.png');
-  await image.saveAs(testInfo.outputPath('quote.png'));
+  const image = await checkReaderImageSave(page, save, /^书摘图片\.png$/, [1080, 1350]);
+  if (image) await image.saveAs(testInfo.outputPath('quote.png'));
 });
 
 test('reading comfort copies selected device categories and uploads local changes', async ({ page }, testInfo) => {
@@ -2967,9 +3010,7 @@ test('reading comfort opens an illustration, zooms and saves without a page turn
   })).toBe(true);
   await viewer.getByRole('button', { name: '还原大小' }).click();
   await expect(viewer.getByText('100%')).toBeVisible();
-  const downloaded = page.waitForEvent('download');
-  await viewer.getByRole('button', { name: '保存图片' }).click();
-  expect((await downloaded).suggestedFilename()).toBe('illustration.png');
+  await checkReaderImageSave(page, viewer.getByRole('button', { name: '保存图片' }), /^illustration\.png$/, [1, 1]);
   await page.keyboard.press('Escape');
   await expect(viewer).toHaveCount(0);
   await expect(frame.locator('#art')).toBeInViewport();

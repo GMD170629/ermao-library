@@ -16,8 +16,53 @@ struct IosReaderExcerptOverlay: View {
                     .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.divider))
             }
         }
-        .sheet(item: $tools.editor) { draft in IosReaderAnnotationEditor(tools: tools, draft: draft, palette: palette) }
+        .sheet(item: $tools.editor) { draft in
+            if draft.mode == .mark, let id = draft.noteID {
+                IosReaderMarkSheet(tools: tools, noteID: id, palette: palette)
+            } else {
+                IosReaderAnnotationEditor(tools: tools, draft: draft, palette: palette)
+            }
+        }
         .sheet(item: $tools.picture) { IosReaderQuoteDesigner(text: $0, palette: palette) }
+    }
+}
+
+private struct IosReaderMarkSheet: View {
+    @ObservedObject var tools: IosReaderTextTools
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let noteID: String
+    let palette: ReaderPalette
+
+    var body: some View {
+        let value = tools.state.annotation(id: noteID)
+        let conflict = tools.state.conflicts.contains { $0.id == noteID }
+        VStack(spacing: .space1) {
+            ScrollView {
+                VStack(spacing: .space1) {
+                    if let value, !conflict {
+                        IosReaderMarkedQuote(quote: value.quote, color: value.color, style: value.style, maxLines: 2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        IosMarkChoices(
+                            color: Binding(get: { value.color }, set: { tools.restyle(noteID, color: $0) }),
+                            style: Binding(get: { value.style }, set: { tools.restyle(noteID, style: $0) }),
+                            palette: palette, filtering: false
+                        )
+                        if tools.storageFailed { Text("reader.notes.not_saved").font(.footnote) }
+                    } else {
+                        Text("reader.notes.existing").font(.footnote)
+                    }
+                }
+            }.scrollBounceBehavior(.basedOnSize)
+            ReaderActionRow(palette: palette) {
+                Button("reader.notes.write", systemImage: "pencil") { tools.edit(noteID, writing: true) }
+                    .disabled(value == nil || conflict)
+                Button("reader.notes.done", systemImage: "checkmark") { tools.editor = nil }
+            }
+        }
+        .padding(.horizontal, .space2).padding(.vertical, .space1)
+        .foregroundStyle(palette.foreground)
+        .readerActionSheet("reader.notes.marked", palette: palette)
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(300), .large])
     }
 }
 
@@ -142,7 +187,7 @@ struct IosReaderAnnotationEditor: View {
 
     let parent: LocalizedStringKey?
     @State private var showingSearch = false
-    private var title: LocalizedStringKey { draft.noteID == nil ? "reader.notes.write" : "reader.notes.edit" }
+    private var title: LocalizedStringKey { draft.mode == .write ? "reader.notes.write" : "reader.notes.edit" }
 
     init(tools: IosReaderTextTools, draft: IosReaderDraft, palette: ReaderPalette, parent: LocalizedStringKey? = nil) {
         self.parent = parent
@@ -163,7 +208,7 @@ struct IosReaderAnnotationEditor: View {
     private var changed: Bool {
         guard let id = draft.noteID else { return false }
         return tools.state.conflicts.contains(where: { $0.id == id }) ||
-            tools.state.notes.first(where: { $0.id == id })?.value != draft.value
+            tools.state.annotation(id: id) != draft.value
     }
 
     private var value: ReaderAnnotation {
@@ -238,7 +283,7 @@ struct IosReaderAnnotationEditor: View {
             .padding(.horizontal, .space2).padding(.vertical, .space1)
             .background(palette.surface)
         }
-        .onAppear { focused = draft.noteID == nil }
+        .onAppear { focused = draft.mode == .write }
         .readerActionSheet(title, parent: parent, palette: palette, onClose: {
             if dirty { discard = true } else { dismiss() }
         })

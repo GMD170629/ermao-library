@@ -131,6 +131,9 @@ data class ReaderNotebookState(
     val needsSync: Boolean get() = entries.any { it.pending != null && !it.conflict }
     val conflicts: List<ReaderNoteEntry> get() = entries.filter { it.conflict }
 
+    fun annotation(id: String): ReaderAnnotation? =
+        entries.firstOrNull { it.id == id }?.let { (it.pending ?: it.remote)?.value }
+
     fun libraryEntries(): List<ReaderLibraryNote> = notes.map { note ->
         with(note.value) {
             ReaderLibraryNote(note.id, bookId, resourceId, title, quote, chapter, color, style, body, tags, createdAt, updatedAt)

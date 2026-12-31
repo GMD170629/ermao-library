@@ -1,4 +1,31 @@
-import { chromium, expect, type BrowserContext, type Page } from '@playwright/test';
+import { chromium, expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
+
+export async function checkReaderImageSave(page: Page, save: Locator, filename: RegExp, size: [number, number]) {
+  if (!test.info().project.use.isMobile) {
+    const download = page.waitForEvent('download');
+    await save.click();
+    const image = await download;
+    expect(image.suggestedFilename()).toMatch(filename);
+    return image;
+  }
+  let downloads = 0;
+  const downloaded = () => { downloads++; };
+  page.on('download', downloaded);
+  try {
+    await save.click();
+    const prompt = page.getByRole('dialog', { name: '保存图片' });
+    await expect(prompt.getByText(/长按下方图片/)).toBeVisible();
+    const image = prompt.getByRole('img', { name: '图片预览' });
+    await expect(image).toBeVisible();
+    await expect(image).toHaveJSProperty('naturalWidth', size[0]);
+    await expect(image).toHaveJSProperty('naturalHeight', size[1]);
+    await prompt.getByRole('button', { name: '关闭' }).click();
+    await expect(prompt).toHaveCount(0);
+    expect(downloads).toBe(0);
+  } finally {
+    page.off('download', downloaded);
+  }
+}
 
 export async function withStandaloneReader(context: BrowserContext, baseURL: string | undefined,
   run: (app: BrowserContext, page: Page) => Promise<void>) {

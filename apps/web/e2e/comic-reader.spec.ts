@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import sharp from 'sharp';
-import { checkSharedReadingControls, withStandaloneReader } from './reader-controls';
+import { checkReaderImageSave, checkSharedReadingControls, withStandaloneReader } from './reader-controls';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -1815,9 +1815,7 @@ test('comic page actions omit temporary pairing and keep the page and cover unti
   await expect(pageSlot(page, 17)).toBeVisible();
   await expect(activeComic(page).locator('img')).toHaveCount(1);
   await openComicPageTools(page);
-  const saving = page.waitForEvent('download');
-  await comicButton(page, '保存原图').click();
-  expect((await saving).suggestedFilename()).toMatch(/18.*\.png/);
+  await checkReaderImageSave(page, comicButton(page, '保存原图'), /18.*\.png/, [320, 480]);
   await comicButton(page, '设为本卷封面').click();
   expect(covers).toHaveLength(0);
   await comicButton(page, '替换封面').click();
@@ -1910,9 +1908,7 @@ test('comic page actions keep zoom on a one-page original and use the actual del
   await expect.poll(() => slot.evaluate((s) => [s.scrollHeight, s.scrollLeft, s.scrollTop])).toEqual(before);
   expect(requests.filter((value) => value === '0:original')).toHaveLength(originalRequests + 1);
   await openComicPageTools(page);
-  const saving = page.waitForEvent('download');
-  await comicButton(page, '保存原图').click();
-  expect((await saving).suggestedFilename()).toMatch(/1.*\.png/);
+  await checkReaderImageSave(page, comicButton(page, '保存原图'), /1.*\.png/, [320, 480]);
   await expect(comicButton(page, '已是原图')).toBeDisabled();
   await page.keyboard.press('Escape');
   expect(requests.filter((value) => value === '0:original')).toHaveLength(originalRequests + 1);

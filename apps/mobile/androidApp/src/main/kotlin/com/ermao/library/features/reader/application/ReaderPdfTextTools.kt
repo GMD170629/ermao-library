@@ -121,9 +121,10 @@ internal class ReaderPdfTextTools(
         val mark = annotations[page]?.lastOrNull { candidate ->
             candidate.boxes.any { point.x in it.left..it.right && point.y in it.top..it.bottom }
         } ?: return false
-        val value = notes.value.book.notes.firstOrNull { it.id == mark.noteId }?.value ?: return false
+        val id = mark.noteId ?: return false
+        val value = notes.value.book.annotation(id) ?: return false
         if (value.anchor.spine != page || pdfTextBoxes(value.anchor, edition, pageCount, value.quote) != mark.boxes) return false
-        request.value = ReaderExcerptRequest(ReaderExcerptAction.Edit, value, mark.noteId)
+        request.value = ReaderExcerptRequest(ReaderExcerptAction.Edit, value, id)
         return true
     }
 

@@ -1,4 +1,5 @@
 import UIKit
+import UniformTypeIdentifiers
 import SwiftUI
 @preconcurrency import ErmaoShared
 @preconcurrency import ReadiumNavigator
@@ -8,6 +9,25 @@ import XCTest
 @testable import ErmaoLibrary
 
 final class ReaderSecurityTests: XCTestCase {
+    @MainActor
+    func testReaderImageShareOffersOneTypedImageWithTheOriginalBytes() async throws {
+        let image = try XCTUnwrap(UIImage(systemName: "book"))
+        let png = try XCTUnwrap(image.pngData())
+        let jpeg = try XCTUnwrap(image.jpegData(compressionQuality: 0.8))
+        for export in [IosReaderImageExport(png), IosReaderImageExport(jpeg, type: .jpeg)] {
+            let provider = export.itemProvider()
+            XCTAssertEqual(provider.registeredTypeIdentifiers, [export.type.identifier])
+            XCTAssertTrue(provider.hasItemConformingToTypeIdentifier(UTType.image.identifier))
+            let received: Data? = try await withCheckedThrowingContinuation { continuation in
+                _ = provider.loadDataRepresentation(forTypeIdentifier: export.type.identifier) { data, error in
+                    if let error { continuation.resume(throwing: error) }
+                    else { continuation.resume(returning: data) }
+                }
+            }
+            XCTAssertEqual(received, export.data)
+        }
+    }
+
     func testEpubArchiveRoleResolverUsesReadiumAccessContextForUnknownMime() {
         let roles = IosEpubResourceRoleResolver()
         roles.observeParserAccess(path: "OPS/package.bin")
@@ -494,14 +514,41 @@ final class ReaderSecurityTests: XCTestCase {
         }
         XCTAssertTrue(tools.save(noteID, note))
         try await expectMark("style.backgroundColor !== 'rgba(0, 0, 0, 0)'")
-        let line = note.edited(color: "blue", style: "underline", body: "edited", tags: "", now: 2)
+        _ = try await unpresentedNavigator.evaluateJavaScript("""
+            (() => {
+                window.originalNoteRange = readium.getDecorations('reader-notes').items[0].range;
+                return true;
+            })()
+            """).get()
+        let sameRange = "readium.getDecorations('reader-notes').items[0].range === window.originalNoteRange"
+        tools.restyle(noteID, color: "blue")
+        try await expectMark("\(sameRange) && style.backgroundColor.startsWith('rgba(66, 143, 228,')")
+        // Follow Readium's click bridge back to the same editor after recoloring.
+        _ = try await unpresentedNavigator.evaluateJavaScript("""
+            (() => {
+                const box = document.querySelector('[data-group="reader-notes"] [data-writing-mode]').getBoundingClientRect();
+                const clientX = box.left + box.width / 2, clientY = box.top + box.height / 2;
+                document.elementFromPoint(clientX, clientY).dispatchEvent(new MouseEvent('click', { bubbles: true, clientX, clientY }));
+                return true;
+            })()
+            """).get()
+        for _ in 0 ..< 100 where tools.editor == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let editing = try XCTUnwrap(tools.editor)
+        XCTAssertEqual(editing.noteID, noteID)
+        XCTAssertEqual(editing.value.color, "blue")
+        let line = editing.value.edited(color: "blue", style: "underline", body: "edited", tags: "", now: 3)
         XCTAssertTrue(tools.save(noteID, line))
-        try await expectMark("parseFloat(style.borderBottomWidth) > 0")
-        let wave = line.edited(color: "green", style: "wavy", body: "edited", tags: "", now: 3)
+        tools.editor = nil
+        try await expectMark("\(sameRange) && parseFloat(style.borderBottomWidth) > 0 && style.borderBottomColor === 'rgb(66, 143, 228)'")
+        let strike = line.edited(color: "pink", style: "strike", body: "edited", tags: "", now: 4)
+        XCTAssertTrue(tools.save(noteID, strike))
+        try await expectMark("\(sameRange) && style.backgroundImage.includes('linear-gradient') && style.backgroundImage.includes('rgb(229, 108, 147)')")
+        let wave = strike.edited(color: "green", style: "wavy", body: "edited", tags: "", now: 5)
         XCTAssertTrue(tools.save(noteID, wave))
-        XCTAssertTrue(tools.save(noteID, wave.edited(color: "green", style: "wavy", body: "comment", tags: "", now: 4)))
-        let wavePaint = "style.backgroundImage.includes('radial-gradient')"
-        try await expectMark(wavePaint)
+        XCTAssertTrue(tools.save(noteID, wave.edited(color: "green", style: "wavy", body: "comment", tags: "tag", now: 6)))
+        let wavePaint = "style.backgroundImage.includes('radial-gradient') && style.backgroundImage.includes('rgb(50, 170, 120)')"
+        try await expectMark("\(sameRange) && \(wavePaint)")
+        XCTAssertEqual(tools.state.notes.map(\.id), [noteID])
         preferences.fontSize = 18
         let restoredDefaultSize = await session.applyControlPreferences(preferences)
         XCTAssertTrue(restoredDefaultSize)
@@ -672,6 +719,7 @@ final class ReaderSecurityTests: XCTestCase {
         let reopenedNavigator = try XCTUnwrap(session.navigator)
         XCTAssertEqual(session.tableOfContents.count, 3)
         XCTAssertEqual(session.preferences.personal.paperImage, photoID)
+        XCTAssertEqual(session.textTools?.state.notes.first?.id, noteID)
         XCTAssertEqual(session.textTools?.state.notes.first?.value.body, "comment")
         try await expectRendered("Math.abs(parseFloat(getComputedStyle(document.querySelector('p')).fontSize) - 28) < 0.7", "Normal reopen must apply the saved font size")
 

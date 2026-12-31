@@ -1,6 +1,5 @@
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 @preconcurrency import ErmaoShared
 
 @MainActor private let comfortOptions = ReaderPreferenceFields.shared
@@ -628,7 +627,7 @@ private struct ReaderImageView: View {
     let item: IosReaderIllustration
     @State private var share = false
     @State private var save = false
-    @State private var notice: LocalizedStringKey?
+    @State private var notice: String?
     @State private var zoom: CGFloat = 1
 
     var body: some View {
@@ -641,12 +640,12 @@ private struct ReaderImageView: View {
                         Image(systemName: "xmark").frame(width: 44, height: 44)
                     }.accessibilityLabel(Text("reader.comfort.close"))
                     Spacer()
-                    Button { save = true } label: {
+                    Button { notice = nil; save = true } label: {
                         Image(systemName: "arrow.down.to.line").frame(width: 44, height: 44)
-                    }.accessibilityLabel(Text("reader.comfort.save"))
+                    }.accessibilityLabel(Text("reader.comfort.save")).disabled(save)
                     Button { share = true } label: {
                         Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
-                    }.accessibilityLabel(Text("reader.comfort.share"))
+                    }.accessibilityLabel(Text("reader.comfort.share")).disabled(save)
                 }.padding(.horizontal, 8).background(.black.opacity(0.65))
                 Spacer()
                 if let notice { Text(notice).font(.callout).padding(8).background(.black.opacity(0.7), in: Capsule()) }
@@ -666,14 +665,14 @@ private struct ReaderImageView: View {
         }
         .foregroundStyle(.white).preferredColorScheme(.dark)
         .accessibilityAction(.escape) { dismiss() }
-        .fileExporter(isPresented: $save, document: ReaderPNGDocument(item.png), contentType: .png,
-                      defaultFilename: String(localized: "reader.comfort.image")) { result in
-            switch result {
-            case .success: notice = "reader.notes.saved"
-            case .failure: notice = "reader.notes.save_error"
-            }
+        .task(id: save) {
+            guard save else { return }
+            let message = await IosReaderImageExport(item.png).saveToPhotos()
+            guard !Task.isCancelled else { return }
+            notice = message
+            save = false
         }
-        .sheet(isPresented: $share) { ReaderActivityShare(image: item.image) }
+        .sheet(isPresented: $share) { ReaderActivityShare(image: IosReaderImageExport(item.png)) }
     }
 }
 

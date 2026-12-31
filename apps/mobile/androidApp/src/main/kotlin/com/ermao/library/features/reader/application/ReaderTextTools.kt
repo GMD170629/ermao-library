@@ -1,6 +1,7 @@
 package com.ermao.library.features.reader.application
 
 import com.ermao.library.shared.modules.reader.ReaderAnnotation
+import com.ermao.library.shared.modules.reader.ReaderMarks
 import com.ermao.library.shared.modules.reader.ReaderNotebookState
 import com.ermao.library.shared.modules.reader.ReaderTextAnchor
 import com.ermao.library.shared.modules.reader.ReaderNotebook
@@ -73,6 +74,8 @@ internal interface ReaderTextTools {
     fun previewResult(index: Int): Boolean
     fun previewNote(value: ReaderAnnotation): Boolean
     fun clearHistory()
+    fun startAnnotation(selection: ReaderAnnotation, writing: Boolean): ReaderExcerptRequest
+    fun restyle(id: String, color: String? = null, style: String? = null)
     fun save(id: String, value: ReaderAnnotation): Boolean
     fun remove(ids: List<String>): Boolean
     fun resolve(id: String, keep: Boolean)
@@ -115,9 +118,9 @@ internal abstract class ReaderBookTextTools(
     }
 
     override suspend fun lookup(id: String): ReaderAnnotation? {
-        notes.value.book.notes.firstOrNull { it.id == id }?.let { return it.value }
+        notes.value.book.annotation(id)?.let { return it }
         initialSync?.join()
-        return notes.value.book.notes.firstOrNull { it.id == id }?.value
+        return notes.value.book.annotation(id)
     }
 
     override fun search(query: ReaderSearchQuery, immediate: Boolean) {
@@ -179,6 +182,19 @@ internal abstract class ReaderBookTextTools(
     override fun clearHistory() {
         notebook.clearHistory()
         notes.value = snapshot()
+    }
+
+    override fun startAnnotation(selection: ReaderAnnotation, writing: Boolean): ReaderExcerptRequest {
+        val value = notebook.styledDraft(selection)
+        if (!writing) {
+            val id = ReaderMarks.newId()
+            if (save(id, value)) return ReaderExcerptRequest(ReaderExcerptAction.Mark, value, id)
+        }
+        return ReaderExcerptRequest(ReaderExcerptAction.Write, value)
+    }
+
+    override fun restyle(id: String, color: String?, style: String?) {
+        changed(notebook.restyle(id, color, style, System.currentTimeMillis()))
     }
 
     override fun save(id: String, value: ReaderAnnotation) = changed(notebook.save(id, value))

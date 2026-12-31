@@ -77,7 +77,6 @@
     <string name="reader_notes_delete">Delete</string>
     <string name="reader_notes_cancel">Cancel</string>
     <string name="reader_notes_done">Done</string>
-    <string name="reader_notes_edit_action">Edit</string>
     <string name="reader_notes_retry">Retry</string>
     <string name="reader_notes_copy_done">Copied</string>
     <string name="reader_notes_quote_source">“{title}”</string>
@@ -105,7 +104,9 @@
     <string name="reader_notes_center">Center</string>
     <string name="reader_notes_size">Font Size</string>
     <string name="reader_notes_share_quote">Share image</string>
-    <string name="reader_notes_save_image">Save image</string>
+    <string name="reader_notes_save_image">Save to gallery</string>
+    <string name="reader_image_saved">Saved to gallery</string>
+    <string name="reader_image_permission">Allow storage access in Settings to save images to your gallery.</string>
     <string name="reader_notes_preview">Quote preview</string>
     <string name="reader_notes_share_error">Couldn’t share. Try again or save the image.</string>
     <string name="reader_notes_save_error">Couldn’t save the image. Try again.</string>

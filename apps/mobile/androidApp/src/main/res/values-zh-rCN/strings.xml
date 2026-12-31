@@ -767,6 +767,5 @@
     <string name="reader_comic_download_fail">部分卷未能加入队列，请在下载管理中查看。</string>
     <string name="reader_comic_close">关闭</string>
     <string name="reader_comic_cancel">取消</string>
-    <string name="reader_comic_saved">已保存原图</string>
     <string name="reader_comic_bookmark_marked">已加书签</string>
 </resources>

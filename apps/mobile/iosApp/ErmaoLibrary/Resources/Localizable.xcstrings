@@ -11425,22 +11425,6 @@
         }
       }
     },
-    "reader.comic.saved": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Original saved"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已保存原图"
-          }
-        }
-      }
-    },
     "reader.comic.bookmark.marked": {
       "localizations": {
         "en": {
@@ -20014,23 +19998,6 @@
         }
       }
     },
-    "reader.notes.edit_action": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Edit"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "编辑"
-          }
-        }
-      }
-    },
     "reader.notes.marks": {
       "extractionState": "manual",
       "localizations": {
@@ -20660,19 +20627,87 @@
         }
       }
     },
+    "reader.photos.denied": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Ermao Books to add photos in Settings to save this image."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在系统设置中允许二毛图书添加照片，再保存图片。"
+          }
+        }
+      }
+    },
+    "reader.photos.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t save the image to Photos."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图片未能保存到相册。"
+          }
+        }
+      }
+    },
+    "reader.photos.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved to Photos"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存到相册"
+          }
+        }
+      }
+    },
+    "reader.photos.wechat": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Image and Open WeChat"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制图片并打开微信"
+          }
+        }
+      }
+    },
     "reader.notes.save_image": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "保存图片"
+            "value": "保存到相册"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Save image"
+            "value": "Save to Photos"
           }
         }
       }
@@ -20690,23 +20725,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quote preview"
-          }
-        }
-      }
-    },
-    "reader.notes.save_error": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "图片保存失败，请重试"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn’t save the image. Try again."
           }
         }
       }
@@ -22397,13 +22415,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Save image"
+            "value": "Save to Photos"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "保存图片"
+            "value": "保存到相册"
           }
         }
       }

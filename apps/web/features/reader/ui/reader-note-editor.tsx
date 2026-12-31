@@ -1,9 +1,11 @@
-import { BookOpen, Check, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { BookOpen, Check, Pencil, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { ReaderActionSheet, ReaderConfirmation } from './reader-action-sheet';
 import { useState, type CSSProperties } from 'react';
 import { useI18n } from '@/i18n/provider';
 import { createId } from '../../../lib/reader/v5-storage';
-import { markColors, markStyles, markTint, noteTags, sameAnnotation, type MarkColor, type MarkStyle } from '../v3/notebook';
+import {
+  markColors, markStyles, markTint, noteTags, sameAnnotation, type Annotation, type MarkChange, type MarkColor, type MarkStyle
+} from '../v3/notebook';
 import { copyText } from '../v3/note-sharing';
 import type { NoteDraft, TextActions, TextTools } from '../v3/use-text-tools';
 import { readerAction, readerField } from './reader-lookup';
@@ -110,7 +112,57 @@ export function MarkChoices({ value, pickColor, pickStyle, filter }: {
   </div>;
 }
 
-export function NoteEditor({ draft, parent, ...props }: Props & { draft: NoteDraft; parent?: string }) {
+function MarkQuote({ value, compact }: { value: Annotation; compact?: boolean }) {
+  return <blockquote className={'whitespace-pre-wrap break-words border-l-2 pl-3 text-[15px] leading-7 ' +
+    (compact ? 'mb-2 line-clamp-2' : 'mb-3 max-h-32 overflow-auto')}
+    style={{ borderColor: markTint[value.color] }} data-pwa-scroll="true">
+    <span style={markPreview(value.style, markTint[value.color])}>{value.quote}</span>
+  </blockquote>;
+}
+
+function NoteAlert({ failed, conflict, changed, error }: {
+  failed: boolean; conflict: boolean; changed: boolean; error?: string
+}) {
+  const { t } = useI18n();
+  if (!error && !failed && !conflict && !changed) return null;
+  return <p role="alert" className="mt-2 text-sm">
+    {error || (failed ? t('未能保存，请检查本机可用空间') : conflict
+      ? t('这条笔记有多个版本，请在标注列表中选择') : t('这条笔记已被修改，请查看最新内容'))}
+  </p>;
+}
+
+function MarkSheet({ id, tools, actions }: Props & { id: string }) {
+  const { t } = useI18n();
+  const [pending, setPending] = useState(0);
+  const note = tools.notebook.notes.find((item) => item.id === id);
+  const conflict = tools.notebook.conflicts.some((item) => item.id === id);
+  async function restyle(change: MarkChange) {
+    setPending((count) => count + 1);
+    try { await tools.notebook.restyle(id, change); }
+    finally { setPending((count) => count - 1); }
+  }
+  function close() { if (!pending) actions.edit(null); }
+  return <ReaderActionSheet kind="note" title={t('已划线')} close={close}>
+    <div data-pwa-scroll="true" className="min-h-0 overflow-auto overscroll-contain px-4 py-3 sm:px-5">
+      {note && <MarkQuote value={note} compact/>}
+      {note && !conflict && <MarkChoices value={note} pickColor={(color) => void restyle({ color })}
+        pickStyle={(style) => void restyle({ style })}/>}
+      <NoteAlert failed={tools.notebook.localFailed} conflict={conflict} changed={!note}/>
+    </div>
+    <div className="reader-action-row shuku-reader-control-border shrink-0 border-t p-4 sm:px-5">
+      <button type="button" disabled={!!pending || !note || conflict} onClick={() => { if (note) actions.openEditor(note, true); }}>
+        <Pencil/>{t('写笔记')}
+      </button>
+      <button type="button" disabled={!!pending} onClick={close}><Check/>{t('完成')}</button>
+    </div>
+  </ReaderActionSheet>;
+}
+
+export function NoteEditor({ draft, ...props }: Props & { draft: NoteDraft; parent?: string }) {
+  return draft.mode === 'mark' ? <MarkSheet {...props} id={draft.id}/> : <NoteForm {...props} draft={draft}/>;
+}
+
+function NoteForm({ draft, parent, ...props }: Props & { draft: Exclude<NoteDraft, { mode: 'mark' }>; parent?: string }) {
   const { tools, actions } = props;
   const { t } = useI18n();
   const [value, setValue] = useState(draft.value);
@@ -152,7 +204,8 @@ export function NoteEditor({ draft, parent, ...props }: Props & { draft: NoteDra
     if (moved) actions.edit(null);
     else setMissing(true);
   }
-  return <ReaderActionSheet kind="note" parent={parent} title={draft.id ? t('编辑标注') : t('写笔记')} close={close}>
+  const title = draft.mode === 'write' ? t('写笔记') : t('编辑标注');
+  return <ReaderActionSheet kind="note" parent={parent} title={title} close={close}>
     <form className="flex min-h-0 flex-col" onSubmit={(event) => { event.preventDefault(); if (!confirm) void save(); }}>
       <div data-pwa-scroll="true" className="min-h-0 overflow-auto overscroll-contain px-4 pb-4 pt-1 sm:px-5">
         <div className="flex items-center gap-1">
@@ -160,23 +213,17 @@ export function NoteEditor({ draft, parent, ...props }: Props & { draft: NoteDra
           <button type="button" className={readerAction} onClick={() => void copy()}>{t('复制')}</button>
           <button type="button" className={readerAction} onClick={image}>{t('书摘图片')}</button>
         </div>
-        <blockquote className="mb-3 max-h-32 overflow-auto whitespace-pre-wrap break-words border-l-2 pl-3 text-[15px] leading-7"
-          style={{ borderColor: markTint[value.color] }} data-pwa-scroll="true">
-          <span style={markPreview(value.style, markTint[value.color])}>{value.quote}</span>
-        </blockquote>
+        <MarkQuote value={value}/>
         {draft.id && !changed && !dirty && (previous || missing) && <p className="text-xs opacity-75">
           {previous ? t('原书版本已变，已保留书摘') : t('找不到原文，书摘仍保留在笔记里')}
         </p>}
         <MarkChoices value={value} pickColor={(color) => setValue({ ...value, color })}
           pickStyle={(style) => setValue({ ...value, style })} />
-        <textarea data-reader-focus={draft.writing || undefined} className={readerField + ' w-full resize-y'} rows={3} value={value.body}
+        <textarea data-reader-focus={draft.mode === 'write' || undefined} className={readerField + ' w-full resize-y'} rows={3} value={value.body}
           onChange={(event) => setValue({ ...value, body: event.target.value })} placeholder={t('记下你的想法')} aria-label={t('批注')} />
         <input type="text" className={readerField + ' mt-1 w-full'} value={tags}
           onChange={(event) => setTags(event.target.value)} placeholder={t('标签，用逗号分隔')} aria-label={t('标签')} />
-        {(error || changed || tools.notebook.localFailed) && <p role="alert" className="mt-2 text-sm">
-          {error || (tools.notebook.localFailed ? t('未能保存，请检查本机可用空间') : conflict
-            ? t('这条笔记有多个版本，请在标注列表中选择') : t('这条笔记已被修改，请查看最新内容'))}
-        </p>}
+        <NoteAlert failed={tools.notebook.localFailed} conflict={conflict} changed={changed} error={error}/>
       </div>
       <div className="reader-action-row shuku-reader-control-border shrink-0 border-t p-4 sm:px-5">
         {draft.id && !changed && <button type="button" data-destructive disabled={busy} aria-label={t('删除标注')}
@@ -189,7 +236,7 @@ export function NoteEditor({ draft, parent, ...props }: Props & { draft: NoteDra
     </form>
     {confirm && <ReaderConfirmation title={confirm === 'delete' ? t('删除标注') : t('放弃')}
       message={confirm === 'delete' ? t('删除这条划线和批注？') : t('放弃未保存的修改？')}
-      parent={draft.id ? t('编辑标注') : t('写笔记')} label={confirm === 'delete' ? t('删除') : t('放弃')}
+      parent={title} label={confirm === 'delete' ? t('删除') : t('放弃')}
       close={() => setConfirm(null)} confirm={() => {
         if (confirm === 'delete') { setConfirm(null); void save(true); } else actions.edit(null);
       }}/>}

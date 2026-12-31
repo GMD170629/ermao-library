@@ -735,6 +735,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
     private var openedFile: IosManagedPublication?
     private var declaredFonts: [String: URL] = [:]
     private var documentScript: String?
+    private var noteStyles = ""
     private let chapterViews = NSHashTable<WKWebView>.weakObjects()
     private var styleUpdate: Task<Void, Never>?
     private var chapterProbe: Task<Void, Never>?
@@ -1600,6 +1601,33 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         }
     }
 
+    func setNoteStyles(_ css: String) {
+        guard css != noteStyles else { return }
+        noteStyles = css
+        for page in chapterViews.allObjects { applyNoteStyles(to: page) }
+    }
+
+    private func applyNoteStyles(to page: WKWebView) {
+        let css = noteStyles
+        page.callAsyncJavaScript("""
+            let node = document.head.querySelector('style[data-ermao-note-styles]');
+            if (!css) {
+                node?.remove();
+                return;
+            }
+            if (!node) {
+                node = document.createElementNS(document.documentElement.namespaceURI, 'style');
+                node.setAttribute('data-ermao-note-styles', '');
+                document.head.appendChild(node);
+            }
+            node.textContent = css;
+            """, arguments: ["css": css], in: nil, in: .defaultClient) { [weak self, weak page] result in
+            guard case .failure = result, let self, let page, chapterViews.contains(page),
+                  page.window != nil, noteStyles == css else { return }
+            presentationError = .engineError
+        }
+    }
+
     private func submitPreferences(_ updated: IosReaderPreferences, to navigator: EPUBNavigatorViewController) {
         if supportsTextDirectionPreferences {
             heldLocator = heldLocator ?? navigator.currentLocation ?? latestLocationChange
@@ -1814,6 +1842,7 @@ final class IosReflowableReaderSession: NSObject, ObservableObject {
         phase = .closing
         chapterViews.removeAllObjects()
         documentScript = nil
+        noteStyles = ""
         noteLaunch?.cancel()
         textTools?.close()
         textTools = nil
@@ -2230,6 +2259,7 @@ extension IosReflowableReaderSession: EPUBNavigatorDelegate {
             page.scrollView.backgroundColor = .clear
             page.underPageBackgroundColor = .clear
             self.chapterViews.add(page)
+            if !self.noteStyles.isEmpty { self.applyNoteStyles(to: page) }
             // The user may have changed the paper while this chapter was loading.
             if current != documentScript { self.applyDocumentStyle(current, to: page) }
         }

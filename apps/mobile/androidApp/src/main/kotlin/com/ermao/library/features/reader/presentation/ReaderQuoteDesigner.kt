@@ -2,9 +2,6 @@ package com.ermao.library.features.reader.presentation
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -221,28 +218,27 @@ internal fun ReaderImageActions(image: Bitmap?, filename: String, report: (Int) 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    fun send(target: Uri?) {
+    fun send(saveToGallery: Boolean) {
         if (image == null || busy) return
         busy = true
         report(0)
         scope.launch {
             try {
-                context.sendReaderImage(image, target)
-                if (target != null) report(R.string.reader_notes_saved)
+                context.sendReaderImage(image, saveAs = if (saveToGallery) "$filename.png" else null)
+                if (saveToGallery) report(R.string.reader_image_saved)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
-                report(if (target != null) R.string.reader_notes_save_error else R.string.reader_notes_share_error)
+                report(if (saveToGallery) R.string.reader_notes_save_error else R.string.reader_notes_share_error)
             } finally { busy = false }
         }
     }
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
-        if (uri != null) send(uri)
-    }
+    val save = rememberReaderImageSave(denied = { report(R.string.reader_image_permission) }) { send(saveToGallery = true) }
     ReaderActionRow {
         ReaderActionButton(stringResource(R.string.reader_notes_save_image), Icons.Default.Download, enabled = image != null && !busy) {
-            try { save.launch("$filename.png") }
-            catch (_: android.content.ActivityNotFoundException) { report(R.string.reader_notes_save_error) }
+            save()
         }
-        ReaderActionButton(stringResource(R.string.reader_notes_share_quote), Icons.Default.Share, enabled = image != null && !busy) { send(null) }
+        ReaderActionButton(stringResource(R.string.reader_notes_share_quote), Icons.Default.Share, enabled = image != null && !busy) {
+            send(saveToGallery = false)
+        }
     }
 }

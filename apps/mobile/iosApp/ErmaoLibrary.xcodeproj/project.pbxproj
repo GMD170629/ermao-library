@@ -28,6 +28,7 @@
 		C01100000000000000010007 /* IosReaderSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000010007 /* IosReaderSearchView.swift */; };
 		C01100000000000000010008 /* IosReaderAnnotationEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000010008 /* IosReaderAnnotationEditor.swift */; };
 		C01100000000000000010091 /* IosReaderQuoteDesigner.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000010091 /* IosReaderQuoteDesigner.swift */; };
+		C011000000000000000101F1 /* IosReaderImageExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = C012000000000000000101F1 /* IosReaderImageExport.swift */; };
 		C01100000000000000010009 /* IosReaderNotebookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000010009 /* IosReaderNotebookView.swift */; };
 		C01100000000000000000004 /* IosReaderControlAdapters.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000000004 /* IosReaderControlAdapters.swift */; };
 		C01100000000000000000003 /* IosReaderControlSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01200000000000000000003 /* IosReaderControlSheets.swift */; };
@@ -274,6 +275,7 @@
 		C01200000000000000010007 /* IosReaderSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderSearchView.swift; sourceTree = "<group>"; };
 		C01200000000000000010008 /* IosReaderAnnotationEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderAnnotationEditor.swift; sourceTree = "<group>"; };
 		C01200000000000000010091 /* IosReaderQuoteDesigner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderQuoteDesigner.swift; sourceTree = "<group>"; };
+		C012000000000000000101F1 /* IosReaderImageExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderImageExport.swift; sourceTree = "<group>"; };
 		C01200000000000000010009 /* IosReaderNotebookView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderNotebookView.swift; sourceTree = "<group>"; };
 		C01200000000000000000004 /* IosReaderControlAdapters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderControlAdapters.swift; sourceTree = "<group>"; };
 		C01200000000000000000003 /* IosReaderControlSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosReaderControlSheets.swift; sourceTree = "<group>"; };
@@ -825,6 +827,7 @@
 				C01200000000000000010007 /* IosReaderSearchView.swift */,
 				C01200000000000000010008 /* IosReaderAnnotationEditor.swift */,
 				C01200000000000000010091 /* IosReaderQuoteDesigner.swift */,
+				C012000000000000000101F1 /* IosReaderImageExport.swift */,
 				C01200000000000000010009 /* IosReaderNotebookView.swift */,
 				C01200000000000000000004 /* IosReaderControlAdapters.swift */,
 				C01200000000000000000003 /* IosReaderControlSheets.swift */,
@@ -1230,6 +1233,7 @@
 				C01100000000000000010007 /* IosReaderSearchView.swift in Sources */,
 				C01100000000000000010008 /* IosReaderAnnotationEditor.swift in Sources */,
 				C01100000000000000010091 /* IosReaderQuoteDesigner.swift in Sources */,
+				C011000000000000000101F1 /* IosReaderImageExport.swift in Sources */,
 				C01100000000000000010009 /* IosReaderNotebookView.swift in Sources */,
 				C01100000000000000000004 /* IosReaderControlAdapters.swift in Sources */,
 				C01100000000000000000003 /* IosReaderControlSheets.swift in Sources */,

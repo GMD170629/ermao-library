@@ -77,7 +77,6 @@
     <string name="reader_notes_delete">删除</string>
     <string name="reader_notes_cancel">取消</string>
     <string name="reader_notes_done">完成</string>
-    <string name="reader_notes_edit_action">编辑</string>
     <string name="reader_notes_retry">重试</string>
     <string name="reader_notes_copy_done">已复制</string>
     <string name="reader_notes_quote_source">《{title}》</string>
@@ -105,7 +104,9 @@
     <string name="reader_notes_center">居中</string>
     <string name="reader_notes_size">字号</string>
     <string name="reader_notes_share_quote">分享图片</string>
-    <string name="reader_notes_save_image">保存图片</string>
+    <string name="reader_notes_save_image">保存到相册</string>
+    <string name="reader_image_saved">已保存到相册</string>
+    <string name="reader_image_permission">请在系统设置中允许存储权限，再将图片保存到相册。</string>
     <string name="reader_notes_preview">书摘预览</string>
     <string name="reader_notes_share_error">分享失败，请重试或保存图片</string>
     <string name="reader_notes_save_error">图片保存失败，请重试</string>

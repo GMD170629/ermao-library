@@ -1,5 +1,7 @@
 package com.ermao.library.features.reader
 
+import android.provider.MediaStore
+import android.util.Base64
 import android.view.KeyEvent
 import com.ermao.library.visual.captureStableWholeDisplay
 import java.io.File
@@ -31,6 +33,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ermao.library.R
 import com.ermao.library.features.reader.application.ReaderExcerptAction
@@ -39,10 +42,12 @@ import com.ermao.library.features.reader.application.ReaderSearchPhase
 import com.ermao.library.features.reader.infrastructure.AndroidReaderPublicationStore
 import com.ermao.library.features.reader.infrastructure.ReadiumTextTools
 import com.ermao.library.features.reader.presentation.ReaderActivity
+import com.ermao.library.features.reader.presentation.saveReaderImage
 import com.ermao.library.shared.modules.reader.ReaderMarks
 import com.ermao.library.shared.modules.reader.ReflowReaderLocation
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -55,6 +60,28 @@ class ReaderNoteUiInstrumentedTest {
     @get:Rule val compose = createEmptyComposeRule()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
+
+    @Test
+    @SdkSuppress(minSdkVersion = 29)
+    fun savingAnImagePublishesTheOriginalToPictures() {
+        val bytes = Base64.decode(READER_TEST_ILLUSTRATION, Base64.DEFAULT)
+        val resolver = context.contentResolver
+        val uri = runBlocking {
+            context.saveReaderImage("ermao-${UUID.randomUUID()}.png", "image/png") { it.write(bytes) }
+        }
+        try {
+            val fields = arrayOf(MediaStore.Images.Media.RELATIVE_PATH, MediaStore.Images.Media.IS_PENDING)
+            checkNotNull(resolver.query(uri, fields, null, null, null)).use {
+                check(it.moveToFirst())
+                assertEquals("Pictures/Ermao", it.getString(0).trimEnd('/'))
+                assertEquals(0, it.getInt(1))
+            }
+            assertEquals("image/png", resolver.getType(uri))
+            assertArrayEquals(bytes, checkNotNull(resolver.openInputStream(uri)).use { it.readBytes() })
+        } finally {
+            resolver.delete(uri, null, null)
+        }
+    }
 
     private fun capture(name: String) {
         if (InstrumentationRegistry.getArguments().getString("noteScreens") != "true") return
@@ -266,11 +293,23 @@ class ReaderNoteUiInstrumentedTest {
                     """{"href":"OEBPS/chapter1.xhtml","type":"application/xhtml+xml","locations":{"cssSelector":"#lead"},"text":{"highlight":"春天来了"}}""",
                     "春天来了", "第一节", System.currentTimeMillis(),
                 ))
-                scenario.onActivity { text.request.value = ReaderExcerptRequest(ReaderExcerptAction.Write, draft) }
+                scenario.onActivity { text.request.value = ReaderExcerptRequest(ReaderExcerptAction.Mark, draft) }
+                compose.onNodeWithTag("reader-mark-style").assertIsDisplayed()
+                val markId = text.notes.value.book.notes.single().id
+                compose.onNodeWithContentDescription(context.getString(R.string.reader_notes_green)).performClick()
+                compose.onNodeWithText(context.getString(R.string.reader_notes_wavy)).performScrollTo().performClick()
+                compose.onNodeWithContentDescription(context.getString(R.string.reader_notes_green)).assertIsSelected()
+                compose.onNodeWithText(context.getString(R.string.reader_notes_done)).assertIsDisplayed()
+                capture("mark-style")
+                compose.onNodeWithText(context.getString(R.string.reader_notes_write)).performClick()
                 compose.onNodeWithTag("reader-note-body").performClick().performTextInput("记住这片新绿")
                 compose.onNodeWithTag("reader-note-tags").performScrollTo().performTextInput("春天，自然")
                 compose.onNodeWithTag("reader-note-save").assertIsDisplayed().performClick()
-                compose.waitUntil(5_000) { text.notes.value.book.notes.isNotEmpty() }
+                compose.waitUntil(5_000) { text.notes.value.book.notes.singleOrNull()?.value?.body == "记住这片新绿" }
+                val savedMark = text.notes.value.book.notes.single()
+                assertEquals(markId, savedMark.id)
+                assertEquals("green", savedMark.value.color)
+                assertEquals("wavy", savedMark.value.style)
                 compose.waitForIdle()
                 controls()
                 compose.onNodeWithTag("reader-notes").performClick()

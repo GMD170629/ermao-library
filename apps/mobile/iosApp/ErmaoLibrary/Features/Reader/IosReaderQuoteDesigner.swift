@@ -1,6 +1,5 @@
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 @preconcurrency import ErmaoShared
 
 private struct QuoteDesign: Equatable {
@@ -8,27 +7,6 @@ private struct QuoteDesign: Equatable {
     var size = 1
     var centered = false
     var source = true
-}
-
-struct ReaderPNGDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.png] }
-    let data: Data
-    init(_ data: Data) { self.data = data }
-    init(configuration: ReadConfiguration) throws {
-        guard let content = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
-        data = content
-    }
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
-    }
-}
-
-struct ReaderActivityShare: UIViewControllerRepresentable {
-    let image: UIImage
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [image], applicationActivities: nil)
-    }
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 @MainActor
@@ -137,17 +115,25 @@ struct IosReaderQuoteDesigner: View {
     @State private var design = QuoteDesign()
     @State private var art: [UIImage] = []
     @State private var preview: UIImage?
-    @State private var document: ReaderPNGDocument?
-    @State private var exporting = false
-    @State private var sharing = false
-    @State private var notice: LocalizedStringKey?
+    @State private var saving: IosReaderImageExport?
+    @State private var sharing: IosReaderImageExport?
+    @State private var notice: String?
+
+    private func snapshot() -> IosReaderImageExport? {
+        guard let data = preview?.pngData() else {
+            notice = String(localized: "reader.notes.render_error")
+            return nil
+        }
+        notice = nil
+        return IosReaderImageExport(data)
+    }
 
     private func render() {
         notice = nil
         if art.isEmpty { art = QuoteArtwork.load() }
         guard design.paper == nil || art.count == QuoteArtwork.cards.papers.count else {
             preview = nil
-            notice = "reader.notes.render_error"
+            notice = String(localized: "reader.notes.render_error")
             return
         }
         preview = QuoteArtwork.render(text, design, design.paper.map { art[$0] }, page, palette)
@@ -215,13 +201,14 @@ struct IosReaderQuoteDesigner: View {
             }
             ReaderActionRow(palette: palette) {
                 Button("reader.notes.save_image", systemImage: "arrow.down.to.line") {
-                    guard let data = preview?.pngData() else { notice = "reader.notes.save_error"; return }
-                    document = ReaderPNGDocument(data)
-                    exporting = true
+                    saving = snapshot()
                 }
-                Button("reader.notes.share_quote", systemImage: "square.and.arrow.up") { sharing = true }
+                Button("reader.notes.share_quote", systemImage: "square.and.arrow.up") {
+                    sharing = snapshot()
+                }
             }.disabled(preview == nil)
         }
+        .disabled(saving != nil)
     }
 
     private var card: some View {
@@ -263,15 +250,13 @@ struct IosReaderQuoteDesigner: View {
         .readerActionSheet("reader.notes.image", parent: parent, palette: palette)
         .onChange(of: design, initial: true) { _, _ in render() }
         .onChange(of: page) { _, _ in if design.paper == nil { render() } }
-        .fileExporter(isPresented: $exporting, document: document, contentType: .png, defaultFilename: design.source ? text.title : String(localized: "reader.notes.image")) { result in
-            document = nil
-            switch result {
-            case .success: notice = "reader.notes.saved"
-            case .failure: notice = "reader.notes.save_error"
-            }
+        .task(id: saving?.id) {
+            guard let image = saving else { return }
+            let message = await image.saveToPhotos()
+            guard !Task.isCancelled, image.id == saving?.id else { return }
+            notice = message
+            saving = nil
         }
-        .sheet(isPresented: $sharing) {
-            if let preview { ReaderActivityShare(image: preview) }
-        }
+        .sheet(item: $sharing) { ReaderActivityShare(image: $0) }
     }
 }

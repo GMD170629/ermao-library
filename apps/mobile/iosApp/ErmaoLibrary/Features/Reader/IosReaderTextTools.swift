@@ -9,17 +9,24 @@ import UIKit
 final class IosReaderNoteStorage: NSObject, ErmaoShared.ReaderNoteStorage, @unchecked Sendable {
     private let defaults: UserDefaults
     private let prefix: String
+    private let styleKey: String
 
     init(serverIdentity: String, userID: String, authorizationVersion: Int64, defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        prefix = IosReaderBookmarkStore.accountPrefix(serverIdentity, userID) + "notes.\(authorizationVersion)."
+        let account = IosReaderBookmarkStore.accountPrefix(serverIdentity, userID)
+        prefix = account + "notes.\(authorizationVersion)."
+        styleKey = account + "mark-style.\(authorizationVersion)"
     }
 
     func read(resourceId: String) -> String? { defaults.string(forKey: prefix + resourceId) }
 
-    func save(resourceId: String, payload: String) -> Bool {
+    func readMarkStyle() -> String? { defaults.string(forKey: styleKey) }
+
+    func save(resourceId: String, payload: String, markStyle: String?) -> Bool {
         defaults.set(payload, forKey: prefix + resourceId)
-        return read(resourceId: resourceId) == payload
+        guard read(resourceId: resourceId) == payload else { return false }
+        if let markStyle { defaults.set(markStyle, forKey: styleKey) }
+        return true
     }
 
     func all() -> [String] {
@@ -30,9 +37,11 @@ final class IosReaderNoteStorage: NSObject, ErmaoShared.ReaderNoteStorage, @unch
 enum IosReaderExcerptAction { case mark, write, search, image }
 
 struct IosReaderDraft: Identifiable {
+    enum Mode { case mark, write, edit }
     let id = UUID()
     var noteID: String?
     let value: ErmaoShared.ReaderAnnotation
+    let mode: Mode
 }
 
 struct IosReaderQuote: Identifiable {
@@ -105,7 +114,7 @@ final class IosReaderTextTools: ObservableObject {
 
     func bind() {
         navigator?.observeDecorationInteractions(inGroup: "reader-notes") { [weak self] event in
-            let id = event.decoration.id
+            guard let id = event.decoration.userInfo["noteID"]?.base as? String else { return }
             Task { @MainActor [weak self] in self?.edit(id) }
         }
         renderNotes(state.notes)
@@ -147,13 +156,13 @@ final class IosReaderTextTools: ObservableObject {
     }
 
     func openNote(_ id: String) async {
-        if !state.notes.contains(where: { $0.id == id }) { await sync?.value }
+        if state.annotation(id: id) == nil { await sync?.value }
         guard !Task.isCancelled else { return }
-        guard let item = state.notes.first(where: { $0.id == id }) else {
+        guard let value = state.annotation(id: id) else {
             feedback(String(localized: "reader.notes.unknown_note"))
             return
         }
-        if !(await preview(item.value, id: id)) { edit(id) }
+        if !(await preview(value, id: id)) { edit(id) }
     }
 
     private func refresh() {
@@ -162,15 +171,7 @@ final class IosReaderTextTools: ObservableObject {
         syncFailed = notebook.syncFailed
         storageFailed = notebook.storageFailed
         guard previous !== state else { return }
-        let notes = state.notes
-        // Readium cancels the pending draw for a group on every submission, even
-        // when the next diff is empty. A sync receipt or comment edit must leave
-        // the original draw in flight.
-        guard !previous.notes.elementsEqual(notes, by: { old, new in
-            old.id == new.id && old.value.anchor == new.value.anchor && old.value.quote == new.value.quote &&
-                old.value.chapter == new.value.chapter && old.value.style == new.value.style && old.value.color == new.value.color
-        }) else { return }
-        renderNotes(notes)
+        renderNotes(state.notes, previous: previous.notes)
     }
 
     private func changed(_ ok: Bool) -> Bool {
@@ -188,11 +189,27 @@ final class IosReaderTextTools: ObservableObject {
 
     func resolve(_ id: String, keep: Bool) { _ = changed(notebook.resolve(id: id, keep: keep)) }
 
-
-    func edit(_ id: String) {
-        guard let note = state.notes.first(where: { $0.id == id }) else { return }
+    func startAnnotation(_ selection: ErmaoShared.ReaderAnnotation, writing: Bool) {
+        let value = notebook.styledDraft(value: selection)
         message = nil
-        editor = IosReaderDraft(noteID: id, value: note.value)
+        if !writing {
+            let id = ReaderMarks.shared.doNewId()
+            if save(id, value) {
+                editor = IosReaderDraft(noteID: id, value: value, mode: .mark)
+                return
+            }
+        }
+        editor = IosReaderDraft(value: value, mode: .write)
+    }
+
+    func restyle(_ id: String, color: String? = nil, style: String? = nil) {
+        _ = changed(notebook.restyle(id: id, color: color, style: style, now: Self.now))
+    }
+
+    func edit(_ id: String, writing: Bool = false) {
+        guard let value = state.annotation(id: id) else { return }
+        message = nil
+        editor = IosReaderDraft(noteID: id, value: value, mode: writing ? .write : .edit)
     }
 
     func feedback(_ text: String) {
@@ -349,24 +366,49 @@ final class IosReaderTextTools: ObservableObject {
         return original
     }
 
-    private func renderNotes(_ notes: [ReaderNote]) {
-        counts = Dictionary(grouping: notes, by: { $0.value.chapter }).mapValues { $0.count }
+    private func renderNotes(_ notes: [ReaderNote], previous: [ReaderNote] = []) {
+        let old = Dictionary(previous.map { ($0.id, $0.value) }, uniquingKeysWith: { first, _ in first })
+        let rangesChanged = old.count != notes.count || notes.contains { note in
+            guard let value = old[note.id] else { return true }
+            return value.anchor != note.value.anchor || value.quote != note.value.quote
+        }
+        if rangesChanged || notes.contains(where: { old[$0.id]?.chapter != $0.value.chapter }) {
+            counts = Dictionary(grouping: notes, by: { $0.value.chapter }).mapValues { $0.count }
+            reader?.objectWillChange.send()
+        }
+        guard rangesChanged || notes.contains(where: {
+            old[$0.id]?.style != $0.value.style || old[$0.id]?.color != $0.value.color
+        }) else { return }
         if let pdf { pdf.renderNotes(notes); return }
-        reader?.objectWillChange.send()
+
+        // Readium's update removes the existing range before locating it again.
+        // Keep the range and tap target stable when only its paint changes.
+        reader?.setNoteStyles(notes.compactMap {
+            $0.value.anchor.edition == edition ? Self.noteRule($0) : nil
+        }.joined())
+        guard rangesChanged else { return }
         let marks = notes.compactMap { note -> ReadiumNavigator.Decoration? in
             guard let locator = locate(note.value) else { return nil }
-            let hex = ReaderMarks.shared.tint(color: note.value.color)
-            let tint = UIColor(SwiftUI.Color(hex: hex))
-            let style: ReadiumNavigator.Decoration.Style
-            switch note.value.style {
-            case "underline": style = .underline(tint: tint)
-            case "wavy": style = .init(id: "reader-wavy", config: hex)
-            case "strike": style = .init(id: "reader-strike", config: hex)
-            default: style = .highlight(tint: tint)
-            }
-            return ReadiumNavigator.Decoration(id: note.id, locator: locator, style: style)
+            return ReadiumNavigator.Decoration(
+                id: Self.markKey(note.id), locator: locator, style: .init(id: "reader-note"), userInfo: ["noteID": note.id]
+            )
         }
         navigator?.apply(decorations: marks, in: "reader-notes")
+    }
+
+    // A synced ID is opaque. Only the encoded key enters Readium's HTML and CSS.
+    private static func markKey(_ id: String) -> String { Data(id.utf8).base64EncodedString() }
+
+    private static func noteRule(_ note: ReaderNote) -> String {
+        let color = ReaderMarks.shared.tint(color: note.value.color)
+        let paint: String
+        switch note.value.style {
+        case "underline": paint = "--ermao-line:2px solid \(color)"
+        case "wavy": paint = "--ermao-fill:var(--ermao-wave)"
+        case "strike": paint = "--ermao-fill:var(--ermao-strike)"
+        default: paint = "--ermao-fill:\(color)4D;--ermao-radius:3px"
+        }
+        return "[data-ermao-note=\"\(markKey(note.id))\"]{--ermao-ink:\(color);\(paint)}"
     }
 
     private func renderResults() {
@@ -427,17 +469,7 @@ final class IosReaderTextTools: ObservableObject {
             navigator.clearSelection()
             switch action {
             case .search: openSearch(quote)
-            case .write: editor = IosReaderDraft(value: draft)
-            case .mark:
-                let id = ReaderMarks.shared.doNewId()
-                if save(id, draft) {
-                    reader.quickActionFeedback.presentQuickAction(
-                        message: String(localized: "reader.notes.marked"), id: "edit",
-                        title: "reader.notes.edit_action", systemImage: "pencil"
-                    ) { [weak self] in self?.edit(id) }
-                } else {
-                    editor = IosReaderDraft(value: draft)
-                }
+            case .write, .mark: startAnnotation(draft, writing: action == .write)
             case .image: picture = quoteImage(draft)
             }
         }
@@ -483,25 +515,27 @@ extension EPUBNavigatorViewController {
         templates["reader-focus"] = HTMLDecorationTemplate(
             layout: .boxes, element: "<div style=\"outline:2px solid #459d89!important;border-radius:3px!important\"></div>"
         )
-        templates["reader-strike"] = HTMLDecorationTemplate(
+        templates["reader-note"] = HTMLDecorationTemplate(
             layout: .boxes, element: { mark in
-                let tint = mark.style.config?.base as? String ?? "#E4A724"
-                return "<div class=\"ermao-strike\" style=\"--mark:\(tint)\"></div>"
+                "<div data-ermao-note=\"\(mark.id)\"></div>"
             }, stylesheet: """
-            .ermao-strike { background:linear-gradient(var(--mark),var(--mark)) center / 100% 2px no-repeat!important }
-            .ermao-strike:is([data-writing-mode^="vertical"],[data-writing-mode^="sideways"]) { background-size:2px 100%!important }
-            """
-        )
-        templates["reader-wavy"] = HTMLDecorationTemplate(
-            layout: .boxes, element: { mark in
-                let tint = mark.style.config?.base as? String ?? "#E4A724"
-                return "<div class=\"ermao-wavy\" style=\"--mark:\(tint)\"></div>"
-            }, stylesheet: """
-            .ermao-wavy { background:radial-gradient(ellipse at 50% 0,transparent 39%,var(--mark) 43% 65%,transparent 69%)
-                left bottom / 8px 5px repeat-x!important }
-            .ermao-wavy:is([data-writing-mode^="vertical"],[data-writing-mode^="sideways"]) {
-                background:radial-gradient(ellipse at 100% 50%,transparent 39%,var(--mark) 43% 65%,transparent 69%)
-                    left top / 5px 8px repeat-y!important }
+            [data-group="reader-notes"] [data-ermao-note] {
+                --ermao-wave:radial-gradient(ellipse at 50% 0,transparent 39%,var(--ermao-ink) 43% 65%,transparent 69%)
+                    left bottom / 8px 5px repeat-x;
+                --ermao-strike:linear-gradient(var(--ermao-ink),var(--ermao-ink)) center / 100% 2px no-repeat;
+                background:var(--ermao-fill,transparent)!important;
+                border-radius:var(--ermao-radius,0)!important;
+                box-sizing:border-box!important; border:0!important; border-bottom:var(--ermao-line,0)!important;
+            }
+            [data-group="reader-notes"] [data-ermao-note]:is([data-writing-mode^="vertical"],[data-writing-mode^="sideways"]) {
+                --ermao-wave:radial-gradient(ellipse at 100% 50%,transparent 39%,var(--ermao-ink) 43% 65%,transparent 69%)
+                    left top / 5px 8px repeat-y;
+                --ermao-strike:linear-gradient(var(--ermao-ink),var(--ermao-ink)) center / 2px 100% no-repeat;
+                border-bottom:0!important; border-left:var(--ermao-line,0)!important;
+            }
+            [data-group="reader-notes"] [data-ermao-note]:is([data-writing-mode="vertical-lr"],[data-writing-mode="sideways-lr"]) {
+                border-left:0!important; border-right:var(--ermao-line,0)!important;
+            }
             """
         )
         return templates

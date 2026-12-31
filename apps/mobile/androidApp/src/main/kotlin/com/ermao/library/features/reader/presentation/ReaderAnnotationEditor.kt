@@ -31,7 +31,6 @@ import androidx.compose.material3.Icon
 import com.ermao.library.ui.components.WarmPageIconAction
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -110,6 +109,9 @@ internal fun ReaderQuotedText(quote: String, color: String, style: String, maxLi
     )
 }
 
+internal val ReaderExcerptRequest.editorTitle: Int
+    get() = if (action == ReaderExcerptAction.Write) R.string.reader_notes_write else R.string.reader_notes_edit
+
 @Composable
 internal fun ReaderExcerptHost(
     tools: ReaderTextTools,
@@ -126,28 +128,15 @@ internal fun ReaderExcerptHost(
     val scope = rememberCoroutineScope()
     var picture by remember(tools) { mutableStateOf<ReaderExcerptRequest?>(null) }
     val request by tools.request.collectAsStateWithLifecycle()
-    fun feedback(message: Int, kind: OperationFeedbackKind = OperationFeedbackKind.Success) {
-        scope.launch { snackbar.showFeedback(resources.getString(message), kind) }
+    fun feedback(message: Int) {
+        scope.launch { snackbar.showFeedback(resources.getString(message), OperationFeedbackKind.Success) }
     }
     fun perform(excerpt: ReaderExcerptRequest) {
         val value = excerpt.value
         when (excerpt.action) {
-            ReaderExcerptAction.Mark -> {
-                val id = ReaderMarks.newId()
-                if (tools.save(id, value)) scope.launch {
-                    val result = snackbar.showFeedback(
-                        resources.getString(R.string.reader_notes_marked), OperationFeedbackKind.Action,
-                        resources.getString(R.string.reader_notes_edit_action),
-                        actionIcon = Icons.Default.Edit,
-                    )
-                    if (result == SnackbarResult.ActionPerformed) {
-                        tools.notes.value.book.notes.firstOrNull { it.id == id }?.let {
-                            onEditor(ReaderExcerptRequest(ReaderExcerptAction.Edit, it.value, id))
-                        }
-                    }
-                } else onEditor(excerpt.copy(action = ReaderExcerptAction.Write))
-            }
-            ReaderExcerptAction.Write, ReaderExcerptAction.Edit -> onEditor(excerpt)
+            ReaderExcerptAction.Mark, ReaderExcerptAction.Write ->
+                onEditor(tools.startAnnotation(value, writing = excerpt.action == ReaderExcerptAction.Write))
+            ReaderExcerptAction.Edit -> onEditor(excerpt)
             ReaderExcerptAction.Search -> onSearch(value.quote)
             ReaderExcerptAction.Copy -> scope.launch { context.copyExcerpt(value.quote, snackbar) }
             ReaderExcerptAction.Image -> picture = excerpt
@@ -158,12 +147,41 @@ internal fun ReaderExcerptHost(
         tools.consumeRequest()
         perform(value)
     }
-    if (editor != null) {
-        AnnotationEditor(tools, editor, parent, onEditor, onSearch, onLocate, ::perform) { feedback(it) }
+    if (editor?.action == ReaderExcerptAction.Mark && editor.id != null) {
+        ReaderMarkSheet(tools, editor.id, onEditor)
+    } else if (editor != null) {
+        AnnotationEditor(tools, editor, parent, onEditor, onSearch, onLocate, ::perform, ::feedback)
     }
     picture?.let { request ->
-        ReaderQuoteDesigner(tools, request.value, pagePaper,
-            if (editor == null) parent else if (editor.id == null) R.string.reader_notes_write else R.string.reader_notes_edit) { picture = null }
+        ReaderQuoteDesigner(tools, request.value, pagePaper, editor?.editorTitle ?: parent) { picture = null }
+    }
+}
+
+@Composable
+private fun ReaderMarkSheet(tools: ReaderTextTools, id: String, onEditor: (ReaderExcerptRequest?) -> Unit) {
+    val state by tools.notes.collectAsStateWithLifecycle()
+    val value = state.book.annotation(id)
+    val editable = value != null && state.book.conflicts.none { it.id == id }
+    val theme = WarmPageThemeValues
+    ReaderActionSheet(stringResource(R.string.reader_notes_marked), dismiss = { onEditor(null) }) {
+        Column(Modifier.fillMaxWidth().testTag("reader-mark-style"), verticalArrangement = Arrangement.spacedBy(theme.spacing.one)) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                if (editable && value != null) {
+                    ReaderQuotedText(value.quote, value.color, value.style, 2)
+                    ReaderMarkChoices(value.color, value.style, false,
+                        { tools.restyle(id, color = it) }, { tools.restyle(id, style = it) })
+                    if (state.storageFailed) Text(stringResource(R.string.reader_notes_not_saved), style = theme.typography.callout)
+                } else Text(stringResource(R.string.reader_notes_existing), style = theme.typography.callout)
+            }
+            ReaderActionRow(Modifier.padding(bottom = theme.spacing.one)) {
+                ReaderActionButton(stringResource(R.string.reader_notes_write), Icons.Default.Edit, enabled = editable) {
+                    tools.notes.value.book.annotation(id)?.let {
+                        onEditor(ReaderExcerptRequest(ReaderExcerptAction.Write, it, id))
+                    }
+                }
+                ReaderActionButton(stringResource(R.string.reader_notes_done), Icons.Default.Check) { onEditor(null) }
+            }
+        }
     }
 }
 
@@ -225,7 +243,7 @@ private fun AnnotationEditor(
     val original = editor.value
     val state by tools.notes.collectAsStateWithLifecycle()
     val changed = editor.id != null && (state.book.conflicts.any { it.id == editor.id } ||
-        state.book.notes.firstOrNull { it.id == editor.id }?.value != original)
+        state.book.annotation(editor.id) != original)
     var body by rememberSaveable(editor) { mutableStateOf(original.body) }
     var tags by rememberSaveable(editor) { mutableStateOf(original.tags.joinToString(", ")) }
     var color by rememberSaveable(editor) { mutableStateOf(original.color) }
@@ -246,7 +264,7 @@ private fun AnnotationEditor(
             feedback(R.string.reader_notes_saved)
         } else failed = true
     }
-    val title = if (editor.id == null) R.string.reader_notes_write else R.string.reader_notes_edit
+    val title = editor.editorTitle
     ReaderActionSheet(
         title = stringResource(title),
         parent = parent, dismiss = ::close,
@@ -321,7 +339,7 @@ private fun AnnotationEditor(
                 }
             }
         }
-        LaunchedEffect(editor) { if (editor.id == null) focus.requestFocus() }
+        LaunchedEffect(editor) { if (editor.action == ReaderExcerptAction.Write) focus.requestFocus() }
     }
     if (discard) ReaderConfirm(stringResource(R.string.reader_notes_confirm_discard), R.string.reader_notes_discard, { discard = false }, title) {
         onEditor(null)

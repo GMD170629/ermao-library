@@ -584,6 +584,14 @@ visit as the contents panel. Returning restores the original location. Choosing
 to continue reading commits the new location. Permanent marks, search matches,
 the active match, speech and temporary focus occupy independent layers.
 
+In reflowable books and text PDFs, marking a selection saves it immediately
+and opens the color and style controls. Each choice updates the same annotation.
+Writing a note from these controls keeps its ID and passage. Starting a note
+directly from a selection leaves it unsaved until the reader chooses Save.
+New marks and note drafts reuse the last color and style saved on this device
+for the current account, across books. Text-only edits, filters, discarded drafts
+and incoming sync changes leave that preference unchanged.
+
 Bookmarks use the Reader v5 `ReaderPositionReport`. The reader captures the
 visible sentence and context in the Locator when available. The name, date and
 chapter remain independent of that excerpt. Clients silently skip incompatible

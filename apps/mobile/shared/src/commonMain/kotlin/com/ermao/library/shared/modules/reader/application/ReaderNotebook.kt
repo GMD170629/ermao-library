@@ -8,14 +8,20 @@ import com.ermao.library.shared.modules.reader.domain.ReaderNotebookState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /** Scoped to an authenticated server, user and authorization version, independent of file editions. */
 interface ReaderNoteStorage {
     fun read(resourceId: String): String?
-    fun save(resourceId: String, payload: String): Boolean
+    fun readMarkStyle(): String?
+    /** A null style leaves the last local choice untouched, including on sync. */
+    fun save(resourceId: String, payload: String, markStyle: String?): Boolean
     fun all(): List<String>
 }
+
+@Serializable
+private data class MarkAppearance(val color: String, val style: String)
 
 interface ReaderNoteSyncPort {
     suspend fun changes(resourceId: String, after: Long): List<ReaderNoteChange>?
@@ -78,18 +84,40 @@ class ReaderNotebook(
     var syncFailed = false
         private set
 
-    private fun commit(next: ReaderNotebookState): Boolean {
+    private fun commit(next: ReaderNotebookState, appearance: MarkAppearance? = null): Boolean {
         if (unreadable) return false
         if (next === state) return true
-        val stored = storage.save(resourceId, Json.encodeToString(next))
+        val stored = storage.save(resourceId, Json.encodeToString(next), appearance?.let { Json.encodeToString(it) })
         storageFailed = !stored
         if (stored) state = next
         return stored
     }
 
+    fun styledDraft(value: ReaderAnnotation): ReaderAnnotation {
+        val raw = storage.readMarkStyle() ?: return value
+        val last = runCatching { Json.decodeFromString<MarkAppearance>(raw) }.getOrNull() ?: return value
+        if (last.color !in ReaderMarks.colors || last.style !in ReaderMarks.styles) return value
+        return value.copy(color = last.color, style = last.style)
+    }
+
     fun save(id: String, value: ReaderAnnotation): Boolean {
+        val previous = state.annotation(id)
         val next = state.change(id, value)
-        return next !== state && commit(next)
+        if (next === state) return false
+        val appearance = if (previous == null || previous.color != value.color || previous.style != value.style) {
+            MarkAppearance(value.color, value.style)
+        } else null
+        return commit(next, appearance)
+    }
+
+    /** Patch only the chosen field of the live note, even between two quick taps. */
+    fun restyle(id: String, color: String?, style: String?, now: Long): Boolean {
+        val note = state.annotation(id) ?: return false
+        val tint = color ?: note.color
+        val line = style ?: note.style
+        if (tint !in ReaderMarks.colors || line !in ReaderMarks.styles) return false
+        if (tint == note.color && line == note.style) return true
+        return save(id, note.copy(color = tint, style = line, updatedAt = now))
     }
 
     fun remove(ids: List<String>): Boolean {

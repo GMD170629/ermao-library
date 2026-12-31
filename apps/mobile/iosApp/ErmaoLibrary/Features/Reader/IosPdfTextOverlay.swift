@@ -212,14 +212,6 @@ extension IosPdfReaderSession {
             return
         }
         interruptReading()
-        let id = ReaderMarks.shared.doNewId()
-        if edit || !textTools.save(id, draft) {
-            textTools.editor = IosReaderDraft(value: draft)
-        } else {
-            quickActionFeedback.presentQuickAction(
-                message: String(localized: "reader.notes.marked"), id: "edit",
-                title: "reader.notes.edit_action", systemImage: "pencil"
-            ) { [weak textTools] in textTools?.edit(id) }
-        }
+        textTools.startAnnotation(draft, writing: edit)
     }
 }

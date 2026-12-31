@@ -53,9 +53,12 @@ class ReaderPdfTextToolsTest {
     private val edition = ReaderMarks.edition("pdf", 1200, 40)
     private val storage = object : ReaderNoteStorage {
         var raw: String? = null
+        var appearance: String? = null
         override fun read(resourceId: String) = raw
-        override fun save(resourceId: String, payload: String): Boolean {
+        override fun readMarkStyle() = appearance
+        override fun save(resourceId: String, payload: String, markStyle: String?): Boolean {
             raw = payload
+            if (markStyle != null) appearance = markStyle
             return true
         }
         override fun all() = listOfNotNull(raw)
@@ -91,6 +94,27 @@ class ReaderPdfTextToolsTest {
         assertNull(source.pdfTextEdition(metadata.copy(source = metadata.source.copy(sourceModifiedAtMillis = null)), 1200))
         val epoch = metadata.copy(source = metadata.source.copy(sourceModifiedAtMillis = 0))
         assertEquals(ReaderMarks.edition("pdf", 1200, 0), source.pdfTextEdition(epoch, 1200))
+    }
+
+    @Test
+    fun quickChangesApplyToTheNextPdfNoteWithoutCreatingAnEmptyComment() = runBlocking {
+        val reader = tools()
+        try {
+            reader.select(1, point, point)
+            val selection = withTimeout(2_000) { reader.panel.first { it is PdfTextPanel.Selection } } as PdfTextPanel.Selection
+            reader.dismiss()
+            val mark = reader.startAnnotation(selection.value, writing = false)
+            val id = requireNotNull(mark.id)
+            assertEquals(ReaderExcerptAction.Mark, mark.action)
+            reader.restyle(id, color = "blue")
+            reader.restyle(id, style = "wavy")
+            val draft = reader.startAnnotation(selection.value, writing = true)
+            assertNull(draft.id)
+            assertEquals(ReaderExcerptAction.Write, draft.action)
+            assertEquals(selection.value.copy(color = "blue", style = "wavy"), draft.value)
+            assertEquals(id, reader.notes.value.book.notes.single().id)
+            assertEquals(selection.value.anchor, reader.lookup(id)?.anchor)
+        } finally { reader.release() }
     }
 
     @Test

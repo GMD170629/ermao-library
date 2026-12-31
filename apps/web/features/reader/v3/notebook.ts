@@ -22,6 +22,8 @@ export type Annotation = TextExcerpt & {
   updatedAt: number;
 };
 export type ReaderNote = Annotation & { id: string };
+export type MarkAppearance = Pick<Annotation, 'color' | 'style'>;
+export type MarkChange = { color: MarkColor } | { style: MarkStyle };
 export type LibraryNote = Omit<ReaderNote, 'anchor'> & { resourceId: string; bookId: string; title: string };
 export type NoteChange = { id: string; mutationId: string; revision: number; value: Annotation | null };
 type Entry = {
@@ -53,6 +55,34 @@ export function visibleNotes(book: Notebook): ReaderNote[] {
 export function sameAnnotation(current: Annotation | null | undefined, original: Annotation) {
   return current?.updatedAt === original.updatedAt && current.body === original.body && current.style === original.style &&
     current.color === original.color && current.quote === original.quote && JSON.stringify(current.tags) === JSON.stringify(original.tags);
+}
+
+export function markAppearance(raw: unknown): MarkAppearance {
+  if (raw && typeof raw === 'object' && 'color' in raw && 'style' in raw) {
+    const color = markColors.find((item) => item === raw.color);
+    const style = markStyles.find((item) => item === raw.style);
+    if (color && style) return { color, style };
+  }
+  return { color: 'yellow', style: 'highlight' };
+}
+
+function currentAnnotation(book: Notebook, id: string) {
+  const entry = book.entries.find((row) => row.id === id);
+  return (entry?.pending ?? entry?.remote)?.value;
+}
+
+export function changedMarkAppearance(before: Notebook, after: Notebook, id: string): MarkAppearance | undefined {
+  const previous = currentAnnotation(before, id);
+  const next = currentAnnotation(after, id);
+  if (!next || (next.color === previous?.color && next.style === previous?.style)) return;
+  return { color: next.color, style: next.style };
+}
+
+export function restyleNote(book: Notebook, id: string, change: MarkChange, mutationId: string, now: number) {
+  // Re-read the other field in the transaction, even when two taps preceded the next render.
+  const value = currentAnnotation(book, id);
+  if (!value || ('color' in change ? value.color === change.color : value.style === change.style)) return book;
+  return changeNote(book, id, { ...value, ...change, updatedAt: now }, mutationId);
 }
 
 export function changeNote(book: Notebook, id: string, value: Annotation | null, mutationId: string, original?: Annotation): Notebook {

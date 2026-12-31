@@ -16,9 +16,14 @@ class ReaderNotebookTest {
     private val value = requireNotNull(fixture.value)
     private val storage = object : ReaderNoteStorage {
         private val records = mutableMapOf<String, String>()
+        var appearance: String? = null
+        var failWrites = false
         override fun read(resourceId: String): String? = records[resourceId]
-        override fun save(resourceId: String, payload: String): Boolean {
+        override fun readMarkStyle() = appearance
+        override fun save(resourceId: String, payload: String, markStyle: String?): Boolean {
+            if (failWrites) return false
             records[resourceId] = payload
+            if (markStyle != null) appearance = markStyle
             return true
         }
         override fun all() = records.values.toList()
@@ -55,6 +60,42 @@ class ReaderNotebookTest {
     }
 
     private fun book() = ReaderNotebook(storage, server, "resource", "book", "Book")
+
+    @Test fun quickMarkKeepsThePassageAndRemembersBothChoicesForTheNextBook() {
+        val first = book()
+        assertEquals(value, first.styledDraft(value))
+        assertTrue(first.save("old", value))
+        assertTrue(first.save(fixture.id, value))
+        assertTrue(first.restyle(fixture.id, "green", null, value.updatedAt + 1))
+        assertTrue(first.restyle(fixture.id, null, "wavy", value.updatedAt + 2))
+        val edited = value.copy(color = "green", style = "wavy", updatedAt = value.updatedAt + 2)
+        assertEquals(edited, book().state.notes.single { it.id == fixture.id }.value)
+        assertTrue(first.save("old", value.copy(body = "Revised")))
+        assertTrue(first.remember("search"))
+        assertTrue(first.remove(listOf(fixture.id)))
+        assertFalse(first.restyle(fixture.id, "pink", null, value.updatedAt + 3))
+        val other = ReaderNotebook(storage, null, "other", "other-book", "Other")
+        assertEquals(value.copy(color = "green", style = "wavy"), other.styledDraft(value))
+    }
+
+    @Test fun failedEditsAndRemoteChangesDoNotReplaceTheLocalChoice() = runBlocking {
+        val first = book()
+        val local = value.copy(color = "purple", style = "underline")
+        assertTrue(first.save(fixture.id, local))
+        assertTrue(first.synchronize(false))
+        storage.failWrites = true
+        assertFalse(first.restyle(fixture.id, "green", null, value.updatedAt + 1))
+        assertEquals(local, first.state.notes.single().value)
+        storage.failWrites = false
+        server.row = fixture.copy(mutationId = "remote", revision = 2)
+        assertTrue(first.synchronize(true))
+        assertEquals(value, first.state.notes.single().value)
+        assertEquals(local, book().styledDraft(value))
+        storage.appearance = """{"color":"pink","style":"unknown"}"""
+        assertEquals(value, book().styledDraft(value))
+        storage.appearance = "invalid"
+        assertEquals(value, book().styledDraft(value))
+    }
 
     @Test fun offlineCreateAndDeleteSurviveCloseAndReopen() = runBlocking {
         val first = book()

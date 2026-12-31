@@ -1,6 +1,22 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "NSPhotoLibraryAddUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save the quote cards, illustrations and comic pages you choose to Photos."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将你选择的书摘图片、插图和漫画原图保存到相册。"
+          }
+        }
+      }
+    },
     "NSCameraUsageDescription": {
       "localizations": {
         "en": {
