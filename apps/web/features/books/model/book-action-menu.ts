@@ -1,6 +1,5 @@
-import type { BookView, ReadableResourceView } from '../../../types/book';
-
-export type BookReadingStatus = 'UNREAD' | 'READING' | 'FINISHED';
+import type { BookView, ReadableResourceView, BookReadingStatus } from '../../../types/book';
+export { bookReadingStatus, type BookReadingStatus } from '../../../types/book';
 
 export type BookActionId =
   | 'edit'
@@ -26,13 +25,6 @@ export function bookActionIds(canManage: boolean, kindleSendAvailable = false): 
 
 export function nextBookReadingStatus(status: BookReadingStatus): 'UNREAD' | 'FINISHED' {
   return status === 'FINISHED' ? 'UNREAD' : 'FINISHED';
-}
-
-export function bookReadingStatus(book: Pick<BookView, 'completed' | 'resources'>): BookReadingStatus {
-  if (book.completed) return 'FINISHED';
-  return book.resources.some((resource) => !resource.hidden && resource.progress > 0)
-    ? 'READING'
-    : 'UNREAD';
 }
 
 export function resumeResourceForBook(book: BookView): ReadableResourceView | null {

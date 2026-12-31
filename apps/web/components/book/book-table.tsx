@@ -1,6 +1,6 @@
 'use client';
 
-import { authorDisplayLabel } from '@/types/book';
+import { authorDisplayLabel, readingLabels } from '@/types/book';
 
 import { ArrowDown, ArrowUp, ArrowUpDown, Ellipsis } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -136,11 +136,6 @@ export function BookTable({
     return i18nAttribute('可读资源 {value0}', { value0: book.resourceImportSummary.ready });
   }
 
-  function statusLabel(book: ManagementBookSummary) {
-    const status = book.statusValue;
-    return status === 'FINISHED' ? '已完成' : status === 'READING' ? '进行中' : '未开始';
-  }
-
   function statusTone(book: ManagementBookSummary): BadgeTone {
     if (book.statusValue === 'FINISHED') return 'green';
     return book.statusValue === 'READING' ? 'amber' : 'slate';
@@ -190,7 +185,7 @@ export function BookTable({
                     <span data-i18n-skip className="mt-1 block truncate text-xs text-[#8A847E]">{authorLabel}</span>
                     <span data-testid="book-list-mobile-metadata" className="mt-2 flex min-w-0 flex-nowrap gap-1.5 overflow-hidden">
                       <Badge className="shrink-0 whitespace-nowrap">{resourceStatusLabel(book)}</Badge>
-                      <Badge className="shrink-0 whitespace-nowrap" tone={statusTone(book)}>{statusLabel(book)}</Badge>
+                      <Badge className="shrink-0 whitespace-nowrap" tone={statusTone(book)}>{readingLabels[book.statusValue]}</Badge>
                       {(book.tags ?? []).slice(0, 1).map((tag) => <Badge key={tag} className="min-w-0 truncate whitespace-nowrap" translate={false}>{tag}</Badge>)}
                     </span>
                   </span>
@@ -252,7 +247,7 @@ export function BookTable({
                   </div>
                 </td>
                 <td className="px-2">
-                  <Badge tone={statusTone(book)}>{statusLabel(book)}</Badge>
+                  <Badge tone={statusTone(book)}>{readingLabels[book.statusValue]}</Badge>
                 </td>
                 <td className="truncate px-2 text-[#817B75]">{localDateLabel(book.lastReadAt, '', locale)}</td>
                 <td className="truncate px-2 text-[#817B75]">{localDateLabel(book.importedAt, '', locale)}</td>

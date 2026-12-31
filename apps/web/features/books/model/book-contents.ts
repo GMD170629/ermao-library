@@ -76,13 +76,6 @@ export function isSourceDirectoryEntry(entry: BookContentEntry): boolean {
   return entry.kind === 'FOLDER' && !isDirectResourceEntry(entry);
 }
 
-export type MetadataIdentity = Readonly<{
-  title: string | null;
-  author: string | null;
-  needsReview: boolean;
-  reason: string;
-}>;
-
 // Keep only the most recently displayed directory. The reader still decides membership from its own bootstrap.
 let displayed: { key: string; user: string; book: string; pages: Map<number, string[]> } | undefined;
 

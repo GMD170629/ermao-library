@@ -470,27 +470,27 @@ test('resource deletion works without randomUUID and gives each action its own i
 });
 
 
-test('metadata search carries explicit manual intent without inferring it from the default query', async () => {
+test('manual metadata search uses the displayed query from the first request', async () => {
   const originalFetch = globalThis.fetch;
   const requests: unknown[] = [];
   globalThis.fetch = async (_url, init) => {
     const body = JSON.parse(String(init?.body));
     requests.push(body);
     return new Response(JSON.stringify({ ok: true, data: {
-      query: body.manualQuery ? '乙书' : '甲书', selectedId: 'site',
+      query: body.query, selectedId: 'site',
       identity: body.manualQuery ? null : { title: '甲书', author: '作者甲', needsReview: false, reason: 'test' },
-      candidates: [{ id: 'site', source: 'douban', title: body.manualQuery ? '乙书' : '甲书', author: body.manualQuery ? '作者乙' : '作者甲' }]
+      candidates: [{ id: 'site', source: 'douban', title: body.query, author: body.manualQuery ? '作者乙' : '作者甲' }]
     } }), { status: 200, headers: { 'content-type': 'application/json' } });
   };
   try {
     const first = await searchSourceNodeMetadata('book-1', 'node-1', 'douban', '甲书 完整版');
-    assert.equal(first.query, '甲书');
-    const second = await searchSourceNodeMetadata('book-1', 'node-1', 'douban', '乙书', undefined, true);
+    assert.equal(first.query, '甲书 完整版');
+    const second = await searchSourceNodeMetadata('book-1', 'node-1', 'douban', '乙书');
     assert.equal(second.query, '乙书');
-    assert.equal(second.identity, null);
+    assert.equal(first.candidates[0].title, '甲书 完整版');
     assert.equal(second.candidates[0].author, '作者乙');
     assert.deepEqual(requests, [
-      { providerId: 'douban', query: '甲书 完整版', manualQuery: false },
+      { providerId: 'douban', query: '甲书 完整版', manualQuery: true },
       { providerId: 'douban', query: '乙书', manualQuery: true }
     ]);
   } finally { globalThis.fetch = originalFetch; }
@@ -530,9 +530,9 @@ test('manual candidate selection sends its own source record without changing qu
   };
   try {
     const target = { scope: 'resource' as const, resourceId: 'same-node-resource' };
-    await searchSourceNodeMetadata('book', 'node', 'douban', '原标题', undefined, false, undefined, target);
-    assert.deepEqual(sent, { providerId: 'douban', query: '原标题', manualQuery: false, ...target });
-    const result = await searchSourceNodeMetadata('book', 'node', 'douban', '人工词', undefined, true, candidate, target);
+    await searchSourceNodeMetadata('book', 'node', 'douban', '原标题', undefined, undefined, target);
+    assert.deepEqual(sent, { providerId: 'douban', query: '原标题', manualQuery: true, ...target });
+    const result = await searchSourceNodeMetadata('book', 'node', 'douban', '人工词', undefined, candidate, target);
     assert.deepEqual(sent, { providerId: 'douban', query: '人工词', manualQuery: true, selectedCandidate: candidate, ...target });
     assert.equal(result.selectedMetadata?.id, candidate.id);
     assert.equal(result.selectedMetadata?.description, '另一条目详情简介');

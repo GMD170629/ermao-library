@@ -8,7 +8,7 @@ import { Select } from '../../../components/ui/select';
 import { useToast } from '../../../components/ui/feedback';
 import { I18nText, useI18n } from '../../../i18n/provider';
 import type { BookView } from '../../../types/book';
-import { fetchMetadataProviders } from '../../organize/public';
+import { manualMetadataProviders } from '../application/manual-metadata';
 import { applyRecognizedMetadata, searchSourceNodeMetadata, updateSourceNodeMetadata, updateSourceNodePresentation } from '../api/client';
 import type { BookContentEntry, SourceNodeMetadataCandidate } from '../model/book-contents';
 
@@ -99,7 +99,7 @@ export function SourceNodeMetadataRecognitionDialog({ bookId, bookSourceNodeId, 
   const feedback = useToast();
   const { t } = useI18n();
   const [providerId, setProviderId] = useState('');
-  const [providers, setProviders] = useState<Awaited<ReturnType<typeof fetchMetadataProviders>>['providers']>([]);
+  const [providers, setProviders] = useState<Awaited<ReturnType<typeof manualMetadataProviders>>>([]);
   const [query, setQuery] = useState('');
   const [candidates, setCandidates] = useState<SourceNodeMetadataCandidate[]>([]);
   const [selectedMetadata, setSelectedMetadata] = useState<SourceNodeMetadataCandidate | null>(null);
@@ -108,6 +108,7 @@ export function SourceNodeMetadataRecognitionDialog({ bookId, bookSourceNodeId, 
   const selectionControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    setBusy(false);
     setQuery(entry?.title ?? '');
     setCandidates([]);
     setSelectedMetadata(null);
@@ -116,10 +117,11 @@ export function SourceNodeMetadataRecognitionDialog({ bookId, bookSourceNodeId, 
     setProviderId('');
     if (!entry) return;
     const controller = new AbortController();
-    void fetchMetadataProviders(controller.signal)
+    void manualMetadataProviders(controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
-        const enabledProviders = result.providers.filter((provider) => provider.enabled);
+        const enabledProviders = result.filter((provider) => provider.enabled);
+        if (!enabledProviders.length) setMessage(t('所有适用的元数据插件均未启用'));
         setProviders(enabledProviders);
         setProviderId(enabledProviders[0]?.id ?? '');
       })
@@ -133,10 +135,14 @@ export function SourceNodeMetadataRecognitionDialog({ bookId, bookSourceNodeId, 
   const target = entry.resourceId ? { scope: "resource" as const, resourceId: entry.resourceId } : entry.sourceNodeId === bookSourceNodeId ? { scope: "book" as const, resourceId: null } : undefined;
 
   const search = async () => {
+    selectionControllerRef.current?.abort();
+    const controller = new AbortController();
+    selectionControllerRef.current = controller;
     setBusy(true);
     setMessage('');
     try {
-      const result = await searchSourceNodeMetadata(bookId, entry.sourceNodeId, providerId, query.trim(), undefined, false, undefined, target);
+      const result = await searchSourceNodeMetadata(bookId, entry.sourceNodeId, providerId, query.trim(), controller.signal, undefined, target);
+      if (controller.signal.aborted) return;
       const selected = result.selectedMetadata;
       const displayed = result.candidates.map((item) => item.id === selected?.id && item.source === selected.source ? selected : item);
       if (selected && !displayed.some((item) => item.id === selected.id && item.source === selected.source)) displayed.unshift(selected);
@@ -144,9 +150,9 @@ export function SourceNodeMetadataRecognitionDialog({ bookId, bookSourceNodeId, 
       setSelectedMetadata(result.selectedMetadata);
       setMessage(result.candidates.length ? t('找到 {value0} 条候选', { value0: result.candidates.length }) : result.message || t('没有找到候选'));
     } catch (reason) {
-      feedback.error(reason instanceof Error ? reason.message : t('元数据识别失败'));
+      if (!controller.signal.aborted) feedback.error(reason instanceof Error ? reason.message : t('元数据识别失败'));
     } finally {
-      setBusy(false);
+      if (!controller.signal.aborted) setBusy(false);
     }
   };
 
@@ -158,7 +164,7 @@ export function SourceNodeMetadataRecognitionDialog({ bookId, bookSourceNodeId, 
     try {
       const resolved = candidate.id === selectedMetadata?.id && candidate.source === selectedMetadata.source ? selectedMetadata
         : candidate.source === 'douban' || candidate.source === 'bangumi'
-          ? (await searchSourceNodeMetadata(bookId, entry.sourceNodeId, providerId, query.trim(), controller.signal, true, candidate, target)).selectedMetadata ?? candidate
+          ? (await searchSourceNodeMetadata(bookId, entry.sourceNodeId, providerId, query.trim(), controller.signal, candidate, target)).selectedMetadata ?? candidate
           : candidate;
       if (controller.signal.aborted) return;
       if (resolved.generatedFields?.length) {
@@ -188,8 +194,13 @@ export function SourceNodeMetadataRecognitionDialog({ bookId, bookSourceNodeId, 
     <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl md:rounded-3xl">
       <div className="flex items-center justify-between"><h2 className="text-lg font-semibold"><I18nText>识别来源目录元数据</I18nText></h2><button type="button" onClick={onClose} aria-label={t('关闭')}><X size={20} /></button></div>
       <div className="mt-5 flex flex-col gap-3 sm:flex-row">
-        <Select value={providerId} ariaLabel={t('元数据来源')} options={providers.map((provider) => ({ value: provider.id, label: provider.name }))} onChange={setProviderId} className="sm:w-44" disabled={!providers.length} />
-        <input value={query} onChange={(event) => setQuery(event.target.value)} className="min-w-0 flex-1 rounded-xl border border-stone-200 px-3 py-2.5" aria-label={t('识别关键词')} />
+        <Select value={providerId} ariaLabel={t('元数据来源')} options={providers.map((provider) => ({ value: provider.id, label: provider.name }))} onChange={setProviderId} className="sm:w-44" disabled={busy || !providers.length} />
+        <input value={query} disabled={busy} onChange={(event) => {
+          setQuery(event.target.value);
+          setCandidates([]);
+          setSelectedMetadata(null);
+          if (providers.length) setMessage('');
+        }} className="min-w-0 flex-1 rounded-xl border border-stone-200 px-3 py-2.5" aria-label={t('识别关键词')} />
         <Button icon={Search} loading={busy} disabled={!query.trim() || !providerId} onClick={() => void search()}><I18nText>搜索</I18nText></Button>
       </div>
       {message ? <p className="mt-4 text-sm text-stone-500">{message}</p> : null}

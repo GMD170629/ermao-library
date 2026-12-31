@@ -1,12 +1,10 @@
 'use client';
 
-import { fetchMetadataProviders } from '../organize/public';
-import type { MetadataIdentity } from './model/book-contents';
-import { MetadataIdentitySummary } from './ui/metadata-identity-summary';
+import { manualMetadataProviders } from './application/manual-metadata';
 
 import { authorDisplayLabel } from '@/types/book';
 
-import { CheckCircle2, ImageOff, Maximize2, Search, Sparkles, X } from 'lucide-react';
+import { CheckCircle2, ImageOff, Maximize2, Search, X } from 'lucide-react';
 import Image from 'next/image';
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Badge } from '../../components/ui/badge';
@@ -97,7 +95,6 @@ export function MetadataLookupModal({ book, currentResourceId, fixedScope = null
     ?? book.resources[0] ?? null, [book.continueResourceId, book.resources, currentResourceId]);
   const [source, setSource] = useState<MetadataSource>('');
   const [query, setQuery] = useState(book.title);
-  const [manualQuery, setManualQuery] = useState(false);
   const [candidates, setCandidates] = useState<MetadataCandidate[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [selectedMetadata, setSelectedMetadata] = useState<MetadataCandidate | null>(null);
@@ -106,14 +103,12 @@ export function MetadataLookupModal({ book, currentResourceId, fixedScope = null
   const scope: MetadataTargetScope = fixedScope === 'resource' ? 'resource' : 'book';
   const definitions = useMemo(() => recognizedMetadataFields(scope), [scope]);
   const selectedTargetResource = scope === 'resource' ? targetResource : null;
-  const [identity, setIdentity] = useState<MetadataIdentity | null>(null);
   const [preferLocal, setPreferLocal] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [coverPreview, setCoverPreview] = useState<{ url: string; title: string } | null>(null);
-  const [providers, setProviders] = useState<Awaited<ReturnType<typeof fetchMetadataProviders>>['providers']>([]);
-  const [enabledProviderIds, setEnabledProviderIds] = useState<string[]>([]);
+  const [providers, setProviders] = useState<Awaited<ReturnType<typeof manualMetadataProviders>>>([]);
   const searchControllerRef = useRef<AbortController | null>(null);
   const applyControllerRef = useRef<AbortController | null>(null);
 
@@ -122,8 +117,8 @@ export function MetadataLookupModal({ book, currentResourceId, fixedScope = null
     value: provider.id,
     label: provider.name,
     translate: false,
-    disabled: !enabledProviderIds.includes(provider.id)
-  })), [enabledProviderIds, providers]);
+    disabled: !provider.enabled
+  })), [providers]);
   const sourceReady = options.some((option) => option.value === source && !option.disabled);
 
   useEffect(() => {
@@ -131,9 +126,7 @@ export function MetadataLookupModal({ book, currentResourceId, fixedScope = null
     setSource('');
     setBusy(false);
     setQuery(book.title);
-    setManualQuery(false);
     setCandidates([]);
-    setIdentity(null);
     setSelectedId('');
     setSelectedMetadata(null);
     setCandidateDetails({});
@@ -142,13 +135,13 @@ export function MetadataLookupModal({ book, currentResourceId, fixedScope = null
     setError('');
     setCoverPreview(null);
     const controller = new AbortController();
-    void fetchMetadataProviders(controller.signal)
-      .then(({ providers: nextProviders }) => {
+    void manualMetadataProviders(controller.signal)
+      .then((nextProviders) => {
         if (controller.signal.aborted) return;
-        const nextEnabledProviderIds = nextProviders.filter((provider) => provider.enabled).map((provider) => provider.id);
+        const nextSource = initialSource(nextProviders);
+        if (!nextSource) setError(i18nAttribute('所有适用的元数据插件均未启用'));
         setProviders(nextProviders);
-        setEnabledProviderIds(nextEnabledProviderIds);
-        setSource(initialSource(nextProviders));
+        setSource(nextSource);
       })
       .catch(() => { if (!controller.signal.aborted) setError(i18nAttribute('读取元数据插件失败')); });
     return () => {
@@ -182,6 +175,7 @@ export function MetadataLookupModal({ book, currentResourceId, fixedScope = null
   }, [coverPreview]);
 
   async function searchCandidates() {
+    if (busy || !query.trim() || !sourceReady) return;
     searchControllerRef.current?.abort();
     const controller = new AbortController();
     searchControllerRef.current = controller;
@@ -191,16 +185,14 @@ export function MetadataLookupModal({ book, currentResourceId, fixedScope = null
     try {
       const sourceNodeId = fixedScope === 'resource' ? targetResource?.sourceNodeId : book.sourceNodeId;
       if (!sourceNodeId) throw new Error('元数据目标缺少 sourceNodeId');
-      const result = await searchSourceNodeMetadata(book.id, sourceNodeId, source, query.trim(), controller.signal, manualQuery, undefined, { scope, resourceId: selectedTargetResource?.id ?? null });
+      const result = await searchSourceNodeMetadata(book.id, sourceNodeId, source, query.trim(), controller.signal, undefined, { scope, resourceId: selectedTargetResource?.id ?? null });
       if (controller.signal.aborted) return;
       const nextCandidates = result.candidates;
       setCandidates(nextCandidates);
       setSelectedId(result.selectedId ?? '');
       setSelectedMetadata(result.selectedMetadata);
       setCandidateDetails({});
-      setIdentity(result.identity);
       setPreferLocal(result.preferLocalMetadata);
-      setQuery(result.query);
       setMessage(nextCandidates.length
         ? i18nAttribute('找到 {value0} 条候选', { value0: nextCandidates.length })
         : i18nAttribute(result.message || '没有找到候选'));
@@ -228,7 +220,7 @@ export function MetadataLookupModal({ book, currentResourceId, fixedScope = null
     try {
       const sourceNodeId = fixedScope === 'resource' ? targetResource?.sourceNodeId : book.sourceNodeId;
       if (!sourceNodeId) throw new Error('元数据目标缺少 sourceNodeId');
-      const result = await searchSourceNodeMetadata(book.id, sourceNodeId, source, query.trim(), controller.signal, manualQuery, candidate, { scope, resourceId: selectedTargetResource?.id ?? null });
+      const result = await searchSourceNodeMetadata(book.id, sourceNodeId, source, query.trim(), controller.signal, candidate, { scope, resourceId: selectedTargetResource?.id ?? null });
       if (controller.signal.aborted) return;
       if (result.selectedMetadata?.id === candidate.id) {
         setCandidateDetails((current) => ({ ...current, [candidate.id]: result.selectedMetadata! }));
@@ -334,17 +326,15 @@ export function MetadataLookupModal({ book, currentResourceId, fixedScope = null
               setMessage('');
               setError('');
               setQuery(event.target.value);
-              setManualQuery(true);
               setCandidates([]);
               setSelectedId('');
-              setIdentity(null);
             }}
             onKeyDown={(event) => { if (event.key === 'Enter') void searchCandidates(); }}
             className="h-11 w-full rounded-2xl border border-slate-200 px-4 text-sm text-slate-900 outline-none focus:border-blue-300"
             placeholder={i18nAttribute("输入书名、系列名或关键词")}
           />
-          <Button disabled={busy || !query.trim() || !sourceReady} icon={source === 'ai' ? Sparkles : Search} onClick={() => void searchCandidates()}>
-            {source === 'ai' ? i18nAttribute("识别") : i18nAttribute("搜索")}
+          <Button disabled={busy || !query.trim() || !sourceReady} icon={Search} onClick={() => void searchCandidates()}>
+            <I18nText>搜索</I18nText>
           </Button>
         </div>
 
@@ -353,8 +343,6 @@ export function MetadataLookupModal({ book, currentResourceId, fixedScope = null
             {error || message}
           </div>
         ) : null}
-
-        {identity ? <MetadataIdentitySummary originalTitle={scope === 'resource' ? targetResource?.title ?? book.title : book.title} originalAuthor={book.author} identity={identity} query={query} /> : null}
 
         {selected?.sourceIssues?.some((issue) => issue.endsWith('_failed')) ? <p className="mx-5 mt-2 text-sm text-amber-700"><I18nText>来源查询或详情获取失败，已保留可用结果。</I18nText></p> : null}
         {selected?.sourceIssues?.includes('no_matching_entry') ? <p className="mx-5 mt-2 text-sm text-slate-600"><I18nText>未找到对应网站条目</I18nText></p> : null}

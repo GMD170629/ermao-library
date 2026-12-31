@@ -1,3 +1,5 @@
+import { readingLabels } from '../../types/book';
+
 export type SmartShelfCondition = {
   field: string;
   operator: string;
@@ -39,7 +41,7 @@ const operatorLabels: Record<string, string> = {
 };
 
 const valueLabels: Record<string, string> = {
-  UNREAD: '未开始', WANT: '未开始', READING: '进行中', FINISHED: '已完成',
+  ...readingLabels, WANT: readingLabels.UNREAD,
   PENDING: '待整理', FAILED: '失败'
 };
 

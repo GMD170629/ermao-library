@@ -1,4 +1,3 @@
-import type { MetadataIdentity } from '../model/book-contents';
 import type { ReaderType, ReadableResourceView, ResourceFormat, ResourceImportSummary, BookView } from '../../../types/book';
 import { withBasePath } from '../../../lib/base-path';
 import { updateBulkBookCovers, type BulkBookCoverResult } from '../../library/public';
@@ -362,11 +361,11 @@ export async function updateSourceNodePresentation(
   });
 }
 
-export async function searchSourceNodeMetadata(bookId: string, sourceNodeId: string, providerId: string, query: string, signal?: AbortSignal, manualQuery = false, selectedCandidate?: SourceNodeMetadataCandidate, target?: Readonly<{ scope: MetadataTargetScope; resourceId: string | null }>): Promise<Readonly<{ message: string | null; candidates: SourceNodeMetadataCandidate[]; identity: MetadataIdentity | null; selectedMetadata: SourceNodeMetadataCandidate | null; query: string; selectedId: string | null; preferLocalMetadata: boolean }>> {
+export async function searchSourceNodeMetadata(bookId: string, sourceNodeId: string, providerId: string, query: string, signal?: AbortSignal, selectedCandidate?: SourceNodeMetadataCandidate, target?: Readonly<{ scope: MetadataTargetScope; resourceId: string | null }>): Promise<Readonly<{ message: string | null; candidates: SourceNodeMetadataCandidate[]; selectedMetadata: SourceNodeMetadataCandidate | null; query: string; selectedId: string | null; preferLocalMetadata: boolean }>> {
   const data = record(await apiJson(`/api/books/${encodeURIComponent(bookId)}/source-nodes/${encodeURIComponent(sourceNodeId)}/metadata/search`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ providerId, query, manualQuery, ...target, ...(selectedCandidate ? { selectedCandidate } : {}) }),
+    body: JSON.stringify({ providerId, query, manualQuery: true, ...target, ...(selectedCandidate ? { selectedCandidate } : {}) }),
     signal
   }));
   const parseCandidate = (value: unknown): SourceNodeMetadataCandidate[] => {
@@ -398,15 +397,7 @@ export async function searchSourceNodeMetadata(bookId: string, sourceNodeId: str
   };
   const candidates = (Array.isArray(data.candidates) ? data.candidates : []).flatMap(parseCandidate);
   const selectedMetadata = data.selectedMetadata == null ? null : parseCandidate(data.selectedMetadata)[0] ?? null;
-  const rawIdentity = data.identity == null ? null : record(data.identity);
-  if (rawIdentity && (typeof rawIdentity.needsReview !== 'boolean' || typeof rawIdentity.reason !== 'string'
-    || (rawIdentity.title !== null && typeof rawIdentity.title !== 'string')
-    || (rawIdentity.author !== null && typeof rawIdentity.author !== 'string'))) throw new Error('元数据响应格式错误');
-  const identity = rawIdentity ? {
-    title: nullableString(rawIdentity.title), author: nullableString(rawIdentity.author),
-    needsReview: rawIdentity.needsReview === true, reason: stringValue(rawIdentity.reason)
-  } : null;
-  return { message: nullableString(data.message), candidates, identity, selectedMetadata,
+  return { message: nullableString(data.message), candidates, selectedMetadata,
     query: stringValue(data.query, query), selectedId: nullableString(data.selectedId),
     preferLocalMetadata: data.preferLocalMetadata !== false };
 

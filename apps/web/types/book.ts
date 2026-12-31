@@ -110,6 +110,16 @@ export type BookView = Readonly<{
   metadataOnlineState?: string | null;
 }>;
 
+export const readingLabels = { READING: '在读', UNREAD: '未读', FINISHED: '已读' } as const;
+export type BookReadingStatus = keyof typeof readingLabels;
+
+export function bookReadingStatus(book: Pick<BookView, 'completed' | 'resources'>): BookReadingStatus {
+  if (book.completed) return 'FINISHED';
+  return book.resources.some((resource) => !resource.hidden && resource.progress > 0)
+    ? 'READING'
+    : 'UNREAD';
+}
+
 export function allBookResources(book: BookView): ReadableResourceView[] {
   return book.resources;
 }

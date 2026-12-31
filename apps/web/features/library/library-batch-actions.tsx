@@ -54,7 +54,7 @@ type ContextPosition = { x: number; y: number };
 export const libraryBatchActions: ReadonlyArray<{ value: LibraryBatchAction; label: string; shortLabel: string; description: string; icon: LucideIcon }> = [
   { value: 'metadata', label: '批量更新元数据', shortLabel: '元数据', description: '作者、标签和系列', icon: Tags },
   { value: 'find_replace', label: '查找替换', shortLabel: '查找替换', description: '支持安全 Jinja 变量和递增序列', icon: Replace },
-  { value: 'shelves', label: '加入或移除书架', shortLabel: '书架', description: '管理普通书架中的批量归属', icon: LibraryBig },
+  { value: 'shelves', label: '加入或移除书架', shortLabel: '书架', description: '把选中的图书加入书架，或从书架移除', icon: LibraryBig },
   { value: 'reading_status', label: '设置阅读状态', shortLabel: '阅读状态', description: '清空进度或统一设为 100%', icon: BookCheck },
   { value: 'covers', label: '批量设置封面', shortLabel: '封面', description: '裁剪、重新生成、压缩或替换', icon: Images },
   { value: 'delete', label: '删除图书', shortLabel: '删除', description: '永久删除源文件和书库节点', icon: Trash2 }
@@ -491,14 +491,14 @@ export function LibraryBatchDialog({
           {action === 'shelves' ? (
             <div className="space-y-5">
               <div className="grid grid-cols-2 gap-3">
-                {([['ADD', '加入书架', '保留已有书架归属'], ['REMOVE', '移除书架', '只移除指定书架归属']] as const).map(([value, label, description]) => (
+                {([['ADD', '加入书架', '不会从其他书架移除'], ['REMOVE', '移除书架', '只从所选书架移除']] as const).map(([value, label, description]) => (
                   <button key={value} type="button" onClick={() => setMembership(value)} className={cn('rounded-2xl border p-4 text-left transition', membership === value ? 'border-[#EFAE9B] bg-[#FFF3EE] ring-2 ring-[#FFE2D8]' : 'border-black/[0.08] bg-white hover:bg-black/[0.02]')}>
                     <span className="flex items-center justify-between text-sm font-semibold text-[#37322F]">{i18nAttribute(label)}{membership === value ? <Check size={16} className="text-[#EF4D2F]" /> : null}</span>
                     <span className="mt-1.5 block text-xs leading-5 text-[#837C75]">{i18nAttribute(description)}</span>
                   </button>
                 ))}
               </div>
-              <label className="block text-sm font-medium text-[#4D4843]"><I18nText>目标书架</I18nText><Select value={shelfId} onChange={setShelfId} options={shelves.map((shelf) => ({ value: shelf.id, label: shelf.name, translate: false }))} placeholder={shelvesLoading ? i18nAttribute("正在读取书架…") : shelves.length ? i18nAttribute("请选择普通书架") : i18nAttribute("暂无普通书架")} disabled={shelvesLoading || shelves.length === 0} className="mt-2 w-full" menuWidth={420} ariaLabel={i18nAttribute("目标书架")} />
+              <label className="block text-sm font-medium text-[#4D4843]"><I18nText>选择书架</I18nText><Select value={shelfId} onChange={setShelfId} options={shelves.map((shelf) => ({ value: shelf.id, label: shelf.name, translate: false }))} placeholder={shelvesLoading ? i18nAttribute("正在读取书架…") : shelves.length ? i18nAttribute("请选择普通书架") : i18nAttribute("暂无普通书架")} disabled={shelvesLoading || shelves.length === 0} className="mt-2 w-full" menuWidth={420} ariaLabel={i18nAttribute("选择书架")} />
               </label>
               {shelves.length === 0 && !shelvesLoading ? <div className="rounded-xl bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800"><I18nText>当前没有普通书架。请先在书架管理中创建普通书架，智能书架会按规则自动更新，不能手动加入。</I18nText></div> : null}
             </div>

@@ -2,12 +2,12 @@
 
 import type { LucideIcon } from 'lucide-react';
 import { ChevronRight } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from './cn';
 
 export type ContextMenuPosition = Readonly<{ x: number; y: number }>;
-export type ContextActionMenuWidth = 'default' | 'compact';
+export type ContextActionMenuWidth = 'default' | 'compact' | 'auto';
 export type ContextActionMenuHorizontalAlign = 'start' | 'center' | 'end';
 
 export type ContextActionMenuItem<Action extends string> = Readonly<{
@@ -20,6 +20,11 @@ export type ContextActionMenuItem<Action extends string> = Readonly<{
   separatorBefore?: boolean;
   submenu?: readonly ContextActionMenuItem<Action>[];
 }>;
+
+function menuLeft(x: number, width: number, align: ContextActionMenuHorizontalAlign) {
+  const offset = align === 'center' ? width / 2 : align === 'end' ? width : 0;
+  return Math.max(12, Math.min(x - offset, window.innerWidth - width - 12));
+}
 
 export function ContextActionMenu<Action extends string>({
   position,
@@ -48,6 +53,20 @@ export function ContextActionMenu<Action extends string>({
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [openSubmenuAction, setOpenSubmenuAction] = useState<Action | null>(null);
+
+  const autoSize = width === 'auto';
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!autoSize || !position || !menu) return;
+    // Measure the untransformed menu before the first animation frame.
+    const left = menuLeft(position.x, menu.offsetWidth, horizontalAlign);
+    const bottomLimit = window.innerHeight - menu.offsetHeight - 12;
+    const above = (returnFocusTo?.getBoundingClientRect().top ?? position.y) - menu.offsetHeight - 6;
+    const top = Math.max(12, position.y > bottomLimit && above >= 12 ? above : Math.min(position.y, bottomLimit));
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+    menu.style.transformOrigin = (position.x - left) + 'px ' + Math.min(menu.offsetHeight, Math.max(0, position.y - top)) + 'px';
+  }, [autoSize, horizontalAlign, items, position, returnFocusTo]);
 
   useEffect(() => {
     if (!position) return;
@@ -82,7 +101,8 @@ export function ContextActionMenu<Action extends string>({
         buttons[nextIndex]?.focus();
       }
     }
-    function closeOnViewportChange() {
+    function closeOnViewportChange(event: Event) {
+      if (event.type === 'scroll' && event.target instanceof Node && menuRef.current?.contains(event.target)) return;
       onClose();
     }
     document.addEventListener('mousedown', closeOnPointer);
@@ -105,12 +125,7 @@ export function ContextActionMenu<Action extends string>({
   if (!position || typeof document === 'undefined') return null;
   const menuWidth = width === 'compact' ? 252 : 316;
   const estimatedHeight = Math.min(window.innerHeight - 24, 88 + items.length * 58 + (footer ? 48 : 0));
-  const requestedLeft = horizontalAlign === 'center'
-    ? position.x - menuWidth / 2
-    : horizontalAlign === 'end'
-      ? position.x - menuWidth
-      : position.x;
-  const left = Math.max(12, Math.min(requestedLeft, window.innerWidth - menuWidth - 12));
+  const left = menuLeft(position.x, menuWidth, horizontalAlign);
   const top = Math.max(12, Math.min(position.y, window.innerHeight - estimatedHeight - 12));
 
   return createPortal(
@@ -118,10 +133,10 @@ export function ContextActionMenu<Action extends string>({
       ref={menuRef}
       role="menu"
       aria-label={ariaLabel}
-      style={{ left, top, width: menuWidth, maxHeight: 'calc(100vh - 24px)' }}
-      className="fixed z-[130] rounded-2xl border border-black/[0.1] bg-[#FFFEFC] p-2 shadow-[0_22px_70px_rgba(47,37,31,0.24)]"
+      style={autoSize ? { width: 'max-content', maxWidth: 'min(20rem, 100vw - 24px)', maxHeight: 'calc(100dvh - 24px)' } : { left, top, width: menuWidth, maxHeight: 'calc(100vh - 24px)' }}
+      className={cn(autoSize && 'context-action-menu-auto overflow-y-auto overscroll-contain', 'fixed z-[130] rounded-2xl border border-black/[0.1] bg-[#FFFEFC] p-2 shadow-[0_22px_70px_rgba(47,37,31,0.24)]')}
     >
-      <div className="flex items-center justify-between gap-3 px-3 pb-2 pt-1.5">
+      <div className={cn('flex items-center justify-between gap-3 px-3 pb-2 pt-1.5', autoSize && '[contain:inline-size]')}>
         <span className="truncate text-xs font-semibold text-[#625C56]">{title}</span>
         {badge ? <span className="shrink-0 rounded-full bg-[#FFF0EA] px-2 py-1 text-[11px] font-medium text-[#D7462B]">{badge}</span> : null}
       </div>
@@ -141,7 +156,8 @@ export function ContextActionMenu<Action extends string>({
               aria-expanded={item.submenu ? submenuOpen : undefined}
               onClick={() => item.submenu ? setOpenSubmenuAction(item.action) : onSelect(item.action)}
               className={cn(
-                'group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition disabled:cursor-not-allowed disabled:opacity-40',
+                'group flex w-full items-center gap-3 rounded-xl px-3 text-left outline-none transition disabled:cursor-not-allowed disabled:opacity-40',
+                autoSize ? 'py-1.5' : 'py-2.5',
                 item.destructive ? 'hover:bg-red-50 focus-visible:bg-red-50' : 'hover:bg-[#FFF2ED] focus-visible:bg-[#FFF2ED]'
               )}
             >
@@ -151,9 +167,9 @@ export function ContextActionMenu<Action extends string>({
               )}>
                 <Icon size={16} />
               </span>
-              <span className="min-w-0 flex-1">
+              <span className={autoSize ? 'min-w-0 flex-auto break-words' : 'min-w-0 flex-1'}>
                 <span className={cn('block text-sm font-medium leading-5', item.destructive ? 'text-red-700' : 'text-[#302C29]')}>{item.label}</span>
-                {item.description ? <span className="block truncate text-[11px] leading-4 text-[#8B847D]">{item.description}</span> : null}
+                {item.description ? <span className={cn('block text-[11px] leading-4 text-[#8B847D]', !autoSize && 'truncate')}>{item.description}</span> : null}
               </span>
               {item.submenu ? <ChevronRight size={15} className="ml-auto shrink-0 text-[#948D86]" /> : null}
             </button>

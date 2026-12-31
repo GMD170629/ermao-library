@@ -220,9 +220,9 @@ FILTER_FIELD_DEFINITIONS = (
 
 STATIC_OPTIONS: dict[str, tuple[LibraryFilterOption, ...]] = {
     "readingStatuses": (
-        LibraryFilterOption("UNREAD", "未开始"),
-        LibraryFilterOption("READING", "进行中"),
-        LibraryFilterOption("FINISHED", "已完成"),
+        LibraryFilterOption("UNREAD", "未读"),
+        LibraryFilterOption("READING", "在读"),
+        LibraryFilterOption("FINISHED", "已读"),
     ),
 }
 

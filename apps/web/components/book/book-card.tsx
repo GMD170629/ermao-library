@@ -1,19 +1,14 @@
 'use client';
 
-import { authorDisplayLabel } from '@/types/book';
+import { authorDisplayLabel, readingLabels } from '@/types/book';
 
 import { Check } from 'lucide-react';
 import type { KeyboardEvent } from 'react';
 import { Progress } from '../ui/progress';
 import { Cover } from './cover';
 import type { CoverBook } from './cover';
-import { allBookResources, resourceById, type BookView } from '../../types/book';
+import { bookReadingStatus, resourceById, type BookView } from '../../types/book';
 import { useI18n as useAttributeI18n } from '@/i18n/provider';
-
-function consumptionStatusLabel(status: string | undefined) {
-  const normalized = status === 'FINISHED' ? 'FINISHED' : status === 'READING' ? 'READING' : 'UNREAD';
-  return normalized === 'FINISHED' ? '已完成' : normalized === 'READING' ? '进行中' : '未开始';
-}
 
 export function BookCard({
   book,
@@ -36,7 +31,7 @@ export function BookCard({
   const authorLabel = authorDisplayLabel(book.author);
   const continueResource = resourceById(book, book.continueResourceId);
   const hasProgress = Boolean(continueResource && continueResource.progress > 0 && continueResource.progress < 100);
-  const readingLabel = consumptionStatusLabel(book.completed ? 'FINISHED' : allBookResources(book).some((resource) => resource.progress > 0) ? 'READING' : 'UNREAD');
+  const readingLabel = i18nAttribute(readingLabels[bookReadingStatus(book)]);
 
   function openBook(event: KeyboardEvent<HTMLDivElement>) {
     if (event.target !== event.currentTarget || !onClick || (event.key !== 'Enter' && event.key !== ' ')) return;
@@ -80,9 +75,9 @@ export function BookCard({
             <Progress value={continueResource.progress} className="h-1 flex-1 bg-[#E4E0DC]" />
             <span className="shrink-0 text-[11px] tabular-nums text-[#77716B]">{Math.round(continueResource.progress)}%</span>
           </div>
-        ) : readingLabel ? (
+        ) : (
           <div className="mt-1 text-xs text-[#8B857F]">{readingLabel}</div>
-        ) : null}
+        )}
       </div>
     </div>
   );

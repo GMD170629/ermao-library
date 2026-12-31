@@ -2,7 +2,7 @@
 
 import { ReadAloudButton } from './ui/read-aloud-button';
 
-import { authorDisplayLabel } from '@/types/book';
+import { authorDisplayLabel, readingLabels } from '@/types/book';
 
 import { chapterPresentationSortOrder } from './chapter-reading-state';
 
@@ -505,6 +505,7 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
       target: { id: book.id, title: book.title, status: bookStatus },
       position: { x: bounds.left + bounds.width / 2, y: bounds.bottom + 6 },
       horizontalAlign: 'center',
+      width: 'auto',
       anchor,
       book
     });
@@ -642,7 +643,7 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
       <div className="grid gap-6 lg:grid-cols-[150px_minmax(0,1fr)_230px]">
         <Cover book={book} className="mx-auto aspect-[2/3] w-24 max-w-[150px] rounded-xl shadow-md sm:w-[150px] lg:mx-0" size="small" priority />
         <div className="flex min-w-0 flex-col py-1">
-          {book.completed ? <span className="inline-flex w-fit items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700"><CheckCircle2 size={14} /><I18nText>已完成</I18nText></span> : null}
+          {book.completed ? <span className="inline-flex w-fit items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700"><CheckCircle2 size={14} />{t(readingLabels.FINISHED)}</span> : null}
           <h1 data-i18n-skip className="mt-2 line-clamp-2 text-3xl font-semibold leading-[1.15] tracking-tight text-[var(--visual-color-app-text-primary)] sm:text-[34px]">{book.title}</h1>
           {requestedResource?.subtitle && <p data-i18n-skip className="mt-1 text-lg text-[var(--visual-color-app-text-secondary)]">{requestedResource.subtitle}</p>}
           {requestedResource && (requestedResource.publisher || requestedResource.publishedAt) && (
@@ -703,7 +704,7 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
           {bookResumeResource?.readerType === 'reflowable' && bookResumeResource.readable && !requestedResource ? <ReadAloudButton resourceId={bookResumeResource.id} /> : null}
           </div>
           <div className="flex w-full gap-2">
-            {bookCopy ? <Select value={bookStatus} options={[{ value: 'READING', label: '在读', disabled: bookStatus !== 'READING' }, { value: 'UNREAD', label: '未读' }, { value: 'FINISHED', label: '已读' }]} onChange={(status) => void changeReadingStatus(status)} ariaLabel={t('图书阅读状态')} disabled={readingStatusBusy} className="min-w-0 flex-1" /> : null}
+            {bookCopy ? <Select value={bookStatus} options={[{ value: 'READING', label: readingLabels.READING, disabled: bookStatus !== 'READING' }, { value: 'UNREAD', label: readingLabels.UNREAD }, { value: 'FINISHED', label: readingLabels.FINISHED }]} onChange={(status) => void changeReadingStatus(status)} ariaLabel={t('图书阅读状态')} disabled={readingStatusBusy} className="min-w-0 flex-1" /> : null}
             <button type="button" onClick={(event) => openBookMenu(event.currentTarget)} onContextMenu={(event) => { event.preventDefault(); openBookMenu(event.currentTarget); }} className="ml-auto flex h-11 w-12 shrink-0 items-center justify-center rounded-xl border border-[var(--visual-color-app-divider)] bg-[color:color-mix(in_srgb,var(--visual-color-app-surface-raised)_80%,transparent)] text-[var(--visual-color-app-text-secondary)] transition hover:bg-[var(--visual-color-app-surface-raised)] hover:text-[var(--visual-color-app-text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--visual-color-app-focus-ring)]" aria-label={t('管理图书 {value0}', { value0: book.title })} aria-haspopup="menu"><Ellipsis size={20} /></button>
           </div>
         </div>
@@ -751,6 +752,8 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
 
     {canManage && sourceNodeActionTarget ? <ContextActionMenu<SourceNodeActionId>
       position={sourceNodeMenuPosition}
+      horizontalAlign="end"
+      width="auto"
       ariaLabel={t('管理来源目录')}
       title={sourceNodeActionTarget.title}
       items={(Object.entries(SOURCE_NODE_ACTION_DETAILS) as Array<[SourceNodeActionId, (typeof SOURCE_NODE_ACTION_DETAILS)[SourceNodeActionId]]>).map(([action, details]) => ({
@@ -767,6 +770,8 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
 
     {resourceActionTarget ? <ContextActionMenu<ReadableResourceActionId>
       position={resourceMenuPosition}
+      horizontalAlign="end"
+      width="auto"
       ariaLabel={t('管理可读资源')}
       title={resourceActionTarget.title}
       items={readableResourceActionIds({ canManage, kindleSendAvailable: resources.find((resource) => resource.id === resourceActionTarget.resourceId)?.kindleSendAvailable === true }).map((action) => ({

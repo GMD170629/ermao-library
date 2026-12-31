@@ -71,6 +71,8 @@ test('a single readable resource opens its paginated detail by default and survi
   await expect(page).toHaveURL(/resourceId=resource-epub/);
   await expect(page).toHaveURL(/resourcePage=1/);
   await expect(page.getByRole('heading', { name: '章节', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^(朗读|打开阅读器)$/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^(开始阅读|继续阅读)$/ })).toBeVisible();
   const currentChapter = page.getByRole('button', { name: /^2 Chapter 2 (正在阅读|Reading)$/ });
   await expect(currentChapter).toBeVisible();
   await expect(page.getByRole('button', { name: /^1 Chapter 1 (已读|Read)$/ })).toContainText(/已读|Read/);
@@ -213,7 +215,7 @@ test('directory-anchored audiobook resources open directly without a folder dril
 });
 
 
-test('AI identity preview applies corrections and reloads book detail', async ({ page }) => {
+test('manual lookup applies selected corrections without the AI analysis panel', async ({ page }) => {
   let saved = false;
   let detailReads = 0;
   await page.route(/\/api\/books\/book-1(?:\?|$)/, async (route) => {
@@ -245,8 +247,9 @@ test('AI identity preview applies corrections and reloads book detail', async ({
   await page.getByRole('menuitem', { name: '识别', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '元数据识别', exact: true });
   await dialog.getByRole('button', { name: '搜索', exact: true }).click();
-  await expect(dialog.getByText('活着 完整版 → 活着', { exact: true })).toBeVisible();
-  await expect(dialog.getByText('鲁迅 → 余华', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('checkbox', { name: /作者.*鲁迅.*余华/ })).toBeChecked();
+  await expect(dialog.getByText('AI 标题作者分析')).toHaveCount(0);
+  await expect(dialog.getByRole('textbox')).toHaveValue('活着 完整版');
   const readsBeforeSave = detailReads;
   await dialog.getByRole('button', { name: '应用所选字段' }).click();
   await expect(dialog).toHaveCount(0);
@@ -257,7 +260,7 @@ test('AI identity preview applies corrections and reloads book detail', async ({
 });
 
 
-test('AI identity preview respects a subsequent manual query', async ({ page, isMobile }) => {
+test('manual lookup uses the displayed query for initial search and edits', async ({ page, isMobile }) => {
   await page.route(/\/api\/books\/book-1(?:\?|$)/, (route) => route.fulfill({ json: { ok: true, data: { book: {
     id: 'book-1', sourceNodeId: 'book-node', title: '甲书 完整版', author: '旧作者', resources: [epubResource]
   } } } }));
@@ -280,16 +283,16 @@ test('AI identity preview respects a subsequent manual query', async ({ page, is
   await page.getByRole('menuitem', { name: '识别', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '元数据识别', exact: true });
   await dialog.getByRole('button', { name: '搜索', exact: true }).click();
-  await expect(dialog.getByText('甲书 完整版 → 甲书', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /甲书 完整版.*作者乙.*douban/ })).toBeVisible();
   const query = dialog.getByRole('textbox');
-  await expect(query).toHaveValue('甲书');
+  await expect(query).toHaveValue('甲书 完整版');
   await query.fill('乙书');
   await dialog.getByRole('button', { name: '搜索', exact: true }).click();
   await expect(dialog.getByRole('checkbox', { name: isMobile ? '作者 当前值 旧作者 候选值 作者乙' : '作者 旧作者 作者乙', exact: true })).toBeVisible();
   await expect(query).toHaveValue('乙书');
   await expect(dialog.getByText('甲书 完整版 → 甲书', { exact: true })).toHaveCount(0);
   expect(searches).toEqual([
-    { providerId: 'douban', query: '甲书 完整版', manualQuery: false, scope: 'book', resourceId: null },
+    { providerId: 'douban', query: '甲书 完整版', manualQuery: true, scope: 'book', resourceId: null },
     { providerId: 'douban', query: '乙书', manualQuery: true, scope: 'book', resourceId: null }
   ]);
 });
@@ -339,9 +342,9 @@ test('AI semantic match applies source metadata and allows changing the record',
   await page.getByRole('menuitem', { name: '识别', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '元数据识别', exact: true });
   await dialog.getByRole('button', { name: '搜索', exact: true }).click();
-  await expect(dialog.getByText('名称写法不同，确认同一作品', { exact: true })).toBeVisible();
   const primaryButton = dialog.getByRole('button', { name: /海辺のカフカ.*村上春樹.*bangumi/ });
   await expect(primaryButton).toBeVisible();
+  await expect(dialog.getByText('名称写法不同，确认同一作品', { exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: /其他作品.*其他作者.*douban/ }).click();
   await expect(dialog.getByRole('checkbox', { name: isMobile ? '作者 当前值 错误作者 候选值 其他作者' : '作者 错误作者 其他作者', exact: true })).toBeChecked();
   await expect(dialog.getByRole('checkbox', { name: isMobile ? '简介 当前值 未填写 候选值 其他条目详情简介' : '简介 未填写 其他条目详情简介', exact: true })).toBeChecked();

@@ -440,8 +440,8 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-async function openDetailResource(page: Page, action: '打开阅读器' | '打开播放器'): Promise<void> {
-  const open = page.getByRole('button', { name: action, exact: true }).first();
+async function openDetailResource(page: Page, action: '阅读' | '打开播放器'): Promise<void> {
+  const open = page.getByRole('button', { name: action === '阅读' ? /^(开始阅读|继续阅读)$/ : action, exact: true }).first();
   const resources = page.getByRole('button', { name: /^可读资源 1/ }).first();
   await expect(open.or(resources).first()).toBeVisible();
   if (!await open.isVisible()) await resources.click();
@@ -951,7 +951,7 @@ test(`release live fresh install resumes EPUB and ${requestedAudioMime} through 
     await page.screenshot({ path: resolve(manifest.artifactDir, 'screenshots/04-epub-detail.png') });
     screenshots.push('screenshots/04-epub-detail.png');
 
-    await openDetailResource(page, '打开阅读器');
+    await openDetailResource(page, '阅读');
     const frame = await visibleReaderFrame(page);
     await expect(frame.contentFrame().getByText('第一章 开始阅读')).toBeVisible();
     await page.screenshot({ path: resolve(manifest.artifactDir, 'screenshots/05-epub-reader-start.png') });
@@ -1000,7 +1000,7 @@ test(`release live fresh install resumes EPUB and ${requestedAudioMime} through 
     const confirmedBootstrapSnapshot = record(bootstrapSnapshot);
     expect(confirmedBootstrapSnapshot.schemaVersion).toBe(5);
 
-    await openDetailResource(page, '打开阅读器');
+    await openDetailResource(page, '阅读');
     const reopenedFrame = await visibleReaderFrame(page);
     await expect(reopenedFrame.contentFrame().getByText('第二章 翻页验证')).toBeVisible();
     await page.screenshot({ path: resolve(manifest.artifactDir, 'screenshots/07-epub-reopened-chapter2.png') });
@@ -1301,7 +1301,7 @@ test('release live EPUB preserves offline pending across page rebuild and confir
     progressPath = `/api/reader/v5/resources/${encodeURIComponent(epub.resourceId)}/progress`;
     expect(responseData(await requestJson(page, webOrigin, progressPath, apiResponses), progressPath).progressSnapshot).toBeNull();
     await page.goto(`${webOrigin}/books/${encodeURIComponent(epub.bookId)}?resourceId=${encodeURIComponent(epub.resourceId)}`, { waitUntil: 'domcontentloaded' });
-    await openDetailResource(page, '打开阅读器');
+    await openDetailResource(page, '阅读');
     const firstFrame = await visibleReaderFrame(page);
     await expect(firstFrame.contentFrame().getByRole('heading', { name: '第一章 开始阅读', exact: true })).toBeVisible();
     await expect.poll(async () => {

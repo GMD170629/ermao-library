@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import {
   ContextActionMenu,
   type ContextActionMenuHorizontalAlign,
+  type ContextActionMenuWidth,
   type ContextMenuPosition
 } from '../../../components/ui/context-action-menu';
 import { useToast } from '../../../components/ui/feedback';
@@ -45,6 +46,7 @@ export type BookActionMenuRequest = Readonly<{
   target: BookActionTarget;
   position: ContextMenuPosition;
   horizontalAlign?: ContextActionMenuHorizontalAlign;
+  width?: ContextActionMenuWidth;
   anchor: HTMLElement | null;
   book?: BookView;
 }>;
@@ -234,7 +236,7 @@ export function BookActionController({
       ariaLabel={t('管理图书')}
       title={request.target.title}
       items={menuItems}
-      width="compact"
+      width={request.width ?? 'compact'}
       horizontalAlign={request.horizontalAlign}
       returnFocusTo={request.anchor}
       onClose={onRequestClose}
