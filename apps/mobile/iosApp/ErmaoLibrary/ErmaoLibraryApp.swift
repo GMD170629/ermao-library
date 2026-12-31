@@ -5,6 +5,7 @@ import UIKit
 @main
 @MainActor
 struct ErmaoLibraryApp: App {
+    @UIApplicationDelegateAdaptor(UpdateAppDelegate.self) private var updateDelegate
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var sessionStore: SessionStore

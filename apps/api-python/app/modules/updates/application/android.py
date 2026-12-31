@@ -59,24 +59,29 @@ class AndroidUpdates:
         if version == "latest":
             raise UpdateError("ANDROID_RELEASE_UNAVAILABLE")
         release = self.release(actor_id, version)
-        return release.artifact(part).size, self._verified(release, part)
-
-    def _verified(self, release: AndroidRelease, part: AndroidPart) -> Iterator[bytes]:
         artifact = release.artifact(part)
-        digest = sha256()
-        total = 0
-        # Hold the last chunk until both length and digest match. A transfer
-        # failure must never look like a complete HTTP 200 with Content-Length.
-        last = b""
-        for chunk in self.source.android_chunks(release, part):
-            total += len(chunk)
-            if total > artifact.size:
-                raise UpdateError("SIZE_LIMIT")
-            digest.update(chunk)
-            if total < artifact.size:
-                yield chunk
-            else:
-                last = chunk
-        if total != artifact.size or digest.hexdigest() != artifact.sha256:
-            raise UpdateError("CHECKSUM_MISMATCH")
-        yield last
+        return artifact.size, verified_chunks(
+            artifact, self.source.android_chunks(release, part)
+        )
+
+
+def verified_chunks(
+    artifact: AndroidArtifact, chunks: Iterator[bytes]
+) -> Iterator[bytes]:
+    digest = sha256()
+    total = 0
+    # Hold the last chunk until both length and digest match. A transfer
+    # failure must never look like a complete HTTP 200 with Content-Length.
+    last = b""
+    for chunk in chunks:
+        total += len(chunk)
+        if total > artifact.size:
+            raise UpdateError("SIZE_LIMIT")
+        digest.update(chunk)
+        if total < artifact.size:
+            yield chunk
+        else:
+            last = chunk
+    if total != artifact.size or digest.hexdigest() != artifact.sha256:
+        raise UpdateError("CHECKSUM_MISMATCH")
+    yield last

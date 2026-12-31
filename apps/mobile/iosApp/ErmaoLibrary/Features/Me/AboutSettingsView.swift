@@ -11,6 +11,7 @@ struct AboutSettingsView: View {
                 SettingsValueRow("settings.about.version", value: viewModel.snapshot.app.version)
                 SettingsValueRow("settings.about.build", value: viewModel.snapshot.app.build)
             }
+            UpdateSettingsSection()
 
             SettingsSection("settings.about.server.section") {
                 SettingsValueRow("settings.about.serverName", value: viewModel.snapshot.server.displayName)

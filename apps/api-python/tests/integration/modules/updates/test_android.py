@@ -87,6 +87,9 @@ def test_member_downloads_only_published_parts_via_update_transport(
     ):
         result = client.get(f"{root}/2.0.0/{part}")
         assert result.content == b"abcdef"
+        assert (
+            result.headers["content-type"] == "application/vnd.android.package-archive"
+        )
         assert result.headers["content-length"] == "6"
         assert packages.calls[-1] == (
             f"{ASSET_ROOT}v2.0.0/ermao-library-v2.0.0-android{suffix}.apk",

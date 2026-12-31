@@ -160,7 +160,14 @@ class ApiClient internal constructor(
         }
     }
 
-    suspend fun <T> execute(request: ApiRequest<T>): ApiResult<T> {
+    suspend fun <T> execute(request: ApiRequest<T>): ApiResult<T> =
+        checkNotNull(execute(request, optionalEndpoint = false))
+
+    /** An older server returns a plain HTTP 404 before the API envelope is installed. */
+    internal suspend fun <T> executeIfPresent(request: ApiRequest<T>): ApiResult<T>? =
+        execute(request, optionalEndpoint = true)
+
+    private suspend fun <T> execute(request: ApiRequest<T>, optionalEndpoint: Boolean): ApiResult<T>? {
         try {
             require(request.apiPath.startsWith("/api/")) { "API path must start with /api/" }
             var requestUrl = buildRequestUrl(request.apiPath, request.queryParameters)
@@ -238,6 +245,7 @@ class ApiClient internal constructor(
                 requestUrl = targetUrl
                 continue
             }
+            if (optionalEndpoint && exchange.status == 404) return null
             return decoder.decode(
                 statusCode = exchange.status,
                 body = exchange.body ?: return redirectFailure("JSON_RESPONSE_LIMIT_OR_LENGTH_INVALID"),

@@ -3,6 +3,7 @@ package com.ermao.library.shared.bootstrap
 import com.ermao.library.shared.core.network.ApiClientFactory
 import com.ermao.library.shared.core.network.SecureCookiePayloadStore
 import com.ermao.library.shared.core.network.SerializedCookieVault
+import com.ermao.library.shared.modules.updates.IosPackageClient
 import com.ermao.library.shared.modules.auth.MobileRuntimeBridge
 import com.ermao.library.shared.modules.auth.application.DefaultMobileRuntime
 import com.ermao.library.shared.modules.auth.application.DefaultMobileRuntimeBridge
@@ -61,6 +62,13 @@ fun createIosMobileRuntimeBridge(
         ),
     )
 }
+
+fun createIosPackageClient(
+    cookieStore: SecureCookiePayloadStore,
+    profile: ServerProfile,
+): IosPackageClient = IosPackageClient(
+    ApiClientFactory(SerializedCookieVault(cookieStore)).create(profile),
+)
 
 /** Independent content composition; it shares the persisted authenticated Cookie vault. */
 fun createIosContentRepository(

@@ -45,6 +45,11 @@
 		B00200000000000000000002 /* MobileRuntimeClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00200000000000000000002 /* MobileRuntimeClient.swift */; };
 		B00300000000000000000003 /* SessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00300000000000000000003 /* SessionStore.swift */; };
 		B00400000000000000000004 /* PreviewMobileRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00400000000000000000004 /* PreviewMobileRuntime.swift */; };
+		BD073B0F246E4DBB9011C000 /* UpdateArchives.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5073B0F246E4DBB9011C000 /* UpdateArchives.swift */; };
+		BD073B0F246E4DBB9011C001 /* UpdateSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5073B0F246E4DBB9011C001 /* UpdateSession.swift */; };
+		BD073B0F246E4DBB9011C002 /* AppUpdateStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5073B0F246E4DBB9011C002 /* AppUpdateStore.swift */; };
+		BD073B0F246E4DBB9011C003 /* UpdateViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5073B0F246E4DBB9011C003 /* UpdateViews.swift */; };
+		BD073B0F246E4DBB9011C004 /* UpdateArchivesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5073B0F246E4DBB9011C004 /* UpdateArchivesTests.swift */; };
 		B00500000000000000000005 /* AppRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00500000000000000000005 /* AppRootView.swift */; };
 		B00600000000000000000006 /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00600000000000000000006 /* AppTheme.swift */; };
 		B00700000000000000000007 /* BrandedControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00700000000000000000007 /* BrandedControls.swift */; };
@@ -292,6 +297,11 @@
 		F00200000000000000000002 /* MobileRuntimeClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileRuntimeClient.swift; sourceTree = "<group>"; };
 		F00300000000000000000003 /* SessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionStore.swift; sourceTree = "<group>"; };
 		F00400000000000000000004 /* PreviewMobileRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewMobileRuntime.swift; sourceTree = "<group>"; };
+		C5073B0F246E4DBB9011C000 /* UpdateArchives.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateArchives.swift; sourceTree = "<group>"; };
+		C5073B0F246E4DBB9011C001 /* UpdateSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateSession.swift; sourceTree = "<group>"; };
+		C5073B0F246E4DBB9011C002 /* AppUpdateStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdateStore.swift; sourceTree = "<group>"; };
+		C5073B0F246E4DBB9011C003 /* UpdateViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateViews.swift; sourceTree = "<group>"; };
+		C5073B0F246E4DBB9011C004 /* UpdateArchivesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateArchivesTests.swift; sourceTree = "<group>"; };
 		F00500000000000000000005 /* AppRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRootView.swift; sourceTree = "<group>"; };
 		F00600000000000000000006 /* AppTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTheme.swift; sourceTree = "<group>"; };
 		F00700000000000000000007 /* BrandedControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrandedControls.swift; sourceTree = "<group>"; };
@@ -588,6 +598,7 @@
 				F19800000000000000000198 /* reader-pages.cbr */,
 				F19900000000000000000199 /* reader-pages.rar */,
 				F18700000000000000000187 /* PdfReaderTests.swift */,
+				C5073B0F246E4DBB9011C004 /* UpdateArchivesTests.swift */,
 				E13800000000000000000138 /* DownloadStoreTests.swift */,
 				E13900000000000000000139 /* DownloadManagementAdapterTests.swift */,
 				F09000000000000000000090 /* 01-basic-mobi6.mobi */,
@@ -666,6 +677,7 @@
 				G11300000000000000000113 /* Server */,
 				G11400000000000000000114 /* Auth */,
 				G11700000000000000000117 /* Shell */,
+				CD073B0F246E4DBB9011C007 /* Updates */,
 				G11800000000000000000118 /* Home */,
 				G11900000000000000000119 /* Library */,
 				C2A100000000000000000000 /* Shelves */,
@@ -733,6 +745,17 @@
 				F01400000000000000000014 /* MainTabView.swift */,
 			);
 			path = Shell;
+			sourceTree = "<group>";
+		};
+		CD073B0F246E4DBB9011C007 /* Updates */ = {
+			isa = PBXGroup;
+			children = (
+				C5073B0F246E4DBB9011C000 /* UpdateArchives.swift */,
+				C5073B0F246E4DBB9011C001 /* UpdateSession.swift */,
+				C5073B0F246E4DBB9011C002 /* AppUpdateStore.swift */,
+				C5073B0F246E4DBB9011C003 /* UpdateViews.swift */,
+			);
+			path = Updates;
 			sourceTree = "<group>";
 		};
 		G11800000000000000000118 /* Home */ = {
@@ -1145,6 +1168,10 @@
 				B00200000000000000000002 /* MobileRuntimeClient.swift in Sources */,
 				B00300000000000000000003 /* SessionStore.swift in Sources */,
 				B00400000000000000000004 /* PreviewMobileRuntime.swift in Sources */,
+				BD073B0F246E4DBB9011C000 /* UpdateArchives.swift in Sources */,
+				BD073B0F246E4DBB9011C001 /* UpdateSession.swift in Sources */,
+				BD073B0F246E4DBB9011C002 /* AppUpdateStore.swift in Sources */,
+				BD073B0F246E4DBB9011C003 /* UpdateViews.swift in Sources */,
 				B00500000000000000000005 /* AppRootView.swift in Sources */,
 				B00600000000000000000006 /* AppTheme.swift in Sources */,
 				B00700000000000000000007 /* BrandedControls.swift in Sources */,
@@ -1308,6 +1335,7 @@
 				B16000000000000000000160 /* MobiPublicationFactoryTests.swift in Sources */,
 				B18300000000000000000183 /* CbzPublicationTests.swift in Sources */,
 				B18700000000000000000187 /* PdfReaderTests.swift in Sources */,
+				BD073B0F246E4DBB9011C004 /* UpdateArchivesTests.swift in Sources */,
 				A13800000000000000000138 /* DownloadStoreTests.swift in Sources */,
 				A13900000000000000000139 /* DownloadManagementAdapterTests.swift in Sources */,
 			);

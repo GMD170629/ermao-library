@@ -14,6 +14,7 @@ struct AppRootView: View {
     let settingsClientOverride: (any SettingsClient)?
     let readerComposition: IosReaderComposition?
     @StateObject private var feedbackPresenter = OperationFeedbackPresenter()
+    @State private var showUpdate = false
 
     init(
         store: SessionStore,
@@ -43,7 +44,7 @@ struct AppRootView: View {
 
     var body: some View {
         AudioApplicationHost(
-            runtime: audioRuntime, context: audioContentContext,
+            runtime: audioRuntime, context: authenticatedContext,
             client: contentClient, cache: coverCache
         ) {
             rootContent
@@ -54,6 +55,21 @@ struct AppRootView: View {
             .environment(\.locale, activeLocale)
             .tint(AppTheme.app.actionAccent)
             .appCanvas()
+            .onChange(of: authenticatedContext, initial: true) { _, context in
+                AppUpdateStore.shared.bind(context)
+                if context != nil && AppUpdateStore.shared.openFromNotification {
+                    showUpdate = true
+                }
+                if context == nil { showUpdate = false }
+            }
+            .onReceive(AppUpdateStore.shared.$openFromNotification) { requested in
+                if requested && authenticatedContext != nil {
+                    showUpdate = true
+                }
+            }
+            .sheet(isPresented: $showUpdate, onDismiss: {
+                AppUpdateStore.shared.openFromNotification = false
+            }) { UpdateNotificationView() }
             .alert(
                 infrastructureErrorTitle,
                 isPresented: Binding(
@@ -193,7 +209,7 @@ struct AppRootView: View {
         )
     }
 
-    private var audioContentContext: ContentRequestContext? {
+    private var authenticatedContext: ContentRequestContext? {
         guard let session = audioSessionContext else { return nil }
         return ContentRequestContext(
             profileID: session.profile.id,

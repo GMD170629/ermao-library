@@ -1,12 +1,16 @@
+export function androidFiles(tag, code) {
+  const prefix = `ermao-library-${tag}-android`;
+  return { base: `${prefix}.apk`, ocr: `${prefix}-ocr-${code}.apk`, translate: `${prefix}-translate-${code}.apk` };
+}
+
 // Old releases with just the original APK cannot provide on-demand components.
 export function androidPackages(tag, names) {
   const prefix = `ermao-library-${tag}-android`;
-  const base = `${prefix}.apk`;
   const parts = names.filter(name => name.startsWith(`${prefix}-`) && name.endsWith('.apk'));
   if (!parts.length) return null;
   const code = parts[0].slice(prefix.length).match(/^-(?:ocr|translate)-([1-9]\d{0,9})\.apk$/)?.[1];
   if (!code || +code > 2100000000) throw Error('Invalid Android component version');
-  const files = { base, ocr: `${prefix}-ocr-${code}.apk`, translate: `${prefix}-translate-${code}.apk` };
+  const files = androidFiles(tag, code);
   if (parts.length !== 2 || !Object.values(files).every(name => names.includes(name))) {
     throw Error('Incomplete Android component set');
   }

@@ -22,7 +22,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -40,48 +39,6 @@ import com.ermao.library.ui.components.WarmSettingsSheet
 import kotlinx.coroutines.CancellationException
 
 @Composable
-internal fun AndroidUpdateRow() {
-    val app = LocalContext.current.applicationContext as? ErmaoLibraryApplication ?: return
-    if (!app.packageUpdates.installer.managed) return
-    val chinese = LocalConfiguration.current.locales[0].language == "zh"
-    var attempt by remember { mutableIntStateOf(0) }
-    var offer by remember { mutableStateOf<Offer?>(null) }
-    var show by remember { mutableStateOf(false) }
-    var checking by remember { mutableStateOf(true) }
-    var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(chinese, attempt) {
-        checking = true
-        failed = false
-        offer = null
-        try {
-            offer = app.packageUpdates.latest(chinese)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            failed = true
-        } finally {
-            checking = false
-        }
-    }
-    WarmSettingsDivider(afterIcon = true)
-    WarmSettingsNavigationRow(
-        title = offer?.let { stringResource(R.string.packages_available, it.release.version) }
-            ?: stringResource(R.string.packages_check),
-        summary = when {
-            checking -> stringResource(R.string.packages_checking)
-            failed -> stringResource(R.string.packages_failed)
-            offer == null -> stringResource(R.string.packages_latest)
-            else -> Formatter.formatFileSize(LocalContext.current, requireNotNull(offer).bytes)
-        },
-        icon = if (offer == null) Icons.Outlined.Refresh else Icons.Outlined.Download,
-        enabled = !checking,
-        modifier = Modifier.testTag("android-update-check"),
-        onClick = { if (offer == null) attempt++ else show = true },
-    )
-    if (show) offer?.let { InstallationSheet(AndroidPart.Base, it) { show = false } }
-}
-
-@Composable
 internal fun ReaderComponentsRow() {
     val app = LocalContext.current.applicationContext as? ErmaoLibraryApplication ?: return
     val installer = app.packageUpdates.installer
@@ -96,7 +53,7 @@ internal fun ReaderComponentsRow() {
     var installed by remember { mutableStateOf(installer.installed()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { installed = installer.installed() }
     WarmSettingsSheet(title, onBack = { open = false }) {
-        WarmSettingsSection(title) {
+        WarmSettingsSection(null) {
             listOf(AndroidPart.Ocr, AndroidPart.Translate).forEachIndexed { index, part ->
                 if (index != 0) WarmSettingsDivider(afterIcon = true)
                 WarmSettingsNavigationRow(
@@ -128,14 +85,13 @@ internal fun ReaderComponentDownload(part: AndroidPart, dismiss: () -> Unit) {
 @Composable
 private fun InstallationSheet(
     part: AndroidPart,
-    update: Offer? = null,
     remove: Boolean = false,
     dismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as ErmaoLibraryApplication
     val installer = app.packageUpdates.installer
-    var offer by remember { mutableStateOf(update) }
+    var offer by remember { mutableStateOf<Offer?>(null) }
     var permission by remember { mutableStateOf(context.packageManager.canRequestPackageInstalls()) }
     var error by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
@@ -202,7 +158,6 @@ private fun InstallationSheet(
     ) {
         Text(stringResource(when {
             remove -> R.string.packages_remove_hint
-            part == AndroidPart.Base -> R.string.packages_update_hint
             part == AndroidPart.Ocr -> R.string.packages_ocr_hint
             else -> R.string.packages_translate_hint
         }))

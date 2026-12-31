@@ -31,6 +31,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import com.ermao.library.R
+import com.ermao.library.features.updates.HomeUpdateBanner
+import com.ermao.library.features.updates.homeUpdate
 import com.ermao.library.features.content.BookIdentityLayout
 import com.ermao.library.features.content.BookIdentityTitle
 import com.ermao.library.features.content.bookFrontispiece
@@ -79,6 +81,7 @@ fun HomeScreen(
     lastReadClock: Clock = Clock.systemDefaultZone(),
 ) {
     val theme = WarmPageThemeValues
+    val update = homeUpdate(context)
     WarmPageScaffold(
         role = WarmPageTopBarRole.Root,
         title = stringResource(R.string.app_name),
@@ -92,13 +95,16 @@ fun HomeScreen(
                 message = stringResource(R.string.home_loading_message),
                 modifier = Modifier.padding(padding),
             )
-            state.content == null -> WarmPageErrorState(
-                title = stringResource(R.string.content_error_title),
-                message = stringResource(R.string.content_error_message),
-                retryLabel = stringResource(R.string.retry_action),
-                onRetry = onRetry,
-                modifier = Modifier.padding(padding),
-            )
+            state.content == null -> Column(Modifier.padding(padding)) {
+                update?.let { HomeUpdateBanner(it, Modifier.padding(horizontal = theme.components.page.compactGutter)) }
+                WarmPageErrorState(
+                    title = stringResource(R.string.content_error_title),
+                    message = stringResource(R.string.content_error_message),
+                    retryLabel = stringResource(R.string.retry_action),
+                    onRetry = onRetry,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             else -> {
                 val content = state.content
                 val recent = content.recentReading.filter { book ->
@@ -114,6 +120,11 @@ fun HomeScreen(
                         contentPadding = PaddingValues(bottom = theme.components.page.contentBottomInset),
                         verticalArrangement = Arrangement.spacedBy(theme.spacing.two),
                     ) {
+                        if (update != null) {
+                            item(key = "app-update") {
+                                HomeUpdateBanner(update, Modifier.padding(horizontal = theme.components.page.compactGutter))
+                            }
+                        }
                         content.continueReading?.let { continueReading ->
                             item {
                                 ContinueReadingTask(

@@ -1,4 +1,5 @@
 import { androidFeedEntry } from './android-release-assets.mjs';
+import { iosFeedEntry, publishMobileMaps } from './mobile-update-blocks.mjs';
 import { serverUpdate } from './validate-release-notes.mjs';
 // Rebuild optional install metadata from published, digest-verified official assets.
 // Also used by notes synchronization: it cannot erase published appPackages accidentally.
@@ -7,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { dependencyAssets, validateDependencyReference, validateAppManifest, validateRemoteAsset } from './validate-app-packages.mjs';
 
@@ -55,7 +56,7 @@ export function assembleFeed(index, getRelease, readManifest, ghcr = new Map()) 
     const published = getRelease(release.tag);
     if (published === null) {
       if (release === index.releases[0] || ghcr.has(release.version) ||
-          release.android || ['appPackages', 'dependencyReleases', 'ghcrDependencyReleases'].some(key => release[key]?.length)) {
+          release.android || release.ios || ['appPackages', 'dependencyReleases', 'ghcrDependencyReleases'].some(key => release[key]?.length)) {
         throw Error('Installable or latest Release is missing');
       }
       return release; // Historic notes without install metadata need no binary Release.
@@ -63,8 +64,8 @@ export function assembleFeed(index, getRelease, readManifest, ghcr = new Map()) 
     const read = name => readManifest(release.tag, name);
     const packages = publishedPackages(published, release.version, read);
     const dependencies = publishedDependencies(published, release.version, read);
-    const { android: _android, appPackages: _old, dependencyReleases: _dependencies, ghcrDependencyReleases: _ghcr, ...notes } = release;
-    return { ...notes, ...androidFeedEntry(published), ...(ghcr.has(release.version) ? { ghcrDependencyReleases: ghcr.get(release.version) } : {}), ...(packages.length ? { appPackages: packages } : {}), ...(dependencies.length ? { dependencyReleases: dependencies } : {}) };
+    const { android: _android, ios: _ios, mobileMaps: _maps, appPackages: _old, dependencyReleases: _dependencies, ghcrDependencyReleases: _ghcr, ...notes } = release;
+    return { ...notes, ...androidFeedEntry(published), ...iosFeedEntry(published), ...(ghcr.has(release.version) ? { ghcrDependencyReleases: ghcr.get(release.version) } : {}), ...(packages.length ? { appPackages: packages } : {}), ...(dependencies.length ? { dependencyReleases: dependencies } : {}) };
   }) };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
@@ -85,19 +86,27 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
         }));
       }
     }
+    const readAsset = (tag, name) => {
+      gh(['release', 'download', tag, '--repo', 'GMD170629/ermao-library', '--pattern', name, '--dir', directory, '--clobber']);
+      return readFileSync(join(directory, name));
+    };
     const index = assembleFeed(source,
       tag => {
         if (!availableTags.has(tag)) {
           const previous = existing.releases.find(item => item.tag === tag);
-          if (!previous || previous.android || ['appPackages', 'dependencyReleases', 'ghcrDependencyReleases'].some(key => previous[key]?.length)) throw Error(`Published Release disappeared: ${tag}`);
+          if (!previous || previous.android || previous.ios || ['appPackages', 'dependencyReleases', 'ghcrDependencyReleases'].some(key => previous[key]?.length)) throw Error(`Published Release disappeared: ${tag}`);
           return null;
         }
         return JSON.parse(gh(['release', 'view', tag, '--repo', 'GMD170629/ermao-library', '--json', 'tagName,isDraft,isPrerelease,assets']));
       },
-      (tag, name) => {
-        gh(['release', 'download', tag, '--repo', 'GMD170629/ermao-library', '--pattern', name, '--dir', directory, '--clobber']);
-        return readFileSync(join(directory, name));
-      }, ghcr);
+      readAsset, ghcr);
+    for (const entry of index.releases) {
+      publishMobileMaps(entry, existing.releases.find(item => item.tag === entry.tag),
+        name => readAsset(entry.tag, name),
+        name => execFileSync('gh', ['api', '-H', 'Accept: application/vnd.github.raw+json',
+          `repos/GMD170629/ermao-library/contents/${name}?ref=release-feed`], { maxBuffer: 8 * 1024 * 1024 }),
+        (name, bytes) => writeFileSync(join(dirname(file), name), bytes));
+    }
     writeFileSync(file, JSON.stringify(index, null, 2) + '\n');
   } finally { rmSync(directory, { recursive: true, force: true }); }
 }

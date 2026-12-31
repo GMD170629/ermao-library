@@ -10,6 +10,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.writeFully
@@ -26,7 +27,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class AndroidPackagesTest {
-    private val artifact = AndroidArtifact(131072L, "a".repeat(64))
+    private val artifact = MobileArtifact(131072L, "a".repeat(64))
     private val release = AndroidRelease("2.0.0", 32, artifact, artifact, artifact)
     private val profile = ServerProfile(
         "profile", "Books",
@@ -66,6 +67,27 @@ class AndroidPackagesTest {
             client.close()
         }
         Unit
+    }
+
+    @Test
+    fun onlyMissingPlanEndpointFallsBackToPublishedAndroidArtifact() = runBlocking {
+        for (status in listOf(HttpStatusCode.NotFound, HttpStatusCode.Unauthorized, HttpStatusCode.OK)) {
+            val client = AndroidPackageClient(ApiClient(profile, HttpClient(MockEngine {
+                respond("""{"detail":"Not Found"}""", status)
+            }), Json))
+            try {
+                if (status == HttpStatusCode.NotFound) {
+                    val transfer = client.transfer(release, AndroidPart.Translate, "e".repeat(64), 12)
+                    assertFalse(transfer.resumable)
+                    assertEquals(artifact.size, transfer.plan.downloadSize)
+                    assertEquals("/api/updates/android/2.0.0/translate", transfer.apiPath)
+                } else {
+                    assertFails { client.transfer(release, AndroidPart.Translate, null, 0) }
+                }
+            } finally {
+                client.close()
+            }
+        }
     }
 
     @Test

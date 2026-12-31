@@ -10,6 +10,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Iterator
 from datetime import datetime
+from functools import lru_cache
 from typing import IO, Protocol
 
 from pydantic import ValidationError
@@ -18,6 +19,7 @@ from app.bootstrap.outbound_http import outbound_opener
 from app.core.exception_diagnostics import capture_exception
 
 from ..application.android import AndroidPart, AndroidRelease
+from ..application.mobile import Block, MobilePart, PackageFile
 from ..application.models import (
     REPOSITORY,
     GHCRReleaseReference,
@@ -32,6 +34,13 @@ from ..application.models import (
 )
 from .download_stream import download_chunks, download_failure
 from .ghcr_source import blob_url, registry_chunks
+from .mobile_source import (
+    MAX_MAP,
+    parse_blocks,
+    published_files,
+    read_windows,
+    select_blocks,
+)
 
 FEED_ROOT = f"https://raw.githubusercontent.com/{REPOSITORY}/release-feed/"
 FEED_URL = f"{FEED_ROOT}index.json"
@@ -87,6 +96,9 @@ class OfficialHTTP:
             url != FEED_URL
             and not url.startswith(ASSET_ROOT)
             and not re.fullmatch(re.escape(FEED_ROOT) + r"v\d+\.\d+\.\d+\.md", url)
+            and not re.fullmatch(
+                re.escape(FEED_ROOT) + r"mobile-[a-f0-9]{64}\.json", url
+            )
         ):
             raise UpdateError("UNTRUSTED_SOURCE")
         deadline = time.monotonic() + seconds
@@ -102,11 +114,51 @@ class OfficialHTTP:
             capture_exception(error, persist=False)
             raise download_failure(error) from error
 
+    def ranged_chunks(
+        self, url: str, size: int, windows: Iterator[tuple[int, int]]
+    ) -> Iterator[tuple[int, bytes]]:
+        if not url.startswith(ASSET_ROOT):
+            raise UpdateError("UNTRUSTED_SOURCE")
+        opener = self.opener or outbound_opener(OfficialRedirects())
+        deadline = time.monotonic() + 1800
+        for start, end in windows:
+            request = urllib.request.Request(
+                url,
+                headers={
+                    "Accept-Encoding": "identity",
+                    "User-Agent": "Shuku-Updater/1",
+                    "Range": f"bytes={start}-{end - 1}",
+                },
+            )
+            try:
+                with opener.open(request, timeout=10) as response:
+                    if response.getcode() == 200:
+                        # A mirror ignoring Range still allows one bounded forward pass.
+                        start, end = 0, size
+                    elif (
+                        response.getcode() != 206
+                        or response.headers.get("Content-Range")
+                        != f"bytes {start}-{end - 1}/{size}"
+                    ):
+                        raise UpdateError("INVALID_RANGE")
+                    position = start
+                    for chunk in download_chunks(response, end - start, deadline):
+                        yield position, chunk
+                        position += len(chunk)
+                    if position != end:
+                        raise UpdateError("DOWNLOAD_INTERRUPTED")
+                    if end == size:
+                        return
+            except (OSError, http.client.HTTPException) as error:
+                capture_exception(error, persist=False)
+                raise download_failure(error) from error
+
 
 class OfficialReleases:
     def __init__(self, transport: ByteSource, protocol: int = 1) -> None:
         self.transport = transport
         self.protocol = protocol
+        self.mobile_blocks = lru_cache(maxsize=12)(self._mobile_blocks)
 
     def _entries(self) -> Iterator[tuple[ReleaseSummary, dict]]:
         feed = json.loads(b"".join(self.transport.chunks(FEED_URL, 1024 * 1024, 30)))
@@ -153,6 +205,46 @@ class OfficialReleases:
             release.artifact(part).size,
             1800,
         )
+
+    def mobile_files(
+        self, version: str, part: MobilePart, source: str
+    ) -> tuple[PackageFile, PackageFile | None]:
+        try:
+            return published_files(self._entries(), version, part, source)
+        except (ValueError, TypeError, KeyError) as error:
+            capture_exception(error, persist=False)
+            raise UpdateError("INVALID_MANIFEST") from error
+
+    def _mobile_blocks(self, package: PackageFile) -> tuple[Block, ...]:
+        url = f"{FEED_ROOT}mobile-{package.artifact.sha256}.json"
+        try:
+            return parse_blocks(
+                package, b"".join(self.transport.chunks(url, MAX_MAP, 30))
+            )
+        except (ValueError, TypeError, KeyError) as error:
+            capture_exception(error, persist=False)
+            raise UpdateError("INVALID_MANIFEST") from error
+
+    def mobile_chunks(
+        self, package: PackageFile, blocks: list[Block]
+    ) -> Iterator[bytes]:
+        url = artifact_url(package.version, package.filename)
+        size = package.artifact.size
+        if not blocks:
+            yield from self.transport.chunks(url, size, 1800)
+            return
+
+        def stream() -> Iterator[tuple[int, bytes]]:
+            ranged = getattr(self.transport, "ranged_chunks", None)
+            if ranged is not None:
+                yield from ranged(url, size, read_windows(blocks))
+            else:
+                position = 0
+                for chunk in self.transport.chunks(url, size, 1800):
+                    yield position, chunk
+                    position += len(chunk)
+
+        yield from select_blocks(blocks, stream())
 
     def feed(self) -> ReleaseFeed:
         try:

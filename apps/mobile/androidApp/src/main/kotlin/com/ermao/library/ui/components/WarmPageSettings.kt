@@ -159,7 +159,7 @@ fun WarmSettingsSheet(
     title: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    parentLabel: String = stringResource(R.string.me_title),
+    parentLabel: String? = stringResource(R.string.me_title),
     expanded: Boolean = false,
     canHide: () -> Boolean = { true },
     dismissEnabled: Boolean = true,

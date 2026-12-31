@@ -46,6 +46,7 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: .space3) {
+                HomeUpdateCard()
                 if case .empty = store.continueReading {
                     if case .empty = store.recentReading, case .empty = store.recentAdded {
                         continueSection
@@ -82,6 +83,7 @@ struct HomeView: View {
         .appCanvas()
         .onChange(of: managementRevision, initial: true) { _, _ in guard managementRevision > 0 else { return }; store.load() }
         .task { store.load() }
+        .task(id: context) { AppUpdateStore.shared.home(context, locale: locale) }
     }
 
     @ViewBuilder

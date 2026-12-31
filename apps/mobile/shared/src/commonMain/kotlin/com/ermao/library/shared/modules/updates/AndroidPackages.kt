@@ -3,7 +3,6 @@ package com.ermao.library.shared.modules.updates
 import com.ermao.library.shared.core.network.ApiClient
 import com.ermao.library.shared.core.network.ApiMethod
 import com.ermao.library.shared.core.network.ApiRequest
-import com.ermao.library.shared.core.network.ApiResult
 import com.ermao.library.shared.modules.downloads.DownloadByteSinkSession
 import com.ermao.library.shared.modules.downloads.KtorDownloadsGateway
 import kotlinx.serialization.Serializable
@@ -12,29 +11,19 @@ enum class AndroidPart(val key: String) {
     Base("base"), Ocr("ocr"), Translate("translate"),
 }
 
-private val stableVersion = Regex("""(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})""")
-private val digest = Regex("[a-f0-9]{64}")
-
-@Serializable
-data class AndroidArtifact(val size: Long, val sha256: String) {
-    init {
-        require(size in 1..512L * 1024 * 1024 && digest.matches(sha256))
-    }
-}
-
 @Serializable
 data class AndroidRelease(
     val version: String,
     val code: Int,
-    val base: AndroidArtifact,
-    val ocr: AndroidArtifact,
-    val translate: AndroidArtifact,
+    val base: MobileArtifact,
+    val ocr: MobileArtifact,
+    val translate: MobileArtifact,
 ) {
     init {
         require(stableVersion.matches(version) && code in 1..2_100_000_000)
     }
 
-    fun artifact(part: AndroidPart): AndroidArtifact = when (part) {
+    fun artifact(part: AndroidPart): MobileArtifact = when (part) {
         AndroidPart.Base -> base
         AndroidPart.Ocr -> ocr
         AndroidPart.Translate -> translate
@@ -57,9 +46,6 @@ data class AndroidRelease(
     }
 }
 
-@Serializable
-private data class ReleaseNotes(val markdown: String)
-
 /** Only a signed-in library server is contacted. No URL is taken from a release document. */
 class AndroidPackageClient(private val api: ApiClient) {
     private val transfers = KtorDownloadsGateway(api)
@@ -73,14 +59,11 @@ class AndroidPackageClient(private val api: ApiClient) {
         return release
     }
 
-    suspend fun notes(release: AndroidRelease, chinese: Boolean): String {
-        val body = api.execute(ApiRequest(
-            ApiMethod.Get, "/api/updates/releases/${release.version}/notes", ReleaseNotes.serializer(),
-        )).required().markdown
-        val marker = "<!-- shuku:locale=${if (chinese) "zh-CN" else "en-US"}:"
-        return body.substringAfter("${marker}start -->", "").substringBefore("${marker}end -->", "")
-            .trim().replace(Regex("(?m)^## "), "")
-    }
+    suspend fun notes(release: AndroidRelease, chinese: Boolean): String =
+        api.releaseNotes(release.version, chinese)
+
+    suspend fun transfer(release: AndroidRelease, part: AndroidPart, source: String?, sourceSize: Long) =
+        api.mobileTransfer(release.version, part.key, release.artifact(part), source, sourceSize)
 
     suspend fun download(
         release: AndroidRelease,
@@ -88,17 +71,21 @@ class AndroidPackageClient(private val api: ApiClient) {
         begin: suspend () -> DownloadByteSinkSession,
         progress: (Long) -> Unit,
     ) {
-        transfers.transferFile(
-            apiPath = "/api/updates/android/${release.version}/${part.key}",
-            totalBytes = release.artifact(part).size,
-            sourceModifiedAtMillis = null, resumeFromBytes = 0,
-            preservePartialOnCancellation = false, begin = begin, progress = progress,
-        )
+        download(androidFullTransfer(release.version, part.key, release.artifact(part)), 0, begin, progress)
     }
 
-    private fun <T> ApiResult<T>.required(): T = when (this) {
-        is ApiResult.Success -> value
-        is ApiResult.Failure -> throw IllegalStateException(error.code, error.cause)
+    suspend fun download(
+        transfer: MobileTransfer,
+        resumeFrom: Long,
+        begin: suspend () -> DownloadByteSinkSession,
+        progress: (Long) -> Unit,
+    ) {
+        require(resumeFrom in 0 until transfer.plan.downloadSize && (transfer.resumable || resumeFrom == 0L))
+        transfers.transferFile(
+            apiPath = transfer.apiPath, totalBytes = transfer.plan.downloadSize,
+            sourceModifiedAtMillis = null, resumeFromBytes = resumeFrom,
+            preservePartialOnCancellation = transfer.resumable, begin = begin, progress = progress,
+        )
     }
 
     fun close() = api.close()

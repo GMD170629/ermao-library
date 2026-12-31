@@ -1,6 +1,6 @@
 package com.ermao.library.features.updates
 
-import com.ermao.library.shared.modules.updates.AndroidArtifact
+import com.ermao.library.shared.modules.updates.MobileArtifact
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
@@ -11,7 +11,7 @@ import kotlin.test.assertEquals
 class PackageFileSinkTest {
     @Test
     fun onlyExactLengthAndDigestAreAccepted() = runBlocking {
-        val artifact = AndroidArtifact(3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        val artifact = MobileArtifact(3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
         val file = File.createTempFile("package", ".apk")
         try {
             for (invalid in listOf("xyz", "a", "abcd")) {

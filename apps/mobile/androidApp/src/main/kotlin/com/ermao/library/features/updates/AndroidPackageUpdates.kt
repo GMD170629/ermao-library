@@ -4,15 +4,19 @@ import com.ermao.library.BuildConfig
 import com.ermao.library.shared.core.network.ApiClientFactory
 import com.ermao.library.shared.modules.auth.MobileRuntime
 import com.ermao.library.shared.modules.auth.domain.AppSession
+import com.ermao.library.shared.modules.servers.domain.ServerProfile
 import com.ermao.library.shared.modules.updates.AndroidPackageClient
 import com.ermao.library.shared.modules.updates.AndroidPart
 import com.ermao.library.shared.modules.updates.AndroidRelease
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.serialization.Serializable
 
+@Serializable
 internal data class Offer(val release: AndroidRelease, val parts: List<AndroidPart>, val notes: String = "") {
-    val bytes = parts.sumOf { release.artifact(it).size }
+    val bytes get() = parts.sumOf { release.artifact(it).size }
 }
 
 internal class AndroidPackageUpdates(
@@ -23,7 +27,15 @@ internal class AndroidPackageUpdates(
     suspend fun latest(chinese: Boolean): Offer? = withClient { client, _ ->
         val release = client.release()
         if (release.code <= BuildConfig.VERSION_CODE) null else {
-            Offer(release, plan(release, AndroidPart.Base), client.notes(release, chinese))
+            val notes = try {
+                client.notes(release, chinese)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A missing release note must not prevent a verified download.
+                ""
+            }
+            Offer(release, plan(release, AndroidPart.Base), notes)
         }
     }
 
@@ -36,7 +48,22 @@ internal class AndroidPackageUpdates(
         release.plan(part, installer.installed(), BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
 
     suspend fun install(offer: Offer, progress: (Long) -> Unit) = withClient { client, verify ->
-        installer.install(client, offer.release, offer.parts, verify, progress)
+        installer.installComponent(client, offer, verify, progress)
+    }
+
+    suspend fun stage(
+        profile: ServerProfile, offer: Offer, files: UpdateFiles,
+        verify: () -> Unit, progress: (Long, Long) -> Unit,
+    ) {
+        installer.validatePlan(offer)
+        val client = AndroidPackageClient(factory.create(profile))
+        try {
+            files.stage(client, offer, installer.installedFiles(), verify, progress)
+            verify()
+            installer.validateUpdate(offer, files)
+        } finally {
+            client.close()
+        }
     }
 
     private suspend fun <T> withClient(

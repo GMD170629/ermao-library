@@ -40,6 +40,9 @@ class ErmaoLibraryApplication : Application() {
             mobileRuntime, downloadClientFactory, com.ermao.library.features.updates.AndroidPackageInstaller(this),
         )
     }
+    internal val backgroundUpdates by lazy {
+        com.ermao.library.features.updates.BackgroundUpdates(this)
+    }
 
     private val downloadsViewModelStore = androidx.lifecycle.ViewModelStore()
     private data class DownloadConnection(
@@ -161,6 +164,7 @@ class ErmaoLibraryApplication : Application() {
         downloadsObservation = mobileRuntime.observeSession {
             lifecycleHandler.post {
                 val current = mobileRuntime.currentSession as? com.ermao.library.shared.modules.auth.domain.AppSession.Authenticated
+                if (packageUpdates.installer.managed) backgroundUpdates.sessionChanged(mobileRuntime.currentSession)
                 readerPlayback.sessionChanged(current?.identity?.namespace?.let {
                     com.ermao.library.shared.modules.reader.ReaderSyncNamespace(it.serverIdentity, it.userId, it.authorizationVersion)
                 })

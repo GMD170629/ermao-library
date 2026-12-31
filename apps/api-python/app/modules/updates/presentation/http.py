@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from itertools import chain
 from typing import Annotated
 
@@ -28,6 +29,7 @@ from app.db.session import get_db, release_read_transaction
 from app.schemas.responses import fail, ok
 
 from ..application.android import AndroidPart, AndroidRelease, AndroidUpdates
+from ..application.mobile import IosRelease, MobilePart, MobilePlan, MobileUpdates
 from ..application.models import (
     PreparationState,
     ReleaseFeed,
@@ -39,6 +41,14 @@ from ..application.preparation import UpdatePreparation
 
 router = APIRouter(tags=["updates"], route_class=TypedContractRoute)
 LOGGER = logging.getLogger(__name__)
+
+
+class AndroidPackageResponse(StreamingResponse):
+    media_type = "application/vnd.android.package-archive"
+
+
+class MobilePayloadResponse(StreamingResponse):
+    media_type = "application/octet-stream"
 
 
 class RuntimeInfo(HttpContractModel):
@@ -161,7 +171,7 @@ def android_release(
         return update_error(rejected)
 
 
-@router.get("/updates/android/{version}/{part}", response_class=StreamingResponse)
+@router.get("/updates/android/{version}/{part}", response_class=AndroidPackageResponse)
 def android_download(
     version: Annotated[str, Path(pattern=rf"^{_ANDROID_VERSION}$")],
     part: AndroidPart,
@@ -180,10 +190,123 @@ def android_download(
         size, chunks = updates.download(actor, version, part)
         # Resolve proxy and origin errors before committing the HTTP success headers.
         first = next(chunks)
-        return StreamingResponse(
+        return AndroidPackageResponse(
             chain((first,), chunks),
-            media_type="application/vnd.android.package-archive",
             headers={"Cache-Control": "private, no-store", "Content-Length": str(size)},
+        )
+    except UpdateError as rejected:
+        return update_error(rejected)
+
+
+def mobile_updates(request: Request) -> MobileUpdates:
+    return request.app.state.update_runtime.mobile
+
+
+@router.get("/updates/ios/latest", response_model=SuccessEnvelope[IosRelease])
+def ios_release(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    updates: MobileUpdates = Depends(mobile_updates),
+) -> Annotated[
+    SuccessEnvelope[IosRelease] | Response,
+    ErrorResponses(BasicBadRequestError, BasicUnauthorizedError),
+]:
+    user, error = require_user(db, request, settings)
+    if error is not None:
+        return error
+    assert user is not None
+    actor = user.id
+    release_read_transaction(db)
+    try:
+        response.headers["Cache-Control"] = "no-store"
+        return SuccessEnvelope(data=updates.latest_ios(actor))
+    except UpdateError as rejected:
+        return update_error(rejected)
+
+
+_MOBILE_PATH = "/updates/mobile/{version}/{part}/{source}"
+MobileVersion = Annotated[str, Path(pattern=rf"^{_ANDROID_VERSION}$")]
+MobileSourceDigest = Annotated[str, Path(pattern=r"^(full|[a-f0-9]{64})$")]
+
+
+@router.get(_MOBILE_PATH + "/plan", response_model=SuccessEnvelope[MobilePlan])
+def mobile_plan(
+    version: MobileVersion,
+    part: MobilePart,
+    source: MobileSourceDigest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    updates: MobileUpdates = Depends(mobile_updates),
+) -> Annotated[
+    SuccessEnvelope[MobilePlan] | Response,
+    ErrorResponses(BasicBadRequestError, BasicUnauthorizedError),
+]:
+    user, error = require_user(db, request, settings)
+    if error is not None:
+        return error
+    assert user is not None
+    actor = user.id
+    release_read_transaction(db)
+    try:
+        response.headers["Cache-Control"] = "no-store"
+        return SuccessEnvelope(data=updates.prepare(actor, version, part, source).plan)
+    except UpdateError as rejected:
+        return update_error(rejected)
+
+
+@router.get(_MOBILE_PATH + "/data/{recipe}", response_class=MobilePayloadResponse)
+def mobile_payload(
+    version: MobileVersion,
+    part: MobilePart,
+    source: MobileSourceDigest,
+    recipe: Annotated[str, Path(pattern=r"^[a-f0-9]{64}$")],
+    request: Request,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    updates: MobileUpdates = Depends(mobile_updates),
+) -> Annotated[Response, ErrorResponses(BasicBadRequestError, BasicUnauthorizedError)]:
+    user, error = require_user(db, request, settings)
+    if error is not None:
+        return error
+    assert user is not None
+    actor = user.id
+    release_read_transaction(db)
+    try:
+        delivery = updates.prepare(actor, version, part, source)
+        if delivery.plan.id != recipe:
+            raise UpdateError("UPDATE_PLAN_CHANGED")
+        total = delivery.plan.download_size
+        headers = {
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "private, no-store",
+            "ETag": f'"{recipe}"',
+        }
+        requested = request.headers.get("range")
+        if request.headers.get("if-range", headers["ETag"]) != headers["ETag"]:
+            requested = None
+        start = 0
+        if requested is not None:
+            match = re.fullmatch(r"bytes=([0-9]{1,19})-", requested)
+            if not match or (start := int(match[1])) >= total:
+                return Response(
+                    status_code=416, headers={"Content-Range": f"bytes */{total}"}
+                )
+            headers["Content-Range"] = f"bytes {start}-{total - 1}/{total}"
+        headers["Content-Length"] = str(total - start)
+        if not total:
+            return Response(
+                headers=headers, media_type=MobilePayloadResponse.media_type
+            )
+        chunks = delivery.payload(updates.source, start)
+        first = next(chunks)
+        return MobilePayloadResponse(
+            chain((first,), chunks),
+            headers=headers,
+            status_code=206 if requested is not None else 200,
         )
     except UpdateError as rejected:
         return update_error(rejected)

@@ -12,7 +12,7 @@ import android.widget.Toast
 import com.ermao.library.BuildConfig
 import com.ermao.library.R
 import com.ermao.library.shared.modules.downloads.DownloadByteSinkSession
-import com.ermao.library.shared.modules.updates.AndroidArtifact
+import com.ermao.library.shared.modules.updates.MobileArtifact
 import com.ermao.library.shared.modules.updates.AndroidPackageClient
 import com.ermao.library.shared.modules.updates.AndroidPart
 import com.ermao.library.shared.modules.updates.AndroidRelease
@@ -48,42 +48,78 @@ internal class AndroidPackageInstaller(private val context: Context) {
         }
     }
 
-    suspend fun install(
-        client: AndroidPackageClient,
-        release: AndroidRelease,
-        parts: List<AndroidPart>,
-        checkAccount: () -> Unit,
-        progress: (Long) -> Unit,
+    fun installedFiles(): Map<AndroidPart, File> {
+        val info = manager.getPackageInfo(context.packageName, 0)
+        val app = checkNotNull(info.applicationInfo)
+        val files = mutableMapOf(AndroidPart.Base to File(app.sourceDir))
+        info.splitNames.orEmpty().forEachIndexed { index, name ->
+            val part = AndroidPart.entries.find { it.key == name && it != AndroidPart.Base }
+            val source = app.splitSourceDirs?.getOrNull(index)
+            if (part != null && source != null) files[part] = File(source)
+        }
+        return files
+    }
+
+    fun validatePlan(offer: Offer) {
+        require(managed && offer.parts == offer.release.plan(
+            offer.parts.first(), installed(), BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE,
+        ))
+    }
+
+    suspend fun installComponent(
+        client: AndroidPackageClient, offer: Offer, checkAccount: () -> Unit, progress: (Long) -> Unit,
     ) = withContext(Dispatchers.IO) {
-        require(parts == release.plan(parts.first(), installed(), BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE))
-        val update = parts.first() == AndroidPart.Base
-        submit(update, checkAccount) { session ->
-            var pins = if (update) Properties() else context.assets.open(COMPONENTS).use { input ->
-                Properties().apply { load(input) }
-            }
-            var completed = 0L
-            val path = File(context.cacheDir, "android-install")
-            check(path.isDirectory || path.mkdir())
-            try {
-                for (part in parts) {
+        validatePlan(offer)
+        val part = offer.parts.single()
+        require(part != AndroidPart.Base)
+        val artifact = offer.release.artifact(part)
+        val pins = context.assets.open(COMPONENTS).use { input -> Properties().apply { load(input) } }
+        check(pins.getProperty(part.key) == artifact.sha256)
+        val file = File.createTempFile(part.key, ".apk", context.cacheDir)
+        try {
+            client.download(offer.release, part, { PackageFileSink(file, artifact) }, progress)
+            checkAccount()
+            validatePlan(offer)
+            submit(false, checkAccount) { it.writeApk(part, file, artifact) }
+        } finally {
+            if (!file.delete()) Logger.getLogger("PackageInstaller").warning("Failed to clean staging file")
+        }
+    }
+
+    fun validateUpdate(offer: Offer, files: UpdateFiles) {
+        validatePlan(offer)
+        check(offer.parts.first() == AndroidPart.Base)
+        checkUpgrade(files.apk(AndroidPart.Base), offer.release)
+        for (part in offer.parts) check(files.apk(part).length() == offer.release.artifact(part).size)
+    }
+
+    suspend fun installPrepared(offer: Offer, files: UpdateFiles, checkAccount: () -> Unit) =
+        withContext(Dispatchers.IO) {
+            checkAccount()
+            validateUpdate(offer, files)
+            submit(true, checkAccount) { session ->
+                for (part in offer.parts) {
                     checkAccount()
-                    val artifact = release.artifact(part)
-                    if (part != AndroidPart.Base) {
-                        check(pins.getProperty(part.key) == artifact.sha256) { "Component not pinned by signed base" }
-                    }
-                    val file = File(path, "${part.key}.apk")
-                    client.download(release, part, { PackageFileSink(file, artifact) }) { progress(completed + it) }
-                    if (part == AndroidPart.Base) pins = checkUpgrade(file, release)
-                    session.openWrite(file.name, 0L, artifact.size).use { target ->
-                        file.inputStream().use { input -> input.copyTo(target, 64 * 1024) }
-                        session.fsync(target)
-                    }
-                    check(file.delete())
-                    completed += artifact.size
+                    session.writeApk(part, files.apk(part), offer.release.artifact(part))
                 }
-            } finally {
-                if (!path.deleteRecursively()) Logger.getLogger("PackageInstaller").warning("Failed to clean staging files")
             }
+        }
+
+    private suspend fun PackageInstaller.Session.writeApk(part: AndroidPart, file: File, artifact: MobileArtifact) {
+        val digest = MessageDigest.getInstance("SHA-256")
+        openWrite("${part.key}.apk", 0L, artifact.size).use { target ->
+            file.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                    target.write(buffer, 0, count)
+                }
+            }
+            check(file.length() == artifact.size && digest.digest().toHexString() == artifact.sha256)
+            fsync(target)
         }
     }
 
@@ -93,7 +129,7 @@ internal class AndroidPackageInstaller(private val context: Context) {
     }
 
     @Suppress("DEPRECATION")
-    private fun checkUpgrade(file: File, release: AndroidRelease): Properties {
+    private fun checkUpgrade(file: File, release: AndroidRelease) {
         val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
         val apk = checkNotNull(manager.getPackageArchiveInfo(file.path, flags))
         val current = manager.getPackageInfo(context.packageName, flags)
@@ -103,7 +139,7 @@ internal class AndroidPackageInstaller(private val context: Context) {
         val code = if (Build.VERSION.SDK_INT >= 28) apk.longVersionCode else apk.versionCode.toLong()
         check(apk.packageName == context.packageName && apk.versionName == release.version && code == release.code.toLong())
         check(current.certificates().isNotEmpty() && current.certificates() == apk.certificates())
-        return ZipFile(file).use { zip ->
+        ZipFile(file).use { zip ->
             val entry = checkNotNull(zip.getEntry("assets/$COMPONENTS"))
             check(entry.size in 1..1024)
             zip.getInputStream(entry).use { input -> Properties().apply { load(input) } }
@@ -150,7 +186,7 @@ internal class AndroidPackageInstaller(private val context: Context) {
     }
 }
 
-internal class PackageFileSink(file: File, private val expected: AndroidArtifact) : DownloadByteSinkSession {
+internal class PackageFileSink(file: File, private val expected: MobileArtifact) : DownloadByteSinkSession {
     private val digest = MessageDigest.getInstance("SHA-256")
     private val output = FileOutputStream(file)
     private var received = 0L

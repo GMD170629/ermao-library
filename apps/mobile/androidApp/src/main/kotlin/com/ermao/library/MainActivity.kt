@@ -5,6 +5,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import com.ermao.library.features.auth.prefersLocalRoute
+import com.ermao.library.features.updates.ACTION_SHOW_UPDATE
+import com.ermao.library.features.updates.UpdateSettingsSheet
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
@@ -45,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     }
     private var hasStarted = false
     private var audioPlayerRequested by mutableStateOf(false)
+    private var updateRequested by mutableStateOf(false)
     private val localeController = AndroidXAppLocaleController()
     private val mainViewModel: MainViewModel by viewModels {
         val app = application as ErmaoLibraryApplication
@@ -61,6 +64,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkCallback)
         audioPlayerRequested = savedInstanceState == null && intent?.action == ACTION_OPEN_AUDIO_PLAYER
+        updateRequested = savedInstanceState == null && intent?.action == ACTION_SHOW_UPDATE
         // The App shell owns the light navigation surface, including the gesture inset.
         // An automatic platform scrim would insert a differently colored strip below it.
         enableEdgeToEdge(
@@ -117,6 +121,9 @@ class MainActivity : AppCompatActivity() {
                     audioPlayerRequested = audioPlayerRequested,
                     onAudioPlayerRequestConsumed = { audioPlayerRequested = false },
                 )
+                if (updateRequested && account != null) {
+                    UpdateSettingsSheet(fromNotification = true) { updateRequested = false }
+                }
             }
         }
     }
@@ -130,6 +137,7 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.action == ACTION_OPEN_AUDIO_PLAYER) audioPlayerRequested = true
+        if (intent.action == ACTION_SHOW_UPDATE) updateRequested = true
     }
 
     override fun onStart() {
