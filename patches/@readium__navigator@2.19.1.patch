@@ -1,0 +1,402 @@
+diff --git a/dist/epub/frame/FramePoolManager.js b/dist/epub/frame/FramePoolManager.js
+index 10dec3c0eba9f2c9ace9439db9ffbee8e67b968b..40c64a6811ae3fe683d03e5a15ce2beb95911483 100644
+--- a/dist/epub/frame/FramePoolManager.js
++++ b/dist/epub/frame/FramePoolManager.js
+@@ -1 +1 @@
+-import P from"./FrameBlobBuilder.js";import{FrameManager as U}from"./FrameManager.js";const w=10,y=5;class F{constructor(e,i,s,c,h,r,n,p=[],o){this.pool=new Map,this.blobs=new Map,this.inprogress=new Map,this.pendingUpdates=new Map,this.injector=null,this.updateSequence=0,this.container=e,this.positions=i,this.currentCssProperties=s,this.injector=c??null,this.contentProtectionConfig=h||{},this.keyboardPeripheralsConfig=r||[],this.getFragmentIds=n??(()=>[]),this.resizeWatchSelectors=[...p],this.upgradeInsecureRequests=o??"always"}addResizeTarget(e){this.resizeWatchSelectors.includes(e)||this.resizeWatchSelectors.push(e),this.pool.forEach(i=>i.addResizeTarget(e))}removeResizeTarget(e){this.resizeWatchSelectors=this.resizeWatchSelectors.filter(i=>i!==e),this.pool.forEach(i=>i.removeResizeTarget(e))}async destroy(){let e=this.inprogress.values(),i=e.next();const s=[];for(;i.value;)s.push(i.value),i=e.next();s.length>0&&await Promise.allSettled(s),this.inprogress.clear();let c=this.pool.values(),h=c.next();for(;h.value;)await h.value.destroy(),h=c.next();this.pool.clear(),this.blobs.forEach(r=>r.reset()),this.blobs.clear(),this.injector?.dispose(),this.container.childNodes.forEach(r=>{(r.nodeType===Node.ELEMENT_NODE||r.nodeType===Node.TEXT_NODE)&&r.remove()})}async update(e,i,s,c=!1){for(;this.forcedUpdate;)await this.forcedUpdate;const h=++this.updateSequence;let r=this.positions.findIndex(o=>o.locations.position===i.locations.position);if(r<0)throw Error(`Locator not found in position list: ${i.locations.position} > ${this.positions.reduce((o,g)=>g.locations.position||0>o?g.locations.position||0:o,0)}`);const n=this.positions[r].href;this.inprogress.has(n)&&await this.inprogress.get(n);const p=new Promise(async(o,g)=>{const m=[],d=[];this.positions.forEach((t,a)=>{(a>r+w||a<r-w)&&(m.includes(t.href)||m.push(t.href)),a<r+y&&a>r-y&&(d.includes(t.href)||d.push(t.href))}),m.forEach(async t=>{d.includes(t)||this.pool.has(t)&&(await this.pool.get(t)?.destroy(),this.pool.delete(t),this.pendingUpdates.has(t)&&this.pendingUpdates.set(t,{inPool:!1}))}),this.currentBaseURL!==void 0&&e.baseURL!==this.currentBaseURL&&(this.blobs.forEach(t=>t.reset()),this.blobs.clear()),this.currentBaseURL=e.baseURL,c&&(this.blobs.forEach(t=>t.reset()),this.blobs.clear(),this.pendingUpdates.clear());const b=async t=>{if(this.pendingUpdates.has(t)&&this.pendingUpdates.get(t)?.inPool===!1){const f=this.blobs.get(t);f&&(f.reset(),this.blobs.delete(t),this.pendingUpdates.delete(t))}if(this.pool.has(t)){const f=this.pool.get(t);if(!this.blobs.has(t))await f.destroy(),this.pool.delete(t),this.pendingUpdates.delete(t);else{await f.load(s);return}}const a=e.readingOrder.findWithHref(t);if(!a)return;this.blobs.has(t)||this.blobs.set(t,new P(e,this.currentBaseURL||"",a,{cssProperties:this.currentCssProperties,injector:this.injector,upgradeInsecureRequests:this.upgradeInsecureRequests}));const l=new U(await this.blobs.get(t).build(),this.contentProtectionConfig,this.keyboardPeripheralsConfig,this.getFragmentIds(t),this.resizeWatchSelectors);return t!==n&&await l.hide(),this.container.appendChild(l.iframe),await l.load(s),this.pool.set(t,l),l};try{await Promise.all(d.filter(t=>t===n).map(t=>b(t)))}catch(t){g(t);return}if(h!==this.updateSequence){o();return}Promise.all(d.filter(t=>t!==n&&!this.inprogress.has(t)).map(async t=>{const a=b(t);this.inprogress.set(t,a);try{await a}finally{this.inprogress.get(t)===a&&this.inprogress.delete(t)}})).catch(t=>console.warn("Failed preloading frame",t));const u=this.pool.get(n);if(!u){o();return}if(u?.source!==this._currentFrame?.source||c){if(await this._currentFrame?.hide(),h!==this.updateSequence){o();return}const t=this.pool.get(n);if(!t){o();return}if(await t.load(s),h!==this.updateSequence){o();return}const a=this.pool.get(n);if(!a){o();return}if(await a.show(i.locations.progression),this._currentFrame=a,u){const l=this.container.ownerDocument.activeElement;l&&l.tagName==="IFRAME"&&l!==u.iframe&&u.iframe.focus({preventScroll:!0})}}o()});if(this.inprogress.set(n,p),c){const o=p.catch(()=>{});this.forcedUpdate=o,o.then(()=>{this.forcedUpdate===o&&(this.forcedUpdate=void 0)})}try{await p}finally{this.inprogress.delete(n)}}setCSSProperties(e){if(!((s,c)=>{const h=Object.keys(s),r=Object.keys(c);if(h.length!==r.length)return!1;for(const n of h)if(s[n]!==c[n])return!1;return!0})(this.currentCssProperties||{},e)){this.currentCssProperties=e,this.pool.forEach(s=>{s.setCSSProperties(e)});for(const s of this.blobs.keys())this.pendingUpdates.set(s,{inPool:this.pool.has(s)})}}get currentFrames(){return[this._currentFrame]}_frameFor(e){return this.pool.get(e)}get currentBounds(){const e={x:0,y:0,width:0,height:0,top:0,right:0,bottom:0,left:0,toJSON(){return this}};return this.currentFrames.forEach(i=>{if(!i)return;const s=i.realSize;e.x=Math.min(e.x,s.x),e.y=Math.min(e.y,s.y),e.width+=s.width,e.height=Math.max(e.height,s.height),e.top=Math.min(e.top,s.top),e.right=Math.min(e.right,s.right),e.bottom=Math.min(e.bottom,s.bottom),e.left=Math.min(e.left,s.left)}),e}}export{F as FramePoolManager};
++import{readingWindow as f}from"./readingWindow.js";import m from"./FrameBlobBuilder.js";import{FrameManager as b}from"./FrameManager.js";class z{constructor(e,s,i,h,o,n,r,d=[],a){this.pool=new Map;this.blobs=new Map;this.inprogress=new Map;this.pendingUpdates=new Map;this.injector=null;this.updateSequence=0;this.container=e,this.positions=s,this.currentCssProperties=i,this.injector=h??null,this.contentProtectionConfig=o||{},this.keyboardPeripheralsConfig=n||[],this.getFragmentIds=r??(()=>[]),this.resizeWatchSelectors=[...d],this.upgradeInsecureRequests=a??"always"}addResizeTarget(e){this.resizeWatchSelectors.includes(e)||this.resizeWatchSelectors.push(e),this.pool.forEach(s=>s.addResizeTarget(e))}removeResizeTarget(e){this.resizeWatchSelectors=this.resizeWatchSelectors.filter(s=>s!==e),this.pool.forEach(s=>s.removeResizeTarget(e))}async destroy(){let e=this.inprogress.values(),s=e.next();const i=[];for(;s.value;)i.push(s.value),s=e.next();i.length>0&&await Promise.allSettled(i),this.inprogress.clear();let h=this.pool.values(),o=h.next();for(;o.value;)await o.value.destroy(),o=h.next();this.pool.clear(),this.blobs.forEach(n=>n.reset()),this.blobs.clear(),this.injector?.dispose(),this.container.childNodes.forEach(n=>{(n.nodeType===Node.ELEMENT_NODE||n.nodeType===Node.TEXT_NODE)&&n.remove()})}async update(e,s,i,h=!1){for(;this.forcedUpdate;)await this.forcedUpdate;const o=++this.updateSequence;let n=this.positions.findIndex(a=>a.locations.position===s.locations.position);if(n<0)throw Error(`Locator not found in position list: ${s.locations.position} > ${this.positions.reduce((a,u)=>u.locations.position||0>a?u.locations.position||0:a,0)}`);const r=this.positions[n].href;this.inprogress.has(r)&&await this.inprogress.get(r);const d=(async()=>{const a=f(e,r);for(const t of new Set([...this.pool.keys(),...this.blobs.keys()]))a.has(t)||(await this.pool.get(t)?.destroy(),this.pool.delete(t),this.blobs.get(t)?.reset(),this.blobs.delete(t),this.pendingUpdates.delete(t));if(this.currentBaseURL!==void 0&&e.baseURL!==this.currentBaseURL&&(this.blobs.forEach(t=>t.reset()),this.blobs.clear()),this.currentBaseURL=e.baseURL,h&&(this.blobs.forEach(t=>t.reset()),this.blobs.clear(),this.pendingUpdates.clear()),await(async t=>{if(this.pendingUpdates.has(t)&&this.pendingUpdates.get(t)?.inPool===!1){const g=this.blobs.get(t);g&&(g.reset(),this.blobs.delete(t),this.pendingUpdates.delete(t))}if(this.pool.has(t)){const g=this.pool.get(t);if(!this.blobs.has(t))await g.destroy(),this.pool.delete(t),this.pendingUpdates.delete(t);else{await g.load(i);return}}const l=e.readingOrder.findWithHref(t);if(!l)return;this.blobs.has(t)||this.blobs.set(t,new m(e,this.currentBaseURL||"",l,{cssProperties:this.currentCssProperties,injector:this.injector,upgradeInsecureRequests:this.upgradeInsecureRequests}));const c=new b(await this.blobs.get(t).build(),this.contentProtectionConfig,this.keyboardPeripheralsConfig,this.getFragmentIds(t),this.resizeWatchSelectors);return this.container.appendChild(c.iframe),await c.load(i),this.pool.set(t,c),c})(r),o!==this.updateSequence)return;const p=this.pool.get(r);if(p&&(p?.source!==this._currentFrame?.source||h)){if(await this._currentFrame?.hide(),o!==this.updateSequence)return;const t=this.pool.get(r);if(!t||(await t.load(i),o!==this.updateSequence))return;const l=this.pool.get(r);if(!l)return;if(await l.show(s.locations.progression),this._currentFrame=l,p){const c=this.container.ownerDocument.activeElement;c&&c.tagName==="IFRAME"&&c!==p.iframe&&p.iframe.focus({preventScroll:!0})}}})();if(this.inprogress.set(r,d),h){const a=d.catch(()=>{});this.forcedUpdate=a,a.then(()=>{this.forcedUpdate===a&&(this.forcedUpdate=void 0)})}try{await d}finally{this.inprogress.delete(r)}}setCSSProperties(e){if(!((i,h)=>{const o=Object.keys(i),n=Object.keys(h);if(o.length!==n.length)return!1;for(const r of o)if(i[r]!==h[r])return!1;return!0})(this.currentCssProperties||{},e)){this.currentCssProperties=e,this.pool.forEach(i=>{i.setCSSProperties(e)});for(const i of this.blobs.keys())this.pendingUpdates.set(i,{inPool:this.pool.has(i)})}}get currentFrames(){return[this._currentFrame]}_frameFor(e){return this.pool.get(e)}get currentBounds(){const e={x:0,y:0,width:0,height:0,top:0,right:0,bottom:0,left:0,toJSON(){return this}};return this.currentFrames.forEach(s=>{if(!s)return;const i=s.realSize;e.x=Math.min(e.x,i.x),e.y=Math.min(e.y,i.y),e.width+=i.width,e.height=Math.max(e.height,i.height),e.top=Math.min(e.top,i.top),e.right=Math.min(e.right,i.right),e.bottom=Math.min(e.bottom,i.bottom),e.left=Math.min(e.left,i.left)}),e}}export{z as FramePoolManager};
+diff --git a/dist/epub/frame/readingWindow.js b/dist/epub/frame/readingWindow.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..b1b69733a09ae8b33630ede6bd58b8f250d0849b
+--- /dev/null
++++ b/dist/epub/frame/readingWindow.js
+@@ -0,0 +1 @@
++function o(t,i){const n=t.readingOrder.items,r=n.findIndex(e=>e.href===i);if(r<0)throw new Error("READIUM_READING_ORDER_INVALID");return new Set(n.slice(Math.max(0,r-1),r+2).map(e=>e.href))}export{o as readingWindow};
+diff --git a/dist/epub/fxl/FXLFramePoolManager.js b/dist/epub/fxl/FXLFramePoolManager.js
+index 94d7b6cea3544543b49e018d46730907d6437552..7f3538d32cb1ca971fe61461bd6d37db67bba621 100644
+--- a/dist/epub/fxl/FXLFramePoolManager.js
++++ b/dist/epub/fxl/FXLFramePoolManager.js
+@@ -1 +1 @@
+-import{ReadingProgression as E,Page as m}from"@readium/shared";import D from"../frame/FrameBlobBuilder.js";import{FXLFrameManager as z}from"./FXLFrameManager.js";import{FXLPeripherals as U,isTypedOMSupported as F}from"./FXLPeripherals.js";import{Spread as v,FXLSpreader as _,Orientation as M}from"./FXLSpreader.js";const x=8,O=5,N=300,W=15e3,$=250,R=150,L=500;class J{constructor(e,t,s,l,r,a,p,o=[],S){if(this.pool=new Map,this.blobs=new Map,this.inprogress=new Map,this.delayedShow=new Map,this.delayedTimeout=new Map,this.previousFrames=[],this.injector=null,this.width=0,this.height=0,this.currentSlide=0,this.spread=!0,this.orientationInternal=-1,this.bookScale=null,this.bookTranslate=null,this.bookTransform=null,this.container=e,this.positions=t,this.pub=s,this.injector=r??null,this.contentProtectionConfig=a||{},this.keyboardPeripheralsConfig=p||[],this.resizeWatchSelectors=[...o],this.upgradeInsecureRequests=S??"always",this.spreadPresentation=s.metadata.otherMetadata?.spread||v.auto,this.pub.metadata.effectiveReadingProgression!==E.rtl&&this.pub.metadata.effectiveReadingProgression!==E.ltr)throw Error("Unsupported reading progression for fixed-layout EPUB");this.spreader=new _(this.pub),this.containerHeightCached=e.clientHeight,this.bookElement=document.createElement("div"),this.bookElement.ariaLabel="Book",this.bookElement.tabIndex=-1,this.updateBookStyle(!0),this.spineElement=document.createElement("div"),this.spineElement.ariaLabel="Spine",this.bookElement.appendChild(this.spineElement),this.container.appendChild(this.bookElement),this.updateSpineStyle(!0),this.peripherals=new U(this);const g=document.createDocumentFragment();this.pub.readingOrder.items.forEach(d=>{const f=new z(this.peripherals,this.pub.metadata.effectiveReadingProgression,d.href,this.contentProtectionConfig,this.keyboardPeripheralsConfig,this.resizeWatchSelectors);this.pool.set(d.href,f),f.width=100/this.length*(d.properties?.otherProperties.orientation===M.landscape||d.properties?.otherProperties.addBlank?this.perPage:1),f.height=this.height,g.appendChild(f.wrapper)}),this.spineElement.appendChild(g)}set listener(e){this._listener=e}get listener(){return this._listener}get doNotDisturb(){return this.peripherals.pan.touchID>0}resizeHandler(e=!0,t=!0){this.currentSlide+this.perPage>this.length&&(this.currentSlide=this.length<=this.perPage?0:this.length-1),this.containerHeightCached=this.container.clientHeight,this.orientationInternal=-1,this.updateSpineStyle(!0),e&&(this.currentSlide=this.reAlign(),this.slideToCurrent(!t,t)),clearTimeout(this.resizeTimeout),this.resizeTimeout=window.setTimeout(()=>{const s=100/this.length,l=new Map(this.pub.readingOrder.items.map(r=>[r.href,r]));this.pool.forEach((r,a)=>{const p=l.get(a);p&&requestAnimationFrame(()=>{if(r.width=s*(p.properties?.otherProperties.orientation===M.landscape||p.properties?.otherProperties.addBlank?this.perPage:1),r.height=this.height,!r.loaded)return;const o=this.spreader.findByLink(p);r.update(this.spreadPosition(o,p))})})},$)}updateDimensions(){this.width=this.bookElement.clientWidth,this.height=this.bookElement.clientHeight}get rtl(){return this.pub.metadata.effectiveReadingProgression===E.rtl}get single(){return!this.spread||this.portrait}get perPage(){return this.spread&&!this.portrait?2:1}get threshold(){return 50}get portrait(){return this.spreadPresentation===v.none?!0:(this.orientationInternal===-1&&(this.orientationInternal=this.containerHeightCached>this.container.clientWidth?1:0),this.orientationInternal===1)}updateSpineStyle(e,t=!0){let s=0;if(this.updateDimensions(),this.perPage>1&&(s=this.width/2),F())this.spineElement.attributeStyleMap.set("transition",new CSSUnparsedValue([e?`all ${t?R:L}ms ease-out`:"all 0ms ease-out"])),this.spineElement.attributeStyleMap.set("margin-right",CSS.px(this.rtl?s:0)),this.spineElement.attributeStyleMap.set("margin-left",CSS.px(this.rtl?0:s)),this.spineElement.attributeStyleMap.set("width",CSS.px(this.width/this.perPage*this.length)),this.transform?this.spineElement.attributeStyleMap.set("transform",new CSSTransformValue([new CSSTranslate(CSS.px(this.transform||0),CSS.px(0),CSS.px(0))])):this.spineElement.attributeStyleMap.delete("transform"),this.spineElement.attributeStyleMap.set("contain",new CSSUnparsedValue(["content"]));else{const l={transition:e?`all ${t?R:L}ms ease-out`:"all 0ms ease-out",marginRight:this.rtl?`${s}px`:"0",marginLeft:this.rtl?"0":`${s}px`,width:`${this.width/this.perPage*this.length}px`,transform:this.transform?`translate3d(${this.transform}px, 0px, 0px)`:"",contain:"content"};Object.assign(this.spineElement.style,l)}}updateBookStyle(e=!1){if(e){const r={overflow:"hidden",direction:this.pub.metadata.effectiveReadingProgression,cursor:"",height:"100%",width:"100%",position:"relative",outline:"none",transition:this.peripherals?.dragState?"none":"transform .15s ease-in-out",touchAction:"none"};Object.assign(this.bookElement.style,r)}const t=this.peripherals?.scale||1,s=this.peripherals?.pan.translateX||0,l=this.peripherals?.pan.translateY||0;F()?(this.bookTransform||(this.bookScale=new CSSScale(1,1),this.bookTranslate=new CSSTranslate(CSS.px(0),CSS.px(0),CSS.px(0)),this.bookTransform=new CSSTransformValue([this.bookScale,this.bookTranslate])),this.bookScale.x.value=t,this.bookScale.y.value=t,this.bookTranslate.x.value=s,this.bookTranslate.y.value=l,this.bookElement.attributeStyleMap.set("transform",this.bookTransform)):this.bookElement.style.transform=`scale(${t}) translate3d(${s}px, ${l}px, 0px)`}goTo(e){if(this.slength<=this.perPage)return;e=this.reAlign(e);const t=this.currentSlide;this.currentSlide=Math.min(Math.max(e,0),this.length-1),t!==this.currentSlide&&this.slideToCurrent(!1)}onChange(){this.peripherals.scale=1,this.updateBookStyle()}get offset(){return(this.rtl?1:-1)*this.currentSlide*(this.width/this.perPage)}get length(){if(this.single)return this.slength;const e=this.slength+this.nLandscape;return this.shift&&e%2===0?e+1:e}get slength(){return this.pub.readingOrder.items.length||0}get shift(){return this.spreader.shift}get nLandscape(){return this.spreader.nLandscape}setPerPage(e){e===null?this.spread=!0:e===1?this.spread=!1:this.spread=!0,requestAnimationFrame(()=>this.resizeHandler(!0))}slideToCurrent(e,t=!0){this.updateDimensions(),e?requestAnimationFrame(()=>{requestAnimationFrame(()=>{this.transform=this.offset,this.updateSpineStyle(!0,t),this.deselect()})}):(this.transform=this.offset,this.updateSpineStyle(!1),this.deselect())}bounce(e=!1){requestAnimationFrame(()=>{this.transform=this.offset+50*(e?1:-1),this.updateSpineStyle(!0,!0),setTimeout(()=>{this.transform=this.offset,this.updateSpineStyle(!0,!0)},100)})}next(e=1){if(this.slength<=this.perPage)return!1;const t=this.currentSlide;return this.currentSlide=Math.min(this.currentSlide+e,this.length-1),this.perPage>1&&this.currentSlide%2&&this.currentSlide--,this.currentSlide===t&&(this.currentSlide+1,this.length),t!==this.currentSlide?(this.slideToCurrent(!0),this.onChange(),!0):(this.bounce(this.rtl),!1)}prev(e=1){if(this.slength<=this.perPage)return!1;const t=this.currentSlide;return this.currentSlide=Math.max(this.currentSlide-e,0),this.perPage>1&&this.currentSlide%2&&this.currentSlide++,t!==this.currentSlide?(this.slideToCurrent(!0),this.onChange(),!0):(this.bounce(!this.rtl),!1)}get ownerWindow(){return this.container.ownerDocument.defaultView||window}async destroy(){let e=this.inprogress.values(),t=e.next();const s=[];for(;t.value;)s.push(t.value),t=e.next();s.length>0&&await Promise.allSettled(s),this.inprogress.clear();let l=this.pool.values(),r=l.next();for(;r.value;)await r.value.destroy(),r=l.next();this.pool.clear(),this.blobs.forEach(a=>a.reset()),this.blobs.clear(),this.injector?.dispose(),this.container.childNodes.forEach(a=>{(a.nodeType===Node.ELEMENT_NODE||a.nodeType===Node.TEXT_NODE)&&a.remove()})}makeSpread(e){return this.perPage<2?[this.pub.readingOrder.items[e]]:this.spreader.currentSpread(e,this.perPage)}reAlign(e=this.currentSlide){return e%2&&!this.single&&e++,e}spreadPosition(e,t){return this.perPage<2?m.center:e.length<2?m.center:t.href===e[0].href?this.rtl?m.right:m.left:this.rtl?m.left:m.right}async waitForItem(e){if(this.inprogress.has(e)&&await this.inprogress.get(e),this.delayedShow.has(e)){const t=this.delayedTimeout.get(e);t>0?clearTimeout(t):await this.delayedShow.get(e),this.delayedTimeout.set(e,0),this.delayedShow.delete(e)}}async cancelShowing(e){if(this.delayedShow.has(e)){const t=this.delayedTimeout.get(e);t>0&&clearTimeout(t),this.delayedShow.delete(e)}}async update(e,t,s,l=!1){let r=this.pub.readingOrder.items.findIndex(o=>o.href===t.href);if(r<0)throw Error("Href not found in reading order");this.currentSlide!==r&&(this.currentSlide=this.reAlign(r),this.slideToCurrent(!0));const a=this.makeSpread(this.currentSlide);this.perPage>1&&r++;for(const o of a)await this.waitForItem(o.href);const p=new Promise(async(o,S)=>{const g=[],d=[];this.positions.forEach((i,n)=>{(n>r+x||n<r-x)&&(g.includes(i.href)||g.push(i.href)),n<r+O&&n>r-O&&(d.includes(i.href)||d.push(i.href))}),g.forEach(async i=>{d.includes(i)||this.pool.has(i)&&(this.cancelShowing(i),await this.pool.get(i)?.unload(),this.blobs.get(i)?.reset())}),this.currentBaseURL!==void 0&&e.baseURL!==this.currentBaseURL&&(this.blobs.forEach(i=>i.reset()),this.blobs.clear()),this.currentBaseURL=e.baseURL;const f=async i=>{const n=e.readingOrder.findIndexWithHref(i),h=e.readingOrder.items[n];if(h&&(this.blobs.has(i)||this.blobs.set(i,new D(e,this.currentBaseURL||"",h,{injector:this.injector,upgradeInsecureRequests:this.upgradeInsecureRequests})),!this.delayedShow.has(i))){const c=new Promise((y,A)=>{let C=!1;const I=window.setTimeout(async()=>{this.delayedTimeout.set(i,0);try{const P=this.makeSpread(this.reAlign(n)),B=this.spreadPosition(P,h),k=this.pool.get(i);await k.load(s,await this.blobs.get(i).build(!0)),this.peripherals.isScaled||await k.show(B)}catch(P){console.warn(`Failed preloading ${i}`,P)}this.delayedShow.delete(i),C=!0,y()},N);setTimeout(()=>{!C&&this.delayedShow.get(i)===c&&A(`Offscreen load timeout: ${i}`)},W),this.delayedTimeout.set(i,I)});this.delayedShow.set(i,c)}};try{await Promise.all(d.map(i=>f(i)))}catch(i){S(i);return}const u=[],w=[],T=[];for(const i of a){const n=this.pool.get(i.href),h=this.blobs.get(i.href);if(h){this.cancelShowing(i.href);try{await n.load(s,await h.build(!0)),await n.show(this.spreadPosition(a,i)),this.previousFrames.push(n),await n.activate(),u.push(n)}catch(c){console.warn(`Failed showing ${i.href}`,c),w.push(c),T.push(i)}}}if(u.length>0){const i=u[0].loadPageSize();for(const n of T){const h=this.pool.get(n.href),c=this.blobs.get(n.href);if(c)try{await h.load(s,await c.buildBlankFrame(i.width,i.height)),await h.show(this.spreadPosition(a,n)),this.previousFrames.push(h),await h.activate(),u.push(h)}catch(y){console.warn(`Failed showing a blank page for ${n.href}`,y)}}}else if(w.length>0){S(w[0]);return}for(;this.previousFrames.length>0;){const i=this.previousFrames.shift();i&&!u.includes(i)&&await i.unfocus()}this.previousFrames=u;const b=this.container.ownerDocument.activeElement;b&&b.tagName==="IFRAME"&&!u.some(i=>i.iframe===b)&&u[0]?.iframe.focus({preventScroll:!0}),o()});for(const o of a)this.inprogress.set(o.href,p);try{await p}finally{for(const o of a)this.inprogress.delete(o.href)}}addResizeTarget(e){this.resizeWatchSelectors.includes(e)||this.resizeWatchSelectors.push(e),this.pool.forEach(t=>t.addResizeTarget(e))}removeResizeTarget(e){this.resizeWatchSelectors=this.resizeWatchSelectors.filter(t=>t!==e),this.pool.forEach(t=>t.removeResizeTarget(e))}get currentFrames(){if(this.perPage<2){const t=this.pub.readingOrder.items[this.currentSlide];return[this.pool.get(t.href)]}return this.spreader.currentSpread(this.currentSlide,this.perPage).map(t=>this.pool.get(t.href))}get currentBounds(){const e={x:0,y:0,width:0,height:0,top:0,right:0,bottom:0,left:0,toJSON(){return this}};return this.currentFrames.forEach(t=>{if(!t)return;const s=t.realSize;e.x=Math.min(e.x,s.x),e.y=Math.min(e.y,s.y),e.width+=s.width,e.height=Math.max(e.height,s.height),e.top=Math.min(e.top,s.top),e.right=Math.min(e.right,s.right),e.bottom=Math.min(e.bottom,s.bottom),e.left=Math.min(e.left,s.left)}),e}get viewport(){const e={readingOrder:[],progressions:new Map,positions:null};return(this.perPage<2?[this.pub.readingOrder.items[this.currentSlide]]:this.spreader.currentSpread(this.currentSlide,this.perPage)).forEach(s=>{e.readingOrder.push(s.href),e.progressions.set(s.href,{start:0,end:1})}),e.positions=this.getCurrentNumbers(),e}getCurrentNumbers(){if(this.perPage<2)return[this.pub.readingOrder.items[this.currentSlide].properties?.otherProperties.number];const e=this.spreader.currentSpread(this.currentSlide,this.perPage);return e.length>1?[e[0].properties?.otherProperties.number,e[e.length-1].properties?.otherProperties.number]:[e[0].properties?.otherProperties.number]}deselect(){this.currentFrames?.forEach(e=>e?.deselect())}}export{J as FXLFramePoolManager};
++import{readingWindow as E}from"../frame/readingWindow.js";import{ReadingProgression as S,Page as m}from"@readium/shared";import F from"../frame/FrameBlobBuilder.js";import{FXLFrameManager as M}from"./FXLFrameManager.js";import{FXLPeripherals as T,isTypedOMSupported as b}from"./FXLPeripherals.js";import{FXLSpreader as k,Orientation as w,Spread as P}from"./FXLSpreader.js";const L=250,v=150,y=500;class G{constructor(e,t,r,h,s,n,l,o=[],p){this.pool=new Map;this.blobs=new Map;this.inprogress=new Map;this.previousFrames=[];this.injector=null;this.width=0;this.height=0;this.currentSlide=0;this.spread=!0;this.orientationInternal=-1;this.bookScale=null;this.bookTranslate=null;this.bookTransform=null;if(this.container=e,this.pub=r,this.injector=s??null,this.contentProtectionConfig=n||{},this.keyboardPeripheralsConfig=l||[],this.resizeWatchSelectors=[...o],this.upgradeInsecureRequests=p??"always",this.spreadPresentation=r.metadata.otherMetadata?.spread||P.auto,this.pub.metadata.effectiveReadingProgression!==S.rtl&&this.pub.metadata.effectiveReadingProgression!==S.ltr)throw Error("Unsupported reading progression for fixed-layout EPUB");this.spreader=new k(this.pub),this.containerHeightCached=e.clientHeight,this.bookElement=document.createElement("div"),this.bookElement.ariaLabel="Book",this.bookElement.tabIndex=-1,this.updateBookStyle(!0),this.spineElement=document.createElement("div"),this.spineElement.ariaLabel="Spine",this.bookElement.appendChild(this.spineElement),this.container.appendChild(this.bookElement),this.updateSpineStyle(!0),this.peripherals=new T(this);const g=document.createDocumentFragment();this.pub.readingOrder.items.forEach(c=>{const u=new M(this.peripherals,this.pub.metadata.effectiveReadingProgression,c.href,this.contentProtectionConfig,this.keyboardPeripheralsConfig,this.resizeWatchSelectors);this.pool.set(c.href,u),u.width=100/this.length*(c.properties?.otherProperties.orientation===w.landscape||c.properties?.otherProperties.addBlank?this.perPage:1),u.height=this.height,g.appendChild(u.wrapper)}),this.spineElement.appendChild(g)}set listener(e){this._listener=e}get listener(){return this._listener}get doNotDisturb(){return this.peripherals.pan.touchID>0}resizeHandler(e=!0,t=!0){this.currentSlide+this.perPage>this.length&&(this.currentSlide=this.length<=this.perPage?0:this.length-1),this.containerHeightCached=this.container.clientHeight,this.orientationInternal=-1,this.updateSpineStyle(!0),e&&(this.currentSlide=this.reAlign(),this.slideToCurrent(!t,t)),clearTimeout(this.resizeTimeout),this.resizeTimeout=window.setTimeout(()=>{const r=100/this.length,h=new Map(this.pub.readingOrder.items.map(s=>[s.href,s]));this.pool.forEach((s,n)=>{const l=h.get(n);l&&requestAnimationFrame(()=>{if(s.width=r*(l.properties?.otherProperties.orientation===w.landscape||l.properties?.otherProperties.addBlank?this.perPage:1),s.height=this.height,!s.loaded)return;const o=this.spreader.findByLink(l);s.update(this.spreadPosition(o,l))})})},L)}updateDimensions(){this.width=this.bookElement.clientWidth,this.height=this.bookElement.clientHeight}get rtl(){return this.pub.metadata.effectiveReadingProgression===S.rtl}get single(){return!this.spread||this.portrait}get perPage(){return this.spread&&!this.portrait?2:1}get threshold(){return 50}get portrait(){return this.spreadPresentation===P.none?!0:(this.orientationInternal===-1&&(this.orientationInternal=this.containerHeightCached>this.container.clientWidth?1:0),this.orientationInternal===1)}updateSpineStyle(e,t=!0){let r=0;if(this.updateDimensions(),this.perPage>1&&(r=this.width/2),b())this.spineElement.attributeStyleMap.set("transition",new CSSUnparsedValue([e?`all ${t?v:y}ms ease-out`:"all 0ms ease-out"])),this.spineElement.attributeStyleMap.set("margin-right",CSS.px(this.rtl?r:0)),this.spineElement.attributeStyleMap.set("margin-left",CSS.px(this.rtl?0:r)),this.spineElement.attributeStyleMap.set("width",CSS.px(this.width/this.perPage*this.length)),this.transform?this.spineElement.attributeStyleMap.set("transform",new CSSTransformValue([new CSSTranslate(CSS.px(this.transform||0),CSS.px(0),CSS.px(0))])):this.spineElement.attributeStyleMap.delete("transform"),this.spineElement.attributeStyleMap.set("contain",new CSSUnparsedValue(["content"]));else{const h={transition:e?`all ${t?v:y}ms ease-out`:"all 0ms ease-out",marginRight:this.rtl?`${r}px`:"0",marginLeft:this.rtl?"0":`${r}px`,width:`${this.width/this.perPage*this.length}px`,transform:this.transform?`translate3d(${this.transform}px, 0px, 0px)`:"",contain:"content"};Object.assign(this.spineElement.style,h)}}updateBookStyle(e=!1){if(e){const s={overflow:"hidden",direction:this.pub.metadata.effectiveReadingProgression,cursor:"",height:"100%",width:"100%",position:"relative",outline:"none",transition:this.peripherals?.dragState?"none":"transform .15s ease-in-out",touchAction:"none"};Object.assign(this.bookElement.style,s)}const t=this.peripherals?.scale||1,r=this.peripherals?.pan.translateX||0,h=this.peripherals?.pan.translateY||0;b()?(this.bookTransform||(this.bookScale=new CSSScale(1,1),this.bookTranslate=new CSSTranslate(CSS.px(0),CSS.px(0),CSS.px(0)),this.bookTransform=new CSSTransformValue([this.bookScale,this.bookTranslate])),this.bookScale.x.value=t,this.bookScale.y.value=t,this.bookTranslate.x.value=r,this.bookTranslate.y.value=h,this.bookElement.attributeStyleMap.set("transform",this.bookTransform)):this.bookElement.style.transform=`scale(${t}) translate3d(${r}px, ${h}px, 0px)`}goTo(e){if(this.slength<=this.perPage)return;e=this.reAlign(e);const t=this.currentSlide;this.currentSlide=Math.min(Math.max(e,0),this.length-1),t!==this.currentSlide&&this.slideToCurrent(!1)}onChange(){this.peripherals.scale=1,this.updateBookStyle()}get offset(){return(this.rtl?1:-1)*this.currentSlide*(this.width/this.perPage)}get length(){if(this.single)return this.slength;const e=this.slength+this.nLandscape;return this.shift&&e%2===0?e+1:e}get slength(){return this.pub.readingOrder.items.length||0}get shift(){return this.spreader.shift}get nLandscape(){return this.spreader.nLandscape}setPerPage(e){e===null?this.spread=!0:e===1?this.spread=!1:this.spread=!0,requestAnimationFrame(()=>this.resizeHandler(!0))}slideToCurrent(e,t=!0){this.updateDimensions(),e?requestAnimationFrame(()=>{requestAnimationFrame(()=>{this.transform=this.offset,this.updateSpineStyle(!0,t),this.deselect()})}):(this.transform=this.offset,this.updateSpineStyle(!1),this.deselect())}bounce(e=!1){requestAnimationFrame(()=>{this.transform=this.offset+50*(e?1:-1),this.updateSpineStyle(!0,!0),setTimeout(()=>{this.transform=this.offset,this.updateSpineStyle(!0,!0)},100)})}next(e=1){if(this.slength<=this.perPage)return!1;const t=this.currentSlide;return this.currentSlide=Math.min(this.currentSlide+e,this.length-1),this.perPage>1&&this.currentSlide%2&&this.currentSlide--,this.currentSlide===t&&(this.currentSlide+1,this.length),t!==this.currentSlide?(this.slideToCurrent(!0),this.onChange(),!0):(this.bounce(this.rtl),!1)}prev(e=1){if(this.slength<=this.perPage)return!1;const t=this.currentSlide;return this.currentSlide=Math.max(this.currentSlide-e,0),this.perPage>1&&this.currentSlide%2&&this.currentSlide++,t!==this.currentSlide?(this.slideToCurrent(!0),this.onChange(),!0):(this.bounce(!this.rtl),!1)}get ownerWindow(){return this.container.ownerDocument.defaultView||window}async destroy(){let e=this.inprogress.values(),t=e.next();const r=[];for(;t.value;)r.push(t.value),t=e.next();r.length>0&&await Promise.allSettled(r),this.inprogress.clear();let h=this.pool.values(),s=h.next();for(;s.value;)await s.value.destroy(),s=h.next();this.pool.clear(),this.blobs.forEach(n=>n.reset()),this.blobs.clear(),this.injector?.dispose(),this.container.childNodes.forEach(n=>{(n.nodeType===Node.ELEMENT_NODE||n.nodeType===Node.TEXT_NODE)&&n.remove()})}makeSpread(e){return this.perPage<2?[this.pub.readingOrder.items[e]]:this.spreader.currentSpread(e,this.perPage)}reAlign(e=this.currentSlide){return e%2&&!this.single&&e++,e}spreadPosition(e,t){return this.perPage<2?m.center:e.length<2?m.center:t.href===e[0].href?this.rtl?m.right:m.left:this.rtl?m.left:m.right}async waitForItem(e){this.inprogress.has(e)&&await this.inprogress.get(e)}async update(e,t,r,h=!1){const s=this.pub.readingOrder.items.findIndex(o=>o.href===t.href);if(s<0)throw Error("Href not found in reading order");this.currentSlide!==s&&(this.currentSlide=this.reAlign(s),this.slideToCurrent(!0));const n=this.makeSpread(this.currentSlide);for(const o of n)await this.waitForItem(o.href);const l=(async()=>{const o=E(e,t.href);for(const i of n)o.add(i.href);for(const[i,a]of this.blobs)o.has(i)||(await this.pool.get(i)?.unload(),a.reset(),this.blobs.delete(i));this.currentBaseURL!==void 0&&e.baseURL!==this.currentBaseURL&&(this.blobs.forEach(i=>i.reset()),this.blobs.clear()),this.currentBaseURL=e.baseURL;for(const i of n){const a=i.href;this.blobs.has(a)||this.blobs.set(a,new F(e,this.currentBaseURL||"",i,{injector:this.injector,upgradeInsecureRequests:this.upgradeInsecureRequests}))}const p=[],g=[],c=[];for(const i of n){const a=this.pool.get(i.href),d=this.blobs.get(i.href);if(d)try{await a.load(r,await d.build(!0)),await a.show(this.spreadPosition(n,i)),this.previousFrames.push(a),await a.activate(),p.push(a)}catch(f){console.warn(`Failed showing ${i.href}`,f),g.push(f),c.push(i)}}if(p.length>0){const i=p[0].loadPageSize();for(const a of c){const d=this.pool.get(a.href),f=this.blobs.get(a.href);if(f)try{await d.load(r,await f.buildBlankFrame(i.width,i.height)),await d.show(this.spreadPosition(n,a)),this.previousFrames.push(d),await d.activate(),p.push(d)}catch(C){console.warn(`Failed showing a blank page for ${a.href}`,C)}}}else if(g.length>0)throw g[0];for(;this.previousFrames.length>0;){const i=this.previousFrames.shift();i&&!p.includes(i)&&await i.unfocus()}this.previousFrames=p;const u=this.container.ownerDocument.activeElement;u&&u.tagName==="IFRAME"&&!p.some(i=>i.iframe===u)&&p[0]?.iframe.focus({preventScroll:!0})})();for(const o of n)this.inprogress.set(o.href,l);try{await l}finally{for(const o of n)this.inprogress.delete(o.href)}}addResizeTarget(e){this.resizeWatchSelectors.includes(e)||this.resizeWatchSelectors.push(e),this.pool.forEach(t=>t.addResizeTarget(e))}removeResizeTarget(e){this.resizeWatchSelectors=this.resizeWatchSelectors.filter(t=>t!==e),this.pool.forEach(t=>t.removeResizeTarget(e))}get currentFrames(){if(this.perPage<2){const t=this.pub.readingOrder.items[this.currentSlide];return[this.pool.get(t.href)]}return this.spreader.currentSpread(this.currentSlide,this.perPage).map(t=>this.pool.get(t.href))}get currentBounds(){const e={x:0,y:0,width:0,height:0,top:0,right:0,bottom:0,left:0,toJSON(){return this}};return this.currentFrames.forEach(t=>{if(!t)return;const r=t.realSize;e.x=Math.min(e.x,r.x),e.y=Math.min(e.y,r.y),e.width+=r.width,e.height=Math.max(e.height,r.height),e.top=Math.min(e.top,r.top),e.right=Math.min(e.right,r.right),e.bottom=Math.min(e.bottom,r.bottom),e.left=Math.min(e.left,r.left)}),e}get viewport(){const e={readingOrder:[],progressions:new Map,positions:null};return(this.perPage<2?[this.pub.readingOrder.items[this.currentSlide]]:this.spreader.currentSpread(this.currentSlide,this.perPage)).forEach(r=>{e.readingOrder.push(r.href),e.progressions.set(r.href,{start:0,end:1})}),e.positions=this.getCurrentNumbers(),e}getCurrentNumbers(){if(this.perPage<2)return[this.pub.readingOrder.items[this.currentSlide].properties?.otherProperties.number];const e=this.spreader.currentSpread(this.currentSlide,this.perPage);return e.length>1?[e[0].properties?.otherProperties.number,e[e.length-1].properties?.otherProperties.number]:[e[0].properties?.otherProperties.number]}deselect(){this.currentFrames?.forEach(e=>e?.deselect())}}export{G as FXLFramePoolManager};
+diff --git a/dist/helpers/scriptMode.js b/dist/helpers/scriptMode.js
+index 8d83e872e1e297df4410877dc2b1718293d82646..624f554e4941b23c3d47e690246350d4b189f1c9 100644
+--- a/dist/helpers/scriptMode.js
++++ b/dist/helpers/scriptMode.js
+@@ -1 +1 @@
+-import{ReadingProgression as s}from"@readium/shared";function e(r){const t=r.languages?.[0]?.toLowerCase(),i=r.readingProgression;if(t){if(t.startsWith("zh")||t.startsWith("ja")||t.startsWith("ko"))return i===s.rtl?"cjk-vertical":"cjk-horizontal";if(t.startsWith("mn-mong"))return"mongolian-vertical";if(t.startsWith("ar")||t.startsWith("fa")||t.startsWith("he"))return"rtl"}return"ltr"}export{e as getScriptMode};
++import{ReadingProgression as e}from"@readium/shared";function l(r){const t=r.languages?.[0]?.toLowerCase(),i=r.otherMetadata?.["shuku:writingMode"];if(i==="vertical")return"cjk-vertical";const o=r.readingProgression;if(t){if(t.startsWith("zh")||t.startsWith("ja")||t.startsWith("ko"))return i==="horizontal"?"cjk-horizontal":o===e.rtl?"cjk-vertical":"cjk-horizontal";if(t.startsWith("mn-mong"))return"mongolian-vertical";if(t.startsWith("ar")||t.startsWith("fa")||t.startsWith("he"))return"rtl"}return"ltr"}export{l as getScriptMode};
+diff --git a/src/epub/frame/FramePoolManager.ts b/src/epub/frame/FramePoolManager.ts
+index 3358b214d5158222d9d63dfc68a3004a3c123415..617eb62b7b74ed69ba14904bb228d52f7a6f9ca9 100644
+--- a/src/epub/frame/FramePoolManager.ts
++++ b/src/epub/frame/FramePoolManager.ts
+@@ -1,2 +1,3 @@
++import { readingWindow } from "./readingWindow.ts";
+ import { ModuleName } from "@readium/navigator-html-injectables";
+ import { Locator, Publication } from "@readium/shared";
+@@ -6,7 +7,4 @@ import { Injector } from "../../injection/Injector.ts";
+ import { IContentProtectionConfig, IKeyboardPeripheralsConfig } from "../../Navigator.ts";
+
+-const UPPER_BOUNDARY = 10;
+-const LOWER_BOUNDARY = 5;
+-
+ export class FramePoolManager {
+     private readonly container: HTMLElement;
+@@ -114,29 +112,14 @@ export class FramePoolManager {
+         // Create a new progress that doesn't resolve until complete
+         // loading of the resource and its dependencies has finished.
+-        const progressPromise = new Promise<void>(async (resolve, reject) => {
+-            const disposal: string[] = [];
+-            const creation: string[] = [];
+-            this.positions.forEach((l, j) => {
+-                if(j > (i + UPPER_BOUNDARY) || j < (i - UPPER_BOUNDARY)) {
+-                    if(!disposal.includes(l.href)) disposal.push(l.href);
+-                }
+-                if(j < (i + LOWER_BOUNDARY) && j > (i - LOWER_BOUNDARY)) {
+-                    if(!creation.includes(l.href)) creation.push(l.href);
+-                }
+-            });
+-            disposal.forEach(async href => {
+-                if(creation.includes(href)) return;
+-                if(!this.pool.has(href)) return;
++        const progressPromise = (async () => {
++            const retained = readingWindow(pub, newHref);
++            for (const href of new Set([...this.pool.keys(), ...this.blobs.keys()])) {
++                if (retained.has(href)) continue;
+                 await this.pool.get(href)?.destroy();
+                 this.pool.delete(href);
+-                if(this.pendingUpdates.has(href))
+-                    this.pendingUpdates.set(href, { inPool: false });
+-                // Note that we don't reset the blob here, unlike in the FXL pool.
+-                // This is because FXL tends to have a ton more blobs. Maybe we'll adjust
+-                // this at a later point with a much larger boundary for resets to deal
+-                // with extremely long/large reflowable publications.
+-                // Reflowable publication resources also tend to be much larger documents,
+-                // so they're more expensive to preprocess with the FrameBlobBuilder.
+-            });
++                this.blobs.get(href)?.reset();
++                this.blobs.delete(href);
++                this.pendingUpdates.delete(href);
++            }
+
+             // Check if base URL of publication has changed
+@@ -191,5 +174,4 @@ export class FramePoolManager {
+                 // Create <iframe>
+                 const fm = new FrameManager(await this.blobs.get(href)!.build(), this.contentProtectionConfig, this.keyboardPeripheralsConfig, this.getFragmentIds(href), this.resizeWatchSelectors);
+-                if(href !== newHref) await fm.hide(); // Avoid unecessary hide
+                 this.container.appendChild(fm.iframe);
+                 await fm.load(modules);
+@@ -199,30 +181,13 @@ export class FramePoolManager {
+
+             // Target frame is awaited
+-            try {
+-                await Promise.all(creation.filter(href => href === newHref).map(href => creator(href)));
+-            } catch (error) {
+-                reject(error);
+-                return;
+-            }
++            await creator(newHref);
+
+             if (updateSequence !== this.updateSequence) {
+-                resolve();
+                 return;
+             }
+
+-            Promise.all(creation.filter(href => href !== newHref && !this.inprogress.has(href)).map(async href => {
+-                const c = creator(href);
+-                this.inprogress.set(href, c);
+-                try {
+-                    await c;
+-                } finally {
+-                    if (this.inprogress.get(href) === c) this.inprogress.delete(href);
+-                }
+-            })).catch(error => console.warn("Failed preloading frame", error));
+-
+             // Update current frame
+             const newFrame = this.pool.get(newHref);
+             if (!newFrame) {
+-                resolve();
+                 return;
+             }
+@@ -233,5 +198,4 @@ export class FramePoolManager {
+                 // Resolve if there is a concurrent update that has started since this one began
+                 if (updateSequence !== this.updateSequence) {
+-                    resolve();
+                     return;
+                 }
+@@ -240,5 +204,4 @@ export class FramePoolManager {
+                 const currentFrame = this.pool.get(newHref);
+                 if (!currentFrame) {
+-                    resolve();
+                     return;
+                 }
+@@ -248,5 +211,4 @@ export class FramePoolManager {
+                 // Resolve if there is a concurrent update that has started since this one began
+                 if (updateSequence !== this.updateSequence) {
+-                    resolve();
+                     return;
+                 }
+@@ -255,5 +217,4 @@ export class FramePoolManager {
+                 const latestFrame = this.pool.get(newHref);
+                 if (!latestFrame) {
+-                    resolve();
+                     return;
+                 }
+@@ -272,6 +233,5 @@ export class FramePoolManager {
+                 }
+             }
+-            resolve();
+-        });
++        })();
+
+         this.inprogress.set(newHref, progressPromise); // Add the job to the in progress map
+diff --git a/src/epub/frame/readingWindow.ts b/src/epub/frame/readingWindow.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..460215f9a232baa53864270952e4dee4ddcfbe78
+--- /dev/null
++++ b/src/epub/frame/readingWindow.ts
+@@ -0,0 +1,9 @@
++import type { Publication } from "@readium/shared";
++
++/** Preserve the active resource and at most one original resource on either side. */
++export function readingWindow(publication: Publication, href: string): Set<string> {
++    const order = publication.readingOrder.items;
++    const current = order.findIndex(link => link.href === href);
++    if (current < 0) throw new Error("READIUM_READING_ORDER_INVALID");
++    return new Set(order.slice(Math.max(0, current - 1), current + 2).map(link => link.href));
++}
+diff --git a/src/epub/fxl/FXLFramePoolManager.ts b/src/epub/fxl/FXLFramePoolManager.ts
+index 0b5f5cdd6704fe8797b1bc0a097e78aa30fba606..666a6ff7bf793c66c597fa0f5855a1ca6e8e9673 100644
+--- a/src/epub/fxl/FXLFramePoolManager.ts
++++ b/src/epub/fxl/FXLFramePoolManager.ts
+@@ -1,2 +1,3 @@
++import { readingWindow } from "../frame/readingWindow.ts";
+ import { ModuleName } from "@readium/navigator-html-injectables";
+ import { Locator, Publication, ReadingProgression, Page, Link, Layout } from "@readium/shared";
+@@ -9,9 +10,4 @@ import { VisualNavigatorViewport, IContentProtectionConfig, IKeyboardPeripherals
+ import { Injector } from "../../injection/Injector.ts";
+
+-const UPPER_BOUNDARY = 8;
+-const LOWER_BOUNDARY = 5;
+-
+-const OFFSCREEN_LOAD_DELAY = 300;
+-const OFFSCREEN_LOAD_TIMEOUT = 15000;
+ const RESIZE_UPDATE_TIMEOUT = 250;
+ const SLIDE_FAST = 150;
+@@ -20,10 +16,7 @@ const SLIDE_SLOW = 500;
+ export class FXLFramePoolManager {
+     private readonly container: HTMLElement;
+-    private readonly positions: Locator[];
+     private readonly pool: Map<string, FXLFrameManager> = new Map();
+     private readonly blobs: Map<string, FrameBlobBuilder> = new Map();
+     private readonly inprogress: Map<string, Promise<void>> = new Map();
+-    private readonly delayedShow: Map<string, Promise<void>> = new Map();
+-    private readonly delayedTimeout: Map<string, number> = new Map();
+     private currentBaseURL: string | undefined;
+     private previousFrames: FXLFrameManager[] = [];
+@@ -53,5 +46,5 @@ export class FXLFramePoolManager {
+     constructor(
+         container: HTMLElement,
+-        positions: Locator[],
++        _positions: Locator[],
+         pub: Publication,
+         _layout: Layout, // TODO: used by upcoming scrolled-layout support
+@@ -63,5 +56,4 @@ export class FXLFramePoolManager {
+     ) {
+         this.container = container;
+-        this.positions = positions;
+         this.pub = pub;
+         this.injector = injector ?? null;
+@@ -484,32 +476,8 @@ export class FXLFramePoolManager {
+             // call has finished executing so we don't end up e.g. loading the blob twice.
+             await this.inprogress.get(href);
+-
+-        if(this.delayedShow.has(href)) {
+-            const timeoutVal = this.delayedTimeout.get(href)!;
+-            if(timeoutVal > 0) {
+-                // Delayed resource showing has not yet commenced, cancel it
+-                clearTimeout(timeoutVal);
+-            } else {
+-                // Await a current delayed showing of the resource
+-                await this.delayedShow.get(href);
+-            }
+-            this.delayedTimeout.set(href, 0);
+-            this.delayedShow.delete(href);
+-        }
+-    }
+-
+-    async cancelShowing(href: string) {
+-        if(this.delayedShow.has(href)) {
+-            const timeoutVal = this.delayedTimeout.get(href)!;
+-            if(timeoutVal > 0) {
+-                // Delayed resource showing has not yet commenced, cancel it
+-                clearTimeout(timeoutVal);
+-            }
+-            this.delayedShow.delete(href);
+-        }
+     }
+
+     async update(pub: Publication, locator: Locator, modules: ModuleName[], _force=false) {
+-        let i = this.pub.readingOrder.items.findIndex(l => l.href === locator.href);
++        const i = this.pub.readingOrder.items.findIndex(l => l.href === locator.href);
+         if(i < 0) throw Error("Href not found in reading order");
+
+@@ -519,5 +487,4 @@ export class FXLFramePoolManager {
+         }
+         const spread = this.makeSpread(this.currentSlide);
+-        if(this.perPage > 1) i++;
+         for (const s of spread) {
+             await this.waitForItem(s.href);
+@@ -526,23 +493,13 @@ export class FXLFramePoolManager {
+         // Create a new progress that doesn't resolve until complete
+         // loading of the resource and its dependencies has finished.
+-        const progressPromise = new Promise<void>(async (resolve, reject) => {
+-            const disposal: string[] = [];
+-            const creation: string[] = [];
+-
+-            this.positions.forEach((l, j) => {
+-                if(j > (i + UPPER_BOUNDARY) || j < (i - UPPER_BOUNDARY)) {
+-                    if(!disposal.includes(l.href)) disposal.push(l.href);
+-                }
+-                if(j < (i + LOWER_BOUNDARY) && j > (i - LOWER_BOUNDARY)) {
+-                    if(!creation.includes(l.href)) creation.push(l.href);
+-                }
+-            });
+-            disposal.forEach(async href => {
+-                if(creation.includes(href)) return;
+-                if(!this.pool.has(href)) return;
+-                this.cancelShowing(href);
++        const progressPromise = (async () => {
++            const retained = readingWindow(pub, locator.href);
++            for (const page of spread) retained.add(page.href);
++            for (const [href, source] of this.blobs) {
++                if (retained.has(href)) continue;
+                 await this.pool.get(href)?.unload();
+-                this.blobs.get(href)?.reset();
+-            });
++                source.reset();
++                this.blobs.delete(href);
++            }
+
+             // Check if base URL of publication has changed
+@@ -554,8 +511,6 @@ export class FXLFramePoolManager {
+             this.currentBaseURL = pub.baseURL;
+
+-            const creator = async (href: string) => {
+-                const index = pub.readingOrder.findIndexWithHref(href);
+-                const itm = pub.readingOrder.items[index];
+-                if(!itm) return; // TODO throw?
++            for (const itm of spread) {
++                const href = itm.href;
+                 if(!this.blobs.has(href)) {
+                     this.blobs.set(href, new FrameBlobBuilder(
+@@ -569,42 +524,4 @@ export class FXLFramePoolManager {
+                     ));
+                 }
+-
+-                // Show future offscreen frame in advance after a delay
+-                // The added delay prevents this expensive operation from
+-                // occuring during the sliding animation, to reduce lag
+-                if(!this.delayedShow.has(href)) {
+-                    const delayed: Promise<void> = new Promise((resolve, reject) => {
+-                        let done = false;
+-                        const t = window.setTimeout(async () => {
+-                            this.delayedTimeout.set(href, 0);
+-                            try {
+-                                const spread = this.makeSpread(this.reAlign(index));
+-                                const page = this.spreadPosition(spread, itm);
+-                                const fm = this.pool.get(href)!;
+-                                await fm.load(modules, await this.blobs.get(href)!.build(true));
+-                                if(!this.peripherals.isScaled) // When scaled, positioning is screwed up, so wait to show
+-                                    await fm.show(page); // Show/activate new frame
+-                            } catch (error) {
+-                                // Settled anyway, so showing the spread recovers from the failure instead of waiting on it
+-                                console.warn(`Failed preloading ${href}`, error);
+-                            }
+-                            this.delayedShow.delete(href);
+-                            done = true;
+-                            resolve();
+-                        }, OFFSCREEN_LOAD_DELAY);
+-                        setTimeout(() => {
+-                            // A cancelled showing can be replaced for the same href, so only this one may time out
+-                            if(!done && this.delayedShow.get(href) === delayed) reject(`Offscreen load timeout: ${href}`);
+-                        }, OFFSCREEN_LOAD_TIMEOUT);
+-                        this.delayedTimeout.set(href, t);
+-                    });
+-                    this.delayedShow.set(href, delayed);
+-                }
+-            }
+-            try {
+-                await Promise.all(creation.map(href => creator(href)));
+-            } catch (error) {
+-                reject(error);
+-                return;
+             }
+
+@@ -618,5 +535,4 @@ export class FXLFramePoolManager {
+                 if(!source) continue; // This can get destroyed
+
+-                this.cancelShowing(s.href);
+                 try {
+                     await newFrame.load(modules, await source.build(true)); // In order to ensure modules match the latest configuration
+@@ -650,6 +566,5 @@ export class FXLFramePoolManager {
+                 }
+             } else if(spreadErrors.length > 0) {
+-                reject(spreadErrors[0]);
+-                return;
++                throw spreadErrors[0];
+             }
+
+@@ -668,6 +583,5 @@ export class FXLFramePoolManager {
+                 newFrames[0]?.iframe.focus({ preventScroll: true });
+
+-            resolve();
+-        });
++        })();
+
+         for (const s of spread) {
+diff --git a/src/helpers/scriptMode.ts b/src/helpers/scriptMode.ts
+index 539aec48174f30b0c2faae7d7224be4f00f1c0b4..4a4dcec23fcb4f1a678beadbfcb3e452eb90ca1f 100644
+--- a/src/helpers/scriptMode.ts
++++ b/src/helpers/scriptMode.ts
+@@ -21,4 +21,6 @@ export type ScriptMode = 'ltr' | 'rtl' | 'cjk-horizontal' | 'cjk-vertical' | 'mo
+ export function getScriptMode(metadata: Metadata): ScriptMode {
+     const primaryLang = metadata.languages?.[0]?.toLowerCase();
++    const explicitWritingMode = metadata.otherMetadata?.['shuku:writingMode'];
++    if (explicitWritingMode === 'vertical') return 'cjk-vertical';
+     // Use explicit readingProgression only — effectiveReadingProgression
+     // auto-detects from language, which would create circular logic here.
+@@ -30,4 +32,5 @@ export function getScriptMode(metadata: Metadata): ScriptMode {
+                       primaryLang.startsWith('ko');
+         if (isCJK) {
++            if (explicitWritingMode === 'horizontal') return 'cjk-horizontal';
+             // Vertical requires explicit rtl progression. If progression
+             // conflicts (e.g. ltr) we fall back to horizontal.
+diff --git a/types/src/epub/fxl/FXLFramePoolManager.d.ts b/types/src/epub/fxl/FXLFramePoolManager.d.ts
+index 16472010e4811444ab6c82a64042849c7219c3db..2d1587dfb24b7d358c43d161812d5509614647af 100644
+--- a/types/src/epub/fxl/FXLFramePoolManager.d.ts
++++ b/types/src/epub/fxl/FXLFramePoolManager.d.ts
+@@ -9,10 +9,7 @@ import { Injector } from "../../injection/Injector.ts";
+ export declare class FXLFramePoolManager {
+     private readonly container;
+-    private readonly positions;
+     private readonly pool;
+     private readonly blobs;
+     private readonly inprogress;
+-    private readonly delayedShow;
+-    private readonly delayedTimeout;
+     private currentBaseURL;
+     private previousFrames;
+@@ -36,5 +33,5 @@ export declare class FXLFramePoolManager {
+     private resizeTimeout;
+     readonly peripherals: FXLPeripherals;
+-    constructor(container: HTMLElement, positions: Locator[], pub: Publication, _layout: Layout, // TODO: used by upcoming scrolled-layout support
++    constructor(container: HTMLElement, _positions: Locator[], pub: Publication, _layout: Layout, // TODO: used by upcoming scrolled-layout support
+     injector?: Injector | null, contentProtectionConfig?: IContentProtectionConfig, keyboardPeripheralsConfig?: IKeyboardPeripheralsConfig, resizeWatchSelectors?: string[], upgradeInsecureRequests?: UpgradeInsecureRequests);
+     private _listener;
+@@ -95,5 +92,4 @@ export declare class FXLFramePoolManager {
+     spreadPosition(spread: Link[], target: Link): Page;
+     waitForItem(href: string): Promise<void>;
+-    cancelShowing(href: string): Promise<void>;
+     update(pub: Publication, locator: Locator, modules: ModuleName[], _force?: boolean): Promise<void>;
+     addResizeTarget(selector: string): void;

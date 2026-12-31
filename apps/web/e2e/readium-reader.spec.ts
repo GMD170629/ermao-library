@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page, type Route, type TestInfo } from '@playwright/test';
 import { TextReader, Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js';
+import sharp from 'sharp';
 import type { Locator } from '@readium/shared';
 import type { ReaderPreferences } from '@shuku/reader-core';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -19,7 +20,7 @@ const chapterOne = `<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://ww
 </body></html>`;
 const chapterTwo = `<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>第二章</title></head><body><h1 id="chapter-two">第二章</h1><p id="second-opening">第二章正文。</p></body></html>`;
 
-type EpubFixtureItem = Readonly<{ href: string; archiveName?: string; title: string; body: string }>;
+type EpubFixtureItem = Readonly<{ href: string; archiveName?: string; title: string; body: string; illustration?: Uint8Array }>;
 
 async function createEpub(items: readonly EpubFixtureItem[] = [
   { href: 'chapter1.xhtml', title: '第一章', body: chapterOne },
@@ -28,11 +29,15 @@ async function createEpub(items: readonly EpubFixtureItem[] = [
   const writer = new ZipWriter(new Uint8ArrayWriter());
   if (includeMimeType) await writer.add('mimetype', new TextReader('application/epub+zip'), { level: 0 });
   await writer.add('META-INF/container.xml', new TextReader('<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'));
-  const manifest = items.map((item, index) => `<item id="item-${index}" href="${item.href}" media-type="application/xhtml+xml"/>`).join('');
+  const manifest = items.map((item, index) => `<item id="item-${index}" href="${item.href}" media-type="application/xhtml+xml"/>`
+    + (item.illustration ? `<item id="art-${index}" href="art-${index}.png" media-type="image/png"/>` : '')).join('');
   const spine = items.map((_item, index) => `<itemref idref="item-${index}"/>`).join('');
   await writer.add('content.opf', new TextReader(`<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Readium E2E</dc:title>${fixed ? '<meta property="rendition:layout">pre-paginated</meta>' : ''}${language ? `<dc:language>${language}</dc:language>` : ''}</metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>${manifest}</manifest><spine>${spine}</spine></package>`));
   await writer.add('nav.xhtml', new TextReader(`<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>目录</title></head><body>${navigation ?? `<nav epub:type="toc"><ol>${includeToc ? items.map((item) => `<li><a href="${item.href}">${item.title}</a></li>`).join('') : ''}</ol></nav>`}</body></html>`));
-  for (const item of items) await writer.add(item.archiveName ?? item.href, new TextReader(item.body));
+  for (const [index, item] of items.entries()) {
+    await writer.add(item.archiveName ?? item.href, new TextReader(item.body));
+    if (item.illustration) await writer.add(`art-${index}.png`, new Uint8ArrayReader(item.illustration));
+  }
   if (paddingBytes > 0) await writer.add('padding.bin', new Uint8ArrayReader(new Uint8Array(paddingBytes)), { level: 0 });
   return writer.close();
 }
@@ -130,7 +135,7 @@ async function fulfillApi(route: Route, snapshot: Record<string, unknown> | null
 
 async function setReaderLayout(
   page: Page,
-  epub: Partial<ReaderPreferences['epub']>,
+  epub: Omit<Partial<ReaderPreferences['epub']>, 'design'> & { design?: Partial<ReaderPreferences['epub']['design']> },
   display?: Partial<ReaderPreferences['display']>
 ) {
   await page.addInitScript(settings => {
@@ -1145,6 +1150,19 @@ test('reader keeps scrolling and paging across logout and login on this device',
   await expect(page.getByRole('button', { name: '退出登录' })).toBeVisible();
 });
 
+async function expectAlignedTypography(page: Page) {
+  const typography = page.getByRole('dialog', { name: '文字外观', exact: true });
+  const choices = typography.getByRole('group');
+  await expect(choices).toHaveCount(5);
+  const columns = await choices.evaluateAll(groups => groups.map(group => {
+    const { left, right, top, bottom } = group.getBoundingClientRect();
+    const label = group.previousElementSibling?.getBoundingClientRect();
+    return { left, right, inline: label && label.top >= top && label.bottom <= bottom };
+  }));
+  for (const column of columns) expect(column).toEqual({ ...columns[0], inline: true });
+  return typography;
+}
+
 test('reader settings and appearance group quick controls and stack their details', async ({ page }, testInfo) => {
   await installReaderRoutes(page);
   await page.goto('/reader/epub-resource');
@@ -1161,7 +1179,10 @@ test('reader settings and appearance group quick controls and stack their detail
   await expect(page.getByText('19px', { exact: true })).toBeVisible();
   await capture('reader-appearance');
   await button('文字外观').click();
-  const typography = page.getByRole('dialog', { name: '文字外观', exact: true });
+  const typography = await expectAlignedTypography(page);
+  await typography.screenshot({ path: testInfo.outputPath('custom-size.png'), scale: 'css', animations: 'disabled' });
+  await expect(typography.getByText('19', { exact: true })).toHaveCount(0);
+  await expect(typography.getByRole('group', { name: '快捷字号' }).getByRole('button', { pressed: true })).toHaveCount(0);
   await typography.getByRole('button', { name: '快捷字号 大' }).click();
   await capture('reader-typography');
   await page.keyboard.press('Escape');
@@ -1183,14 +1204,24 @@ test('reader settings and appearance group quick controls and stack their detail
   await layout.getByRole('button', { name: '关闭', exact: true }).click();
   await expect(target).toBeFocused();
   await expect(settings).toHaveJSProperty('scrollTop', scrollTop);
+  await button('高级设置').click();
+  const advanced = page.getByRole('dialog', { name: '高级设置' });
+  await button('缩进微调增加').click();
+  await expect(advanced.getByText('2.1em', { exact: true })).toBeVisible();
+  await expect(advanced.getByText('2.1', { exact: true })).toHaveCount(0);
 });
 
-test('narrow reader settings keep option labels and buttons inside the panel', async ({ page }) => {
+test('narrow reader settings keep option labels and buttons inside the panel', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await installReaderRoutes(page);
   await page.goto('/reader/epub-resource');
   await visibleReadiumFrame(page);
   await revealReaderControls(page);
+  await page.getByRole('button', { name: '外观', exact: true }).click();
+  await page.getByRole('button', { name: '文字外观', exact: true }).click();
+  const typography = await expectAlignedTypography(page);
+  await typography.screenshot({ path: testInfo.outputPath('small.png'), scale: 'css', animations: 'disabled' });
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: '阅读设置' }).click();
   const trigger = page.getByRole('button', { name: '进度显示', exact: true });
   await trigger.click();
@@ -1618,7 +1649,7 @@ test('Readium speech reports an image-only page without silently skipping ahead'
   await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
 });
 
-test('Readium speech starts once from book details and never replays on refresh', async ({ page }) => {
+test('Readium speech starts on request after opening book details and never replays on refresh', async ({ page }) => {
   await installSpeechEngine(page);
   await installReaderRoutes(page);
   const { book, resource } = readerBootstrap(null).data;
@@ -1630,8 +1661,11 @@ test('Readium speech starts once from book details and never replays on refresh'
   await page.goto('/books/book-epub');
   const read = page.getByRole('button', { name: /开始阅读|继续阅读/ }).first();
   await expect(read).toBeVisible();
-  await page.getByRole('button', { name: '朗读', exact: true }).first().click();
+  await read.click();
   await visibleReadiumFrame(page);
+  await expect(page.locator('body')).not.toHaveAttribute('data-spoken');
+  await revealReaderControls(page);
+  await page.getByRole('button', { name: '开始朗读', exact: true }).click();
   await expect(page.locator('body')).toHaveAttribute('data-spoken', '第一章 Readium 验收');
   await page.reload();
   await visibleReadiumFrame(page);
@@ -1639,9 +1673,8 @@ test('Readium speech starts once from book details and never replays on refresh'
 });
 
 test('fixed EPUB keeps its authored pages and ignores reflow-only settings', async ({ page }) => {
-  const { DEFAULT_READER_PREFERENCES } = await import('@shuku/reader-core');
   await setReaderLayout(page, { design: {
-    ...DEFAULT_READER_PREFERENCES.epub.design, ruby: false, customMargins: true, marginTop: 48, wordSpacing: 0.25
+    ruby: false, customMargins: true, marginTop: 48, wordSpacing: 0.25
   } });
   const body = chapterTwo.replace('<head>', '<head><meta name="viewport" content="width=600,height=800"/>')
     .replace('</p>', '<ruby>中<rt>zhong</rt></ruby></p>');
@@ -2330,9 +2363,9 @@ if (pwaOrigin) {
   });
 }
 
-async function openAnnotatedReader(page: Page) {
+async function openAnnotatedReader(page: Page, firstChapter = chapterOne) {
   const epub = await createEpub([
-    { href: 'chapter1.xhtml', title: '第一章', body: chapterOne.replace('跨端恢复目标正文', '跨端恢复目标正文。山间来信') },
+    { href: 'chapter1.xhtml', title: '第一章', body: firstChapter.replace('跨端恢复目标正文', '跨端恢复目标正文。山间来信') },
     { href: 'chapter2.xhtml', title: '第二章', body: chapterTwo.replace('第二章正文', '第二章正文。山间来信') }
   ]);
   const writes: unknown[] = [];
@@ -2428,6 +2461,97 @@ test('reader search switches scopes, previews matches and returns without saving
   await page.screenshot({ path: testInfo.outputPath('search-history.png'), animations: 'disabled', scale: 'css' });
   await page.getByRole('button', { name: '清除记录' }).click();
   await expect(page.getByRole('button', { name: '山间来信', exact: true })).toHaveCount(0);
+});
+
+const waveChapter = chapterOne.replace('<p id="opening">天地玄黄，宇宙洪荒。</p>',
+  '<p id="opening">第一行的起点。</p><p id="short">短句。</p><p id="middle">又一行文字。</p><p id="end">最后一行的终点。</p>');
+
+async function markPassage(page: Page, style: '波浪线' | '高亮', from: string, through?: string) {
+  const toolbar = await selectReaderPassage(page, from, through);
+  await toolbar.getByText('划线', { exact: true }).click();
+  const mark = page.getByRole('dialog', { name: '已划线' });
+  await mark.getByRole('button', { name: style === '波浪线' ? '蓝色' : '黄色' }).click();
+  await mark.getByRole('button', { name: style }).click();
+  await mark.getByRole('button', { name: '完成' }).click();
+}
+
+// Native highlights can share a CSS rule and overlays live in shadow roots.
+// Check the actual blue ink against the text, independent of either renderer.
+async function expectBlueWaves(page: Page, selectors: string[]) {
+  const frame = await visibleReadiumFrame(page);
+  await expect.poll(async () => {
+    const lines = await frame.contentFrame().locator('body').evaluate((body, ids) => ids.map(id => {
+      const range = document.createRange();
+      range.selectNodeContents(body.querySelector(id)!);
+      const { left, right, top, bottom } = range.getBoundingClientRect();
+      return { left, right, top, bottom };
+    }), selectors);
+    const { data, info } = await sharp(await frame.screenshot({ scale: 'css' })).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    return lines.map(({ left, right, top, bottom }, index) => {
+      const ink = new Set<number>();
+      for (let y = Math.floor((top + bottom) / 2); y < Math.min(bottom + 9, info.height); y++) {
+        for (let x = 0; x < info.width; x++) {
+          const i = (y * info.width + x) * 3;
+          const r = data[i], g = data[i + 1], b = data[i + 2];
+          // The blue mark (#428fe4) has a larger blue-green than green-red
+          // difference. ClearType fringes on adjacent dark text do not.
+          if (b > 205 && g > 120 && b - r > 75 && b - g > g - r) ink.add(x);
+        }
+      }
+      // Subpixel antialiasing on bare glyphs can also produce a few blue dots.
+      if (ink.size < (right - left) / 2) return selectors[index] + ' missing';
+      const first = Math.min(...ink), last = Math.max(...ink);
+      // A wave may end a few pixels before the edge of the final glyph.
+      return Math.abs(first - left) < 6 && Math.abs(last - right) < 6 ? 'ok'
+        : selectors[index] + ' ink ' + first + '..' + last + ' vs text ' + left + '..' + right;
+    });
+  }).toEqual(selectors.map(() => 'ok'));
+}
+
+test('viewing a passage preserves every wavy note in the chapter', async ({ page }, testInfo) => {
+  const { frame, notes } = await openAnnotatedReader(page, waveChapter);
+  const selectors = ['#opening', '#short', '#middle'];
+  for (const selector of selectors) await markPassage(page, '波浪线', selector);
+  await markPassage(page, '高亮', '#end');
+  await expectBlueWaves(page, selectors);
+  await expect.poll(() => new Set(notes.map(note => note.id)).size).toBe(4);
+  await expect.poll(() => notes.at(-1)?.value?.style).toBe('highlight');
+  const before = notes.length;
+  const editor = page.getByRole('dialog', { name: '编辑标注' });
+  await frame.locator('#short').click({ position: { x: 56, y: 14 } });
+  await expect(editor.locator('blockquote')).toHaveText('短句。');
+  await editor.getByRole('button', { name: '查看原文' }).click();
+  await expect(editor).toBeHidden();
+  await expectBlueWaves(page, selectors);
+  await page.screenshot({ path: testInfo.outputPath('notes-after-jump.png'), scale: 'css' });
+  await page.getByRole('button', { name: '返回原位置' }).click();
+  await expectBlueWaves(page, selectors);
+  expect(notes).toHaveLength(before);
+  await page.reload();
+  await expectReaderTarget((await visibleReadiumFrame(page)).contentFrame(), '#short');
+  await expectBlueWaves(page, selectors);
+});
+
+test('a multi-paragraph wavy note follows the text and ignores blank space', async ({ page }, testInfo) => {
+  const excerpt = waveChapter.replace('第一行的起点。', '前文<span id="start">第一行的起点。</span>')
+    .replace('最后一行的终点。', '<span id="finish">最后一行的终点。</span>后文');
+  const { frame } = await openAnnotatedReader(page, excerpt);
+  await markPassage(page, '波浪线', '#start', '#finish');
+  const lines = ['#start', '#short', '#middle', '#finish'];
+  await expectBlueWaves(page, lines);
+  await page.screenshot({ path: testInfo.outputPath('wave-text-bounds.png'), scale: 'css' });
+  const editor = page.getByRole('dialog', { name: '编辑标注' });
+  const appearance = page.getByRole('button', { name: '外观', exact: true });
+  await frame.locator('#short').click();
+  await expect(appearance).toBeVisible();
+  await expect(editor).toBeHidden();
+  await frame.locator('#short').click();
+  await expect(appearance).toBeHidden();
+  const { width, height } = page.viewportSize()!;
+  await page.setViewportSize({ width: width - 60, height });
+  await expectBlueWaves(page, lines);
+  await frame.locator('#short').click({ position: { x: 56, y: 14 } });
+  await expect(editor.locator('blockquote')).toHaveText('第一行的起点。短句。又一行文字。最后一行的终点。');
 });
 
 test('quick mark choices persist on the same note and are reused after reopening the reader', async ({ page }) => {
@@ -2590,14 +2714,18 @@ test('reader bookmark remembers a sentence, supports rename and filters by quote
   expect(bookmarks()).toEqual([incompatible, missing, other]);
 });
 
-async function selectReaderPassage(page: Page, selector: string) {
+async function selectReaderPassage(page: Page, selector: string, through?: string) {
   const frame = (await visibleReadiumFrame(page)).contentFrame();
-  await frame.locator(selector).evaluate((element) => {
+  await frame.locator(selector).evaluate((element, last) => {
     const range = document.createRange();
     range.selectNodeContents(element);
+    if (last) {
+      const end = document.querySelector(last)!.lastChild!;
+      range.setEnd(end, end.textContent!.length);
+    }
     window.getSelection()?.removeAllRanges();
     window.getSelection()?.addRange(range);
-  });
+  }, through);
   const toolbar = page.getByRole('toolbar', { name: '选中文字' });
   await expect(toolbar).toBeVisible();
   return toolbar;
@@ -2985,10 +3113,11 @@ test('reading comfort scrolls, pauses on input and continues into the next chapt
 
 test('reading comfort opens an illustration, zooms and saves without a page turn', async ({ page }) => {
   await installReaderRoutes(page, null, 0, [{ href: 'one.xhtml', title: '插图', body: chapterOne.replace(
-    '<p id="opening">', '<img id="art" style="width:112px;height:112px" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="/><p id="opening">'
-  ) }]);
+    '<p id="opening">', '<img id="art" style="width:112px;height:112px" src="art-0.png"/><p id="opening">'
+  ), illustration: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64') }]);
   await page.goto('/reader/epub-resource');
   const frame = (await visibleReadiumFrame(page)).contentFrame();
+  await expect(frame.locator('#art')).toHaveJSProperty('naturalWidth', 1);
   await frame.locator('#art').click();
   const viewer = page.getByRole('dialog', { name: '查看插图' });
   await viewer.getByRole('button', { name: '放大' }).click();
@@ -3149,6 +3278,18 @@ test('English reading settings fit a narrow screen and return focus after a dark
   await expect(button('Paper and background')).toBeVisible();
   expect(await fits()).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('appearance-en-night.png'), scale: 'css', animations: 'disabled' });
+  await button('Text Appearance').tap();
+  const typography = page.getByRole('dialog', { name: 'Text Appearance' });
+  await expect(typography.getByRole('group', { name: 'Letter Spacing' })).toBeVisible();
+  const brokenLabels = await typography.getByRole('group').evaluateAll(groups =>
+    groups.flatMap(group => [...group.querySelectorAll('button')].filter(button => {
+      const label = button.querySelector('span > span');
+      return button.scrollWidth > button.clientWidth || button.clientWidth < 44 || button.clientHeight < 44
+        || !label || label.clientHeight > Math.ceil(parseFloat(getComputedStyle(label).lineHeight));
+    }).map(button => button.textContent)));
+  expect(brokenLabels).toEqual([]);
+  await typography.screenshot({ path: testInfo.outputPath('text-en.png'), scale: 'css', animations: 'disabled' });
+  await page.keyboard.press('Escape');
 
   await button('Reading Settings').tap();
   const turning = button('Page Turning');

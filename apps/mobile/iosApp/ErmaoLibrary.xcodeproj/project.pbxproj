@@ -1019,7 +1019,7 @@
 			mainGroup = G00000000000000000000000;
 			packageReferences = (
 				PK0600000000000000000006 /* SwiftSoup */,
-				PK0100000000000000000001 /* XCRemoteSwiftPackageReference "swift-toolkit 3.9.0" */,
+				PK0100000000000000000001 /* XCRemoteSwiftPackageReference "swift-toolkit 3.11.1" */,
 				PK0500000000000000000005 /* XCRemoteSwiftPackageReference "ZIPFoundation 3.0.1" */,
 				PK0300000000000000000003 /* XCLocalSwiftPackageReference "../native/mobi-core" */,
 				PK0400000000000000000004 /* XCLocalSwiftPackageReference "../native/archive-core" */,
@@ -1601,12 +1601,12 @@
 			repositoryURL = "https://github.com/scinfu/SwiftSoup.git";
 			requirement = {kind = exactVersion; version = 2.13.7; };
 		};
-		PK0100000000000000000001 /* XCRemoteSwiftPackageReference "swift-toolkit 3.9.0" */ = {
+		PK0100000000000000000001 /* XCRemoteSwiftPackageReference "swift-toolkit 3.11.1" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/readium/swift-toolkit.git";
 			requirement = {
 				kind = revision;
-				revision = de07026e9f825a5791f27a7ac4cd6bb1a784ab8d;
+				revision = 9a8c094b72245fd27043c9d298005e5c78b32a01;
 			};
 		};
 		PK0500000000000000000005 /* XCRemoteSwiftPackageReference "ZIPFoundation 3.0.1" */ = {
@@ -1627,22 +1627,22 @@
 		};
 		PR0100000000000000000001 /* ReadiumShared */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = PK0100000000000000000001 /* XCRemoteSwiftPackageReference "swift-toolkit 3.9.0" */;
+			package = PK0100000000000000000001 /* XCRemoteSwiftPackageReference "swift-toolkit 3.11.1" */;
 			productName = ReadiumShared;
 		};
 		PR0200000000000000000002 /* ReadiumStreamer */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = PK0100000000000000000001 /* XCRemoteSwiftPackageReference "swift-toolkit 3.9.0" */;
+			package = PK0100000000000000000001 /* XCRemoteSwiftPackageReference "swift-toolkit 3.11.1" */;
 			productName = ReadiumStreamer;
 		};
 		PR0300000000000000000003 /* ReadiumNavigator */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = PK0100000000000000000001 /* XCRemoteSwiftPackageReference "swift-toolkit 3.9.0" */;
+			package = PK0100000000000000000001 /* XCRemoteSwiftPackageReference "swift-toolkit 3.11.1" */;
 			productName = ReadiumNavigator;
 		};
 		PR0600000000000000000006 /* ReadiumAdapterGCDWebServer */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = PK0100000000000000000001 /* XCRemoteSwiftPackageReference "swift-toolkit 3.9.0" */;
+			package = PK0100000000000000000001 /* XCRemoteSwiftPackageReference "swift-toolkit 3.11.1" */;
 			productName = ReadiumAdapterGCDWebServer;
 		};
 		PR0500000000000000000005 /* ErmaoMobiCore */ = {

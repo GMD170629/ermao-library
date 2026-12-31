@@ -38,8 +38,8 @@
   },
   "dependencies": {
     "@noble/hashes": "2.0.1",
-    "@readium/navigator": "2.8.2",
-    "@readium/shared": "2.4.0",
+    "@readium/navigator": "2.19.1",
+    "@readium/shared": "2.11.0",
     "@shuku/reader-core": "workspace:*",
     "@tesseract.js-data/chi_sim": "1.0.0",
     "@tesseract.js-data/chi_tra": "1.0.0",

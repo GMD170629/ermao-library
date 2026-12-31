@@ -749,9 +749,56 @@ body:has([data-reader-shell='v3']) {
   padding-inline: .125rem;
 }
 
-.reader-setting-row:has(> .reader-setting-segments.w-full) {
-  padding-top: .75rem;
-  row-gap: .25rem;
+.reader-setting-options {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+/* Align short choices and sliders, leaving room for four touch targets on phones. */
+.reader-setting-options > .reader-setting-label {
+  min-width: clamp(5.5rem, 100% - 12.5rem, 40% - .625rem);
+  min-height: 2rem;
+}
+
+.reader-setting-options:lang(en) > .reader-setting-label {
+  min-width: max(8.5rem, 37% - .625rem);
+}
+
+.reader-setting-options > .reader-setting-segments {
+  flex: 1 1 max-content;
+  display: grid;
+  grid-auto-flow: column;
+}
+
+/* Longer translations and larger groups share space according to label width. */
+.reader-setting-options:lang(zh) > .reader-setting-segments:not(:has(> :nth-child(4))) {
+  grid-auto-columns: 1fr;
+}
+
+.reader-setting-options .reader-setting-segments > button {
+  min-width: min-content;
+}
+
+:where(.reader-setting-options) .reader-setting-segments > button > span {
+  min-width: var(--visual-component-reader-controls-compact-control-height);
+  padding-inline: .25rem;
+  overflow-wrap: break-word;
+  word-break: keep-all;
+}
+
+@media (max-width: 360px) {
+  .reader-action-sheet[data-reader-detail="preferences"] > [data-pwa-scroll] {
+    padding-inline: .5rem;
+  }
+
+  .reader-action-sheet[data-reader-detail="preferences"] .reader-setting-row {
+    column-gap: .375rem;
+    padding-inline: .5rem;
+  }
+
+  .reader-action-sheet[data-reader-detail="preferences"] .reader-setting-row::before {
+    left: .5rem;
+  }
 }
 
 .reader-setting-header #reader-panel-title,

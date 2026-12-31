@@ -35,6 +35,7 @@ export default defineConfig([
   globalIgnores([
     '.next/**',
     '.next-*/**',
+    '.tmp/reader-pwa-build/**',
     'out/**',
     'build/**',
     // CMake intermediates include compiler_depend.ts files that are not TypeScript.

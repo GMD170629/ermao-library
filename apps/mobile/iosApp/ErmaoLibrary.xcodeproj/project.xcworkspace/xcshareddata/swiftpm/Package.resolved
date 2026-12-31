@@ -51,7 +51,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/readium/swift-toolkit.git",
       "state" : {
-        "revision" : "de07026e9f825a5791f27a7ac4cd6bb1a784ab8d"
+        "revision" : "9a8c094b72245fd27043c9d298005e5c78b32a01"
       }
     },
     {

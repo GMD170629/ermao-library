@@ -59,7 +59,7 @@ class ReadiumPinTests(unittest.TestCase):
         path = self.root / gate.MAPPER
         original = path.read_text(encoding="utf-8")
         path.write_text(
-            original + '\nlet diagnostic = "readium-swift:3.9.0"\n',
+            original + f'\nlet diagnostic = "readium-swift:{gate.VERSION}"\n',
             encoding="utf-8",
         )
         with self.assertRaisesRegex(ValueError, "must not wrap or reconcile"):

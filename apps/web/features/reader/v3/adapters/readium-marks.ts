@@ -1,4 +1,4 @@
-import { DecorationLayout, DecorationWidth, type Decoration, type DecorationObserver, type DecorationStyle, type EpubNavigator } from '@readium/navigator';
+import { DecorationLineStyle, type Decoration, type DecorationObserver, type DecorationStyle, type EpubNavigator } from '@readium/navigator';
 import { Locator, LocatorLocations } from '@readium/shared';
 import { markTint, type ReaderNote, type TextAnchor } from '../notebook';
 import type { SearchHit } from '../text-search';
@@ -6,17 +6,7 @@ import { samePublicationResource } from './readium-navigation';
 
 function markStyle(note: ReaderNote): DecorationStyle {
   const tint = markTint[note.color];
-  if (note.style === 'wavy') {
-    const wave = 'background:radial-gradient(5px 4px at 50% 0,transparent 47%,' + tint +
-      ' 51% 72%,transparent 76%) 0 100% / 9px 4px repeat-x';
-    return {
-      type: 'template', layout: DecorationLayout.Boxes, width: DecorationWidth.Wrap,
-      // The template is mounted in a shadow root. Inline style survives isolation,
-      // while the stylesheet participates in Readium's decoration equality check.
-      element: () => '<div style="' + wave + '"></div>',
-      stylesheet: '.reader-wave-' + note.color + '{' + wave + '}'
-    };
-  }
+  if (note.style === 'wavy') return { type: 'underline', lineStyle: DecorationLineStyle.Wavy, tint, enforceContrast: false };
   if (note.style === 'highlight') return { type: 'highlight', tint: tint + '60', enforceContrast: false };
   return { type: note.style === 'strike' ? 'strikethrough' : note.style, tint };
 }
@@ -39,7 +29,7 @@ export class ReadiumMarks {
       this.consumed = true;
       window.clearTimeout(this.tapTimer);
       this.onActivate(decoration.id);
-      // The same tap can arrive *before* decoration_activated in Readium 2.8.
+      // The same tap can arrive *before* decoration_activated.
       // We consumed it above. Returning true would swallow the next unrelated tap.
       return false;
     }

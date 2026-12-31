@@ -94,7 +94,6 @@ function passageReporter(navigation: ReaderNavigationEntry[], positions: Locator
   return (locator: Locator) => positionReport(navigation, locator, readiumTotalProgression(locator, positions));
 }
 
-const READIUM_VERSION = 'readium-ts:2.8.2';
 export const LOCATION_RESTORE_FAILED = STANDARD_LOCATION_RESTORE_FAILED;
 const READIUM_SUPPORTED_CONTROLS = [
   'Theme', 'SystemTheme', 'FontSize', 'FontFamily', 'FontWeight', 'LineHeight',
@@ -501,6 +500,7 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     const listeners: EpubNavigatorListeners = {
       frameLoaded: (window) => this.onFrameLoaded(window),
       positionChanged: (value) => this.onPositionChanged(value),
+      viewportChanged: () => undefined,
       timelineItemChanged: () => undefined,
       tap: handlePointer,
       click: handlePointer,
@@ -602,7 +602,7 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
   private animatePageTurn(direction: 'next' | 'previous', navigator: EpubNavigator) {
     this.pageFeedback?.cancel();
     if (!this.navigationAnimationEnabled() || !this.options.container.animate) return;
-    // Readium TS 2.8 ignores the animation parameter for paginated commands.
+    // Readium ignores the animation parameter for paginated commands.
     // Give the new page a short directional entrance without cloning a live frame.
     const sign = (direction === 'next') !== (navigator.readingProgression === 'rtl') ? 1 : -1;
     this.pageFeedback = this.options.container.animate([
@@ -982,8 +982,8 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     if (!target || !findReadiumPublicationResource(navigator.publication.readingOrder.items, [target.href])) return false;
     const anchor = fragmentId(target.href) || target.locations.fragments?.find((id) => !id.includes('(') && !id.includes('='));
     this.requestedAnchor = anchor;
-    if (anchor && !target.locations.fragments.length) target = target.copyWithLocations({ fragments: [anchor] });
-    // Readium 2.8 acknowledges progression 0 without moving a reused frame.
+    if (anchor && !target.locations.fragments?.length) target = target.copyWithLocations({ fragments: [anchor] });
+    // Readium acknowledges progression 0 without moving a reused frame.
     // Only an active reader can be reusing the visible chapter. Leave initial
     // positioning, layout rebuilds and explicit publication anchors to Readium.
     const { locations } = target;

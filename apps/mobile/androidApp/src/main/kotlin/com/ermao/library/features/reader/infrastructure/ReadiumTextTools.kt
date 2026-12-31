@@ -61,7 +61,9 @@ internal class ReadiumTextTools(
         val owned = bindTools(parent)
         active.addDecorationListener(NOTE_MARKS, this)
         owned.launch {
-            notes.map { it.book.notes }.distinctUntilChanged().collectLatest { marks ->
+            // Readium records the target before computing the diff on a worker.
+            // Cancelling a running apply would skip the commands for that diff.
+            notes.map { it.book.notes }.distinctUntilChanged().collect { marks ->
                 val items = withContext(Dispatchers.Default) {
                     marks.mapNotNull { note ->
                         val locator = publication.locateNote(note.value, edition, indexOfHref) ?: return@mapNotNull null

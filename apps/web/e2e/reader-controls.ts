@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { chromium, expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 
 export async function checkReaderImageSave(page: Page, save: Locator, filename: RegExp, size: [number, number]) {
@@ -6,6 +7,9 @@ export async function checkReaderImageSave(page: Page, save: Locator, filename: 
     await save.click();
     const image = await download;
     expect(image.suggestedFilename()).toMatch(filename);
+    const png = await readFile(await image.path());
+    expect(png.toString('ascii', 1, 4)).toBe('PNG');
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual(size);
     return image;
   }
   let downloads = 0;
@@ -55,13 +59,13 @@ export async function visibleReaderFrame(page: Page) {
   return frame;
 }
 
-export async function revealReaderControls(page: Page, appearanceLabel = '外观'): Promise<void> {
+export async function revealReaderControls(page: Page, appearanceLabel = '外观', tapHeight = 0.5): Promise<void> {
   const frame = await visibleReaderFrame(page);
   const appearance = page.getByRole('button', { name: appearanceLabel, exact: true });
   if (await appearance.isVisible()) return;
   const bounds = await frame.boundingBox();
   if (!bounds) throw new Error('READIUM_FRAME_BOUNDS_MISSING');
-  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height * tapHeight);
   await expect(appearance).toBeVisible();
 }
 

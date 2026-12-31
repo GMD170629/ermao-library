@@ -5,9 +5,15 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
+  '@readium/navigator-html-injectables@2.11.3':
+    hash: vnowpbkvtvi2rqqlesvxz2cnfe
+    path: patches/@readium__navigator-html-injectables@2.11.3.patch
   '@readium/navigator-html-injectables@2.6.3':
     hash: lsbtysosigrksn45a3jwxwy7ci
     path: patches/@readium__navigator-html-injectables@2.6.3.patch
+  '@readium/navigator@2.19.1':
+    hash: 7q5ueatrq55fag3vicl72ziqoi
+    path: patches/@readium__navigator@2.19.1.patch
   '@readium/navigator@2.8.2':
     hash: emjlglmjrpzp3fvgdmdtsd2o2e
     path: patches/@readium__navigator@2.8.2.patch
@@ -48,11 +54,11 @@ importers:
         specifier: 2.0.1
         version: 2.0.1
       '@readium/navigator':
-        specifier: 2.8.2
-        version: 2.8.2(patch_hash=emjlglmjrpzp3fvgdmdtsd2o2e)
+        specifier: 2.19.1
+        version: 2.19.1(patch_hash=7q5ueatrq55fag3vicl72ziqoi)(typescript@5.9.3)
       '@readium/shared':
-        specifier: 2.4.0
-        version: 2.4.0
+        specifier: 2.11.0
+        version: 2.11.0
       '@shuku/reader-core':
         specifier: workspace:*
         version: link:../../packages/reader-core
@@ -1073,21 +1079,49 @@ packages:
     resolution: {integrity: sha512-bod7LemtcZR+rANs8hmpxG5bTxFn9Dqa3gJ4XS5oV0tB23NatVDyFa3DZhELwvW6JUhmduZd8EGxhGkU1NZ0mw==}
     engines: {node: '>=18'}
 
+  '@readium/decorator@1.4.6':
+    resolution: {integrity: sha512-L0eBA3MH8WpJTvH+RD9pHWVmmoPNCp5lc+qLsV6jIUqtPuTxjbH3KloI7TDmPGqOvWBXqRNlg2prRa+ulcw2ew==}
+    engines: {node: '>=24'}
+
+  '@readium/guided-navigation@1.7.0':
+    resolution: {integrity: sha512-wmFSXUp1DBGTFVEls2NrOj4ikMvgQM0flr6uzYMm5EtTS4OnKqG5bsgM7YIR+OBXNRCCrTOfcruBEYtK7F/DrA==}
+    engines: {node: '>=24'}
+
   '@readium/helpers@1.0.0':
     resolution: {integrity: sha512-7q1ZZhY6/drlSyJvcNweWZlbqv4yfr5fLgM+UF4sf1qa7EJJ+yPmVcuhui1ntPbiS3Wae0mh0kL4AFsyOXyrbQ==}
     engines: {node: '>=18'}
+
+  '@readium/helpers@1.3.0':
+    resolution: {integrity: sha512-AHVIKPSyRUBCe5FPAnDuA/SO2ZOkGvHhmycZTdBUbMtQK6xlgRLh04pDCl4YBxnlfnxeAglp06JLRw/ldTLU7Q==}
+    engines: {node: '>=24'}
+
+  '@readium/navigator-html-injectables@2.11.3':
+    resolution: {integrity: sha512-ExUFCkYDlKcVBga4GTALA9b47QFGs+2bF85g11beqIqr4TMle71rwMvpWzZ5xM2igC64WhWMVKhz3ikL2fv97A==}
+    engines: {node: '>=24'}
 
   '@readium/navigator-html-injectables@2.6.3':
     resolution: {integrity: sha512-9txUqqQ2pJ6UJvnVFFrCsxCf9qujAi99sP6DeyCGBF3WIKVP2UGC63El35A8im68aDMbFOmeGLY+HXCOaxvviw==}
     engines: {node: '>=18'}
 
+  '@readium/navigator@2.19.1':
+    resolution: {integrity: sha512-PpGUucKNAZeqbtYFQ6OIHq5J3gvLJ7I9vl3fSWMU1iJoyqKv6MMkasH+rLhuEVtZKlcpvhee9UEapBbEjofBxQ==}
+    engines: {node: '>=24'}
+
   '@readium/navigator@2.8.2':
     resolution: {integrity: sha512-lZ12/HnkuP8B3xiGBCvLWZZQiKEIBbEVKqqfHznuyOKebSKyNqkrDNXZ2oYcVe0lSLXmisB5FIezPTZwGoTDIw==}
     engines: {node: '>=18'}
 
+  '@readium/shared@2.11.0':
+    resolution: {integrity: sha512-Ptlg/O6yFfRDWhzh91Io3fr76iV9kk41cS6I2PkeurAWnA00nCdYyxLbK6tGu02R9Vd6oL36iDe0xL+nV5FBXA==}
+    engines: {node: '>=24'}
+
   '@readium/shared@2.4.0':
     resolution: {integrity: sha512-j3N2dqCuFja5ToksYr+G4uKg5vnzNVSLlZy9C071jSkQeRUSIIdREPYo5Gx/XOptkvPwip9O28oaG/JXCW4Z1g==}
     engines: {node: '>=18'}
+
+  '@readium/speech@0.27.0':
+    resolution: {integrity: sha512-84ipb7Mmf1P6leFcZSU4BsxosUTUJCjylfV1XNy3bdR1CETcvquHNGRizDsXsJ5Ns8P4MKt6tSY88n4CO6T9vw==}
+    engines: {node: '>=24'}
 
   '@rollup/rollup-android-arm-eabi@4.62.4':
     resolution: {integrity: sha512-RrPokAb7dmbxFoeO3TloqHyOjgye8RkBhSqmp4aJMIex4c9r46ZstPnleDQOq1t46VOVjwIuwNogIqbodV1Vvg==}
@@ -1694,6 +1728,9 @@ packages:
     resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
     engines: {node: '>= 8'}
 
+  css-selector-generator@3.9.5:
+    resolution: {integrity: sha512-jtKMdYX8rY7wPPaC+hv+prZnZGYfyLHBx4bLJMrY0qbp6SUx0sXw2TaXxCJ/4fe3uck4oOoI7oBLu4YyibLuxQ==}
+
   cssesc@3.0.0:
     resolution: {integrity: sha512-/Tb/JcjK111nNScGob5MNtsntNM1aCNUDipB/TkwZFhyDrrE47SOx/18wF2bbjgc3ZzCSKW1T5nt5EbFoAz/Vg==}
     engines: {node: '>=4'}
@@ -2127,6 +2164,14 @@ packages:
 
   html-url-attributes@3.0.1:
     resolution: {integrity: sha512-ol6UPyBWqsrO6EJySPz2O7ZSr856WDrEzM5zMqp+FJJLGMW35cLYmmZnl0vztAZxRUoNZJFTCohfjuIJ8I4QBQ==}
+
+  i18next@26.7.2:
+    resolution: {integrity: sha512-RsOY3BeaCDdkk52NeJSFAXELQ2rQXBO/tOub6L8ue2ICPfR/FRDWDOfEDg4xMPd1SqO5goVYQ6i72qWEUB/PPw==}
+    peerDependencies:
+      typescript: ^5 || ^6 || ^7
+    peerDependenciesMeta:
+      typescript:
+        optional: true
 
   idb-keyval@6.3.0:
     resolution: {integrity: sha512-um+2dgAWmYsu615EXpWVwSmapJhON0G43t3Ka/EVaohzPQXSMqKEqeDK/oIW3Ow+BXaF2PvSc+oBTFp793A5Ow==}
@@ -3921,14 +3966,46 @@ snapshots:
       '@readium/navigator-html-injectables': 2.6.3(patch_hash=lsbtysosigrksn45a3jwxwy7ci)
       '@readium/shared': 2.4.0
 
+  '@readium/decorator@1.4.6':
+    dependencies:
+      '@readium/navigator-html-injectables': 2.11.3(patch_hash=vnowpbkvtvi2rqqlesvxz2cnfe)
+      '@readium/shared': 2.11.0
+
+  '@readium/guided-navigation@1.7.0':
+    dependencies:
+      '@readium/helpers': 1.3.0
+      '@readium/shared': 2.11.0
+      css-selector-generator: 3.9.5
+
   '@readium/helpers@1.0.0':
     dependencies:
       user-agent-data-types: 0.4.3
+
+  '@readium/helpers@1.3.0':
+    dependencies:
+      user-agent-data-types: 0.4.3
+
+  '@readium/navigator-html-injectables@2.11.3(patch_hash=vnowpbkvtvi2rqqlesvxz2cnfe)':
+    dependencies:
+      '@readium/guided-navigation': 1.7.0
+      '@readium/helpers': 1.3.0
+      '@readium/shared': 2.11.0
 
   '@readium/navigator-html-injectables@2.6.3(patch_hash=lsbtysosigrksn45a3jwxwy7ci)':
     dependencies:
       '@readium/helpers': 1.0.0
       '@readium/shared': 2.4.0
+
+  '@readium/navigator@2.19.1(patch_hash=7q5ueatrq55fag3vicl72ziqoi)(typescript@5.9.3)':
+    dependencies:
+      '@readium/decorator': 1.4.6
+      '@readium/guided-navigation': 1.7.0
+      '@readium/helpers': 1.3.0
+      '@readium/navigator-html-injectables': 2.11.3(patch_hash=vnowpbkvtvi2rqqlesvxz2cnfe)
+      '@readium/shared': 2.11.0
+      '@readium/speech': 0.27.0(typescript@5.9.3)
+    transitivePeerDependencies:
+      - typescript
 
   '@readium/navigator@2.8.2(patch_hash=emjlglmjrpzp3fvgdmdtsd2o2e)':
     dependencies:
@@ -3937,7 +4014,21 @@ snapshots:
       '@readium/navigator-html-injectables': 2.6.3(patch_hash=lsbtysosigrksn45a3jwxwy7ci)
       '@readium/shared': 2.4.0
 
+  '@readium/shared@2.11.0':
+    dependencies:
+      '@readium/helpers': 1.3.0
+
   '@readium/shared@2.4.0': {}
+
+  '@readium/speech@0.27.0(typescript@5.9.3)':
+    dependencies:
+      '@readium/decorator': 1.4.6
+      '@readium/guided-navigation': 1.7.0
+      '@readium/helpers': 1.3.0
+      '@readium/shared': 2.11.0
+      i18next: 26.7.2(typescript@5.9.3)
+    transitivePeerDependencies:
+      - typescript
 
   '@rollup/rollup-android-arm-eabi@4.62.4':
     optional: true
@@ -4487,6 +4578,8 @@ snapshots:
       path-key: 3.1.1
       shebang-command: 2.0.0
       which: 2.0.2
+
+  css-selector-generator@3.9.5: {}
 
   cssesc@3.0.0: {}
 
@@ -5119,6 +5212,10 @@ snapshots:
       hermes-estree: 0.25.1
 
   html-url-attributes@3.0.1: {}
+
+  i18next@26.7.2(typescript@5.9.3):
+    optionalDependencies:
+      typescript: 5.9.3
 
   idb-keyval@6.3.0: {}
 

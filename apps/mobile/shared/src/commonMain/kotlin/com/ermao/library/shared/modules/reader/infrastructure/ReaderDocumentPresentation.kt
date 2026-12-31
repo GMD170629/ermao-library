@@ -18,6 +18,20 @@ class ReaderChapterProbe internal constructor(val script: String, private val en
 
 /** The document receives presentation values and its own fragment IDs only. */
 object ReaderDocumentPresentation {
+    // Readium attaches decoration groups directly to body. Their gradients and
+    // highlights must survive the reset of the publication's own backgrounds.
+    val publicationBackgroundCss = """
+        :root[style*="--USER__backgroundColor"] { background-image: none !important; }
+        :root[style*="--USER__backgroundColor"] body,
+        :root[style*="--USER__backgroundColor"] body > :not([id^="r2-decoration-"]),
+        :root[style*="--USER__backgroundColor"] body > :not([id^="r2-decoration-"]) *,
+        :root[style*="--USER__backgroundColor"] body *::before,
+        :root[style*="--USER__backgroundColor"] body *::after {
+          background-color: transparent !important;
+          background-image: none !important;
+        }
+    """.trimIndent()
+
     fun autoScroll(command: String, speed: Double, horizontal: Boolean, rtl: Boolean): String {
         require(command in listOf("start", "stop", "status") && speed.isFinite())
         return "(() => {\n$READER_COMFORT_DOCUMENT\nreturn readerAutoScroll(document,'$command',$speed,$horizontal,$rtl);\n})()"
@@ -131,6 +145,7 @@ object ReaderDocumentPresentation {
                 node = document.createElementNS(document.documentElement.namespaceURI, 'style');
                 node.setAttribute('data-shuku-document-style', '1');
                 document.head.appendChild(node);
+                $READER_TEXT_DECORATIONS
                 // Readium observes body size. A new indent or a late font can move text
                 // inside an unchanged paginated viewport, including after rotation.
                 let pending = false;
@@ -140,8 +155,14 @@ object ReaderDocumentPresentation {
                   requestAnimationFrame(() => {
                     pending = false;
                     if (!window.readium?.getDecorations) return;
+                    const groups = new Set([notesName]);
                     for (const layer of document.body.querySelectorAll(':scope > [id^="r2-decoration-"][data-group^="reader-"]')) {
-                      window.readium.getDecorations(layer.dataset.group).requestLayout();
+                      groups.add(layer.dataset.group);
+                    }
+                    for (const name of groups) {
+                      const group = window.readium.getDecorations(name);
+                      if (name === notesName || name === focusName) prepareTextRanges(group);
+                      if (group.items.length) group.requestLayout();
                     }
                   });
                 };
@@ -162,3 +183,75 @@ object ReaderDocumentPresentation {
         """.trimIndent()
     }
 }
+
+private const val READER_TEXT_DECORATIONS = """
+// Readium Kotlin 3.4 / Swift 3.11 feed Range.getClientRects() to their
+// boxes templates. A multi-node Range includes entire intervening elements.
+// Limit just that SDK-owned range to text. Readium still does line merging,
+// writing-mode positioning, hit testing and reflow with the original locator.
+function selectedTextRects() {
+  const walker = document.createTreeWalker(this.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+  walker.currentNode = this.startContainer;
+  const part = document.createRange();
+  const rects = [];
+  for (let text = walker.currentNode; text; text = walker.nextNode()) {
+    const from = text === this.startContainer ? this.startOffset : 0;
+    const to = text === this.endContainer ? this.endOffset : text.length;
+    if (to > from && text.data.slice(from, to).trim() && !text.parentElement.closest('rt,rp')) {
+      part.setStart(text, from);
+      part.setEnd(text, to);
+      for (const rect of part.getClientRects()) {
+        if (rect.width > 0 && rect.height > 0) rects.push(rect);
+      }
+    }
+    if (text === this.endContainer) break;
+  }
+  return rects;
+}
+
+function prepareTextRanges(group) {
+  let changed = false;
+  for (const {range, decoration} of group.items) {
+    if (!decoration.locator.text?.highlight || range.startContainer === range.endContainer ||
+        range.startContainer.nodeType !== Node.TEXT_NODE || range.endContainer.nodeType !== Node.TEXT_NODE ||
+        range.getClientRects === selectedTextRects) continue;
+    range.getClientRects = selectedTextRects;
+    changed = true;
+  }
+  return changed;
+}
+
+// Android appends the group first, iOS appends it on the next frame with
+// its children already present. Handle both orders and relayout once per batch.
+const notesName = 'reader-notes', focusName = 'reader-focus';
+const watchMarks = new MutationObserver(changes => {
+  if (!window.readium?.getDecorations) return;
+  const changed = new Set();
+  for (const {target, addedNodes, removedNodes} of changes) {
+    if (target !== document.body) {
+      changed.add(target.dataset.group);
+      continue;
+    }
+    for (const layer of [...addedNodes, ...removedNodes]) {
+      const name = layer.dataset?.group;
+      if ((name === notesName || name === focusName) && layer.id.startsWith('r2-decoration-')) {
+        if (layer.isConnected) watchMarks.observe(layer, {childList: true});
+        changed.add(name);
+      }
+    }
+  }
+  for (const name of changed) {
+    const group = window.readium.getDecorations(name);
+    if (prepareTextRanges(group)) group.requestLayout();
+  }
+  // Let Readium finish attaching its layer before repairing missing boxes.
+  // A real deletion has already removed the item from the SDK's live list.
+  if (changed.size) requestAnimationFrame(() => {
+    const notes = window.readium.getDecorations(notesName);
+    const missing = notes.items.some(({container}) => container &&
+      (!container.isConnected || (changed.has(focusName) && !container.childElementCount)));
+    if (missing) notes.requestLayout();
+  });
+});
+watchMarks.observe(document.body, {childList: true});
+"""

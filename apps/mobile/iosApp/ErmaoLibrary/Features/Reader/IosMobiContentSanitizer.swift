@@ -32,14 +32,7 @@ enum IosPublicationSecurityPolicy {
     private static var readerThemeStyle: String {
         """
         <style data-shuku-reader-theme-adapter="v1">
-        :root[style*="--USER__backgroundColor"] { background-image: none !important; }
-        :root[style*="--USER__backgroundColor"] body,
-        :root[style*="--USER__backgroundColor"] body *,
-        :root[style*="--USER__backgroundColor"] body *::before,
-        :root[style*="--USER__backgroundColor"] body *::after {
-          background-color: transparent !important;
-          background-image: none !important;
-        }
+        \(ReaderDocumentPresentation.shared.publicationBackgroundCss)
         :root body pre {
           box-sizing: border-box;
           max-inline-size: 100%;

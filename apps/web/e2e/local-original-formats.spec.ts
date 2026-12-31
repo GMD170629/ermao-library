@@ -295,6 +295,11 @@ for (const invalid of [
   });
 }
 
+// The plates cover the center on some screens. Tap the blank space below them.
+function showPlateControls(page: Page) {
+  return revealReaderControls(page, '外观', 0.85);
+}
+
 for (const format of ['epub', 'mobi'] as const) {
   test(`image-only ${format} switches layouts, pairs pages and splits the wide image in reading order`, async ({ page }) => {
     const fixture = fixtures.find(item => item.format === format)!;
@@ -312,11 +317,13 @@ for (const format of ['epub', 'mobi'] as const) {
     await expect(slot(0)).toBeVisible();
     if (!await button('阅读设置').isVisible()) await comic.click();
     await button('阅读设置').click();
+    await button('排版').click();
     const option = (group: string, name: string) => page.getByRole('group', { name: group, exact: true })
       .getByRole('button', { name, exact: true }).click();
     await option('方向', '左至右');
     await option('模式', '双页');
     await option('宽图阅读', '先左后右');
+    await button('返回阅读设置').click();
     await button('关闭面板').click();
     await expect(slot(1)).toBeVisible();
     await page.keyboard.press('ArrowRight');
@@ -337,8 +344,7 @@ for (const format of ['epub', 'mobi'] as const) {
     if (!await button('阅读设置').isVisible()) await comic.click();
     await button('阅读设置').click();
     await button('切换到电子书布局').click();
-    await visibleReaderFrame(page);
-    await revealReaderControls(page);
+    await showPlateControls(page);
     await button('阅读设置').click();
     await button('切换到漫画布局').click();
     await expect(slot(3)).toBeVisible();
@@ -353,8 +359,7 @@ for (const format of ['epub', 'mobi'] as const) {
     await page.route('**/progress', route => route.request().method() === 'GET'
       ? route.fulfill({ json: { ok: true, data: { schemaVersion: 5, progressSnapshot: snapshot } } }) : route.fallback());
     await page.reload();
-    await visibleReaderFrame(page);
-    await revealReaderControls(page);
+    await showPlateControls(page);
     await button('阅读设置').click();
     await button('切换到漫画布局').click();
     await expect(slot(3)).toBeVisible();
@@ -387,7 +392,7 @@ test('image-only EPUB keeps the Android page during reflow and releases it on a 
     return route.fallback();
   });
   await page.goto('/reader/epub-local-resource');
-  await revealReaderControls(page);
+  await showPlateControls(page);
   const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
   await click('阅读设置');
   await click('切换到漫画布局');
@@ -396,8 +401,7 @@ test('image-only EPUB keeps the Android page during reflow and releases it on a 
   if (!await page.getByRole('button', { name: '阅读设置', exact: true }).isVisible()) await comic.click();
   await click('阅读设置');
   await click('切换到电子书布局');
-  await visibleReaderFrame(page);
-  await revealReaderControls(page);
+  await showPlateControls(page);
   expect(writes).toEqual([]);
   await page.keyboard.press('ArrowLeft');
   await expect.poll(() => writes.at(-1)).toBe('OPS/chapters/0.xhtml');

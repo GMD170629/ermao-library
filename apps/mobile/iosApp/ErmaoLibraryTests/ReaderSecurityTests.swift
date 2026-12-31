@@ -359,6 +359,140 @@ final class ReaderSecurityTests: XCTestCase {
     }
 
     @MainActor
+    func testViewingOriginalKeepsOtherNotesAndWavesFollowOnlySelectedText() async throws {
+        let suite = "reader-marks-\(UUID().uuidString)"
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let file = root.appendingPathComponent("notes.txt")
+        let paragraphs = ["前文第一行。", "短句。", "又一行文字。", "最后一行。后文", "日出。", "山路。", "河水。"]
+        let book = ["第一章 笔记"] + paragraphs + (1 ... 60).map { "第\($0)行，山路蜿蜒，雨后放晴。" }
+        try Data(book.joined(separator: "\n\n").utf8).write(to: file)
+        let store = try IosManagedPublicationStore(root: root.appendingPathComponent("Publications"))
+        _ = try await store.importPublication(
+            from: file, resourceID: suite, displayTitle: "Notes", sourceFormat: .txt,
+            bookID: "book", assetID: "asset", namespace: suite,
+            parserVersion: "ermao-chapters:1", normalizationVersion: "shuku-txt-publication-v3"
+        )
+        var preferences = IosReaderPreferences()
+        preferences.pageTurnAnimation = "off"
+        let session = IosReflowableReaderSession(
+            resourceID: suite, displayTitle: "Notes", sourceFormat: .txt, preferences: preferences,
+            managedStore: store, progressStore: IosNonBlockingReaderProgressStore(),
+            bookmarkStore: IosReaderBookmarkStore(serverIdentity: suite, userID: "local", resourceID: suite, defaults: defaults),
+            namespaceKey: suite, bookID: "book", deviceIdentity: IosReaderDeviceIdentity(defaults: defaults)
+        )
+        addTeardownBlock {
+            try await session.close()
+            UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        await session.open()
+        let navigator = try XCTUnwrap(session.navigator)
+        let tools = try XCTUnwrap(session.textTools)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let originalWindow = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: IosReflowableReaderView(session: session))
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            originalWindow?.makeKey()
+        }
+        func expect(_ script: String, _ description: String) async throws {
+            for _ in 0 ..< 100 {
+                if navigator.viewport != nil, case let .success(result) = await navigator.evaluateJavaScript(script),
+                   result as? Bool == true { return }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTFail(description)
+        }
+        try await expect("document.querySelectorAll('p').length >= 7", "Missing paragraphs in the loaded chapter")
+        let base = try XCTUnwrap(navigator.currentLocation)
+        func capture(_ first: Int, _ last: Int, style: String) async throws -> ErmaoShared.ReaderAnnotation {
+            _ = try await navigator.evaluateJavaScript("""
+                (() => {
+                    const p = document.querySelectorAll('p'), a = p[\(first)].firstChild, b = p[\(last)].firstChild;
+                    getSelection().setBaseAndExtent(a, a === b ? 0 : 2, b, b.length - (a === b ? 0 : 2));
+                    return true;
+                })()
+                """).get()
+            let (locator, offset) = await tools.quoted(base, selected: true)
+            navigator.clearSelection()
+            let quote = try XCTUnwrap(locator.text.highlight)
+            let draft = try XCTUnwrap(ReaderMarks.shared.draft(
+                edition: tools.edition, spine: 0, offset: offset, locatorJson: try locator.jsonString(),
+                quote: quote, chapter: "第一章 笔记", now: 1
+            ))
+            return draft.edited(color: "blue", style: style, body: "", tags: "", now: 2)
+        }
+        let wave = try await capture(0, 3, style: "wavy")
+        XCTAssertEqual(wave.quote.filter { !$0.isWhitespace }, "第一行。短句。又一行文字。最后一行。")
+        let waveID = ReaderMarks.shared.doNewId()
+        XCTAssertTrue(tools.save(waveID, wave))
+        for index in 4 ... 6 {
+            let mark = try await capture(index, index, style: index == 6 ? "highlight" : "wavy")
+            XCTAssertTrue(tools.save(ReaderMarks.shared.doNewId(), mark))
+        }
+        let ids = tools.state.notes.map(\.id)
+        XCTAssertEqual(Set(ids).count, 4)
+        let visible = """
+            (() => {
+                const notes = readium.getDecorations('reader-notes').items;
+                if (new Set(notes.map(n => n.decoration.id)).size !== 4 || notes.length !== 4) return false;
+                const painted = notes.every(n => n.container.isConnected && n.clickableElements.length &&
+                    n.clickableElements.every(el => el.getBoundingClientRect().width > 0 &&
+                        (getComputedStyle(el).backgroundImage.includes('radial-gradient') ||
+                         getComputedStyle(el).backgroundColor.startsWith('rgba(66, 143, 228,'))));
+                const mark = notes.find(n => n.decoration.id === '\(Data(waveID.utf8).base64EncodedString())');
+                const boxes = mark?.clickableElements.map(el => el.getBoundingClientRect()).sort((a,b) => a.top - b.top);
+                const p = document.querySelectorAll('p');
+                return painted && boxes?.length === 4 && boxes.every((box, i) => {
+                    const r = document.createRange(), text = p[i].firstChild;
+                    r.setStart(text, i === 0 ? 2 : 0);
+                    r.setEnd(text, text.length - (i === 3 ? 2 : 0));
+                    const target = r.getBoundingClientRect();
+                    return ['left', 'right', 'top'].every(edge => Math.abs(box[edge] - target[edge]) < 2);
+                });
+            })()
+            """
+        let focused = "!!document.querySelector('[data-group=\"reader-focus\"] [data-writing-mode]')"
+        try await expect(visible, "Every note must be painted, with tap targets limited to the selected text")
+        _ = try await navigator.evaluateJavaScript("""
+            (() => {
+                const r = document.createRange();
+                r.selectNodeContents(document.querySelectorAll('p')[1].firstChild);
+                const box = r.getBoundingClientRect();
+                const clientX = box.left + box.width / 2, clientY = box.top + box.height / 2;
+                document.elementFromPoint(clientX, clientY).dispatchEvent(new MouseEvent('click', {bubbles:true, clientX, clientY}));
+                return true;
+            })()
+            """).get()
+        for _ in 0 ..< 100 where tools.editor == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let editor = try XCTUnwrap(tools.editor)
+        XCTAssertEqual(editor.noteID, waveID)
+        tools.editor = nil
+        let opened = await tools.preview(editor.value, id: waveID)
+        XCTAssertTrue(opened)
+        try await expect("\(focused) && \(visible)", "Showing the original must keep all four notes")
+        _ = try await navigator.evaluateJavaScript("""
+            (() => { readium.getDecorations('reader-notes').items[1].container.remove(); return true; })()
+            """).get()
+        try await expect("\(focused) && \(visible)", "The SDK must restore a detached mark before focus ends")
+        try await expect("!(\(focused)) && \(visible)", "Only the temporary focus should disappear")
+        let restored = await session.travel(.restore)
+        XCTAssertTrue(restored)
+        try await expect(visible, "Returning must preserve all ranges and tap targets")
+        XCTAssertEqual(tools.state.notes.map(\.id), ids)
+        XCTAssertTrue(tools.remove([waveID]))
+        try await expect("""
+            readium.getDecorations('reader-notes').items.length === 3 &&
+            document.querySelectorAll('[data-group="reader-notes"] [data-writing-mode]').length === 3
+            """, "Deleting the cross-paragraph note must leave only the other three marks")
+    }
+
+    @MainActor
     func testNativeTextControlsRenderBundledFontsAndThemesOnPhysicalDevice() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("reader-controls-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

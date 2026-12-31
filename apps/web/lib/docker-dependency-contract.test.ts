@@ -14,10 +14,13 @@ test('Docker builds install the pinned Readium Web packages', async () => {
     readFile(path.join(webRoot, 'Dockerfile.prod'), 'utf8'),
   ]);
 
-  assert.equal(packageJson.dependencies?.['@readium/navigator'], '2.8.2');
-  assert.equal(packageJson.dependencies?.['@readium/shared'], '2.4.0');
+  assert.equal(packageJson.dependencies?.['@readium/navigator'], '2.19.1');
+  assert.equal(packageJson.dependencies?.['@readium/shared'], '2.11.0');
   for (const dockerfile of dockerfiles) {
     assert.doesNotMatch(dockerfile, /third_party\/foliate-js/);
     assert.match(dockerfile, /pnpm install --frozen-lockfile --filter @shuku\/web\.\.\./);
+    const beforeInstall = dockerfile.slice(0, dockerfile.indexOf('pnpm install'));
+    assert.match(beforeInstall, /COPY patches \.\/patches/);
+    assert.match(beforeInstall, /COPY packages\/reader-core\/package\.json /);
   }
 });

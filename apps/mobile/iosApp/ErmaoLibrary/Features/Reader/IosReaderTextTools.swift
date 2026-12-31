@@ -519,7 +519,7 @@ extension EPUBNavigatorViewController {
             layout: .boxes, element: { mark in
                 "<div data-ermao-note=\"\(mark.id)\"></div>"
             }, stylesheet: """
-            [data-group="reader-notes"] [data-ermao-note] {
+            :root [data-group="reader-notes"] [data-ermao-note] {
                 --ermao-wave:radial-gradient(ellipse at 50% 0,transparent 39%,var(--ermao-ink) 43% 65%,transparent 69%)
                     left bottom / 8px 5px repeat-x;
                 --ermao-strike:linear-gradient(var(--ermao-ink),var(--ermao-ink)) center / 100% 2px no-repeat;

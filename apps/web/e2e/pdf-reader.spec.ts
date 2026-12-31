@@ -921,7 +921,7 @@ test('PDF local recognition handles the original page and a region, and only off
       await expect(preview).toBeVisible();
       expect(ocr).toEqual([]);
       await reader.getByLabel('原文语言', { exact: true }).click();
-      await page.getByRole('option', { name: '英语' }).click();
+      await reader.getByRole('option', { name: '英语' }).click();
       await button(reader, '识别整页').click();
       const result = reader.getByLabel('识别结果', { exact: true });
       await expect(result).toHaveValue(/Reading line 42/i, { timeout: 20000 });

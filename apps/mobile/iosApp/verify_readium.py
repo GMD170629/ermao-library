@@ -7,8 +7,8 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-VERSION = "3.9.0"
-REVISION = "de07026e9f825a5791f27a7ac4cd6bb1a784ab8d"
+VERSION = "3.11.1"
+REVISION = "9a8c094b72245fd27043c9d298005e5c78b32a01"
 REPOSITORY = "https://github.com/readium/swift-toolkit.git"
 PROJECT = Path("apps/mobile/iosApp/ErmaoLibrary.xcodeproj")
 LOCK = PROJECT / "project.xcworkspace/xcshareddata/swiftpm/Package.resolved"

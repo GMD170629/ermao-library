@@ -166,7 +166,7 @@ private fun ReaderMarkSheet(tools: ReaderTextTools, id: String, onEditor: (Reade
     ReaderActionSheet(stringResource(R.string.reader_notes_marked), dismiss = { onEditor(null) }) {
         Column(Modifier.fillMaxWidth().testTag("reader-mark-style"), verticalArrangement = Arrangement.spacedBy(theme.spacing.one)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                if (editable && value != null) {
+                if (editable) {
                     ReaderQuotedText(value.quote, value.color, value.style, 2)
                     ReaderMarkChoices(value.color, value.style, false,
                         { tools.restyle(id, color = it) }, { tools.restyle(id, style = it) })

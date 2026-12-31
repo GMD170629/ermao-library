@@ -2,7 +2,7 @@
 
 ## Readium Web
 
-The Web reader uses `@readium/navigator` 2.8.2 and `@readium/shared` 2.4.0.
+The Web reader uses `@readium/navigator` 2.19.1 and `@readium/shared` 2.11.0.
 Both packages are distributed under the BSD 3-Clause License. Their complete
 license texts are included with the installed packages.
 

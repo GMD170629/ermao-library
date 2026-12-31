@@ -9,7 +9,11 @@ import java.util.zip.ZipOutputStream
 internal const val READER_TEST_ILLUSTRATION = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 
 /** Keep the real EPUB package, including its original spine and compression rules. */
-internal fun InputStream.withReaderSemantics(illustrated: Boolean = false): InputStream {
+internal fun InputStream.withReaderSemantics(illustrated: Boolean = false, noteParagraphs: Boolean = false): InputStream {
+    val noteText = if (noteParagraphs) {
+        """<section id="sample"><p id="note-start">前文第一行。</p><p id="note-short">短句。</p>""" +
+            """<p id="note-middle">又一行文字。</p><p id="note-end">最后一行。后文</p></section>"""
+    } else ""
     val picture = if (!illustrated) "" else """<img id="picture" style="width:96px;height:96px" src="picture.png"/>"""
     val out = ByteArrayOutputStream()
     ZipInputStream(this).use { input ->
@@ -47,6 +51,7 @@ internal fun InputStream.withReaderSemantics(illustrated: Boolean = false): Inpu
                     """
                     "OEBPS/chapter1.xhtml" -> """
                         <h1 id="start">第一节</h1>$picture
+                        $noteText
                         <p id="lead" style="text-indent:2em">　　春天来了，树叶又绿了。</p>
                         <p id="plain" style="text-indent:0">雨后 The sky is blue. 天空放晴了。</p>
                         <p><ruby>春<rt>chūn</rt></ruby><a id="ref" href="chapter2.xhtml#n1" epub:type="noteref">查看注释</a></p>

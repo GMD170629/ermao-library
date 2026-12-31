@@ -55,12 +55,10 @@ function CompactSettingOptions<T extends string>({ icon, label, value, options, 
   onChange: (value: T) => void; dark: boolean; disabled: boolean; description?: string;
 }) {
   const descriptionId = useId();
-  return <div className="reader-setting-row flex-wrap gap-y-0">
+  return <div className="reader-setting-row reader-setting-options">
     <ReaderSettingLabel icon={icon}>{label}</ReaderSettingLabel>
     <ReaderSegmentedControl ariaLabel={label} ariaDescribedBy={description ? descriptionId : undefined}
-      value={value} options={options} onChange={onChange} dark={dark} disabled={disabled}
-      className={cn('ml-auto', options.length > 3 || options.some((option) => option.label.length > 6) ? 'w-full' : 'w-[56%] min-w-[min(100%,10rem)]')}/>
-    {!options.some((option) => option.value === value) && <span className="reader-setting-value ml-auto">{value}</span>}
+      value={value} options={options} onChange={onChange} dark={dark} disabled={disabled}/>
     {description && <p id={descriptionId} className="w-full pb-1 text-xs opacity-75">{description}</p>}
   </div>;
 }
@@ -269,11 +267,13 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
       const number = Number(saved);
       if (id === 'textPageWidth' || id === 'comicPageWidth' || id === 'pdfPageWidth') {
         const value = Math.min(number, pageWidthMaximum);
-        return <div key={id} className={cn('reader-setting-row flex-wrap gap-y-0', disabled && 'opacity-55')}>
+        return <div key={id} className={cn('reader-setting-row reader-setting-options', disabled && 'opacity-55')}>
           <ReaderSettingLabel icon={icon}>{label}</ReaderSettingLabel>
-          <ReaderSlider aria-label={label} min={minimum} max={pageWidthMaximum} step={10} value={value}
-            disabled={disabled} onChange={(event) => update(id, event.target.value)} className="ml-auto h-11 w-[42%] min-w-16"/>
-          <span className="reader-setting-value">{value}px</span>
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <ReaderSlider aria-label={label} min={minimum} max={pageWidthMaximum} step={10} value={value}
+              disabled={disabled} onChange={(event) => update(id, event.target.value)} className="h-11 min-w-0 flex-1"/>
+            <span className="reader-setting-value">{value}px</span>
+          </div>
           {description && <p className="w-full pb-1 text-xs opacity-75">{description}</p>}
         </div>;
       }

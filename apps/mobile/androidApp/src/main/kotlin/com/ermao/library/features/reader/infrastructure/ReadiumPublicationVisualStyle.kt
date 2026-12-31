@@ -1,21 +1,13 @@
 package com.ermao.library.features.reader.infrastructure
 
 import com.ermao.library.design.GeneratedDesignTokens
+import com.ermao.library.shared.modules.reader.ReaderDocumentPresentation
 
 /** Platform CSS that completes Readium's semantic theme mapping for authored backgrounds and links. */
 internal object ReadiumPublicationVisualStyle {
     val markup: String = """
         <style data-shuku-reader-theme-adapter="v1">
-        :root[style*="--USER__backgroundColor"] {
-          background-image: none !important;
-        }
-        :root[style*="--USER__backgroundColor"] body,
-        :root[style*="--USER__backgroundColor"] body *,
-        :root[style*="--USER__backgroundColor"] body *::before,
-        :root[style*="--USER__backgroundColor"] body *::after {
-          background-color: transparent !important;
-          background-image: none !important;
-        }
+        ${ReaderDocumentPresentation.publicationBackgroundCss}
         :root.readium-sepia-on {
           --RS__linkColor: ${GeneratedDesignTokens.Reader.Warm.Link} !important;
           --RS__visitedColor: ${GeneratedDesignTokens.Reader.Warm.Link} !important;

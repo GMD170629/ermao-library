@@ -6,11 +6,13 @@ import android.content.Context
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.view.allViews
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.lifecycle.Lifecycle
+import com.ermao.library.R
 import com.ermao.library.features.reader.application.ReaderDirectory
 import com.ermao.library.features.reader.application.ReaderSearchQuery
 import com.ermao.library.features.reader.application.ReaderSearchPhase
@@ -26,6 +28,7 @@ import com.ermao.library.shared.modules.reader.ReaderCustomTheme
 import com.ermao.library.shared.modules.reader.ReaderFontFamily
 import com.ermao.library.shared.modules.reader.ReaderLocalFont
 import com.ermao.library.shared.modules.reader.ReaderStyleLibrary
+import com.ermao.library.shared.modules.reader.ReaderAnnotation
 import com.ermao.library.shared.modules.reader.ReaderJump
 import com.ermao.library.shared.modules.reader.ReaderNavigationCompleted
 import com.ermao.library.shared.modules.reader.ReaderPreferences
@@ -85,12 +88,12 @@ class ReaderEpubInstrumentedTest {
     private var published: LocalReaderSource? = null
     private val source: LocalReaderSource get() = published ?: publishRealEpub()
 
-    private fun publishRealEpub(semantic: Boolean = false, illustrated: Boolean = false) = runBlocking {
+    private fun publishRealEpub(semantic: Boolean = false, illustrated: Boolean = false, noteParagraphs: Boolean = false) = runBlocking {
         instrumentation.context.assets.open("reader-v2.epub").use { input ->
             publicationStore.publishLocalEpub(
                 resourceId = sourceId,
                 displayTitle = "Reader v2 fixture",
-                input = if (semantic) input.withReaderSemantics(illustrated) else input,
+                input = if (semantic) input.withReaderSemantics(illustrated, noteParagraphs) else input,
             )
         }.also { published = it }
     }
@@ -902,33 +905,20 @@ class ReaderEpubInstrumentedTest {
             val tools = checkNotNull(reader.textTools)
             assertTrue(runBlocking { checkNotNull(reader.textNavigation).awaitFirstPage() })
             waitUntilValue("settled SDK locator") { currentLocation(scenario).position != null }
-            val automation = instrumentation.uiAutomation
-            val info = automation.serviceInfo
-            info.flags = info.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-            automation.serviceInfo = info
-            fun button(id: Int) = automation.windows.asSequence()
-                .mapNotNull { it.root }.filter { it.packageName?.toString() == context.packageName }
-                .flatMap { it.findAccessibilityNodeInfosByText(context.getString(id)).asSequence() }
-                .firstOrNull { it.text?.toString() == context.getString(id) && it.isVisibleToUser }
             tapElement(scenario, "lead", character = "春", longPress = true)
             waitUntilValue("selected word") { evaluateJavascript(scenario, """String(getSelection()).includes("春")""") == "true" }
-            waitUntilValue("native mark action") { button(com.ermao.library.R.string.reader_notes_mark) != null }
-            val bounds = android.graphics.Rect()
-            checkNotNull(button(com.ermao.library.R.string.reader_notes_mark)).getBoundsInScreen(bounds)
-            val down = SystemClock.uptimeMillis()
-            sendTouchEvent(MotionEvent.ACTION_DOWN, down, down, bounds.exactCenterX(), bounds.exactCenterY())
-            sendTouchEvent(MotionEvent.ACTION_UP, down, SystemClock.uptimeMillis(), bounds.exactCenterX(), bounds.exactCenterY())
+            pressReaderButton(R.string.reader_notes_mark)
             waitUntilValue("saved mark") { tools.notes.value.book.notes.size == 1 }
             assertTrue(tools.notes.value.book.notes.single().value.quote.contains("春"))
+            // The last style belongs to the account and can come from another book.
+            pressReaderButton(R.string.reader_notes_highlight)
             waitUntilValue("rendered highlight") {
-                evaluateJavascript(scenario, "!!document.querySelector('div[class*=r2-highlight]')") == "true"
+                evaluateJavascript(scenario, """!!document.querySelector('[data-group="reader-notes"] div[class*=r2-highlight]')""") == "true"
             }
+            pressReaderButton(R.string.reader_notes_done)
+            waitUntilValue("closed mark choices") { readerButton(R.string.reader_notes_done) == null }
             tapElement(scenario, "lead", character = "春")
-            val editorTitle = context.getString(com.ermao.library.R.string.reader_notes_edit)
-            // The Android selection toolbar exposes real views, the Compose dialog exposes virtual children.
-            fun hasEditor(node: android.view.accessibility.AccessibilityNodeInfo): Boolean =
-                node.text?.toString() == editorTitle || (0 until node.childCount).any { node.getChild(it)?.let(::hasEditor) == true }
-            waitUntilValue("click annotation") { automation.rootInActiveWindow?.let(::hasEditor) == true }
+            waitUntilValue("click annotation") { readerButton(R.string.reader_notes_edit) != null }
         }
     }
 
@@ -961,6 +951,156 @@ class ReaderEpubInstrumentedTest {
             assertTrue(main { navigation.travel(ReaderJump.Restore) })
             waitUntilValue("original chapter") { renderedText(scenario).contains("第二章") }
         }
+    }
+
+    @Test
+    fun viewingNoteDoesNotDropOtherNotesInSameChapter() {
+        publishRealEpub(semantic = true, noteParagraphs = true)
+        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+            scenario.keepReaderTestFixtureVisible()
+            waitForReader(scenario)
+            val reader = controller(scenario)
+            val tools = reader.textTools as ReadiumTextTools
+            val navigation = checkNotNull(reader.textNavigation)
+            assertTrue(runBlocking { navigation.awaitFirstPage() })
+            val notes = listOf("start", "short", "middle", "end").mapIndexed { index, id ->
+                saveSelectedMark(scenario, tools, id, highlight = index == 3)
+            }
+            fun state() = evaluateJavascript(scenario, """
+                (() => {
+                  const group = readium.getDecorations('reader-notes');
+                  const boxes = [...document.querySelectorAll('[data-group="reader-notes"] [data-writing-mode]')];
+                  return group.items.length === 4 && boxes.length === 4 &&
+                    boxes.every(box => box.isConnected && box.getBoundingClientRect().width > 0) &&
+                    boxes.filter(box => getComputedStyle(box).backgroundImage.includes('radial-gradient')).length === 3 &&
+                    boxes.some(box => getComputedStyle(box).backgroundColor.startsWith('rgba(66, 143, 228,')) &&
+                    new Set(group.items.map(item => item.decoration.id)).size === 4 ||
+                    [group.items.map(item => [item.decoration.id, item.range.toString()]),
+                     boxes.map(box => [box.className, box.getBoundingClientRect().width, getComputedStyle(box).backgroundImage])];
+                })()
+            """.trimIndent())
+            val saved = tools.notes.value.book.notes
+            assertEquals(4, saved.size)
+            waitUntilValue("all four annotations before viewing", diagnostic = ::state) { state() == "true" }
+            tapElement(scenario, "note-short", character = "短")
+            pressReaderButton(R.string.reader_notes_go)
+            fun focusing() = evaluateJavascript(scenario, "!!document.querySelector('[data-group=\"reader-focus\"] [data-writing-mode]')")
+            waitUntilValue("temporary focus") { focusing() == "true" }
+            assertEquals("true", evaluateJavascript(scenario, "readium.getDecorations('reader-focus').items[0].range.toString() === '短句。'"))
+            assertEquals("true", state())
+            waitUntilValue("temporary focus removed") { focusing() == "false" }
+            assertEquals("true", state())
+            assertTrue(runBlocking { withContext(Dispatchers.Main) { navigation.travel(ReaderJump.Restore) } })
+            waitUntilValue("return to original position") { !navigation.visit.value.consulting && state() == "true" }
+            // Model a detached box while the SDK still owns all four ranges.
+            fun detach(index: Int) {
+                assertEquals("true", evaluateJavascript(scenario, """
+                    (() => {
+                      const box = readium.getDecorations('reader-notes').items[$index].container;
+                      box.remove();
+                      return !box.isConnected;
+                    })()
+                """.trimIndent()))
+            }
+            detach(0)
+            scenario.onActivity { assertTrue(tools.previewNote(notes[2])) }
+            waitUntilValue("restore missing box on next visit", diagnostic = ::state) {
+                focusing() == "true" && state() == "true"
+            }
+            detach(1)
+            waitUntilValue("restore during focus", diagnostic = ::state) {
+                focusing() == "true" && state() == "true"
+            }
+            waitUntilValue("all boxes remain when focus ends", diagnostic = ::state) {
+                focusing() == "false" && state() == "true"
+            }
+            assertEquals(saved, tools.notes.value.book.notes)
+            scenario.onActivity { assertTrue(tools.remove(listOf(saved.first().id))) }
+            waitUntilValue("only the deleted note disappears") {
+                evaluateJavascript(scenario, """
+                    (() => {
+                      const items = readium.getDecorations('reader-notes').items;
+                      return items.length === 3 && items.every(item => item.container.isConnected &&
+                        item.decoration.id !== '${saved.first().id}') &&
+                        document.querySelectorAll('[data-group="reader-notes"] [data-writing-mode]').length === 3;
+                    })()
+                """.trimIndent()) == "true"
+            }
+        }
+    }
+
+    @Test
+    fun crossParagraphWaveFollowsSelectedTextOnly() {
+        publishRealEpub(semantic = true, noteParagraphs = true)
+        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+            scenario.keepReaderTestFixtureVisible()
+            waitForReader(scenario)
+            val reader = controller(scenario)
+            val tools = reader.textTools as ReadiumTextTools
+            assertTrue(runBlocking { checkNotNull(reader.textNavigation).awaitFirstPage() })
+            val note = saveSelectedMark(scenario, tools, "start", "end")
+            assertEquals("第一行。短句。又一行文字。最后一行。", note.quote)
+            fun bounds(group: String = "reader-notes") = evaluateJavascript(scenario, """
+                (() => {
+                  const items = readium.getDecorations('$group').items;
+                  if (items.length !== 1) return false;
+                  if ('$group' === 'reader-notes' && !items[0].clickableElements.every(el =>
+                      getComputedStyle(el).backgroundImage.includes('radial-gradient'))) return false;
+                  const marks = items[0].clickableElements
+                    .map(el => el.getBoundingClientRect()).sort((a,b) => a.top - b.top);
+                  const text = ['start','short','middle','end'].map((id,i) => {
+                    const node = document.getElementById('note-' + id).firstChild;
+                    const r = document.createRange();
+                    r.setStart(node, i === 0 ? 2 : 0);
+                    r.setEnd(node, node.length - (i === 3 ? 2 : 0));
+                    return r.getBoundingClientRect();
+                  });
+                  const same = marks.length === text.length && text.every((line,i) => line.width > 0 &&
+                    ['left','top','right'].every(edge => Math.abs(line[edge] - marks[i][edge]) < 2));
+                  return same || [text,marks].map(rows => rows.map(r => [r.left,r.right]));
+                })()
+            """.trimIndent())
+            waitUntilValue("wave matches text", diagnostic = { bounds() }) { bounds() == "true" }
+            val preferences = reader.preferences.value
+            scenario.onActivity { reader.updatePreferences(preferences.copy(epub = preferences.epub.copy(fontSize = 23))) }
+            waitUntilValue("wave after reflow", diagnostic = { bounds() }) {
+                evaluateJavascript(scenario, "Math.abs(parseFloat(getComputedStyle(document.getElementById('note-short')).fontSize) - 23) < 0.6") == "true" &&
+                    bounds() == "true"
+            }
+            scenario.onActivity { assertTrue(tools.previewNote(note)) }
+            waitUntilValue("focus and wave follow the same text", diagnostic = { bounds("reader-focus") }) {
+                bounds("reader-focus") == "true" && bounds() == "true"
+            }
+            assertEquals(1, tools.notes.value.book.notes.size)
+        }
+    }
+
+    private fun saveSelectedMark(
+        scenario: ActivityScenario<ReaderActivity>,
+        tools: ReadiumTextTools,
+        first: String,
+        last: String = first,
+        highlight: Boolean = false,
+    ): ReaderAnnotation {
+        val select = """
+            (() => {
+              const a = document.getElementById('note-$first')?.firstChild;
+              const b = document.getElementById('note-$last')?.firstChild;
+              if (!a || !b) return false;
+              const r = document.createRange();
+              r.setStart(a, a === b ? 0 : 2);
+              r.setEnd(b, b.length - (a === b ? 0 : 2));
+              document.getSelection().removeAllRanges();
+              document.getSelection().addRange(r);
+              return true;
+            })()
+        """.trimIndent()
+        waitUntilValue("select $first to $last") { evaluateJavascript(scenario, select) == "true" }
+        val draft = runBlocking { withContext(Dispatchers.Main) { checkNotNull(tools.selectedExcerpt()) } }
+        evaluateJavascript(scenario, "document.getSelection().removeAllRanges()")
+        val mark = draft.edited("blue", if (highlight) "highlight" else "wavy", "", "", System.currentTimeMillis())
+        scenario.onActivity { assertTrue(tools.save(UUID.randomUUID().toString(), mark)) }
+        return mark
     }
 
     @Test
@@ -1126,6 +1266,34 @@ class ReaderEpubInstrumentedTest {
             waitUntilValue("restored typography", ::snapshot) { snapshot() == "[true,true,true,true,true,true,true,true,true]" }
             scenario.onActivity { reader.updatePreferences(ReaderPreferences()) }
         }
+    }
+
+    // The selection toolbar has real views, the style sheet and editor have Compose children.
+    private fun readerButton(id: Int): AccessibilityNodeInfo? {
+        val automation = instrumentation.uiAutomation
+        val info = automation.serviceInfo
+        val windows = android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        if (info.flags and windows == 0) {
+            info.flags = info.flags or windows
+            automation.serviceInfo = info
+        }
+        val label = context.getString(id)
+        fun find(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+            if (node.text?.toString() == label && node.isVisibleToUser) return node
+            return (0 until node.childCount).firstNotNullOfOrNull { i -> node.getChild(i)?.let(::find) }
+        }
+        return automation.windows.asSequence()
+            .mapNotNull { it.root }.filter { it.packageName?.toString() == context.packageName }
+            .firstNotNullOfOrNull(::find)
+    }
+
+    private fun pressReaderButton(id: Int) {
+        waitUntilValue(context.getString(id)) { readerButton(id) != null }
+        val bounds = android.graphics.Rect()
+        checkNotNull(readerButton(id)).getBoundsInScreen(bounds)
+        val down = SystemClock.uptimeMillis()
+        sendTouchEvent(MotionEvent.ACTION_DOWN, down, down, bounds.exactCenterX(), bounds.exactCenterY())
+        sendTouchEvent(MotionEvent.ACTION_UP, down, SystemClock.uptimeMillis(), bounds.exactCenterX(), bounds.exactCenterY())
     }
 
     private fun tapElement(scenario: ActivityScenario<ReaderActivity>, id: String, character: String = "", longPress: Boolean = false) {
