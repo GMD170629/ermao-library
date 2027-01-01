@@ -29,7 +29,7 @@ from app.models import (
     LibraryFacet,
 )
 from app.models.auth import User
-from app.models.shelf import ShelfBook
+from app.models.shelf import Shelf, ShelfBook
 from app.modules.library.application.book_list import BookListQuery
 from app.modules.library.application.filter_ast import FilterCondition, FilterExpression
 from app.modules.library.application.queries import ShelfBookQuery, SmartShelfCriteria
@@ -191,7 +191,7 @@ class SqlAlchemyLibraryQueries:
         if not criteria.included_book_ids:
             return _ShelfStatements(count_matches, matched)
         # Explicit inclusions follow rule matches, in their supplied order.
-        matches = matched.order_by(None).cte("smart_shelf_matches").prefix_with("MATERIALIZED")
+        matches = matched.order_by(None).cte("smart_shelf_matches", nesting=True).prefix_with("MATERIALIZED")
         combined = union_all(
             select(LibraryBook.id.label("id"), literal(0).label("kind"),
                    LibraryBook.updated_at.label("updated_at"), literal(0).label("ordinal"))
@@ -221,6 +221,42 @@ class SqlAlchemyLibraryQueries:
             identities = identities.join(LibraryBook, LibraryBook.id == all_ids.c.id).where(display_filter)
             ordered = ordered.join(LibraryBook, LibraryBook.id == combined.c.id).where(display_filter)
         return _ShelfStatements(identities, ordered)
+
+    def mobile_shelf_members(
+        self,
+        context: AuthorizationContext,
+        smart: list[tuple[str, SmartShelfCriteria]] | None,
+        offset: int,
+        limit: int,
+    ) -> list[tuple[str, str]]:
+        """Return only authorized pairs. Each rule uses the same ordered query as shelf detail."""
+        if smart is None:
+            statement = (
+                select(ShelfBook.shelf_id, ShelfBook.book_id)
+                .select_from(Shelf)
+                .join(ShelfBook, ShelfBook.shelf_id == Shelf.id)
+                .join(LibraryBook, LibraryBook.id == ShelfBook.book_id)
+                .where(
+                    Shelf.owner_user_id == context.user_id, Shelf.kind == "STATIC",
+                    book_visibility_predicate(context),
+                )
+                .order_by(ShelfBook.shelf_id, ShelfBook.created_at, ShelfBook.book_id)
+            )
+        elif not smart:
+            return []
+        else:
+            parts = []
+            for shelf_id, criteria in smart:
+                ordered = self._smart_members(criteria, context, user_id=context.user_id).ordered.subquery()
+                parts.append(select(
+                    literal(shelf_id).label("shelf_id"), ordered.c.id.label("book_id"),
+                    func.row_number().over().label("ordinal"),
+                ).select_from(ordered))
+            members = union_all(*parts).subquery()
+            statement = select(members.c.shelf_id, members.c.book_id).order_by(
+                members.c.shelf_id, members.c.ordinal,
+            )
+        return [(shelf, book) for shelf, book in self._db.execute(statement.offset(offset).limit(limit))]
 
     def shelf_books(
         self, context: AuthorizationContext, query: ShelfBookQuery,

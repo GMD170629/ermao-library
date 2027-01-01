@@ -78,6 +78,7 @@ from app.modules.library.infrastructure.file_move_schema import (
     LibraryFileMovePlan,
     LibraryFileMoveTarget,
 )
+from app.modules.library.infrastructure.mobile_catalog_schema import MobileCatalogChange
 from app.modules.library.infrastructure.readable_resource_schema import (
     LibraryBook,
     LibraryBookMetadata,
@@ -150,6 +151,7 @@ __all__ = [
     "MetadataWritebackOperation",
     "MetadataWritebackPreparation",
     "MetadataWritebackTarget",
+    "MobileCatalogChange",
     "OrganizeJob",
     "OrganizePolicy",
     "OrganizeRun",

@@ -11,4 +11,8 @@ def shelf_navigation(db: Session) -> ListShelfNavigation:
     return ListShelfNavigation(SqlAlchemyCatalogShelfQueries(db))
 
 
-__all__ = ["shelf_navigation", "shelf_store"]
+def mobile_shelf_headers(db: Session, user_id: str):
+    return SqlAlchemyCatalogShelfQueries(db).mobile_headers(user_id)
+
+
+__all__ = ["mobile_shelf_headers", "shelf_navigation", "shelf_store"]

@@ -31,6 +31,7 @@ from app.models import (
     LibraryReadableResourceMetadata,
 )
 from app.modules.reader.application.v5_library_queries import (
+    MobileReadingState,
     ReaderContinueReadingView,
     ReaderV5LibraryPresentationQueryPort,
     ReaderV5PresentationView,
@@ -308,6 +309,20 @@ class SqlAlchemyReaderV5LibraryPresentationQueries(
     ) -> Mapping[str, ResourceReadingState]:
         """Read both independent aggregates in one actor-scoped batch."""
 
+        return {
+            key: value.state for key, value in self._reading_rows(
+                user_id=user_id, resource_ids=resource_ids, mobile=False
+            ).items()
+        }
+
+    def list_mobile_reading_states(
+        self, *, user_id: str, resource_ids: Sequence[str]
+    ) -> Mapping[str, MobileReadingState]:
+        return self._reading_rows(user_id=user_id, resource_ids=resource_ids, mobile=True)
+
+    def _reading_rows(
+        self, *, user_id: str, resource_ids: Sequence[str], mobile: bool
+    ) -> Mapping[str, MobileReadingState]:
         normalized_ids = tuple(dict.fromkeys(resource_ids))
         if not normalized_ids:
             return {}
@@ -317,6 +332,8 @@ class SqlAlchemyReaderV5LibraryPresentationQueries(
                 ReaderResourceProgressV5.display_percent,
                 ReaderResourceProgressV5.updated_at,
                 ReaderResourceReadingStatusV5.status,
+                *((ReaderResourceProgressV5.revision, ReaderResourceProgressV5.mutation_id,
+                   ReaderResourceProgressV5.chapter_title) if mobile else ()),
             )
             .select_from(LibraryReadableResource)
             .outerjoin(
@@ -337,14 +354,19 @@ class SqlAlchemyReaderV5LibraryPresentationQueries(
             .where(LibraryReadableResource.id.in_(normalized_ids))
         ).all()
         return {
-            resource_id: resource_reading_state(
-                resource_id=resource_id,
-                sort_order=0,
-                display_percent=display_percent,
-                updated_at=updated_at,
-                explicit_status=cast(Literal["UNREAD", "FINISHED"] | None, status),
+            row.id: MobileReadingState(
+                state=resource_reading_state(
+                    resource_id=row.id,
+                    sort_order=0,
+                    display_percent=row.display_percent,
+                    updated_at=row.updated_at,
+                    explicit_status=cast(Literal["UNREAD", "FINISHED"] | None, row.status),
+                ),
+                revision=int(row.revision or 0) if mobile else 0,
+                mutation_id=row.mutation_id if mobile else None,
+                chapter=row.chapter_title if mobile else None,
             )
-            for resource_id, display_percent, updated_at, status in rows
+            for row in rows
         }
 
     def list_presentations(

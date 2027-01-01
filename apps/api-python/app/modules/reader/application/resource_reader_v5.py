@@ -51,6 +51,10 @@ class ReaderV5ResourceFormatUnsupported(Exception):
     """The resource cannot be opened by a Reader client."""
 
 
+class ReaderV5ProgressChanged(Exception):
+    """The last observed revision no longer owns this resource slot."""
+
+
 class ReaderV5CapturedAtInvalid(Exception):
     """The client timestamp cannot be represented by the backend clock type."""
 
@@ -74,6 +78,8 @@ class SaveProgressV5Command:
     mutation_id: str
     captured_at_epoch_millis: int
     position: ReaderV5PositionDto
+    expected_revision: int | None = None
+    expected_mutation_id: str | None = None
 
     def __post_init__(self) -> None:
         _validate_client_id(self.client_id)
@@ -210,6 +216,79 @@ class ResourceReaderV5Service:
             captured_at_epoch_millis=command.captured_at_epoch_millis,
             stored_position=stored_position,
         )
+        replay = self._replay(command, request_hash)
+        if replay is not None:
+            return replay
+        try:
+            progress = self._repository.save_v5_progress(
+                user_id=command.user_id,
+                resource_id=command.resource_id,
+                client_id=command.client_id,
+                mutation_id=command.mutation_id,
+                payload_hash=request_hash,
+                stored_position=stored_position,
+                captured_at=captured_at,
+                received_at=received_at,
+                expected_revision=command.expected_revision,
+                expected_mutation_id=command.expected_mutation_id,
+            )
+            if progress is None:
+                raise ReaderV5ProgressChanged
+            self._repository.clear_v5_reading_status(
+                user_id=command.user_id,
+                resource_id=command.resource_id,
+            )
+            self._unit_of_work.commit()
+        except ReaderV5ProgressChanged:
+            self._unit_of_work.rollback()
+            replay = self._replay(command, request_hash, race=True)
+            if replay is not None:
+                return replay
+            raise
+        except Exception as error:
+            capture_exception(error, persist=False)
+            diagnostic = self._diagnostics.prepare(
+                error,
+                event="reader_v5.progress_storage_failed",
+            )
+            try:
+                self._unit_of_work.rollback()
+            except Exception as rollback_error:
+                capture_exception(rollback_error, persist=False)
+                secondary = self._diagnostics.prepare(
+                    rollback_error,
+                    event="reader_v5.progress_rollback_failed",
+                )
+                self._diagnostics.persist(secondary)
+                raise
+            finally:
+                self._diagnostics.persist(diagnostic)
+            if not self._repository.is_mutation_conflict(error):
+                raise
+            replay = self._replay(command, request_hash, race=True)
+            if replay is not None:
+                return replay
+            raise
+        LOGGER.info(
+            "reader_v5_progress_accepted",
+            extra={
+                "event": "reader_v5_progress_accepted",
+                "outcome": "accepted",
+                "resource_id": command.resource_id,
+                "mutation_id": command.mutation_id,
+                "accepted_revision": progress.revision,
+                "current_revision": progress.revision,
+                "locator_size_bytes": command.position.locator.size_bytes,
+            },
+        )
+        return SaveProgressV5Result(
+            accepted_revision=progress.revision,
+            current_progress=progress,
+        )
+
+    def _replay(
+        self, command: SaveProgressV5Command, request_hash: str, *, race: bool = False,
+    ) -> SaveProgressV5Result | None:
         repeated = self._repository.get_v5_mutation(
             command.user_id, command.resource_id, command.mutation_id
         )
@@ -234,7 +313,7 @@ class ResourceReaderV5Service:
                 "reader_v5_progress_accepted",
                 extra={
                     "event": "reader_v5_progress_accepted",
-                    "outcome": "idempotent_replay",
+                    "outcome": "idempotent_race_replay" if race else "idempotent_replay",
                     "resource_id": command.resource_id,
                     "mutation_id": command.mutation_id,
                     "accepted_revision": repeated.accepted_revision,
@@ -246,94 +325,7 @@ class ResourceReaderV5Service:
                 accepted_revision=repeated.accepted_revision,
                 current_progress=current,
             )
-        try:
-            progress = self._repository.save_v5_progress(
-                user_id=command.user_id,
-                resource_id=command.resource_id,
-                client_id=command.client_id,
-                mutation_id=command.mutation_id,
-                payload_hash=request_hash,
-                stored_position=stored_position,
-                captured_at=captured_at,
-                received_at=received_at,
-            )
-            self._repository.clear_v5_reading_status(
-                user_id=command.user_id,
-                resource_id=command.resource_id,
-            )
-            self._unit_of_work.commit()
-        except Exception as error:
-            capture_exception(error, persist=False)
-            diagnostic = self._diagnostics.prepare(
-                error,
-                event="reader_v5.progress_storage_failed",
-            )
-            try:
-                self._unit_of_work.rollback()
-            except Exception as rollback_error:
-                capture_exception(rollback_error, persist=False)
-                secondary = self._diagnostics.prepare(
-                    rollback_error,
-                    event="reader_v5.progress_rollback_failed",
-                )
-                self._diagnostics.persist(secondary)
-                raise
-            finally:
-                self._diagnostics.persist(diagnostic)
-            if not self._repository.is_mutation_conflict(error):
-                raise
-            repeated = self._repository.get_v5_mutation(
-                command.user_id, command.resource_id, command.mutation_id
-            )
-            if repeated is not None:
-                if repeated.payload_hash != request_hash:
-                    rejection = ReaderV5MutationReuse(existing=repeated)
-                    diagnostic = self._diagnostics.prepare(
-                        rejection,
-                        event="reader_v5.progress_rejected",
-                    )
-                    self._diagnostics.persist(diagnostic)
-                    raise rejection from error
-                current = self._repository.get_v5_progress(
-                    command.user_id, command.resource_id
-                )
-                if current is None:
-                    raise RuntimeError(
-                        "Reader v5 mutation receipt has no progress row"
-                    ) from error
-                LOGGER.info(
-                    "reader_v5_progress_accepted",
-                    extra={
-                        "event": "reader_v5_progress_accepted",
-                        "outcome": "idempotent_race_replay",
-                        "resource_id": command.resource_id,
-                        "mutation_id": command.mutation_id,
-                        "accepted_revision": repeated.accepted_revision,
-                        "current_revision": current.revision,
-                        "locator_size_bytes": command.position.locator.size_bytes,
-                    },
-                )
-                return SaveProgressV5Result(
-                    accepted_revision=repeated.accepted_revision,
-                    current_progress=current,
-                )
-            raise
-        LOGGER.info(
-            "reader_v5_progress_accepted",
-            extra={
-                "event": "reader_v5_progress_accepted",
-                "outcome": "accepted",
-                "resource_id": command.resource_id,
-                "mutation_id": command.mutation_id,
-                "accepted_revision": progress.revision,
-                "current_revision": progress.revision,
-                "locator_size_bytes": command.position.locator.size_bytes,
-            },
-        )
-        return SaveProgressV5Result(
-            accepted_revision=progress.revision,
-            current_progress=progress,
-        )
+        return None
 
     def get_reading_status(
         self,

@@ -22,7 +22,6 @@ from app.modules.shelf.application.catalog import (
 )
 from app.modules.shelf.infrastructure.models import ShelfCollectionMembership
 
-
 _NAVIGATION_ORDER = (
     func.coalesce(Shelf.pinned, False).desc(),
     Shelf.updated_at.desc(),
@@ -47,19 +46,36 @@ class SqlAlchemyCatalogShelfQueries:
         ).order_by(*_NAVIGATION_ORDER)).all()
         if not rows:
             return ()
+        memberships = self._collection_ids(user_id, [row.id for row in rows])
+        return tuple(ShelfNavigationItem(
+            id=row.id, name=row.name, kind=str(row.kind or "STATIC").upper(),
+            collection_ids=tuple(memberships.get(row.id, ())),
+        ) for row in rows)
+
+    def _collection_ids(self, user_id: str, shelf_ids: list[str]) -> dict[str, list[str]]:
         collection = aliased(Shelf)
         memberships: dict[str, list[str]] = {}
         for shelf_id, collection_id in self._db.execute(select(
             ShelfCollectionMembership.shelf_id, ShelfCollectionMembership.collection_id,
         ).join(collection, collection.id == ShelfCollectionMembership.collection_id).where(
-            ShelfCollectionMembership.shelf_id.in_([row.id for row in rows]),
+            ShelfCollectionMembership.shelf_id.in_(shelf_ids),
             collection.owner_user_id == user_id,
         ).order_by(ShelfCollectionMembership.created_at, ShelfCollectionMembership.collection_id)):
             memberships.setdefault(shelf_id, []).append(collection_id)
-        return tuple(ShelfNavigationItem(
-            id=row.id, name=row.name, kind=str(row.kind or "STATIC").upper(),
-            collection_ids=tuple(memberships.get(row.id, ())),
-        ) for row in rows)
+        return memberships
+
+    def mobile_headers(self, user_id: str) -> list[tuple[ShelfNavigationItem, str | None, str]]:
+        rows = self._db.execute(
+            select(Shelf.id, Shelf.name, Shelf.kind, Shelf.description, Shelf.rules_json)
+            .where(Shelf.owner_user_id == user_id)
+            .order_by(*_NAVIGATION_ORDER)
+        ).all()
+        collections = self._collection_ids(user_id, [row.id for row in rows]) if rows else {}
+        return [
+            (ShelfNavigationItem(
+                row.id, row.name, row.kind.upper(), tuple(collections.get(row.id, ())),
+            ), row.description, row.rules_json) for row in rows
+        ]
 
     def editable_memberships(
         self, *, context: AuthorizationContext, book_id: str

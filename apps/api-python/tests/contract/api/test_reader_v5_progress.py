@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event
+from typing import TypedDict
 
 import pytest
 from sqlalchemy import Connection, create_engine, event, select
@@ -68,12 +69,20 @@ def _presentation(
     }
 
 
+class _ProgressPayload(TypedDict):
+    schemaVersion: int
+    clientId: str
+    mutationId: str
+    capturedAtEpochMillis: int
+    position: dict[str, object]
+
+
 def _payload(
     mutation_id: str = _MUTATION_A,
     *,
     locator: object = _MISSING,
     presentation: dict[str, object] | None = None,
-) -> dict[str, object]:
+) -> _ProgressPayload:
     if locator is _MISSING:
         locator = {
             "href": "OEBPS/Text/chapter.xhtml",
@@ -990,3 +999,49 @@ def test_v5_concurrent_writes_allocate_monotonic_revisions(
     finally:
         Base.metadata.drop_all(engine)
         engine.dispose()
+
+
+def test_conditional_position_change_never_overwrites_newer_device(client, db_session):
+    _seed_reader_resource(client, db_session)
+    url = _progress_url()
+    original = {"If-Match": '"reader-v5-progress-0"'}
+    first = client.put(url, json=_payload(), headers=original)
+    assert first.status_code == 200, first.text
+    other = {**_payload(_MUTATION_B), "clientId": "phone-other"}
+    rejected = client.put(url, json=other, headers=original)
+    assert rejected.status_code == 412, rejected.text
+    assert "READER_PROGRESS_CHANGED" in rejected.text
+    assert client.get(url).headers["etag"] == '"reader-v5-progress-1"'
+    accepted = client.put(url, json=other, headers={"If-Match": '"reader-v5-progress-1"'})
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["data"]["acceptedRevision"] == 2
+    replay = client.put(url, json=_payload(), headers=original)
+    assert replay.status_code == 200
+    data = replay.json()["data"]
+    assert data["acceptedRevision"] == 1
+    assert data["currentSnapshot"]["clientId"] == "phone-other"
+    third = _payload("00000000-0000-4000-8000-000000000003")
+    assert client.put(url, json=third, headers={"If-Match": '"reader-v5-progress-1"'}).status_code == 412
+    assert client.put(url, json=third, headers={"If-Match": "unexpected"}).status_code == 412
+    assert client.get(url).headers["etag"] == '"reader-v5-progress-2"'
+    assert client.put(url, json=third).json()["data"]["acceptedRevision"] == 3
+
+
+def test_conditional_progress_distinguishes_revision_after_status_reset(client, db_session: Session) -> None:
+    _seed_reader_resource(client, db_session)
+    url = _progress_url()
+    first = client.put(url, json=_payload(_MUTATION_A)).json()["data"]
+    assert first["acceptedRevision"] == 1
+    reset = client.put(
+        f"/api/reader/v5/resources/{_RESOURCE_ID}/reading-status", json={"status": "UNREAD"}
+    )
+    assert reset.status_code == 200
+    second = client.put(url, json=_payload(_MUTATION_B)).json()["data"]
+    assert second["acceptedRevision"] == 1
+    stale = {"If-Match": f'"reader-v5-progress-1.{_MUTATION_A}"'}
+    assert client.put(url, headers=stale, json=_payload(_MUTATION_A)).status_code == 412
+    current = {"If-Match": f'"reader-v5-progress-1.{_MUTATION_B}"'}
+    saved = client.put(url, headers=current, json=_payload(_MUTATION_A))
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["data"]["acceptedRevision"] == 2
+    assert client.put(url, headers=current, json=_payload(_MUTATION_A)).json()["data"]["acceptedRevision"] == 2

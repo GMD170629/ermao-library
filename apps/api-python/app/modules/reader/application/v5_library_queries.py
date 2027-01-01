@@ -74,6 +74,14 @@ def resource_reading_state(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class MobileReadingState:
+    state: ResourceReadingState
+    revision: int
+    mutation_id: str | None
+    chapter: str | None
+
+
 class ReaderReadingStateQueryPort(Protocol):
     """Actor-scoped reading state shared by Reader and Library projections."""
 
@@ -84,6 +92,10 @@ class ReaderReadingStateQueryPort(Protocol):
 
 class ReaderV5LibraryPresentationQueryPort(ReaderReadingStateQueryPort, Protocol):
     """Reader-owned query API for Library's display and filter projections."""
+
+    def list_mobile_reading_states(
+        self, *, user_id: str, resource_ids: Sequence[str]
+    ) -> Mapping[str, MobileReadingState]: ...
 
     def latest_continue_reading(
         self, *, context: AuthorizationContext, user_id: str

@@ -101,7 +101,9 @@ class ReaderV5Repository(AnnotationRepository, Protocol):
         stored_position: ReaderV5StoredPosition,
         captured_at: datetime,
         received_at: datetime,
-    ) -> ReaderV5ProgressDto: ...
+        expected_revision: int | None = None,
+        expected_mutation_id: str | None = None,
+    ) -> ReaderV5ProgressDto | None: ...
 
     def get_v5_reading_status(
         self, user_id: str, resource_id: str

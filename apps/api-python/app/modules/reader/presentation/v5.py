@@ -11,6 +11,7 @@ import base64
 import binascii
 import json
 import logging
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -65,6 +66,7 @@ from app.modules.reader.application.dto import ReaderAccessScope, ReaderResource
 from app.modules.reader.application.resource_reader_v5 import (
     ReaderV5CapturedAtInvalid,
     ReaderV5MutationReuse,
+    ReaderV5ProgressChanged,
     ReaderV5ResourceFormatUnsupported,
     ReaderV5ResourceNotFound,
     ReplaceBookmarksV5Command,
@@ -145,6 +147,7 @@ from app.modules.reader.presentation.v5_schemas import (
     ReaderV5PdfVersionError,
     ReaderV5Playback,
     ReaderV5Position,
+    ReaderV5ProgressChangedError,
     ReaderV5ProgressPut,
     ReaderV5ProgressSnapshot,
     ReaderV5ProgressStateData,
@@ -637,12 +640,24 @@ def save_progress_v5(
         ReaderV5UnauthorizedError,
         ReaderV5NotFoundError,
         ReaderV5MutationReuseError,
+        ReaderV5ProgressChangedError,
         ReaderV5ValidationError,
     ),
 ]:
     user = _current_user(db, request, settings)
     if not can_access_resource(db, user, resource_id):
         raise _not_found()
+    expected = None
+    expected_mutation_id = None
+    if (validator := request.headers.get("if-match")) is not None:
+        match = re.fullmatch(r'"reader-v5-progress-([0-9]+)(?:[.]([0-9a-fA-F-]{36}))?"', validator.strip())
+        if (not match or len(match[1]) > 19 or int(match[1]) > 2**63 - 1
+                or (int(match[1]) == 0 and match[2] is not None)):
+            raise ReaderV5ProgressChangedError(ReaderV5ErrorBody(
+                code="READER_PROGRESS_CHANGED", message="请重新获取阅读进度。",
+            ))
+        expected = int(match[1])
+        expected_mutation_id = match[2]
     try:
         result = _service(request, db, settings).save_progress(
             SaveProgressV5Command(
@@ -653,6 +668,8 @@ def save_progress_v5(
                 mutation_id=str(payload.mutation_id),
                 captured_at_epoch_millis=payload.captured_at_epoch_millis,
                 position=_position_dto(payload.position),
+                expected_revision=expected,
+                expected_mutation_id=expected_mutation_id,
             )
         )
     except (
@@ -667,6 +684,10 @@ def save_progress_v5(
             error,
         )
         _raise_service_error(error)
+    except ReaderV5ProgressChanged as error:
+        raise ReaderV5ProgressChangedError(ReaderV5ErrorBody(
+            code="READER_PROGRESS_CHANGED", message="阅读进度已更新，请确认要保留的位置。",
+        )) from error
     except ReaderV5MutationReuse as error:
         capture_exception(error, persist=False)
         record_exception(

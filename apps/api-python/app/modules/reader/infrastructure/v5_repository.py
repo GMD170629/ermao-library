@@ -12,6 +12,7 @@ from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.dml import ReturningInsert, ReturningUpdate
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.authorization import AuthorizationContext, resource_visibility_predicate
@@ -273,84 +274,58 @@ class SqlAlchemyReaderV5Repository:
         stored_position: ReaderV5StoredPosition,
         captured_at: datetime,
         received_at: datetime,
-    ) -> ReaderV5ProgressDto:
+        expected_revision: int | None = None,
+        expected_mutation_id: str | None = None,
+    ) -> ReaderV5ProgressDto | None:
         presentation = stored_position.presentation
         chapter = presentation.chapter
         page = presentation.page
         playback = presentation.playback
-        statement = (
-            sqlite_insert(ReaderResourceProgressV5)
-            .values(
-                user_id=user_id,
-                resource_id=resource_id,
-                client_id=client_id,
-                mutation_id=mutation_id,
-                locator_json=stored_position.locator.serialized,
-                presentation_json=stored_position.presentation_json,
-                display_percent=presentation.display_percent,
-                total_progression=presentation.total_progression,
-                current_href=presentation.current_href,
-                chapter_href=chapter.href if chapter is not None else None,
-                chapter_title=chapter.title if chapter is not None else None,
-                chapter_index=chapter.index if chapter is not None else None,
-                page_number=page.number if page is not None else None,
-                page_total=page.total if page is not None else None,
-                playback_position_millis=(
-                    playback.position_millis if playback is not None else None
-                ),
-                playback_duration_millis=(
-                    playback.duration_millis if playback is not None else None
-                ),
-                captured_at=captured_at,
-                received_at=received_at,
-                updated_at=received_at,
-                revision=1,
+        row = ReaderResourceProgressV5
+        fields = {
+            row.client_id: client_id, row.mutation_id: mutation_id,
+            row.locator_json: stored_position.locator.serialized,
+            row.presentation_json: stored_position.presentation_json,
+            row.display_percent: presentation.display_percent,
+            row.total_progression: presentation.total_progression,
+            row.current_href: presentation.current_href,
+            row.chapter_href: chapter.href if chapter else None,
+            row.chapter_title: chapter.title if chapter else None,
+            row.chapter_index: chapter.index if chapter else None,
+            row.page_number: page.number if page else None,
+            row.page_total: page.total if page else None,
+            row.playback_position_millis: playback.position_millis if playback else None,
+            row.playback_duration_millis: playback.duration_millis if playback else None,
+            row.captured_at: captured_at, row.received_at: received_at, row.updated_at: received_at,
+        }
+        updated = {**fields, row.revision: row.revision + 1}
+        statement: ReturningUpdate[tuple[ReaderResourceProgressV5]] | ReturningInsert[tuple[ReaderResourceProgressV5]]
+        if expected_revision is not None and expected_revision > 0:
+            # A read followed by an unconditional UPSERT can lose a concurrent device's position.
+            match = [row.user_id == user_id, row.resource_id == resource_id, row.revision == expected_revision]
+            if expected_mutation_id is not None:
+                # Reading-status reset starts a new sequence at 1. An old position can have the same revision.
+                match.append(row.mutation_id == expected_mutation_id)
+            statement = (
+                update(row)
+                .where(*match)
+                .values(updated)
+                .returning(row)
             )
-            .on_conflict_do_update(
-                index_elements=[
-                    ReaderResourceProgressV5.user_id,
-                    ReaderResourceProgressV5.resource_id,
-                ],
-                set_={
-                    ReaderResourceProgressV5.client_id: client_id,
-                    ReaderResourceProgressV5.mutation_id: mutation_id,
-                    ReaderResourceProgressV5.locator_json: stored_position.locator.serialized,
-                    ReaderResourceProgressV5.presentation_json: stored_position.presentation_json,
-                    ReaderResourceProgressV5.display_percent: presentation.display_percent,
-                    ReaderResourceProgressV5.total_progression: presentation.total_progression,
-                    ReaderResourceProgressV5.current_href: presentation.current_href,
-                    ReaderResourceProgressV5.chapter_href: chapter.href
-                    if chapter is not None
-                    else None,
-                    ReaderResourceProgressV5.chapter_title: chapter.title
-                    if chapter is not None
-                    else None,
-                    ReaderResourceProgressV5.chapter_index: chapter.index
-                    if chapter is not None
-                    else None,
-                    ReaderResourceProgressV5.page_number: page.number
-                    if page is not None
-                    else None,
-                    ReaderResourceProgressV5.page_total: page.total
-                    if page is not None
-                    else None,
-                    ReaderResourceProgressV5.playback_position_millis: playback.position_millis
-                    if playback is not None
-                    else None,
-                    ReaderResourceProgressV5.playback_duration_millis: playback.duration_millis
-                    if playback is not None
-                    else None,
-                    ReaderResourceProgressV5.captured_at: captured_at,
-                    ReaderResourceProgressV5.received_at: received_at,
-                    ReaderResourceProgressV5.updated_at: received_at,
-                    ReaderResourceProgressV5.revision: ReaderResourceProgressV5.revision
-                    + 1,
-                },
-            )
-            .returning(ReaderResourceProgressV5)
-        )
-        progress = self._session.scalar(statement)
+        else:
+            insert = sqlite_insert(row).values({
+                **fields, row.user_id: user_id, row.resource_id: resource_id, row.revision: 1,
+            })
+            identity = [row.user_id, row.resource_id]
+            statement = (
+                insert.on_conflict_do_nothing(index_elements=identity)
+                if expected_revision == 0
+                else insert.on_conflict_do_update(index_elements=identity, set_=updated)
+            ).returning(row)
+        progress = self._session.scalar(statement.execution_options(populate_existing=True))
         if progress is None:
+            if expected_revision is not None:
+                return None
             raise RuntimeError("Reader v5 progress upsert returned no row")
         self._session.add(
             ReaderProgressMutationV5(

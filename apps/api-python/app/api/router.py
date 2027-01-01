@@ -30,6 +30,9 @@ from app.modules.library.presentation.admin_overview import (
     router as admin_overview_router,
 )
 from app.modules.library.presentation.http import router as library_router
+from app.modules.library.presentation.mobile_catalog import (
+    router as mobile_catalog_router,
+)
 from app.modules.media.presentation.http import router as media_router
 from app.modules.metadata.presentation.http import router as metadata_router
 from app.modules.mobile.presentation.http import router as mobile_router
@@ -49,6 +52,7 @@ api_router.include_router(system_router)
 api_router.include_router(opds_settings_router)
 api_router.include_router(metadata_router)
 api_router.include_router(mobile_router)
+api_router.include_router(mobile_catalog_router)
 api_router.include_router(imports_router)
 api_router.include_router(media_router)
 api_router.include_router(library_router)

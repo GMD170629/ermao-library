@@ -16,8 +16,19 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_user
 from app.api.typed_route import TypedContractRoute
 from app.bootstrap.library import bookshelf_items as get_bookshelf_items
-from app.bootstrap.library import get_book, shelf_books, smart_shelf_book_ids
-from app.bootstrap.shelf import shelf_navigation, shelf_store
+from app.bootstrap.library import (
+    get_book,
+    mobile_shelf_queries,
+    mobile_shelf_revision,
+    shelf_books,
+    smart_shelf_book_ids,
+)
+from app.bootstrap.shelf import mobile_shelf_headers, shelf_navigation, shelf_store
+from app.contracts.mobile_catalog import (
+    MobileShelf,
+    MobileShelfPage,
+    MobileShelfResponse,
+)
 from app.core.authorization import (
     AuthorizationContext,
     authorization_context,
@@ -32,6 +43,7 @@ from app.modules.library.public import (
     ShelfBookSort,
     SmartShelfCriteria,
 )
+from app.modules.mobile.public import SqlAlchemyServerIdentityReader
 from app.modules.shelf.application import (
     ShelfReference,
     validate_collection_replacement,
@@ -141,6 +153,60 @@ def _shelf_write_store() -> ShelfWriteStore:
 
 def _get_book(db: Session, book_id: str) -> dict[str, Any] | None:
     return get_book(db, book_id)
+
+
+_MOBILE_MEMBER_PAGE = 1000
+_MOBILE_SMART_BATCH = 8
+
+
+@router.get("/mobile/shelves", response_model=MobileShelfResponse)
+def mobile_shelves(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    batch: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0),
+) -> MobileShelfResponse:
+    """Batch zero carries the catalog and static links. Later batches contain smart results."""
+    response.headers["Cache-Control"] = "private, no-store"
+    user, auth_error = _auth(db, request, settings)
+    if auth_error or user is None:
+        return cast(MobileShelfResponse, auth_error)
+    identity = SqlAlchemyServerIdentityReader(db).read_server_identity()
+    if not identity:
+        return cast(MobileShelfResponse, fail("MOBILE_COMPATIBILITY_UNAVAILABLE", status_code=503))
+    context = authorization_context(db, user)
+    revision = mobile_shelf_revision(db, user.id)
+    headers: list[MobileShelf] = []
+    rules: list[tuple[str, SmartShelfCriteria]] = []
+    for item, description, encoded in mobile_shelf_headers(db, user.id):
+        supported = True
+        if item.kind == ShelfKind.SMART:
+            value = _parse_json(encoded, {})
+            supported = isinstance(value, dict) and not _unsupported_rule_fields(value)
+            if supported:
+                rules.append((item.id, SmartShelfCriteria.from_external(value)))
+        headers.append(MobileShelf(
+            id=item.id, name=item.name, description=description, kind=item.kind,
+            collection_ids=list(item.collection_ids), rules_supported=supported,
+        ))
+    start = (batch - 1) * _MOBILE_SMART_BATCH
+    group = rules[start : start + _MOBILE_SMART_BATCH] if batch else None
+    pairs = mobile_shelf_queries(db).mobile_shelf_members(
+        context, group, offset, _MOBILE_MEMBER_PAGE + 1,
+    )
+    members: dict[str, list[str]] = {}
+    for shelf_id, book_id in pairs[:_MOBILE_MEMBER_PAGE]:
+        members.setdefault(shelf_id, []).append(book_id)
+    more = len(pairs) > _MOBILE_MEMBER_PAGE
+    another = batch * _MOBILE_SMART_BATCH < len(rules)
+    return MobileShelfResponse(data=MobileShelfPage(
+        server_identity=identity, user_id=context.user_id, authz_version=context.authz_version,
+        revision=revision, shelves=headers if not (batch or offset) else None,
+        members=members, next_batch=batch if more else (batch + 1 if another else None),
+        next_offset=offset + _MOBILE_MEMBER_PAGE if more else 0,
+    ))
 
 
 @router.get("/shelves", response_model=ShelvesResponse)

@@ -144,6 +144,9 @@ from app.modules.library.infrastructure.legacy_views import (
     management_book_list_view,
     preferred_book_cover_path,
 )
+from app.modules.library.infrastructure.mobile_catalog import (
+    shelf_revision as mobile_shelf_revision,
+)
 from app.modules.library.infrastructure.move_inventory import AnchoredMoveInspection
 from app.modules.library.infrastructure.move_topology import SqlAlchemyMoveTopology
 from app.modules.library.infrastructure.operation_management import (
@@ -240,10 +243,12 @@ def undo_library_operation(db: Session) -> UndoLibraryOperation:
     return UndoLibraryOperation(SqlAlchemyLibraryOperationManagement(db), db)
 
 
+def mobile_shelf_queries(db: Session) -> SqlAlchemyLibraryQueries:
+    return SqlAlchemyLibraryQueries(db, reader_queries=reader_v5_library_queries(db))
+
+
 def shelf_books(db: Session) -> ListShelfBooks:
-    return ListShelfBooks(
-        SqlAlchemyLibraryQueries(db, reader_queries=reader_v5_library_queries(db))
-    )
+    return ListShelfBooks(mobile_shelf_queries(db))
 
 
 def smart_shelf_book_ids(
@@ -542,6 +547,8 @@ __all__ = [
     "load_metadata_apply_job_ids",
     "management_book_list_view",
     "merge_library_facets",
+    "mobile_shelf_queries",
+    "mobile_shelf_revision",
     "preferred_book_cover_path",
     "prepare_book_facet",
     "prepare_book_facet_write",
