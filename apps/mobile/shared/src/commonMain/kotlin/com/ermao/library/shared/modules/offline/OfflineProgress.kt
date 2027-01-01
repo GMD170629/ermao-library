@@ -5,15 +5,12 @@ import com.ermao.library.shared.core.network.ApiClientFactory
 import com.ermao.library.shared.modules.auth.domain.PrivateDataNamespace
 import com.ermao.library.shared.modules.reader.domain.ReaderPositionPresentationSnapshot
 import com.ermao.library.shared.modules.library.ContentRequestContext
-import com.ermao.library.shared.modules.reader.application.POSITION_CHANGED
 import com.ermao.library.shared.modules.reader.application.ReaderPendingAccess
-import com.ermao.library.shared.modules.reader.application.ReaderPositionChoice
+import com.ermao.library.shared.modules.reader.application.ReaderPositionCacheUpdate
 import com.ermao.library.shared.modules.reader.application.ReaderPositionPresentationQuery
 import com.ermao.library.shared.modules.reader.application.ReaderPositionQueryResult
 import com.ermao.library.shared.modules.reader.application.ReaderPositionSyncCoordinator
 import com.ermao.library.shared.modules.reader.domain.ReaderLocalProgressIdentity
-import com.ermao.library.shared.modules.reader.domain.ReaderPositionPresentation
-import com.ermao.library.shared.modules.reader.domain.ReaderProgressSnapshotV5
 import com.ermao.library.shared.modules.reader.domain.ReaderProgressSyncTarget
 import com.ermao.library.shared.modules.reader.domain.ReaderSourceFormat
 import com.ermao.library.shared.modules.reader.domain.ReaderSyncNamespace
@@ -22,29 +19,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-/** Only the two presentation summaries are exported. The opaque locator stays in the reader. */
-class OfflinePositionConflict internal constructor(
-    val title: String,
-    val local: String,
-    val other: String?,
-    internal val identity: ReaderLocalProgressIdentity,
-    internal val mutationId: String,
-    internal val snapshot: ReaderProgressSnapshotV5?,
-)
-
-private fun ReaderPositionPresentation.label(): String {
-    val elapsed = playback?.positionMillis?.div(1000L)?.let {
-        (it / 60L).toString() + ":" + (it % 60L).toString().padStart(2, '0')
-    }
-    val pageLabel = page?.let { listOfNotNull(it.number, it.total).joinToString(" / ") }
-    return listOfNotNull(
-        chapter?.title?.takeIf { it.isNotBlank() }, elapsed ?: pageLabel, displayPercent.toInt().toString() + "%",
-    ).joinToString(" · ")
-}
-
 internal data class ProgressDelivery(
     val advanced: Boolean,
-    val conflict: OfflinePositionConflict?,
     val failed: Boolean,
 )
 
@@ -77,15 +53,13 @@ internal suspend fun CatalogStore.deliverProgress(
     clients: ApiClientFactory,
     positions: ReaderPositionPresentationQuery?,
     clientId: String?,
-    previous: OfflinePositionConflict?,
 ): ProgressDelivery {
-    if (positions !is ReaderPendingAccess || clientId == null) return ProgressDelivery(false, null, false)
+    if (positions !is ReaderPendingAccess || clientId == null) return ProgressDelivery(false, false)
     val ns = context.namespace
     val reader = ReaderSyncNamespace(ns.serverIdentity, ns.userId, ns.authorizationVersion)
     val server = KtorReaderPositionSyncPort(clients, context.profile)
     var advanced = false
     var failed = false
-    var conflict: OfflinePositionConflict? = null
     for (entry in positions.load(reader, clientId)) {
         currentCoroutineContext().ensureActive()
         val volume = database.read { findResource(ns.owner, entry.resourceId) } ?: continue
@@ -107,36 +81,11 @@ internal suspend fun CatalogStore.deliverProgress(
         val pending = state.pending
         if (pending == null) {
             advanced = true
-        } else if (state.terminalFailureCode == POSITION_CHANGED) {
-            if (conflict != null) continue
-            val stamp = database.read {
-                rows("SELECT revision,mutation FROM reading WHERE owner=? AND resource=?", ns.owner, volume.id) {
-                    getLong(0) to textOrNull(1)
-                }.firstOrNull()
-            }
-            if (previous != null && previous.identity == identity && previous.mutationId == pending.mutationId &&
-                (previous.snapshot?.revision ?: 0L) == stamp?.first && previous.snapshot?.mutationId == stamp.second
-            ) {
-                conflict = previous
-                continue
-            }
-            val latest = server.load(target, null)
-            if (latest is ReaderPositionQueryResult.Current) {
-                conflict = OfflinePositionConflict(
-                    volume.title, pending.position.presentation.label(), latest.snapshot?.position?.presentation?.label(),
-                    identity, pending.mutationId, latest.snapshot,
-                )
-            } else failed = true
         } else {
             failed = true
         }
     }
-    return ProgressDelivery(advanced, conflict, failed)
-}
-
-internal suspend fun ReaderPendingAccess.resolve(conflict: OfflinePositionConflict, keepLocal: Boolean) {
-    val slot = openIdentity(conflict.identity) ?: return
-    slot.resolvePending(ReaderPositionChoice(conflict.mutationId, conflict.snapshot, keepLocal))
+    return ProgressDelivery(advanced, failed)
 }
 
 private data class DownloadedPosition(
@@ -177,7 +126,7 @@ internal suspend fun CatalogStore.preparePositions(
             if ((remote?.revision ?: 0L) != entry.revision ||
                 (entry.mutation != null && remote?.mutationId != entry.mutation)
             ) continue // The server moved on while this page was being applied. Wait for the next delta.
-            slot.resolvePending(ReaderPositionChoice(observed, remote))
+            slot.cachePosition(ReaderPositionCacheUpdate(observed, remote))
             val latest = slot.loadPositionSyncState()
             if (latest.pending != null || latest.confirmedRevision != entry.revision ||
                 latest.confirmedMutationId != remote?.mutationId

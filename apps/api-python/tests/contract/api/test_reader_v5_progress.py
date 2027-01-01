@@ -1001,33 +1001,30 @@ def test_v5_concurrent_writes_allocate_monotonic_revisions(
         engine.dispose()
 
 
-def test_conditional_position_change_never_overwrites_newer_device(client, db_session):
+def test_later_upload_overwrites_even_with_older_capture_and_stale_version(client, db_session: Session) -> None:
     _seed_reader_resource(client, db_session)
     url = _progress_url()
     original = {"If-Match": '"reader-v5-progress-0"'}
-    first = client.put(url, json=_payload(), headers=original)
+    first_payload = _payload()
+    first_payload["capturedAtEpochMillis"] = 5000
+    first = client.put(url, json=first_payload, headers=original)
     assert first.status_code == 200, first.text
     other = {**_payload(_MUTATION_B), "clientId": "phone-other"}
-    rejected = client.put(url, json=other, headers=original)
-    assert rejected.status_code == 412, rejected.text
-    assert "READER_PROGRESS_CHANGED" in rejected.text
-    assert client.get(url).headers["etag"] == '"reader-v5-progress-1"'
-    accepted = client.put(url, json=other, headers={"If-Match": '"reader-v5-progress-1"'})
+    accepted = client.put(url, json=other, headers=original)
     assert accepted.status_code == 200, accepted.text
     assert accepted.json()["data"]["acceptedRevision"] == 2
-    replay = client.put(url, json=_payload(), headers=original)
+    replay = client.put(url, json=first_payload, headers=original)
     assert replay.status_code == 200
     data = replay.json()["data"]
     assert data["acceptedRevision"] == 1
     assert data["currentSnapshot"]["clientId"] == "phone-other"
     third = _payload("00000000-0000-4000-8000-000000000003")
-    assert client.put(url, json=third, headers={"If-Match": '"reader-v5-progress-1"'}).status_code == 412
-    assert client.put(url, json=third, headers={"If-Match": "unexpected"}).status_code == 412
-    assert client.get(url).headers["etag"] == '"reader-v5-progress-2"'
-    assert client.put(url, json=third).json()["data"]["acceptedRevision"] == 3
+    saved = client.put(url, json=third, headers={"If-Match": '"reader-v5-progress-1"'})
+    assert saved.json()["data"]["acceptedRevision"] == 3
+    assert client.get(url).headers["etag"] == '"reader-v5-progress-3"'
 
 
-def test_conditional_progress_distinguishes_revision_after_status_reset(client, db_session: Session) -> None:
+def test_progress_accepts_stale_revision_after_status_reset(client, db_session: Session) -> None:
     _seed_reader_resource(client, db_session)
     url = _progress_url()
     first = client.put(url, json=_payload(_MUTATION_A)).json()["data"]
@@ -1039,9 +1036,7 @@ def test_conditional_progress_distinguishes_revision_after_status_reset(client, 
     second = client.put(url, json=_payload(_MUTATION_B)).json()["data"]
     assert second["acceptedRevision"] == 1
     stale = {"If-Match": f'"reader-v5-progress-1.{_MUTATION_A}"'}
-    assert client.put(url, headers=stale, json=_payload(_MUTATION_A)).status_code == 412
-    current = {"If-Match": f'"reader-v5-progress-1.{_MUTATION_B}"'}
-    saved = client.put(url, headers=current, json=_payload(_MUTATION_A))
+    saved = client.put(url, headers=stale, json=_payload(_MUTATION_A))
     assert saved.status_code == 200, saved.text
     assert saved.json()["data"]["acceptedRevision"] == 2
-    assert client.put(url, headers=current, json=_payload(_MUTATION_A)).json()["data"]["acceptedRevision"] == 2
+    assert client.put(url, headers=stale, json=_payload(_MUTATION_A)).json()["data"]["acceptedRevision"] == 2

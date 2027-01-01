@@ -270,6 +270,95 @@ class DownloadResourceRuntimeTest {
         assertEquals(false, DownloadRules.shouldResume(waiting.transition(DownloadTaskEvent.Pause).failureCode))
     }
 
+    private suspend fun waitingCatalog(): InMemoryDownloadCatalogRepository {
+        val catalog = InMemoryDownloadCatalogRepository()
+        DownloadRules.configure(true, false, 0)
+        val runtime = DownloadResourceRuntime(catalog, SuccessfulGateway(descriptor))
+        assertIs<DownloadResourceResult.Held>(runtime.ensure(context, "resource", "waiting", Device(0), batch = DownloadBatch(true)))
+        DownloadRules.configure(true, true, 0)
+        return catalog
+    }
+
+    @Test
+    fun wifiResumeRetriesTransportFailureOnTheSameTask() = runBlocking {
+        val catalog = waitingCatalog()
+        val gateway = SuccessfulGateway(descriptor, failuresRemaining = 1)
+        val runtime = DownloadResourceRuntime(catalog, gateway)
+        val device = Device(0)
+        assertIs<DownloadResourceResult.Completed>(runtime.ensure(context, "resource", "new", device, batch = DownloadBatch(true)))
+        assertEquals(listOf(0L, 0L), gateway.requests.map { it.resumeFromBytes })
+        assertEquals("waiting", catalog.listTasks(namespace).single().id)
+        assertEquals(0, device.prompts.size)
+    }
+
+    @Test
+    fun wifiResumeSharesBoundedRetriesWithBootstrap() = runBlocking {
+        val catalog = waitingCatalog()
+        val transfers = SuccessfulGateway(descriptor, failuresRemaining = 5)
+        var loads = 0
+        val gateway = object : DownloadsGateway by transfers {
+            override suspend fun load(context: DownloadRequestContext, resourceId: String): DownloadBootstrapResult =
+                if (++loads == 1) DownloadBootstrapResult.Failure(AppError(AppErrorKind.Timeout, "TIMEOUT"))
+                else transfers.load(context, resourceId)
+        }
+        val runtime = DownloadResourceRuntime(catalog, gateway)
+        assertIs<DownloadResourceResult.Failure>(runtime.ensure(context, "resource", "new", Device(0), batch = DownloadBatch(true)))
+        assertEquals(2, loads)
+        assertEquals(2, transfers.requests.size)
+        assertEquals(DownloadTaskStatus.FailedRetryable, catalog.listTasks(namespace).single().status)
+    }
+
+    @Test
+    fun wifiLossDuringBackoffReturnsToWaitingAndManualPauseStaysPaused() = runBlocking {
+        for (manualPause in listOf(false, true)) {
+            val catalog = waitingCatalog()
+            val firstFailure = CompletableDeferred<Unit>()
+            val transfers = SuccessfulGateway(descriptor, failuresRemaining = 1)
+            val gateway = object : DownloadsGateway by transfers {
+                override suspend fun transfer(context: DownloadRequestContext, request: DownloadTransferRequest,
+                    sink: DownloadByteSink, progressObserver: DownloadProgressObserver?): DownloadTransferResult =
+                    transfers.transfer(context, request, sink, progressObserver).also { firstFailure.complete(Unit) }
+            }
+            val runtime = DownloadResourceRuntime(catalog, gateway)
+            val cancellation = DownloadCancellation()
+            withTimeout(5000) {
+                val job = async {
+                    runtime.ensure(context, "resource", "new", Device(0), cancellation = cancellation, batch = DownloadBatch(true))
+                }
+                firstFailure.await()
+                delay(50)
+                if (manualPause) {
+                    cancellation.cancel()
+                    assertFailsWith<CancellationException> { job.await() }
+                } else {
+                    DownloadRules.configure(true, false, 0)
+                    assertIs<DownloadResourceResult.Held>(job.await())
+                }
+            }
+            DownloadRules.configure(true, true, 0)
+            val task = catalog.listTasks(namespace).single()
+            assertEquals(!manualPause, DownloadRules.shouldResume(task.failureCode))
+            assertEquals(if (manualPause) DownloadTaskStatus.Paused else DownloadTaskStatus.WaitingForWifi, task.status)
+            assertEquals(1, transfers.requests.size)
+        }
+    }
+
+    @Test
+    fun wifiResumeDoesNotRetryPermissionFailure() = runBlocking {
+        val catalog = waitingCatalog()
+        var loads = 0
+        val gateway = object : DownloadsGateway by SuccessfulGateway(descriptor) {
+            override suspend fun load(context: DownloadRequestContext, resourceId: String): DownloadBootstrapResult {
+                loads++
+                return DownloadBootstrapResult.Failure(AppError(AppErrorKind.Forbidden, "FORBIDDEN"))
+            }
+        }
+        val runtime = DownloadResourceRuntime(catalog, gateway)
+        assertIs<DownloadResourceResult.Failure>(runtime.ensure(context, "resource", "new", Device(0), batch = DownloadBatch(true)))
+        assertEquals(1, loads)
+        assertEquals("FORBIDDEN", catalog.listTasks(namespace).single().failureCode)
+    }
+
     @Test
     fun wifiLossInterruptsStalledTransferAndKeepsResumeOffset() = runBlocking {
         val catalog = InMemoryDownloadCatalogRepository()

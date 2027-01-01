@@ -1313,7 +1313,7 @@ final class ReaderSecurityTests: XCTestCase {
 
     func testLocatorProjectionMatchesV3GoldenSemantics() throws {
         let fixture = try XCTUnwrap(Bundle(for: Self.self).url(
-            forResource: "reader-normalization-v5",
+            forResource: "chapter",
             withExtension: "xhtml"
         ))
         let markup = try String(contentsOf: fixture, encoding: .utf8)

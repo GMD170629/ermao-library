@@ -46,6 +46,7 @@
     <string name="shelves_error_message">请检查网络连接后重试。</string>
     <string name="shelves_inaccessible">书架不存在或不可访问</string>
     <string name="shelves_back">返回</string>
+    <string name="shelves_add_book">添加图书</string>
     <string name="shelves_refresh">刷新</string>
     <string name="app_name">二毛图书</string>
 

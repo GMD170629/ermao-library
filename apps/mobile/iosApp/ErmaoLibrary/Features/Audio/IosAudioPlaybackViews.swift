@@ -244,8 +244,7 @@ struct AudioNowPlayingView: View {
                     Button {
                         dismiss()
                     } label: {
-                        Image(systemName: "chevron.down")
-                            .foregroundStyle(theme.textPrimary)
+                        AppToolbarIcon(symbol: "chevron.down")
                     }
                         .accessibilityLabel(Text("audio.action.collapse"))
                 }
@@ -700,7 +699,8 @@ struct AudioChaptersSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("common.done") { dismiss() }
+                    Button { dismiss() } label: { AppToolbarIcon(symbol: "checkmark") }
+                        .accessibilityLabel(Text("common.done"))
                 }
             }
             .tint(theme.textPrimary)
@@ -895,7 +895,8 @@ struct AudioTracksSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("common.done") { dismiss() }
+                    Button { dismiss() } label: { AppToolbarIcon(symbol: "checkmark") }
+                        .accessibilityLabel(Text("common.done"))
                 }
             }
             .tint(theme.textPrimary)

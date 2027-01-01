@@ -21,6 +21,7 @@ struct ErmaoLibraryApp: App {
     private let readerComposition: IosReaderComposition?
 
     init() {
+        UINavigationBar.appearance().tintColor = .black
         let usesContentFixture = ContentUITestFixture.isEnabled
         let cookieStore = KeychainCookiePayloadStore()
         let managedDownloads = ManagedDownloadStore()

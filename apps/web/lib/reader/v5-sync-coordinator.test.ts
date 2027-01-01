@@ -281,6 +281,44 @@ const startupSnapshot: ReaderV5ProgressSnapshot = {
   mutationId: '11111111-1111-4111-8111-111111111111',
   capturedAtEpochMillis: 1, receivedAtEpochMillis: 2, position
 };
+
+test('a remote notice does not move the reader or gate a later upload', async () => {
+  const storage = new TestV5Storage();
+  const uploaded: ReaderV5ProgressUpload[] = [];
+  const remote = {
+    ...startupSnapshot, revision: 2, clientId: 'other-device',
+    position: { ...position, locator: { href: 'other.xhtml' },
+      presentation: { ...position.presentation, displayPercent: 80, totalProgression: 0.8 } }
+  };
+  const sync = new ReaderV5ProgressSyncCoordinator(storage, async (upload) => {
+    uploaded.push(upload);
+    return { acceptedMutationId: upload.request.mutationId, acceptedRevision: 3, currentSnapshot: snapshot(upload, 3) };
+  }, { debounceMs: 0, queryTransport: async () => ({ kind: 'current', snapshot: remote, etag: null }) });
+  const clientId = await storage.getClientId();
+  sync.beginSession(identity.resourceId, clientId, startupSnapshot, position);
+  const notice = await sync.checkRemoteProgress(identity.resourceId);
+  assert.equal(notice?.sourceClientId, remote.clientId);
+  assert.equal(await storage.getV5Progress({ ...identity, clientId }), null);
+  await sync.enqueue({ ...identity, position });
+  await sync.flushNow();
+  assert.equal(uploaded.length, 1);
+  assert.deepEqual(uploaded[0]?.request.position, position);
+  assert.equal(await sync.checkRemoteProgress(identity.resourceId), null);
+});
+
+test('a late response cannot show a notice in a reopened reader', async () => {
+  const sync = new ReaderV5ProgressSyncCoordinator(new TestV5Storage(), async () => {
+    throw new Error('checking progress must not upload');
+  }, { queryTransport: async () => ({
+    kind: 'current', etag: null, snapshot: { ...startupSnapshot, revision: 2, clientId: 'other-device' }
+  }) });
+  sync.beginSession(identity.resourceId, startupSnapshot.clientId, null, null);
+  const check = sync.checkRemoteProgress(identity.resourceId);
+  sync.endSession(identity.resourceId);
+  sync.beginSession(identity.resourceId, startupSnapshot.clientId, null, null);
+  assert.equal(await check, null);
+});
+
 const startupInput = () => ({
   identity, directPosition: null, serverSnapshot: startupSnapshot,
   signal: new AbortController().signal

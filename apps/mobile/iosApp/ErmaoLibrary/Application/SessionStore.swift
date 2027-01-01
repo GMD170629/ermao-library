@@ -4,6 +4,14 @@ import Network
 
 @MainActor
 final class SessionStore: ObservableObject {
+    private(set) var settingsAvatar: SettingsAvatarCache
+
+    private static func avatarCache(for snapshot: RuntimeSessionSnapshot) -> SettingsAvatarCache {
+        guard snapshot.phase == .authenticated, let server = snapshot.profile?.serverIdentity,
+              let user = snapshot.userID, !server.isEmpty, !user.isEmpty else { return SettingsAvatarCache() }
+        return SettingsAvatarCache(server: server, user: user)
+    }
+
     @Published private(set) var snapshot: RuntimeSessionSnapshot
     @Published private(set) var serverProfiles: [RuntimeServerProfile]
     @Published private(set) var isSelectingServer = false
@@ -48,7 +56,9 @@ final class SessionStore: ObservableObject {
         self.credentialStore = credentialStore
         self.privateContentCache = privateContentCache
         self.preparePrivateNamespaceTransition = preparePrivateNamespaceTransition
-        snapshot = runtime.currentSnapshot
+        let initial = runtime.currentSnapshot
+        snapshot = initial
+        settingsAvatar = Self.avatarCache(for: initial)
         serverProfiles = runtime.serverProfiles
         observation = runtime.observe { [weak self] snapshot in
             self?.receive(snapshot)
@@ -564,6 +574,12 @@ final class SessionStore: ObservableObject {
                     }
                 }
             }
+        }
+        if snapshot.profile?.serverIdentity != newSnapshot.profile?.serverIdentity
+            || snapshot.userID != newSnapshot.userID
+            || (snapshot.phase == .authenticated) != (newSnapshot.phase == .authenticated) {
+            settingsAvatar.invalidate()
+            settingsAvatar = Self.avatarCache(for: newSnapshot)
         }
         snapshot = newSnapshot
         refreshProfiles()

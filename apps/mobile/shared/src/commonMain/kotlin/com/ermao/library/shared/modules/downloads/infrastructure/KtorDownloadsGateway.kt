@@ -93,7 +93,7 @@ class KtorDownloadsGateway(
                         descriptor.identity.resourceId, descriptor.identity.assetId, descriptor.totalBytes, request.resumeFromBytes)) },
                     progress = { progressObserver?.onProgress(it, descriptor.totalBytes) },
                 )
-                DownloadArtifactKind.OriginalPageSet -> transferPageSet(context, request, sink, progressObserver)
+                DownloadArtifactKind.OriginalPageSet, DownloadArtifactKind.AudioTrackSet -> transferBundle(context, request, sink, progressObserver)
             }
             DownloadTransferResult.Success(completed)
         } catch (cancelled: CancellationException) {
@@ -110,7 +110,7 @@ class KtorDownloadsGateway(
         }
     }
 
-    private suspend fun transferPageSet(
+    private suspend fun transferBundle(
         context: DownloadRequestContext,
         request: DownloadTransferRequest,
         sink: DownloadByteSink,
@@ -257,7 +257,8 @@ class KtorDownloadsGateway(
         val readerType = parseDownloadReaderType(resource.readerType)
         val assets = resource.assets.sortedWith(compareBy({ it.sortOrder ?: 0 }, { it.id }))
         require(assets.isNotEmpty() && assets.all { it.resourceId == resource.id }) { "DOWNLOAD_ASSET_IDENTITY_INVALID" }
-        val primary = assets.firstOrNull { it.role.equals("PRIMARY", true) } ?: assets.first()
+        val audioBundle = readerType == DownloadReaderType.Audio && assets.size > 1
+        val primary = if (audioBundle) assets.first() else assets.firstOrNull { it.role.equals("PRIMARY", true) } ?: assets.first()
         val format = requireNotNull(primary.sourceFormat).lowercase()
         fun source(asset: com.ermao.library.shared.modules.library.domain.Asset): DownloadSource {
             val mime = asset.mimeType
@@ -271,19 +272,26 @@ class KtorDownloadsGateway(
             ) { "DOWNLOAD_ASSET_FORMAT_INVALID" }
             return DownloadSource(requireNotNull(asset.url), mime, asset.sizeBytes, asset.mtimeMillis)
         }
-        val pages = if (format == "image_dir") assets.filter { it.role.equals("PAGE", true) }.mapIndexed { index, asset ->
+        val members = if (audioBundle) assets.mapIndexed { index, asset ->
+            require(asset.role.equals("TRACK", true) || asset.role.equals("PRIMARY", true))
+            DownloadBundleMember(asset.id, index, source(asset), asset.title, asset.durationMillis)
+        } else if (format == "image_dir") assets.filter { it.role.equals("PAGE", true) }.mapIndexed { index, asset ->
             require(asset.sortOrder == index)
             DownloadBundleMember(asset.id, index, source(asset))
         } else emptyList()
-        require(format != "image_dir" || pages.isNotEmpty())
+        require(format != "image_dir" || members.isNotEmpty())
         return DownloadDescriptor(
             identity = DownloadIdentity(context.namespace, book.id, resource.id,
                 if (format == "image_dir") "page-set:${resource.id}" else primary.id),
             bookTitle = book.title, bookAuthor = book.author, coverApiPath = book.coverUrl.takeIf(String::isNotBlank),
             resourceTitle = resource.title, format = format, readerType = readerType, source = source(primary),
             resourceIndex = resource.resourceIndex, resourceSortOrder = resource.sortOrder,
-            artifactKind = if (pages.isEmpty()) DownloadArtifactKind.SingleOriginalAsset else DownloadArtifactKind.OriginalPageSet,
-            members = pages,
+            artifactKind = when {
+                audioBundle -> DownloadArtifactKind.AudioTrackSet
+                members.isNotEmpty() -> DownloadArtifactKind.OriginalPageSet
+                else -> DownloadArtifactKind.SingleOriginalAsset
+            },
+            members = members,
         )
     }
 

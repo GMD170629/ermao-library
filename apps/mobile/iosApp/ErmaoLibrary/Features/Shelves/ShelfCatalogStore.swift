@@ -158,6 +158,11 @@ final class ShelfCatalogStore: ObservableObject {
         return result
     }
 
+    func addBook(_ bookID: String) async throws {
+        guard let shelfID, detail?.shelf.kind == .standard else { throw ContentClientError.inaccessible }
+        try await client.addBook(context: context, shelfID: shelfID, bookID: bookID)
+    }
+
     func create(_ draft: ShelfCreateDraft) async -> String? {
         guard creation != .saving, draft.isValid else { return nil }
         creation = .saving

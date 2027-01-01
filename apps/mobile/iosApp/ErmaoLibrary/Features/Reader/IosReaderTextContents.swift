@@ -84,11 +84,8 @@ struct IosReaderTextContents: View {
                         }
                     }
                 } label: {
-                    HStack(spacing: .spaceHalf) {
-                        ReaderPanelToolLabel(title: LocalizedStringKey(section.label), symbol: symbol(for: section))
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: CGFloat(ReaderSettingMetrics.settingChevronSize))).accessibilityHidden(true)
-                    }
+                    AppToolbarIcon(symbol: symbol(for: section))
+                        .accessibilityLabel(Text(LocalizedStringKey(section.label)))
                 }.foregroundStyle(palette.foreground)
             }
             Spacer(minLength: 0)
@@ -98,13 +95,14 @@ struct IosReaderTextContents: View {
                     folded = collapsed ? [] : branches
                     filter()
                 } label: {
-                    ReaderPanelToolLabel(title: collapsed ? "reader.toc.expand_all" : "reader.toc.collapse_all",
-                                         symbol: collapsed ? "arrow.up.and.down" : "arrow.down.and.up")
+                    AppToolbarIcon(symbol: collapsed ? "arrow.up.and.down" : "arrow.down.and.up")
+                        .accessibilityLabel(Text(collapsed ? "reader.toc.expand_all" : "reader.toc.collapse_all"))
                 }
             }
             if canLocate {
                 Button { locate() } label: {
-                    ReaderPanelToolLabel(title: "reader.toc.current", symbol: "scope")
+                    AppToolbarIcon(symbol: "scope")
+                        .accessibilityLabel(Text("reader.toc.current"))
                 }.accessibilityIdentifier("reader.toc.current")
             }
         }

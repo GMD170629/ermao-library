@@ -89,12 +89,13 @@ struct MetadataProviderDetailView: View {
         }.navigationTitle(copy[.providerConfigurationTitle]).navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let configuration {
-                ToolbarItemGroup(placement: .confirmationAction) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
                         Button(copy[.saveAndTest]) { saveAndTest(configuration) }
                     } label: {
-                        Image(systemName: "ellipsis.circle")
+                        AppToolbarIcon(symbol: "ellipsis")
                     }
+                    .accessibilityLabel(Text("common.more"))
                     .disabled(store.operationInFlight != nil)
                     AdministrativeToolbarAction(
                         title: copy[.saveConfiguration],

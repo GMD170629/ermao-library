@@ -36,7 +36,7 @@ struct AboutSettingsView: View {
             }
         }
         .settingsAlert(viewModel: viewModel)
-        .appActionSheet(Text("settings.about.title"), parent: Text("tab.me"))
+        .appActionSheet(Text("settings.about.title"))
         .task { await viewModel.loadServerVersionIfNeeded() }
     }
 }

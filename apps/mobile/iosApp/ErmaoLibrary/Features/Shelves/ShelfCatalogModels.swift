@@ -46,6 +46,7 @@ struct ShelfCreateDraft: Sendable {
 }
 
 protocol ShelfCatalogClient: Sendable {
+    func addBook(context: ContentRequestContext, shelfID: String, bookID: String) async throws
     func catalog(context: ContentRequestContext) async throws -> [ShelfCatalogItem]
     func detail(context: ContentRequestContext, shelfID: String, page: Int,
                 sort: LibrarySort?, status: LibraryReadingStatus?) async throws -> ShelfCatalogDetail

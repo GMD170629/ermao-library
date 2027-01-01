@@ -714,7 +714,7 @@ typealias ReaderPositionPresentationSnapshot =
     com.ermao.library.shared.modules.reader.domain.ReaderPositionPresentationSnapshot
 typealias ReaderPendingAccess = com.ermao.library.shared.modules.reader.application.ReaderPendingAccess
 typealias ReaderPendingSlot = com.ermao.library.shared.modules.reader.application.ReaderPendingSlot
-typealias ReaderPositionChoice = com.ermao.library.shared.modules.reader.application.ReaderPositionChoice
+typealias ReaderPositionCacheUpdate = com.ermao.library.shared.modules.reader.application.ReaderPositionCacheUpdate
 typealias ReaderPositionPresentationQuery =
     com.ermao.library.shared.modules.reader.application.ReaderPositionPresentationQuery
 typealias ReaderChapterUnit = com.ermao.library.shared.modules.reader.domain.ReaderChapterUnit

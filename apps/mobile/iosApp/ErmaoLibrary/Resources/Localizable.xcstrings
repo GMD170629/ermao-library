@@ -341,159 +341,6 @@
         }
       }
     },
-    "offline_position_diff": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reading positions differ. Choose a position"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "两台设备的阅读位置不同，点此选择"
-          }
-        }
-      }
-    },
-    "offline_position_choose": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose a reading position"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "选择阅读位置"
-          }
-        }
-      }
-    },
-    "offline_position_explain": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your choice will sync across devices. You can also decide later."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "选择的位置会同步到其他设备。暂时不选，两处位置都会保留。"
-          }
-        }
-      }
-    },
-    "offline_position_local": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keep this device’s position"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "保留本机位置"
-          }
-        }
-      }
-    },
-    "offline_position_remote": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use the other device’s position"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用另一台设备的位置"
-          }
-        }
-      }
-    },
-    "offline_position_start": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Beginning"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "开头"
-          }
-        }
-      }
-    },
-    "offline_position_delayed": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Position saved on this device. Tap to retry syncing."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "阅读进度已保存到本机，点此重新同步。"
-          }
-        }
-      }
-    },
-    "offline_choice_failed": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn’t save your choice. Please try again."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未能保存所选位置，请重试。"
-          }
-        }
-      }
-    },
-    "offline_shelves_waiting": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shelf changes saved on this device. They’ll sync when connected."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "书架更改已保存到本机，连接后自动同步。"
-          }
-        }
-      }
-    },
     "offline_filter": {
       "extractionState": "manual",
       "localizations": {
@@ -704,13 +551,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Download missing books and new volumes after syncing. Existing downloads stay on this device when you remove a book from the shelf or turn this off."
+            "value": "Download missing books and new volumes after syncing."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "同步后自动补齐缺少的图书和新增卷册。关闭此选项或移出书架，已下载的文件仍会保留。"
+            "value": "同步后自动补齐缺少的图书和新增卷册。"
           }
         }
       }
@@ -721,13 +568,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Download missing files once, including files you removed. Manage paused and failed downloads in Download Center."
+            "value": "Download missing files once, including files you removed."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "补齐当前缺少的文件，包括手动移除的文件。已暂停或失败的任务可在下载中心处理。"
+            "value": "补齐当前缺少的文件，包括手动移除的文件。"
           }
         }
       }
@@ -1017,23 +864,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "有待同步的更改"
-          }
-        }
-      }
-    },
-    "offline_sync_conflict": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose a reading position"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "有阅读位置待确认"
           }
         }
       }
@@ -1476,23 +1306,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "重新连接"
-          }
-        }
-      }
-    },
-    "offline_sync_problem": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Library sync paused. Showing saved books."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "书库同步未完成，正在显示本机内容"
           }
         }
       }
@@ -4931,18 +4744,18 @@
         }
       }
     },
-    "shelves.refresh": {
+    "shelves.addBook": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Refresh"
+            "value": "Add Book"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "刷新"
+            "value": "添加图书"
           }
         }
       }
@@ -8020,6 +7833,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "开始收听"
+          }
+        }
+      }
+    },
+    "work.speech.action": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listen"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "听书"
           }
         }
       }

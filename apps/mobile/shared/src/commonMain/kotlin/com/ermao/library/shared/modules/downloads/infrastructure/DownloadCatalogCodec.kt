@@ -27,10 +27,12 @@ object DownloadCatalogCodec {
 }
 
 @Serializable
-private data class MemberRecord(val assetId: String, val sequence: Int, val path: String, val mime: String, val bytes: Long, val modifiedAt: Long? = null) {
-    fun toMember() = DownloadBundleMember(assetId, sequence, DownloadSource(path, mime, bytes, modifiedAt))
+private data class MemberRecord(val assetId: String, val sequence: Int, val path: String, val mime: String, val bytes: Long, val modifiedAt: Long? = null,
+    val trackTitle: String? = null, val durationMillis: Long? = null,
+) {
+    fun toMember() = DownloadBundleMember(assetId, sequence, DownloadSource(path, mime, bytes, modifiedAt), trackTitle, durationMillis)
     companion object {
-        fun from(member: DownloadBundleMember) = MemberRecord(member.assetId, member.sequenceIndex, member.source.apiPath, member.source.mimeType, member.source.totalBytes, member.source.sourceModifiedAtMillis)
+        fun from(member: DownloadBundleMember) = MemberRecord(member.assetId, member.sequenceIndex, member.source.apiPath, member.source.mimeType, member.source.totalBytes, member.source.sourceModifiedAtMillis, member.trackTitle, member.durationMillis)
     }
 }
 

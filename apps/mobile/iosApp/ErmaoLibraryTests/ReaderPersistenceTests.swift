@@ -381,7 +381,9 @@ final class ReaderPersistenceTests: XCTestCase {
         XCTAssertFalse(draft.swipePageTurn)
         func panel(_ id: String, sheet: String = "") -> [IosReaderSettingRow] {
             let sections = ReaderSettingsCatalog.shared.sections.filter { $0.panel == id }
-            return IosReaderSettingGroup.groups(sections: sections, rows: compact, sheet: sheet).flatMap(\.rows)
+            let groups = IosReaderSettingGroup.groups(sections: sections, rows: compact, sheet: sheet)
+            XCTAssertEqual(Set(groups.map(\.id)).count, groups.count)
+            return groups.flatMap(\.rows)
         }
         let appearance = panel("appearance")
         XCTAssertEqual(appearance.prefix(3).map(\.definition.id), ["brightness", "fontSize", "theme"])
@@ -938,6 +940,83 @@ final class ReaderPersistenceTests: XCTestCase {
         XCTAssertEqual(updates.first?.position.presentation.totalProgression, 0.99)
     }
 
+    @MainActor
+    func testOtherDeviceNoticeDoesNotBlockAnEarlierPositionUpload() async throws {
+        let namespace = makeNamespace(authorizationVersion: 5)
+        let target = makeTarget(namespace: namespace, resourceID: "resource-a")
+        let database = try IosReaderLocalDatabase(
+            identity: makeIdentity(namespace: namespace, resourceID: "resource-a"),
+            databaseURL: temporaryRoot.appendingPathComponent("ReaderV5.sqlite3")
+        )
+        let local = try makePosition(resourceID: "resource-a", capturedAt: 100, percent: 12)
+        let other = try makePosition(resourceID: "resource-a", capturedAt: 300, percent: 85)
+        let remote = ErmaoShared.ReaderProgressSnapshotV5(
+            resourceId: other.resourceId, clientId: "other-device", revision: 1,
+            mutationId: "58a3ac3c-52d0-41ed-9c85-0524b532f25b",
+            capturedAtEpochMillis: 300, receivedAtEpochMillis: 400, position: other.position
+        )
+        let port = RecordingReaderPositionPort(remote: remote)
+        let runtime = ErmaoShared.PublicKt.createReaderPositionSyncRuntime(
+            stateStore: database, target: target, server: port
+        )
+        let session = IosReaderProgressSessionCoordination(
+            runtime: runtime, database: database, target: target, server: port,
+            clientID: local.clientId, bootstrapSnapshot: nil
+        )
+        defer { session.close() }
+        try await database.savePosition(position: local)
+        await session.checkForRemoteProgress()
+        XCTAssertEqual(session.remoteSnapshot?.position.presentation.displayPercent, 85)
+        let retained = try await database.loadPosition(resourceId: local.resourceId)
+        XCTAssertEqual(retained?.position.presentation.displayPercent, 12)
+        XCTAssertEqual(port.uploadCount, 0)
+        try await runtime.store.save(position: local)
+        await session.refreshAfterSave()
+        XCTAssertEqual(port.uploadCount, 1)
+        XCTAssertEqual(port.lastPercent, 12)
+        XCTAssertNil(session.remoteSnapshot)
+        let state = try await runtime.store.syncState()
+        XCTAssertNil(state.pending)
+        await database.close()
+    }
+
+    func testPreviouslyBlockedProgressRetriesWithoutChoosingADevice() async throws {
+        let namespace = makeNamespace(authorizationVersion: 5)
+        let database = try IosReaderLocalDatabase(
+            identity: makeIdentity(namespace: namespace, resourceID: "resource-a"),
+            databaseURL: temporaryRoot.appendingPathComponent("ReaderV5.sqlite3")
+        )
+        let port = RecordingReaderPositionPort(failure: TestUploadFailure.expected)
+        let runtime = ErmaoShared.PublicKt.createReaderPositionSyncRuntime(
+            stateStore: database,
+            target: makeTarget(namespace: namespace, resourceID: "resource-a"),
+            server: port
+        )
+        let position = try makePosition(resourceID: "resource-a", capturedAt: 300, percent: 99)
+        try await runtime.store.save(position: position)
+        try await runtime.store.awaitPendingUpload()
+        let state = try await runtime.store.syncState()
+        let mutation = try XCTUnwrap(state.pending)
+        try await database.recordPositionTerminalFailure(
+            mutationId: mutation.mutationId, failureCode: "READER_PROGRESS_CHANGED"
+        )
+        runtime.close()
+        let recovered = RecordingReaderPositionPort()
+        let retry = ErmaoShared.PublicKt.createReaderPositionSyncRuntime(
+            stateStore: database,
+            target: makeTarget(namespace: namespace, resourceID: "resource-a"),
+            server: recovered
+        )
+        try await retry.store.retryPendingUpload()
+        try await retry.store.awaitPendingUpload()
+        let saved = try await retry.store.syncState()
+        XCTAssertEqual(recovered.uploadCount, 1)
+        XCTAssertNil(saved.pending)
+        XCTAssertEqual(saved.confirmedMutationId, mutation.mutationId)
+        retry.close()
+        await database.close()
+    }
+
     func testUploadFailureKeepsExactV5MutationBody() async throws {
         let namespace = makeNamespace(authorizationVersion: 5)
         let database = try IosReaderLocalDatabase(
@@ -1159,21 +1238,27 @@ private final class RecordingReaderPositionPort: ErmaoShared.ReaderPositionServe
     private let failure: Error?
     private var uploads: [ErmaoShared.ReaderPositionUpload] = []
 
-    init(failure: Error? = nil) { self.failure = failure }
+    private let remote: ErmaoShared.ReaderProgressSnapshotV5?
+    init(failure: Error? = nil, remote: ErmaoShared.ReaderProgressSnapshotV5? = nil) {
+        self.failure = failure
+        self.remote = remote
+    }
+
+    var lastPercent: Double? { withLock { uploads.last?.mutation.position.presentation.displayPercent } }
 
     var uploadCount: Int { withLock { uploads.count } }
 
     func push(upload: ErmaoShared.ReaderPositionUpload) async throws -> ErmaoShared.ReaderPositionPushResult {
         withLock { uploads.append(upload) }
         if let failure { throw failure }
-        return accepted(upload: upload, revision: Int64(uploadCount))
+        return accepted(upload: upload, revision: (remote?.revision ?? 0) + Int64(uploadCount))
     }
 
     func load(
         target: ErmaoShared.ReaderProgressSyncTarget,
         etag: String?
     ) async throws -> ErmaoShared.ReaderPositionQueryResult {
-        ErmaoShared.ReaderPositionQueryResultCurrent(snapshot: nil, etag: etag)
+        ErmaoShared.ReaderPositionQueryResultCurrent(snapshot: remote, etag: etag)
     }
 
     private func withLock<T>(_ operation: () -> T) -> T {

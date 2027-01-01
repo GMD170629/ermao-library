@@ -459,16 +459,12 @@ struct MultiDownloadSheet: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
+        ToolbarItem(placement: .topBarLeading) {
             Button {
                 if mode == .selection { leaveSelectionMode() } else { onDismiss() }
             } label: {
-                if mode == .selection {
-                    Text("common.cancel")
-                } else {
-                    Image(systemName: "xmark")
-                        .accessibilityLabel(Text("common.close"))
-                }
+                AppToolbarIcon(symbol: "xmark")
+                    .accessibilityLabel(mode == .selection ? Text("common.cancel") : Text("common.close"))
             }
             .disabled(isActing)
             .accessibilityIdentifier(
@@ -494,13 +490,17 @@ struct MultiDownloadSheet: View {
         }
         ToolbarItem(placement: .topBarTrailing) {
             if mode == .overview {
-                Button("work.downloadManagement.select") { mode = .selection }
+                Button { mode = .selection } label: { AppToolbarIcon(symbol: "checklist") }
+                    .accessibilityLabel(Text("work.downloadManagement.select"))
                     .disabled(isActing || !projectedResources.contains(where: { $0.selectable }))
                     .accessibilityIdentifier("work.downloadManagement.select")
             } else {
-                Button(selectionControlTitle) { toggleAll() }
-                    .disabled(isActing)
-                    .accessibilityIdentifier("work.downloadManagement.selectAll")
+                Button { toggleAll() } label: {
+                    AppToolbarIcon(symbol: selectionMark(for: scopedResourceIDs) == .selected ? "square" : "checkmark.square")
+                }
+                .accessibilityLabel(Text(selectionControlTitle))
+                .disabled(isActing)
+                .accessibilityIdentifier("work.downloadManagement.selectAll")
             }
         }
     }

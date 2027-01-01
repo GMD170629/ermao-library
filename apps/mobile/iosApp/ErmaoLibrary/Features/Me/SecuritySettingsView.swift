@@ -45,7 +45,7 @@ struct SecuritySettingsView: View {
                                     disabled: currentSaveIsDisabled, action: saveCurrentTab)
         }
         .settingsAlert(viewModel: viewModel)
-        .appActionSheet(Text("settings.security.title"), parent: Text("tab.me"))
+        .appActionSheet(Text("settings.security.title"))
         .presentationDetents([.large])
     }
 

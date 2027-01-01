@@ -773,20 +773,32 @@ struct WorkDetailView: View {
         let title: LocalizedStringKey = isAudio
             ? (hasProgress ? "work.listener.continue.action" : "work.listener.start.action")
             : (hasProgress ? "work.reader.continue.action" : "work.reader.start.action")
-        return VStack(spacing: .space1) {
+        return VStack(spacing: .space2) {
             if let selected, selected.isReadable == true {
-                PrimaryActionButton(title, systemImage: isAudio ? "headphones" : "book") {
+                let read = PrimaryActionButton(title, systemImage: isAudio ? "headphones" : "book") {
                     requestReaderAccess(detail: detail, resource: selected)
                 }
                 .accessibilityIdentifier("work.reader.action")
-            }
-            HStack(spacing: 0) {
-                if let selected, selected.isReadable == true, selected.readerType.lowercased() == "reflowable" {
-                    quickAction("reader.catalog.section.speech", systemImage: "headphones") {
+                if selected.readerType.lowercased() == "reflowable" {
+                    let listen = PrimaryActionButton("work.speech.action", systemImage: "headphones", secondary: true) {
                         requestReaderAccess(detail: detail, resource: selected, startSpeech: true)
                     }
                     .accessibilityIdentifier("work.speech.action")
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: .space1Half) {
+                            read
+                            listen.fixedSize(horizontal: true, vertical: false)
+                        }
+                        VStack(spacing: .space1Half) {
+                            read
+                            listen
+                        }
+                    }
+                } else {
+                    read
                 }
+            }
+            HStack(spacing: 0) {
                 quickAction(downloadTitle, systemImage: downloadImage) {
                     if store.isBookRoot {
                         openDownloadPanel(scope: .book)
@@ -925,14 +937,14 @@ struct WorkDetailView: View {
                     }
                 ]
             ) {
-                Label("common.more", systemImage: "ellipsis")
-                    .labelStyle(.iconOnly)
+                AppToolbarIcon(symbol: "ellipsis")
+                    .accessibilityLabel(Text("common.more"))
             }
             .accessibilityIdentifier("work.directory.moreMenu")
         } else {
             Button {} label: {
-                Label("common.more", systemImage: "ellipsis")
-                    .labelStyle(.iconOnly)
+                AppToolbarIcon(symbol: "ellipsis")
+                    .accessibilityLabel(Text("common.more"))
             }
             .disabled(true)
             .accessibilityIdentifier("work.directory.moreMenu")
@@ -1055,16 +1067,14 @@ struct WorkDetailView: View {
                         Button(contentSortTitle(sort)) { store.selectContentSort(sort) }
                     }
                 } label: {
-                    Label(contentSortTitle(store.contentSort), systemImage: "arrow.up.arrow.down")
-                        .labelStyle(.iconOnly)
-                        .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                    AppToolbarIcon(symbol: "arrow.up.arrow.down")
+                        .accessibilityLabel(Text(contentSortTitle(store.contentSort)))
                 }
                 .accessibilityIdentifier("work.contents.sort")
                 Button {
                     store.selectContentLayout(store.contentLayout == .grid ? .list : .grid)
                 } label: {
-                    Image(systemName: store.contentLayout == .grid ? "list.bullet" : "square.grid.2x2")
-                        .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                    AppToolbarIcon(symbol: store.contentLayout == .grid ? "list.bullet" : "square.grid.2x2")
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text(store.contentLayout == .grid ? "library.view.list" : "library.view.grid"))
@@ -1357,7 +1367,6 @@ struct WorkDetailView: View {
                         managementTarget: NativeManagementTarget(kind: .resource, bookID: resource.bookID, id: resource.id, title: resource.title, kindleEligible: resource.kindleSendAvailable)
                     )
                     .frame(width: 40)
-                    if availability?.contains(resourceId: resource.id) == true { downloadMark }
                     .overlay(alignment: .bottom) {
                         if let progress = resource.progress, progress > 0 {
                             ResourceCoverProgressView(progress: progress)
@@ -1365,6 +1374,7 @@ struct WorkDetailView: View {
                                 .padding(.bottom, 2)
                         }
                     }
+                    if availability?.contains(resourceId: resource.id) == true { downloadMark }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(resource.title)
                             .appTextStyle(.callout)
@@ -2049,17 +2059,19 @@ struct WorkDetailView: View {
             .navigationTitle("work.action.shelf")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("common.cancel") { activeSheet = nil }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { activeSheet = nil } label: { AppToolbarIcon(symbol: "xmark") }
+                        .accessibilityLabel(Text("common.cancel"))
                         .disabled(isSavingShelves)
                 }
-                ToolbarItem(placement: .confirmationAction) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         guard canSaveShelves else { return }
                         isSavingShelves = true
                         shelfRequestGeneration = UUID()
                     } label: {
-                        Text(isSavingShelves ? LocalizedStringKey("work.shelf.saving") : "common.save")
+                        AppToolbarIcon(symbol: "checkmark")
+                            .accessibilityLabel(Text(isSavingShelves ? LocalizedStringKey("work.shelf.saving") : "common.save"))
                     }
                     .disabled(!canSaveShelves)
                 }

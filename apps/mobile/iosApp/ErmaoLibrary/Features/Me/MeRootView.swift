@@ -75,7 +75,7 @@ struct MeRootView: View {
             onOpenRoute(.profile)
         } label: {
             HStack(spacing: SettingsMetrics.iconTitleSpacing) {
-                SettingsAvatarView(data: viewModel.avatarData, size: SettingsMetrics.identityAvatarSize)
+                SettingsAvatarView(avatar: viewModel.avatar, size: SettingsMetrics.identityAvatarSize)
                 VStack(alignment: .leading, spacing: .spaceHalf) {
                     Text(viewModel.snapshot.account.displayName)
                         .appTextStyle(.headline)
@@ -110,7 +110,7 @@ struct MeRootView: View {
         .listRowInsets(SettingsMetrics.rowInsets)
         .disabled(viewModel.isBusy)
         .sheet(isPresented: $confirmsLogout) {
-            AppConfirmationSheet(title: Text("me.logout.confirm.title"), parent: Text("tab.me"),
+            AppConfirmationSheet(title: Text("me.logout.confirm.title"),
                                  message: Text("me.logout.confirm.message"), confirm: Text("me.logout.confirm.action")) {
                 Task { await viewModel.signOut() }
             }
@@ -139,9 +139,7 @@ struct MeRootView: View {
                 labels.append(localizedAppString("offline_sync_never", locale: activeLocale))
             }
         }
-        if offline.conflict != nil {
-            labels.append(localizedAppString("offline_sync_conflict", locale: activeLocale))
-        } else if snapshot?.hasPendingChanges == true {
+        if snapshot?.hasPendingChanges == true {
             labels.append(localizedAppString("offline_sync_pending", locale: activeLocale))
         }
         return labels.joined(separator: " · ")

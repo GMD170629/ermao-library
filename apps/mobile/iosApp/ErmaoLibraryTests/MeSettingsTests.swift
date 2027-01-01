@@ -2,6 +2,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 import XCTest
+import UIKit
 @testable import ErmaoLibrary
 
 final class SettingsMetricsTests: XCTestCase {
@@ -216,6 +217,50 @@ final class SettingsViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.avatarData, serverAvatar)
     }
 
+    func testAvatarColdStartRestoresOnlyMatchingAccountAndRevalidates() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func cache(_ server: String = "s", _ user: String = "u") -> SettingsAvatarCache {
+            SettingsAvatarCache(server: server, user: user, directory: folder)
+        }
+        let client = SettingsClientSpy()
+        let bytes = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).pngData { context in
+            context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        }
+        await client.configureAvatar(url: "/avatar", data: bytes)
+        await makeViewModel(client: client, avatar: cache()).loadIfNeeded()
+        XCTAssertNil(cache("other").content)
+        XCTAssertNil(cache("s", "other").content)
+        let restored = cache()
+        XCTAssertEqual(restored.content?.data, bytes)
+        await makeViewModel(client: client, avatar: restored).loadIfNeeded()
+        let sentTag = await client.lastAvatarTag()
+        XCTAssertEqual(sentTag, "v1")
+        XCTAssertEqual(cache().content?.data, bytes)
+        await client.setAvatarError(.transport)
+        await makeViewModel(client: client, avatar: cache()).loadIfNeeded()
+        XCTAssertEqual(cache().content?.data, bytes)
+        restored.invalidate()
+        XCTAssertNil(cache().content)
+    }
+
+    func testAvatarSurvivesViewRecreationAndTransientFailureUntilRemoved() async {
+        let client = SettingsClientSpy()
+        let avatar = SettingsAvatarCache()
+        let bytes = Data("first".utf8)
+        await client.configureAvatar(url: "/avatar", data: bytes)
+        await makeViewModel(client: client, avatar: avatar).loadIfNeeded()
+        let restored = makeViewModel(client: client, avatar: avatar)
+        XCTAssertEqual(restored.avatarData, bytes)
+        await client.setAvatarError(.transport)
+        await restored.loadIfNeeded()
+        XCTAssertEqual(restored.avatarData, bytes)
+        await client.setAvatarError(.notFound)
+        await makeViewModel(client: client, avatar: avatar).loadIfNeeded()
+        XCTAssertNil(restored.avatarData)
+    }
+
     func testSuccessfulNameUpdateRefreshesSession() async {
         let client = SettingsClientSpy()
         let refreshCount = MainActorCounter()
@@ -409,6 +454,7 @@ final class SettingsViewModelTests: XCTestCase {
 
     private func makeViewModel(
         client: SettingsClientSpy,
+        avatar: SettingsAvatarCache = SettingsAvatarCache(),
         refreshSession: @escaping @MainActor @Sendable () async -> Void = {},
         showReauthentication: @escaping @MainActor @Sendable () -> Void = {},
         purgeCurrentNamespace: @escaping @MainActor @Sendable () async throws -> Void = {},
@@ -437,7 +483,8 @@ final class SettingsViewModelTests: XCTestCase {
                 showReauthentication: showReauthentication,
                 purgeCurrentNamespace: purgeCurrentNamespace,
                 logout: logout
-            )
+            ),
+            avatar: avatar
         )
     }
 }
@@ -473,6 +520,13 @@ private actor SettingsClientSpy: SettingsClient {
     private var avatarURL: String?
     private var avatarImageURL: String?
     private var avatarContent = Data()
+    private var avatarTag: String?
+    func lastAvatarTag() -> String? { avatarTag }
+    private var avatarError: SettingsClientErrorKind?
+
+    func setAvatarError(_ kind: SettingsClientErrorKind) {
+        avatarError = kind
+    }
     private var avatarRequests: [String] = []
 
     init(events: EventRecorder? = nil) {
@@ -535,7 +589,12 @@ private actor SettingsClientSpy: SettingsClient {
     func loadAvatar(from avatarURL: String, etag: String?) async throws -> SettingsAvatarContent {
         try throwIfNeeded()
         avatarRequests.append(avatarURL)
-        return SettingsAvatarContent(data: avatarContent, contentType: "image/webp", etag: nil, notModified: false)
+        if let avatarError { throw SettingsClientError(kind: avatarError, code: "TEST") }
+        avatarTag = etag
+        return SettingsAvatarContent(
+            data: etag == "v1" ? Data() : avatarContent,
+            contentType: "image/webp", etag: "v1", notModified: etag == "v1"
+        )
     }
 
     func uploadAvatar(_ upload: SettingsAvatarUpload) async throws -> SettingsAccount {

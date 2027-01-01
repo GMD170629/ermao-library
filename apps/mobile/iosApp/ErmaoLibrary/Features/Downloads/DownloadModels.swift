@@ -44,6 +44,15 @@ enum ManagedDownloadVerification: String, Codable, Hashable, Sendable {
 enum ManagedDownloadArtifactKind: String, Codable, Hashable, Sendable {
     case singleOriginalAsset
     case originalPageSet
+    case audioTrackSet
+
+    var shared: DownloadArtifactKind {
+        switch self {
+        case .singleOriginalAsset: .singleoriginalasset
+        case .originalPageSet: .originalpageset
+        case .audioTrackSet: .audiotrackset
+        }
+    }
 }
 
 /// iOS-owned manifest identity. One record is one Book/Resource/Asset copy.
@@ -92,9 +101,7 @@ struct ManagedDownloadRecord: Identifiable, Codable, Equatable, Sendable {
     /// Reader admission requires the shared task descriptor because it carries
     /// the exact asset version (size + mtime) that the native manifest alone lacks.
     var verifiedSharedArtifact: CompletedDownloadArtifact? {
-        let expectedArtifactKind: DownloadArtifactKind = effectiveArtifactKind == .originalPageSet
-            ? .originalpageset
-            : .singleoriginalasset
+        let expectedArtifactKind = effectiveArtifactKind.shared
         guard isVerifiedOfflineCopy,
               let expectedBytes,
               let mimeType,
@@ -378,7 +385,8 @@ extension ManagedDownloadRecord {
             state: Self.nativeState(for: task.status),
             verification: artifact == nil ? .pending : .verified,
             expectedBytes: descriptor.totalBytes,
-            artifactKind: descriptor.artifactKind == .originalpageset ? .originalPageSet : .singleOriginalAsset,
+            artifactKind: descriptor.artifactKind == .audiotrackset ? .audioTrackSet :
+                (descriptor.artifactKind == .originalpageset ? .originalPageSet : .singleOriginalAsset),
             receivedBytes: task.transferredBytes,
             localRelativePath: artifact?.localReference,
             stableErrorCode: task.failureCode,

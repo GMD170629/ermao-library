@@ -165,12 +165,35 @@ class DownloadResourceRuntime(
         if (batch.declined) return@withLock DownloadResourceResult.Held
         require(resourceId.isNotBlank() && taskId.isNotBlank())
         observer.emit(DownloadResourceObservation(resourceId, DownloadResourceObservationKind.Preparing))
-        val descriptor = when (val result = gateway.load(context, resourceId)) {
+        val resourceTasks = catalog.listTasks(context.namespace).filter {
+            it.descriptor.identity.resourceId == resourceId
+        }
+        val waiting = resourceTasks.firstOrNull {
+            batch.automatic && it.status == DownloadTaskStatus.WaitingForWifi && it.failureCode == DownloadRules.WIFI
+        }
+        // Share one retry budget across metadata and file requests for this Wi-Fi resume only.
+        var retries = 0
+        suspend fun retryHandover(error: AppError): Boolean =
+            waiting != null && DownloadRules.isNetworkFailure(error.kind) && DownloadRules.awaitHandoverRetry(retries++)
+
+        if (waiting != null && DownloadRules.waitingForWifi) return@withLock DownloadResourceResult.Held
+        var bootstrap = gateway.load(context, resourceId)
+        while (bootstrap is DownloadBootstrapResult.Failure && retryHandover(bootstrap.error)) {
+            bootstrap = gateway.load(context, resourceId)
+        }
+        val descriptor = when (val result = bootstrap) {
             is DownloadBootstrapResult.Success -> result.bootstrap.descriptor
             is DownloadBootstrapResult.Failure -> {
                 // A LAN-only library may be unreachable before we even have a task descriptor.
                 // Wait outside the queue so another, manual transfer can still proceed.
-                if (DownloadRules.lostWifi(batch.automatic, result.error.kind)) return@withLock null
+                if (DownloadRules.lostWifi(batch.automatic, result.error.kind)) {
+                    return@withLock if (waiting != null) DownloadResourceResult.Held else null
+                }
+                if (waiting != null) {
+                    val failed = waiting.transition(DownloadTaskEvent.Fail(result.error.code, result.error.kind.isRetryableDownloadFailure()))
+                    catalog.saveTask(failed)
+                    return@withLock failure(resourceId, result.error, observer, failed)
+                }
                 return@withLock failure(resourceId, result.error, observer)
             }
         }
@@ -181,9 +204,6 @@ class DownloadResourceRuntime(
         if (!descriptor.isDownloadable) return@withLock failure(
             resourceId, AppError(AppErrorKind.InvalidRequest, "DOWNLOAD_NOT_AVAILABLE_OFFLINE"), observer,
         )
-        val resourceTasks = catalog.listTasks(context.namespace).filter {
-            it.descriptor.identity.resourceId == resourceId
-        }
         val exactTasks = resourceTasks.filter { it.matchesDescriptor(descriptor) }
         var existing = exactTasks.firstOrNull { it.artifact != null }
             ?: exactTasks.firstOrNull { it.status !in setOf(DownloadTaskStatus.Cancelled, DownloadTaskStatus.FailedTerminal) }
@@ -243,11 +263,13 @@ class DownloadResourceRuntime(
         batch.automatic = true
         var received = task.transferredBytes
         try {
-            val result = coroutineScope {
+            suspend fun transferOnce() = coroutineScope {
                 val updates = Channel<Long>(Channel.CONFLATED)
                 val persist = launch {
                     for (bytes in updates) {
-                        if (bytes > task.transferredBytes) {
+                        // Track sets persist the full playlist. Avoid rewriting it for every network buffer.
+                        val step = if (descriptor.artifactKind == DownloadArtifactKind.AudioTrackSet) 4L * 1024 * 1024 else 1L
+                        if (bytes - task.transferredBytes >= step) {
                             task = runtime.transitionTask(context.namespace, task.id, DownloadTaskEvent.BytesTransferred(bytes))
                         }
                     }
@@ -273,6 +295,21 @@ class DownloadResourceRuntime(
                     updates.close()
                     persist.join()
                 }
+            }
+            var result = transferOnce()
+            while (result is DownloadTransferResult.Failure && waiting?.id == task.id &&
+                DownloadRules.isNetworkFailure(result.error.kind)
+            ) {
+                // The gateway aborts failed writes. Never resume from an unverified progress callback.
+                val local = sink.inspect(DownloadSinkRequest(
+                    context.namespace, task.id, resourceId, descriptor.identity.assetId,
+                    descriptor.totalBytes, 0, descriptor.artifactKind,
+                ))
+                received = local.partialBytes.takeIf { it < descriptor.totalBytes } ?: 0
+                task = task.copy(transferredBytes = received)
+                if (!retryHandover(result.error)) break
+                catalog.saveTask(task)
+                result = transferOnce()
             }
             when (result) {
                 is DownloadTransferResult.Success -> {

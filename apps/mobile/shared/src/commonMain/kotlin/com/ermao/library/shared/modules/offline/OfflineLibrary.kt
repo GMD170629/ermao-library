@@ -23,6 +23,7 @@ import com.ermao.library.shared.modules.shelf.domain.ShelfErrorKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
@@ -60,7 +61,6 @@ data class OfflineLibraryState(
     val noteRetry: Long = 0,
     val pendingMemberships: Int = 0,
     val pendingProgress: Boolean = false,
-    val positionConflict: OfflinePositionConflict? = null,
     val progressFailed: Boolean = false,
     val downloadMode: OfflineDownloadMode = OfflineDownloadMode.OnDemand,
     val copies: OfflineCopies = OfflineCopies(),
@@ -297,7 +297,7 @@ class OfflineLibrary internal constructor(
         val candidates = session.downloads.listArtifacts(namespace).filter {
             it.identity.namespace == namespace && it.identity.resourceId == resourceId &&
                 it.descriptor.readerType == com.ermao.library.shared.modules.downloads.DownloadReaderType.Audio &&
-                (assetId == null || assetId == it.identity.assetId)
+                (assetId == null || it.descriptor.bundleMembers.any { member -> member.assetId == assetId })
         }
         return candidates.sortedByDescending { it.completedAtEpochMillis }
             .firstOrNull { accepts(it) }?.takeIf { session === active.value }
@@ -342,18 +342,6 @@ class OfflineLibrary internal constructor(
             ) { getText(0) to (getInt(1) != 0) }
             OfflineBookAvailability(resources.filter { it.second }.mapTo(mutableSetOf()) { it.first }, resources.size)
         }
-
-    @Throws(Exception::class)
-    suspend fun resolvePosition(conflict: OfflinePositionConflict, keepLocal: Boolean) {
-        val session = active.value ?: return
-        if (currentState.positionConflict !== conflict) return
-        val access = session.positions as? ReaderPendingAccess ?: return
-        access.resolve(conflict, keepLocal)
-        session.publish {
-            if (it.positionConflict === conflict) it.copy(positionConflict = null, revision = it.revision + 1) else it
-        }
-        refresh()
-    }
 
     fun observe(observer: OfflineLibraryObserver): Observation {
         val job = jobs.launch(Dispatchers.Main.immediate) { state.collect(observer::changed) }
@@ -588,9 +576,9 @@ class OfflineLibrary internal constructor(
             covers.trySend(Unit)
             prepare.trySend(Unit)
             val delivered = store.deliverProgress(
-                context, clients, session.positions, session.clientId, currentState.positionConflict,
+                context, clients, session.positions, session.clientId,
             )
-            session.publish { it.copy(positionConflict = delivered.conflict, progressFailed = delivered.failed) }
+            session.publish { it.copy(progressFailed = delivered.failed) }
             if (delivered.advanced) wake.trySend(Unit)
             val shelfError = membership.synchronize(context, client)
             memberships(ns, membership.pending(ns))

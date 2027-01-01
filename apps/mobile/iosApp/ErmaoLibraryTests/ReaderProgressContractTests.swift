@@ -94,10 +94,10 @@ final class ReaderProgressContractTests: XCTestCase {
         let bundle = Bundle(for: Self.self)
         let codec = ErmaoShared.PublicKt.createReaderPositionReportJson()
         let fixtures = [
-            "reader-v5-reflowable-empty-highlight",
-            "reader-v5-pdf",
-            "reader-v5-comic",
-            "reader-v5-audio",
+            "reflowable-empty-highlight",
+            "pdf",
+            "comic",
+            "audio",
         ]
 
         for fixture in fixtures {

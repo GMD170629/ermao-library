@@ -1,6 +1,5 @@
 package com.ermao.library.features.shell
 
-import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.Headphones
 import com.ermao.library.features.me.model.MeOperation
 import com.ermao.library.shared.modules.offline.ServerReachability
@@ -12,10 +11,8 @@ import com.ermao.library.shared.modules.reader.ReaderDeliveryMode
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -333,13 +330,6 @@ fun MainShell(
         dispatchAudioChrome(AudioChromeEvent.PlaybackChanged)
     }
     val launchScope = rememberCoroutineScope()
-    var unavailableNotice by remember(contentKey, catalog.offline) { mutableStateOf(0) }
-    LaunchedEffect(unavailableNotice) {
-        if (unavailableNotice > 0) {
-            kotlinx.coroutines.delay(4_000)
-            unavailableNotice = 0
-        }
-    }
     fun openReading(resourceId: String, open: () -> Unit) {
         if (!catalog.offline) {
             open()
@@ -348,15 +338,19 @@ fun MainShell(
         launchScope.launch {
             val missing = offline.missingOffline(contentContext, resourceId)
             if (application.mobileRuntime.currentSession != session) return@launch
-            if (missing) unavailableNotice++ else open()
+            if (!missing) open()
         }
     }
     var audioLaunch by remember(contentKey) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     suspend fun localAudio(resourceId: String, assetId: String?, position: Long?): Boolean {
         val artifact = offline.localAudio(contentContext, resourceId, assetId) ?: return false
         val file = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            downloadFiles.resolveLocalReference(artifact.localReference)?.takeIf {
-                it.isFile && it.length() == artifact.verifiedBytes
+            downloadFiles.resolveLocalReference(artifact.localReference)?.takeIf { root ->
+                if (artifact.descriptor.members.isEmpty()) root.isFile && root.length() == artifact.verifiedBytes
+                else root.isDirectory && artifact.descriptor.members.all { member ->
+                    val file = java.io.File(root, member.audioFileName)
+                    file.canonicalFile == file && file.isFile && file.length() == member.source.totalBytes
+                }
             }
         } ?: return false
         if (application.mobileRuntime.currentSession != session) return false
@@ -366,7 +360,8 @@ fun MainShell(
                 downloadNamespace.serverIdentity, downloadNamespace.userId, downloadNamespace.authorizationVersion,
             ),
             bookId = artifact.identity.bookId, resourceId = artifact.identity.resourceId,
-            title = descriptor.bookTitle, author = descriptor.bookAuthor, assetId = artifact.identity.assetId,
+            title = descriptor.bookTitle, author = descriptor.bookAuthor, assetId = assetId ?: artifact.identity.assetId,
+            descriptor = descriptor,
             localFile = file, mimeType = descriptor.source.mimeType, sourceApiPath = descriptor.source.apiPath,
             profile = session.profile, artworkApiPath = descriptor.coverApiPath, positionMillis = position,
         )
@@ -583,7 +578,6 @@ fun MainShell(
             val position = unit?.startMillis ?: 0L.takeIf { unit?.unitType.equals("track", true) }
             if (!localAudio(resourceId, downloadedAsset ?: unit?.assetId, position)) {
                 if (catalog.offline) {
-                    unavailableNotice++
                     offline.refresh()
                     return@launch
                 }
@@ -645,50 +639,26 @@ fun MainShell(
         modifier = modifier,
         showNavigationChrome = selectedTab != TabId.Me || pageBackStack.lastOrNull() == MeRoot,
         bottomAccessory = {
-            Column {
-                if (catalog.positionConflict != null || (catalog.progressFailed && !catalog.offline)) {
-                    OfflineReadingNotice(offline, catalog.positionConflict)
-                } else if (catalog.offline || catalog.server == ServerReachability.SyncFailed) {
-                    val theme = WarmPageThemeValues
-                    Text(
-                        text = stringResource(when {
-                            unavailableNotice > 0 -> R.string.offline_missing
-                            catalog.pendingMemberships > 0 -> R.string.offline_shelves_waiting
-                            catalog.offline -> R.string.offline_banner
-                            else -> R.string.offline_sync_problem
-                        }),
-                        color = theme.colors.textSecondary, style = theme.typography.label,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().testTag("offline-status")
-                            .clickable(
-                                role = androidx.compose.ui.semantics.Role.Button,
-                                onClickLabel = stringResource(R.string.offline_reconnect),
-                                onClick = offline::refresh,
-                            )
-                            .padding(horizontal = theme.spacing.two, vertical = theme.spacing.one),
-                    )
-                }
-                val book: com.ermao.library.features.reader.ReadAloud? = speech
-                if (book != null) {
-                    SpeechMiniPlayer(book)
-                } else if (audioMiniPlayerVisible) {
-                    AudioMiniPlayer(
-                        snapshot = audioSnapshot,
-                        repository = contentRepository,
-                        context = contentContext,
-                        onOpen = {
-                            dispatchAudioChrome(AudioChromeEvent.RequestNowPlaying)
-                        },
-                        onPlayPause = {
-                            if (audioSnapshot.phase == AndroidAudioPhase.Playing) {
-                                dispatchAudioChrome(AudioChromeEvent.PauseFromMini)
-                                audioRuntime.pause()
-                            } else {
-                                audioRuntime.play()
-                            }
-                        },
-                    )
-                }
+            val book: com.ermao.library.features.reader.ReadAloud? = speech
+            if (book != null) {
+                SpeechMiniPlayer(book)
+            } else if (audioMiniPlayerVisible) {
+                AudioMiniPlayer(
+                    snapshot = audioSnapshot,
+                    repository = contentRepository,
+                    context = contentContext,
+                    onOpen = {
+                        dispatchAudioChrome(AudioChromeEvent.RequestNowPlaying)
+                    },
+                    onPlayPause = {
+                        if (audioSnapshot.phase == AndroidAudioPhase.Playing) {
+                            dispatchAudioChrome(AudioChromeEvent.PauseFromMini)
+                            audioRuntime.pause()
+                        } else {
+                            audioRuntime.play()
+                        }
+                    },
+                )
             }
         },
     ) {
@@ -742,6 +712,7 @@ fun MainShell(
                         onOpenLibrary = { selectedTabValue = TabId.Library.stableValue },
                         onRetry = { offline.refresh(); homeViewModel.retry() },
                         onRefresh = { offline.refresh(); homeViewModel.refresh() },
+                        offline = catalog.offline,
                     )
                 }
                 entry<LibraryRoot> {
@@ -750,6 +721,7 @@ fun MainShell(
                 entry<ShelvesRoot> {
                     com.ermao.library.features.shelves.ShelfCatalogRoute(
                         repository = shelfCatalogRepository, contentRepository = contentRepository, context = contentContext,
+                        memberships = shelfRepository, onBookAdded = { shelfMembershipRevision++ },
                         membershipRevision = shelfMembershipRevision + catalog.revision,
                         onRefreshCatalog = offline::refresh,
                         onUnauthorized = onSessionUnauthorized, onBack = {},
@@ -760,6 +732,7 @@ fun MainShell(
                 entry<ShelfDetailRoute> { route ->
                     com.ermao.library.features.shelves.ShelfCatalogRoute(
                         repository = shelfCatalogRepository, contentRepository = contentRepository, context = contentContext,
+                        memberships = shelfRepository, onBookAdded = { shelfMembershipRevision++ },
                         membershipRevision = shelfMembershipRevision + catalog.revision,
                         onRefreshCatalog = offline::refresh,
                         shelfId = route.shelfId, onUnauthorized = onSessionUnauthorized,
@@ -808,7 +781,7 @@ fun MainShell(
                     val downloadsViewModel: DownloadCenterViewModel = viewModel(
                         key = "downloads-$contentKey",
                         factory = DownloadCenterViewModel.factory(downloadCatalog, downloadNamespace) { record ->
-                            downloadFiles.hasLocalArtifact(record.localReference, record.expectedBytes)
+                            downloadFiles.hasLocalArtifact(record)
                         },
                     )
                     val downloadsState by downloadsViewModel.uiState.collectAsStateWithLifecycle()
@@ -847,7 +820,7 @@ fun MainShell(
                     val downloadedBookViewModel: DownloadedBookViewModel = viewModel(
                         key = "downloaded-book-$contentKey-${route.bookId}",
                         factory = DownloadedBookViewModel.factory(downloadCatalog, downloadNamespace, route.bookId) { record ->
-                            downloadFiles.hasLocalArtifact(record.localReference, record.expectedBytes)
+                            downloadFiles.hasLocalArtifact(record)
                         },
                     )
                     val downloadedBookState by downloadedBookViewModel.uiState.collectAsStateWithLifecycle()

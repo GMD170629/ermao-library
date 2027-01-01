@@ -58,8 +58,8 @@ final class IosReaderLocalDatabase: ErmaoShared.ReaderPendingSlot, @unchecked Se
         )
     }
 
-    func resolvePending(choice: ErmaoShared.ReaderPositionChoice) async throws {
-        try await worker.resolvePending(SendablePositionChoice(value: choice))
+    func cachePosition(update: ErmaoShared.ReaderPositionCacheUpdate) async throws {
+        try await worker.cachePosition(SendablePositionUpdate(value: update))
     }
 
     func acceptRemotePosition(
@@ -246,8 +246,8 @@ private struct SendableOptionalReaderPosition: @unchecked Sendable {
 private struct SendablePositionSyncState: @unchecked Sendable {
     let value: ErmaoShared.ReaderPositionDurableState
 }
-private struct SendablePositionChoice: @unchecked Sendable {
-    let value: ErmaoShared.ReaderPositionChoice
+private struct SendablePositionUpdate: @unchecked Sendable {
+    let value: ErmaoShared.ReaderPositionCacheUpdate
 }
 private struct SendablePositionMutation: @unchecked Sendable {
     let value: ErmaoShared.ReaderProgressMutationV5
@@ -384,21 +384,19 @@ private actor IosReaderLocalDatabaseWorker {
         }
     }
 
-    func resolvePending(_ transfer: SendablePositionChoice) throws {
+    func cachePosition(_ transfer: SendablePositionUpdate) throws {
         try initializeIfNeeded()
         try withTransaction {
-            let choice = transfer.value
-            guard let next = choice.replacement(previous: try readSyncState()) else { return }
-            if !choice.keepLocal {
-                if let position = choice.position(clientId: clientID) {
-                    try requireIdentity(position)
-                    try savePosition(position, ownerKey: ownerKey)
-                } else {
-                    try run(
-                        "DELETE FROM reader_local_v5 WHERE owner_key = ? AND source_id = ?",
-                        bindings: [.text(ownerKey), .text(resourceID)]
-                    )
-                }
+            let update = transfer.value
+            guard let next = update.replacement(previous: try readSyncState()) else { return }
+            if let position = update.position(clientId: clientID) {
+                try requireIdentity(position)
+                try savePosition(position, ownerKey: ownerKey)
+            } else {
+                try run(
+                    "DELETE FROM reader_local_v5 WHERE owner_key = ? AND source_id = ?",
+                    bindings: [.text(ownerKey), .text(resourceID)]
+                )
             }
             try writeSyncState(next)
         }

@@ -6,6 +6,52 @@ final class ContentDiscoveryUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testLiveLibraryAndShelfToolbarIcons() {
+        let app = XCUIApplication()
+        app.launch()
+        defer { app.terminate() }
+
+        let home = app.buttons["tab-select-home"]
+        XCTAssertTrue(home.waitForExistence(timeout: 15))
+        home.tap()
+        XCTAssertTrue(app.buttons["home.refresh"].waitForExistence(timeout: 5))
+        attachScreenshot(named: "live-home-toolbar", app: app)
+
+        app.buttons["tab-select-library"].tap()
+        let browse = app.buttons["library.browse"]
+        XCTAssertTrue(browse.waitForExistence(timeout: 10))
+        let book = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "work.")).firstMatch
+        XCTAssertTrue(book.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["library.more"].isHittable)
+        attachScreenshot(named: "live-library-toolbar", app: app)
+
+        app.buttons["tab-select-shelves"].tap()
+        if app.scrollViews["shelves.detail"].waitForExistence(timeout: 2) {
+            app.navigationBars.buttons["BackButton"].firstMatch.tap()
+        }
+        XCTAssertTrue(app.buttons["shelves.create"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["shelves.refresh"].exists)
+        attachScreenshot(named: "live-shelves-toolbar", app: app)
+        app.buttons["shelves.scope.shelves"].tap()
+        let shelf = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "shelf.row.")).firstMatch
+        XCTAssertTrue(shelf.waitForExistence(timeout: 10))
+        shelf.tap()
+        let offline = app.buttons["shelf.offline"]
+        XCTAssertTrue(offline.waitForExistence(timeout: 10))
+        let display = app.buttons["shelves.display"]
+        XCTAssertTrue(display.isHittable)
+        let add = app.buttons["shelves.addBook"]
+        if add.exists {
+            XCTAssertTrue(add.isHittable)
+            XCTAssertEqual(add.frame.maxX, display.frame.minX, accuracy: 1)
+        }
+        XCTAssertFalse(app.buttons["shelves.refresh"].exists)
+        attachScreenshot(named: "live-shelf-detail-toolbar", app: app)
+        offline.tap()
+        XCTAssertTrue(app.buttons["shelf.once"].waitForExistence(timeout: 5))
+        attachScreenshot(named: "live-shelf-offline", app: app)
+    }
+
     func testLiveSettingsIconActionsAndStableUserFilters() throws {
         let app = XCUIApplication()
         app.launch()
@@ -36,7 +82,7 @@ final class ContentDiscoveryUITests: XCTestCase {
         for offset in [CGVector(dx: -21.5, dy: 0), CGVector(dx: 21.5, dy: 0), CGVector(dx: 0, dy: -21.5)] {
             app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: add.frame.midX + offset.dx, dy: add.frame.midY + offset.dy)).tap()
             XCTAssertTrue(app.textFields["settings.user.name"].waitForExistence(timeout: 10))
-            app.buttons["panel.back"].firstMatch.tap()
+            app.buttons["panel.close"].firstMatch.tap()
             XCTAssertTrue(picker.waitForExistence(timeout: 10))
         }
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: add.frame.midX, dy: add.frame.midY + 21.5)).tap()
@@ -50,7 +96,7 @@ final class ContentDiscoveryUITests: XCTestCase {
         manual.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         XCTAssertEqual(manual.value as? String, "1")
         attachScreenshot(named: "settings-user-form-permissions", app: app)
-        app.buttons["panel.back"].firstMatch.tap()
+        app.buttons["panel.close"].firstMatch.tap()
         let discard = app.buttons["panel.confirm"].firstMatch
         XCTAssertTrue(discard.waitForExistence(timeout: 5))
         attachScreenshot(named: "settings-user-discard-confirmation", app: app)
@@ -61,7 +107,7 @@ final class ContentDiscoveryUITests: XCTestCase {
         XCTAssertTrue(discard.waitForExistence(timeout: 5))
         discard.tap()
         XCTAssertTrue(picker.waitForExistence(timeout: 10))
-        app.buttons["panel.back"].firstMatch.tap()
+        app.buttons["panel.close"].firstMatch.tap()
 
         let queue = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "Kindle 发送队列", "Kindle Send Queue")).firstMatch
         XCTAssertTrue(queue.waitForExistence(timeout: 10))
@@ -255,9 +301,11 @@ final class ContentDiscoveryUITests: XCTestCase {
         filter.tap()
         let unread = app.buttons["books.status.UNREAD"]
         XCTAssertTrue(unread.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["panel.back"].exists)
+        attachScreenshot(named: "filter-child-\(chinese ? "zh" : "en")", app: app)
         XCTAssertEqual(unread.label, chinese ? "未读" : "Unread")
         unread.tap()
-        app.buttons["panel.back"].firstMatch.tap()
+        app.buttons["panel.close"].firstMatch.tap()
         XCTAssertTrue(filter.waitForExistence(timeout: 5))
         filter.tap()
         XCTAssertTrue(app.buttons["books.status.all"].waitForExistence(timeout: 5))
@@ -362,6 +410,15 @@ final class ContentDiscoveryUITests: XCTestCase {
         work.tap()
         XCTAssertTrue(app.scrollViews["work.detail.screen"].waitForExistence(timeout: 10))
 
+        let read = app.buttons["work.reader.action"]
+        let listen = app.buttons["work.speech.action"]
+        XCTAssertTrue(listen.waitForExistence(timeout: 5))
+        XCTAssertEqual(listen.label, "Listen")
+        XCTAssertTrue(read.isHittable && listen.isHittable)
+        XCTAssertLessThan(read.frame.maxX, listen.frame.minX)
+        XCTAssertEqual(read.frame.midY, listen.frame.midY, accuracy: 1)
+        XCTAssertEqual(read.frame.height, listen.frame.height, accuracy: 1)
+        attachScreenshot(named: "detail-reading-actions", app: app)
         XCTAssertTrue(app.buttons["work.download.action"].isHittable)
         XCTAssertTrue(app.buttons["work.readingStatus.action"].isHittable)
 
@@ -861,16 +918,16 @@ final class ContentDiscoveryUITests: XCTestCase {
         let progressStyle = app.buttons["reader.setting.progressStyle"]
         XCTAssertTrue(progressStyle.waitForExistence(timeout: 5))
         progressStyle.tap()
-        let back = app.buttons["reader.action.back"]
-        XCTAssertTrue(back.waitForExistence(timeout: 5))
-        back.tap()
-        XCTAssertTrue(progressStyle.waitForExistence(timeout: 5), "Back returns to the status bar settings")
+        let closeDetail = app.buttons["reader.action.close"]
+        XCTAssertTrue(closeDetail.waitForExistence(timeout: 5))
+        closeDetail.tap()
+        XCTAssertTrue(progressStyle.waitForExistence(timeout: 5), "Closing returns to the status bar settings")
         progressStyle.tap()
         let selected = try XCTUnwrap(app.buttons.allElementsBoundByIndex.first { $0.isSelected && $0.isHittable })
         selected.tap()
         XCTAssertTrue(progressStyle.waitForExistence(timeout: 5))
-        back.tap()
-        XCTAssertTrue(status.waitForExistence(timeout: 5), "Back returns to reader settings")
+        closeDetail.tap()
+        XCTAssertTrue(status.waitForExistence(timeout: 5), "Closing returns to reader settings")
         attachScreenshot(named: "live-reader-\(format.lowercased())-settings", app: app)
         if format == "EPUB" { checkReaderSettingDetails(app) }
         dismissReaderNotificationBanner()
@@ -980,9 +1037,10 @@ final class ContentDiscoveryUITests: XCTestCase {
     }
 
     private func checkReaderSettingDetails(_ app: XCUIApplication) {
-        let back = app.buttons["reader.action.back"]
+        let closeDetail = app.buttons["reader.action.close"]
         let controls = app.buttons["reader.group.turning"]
         XCTAssertTrue(controls.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["reader.action.back"].exists)
         controls.tap()
         let bindings = app.buttons["reader.setting.inputBindings"]
         XCTAssertTrue(bindings.waitForExistence(timeout: 5))
@@ -991,9 +1049,9 @@ final class ContentDiscoveryUITests: XCTestCase {
         XCTAssertTrue(zone.waitForExistence(timeout: 5))
         zone.tap()
         XCTAssertTrue(zone.isSelected)
-        back.tap()
+        closeDetail.tap()
         XCTAssertTrue(bindings.waitForExistence(timeout: 5))
-        back.tap()
+        closeDetail.tap()
         XCTAssertTrue(controls.waitForExistence(timeout: 5))
 
         let sync = app.buttons["reader.setting.sync"]
@@ -1007,15 +1065,15 @@ final class ContentDiscoveryUITests: XCTestCase {
                 let theme = app.buttons["reader.device.category.theme"]
                 XCTAssertTrue(theme.waitForExistence(timeout: 5))
                 theme.tap()
-                back.tap()
+                closeDetail.tap()
                 XCTAssertTrue(refresh.waitForExistence(timeout: 5))
                 source.tap()
                 XCTAssertTrue(theme.waitForExistence(timeout: 5))
                 XCTAssertTrue(theme.isSelected, "Choosing a source again retains the local selection")
-                back.tap()
+                closeDetail.tap()
                 XCTAssertTrue(refresh.waitForExistence(timeout: 5))
             }
-            back.tap()
+            closeDetail.tap()
             XCTAssertTrue(sync.waitForExistence(timeout: 5))
         }
     }

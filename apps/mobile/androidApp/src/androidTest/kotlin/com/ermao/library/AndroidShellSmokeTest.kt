@@ -284,7 +284,7 @@ class AndroidShellSmokeTest {
                     context = ContentRequestContext(session.profile, session.identity.namespace),
                     onSearch = {}, onScope = {}, onRefresh = {}, onLoadMore = {}, onBack = {},
                     onOpenShelf = {}, onOpenBook = {}, onCreate = { _, _ -> error("Cancellation must not create a shelf") },
-                    onClearSaveError = {},
+                    onClearSaveError = {}, onAddBook = {},
                     onSelectSort = {}, onSelectViewMode = {}, onApplyFilter = {}, onScrollAnchorChanged = { _, _ -> },
                 )
             }
@@ -321,7 +321,7 @@ class AndroidShellSmokeTest {
                     isRoot = false, repository = CatalogNavigationRepository(application.contentRepository),
                     context = ContentRequestContext(session.profile, session.identity.namespace),
                     onSearch = {}, onScope = {}, onRefresh = {}, onLoadMore = {}, onBack = {},
-                    onOpenShelf = {}, onOpenBook = { opened.add(it) }, onCreate = { _, _ -> }, onClearSaveError = {},
+                    onOpenShelf = {}, onOpenBook = { opened.add(it) }, onCreate = { _, _ -> }, onClearSaveError = {}, onAddBook = {},
                     onSelectSort = {}, onSelectViewMode = {}, onApplyFilter = {}, onScrollAnchorChanged = { _, _ -> },
                 )
             }

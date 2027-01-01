@@ -221,16 +221,16 @@ private struct IosComicPageTools: View {
             if let notice { Text(notice).font(.footnote).padding(.horizontal) }
         }
         .modifier(AppActionSheet(title: mode == .text ? Text("reader.comic.text") : Text(verbatim: pageLabel),
-                                 parent: nil, palette: palette,
+                                 palette: palette,
                                  closeLabel: (mode == .tools || mode == .text) ? Text("reader.comic.close") : Text("reader.comic.full"),
-                                 closeIdentifier: "reader.action.close", backIdentifier: "reader.action.back",
+                                 closeIdentifier: "reader.action.close",
                                  onClose: { session.pageTarget = nil }))
         .task(id: operation) { if let operation { await perform(operation) } }
         .task { focused = target.jump }
         .sheet(isPresented: $confirming) {
             ReaderConfirmation(title: "reader.comic.volume.cover",
                                message: Text(String(format: String(localized: "reader.comic.cover.confirm"), session.displayTitle)),
-                               parent: "reader.comic.tools", palette: palette, cancel: { confirming = false }) {
+                               palette: palette, cancel: { confirming = false }) {
                 confirming = false
                 operation = .cover
             }
@@ -249,7 +249,7 @@ private struct IosComicPageTools: View {
                     }
                 }
                 .padding()
-                .readerActionSheet("reader.comic.download", parent: "reader.comic.tools", palette: palette)
+                .readerActionSheet("reader.comic.download", palette: palette)
                 .presentationDetents([.height(260), .large])
             }
         }

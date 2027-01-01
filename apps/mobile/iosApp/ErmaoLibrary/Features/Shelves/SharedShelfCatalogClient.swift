@@ -4,7 +4,17 @@ import Foundation
 actor SharedShelfCatalogClient: ShelfCatalogClient {
     private let repository: any ErmaoShared.ShelfCatalogRepository
 
-    init(repository: any ErmaoShared.ShelfCatalogRepository) { self.repository = repository }
+    private let memberships: any ErmaoShared.ShelfRepository
+
+    init(repository: any ErmaoShared.ShelfCatalogRepository, memberships: any ErmaoShared.ShelfRepository) {
+        self.repository = repository
+        self.memberships = memberships
+    }
+
+    func addBook(context: ContentRequestContext, shelfID: String, bookID: String) async throws {
+        let result = try await memberships.addBook(context: sharedContext(context), shelfId: shelfID, bookId: bookID)
+        guard result is ErmaoShared.ShelfResultContent<AnyObject> else { throw failure(result) }
+    }
 
     func catalog(context: ContentRequestContext) async throws -> [ShelfCatalogItem] {
         let result = try await repository.loadCatalog(context: sharedContext(context))
@@ -83,7 +93,8 @@ enum ShelfCatalogComposition {
             return FixtureShelfCatalogClient()
         }
         #endif
-        return SharedShelfCatalogClient(repository: OfflineServices.shared.library.shelfCatalog)
+        let library = OfflineServices.shared.library
+        return SharedShelfCatalogClient(repository: library.shelfCatalog, memberships: library.shelves)
     }
 }
 
@@ -105,6 +116,20 @@ private actor FixtureShelfCatalogClient: ShelfCatalogClient {
         ShelfPreview(id: "the-left-hand-of-darkness", title: "The Left Hand of Darkness", author: "Ursula K. Le Guin", cover: nil, progress: 0),
         ShelfPreview(id: "earthsea", title: "Earthsea", author: "Ursula K. Le Guin", cover: nil, progress: 0)
     ]
+    func addBook(context: ContentRequestContext, shelfID: String, bookID: String) throws {
+        guard let index = entries.firstIndex(where: { $0.id == shelfID && $0.kind == .standard }),
+              let book = Self.fixtureBooks.first(where: { $0.id == bookID }) else {
+            throw ContentClientError.inaccessible
+        }
+        let shelf = entries[index]
+        guard !shelf.books.contains(where: { $0.id == bookID }) else { return }
+        entries[index] = ShelfCatalogItem(
+            id: shelf.id, name: shelf.name, description: shelf.description, kind: shelf.kind,
+            count: shelf.count + 1, books: shelf.books + [book], collectionIDs: shelf.collectionIDs,
+            rulesSupported: shelf.rulesSupported
+        )
+    }
+
     func catalog(context: ContentRequestContext) -> [ShelfCatalogItem] { entries }
     func detail(context: ContentRequestContext, shelfID: String, page: Int,
                 sort: LibrarySort?, status: LibraryReadingStatus?) throws -> ShelfCatalogDetail {

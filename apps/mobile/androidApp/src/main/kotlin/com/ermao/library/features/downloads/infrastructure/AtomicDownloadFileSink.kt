@@ -48,9 +48,9 @@ class AtomicDownloadFileSink(
             request.namespace.userId,
             request.namespace.authorizationVersion,
         )
-        val isBundle = request.artifactKind == DownloadArtifactKind.OriginalPageSet
+        val isBundle = request.artifactKind != DownloadArtifactKind.SingleOriginalAsset
         val finalName = artifactKey + if (isBundle) ".bundle" else ".bin"
-        if (hasLocalArtifact("$relativeDirectory/$finalName", request.expectedTotalBytes)) {
+        if (hasLocalArtifact("$relativeDirectory/$finalName", request.expectedTotalBytes, request.artifactKind)) {
             return@withContext DownloadStoredBytes(0, "$relativeDirectory/$finalName")
         }
         val part = File(rootDirectory, "$relativeDirectory/$artifactKey.part")
@@ -96,8 +96,10 @@ class AtomicDownloadFileSink(
 
     override suspend fun beginBundle(request: DownloadBundleSinkRequest): DownloadBundleByteSinkSession =
         withContext(Dispatchers.IO) {
-            require(request.memberCount.toLong() <= readerSafetyComicPageMaxCount())
-            require(request.expectedTotalBytes <= readerSafetyComicExpandedMaxBytes())
+            if (request.artifactKind == DownloadArtifactKind.OriginalPageSet) {
+                require(request.memberCount.toLong() <= readerSafetyComicPageMaxCount())
+                require(request.expectedTotalBytes <= readerSafetyComicExpandedMaxBytes())
+            }
             val artifactKey = taskArtifactKey(request.resourceId, request.artifactId, request.taskId)
             val relativeDirectory = relativeArtifactDirectory(
                 request.namespace.serverIdentity,
@@ -172,28 +174,46 @@ class AtomicDownloadFileSink(
         return candidate.takeIf { it.path.startsWith(rootPrefix) }
     }
 
-    fun hasLocalArtifact(localReference: String?, expectedBytes: Long? = null): Boolean {
+    fun hasLocalArtifact(record: AndroidDownloadRecord): Boolean =
+        hasLocalArtifact(record.localReference, record.expectedBytes, DownloadArtifactKind.valueOf(record.artifactKind), record)
+
+    fun hasLocalArtifact(
+        localReference: String?, expectedBytes: Long? = null, kind: DownloadArtifactKind? = null,
+        record: AndroidDownloadRecord? = null,
+    ): Boolean {
         if (localReference.isNullOrBlank()) return false
         val file = resolveLocalReference(localReference) ?: return false
-        if (file.isFile) return file.length() > 0L && (expectedBytes == null || file.length() == expectedBytes)
+        if (file.isFile) return (kind == null || kind == DownloadArtifactKind.SingleOriginalAsset) && file.length() > 0L && (expectedBytes == null || file.length() == expectedBytes)
         if (!file.isDirectory) return false
         val manifestFile = File(file, BUNDLE_MANIFEST_NAME)
-        if (!manifestFile.isFile || manifestFile.length() !in 1..readerSafetyComicManifestMaxBytes()) return false
+        if (!manifestFile.isFile || manifestFile.canonicalFile.parentFile != file || manifestFile.length() <= 0) return false
+        val audio = kind == DownloadArtifactKind.AudioTrackSet
+        if (!audio && manifestFile.length() > readerSafetyComicManifestMaxBytes()) return false
         val manifest = try { BUNDLE_JSON.decodeFromString<BundleManifest>(manifestFile.readText()) }
         catch (_: kotlinx.serialization.SerializationException) { return false }
+        if (kind != null && manifest.artifactKind != kind.name) return false
+        if (audio && record != null && (manifest.resourceId != record.resourceId || manifest.artifactId != record.assetId ||
+                manifest.members.size != record.members.size || manifest.members.zip(record.members).any { (entry, track) ->
+                    entry.assetId != track.assetId || entry.sizeBytes != track.expectedBytes ||
+                        entry.fileName != DownloadBundleMemberSinkRequest(track.assetId, track.sequenceIndex,
+                            track.sourceMimeType, track.expectedBytes).audioFileName
+                })) return false
+        if (!audio && (manifest.artifactKind != DownloadArtifactKind.OriginalPageSet.name ||
+                manifest.members.size.toLong() > readerSafetyComicPageMaxCount() ||
+                manifest.totalBytes > readerSafetyComicExpandedMaxBytes() ||
+                manifest.members.any { it.sizeBytes > readerSafetyComicPageMaxBytes() })) return false
         if (manifest.contractVersion != DOWNLOAD_BUNDLE_CONTRACT_VERSION ||
-            manifest.artifactKind != DownloadArtifactKind.OriginalPageSet.name || manifest.members.isEmpty() ||
-            manifest.members.size.toLong() > readerSafetyComicPageMaxCount() ||
-            manifest.totalBytes !in 1..readerSafetyComicExpandedMaxBytes() ||
+            manifest.members.isEmpty() || manifest.totalBytes <= 0 ||
+            manifest.members.distinctBy { it.assetId }.size != manifest.members.size ||
             (expectedBytes != null && manifest.totalBytes != expectedBytes) ||
             manifest.members.map { it.sequenceIndex } != manifest.members.indices.toList() ||
             manifest.members.map { it.fileName }.distinct().size != manifest.members.size ||
-            manifest.members.any { it.sizeBytes !in 1..readerSafetyComicPageMaxBytes() } ||
+            manifest.members.any { it.sizeBytes <= 0 } ||
             manifest.members.sumOf { it.sizeBytes } != manifest.totalBytes) return false
         return manifest.members.all { member ->
             val page = File(file, member.fileName)
-            member.fileName == page.name && page.canonicalFile.parentFile == file.canonicalFile &&
-                page.isFile && page.length() == member.sizeBytes && detectImageMime(page) != null
+            member.fileName == page.name && page.canonicalFile == page && page.parentFile == file &&
+                page.isFile && page.length() == member.sizeBytes && (audio || detectImageMime(page) != null)
         }
     }
 
@@ -260,10 +280,13 @@ class AtomicDownloadFileSink(
             check(!closed) { "Download bundle is closed" }
             require(request.sequenceIndex in 0 until this@BundleSession.request.memberCount)
             require(request.sequenceIndex !in committedMembers) { "Download bundle member is duplicated" }
-            require(request.expectedBytes <= readerSafetyComicPageMaxBytes())
-            val extension = extensionForMimeType(request.mimeType)
-            val stableName = request.sequenceIndex.toString().padStart(6, '0') + "-" +
-                sha256(request.assetId).take(16) + ".$extension"
+            val stableName = if (this@BundleSession.request.artifactKind == DownloadArtifactKind.AudioTrackSet) {
+                request.audioFileName
+            } else {
+                require(request.expectedBytes <= readerSafetyComicPageMaxBytes())
+                val extension = extensionForMimeType(request.mimeType)
+                request.sequenceIndex.toString().padStart(6, '0') + "-" + sha256(request.assetId).take(16) + ".$extension"
+            }
             val part = File(stagingDirectory, ".$stableName.part")
             val final = File(stagingDirectory, stableName)
             part.delete()
@@ -299,7 +322,7 @@ class AtomicDownloadFileSink(
             members.forEach { member ->
                 val file = File(stagingDirectory, member.fileName)
                 require(file.isFile && file.length() == member.sizeBytes) { "Download bundle member is invalid" }
-                require(detectImageMime(file) != null) { "Download bundle member bytes are not a supported image" }
+                require(request.artifactKind == DownloadArtifactKind.AudioTrackSet || detectImageMime(file) != null) { "Download bundle member bytes are not a supported image" }
             }
             val manifest = BundleManifest(
                 contractVersion = DOWNLOAD_BUNDLE_CONTRACT_VERSION,
@@ -310,7 +333,7 @@ class AtomicDownloadFileSink(
                 members = members,
             )
             val encodedManifest = BUNDLE_JSON.encodeToString(manifest).encodeToByteArray()
-            require(encodedManifest.size.toLong() <= readerSafetyComicManifestMaxBytes()) {
+            require(request.artifactKind == DownloadArtifactKind.AudioTrackSet || encodedManifest.size.toLong() <= readerSafetyComicManifestMaxBytes()) {
                 "Download bundle manifest is too large"
             }
             FileOutputStream(File(stagingDirectory, BUNDLE_MANIFEST_NAME)).use { output ->

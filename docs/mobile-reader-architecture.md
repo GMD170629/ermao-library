@@ -27,7 +27,7 @@ Web 使用 Readium TS，Android 使用 Readium Kotlin Toolkit 3.4.0。iOS pins o
 1. SDK 直接序列化完整 Locator，不加平台包装。PDF 和漫画单独上报页码，音频上报文件、章节和毫秒。初始化、偏好重排不产生用户进度。
 2. 精确位置按 `serverIdentity + userId + clientId + bookId + resourceId` 隔离。授权版本、asset、解析器、规范化版本及 SDK 指纹不改变位置身份。持续移动按[保存时限](../packages/reader-contracts/reader-progress-timing.json)落盘，不无限推迟。
 3. 本地提交后发送 `ReaderProgressPresentationUpdate`。详情仅应用同一身份与资源的展示事件，重新激活时异步刷新，旧响应不覆盖较新的本地值。
-4. 同一资源的进度发送期间保留最新待发报告。退出、回前台和网络恢复时尝试同步，待发记录跨进程保留。移动端在 PUT 时用 `If-Match` 核对已确认的进度版本。重放同一操作可取回回执，版本冲突保留双方位置，等用户选择后再处理。
+4. 同一资源的进度发送期间保留最新待发报告。退出、回前台和网络恢复时尝试同步，待发记录跨进程保留。每次新上传直接覆盖服务端上一条进度。重试同一操作只取回原回执。
 5. 阅读器可用 revision ETag 查询进度，未变化返回 304。书目增量只携带进度展示信息和版本标识。已下载的资源若版本变化，后台同步单独拉取准确位置。写入前在本地事务中复核已确认版本和待发状态。后台更新不改变正在阅读的页面或正在播放的位置。
 6. 书签复用完整报告，按服务器、用户、资源、asset 和内容指纹隔离。集合与最新待传快照原子替换，整组串行 PUT。有待传时本地优先，否则按 ID 与创建时间合并。[手动已读或未读](mobile-app-development-global-guidelines.md#手动阅读状态)单独处理。
 

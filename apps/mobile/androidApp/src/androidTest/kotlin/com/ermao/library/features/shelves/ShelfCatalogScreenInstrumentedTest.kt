@@ -6,6 +6,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import com.ermao.library.shared.modules.shelf.BookShelfSelection
+import com.ermao.library.shared.modules.shelf.ShelfRepository
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
@@ -138,7 +142,7 @@ class ShelfCatalogScreenInstrumentedTest {
         compose.runOnIdle { assertEquals(ReadingStatus.Reading, state.value.status) }
         compose.onNodeWithTag("book-display-close").performClick()
         compose.onNodeWithTag("shelf-works-list").assertIsDisplayed()
-        compose.onNodeWithContentDescription(context.getString(R.string.shelves_refresh)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(context.getString(R.string.shelves_add_book)).assertIsDisplayed()
         saveFixtureDisplay("shelf-catalog", "shelf-list")
         compose.onNodeWithTag("book-filter-clear").performClick()
         compose.runOnIdle { assertEquals(null, state.value.status) }
@@ -150,7 +154,11 @@ class ShelfCatalogScreenInstrumentedTest {
         val pageRequests = mutableListOf<Pair<LibrarySort?, ReadingStatus?>>()
         var refreshes = 0
         val shelf = travel.copy(id = "visit-shelf", books = library, count = library.size)
-        val fake = object : ShelfCatalogRepository {
+        val fake = object : ShelfCatalogRepository, ShelfRepository {
+            override suspend fun loadShelves(context: ShelfRequestContext, bookId: String) = error("Unexpected lookup")
+            override suspend fun saveMemberships(
+                context: ShelfRequestContext, selection: BookShelfSelection, selectedShelfIds: Set<String>,
+            ) = error("Unexpected write")
             override suspend fun loadCatalog(context: ShelfRequestContext) = ShelfResult.Content(listOf(shelf))
             override suspend fun loadPage(
                 context: ShelfRequestContext, shelfId: String, page: Int, sort: LibrarySort?, status: ReadingStatus?,
@@ -177,7 +185,7 @@ class ShelfCatalogScreenInstrumentedTest {
                                 onUnauthorized = { error("Unexpected authentication") },
                                 onBack = { stack.removeLastOrNull() }, onOpenShelf = {},
                                 onOpenBook = { stack.add(BookDetailRoute(it)) },
-                                onRefreshCatalog = { refreshes++ },
+                                onRefreshCatalog = { refreshes++ }, memberships = fake, onBookAdded = {},
                             )
                         }
                         entry<BookDetailRoute> { route ->
@@ -188,7 +196,9 @@ class ShelfCatalogScreenInstrumentedTest {
             }
         }
         compose.onNodeWithTag("visit-shelf").performClick()
-        compose.onNodeWithContentDescription(context.getString(R.string.shelves_refresh)).performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.shelves_refresh)).assertDoesNotExist()
+        compose.onNodeWithTag("shelf-detail").performTouchInput { swipeDown() }
+        compose.waitUntil(5_000) { refreshes == 1 }
         compose.runOnIdle { assertEquals(1, refreshes) }
         compose.onNodeWithTag("book-display").performClick()
         compose.onNodeWithText(context.getString(R.string.library_view_list)).performClick()
@@ -318,7 +328,7 @@ class ShelfCatalogScreenInstrumentedTest {
                     },
                     onOpenBook = {},
                     onCreate = { input, _ -> onCreate(input) },
-                    onClearSaveError = {},
+                    onClearSaveError = {}, onAddBook = {},
                     onSelectSort = { state.value = state.value.copy(display = state.value.display.copy(sort = it)) },
                     onSelectViewMode = { state.value = state.value.copy(display = state.value.display.copy(viewMode = it)) },
                     onApplyFilter = { state.value = state.value.copy(status = it) },

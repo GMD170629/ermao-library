@@ -114,7 +114,7 @@ ADR 0027
 ADR 0028 · [客户端位置与书签](mobile-reader-architecture.md#位置与书签)
 
 1. `ReaderPositionReport` 分开保存引擎 Locator 和 presentation。前者是完整不透明 JSON 对象，紧凑 UTF-8 至多 64 KiB，保留空值、未知字段。后者独立提供百分比、章节、页和播放信息。服务端不解读锚点，书库不反推位置。进度日志不含 Locator 或正文。
-2. 先原子保存完整报告与最新待发 mutation，再上传。重试用相同 UUID 和内容，确认只清对应项。服务端在事务内分配 revision。同一操作重试先查回执，返回原 revision，同 ID 不同内容报 `READER_PROGRESS_MUTATION_REUSE`。移动端用 `If-Match` 携带已确认的 revision 和已知的 mutationId，防止进度重置后重复使用相同版本号。另一设备已经修改时返回 412，保留两份位置供用户选择。不带条件的旧客户端仍按提交顺序写入。
+2. 先原子保存完整报告与最新待发 mutation，再上传。重试用相同 UUID 和内容，确认只清对应项。服务端在事务内分配 revision。同一操作重试先查回执，返回原 revision，同 ID 不同内容报 `READER_PROGRESS_MUTATION_REUSE`。同一用户、同一资源的每次新上传都按服务端提交顺序覆盖旧进度，包括离线补传和回读。写入不比较设备、采集时间、百分比或先前版本，不要求选择位置。
 3. 显式目标、本机待同步位置优先。打开已验证的本地文件时直接使用本机最近确认的完整位置，无记录从开头开始。远程打开使用 bootstrap 返回的位置。对已下载且没有待发进度的资源，同步服务在远程修订变化后补齐准确位置。SDK 无法恢复时报 `LOCATION_RESTORE_FAILED`，不修补或覆盖原值。远端更新不移动已打开的会话，进度保存失败不阻断打开和关闭。
 
 ## 发布与版本

@@ -296,6 +296,7 @@ export class ReaderV5ProgressSyncCoordinator {
     if (!session || !this.queryTransport) return null;
     const controller = new AbortController();
     const result = await this.queryTransport(resourceId, session.etag, controller.signal);
+    if (this.sessions.get(resourceId) !== session) return null;
     session.etag = result.etag ?? session.etag;
     if (result.kind === 'unchanged' || !result.snapshot) return session.notice;
     return this.observeRemote(resourceId, result.snapshot);

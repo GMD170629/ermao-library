@@ -19,7 +19,7 @@ struct ProfileSettingsView: View {
             Section {
                 VStack(spacing: .space2) {
                     SettingsAvatarView(
-                        data: viewModel.avatarData,
+                        avatar: viewModel.avatar,
                         size: 88
                     )
                     avatarActions
@@ -62,7 +62,7 @@ struct ProfileSettingsView: View {
                 Task { await viewModel.deleteAvatar() }
             }
         }
-        .appActionSheet(Text("settings.profile.title"), parent: Text("tab.me"))
+        .appActionSheet(Text("settings.profile.title"))
         .presentationDetents([.large])
     }
 

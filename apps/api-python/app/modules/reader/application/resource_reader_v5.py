@@ -51,10 +51,6 @@ class ReaderV5ResourceFormatUnsupported(Exception):
     """The resource cannot be opened by a Reader client."""
 
 
-class ReaderV5ProgressChanged(Exception):
-    """The last observed revision no longer owns this resource slot."""
-
-
 class ReaderV5CapturedAtInvalid(Exception):
     """The client timestamp cannot be represented by the backend clock type."""
 
@@ -78,8 +74,6 @@ class SaveProgressV5Command:
     mutation_id: str
     captured_at_epoch_millis: int
     position: ReaderV5PositionDto
-    expected_revision: int | None = None
-    expected_mutation_id: str | None = None
 
     def __post_init__(self) -> None:
         _validate_client_id(self.client_id)
@@ -229,22 +223,12 @@ class ResourceReaderV5Service:
                 stored_position=stored_position,
                 captured_at=captured_at,
                 received_at=received_at,
-                expected_revision=command.expected_revision,
-                expected_mutation_id=command.expected_mutation_id,
             )
-            if progress is None:
-                raise ReaderV5ProgressChanged
             self._repository.clear_v5_reading_status(
                 user_id=command.user_id,
                 resource_id=command.resource_id,
             )
             self._unit_of_work.commit()
-        except ReaderV5ProgressChanged:
-            self._unit_of_work.rollback()
-            replay = self._replay(command, request_hash, race=True)
-            if replay is not None:
-                return replay
-            raise
         except Exception as error:
             capture_exception(error, persist=False)
             diagnostic = self._diagnostics.prepare(

@@ -4,6 +4,7 @@ struct PrimaryActionButton: View {
     let title: LocalizedStringKey
     let systemImage: String?
     let expands: Bool
+    let secondary: Bool
     let isWorking: Bool
     let isDisabled: Bool
     let action: () -> Void
@@ -14,6 +15,7 @@ struct PrimaryActionButton: View {
         _ title: LocalizedStringKey,
         systemImage: String? = nil,
         expands: Bool = true,
+        secondary: Bool = false,
         isWorking: Bool = false,
         isDisabled: Bool = false,
         action: @escaping () -> Void
@@ -21,6 +23,7 @@ struct PrimaryActionButton: View {
         self.title = title
         self.systemImage = systemImage
         self.expands = expands
+        self.secondary = secondary
         self.isWorking = isWorking
         self.isDisabled = isDisabled
         self.action = action
@@ -40,7 +43,7 @@ struct PrimaryActionButton: View {
                 .opacity(isWorking ? 0 : 1)
                 if isWorking {
                     ProgressView()
-                        .tint(theme.onAction)
+                        .tint(secondary ? theme.actionAccent : theme.onAction)
                         .accessibilityLabel(Text("common.loading"))
                 }
             }
@@ -52,8 +55,8 @@ struct PrimaryActionButton: View {
         .buttonBorderShape(
             .roundedRectangle(radius: CGFloat(GeneratedDesignTokens.Radii.control))
         )
-        .tint(theme.actionAccent)
-        .foregroundStyle(theme.onAction)
+        .tint(secondary ? theme.accentSoft : theme.actionAccent)
+        .foregroundStyle(secondary ? theme.actionAccent : theme.onAction)
         .disabled(isDisabled || isWorking)
         .accessibilityAddTraits(.isButton)
     }
@@ -69,6 +72,22 @@ struct AppBrandMark: View {
             .frame(width: size, height: size)
             .clipShape(Circle())
             .accessibilityHidden(true)
+    }
+}
+
+struct AppToolbarIcon: View {
+    let symbol: String
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        PanelIcon(symbol: symbol)
+            .symbolRenderingMode(.monochrome)
+            .foregroundStyle(Color.black)
+            .background {
+                if colorScheme == .dark {
+                    Circle().fill(.white).padding(.spaceHalf)
+                }
+            }
     }
 }
 

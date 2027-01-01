@@ -45,6 +45,18 @@ class KtorShelfRepositoryTest {
     }
 
     @Test
+    fun addingFromShelfPreservesMembershipsAndSkipsDuplicates() = runBlocking {
+        val add = Harness(MEMBERSHIPS, UPDATED_ONE)
+        assertIs<ShelfResult.Content<Unit>>(add.repository.addBook(context(), "second", "book-1"))
+        assertEquals(2, add.requests.size)
+        assertEquals("""{"addShelfIds":["second"],"removeShelfIds":[]}""", add.requests.last().body)
+
+        val existing = Harness(MEMBERSHIPS)
+        assertIs<ShelfResult.Content<Unit>>(existing.repository.addBook(context(), "first", "book-1"))
+        assertEquals(HttpMethod.Get, existing.requests.single().method)
+    }
+
+    @Test
     fun emptyPickerAndUnchangedSelectionDoNotRequestDetailsOrWrites() = runBlocking {
         for (data in listOf(MEMBERSHIPS, """{"ok":true,"data":{"memberships":[]}}""")) {
             val harness = Harness(data)

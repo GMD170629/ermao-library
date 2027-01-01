@@ -4,6 +4,7 @@ struct LibraryView: View {
     let context: ContentRequestContext
     let client: any ContentClient
     let cache: AuthenticatedCoverCache
+    let pickingBook: Bool
     let openWork: (String) -> Void
     let openFacet: (FacetKind, String) -> Void
 
@@ -18,10 +19,12 @@ struct LibraryView: View {
         context: ContentRequestContext,
         client: any ContentClient,
         cache: AuthenticatedCoverCache,
+        pickingBook: Bool = false,
         onUnauthorized: @escaping @MainActor () -> Void,
         openWork: @escaping (String) -> Void,
         openFacet: @escaping (FacetKind, String) -> Void
     ) {
+        self.pickingBook = pickingBook
         self.context = context
         self.client = client
         self.cache = cache
@@ -38,6 +41,24 @@ struct LibraryView: View {
     }
 
     var body: some View {
+        if pickingBook {
+            VStack(spacing: .space1) {
+                PanelSearchField(
+                    prompt: Text("library.search.works"),
+                    text: Binding(get: { store.current.query }, set: store.setQuery)
+                )
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: .space2) { resultContent }
+                }
+            }
+            .padding(.horizontal, .space2)
+            .task { store.reloadIfNeeded() }
+        } else {
+            library
+        }
+    }
+
+    private var library: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: .space2) {
                 if store.selectedScope == .books && !usesLibraryMenu { scopePicker }
@@ -101,15 +122,24 @@ struct LibraryView: View {
     }
 
     private var libraryPicker: some View {
-        Picker("library.scope.accessibility", selection: Binding(
-            get: { store.selectedLibraryID },
-            set: { store.selectLibrary($0) }
-        )) {
-            Text("library.scope.works").tag(String?.none)
-            ForEach(store.libraryOptions) { option in
-                Text(option.name).tag(Optional(option.id))
+        Menu {
+            Picker("library.scope.accessibility", selection: Binding(
+                get: { store.selectedLibraryID },
+                set: { store.selectLibrary($0) }
+            )) {
+                Text("library.scope.works").tag(String?.none)
+                ForEach(store.libraryOptions) { option in
+                    Text(option.name).tag(Optional(option.id))
+                }
             }
+            .pickerStyle(.inline)
+        } label: {
+            AppToolbarIcon(symbol: "building.columns")
         }
+        .menuIndicator(.hidden)
+        .accessibilityLabel(Text("library.scope.accessibility"))
+        .accessibilityValue(store.libraryOptions.first { $0.id == store.selectedLibraryID }
+            .map { Text(verbatim: $0.name) } ?? Text("library.scope.works"))
         .accessibilityIdentifier("library.sourcePicker")
     }
 
@@ -118,7 +148,7 @@ struct LibraryView: View {
         VStack(alignment: .leading, spacing: .space1) {
             HStack(spacing: .space1) {
                 if store.selectedScope == .books && usesLibraryMenu {
-                    libraryPicker.pickerStyle(.menu).frame(minHeight: .iosMinimumTouchTarget)
+                    libraryPicker
                 }
                 if case .ready(_, let total) = store.current.results {
                     Text(
@@ -233,7 +263,7 @@ struct LibraryView: View {
 
     @ViewBuilder
     private func worksContent(_ works: [BookCard]) -> some View {
-        if store.current.viewMode == .list || dynamicTypeSize.isAccessibilitySize {
+        if pickingBook || store.current.viewMode == .list || dynamicTypeSize.isAccessibilitySize {
             WorkList(
                 works: works,
                 context: context,
@@ -326,18 +356,41 @@ struct LibraryView: View {
         store.loadNextPageIfNeeded(visibleItemID: identifier)
     }
 
+    private var scopeIcon: String {
+        switch store.selectedScope {
+        case .books: "book.closed"
+        case .series: "books.vertical"
+        case .authors: "person.2"
+        }
+    }
+
+    private func scopeTitle(_ scope: LibraryScope) -> Text {
+        switch scope {
+        case .books: Text("library.scope.books")
+        case .series: Text("library.scope.series")
+        case .authors: Text("library.scope.authors")
+        }
+    }
+
     @ToolbarContentBuilder
     private var libraryToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Picker("library.scope.accessibility", selection: Binding(
-                get: { store.selectedScope },
-                set: store.selectScope
-            )) {
-                Text("library.scope.books").tag(LibraryScope.books)
-                Text("library.scope.series").tag(LibraryScope.series)
-                Text("library.scope.authors").tag(LibraryScope.authors)
+            Menu {
+                Picker("library.scope.accessibility", selection: Binding(
+                    get: { store.selectedScope },
+                    set: store.selectScope
+                )) {
+                    scopeTitle(.books).tag(LibraryScope.books)
+                    scopeTitle(.series).tag(LibraryScope.series)
+                    scopeTitle(.authors).tag(LibraryScope.authors)
+                }
+                .pickerStyle(.inline)
+            } label: {
+                AppToolbarIcon(symbol: scopeIcon)
             }
-            .pickerStyle(.menu)
+            .menuIndicator(.hidden)
+            .accessibilityLabel(Text("library.scope.accessibility"))
+            .accessibilityValue(scopeTitle(store.selectedScope))
             .accessibilityIdentifier("library.browse")
         }
         if store.selectedScope == .books {

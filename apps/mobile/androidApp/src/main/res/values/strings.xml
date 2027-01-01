@@ -46,6 +46,7 @@
     <string name="shelves_error_message">Check your connection and try again.</string>
     <string name="shelves_inaccessible">Shelf unavailable</string>
     <string name="shelves_back">Back</string>
+    <string name="shelves_add_book">Add Book</string>
     <string name="shelves_refresh">Refresh</string>
     <string name="app_name">Ermao Library</string>
 

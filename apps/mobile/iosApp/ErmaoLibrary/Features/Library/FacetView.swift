@@ -56,7 +56,7 @@ struct FacetView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("common.refresh", systemImage: "arrow.clockwise") { refreshCatalog() }
-                } label: { Image(systemName: "ellipsis") }
+                } label: { AppToolbarIcon(symbol: "ellipsis") }
                 .accessibilityLabel(Text("common.more"))
             }
         }

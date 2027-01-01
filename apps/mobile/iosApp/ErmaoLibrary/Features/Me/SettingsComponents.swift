@@ -29,21 +29,26 @@ enum SettingsMetrics {
 }
 
 struct SettingsAvatarView: View {
-    let data: Data?
+    @ObservedObject var avatar: SettingsAvatarCache
     var size: CGFloat = 64
 
     @Environment(\.appTheme) private var theme
 
     var body: some View {
-        if let data, let image = UIImage(data: data) {
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFill()
-                .frame(width: size, height: size)
-                .clipShape(Circle())
-                .overlay(Circle().stroke(theme.divider, lineWidth: 1))
-                .accessibilityHidden(true)
+        Group {
+            if let data = avatar.content?.data, let image = UIImage(data: data) {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Image(systemName: "person.crop.circle.fill")
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(theme.textSecondary)
+            }
         }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .overlay(Circle().stroke(theme.divider, lineWidth: 1))
+        .accessibilityHidden(true)
     }
 }
 
@@ -82,9 +87,9 @@ struct SettingsToolbarAction: View {
         Button(action: action) {
             Group {
                 if working {
-                    ProgressView().controlSize(.small)
+                    ProgressView().controlSize(.small).tint(.black)
                 } else {
-                    Image(systemName: "checkmark")
+                    AppToolbarIcon(symbol: "checkmark")
                         .accessibilityHidden(true)
                 }
             }

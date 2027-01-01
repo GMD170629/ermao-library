@@ -8,7 +8,7 @@ struct LanguageSettingsView: View {
     @State private var pendingLocale: SettingsLocale?
 
     var body: some View {
-        CompactActionSheet(title: Text("settings.language.title"), parent: Text("tab.me")) {
+        CompactActionSheet(title: Text("settings.language.title")) {
             PanelGroup {
                 ForEach(SettingsLocale.allCases) { locale in
                     if locale != SettingsLocale.allCases.first { Divider() }

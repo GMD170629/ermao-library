@@ -287,11 +287,6 @@ class ReaderV5NotFoundError(HttpContractError[ReaderV5ErrorBody]):
     body_model = ReaderV5ErrorBody
 
 
-class ReaderV5ProgressChangedError(HttpContractError[ReaderV5ErrorBody]):
-    status_code = 412
-    body_model = ReaderV5ErrorBody
-
-
 class ReaderV5BookmarksChangedError(HttpContractError[ReaderV5ErrorBody]):
     status_code = 412
     body_model = ReaderV5ErrorBody
@@ -334,7 +329,6 @@ __all__ = [
     "ReaderV5Playback",
     "ReaderV5Position",
     "ReaderV5Presentation",
-    "ReaderV5ProgressChangedError",
     "ReaderV5ProgressPut",
     "ReaderV5ProgressSnapshot",
     "ReaderV5ProgressStateData",

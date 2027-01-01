@@ -13,15 +13,8 @@ import kotlinx.coroutines.flow.StateFlow
 data class ReaderPositionUpload(
     val target: ReaderProgressSyncTarget,
     val mutation: ReaderProgressMutationV5,
-    val expectedRevision: Long? = null,
-    val expectedMutationId: String? = null,
 ) {
     init {
-        require(expectedRevision == null || expectedRevision >= 0L)
-        if (expectedMutationId != null) {
-            require((expectedRevision ?: 0L) > 0L)
-            requireReaderMutationId(expectedMutationId)
-        }
         require(mutation.resourceId == target.resourceId) {
             "Reader mutation resource does not match its target"
         }
@@ -78,8 +71,6 @@ interface ReaderPositionPresentationQuery {
     ): List<ReaderPositionPresentationSnapshot>
 }
 
-const val POSITION_CHANGED = "READER_PROGRESS_CHANGED"
-
 /** Lets the mobile catalog reopen the existing native position slot, without copying the locator. */
 interface ReaderPendingAccess : ReaderPositionPresentationQuery {
     /** Display only, for downloaded files whose catalog projection may lag behind the local position. */
@@ -93,29 +84,19 @@ interface ReaderPendingAccess : ReaderPositionPresentationQuery {
 }
 
 interface ReaderPendingSlot : ReaderPositionSyncStateStore {
-    /** Check mutation identity and commit both the locator and sync state in one native transaction. */
-    suspend fun resolvePending(choice: ReaderPositionChoice)
+    /** Only cache a downloaded position if no local movement occurred during the request. */
+    suspend fun cachePosition(update: ReaderPositionCacheUpdate)
 }
 
-class ReaderPositionChoice private constructor(
-    private val mutationId: String?,
-    val remote: ReaderProgressSnapshotV5?,
-    val keepLocal: Boolean,
-    private val expected: ReaderPositionDurableState?,
+class ReaderPositionCacheUpdate internal constructor(
+    private val observed: ReaderPositionDurableState,
+    private val remote: ReaderProgressSnapshotV5?,
 ) {
-    constructor(mutationId: String, remote: ReaderProgressSnapshotV5?, keepLocal: Boolean) :
-        this(mutationId, remote, keepLocal, null)
-
-    /** The native store checks this precondition inside the same transaction as the locator write. */
-    internal constructor(observed: ReaderPositionDurableState, remote: ReaderProgressSnapshotV5?) :
-        this(null, remote, false, observed)
-
     fun replacement(previous: ReaderPositionDurableState): ReaderPositionDurableState? {
-        if (previous.pending?.mutationId != mutationId || expected != null && previous != expected) return null
+        if (previous.pending != null || previous != observed) return null
         return ReaderPositionDurableState(
             confirmedRevision = remote?.revision ?: 0L,
             confirmedMutationId = remote?.mutationId,
-            pending = previous.pending.takeIf { keepLocal },
         )
     }
 
@@ -140,7 +121,7 @@ data class ReaderPositionDurableState(
     }
 
     fun replacing(next: ReaderProgressMutationV5): ReaderPositionDurableState =
-        copy(pending = next, terminalFailureCode = terminalFailureCode?.takeIf { it == POSITION_CHANGED })
+        copy(pending = next, terminalFailureCode = null)
 
     fun acknowledged(id: String, response: ReaderPositionWriteResponse): ReaderPositionDurableState {
         if (pending?.mutationId != id || response.acceptedMutationId != id) return this

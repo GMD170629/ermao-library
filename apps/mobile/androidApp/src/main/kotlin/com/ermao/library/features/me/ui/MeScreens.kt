@@ -326,7 +326,6 @@ private fun MeSettingsRow(
                 ServerReachability.Checking -> R.string.offline_sync_check
             })
             val pending = when {
-                sync.positionConflict != null -> stringResource(R.string.offline_sync_conflict)
                 sync.hasPendingChanges -> stringResource(R.string.offline_sync_pending)
                 else -> null
             }

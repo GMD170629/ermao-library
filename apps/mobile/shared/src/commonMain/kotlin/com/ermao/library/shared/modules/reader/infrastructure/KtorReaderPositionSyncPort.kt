@@ -37,10 +37,6 @@ class KtorReaderPositionSyncPort internal constructor(
                     apiPath = "/api/reader/v5/resources/${encodePathSegment(upload.target.resourceId)}/progress",
                     responseDeserializer = mapper.responseSerializer(),
                     requestBody = mapper.encodeProgressUpload(upload),
-                    headers = upload.expectedRevision?.let { revision ->
-                        val change = upload.expectedMutationId?.let { ".$it" }.orEmpty()
-                        mapOf("If-Match" to "\"reader-v5-progress-$revision$change\"")
-                    }.orEmpty(),
                 ),
             )) {
                 is ApiResult.Success -> runCatching {

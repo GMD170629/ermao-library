@@ -35,6 +35,8 @@ data class AndroidDownloadMemberRecord(
     val sourceMimeType: String,
     val expectedBytes: Long,
     val sourceModifiedAtMillis: Long? = null,
+    val trackTitle: String? = null,
+    val durationMillis: Long? = null,
 )
 
 /** Book -> Resource -> Asset ownership for catalog v3. */

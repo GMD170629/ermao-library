@@ -21,7 +21,7 @@ data class DownloadNamespace(
 
 enum class DownloadReaderType { Reflowable, Pdf, Comic, Audio }
 
-enum class DownloadArtifactKind { SingleOriginalAsset, OriginalPageSet }
+enum class DownloadArtifactKind { SingleOriginalAsset, OriginalPageSet, AudioTrackSet }
 
 data class DownloadSource(
     val apiPath: String,
@@ -36,12 +36,31 @@ data class DownloadSource(
     }
 }
 
+internal fun audioTrackFileName(index: Int, mime: String): String {
+    val extension = when (mime.lowercase()) {
+        "audio/mpeg", "audio/mp3" -> "mp3"
+        "audio/mp4", "audio/x-m4a", "audio/m4a", "audio/x-m4b" -> "m4a"
+        "audio/aac" -> "aac"
+        "audio/flac", "audio/x-flac" -> "flac"
+        "audio/wav", "audio/x-wav" -> "wav"
+        "audio/ogg" -> "ogg"
+        "audio/opus" -> "opus"
+        else -> "bin"
+    }
+    return "track-$index.$extension"
+}
+
 data class DownloadBundleMember(
     val assetId: String,
     val sequenceIndex: Int,
     val source: DownloadSource,
+    val trackTitle: String? = null,
+    val durationMillis: Long? = null,
 ) {
+    val audioFileName: String get() = audioTrackFileName(sequenceIndex, source.mimeType)
+
     init {
+        require(durationMillis == null || durationMillis >= 0)
         require(assetId.isNotBlank())
         require(sequenceIndex >= 0)
     }
@@ -95,18 +114,32 @@ data class DownloadDescriptor(
                         members.single().sequenceIndex == 0 &&
                         members.single().source == source),
             ) { "Single-original download has inconsistent members" }
-            DownloadArtifactKind.OriginalPageSet -> {
-                require(readerType == DownloadReaderType.Comic && format.equals("image_dir", ignoreCase = true))
+            DownloadArtifactKind.AudioTrackSet, DownloadArtifactKind.OriginalPageSet -> {
+                val audio = artifactKind == DownloadArtifactKind.AudioTrackSet
+                if (audio) {
+                    require(readerType == DownloadReaderType.Audio)
+                    require(members.firstOrNull()?.assetId == identity.assetId && source == members.first().source)
+                } else {
+                    require(readerType == DownloadReaderType.Comic && format.equals("image_dir", ignoreCase = true))
+                    require(members.size.toLong() <= readerSafetyComicPageMaxCount())
+                }
                 require(members.isNotEmpty())
-                require(members.size.toLong() <= readerSafetyComicPageMaxCount())
                 require(members.map(DownloadBundleMember::sequenceIndex) == members.indices.toList())
                 require(members.map(DownloadBundleMember::assetId).distinct().size == members.size)
                 var expandedBytes = 0L
+                var duration = 0L
                 members.forEach { member ->
                     // MIME is metadata. The image decoder validates the returned bytes;
                     // unfamiliar declarations must not prevent the page from downloading.
-                    require(member.source.totalBytes <= readerSafetyComicPageMaxBytes())
-                    require(member.source.totalBytes <= readerSafetyComicExpandedMaxBytes() - expandedBytes)
+                    if (audio) {
+                        require(member.source.totalBytes <= Long.MAX_VALUE - expandedBytes)
+                        val millis = member.durationMillis ?: 0L
+                        require(millis <= Long.MAX_VALUE - duration)
+                        duration += millis
+                    } else {
+                        require(member.source.totalBytes <= readerSafetyComicPageMaxBytes())
+                        require(member.source.totalBytes <= readerSafetyComicExpandedMaxBytes() - expandedBytes)
+                    }
                     expandedBytes += member.source.totalBytes
                 }
             }

@@ -100,6 +100,7 @@ final class AudioPlaybackRuntime: ObservableObject, AudioSystemMediaDelegate {
         }
         self.systemMedia.delegate = self
         (self.progressAdapter as? any AudioRemoteProgressAdapter)?.remoteSnapshotHandler = { [weak self] snapshot in
+            if let snapshot, snapshot.resourceId != self?.snapshot.resourceID { return }
             self?.remoteProgressSnapshot = snapshot
             self?.remoteProgressActionFailed = false
         }
@@ -199,16 +200,9 @@ final class AudioPlaybackRuntime: ObservableObject, AudioSystemMediaDelegate {
     func launchVerifiedLocalArtifact(
         namespace: String,
         userID: String,
-        bookID: String,
-        bookTitle: String,
-        author: String?,
-        resourceID: String,
-        resourceTitle: String,
-        assetID: String,
+        descriptor: ErmaoShared.DownloadDescriptor,
         fileURL: URL,
-        sourceApiPath: String,
-        mimeType: String,
-        sizeBytes: Int64,
+        assetID: String?,
         positionMillis: Int64? = nil,
         durationMillis: Int64 = 0,
         autoplay: Bool = true
@@ -218,22 +212,16 @@ final class AudioPlaybackRuntime: ObservableObject, AudioSystemMediaDelegate {
               let sessionContext,
               sessionContext.namespaceKey == namespace,
               fileURL.isFileURL,
-              FileManager.default.fileExists(atPath: fileURL.path),
-              sizeBytes > 0 else { return }
-        let publication = ErmaoShared.LocalAudioPublicationFactory().create(
-            namespace: sessionContext.sharedNamespace,
-            bookId: bookID,
-            bookTitle: bookTitle,
-            author: author,
-            resourceId: resourceID,
-            resourceTitle: resourceTitle,
-            assetId: assetID,
-            sourceApiPath: sourceApiPath,
-            mimeType: mimeType,
-            sizeBytes: sizeBytes,
-            durationMillis: max(0, durationMillis)
+              FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        let resourceID = descriptor.identity.resourceId
+        let publication = ErmaoShared.LocalAudioPublicationFactory().fromDownload(
+            namespace: sessionContext.sharedNamespace, descriptor: descriptor, durationMillis: durationMillis
         )
-        localMediaReferences[mediaKey(resourceID: resourceID, assetID: assetID)] = fileURL.absoluteString
+        for member in descriptor.bundleMembers {
+            let url = descriptor.artifactKind == .audiotrackset
+                ? fileURL.appendingPathComponent(member.audioFileName) : fileURL
+            localMediaReferences[mediaKey(resourceID: resourceID, assetID: member.assetId)] = url.absoluteString
+        }
         let intent = AudioLaunchIntent(
             resourceID: resourceID,
             assetID: assetID,
@@ -337,6 +325,7 @@ final class AudioPlaybackRuntime: ObservableObject, AudioSystemMediaDelegate {
             guard let self else { return }
             do {
                 let location = try await adapter.remoteLocation(for: snapshot)
+                guard self.remoteProgressSnapshot === snapshot, self.snapshot.resourceID == snapshot.resourceId else { return }
                 guard self.snapshot.bootstrap?.tracks.contains(where: { $0.assetID == location.assetId }) == true else {
                     throw AudioAdapterError.locationRestoreFailed
                 }

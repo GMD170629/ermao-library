@@ -110,7 +110,6 @@ private enum QuoteArtwork {
 struct IosReaderQuoteDesigner: View {
     let text: IosReaderQuote
     let palette: ReaderPalette
-    var parent: LocalizedStringKey? = nil
     @Environment(\.readerPagePaper) private var page
     @State private var design = QuoteDesign()
     @State private var art: [UIImage] = []
@@ -247,7 +246,7 @@ struct IosReaderQuoteDesigner: View {
             }
         }
         .padding().frame(maxWidth: 860, maxHeight: .infinity)
-        .readerActionSheet("reader.notes.image", parent: parent, palette: palette)
+        .readerActionSheet("reader.notes.image", palette: palette)
         .onChange(of: design, initial: true) { _, _ in render() }
         .onChange(of: page) { _, _ in if design.paper == nil { render() } }
         .task(id: saving?.id) {

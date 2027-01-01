@@ -7,6 +7,12 @@ struct ShelfCatalogView: View {
     let cache: AuthenticatedCoverCache
     let shelfID: String?
     let membershipRevision: Int
+    let onBookAdded: @MainActor () -> Void
+    let onUnauthorized: @MainActor () -> Void
+    @State private var pickingBook = false
+    @State private var selectedBookID: String?
+    private var addingBook: Bool { selectedBookID != nil }
+    @State private var addFailed = false
     let openShelf: (String) -> Void
     let openBook: (String) -> Void
     @StateObject private var store: ShelfCatalogStore
@@ -19,10 +25,13 @@ struct ShelfCatalogView: View {
 
     init(context: ContentRequestContext, client: any ShelfCatalogClient, contentClient: any ContentClient,
          cache: AuthenticatedCoverCache, shelfID: String? = nil, membershipRevision: Int,
+         onBookAdded: @escaping @MainActor () -> Void,
          onUnauthorized: @escaping @MainActor () -> Void,
          openShelf: @escaping (String) -> Void, openBook: @escaping (String) -> Void) {
         self.context = context; self.contentClient = contentClient; self.cache = cache; self.shelfID = shelfID
         self.membershipRevision = membershipRevision
+        self.onBookAdded = onBookAdded
+        self.onUnauthorized = onUnauthorized
         self.openShelf = openShelf; self.openBook = openBook
         _store = StateObject(wrappedValue: ShelfCatalogStore(
             context: context, client: client, shelfID: shelfID,
@@ -39,32 +48,55 @@ struct ShelfCatalogView: View {
             .navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier(shelfID == nil ? "shelves.root" : "shelves.detail")
             .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarTrailing) {
                     if shelfID == nil {
                         Button {
                             store.clearCreationError(); presentsCreate = true
                         } label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: CGFloat(PanelMetrics.settingIconSize)))
-                                .frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget)
+                            AppToolbarIcon(symbol: "plus")
                         }
                         .accessibilityLabel(Text("shelves.create"))
                         .accessibilityIdentifier("shelves.create")
                         .disabled(!isReady || store.refreshing)
                     } else {
-                        Button(action: refresh) {
-                            Label("common.refresh", systemImage: "arrow.clockwise")
-                                .labelStyle(.iconOnly)
-                                .font(.system(size: CGFloat(PanelMetrics.settingIconSize)))
-                                .frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget)
+                        HStack(spacing: 0) {
+                            if store.detail?.shelf.kind == .standard {
+                                Button {
+                                    addFailed = false
+                                    pickingBook = true
+                                } label: {
+                                    AppToolbarIcon(symbol: "plus")
+                                }
+                                .accessibilityLabel(Text("shelves.addBook"))
+                                .accessibilityIdentifier("shelves.addBook")
+                            }
+                            if let detail = store.detail, detail.shelf.kind != .collection {
+                                BookDisplayButton(sort: store.sort, mode: store.viewMode, status: store.status,
+                                                  chooseSort: chooseSort, chooseMode: store.chooseViewMode,
+                                                  applyStatus: applyStatus, isShelf: true)
+                            }
                         }
-                        .accessibilityIdentifier("shelves.refresh")
-                        if let detail = store.detail, detail.shelf.kind != .collection {
-                            BookDisplayButton(sort: store.sort, mode: store.viewMode, status: store.status,
-                                              chooseSort: chooseSort, chooseMode: store.chooseViewMode,
-                                              applyStatus: applyStatus, isShelf: true)
-                        }
+                        .buttonStyle(.plain)
                     }
+                }
+            }
+            .sheet(isPresented: $pickingBook) {
+                VStack(spacing: .space1) {
+                    if addFailed {
+                        Text("work.shelf.saveFailed").appTextStyle(.label).foregroundStyle(theme.danger)
+                    }
+                    LibraryView(
+                        context: context, client: contentClient, cache: cache, pickingBook: true,
+                        onUnauthorized: onUnauthorized, openWork: { selectedBookID = $0 }, openFacet: { _, _ in }
+                    )
+                    .disabled(addingBook)
+                    .overlay { if addingBook { ProgressView() } }
+                }
+                .appActionSheet(Text("shelves.addBook"), onClose: { if !addingBook { pickingBook = false } })
+                .interactiveDismissDisabled(addingBook)
+                .task(id: selectedBookID) {
+                    guard let selectedBookID else { return }
+                    await addBook(selectedBookID)
                 }
             }
             .sheet(isPresented: $presentsCreate, onDismiss: {
@@ -247,6 +279,21 @@ struct ShelfCatalogView: View {
         action = Task { await store.applyStatus(status) }
     }
 
+    private func addBook(_ bookID: String) async {
+        addFailed = false
+        defer { selectedBookID = nil }
+        do {
+            try await store.addBook(bookID)
+            guard !Task.isCancelled else { return }
+            pickingBook = false
+            onBookAdded()
+        } catch {
+            guard !Task.isCancelled else { return }
+            if error as? ContentClientError == .unauthorized { onUnauthorized() }
+            else { addFailed = true }
+        }
+    }
+
     private func refresh() {
         action?.cancel()
         action = Task { await refreshCatalog() }
@@ -405,7 +452,7 @@ private struct ShelfMembersView: View {
             PrimaryActionButton("common.done", systemImage: "checkmark") { dismiss() }
                 .padding(.horizontal, .space2).padding(.vertical, .space1)
         }
-        .appActionSheet(Text("shelves.chooseMembers"), parent: Text("shelves.new.collection"))
+        .appActionSheet(Text("shelves.chooseMembers"))
         .presentationDetents([.medium, .large])
     }
 }
@@ -422,28 +469,24 @@ private struct ShelfOfflineAction: View {
     @State private var notice: LocalizedStringKey?
 
     var body: some View {
-        Group {
+        HStack(spacing: .spaceHalf) {
             if let summary {
                 Button {
                     notice = nil
                     showing = true
                 } label: {
-                    HStack(spacing: .spaceHalf) {
-                        Image(systemName: summary.enabled ? "arrow.triangle.2.circlepath" : "arrow.down.circle")
-                        Text("offline_shelf_title")
-                        if summary.enabled || summary.downloaded > 0 {
-                            Text(verbatim: "\(summary.downloaded)/\(summary.total)").monospacedDigit()
-                        }
-                    }
-                    .appTextStyle(.label)
-                    .foregroundStyle(theme.actionAccent)
-                    .frame(minHeight: .iosMinimumTouchTarget)
+                    AppToolbarIcon(symbol: summary.enabled ? "arrow.triangle.2.circlepath" : "arrow.down.circle")
                 }
+                .accessibilityLabel(Text("offline_shelf_title"))
                 .accessibilityIdentifier("shelf.offline")
                 .sheet(isPresented: $showing) {
                     CompactActionSheet(title: Text("offline_shelf_title")) {
                         if let current = self.summary { sheet(current) }
                     }
+                }
+                if summary.enabled || summary.downloaded > 0 {
+                    Text(verbatim: "\(summary.downloaded)/\(summary.total)")
+                        .monospacedDigit().appTextStyle(.label).foregroundStyle(theme.textSecondary)
                 }
             } else {
                 Color.clear.frame(width: 0, height: 0)

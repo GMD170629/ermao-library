@@ -7,7 +7,6 @@ import com.ermao.library.shared.modules.downloads.DownloadNamespace
 import com.ermao.library.shared.modules.downloads.DownloadReaderType
 import com.ermao.library.shared.modules.downloads.DownloadSource
 import com.ermao.library.shared.modules.offline.LocalPositionBaseline
-import com.ermao.library.shared.modules.reader.application.POSITION_CHANGED
 import com.ermao.library.shared.modules.reader.application.ReaderPositionPushResult
 import com.ermao.library.shared.modules.reader.application.ReaderPositionQueryResult
 import com.ermao.library.shared.modules.reader.application.ReaderPositionServerPort
@@ -261,52 +260,7 @@ class ReaderPositionSyncTest {
     )
 
     @Test
-    fun changedDeviceKeepsBothPositionsAndOnlyAppliesChoiceToTheSeenMutation() = runBlocking {
-        val store = FakeStore()
-        val old = snapshot("11111111-1111-4111-8111-111111111111", revision = 7)
-        val remote = snapshot("22222222-2222-4222-8222-222222222222", revision = 8)
-        val sent = mutableListOf<ReaderPositionUpload>()
-        val coordinator = ReaderPositionSyncCoordinator(store, object : ReaderPositionServerPort {
-            override suspend fun push(upload: ReaderPositionUpload): ReaderPositionPushResult {
-                sent.add(upload)
-                return if (upload.expectedRevision != 8L) ReaderPositionPushResult.Rejected(POSITION_CHANGED)
-                else ReaderPositionPushResult.Accepted(
-                    ReaderPositionWriteResponse(
-                        upload.mutation.mutationId, 9, remote.copy(
-                            clientId = upload.mutation.clientId, mutationId = upload.mutation.mutationId, revision = 9,
-                        ),
-                    ),
-                )
-            }
-            override suspend fun load(target: ReaderProgressSyncTarget, etag: String?) =
-                ReaderPositionQueryResult.Current(remote, null)
-        }, CoroutineScope(coroutineContext))
-        coordinator.rememberRestoredPosition(old, "android-client")
-        coordinator.saveLocalAndSubmit(target(), local(1234))
-        coordinator.awaitIdle()
-        assertEquals(7L, sent.single().expectedRevision)
-        assertEquals(POSITION_CHANGED, store.state.terminalFailureCode)
-        assertEquals(remote, coordinator.remotePositionNotice()?.snapshot)
-        val initial = requireNotNull(store.state.pending)
-        coordinator.saveLocalAndSubmit(target(), local(1600))
-        coordinator.awaitIdle()
-        assertEquals(1, sent.size)
-        assertEquals(null, ReaderPositionChoice(initial.mutationId, remote, false).replacement(store.state))
-        val next = requireNotNull(store.state.pending)
-        val chooseServer = ReaderPositionChoice(next.mutationId, remote, false)
-        assertEquals(ReaderPositionDurableState(8, confirmedMutationId = remote.mutationId), chooseServer.replacement(store.state))
-        assertEquals(remote.position, chooseServer.position("android-client")?.position)
-        store.state = requireNotNull(ReaderPositionChoice(next.mutationId, remote, true).replacement(store.state))
-        coordinator.retryPending(target())
-        coordinator.awaitIdle()
-        assertEquals(8L, sent.last().expectedRevision)
-        assertEquals(remote.mutationId, sent.last().expectedMutationId)
-        assertEquals(next, sent.last().mutation)
-        assertEquals(ReaderPositionDurableState(9, confirmedMutationId = sent.last().mutation.mutationId), store.state)
-    }
-
-    @Test
-    fun concurrentForegroundAndReaderDeliverOnceAndRebaseOnlySameDevice() = runBlocking {
+    fun concurrentForegroundAndReaderDeliverOnceWithoutVersionChecks() = runBlocking {
         val store = FakeStore()
         val sent = mutableListOf<ReaderPositionUpload>()
         val previous = snapshot("11111111-1111-4111-8111-111111111111", revision = 3).copy(clientId = "android-client")
@@ -314,15 +268,14 @@ class ReaderPositionSyncTest {
             override suspend fun push(upload: ReaderPositionUpload): ReaderPositionPushResult {
                 sent.add(upload)
                 kotlinx.coroutines.yield()
-                return if (upload.expectedRevision != 3L) ReaderPositionPushResult.Rejected(POSITION_CHANGED)
-                else ReaderPositionPushResult.Accepted(
+                return ReaderPositionPushResult.Accepted(
                     ReaderPositionWriteResponse(
                         upload.mutation.mutationId, 4, previous.copy(mutationId = upload.mutation.mutationId, revision = 4),
                     ),
                 )
             }
             override suspend fun load(target: ReaderProgressSyncTarget, etag: String?) =
-                ReaderPositionQueryResult.Current(previous, null)
+                error("Uploading progress must not query another device")
         }
         val a = ReaderPositionSyncCoordinator(store, server, this)
         val b = ReaderPositionSyncCoordinator(store, server, this)
@@ -330,7 +283,7 @@ class ReaderPositionSyncTest {
         b.retryPending(target())
         a.awaitIdle()
         b.awaitIdle()
-        assertEquals(listOf<Long?>(0, 3), sent.map { it.expectedRevision })
+        assertEquals(1, sent.size)
         assertEquals(1, sent.map { it.mutation }.distinct().size)
         assertEquals(ReaderPositionDurableState(4, confirmedMutationId = sent.last().mutation.mutationId), store.state)
     }
@@ -343,14 +296,17 @@ class ReaderPositionSyncTest {
         assertTrue("confirmedMutationId" !in old)
         assertEquals(observed, codec.decode(old))
         val remote = snapshot("11111111-1111-4111-8111-111111111111", revision = 1)
-        val cache = ReaderPositionChoice(observed, remote)
+        val cache = ReaderPositionCacheUpdate(observed, remote)
         val newer = requireNotNull(cache.replacement(observed))
         assertEquals(remote.mutationId, newer.confirmedMutationId)
         assertEquals(newer, codec.decode(codec.encode(newer)))
         assertEquals(null, cache.replacement(newer))
         val edit = local(1200).toMutation("22222222-2222-4222-8222-222222222222")
+        val blocked = observed.replacing(edit).copy(terminalFailureCode = "READER_PROGRESS_CHANGED")
+        assertEquals(observed.replacing(edit), codec.decode(codec.encode(blocked)))
+        assertEquals(observed.replacing(edit), blocked.replacing(edit))
         assertEquals(null, cache.replacement(observed.replacing(edit)))
-        assertEquals(ReaderPositionDurableState(), ReaderPositionChoice(newer, null).replacement(newer))
+        assertEquals(ReaderPositionDurableState(), ReaderPositionCacheUpdate(newer, null).replacement(newer))
     }
 
     @Test

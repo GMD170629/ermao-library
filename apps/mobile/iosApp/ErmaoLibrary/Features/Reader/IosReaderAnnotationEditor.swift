@@ -185,12 +185,10 @@ struct IosReaderAnnotationEditor: View {
     @State private var picture: IosReaderQuote?
     @FocusState private var focused: Bool
 
-    let parent: LocalizedStringKey?
     @State private var showingSearch = false
     private var title: LocalizedStringKey { draft.mode == .write ? "reader.notes.write" : "reader.notes.edit" }
 
-    init(tools: IosReaderTextTools, draft: IosReaderDraft, palette: ReaderPalette, parent: LocalizedStringKey? = nil) {
-        self.parent = parent
+    init(tools: IosReaderTextTools, draft: IosReaderDraft, palette: ReaderPalette) {
         self.tools = tools
         self.draft = draft
         self.palette = palette
@@ -284,21 +282,21 @@ struct IosReaderAnnotationEditor: View {
             .background(palette.surface)
         }
         .onAppear { focused = draft.mode == .write }
-        .readerActionSheet(title, parent: parent, palette: palette, onClose: {
+        .readerActionSheet(title, palette: palette, onClose: {
             if dirty { discard = true } else { dismiss() }
         })
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(dirty)
         .sheet(isPresented: $discard) {
             ReaderConfirmation(title: "reader.notes.discard", message: Text("reader.notes.confirm_discard"),
-                               parent: title, palette: palette, cancel: { discard = false }) {
+                               palette: palette, cancel: { discard = false }) {
                 discard = false
                 tools.editor = nil
             }
         }
         .sheet(isPresented: $delete) {
             ReaderConfirmation(title: "reader.notes.delete", message: Text("reader.notes.confirm_delete"),
-                               parent: title, palette: palette, cancel: { delete = false }) {
+                               palette: palette, cancel: { delete = false }) {
                 delete = false
                 if let id = draft.noteID, !changed, tools.remove([id]) {
                     tools.editor = nil
@@ -306,9 +304,9 @@ struct IosReaderAnnotationEditor: View {
                 } else { failed = true }
             }
         }
-        .sheet(item: $picture) { IosReaderQuoteDesigner(text: $0, palette: palette, parent: title) }
+        .sheet(item: $picture) { IosReaderQuoteDesigner(text: $0, palette: palette) }
         .sheet(isPresented: $showingSearch) {
-            IosReaderSearchView(tools: tools, palette: palette, parent: title)
+            IosReaderSearchView(tools: tools, palette: palette)
                 .presentationDetents([.large])
         }
     }

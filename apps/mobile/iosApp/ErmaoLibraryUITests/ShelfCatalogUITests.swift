@@ -85,6 +85,37 @@ final class ShelfCatalogUITests: XCTestCase {
         XCTAssertTrue(app.buttons["work.earthsea"].waitForExistence(timeout: 5))
     }
 
+    func testAddBookFromEmptyShelfToolbar() {
+        let app = openFixtureShelves()
+        XCTAssertTrue(app.buttons["shelf.row.to-read"].waitForExistence(timeout: 10))
+        app.buttons["shelves.create"].tap()
+        let name = app.textFields["shelves.create.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Weekend")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(name.value as? String, "Weekend")
+        let submit = app.buttons["shelves.create.submit"]
+        XCTAssertTrue(submit.isHittable)
+        submit.tap()
+        XCTAssertTrue(app.navigationBars["Weekend"].waitForExistence(timeout: 10))
+        let addBook = app.buttons["shelves.addBook"]
+        XCTAssertTrue(addBook.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["shelves.refresh"].exists)
+        let toolbar = XCTAttachment(screenshot: app.screenshot())
+        toolbar.name = "empty-shelf-toolbar"
+        toolbar.lifetime = .keepAlways
+        add(toolbar)
+        addBook.tap()
+        let book = app.buttons["work.pride-and-prejudice"]
+        XCTAssertTrue(book.waitForExistence(timeout: 10))
+        book.tap()
+        XCTAssertTrue(app.buttons["panel.close"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(book.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Weekend"].exists)
+        XCTAssertFalse(app.scrollViews["work.detail.screen"].exists)
+    }
+
     func testCollectionMemberSelectionKeepsDraftWhenClosingOnlyTheChild() {
         let app = openFixtureShelves()
         XCTAssertTrue(app.buttons["shelf.row.to-read"].waitForExistence(timeout: 10))
@@ -101,6 +132,8 @@ final class ShelfCatalogUITests: XCTestCase {
         XCTAssertEqual(description.label, "Description")
         name.tap()
         name.typeText("Weekend")
+        // XCTest switches input methods while typing and the sheet moves with the keyboard.
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         let choose = app.buttons["shelves.members.open"]
         choose.tap()
         let shelf = app.buttons["shelves.member.to-read"]
@@ -108,7 +141,7 @@ final class ShelfCatalogUITests: XCTestCase {
         XCTAssertFalse(app.buttons["shelves.member.plan"].exists)
         shelf.tap()
         app.buttons["shelves.member.reading"].tap()
-        app.buttons["panel.back"].firstMatch.tap()
+        app.buttons["panel.close"].firstMatch.tap()
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         XCTAssertEqual(name.value as? String, "Weekend")
         choose.tap()

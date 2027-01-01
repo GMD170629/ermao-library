@@ -97,7 +97,7 @@ struct SettingsAvatarUpload: Equatable, Sendable {
     let mimeType: SettingsAvatarMimeType
 }
 
-struct SettingsAvatarContent: Equatable, Sendable {
+struct SettingsAvatarContent: Codable, Equatable, Sendable {
     let data: Data
     let contentType: String?
     let etag: String?

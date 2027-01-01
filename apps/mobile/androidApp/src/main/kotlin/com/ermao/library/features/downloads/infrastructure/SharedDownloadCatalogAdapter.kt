@@ -27,7 +27,7 @@ class SharedDownloadCatalogAdapter(
     override suspend fun listArtifacts(namespace: DownloadNamespace): List<CompletedDownloadArtifact> =
         catalog.records(namespace.toAndroid()).mapNotNull { record ->
             record.takeIf(AndroidDownloadRecord::isReadable)
-                ?.takeIf { files.hasLocalArtifact(it.localReference, it.expectedBytes) }
+                ?.takeIf { files.hasLocalArtifact(it) }
                 ?.toArtifact()
         }
 
@@ -45,7 +45,7 @@ class SharedDownloadCatalogAdapter(
     override suspend fun listTasks(namespace: DownloadNamespace): List<DownloadTask> =
         catalog.records(namespace.toAndroid()).map { record ->
             if (record.status == AndroidDownloadStatus.Completed &&
-                (!record.verified || !files.hasLocalArtifact(record.localReference, record.expectedBytes))
+                (!record.verified || !files.hasLocalArtifact(record))
             ) {
                 record.copy(status = AndroidDownloadStatus.FailedTerminal, verified = false,
                     errorCode = "DOWNLOAD_LOCAL_FILE_INVALID").toTask()
@@ -139,6 +139,8 @@ private fun AndroidDownloadRecord.descriptor() = DownloadDescriptor(
                 member.expectedBytes,
                 member.sourceModifiedAtMillis,
             ),
+            trackTitle = member.trackTitle,
+            durationMillis = member.durationMillis,
         )
     },
 )
@@ -179,6 +181,8 @@ private fun DownloadTask.toRecord(createdAtEpochMillis: Long, updatedAtEpochMill
                 sourceMimeType = member.source.mimeType,
                 sourceModifiedAtMillis = member.source.sourceModifiedAtMillis,
                 expectedBytes = member.source.totalBytes,
+                trackTitle = member.trackTitle,
+                durationMillis = member.durationMillis,
             )
         },
         transferredBytes = transferredBytes,

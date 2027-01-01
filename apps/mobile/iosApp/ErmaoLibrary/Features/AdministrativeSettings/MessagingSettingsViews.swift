@@ -22,7 +22,7 @@ struct KindleSettingsView: View {
                 )
             }
         }
-        .appActionSheet(Text(verbatim: copy[.sendToKindle]), parent: Text("tab.me"))
+        .appActionSheet(Text(verbatim: copy[.sendToKindle]))
         .presentationDetents([.large])
         .task { await load() }
         .onDisappear { store.cancelPendingRequests() }
@@ -103,7 +103,7 @@ struct SMTPSettingsView: View {
                 )
             }
         }
-        .appActionSheet(Text(verbatim: copy[.outgoingMail]), parent: Text("tab.me"))
+        .appActionSheet(Text(verbatim: copy[.outgoingMail]))
         .presentationDetents([.large])
         .task { await load() }
         .onDisappear { store.cancelPendingRequests() }
@@ -245,10 +245,8 @@ struct KindleQueueView: View {
                     filterTab(.failed, copy[.failed], "exclamationmark.circle")
                 }
                 Button(action: load) {
-                    Label(copy[.refresh], systemImage: "arrow.clockwise")
-                        .labelStyle(.iconOnly)
-                        .font(.system(size: CGFloat(PanelMetrics.settingIconSize)))
-                        .frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget)
+                    AppToolbarIcon(symbol: "arrow.clockwise")
+                        .accessibilityLabel(Text(verbatim: copy[.refresh]))
                 }
                 .disabled(store.operationInFlight != nil)
             }
@@ -265,7 +263,7 @@ struct KindleQueueView: View {
                                  message: Text(verbatim: copy[.deleteKindleMessage]),
                                  confirm: Text(verbatim: copy[.delete])) { delete(task) }
         }
-        .appActionSheet(Text(verbatim: copy[.kindleQueueTitle]), parent: Text("tab.me"))
+        .appActionSheet(Text(verbatim: copy[.kindleQueueTitle]))
         .presentationDetents([.large])
         .task { await loadAsync() }
         .onDisappear { store.cancelPendingRequests() }

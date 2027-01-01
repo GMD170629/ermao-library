@@ -486,6 +486,59 @@ final class AudioPlaybackRuntimeStateMachineTests: XCTestCase {
         )
     }
 
+    func testOtherDeviceAudioNoticeOnlySeeksOnExplicitAction() async throws {
+        let context = makeAudioTestContext()
+        let envelope = makeAudioEnvelope(resourceID: "resource-a", context: context)
+        let progress = RuntimeRemoteProgressAdapter()
+        let engine = RuntimeFakeAudioEngine()
+        let runtime = makeRuntime(
+            gateway: RuntimeFakeBootstrapGateway(envelopes: ["resource-a": envelope]),
+            progress: progress, engine: engine, system: RuntimeFakeSystemMedia()
+        )
+        runtime.sessionDidChange(isAuthenticated: true, session: context)
+        runtime.launch(AudioLaunchIntent(resourceID: "resource-a", autoplay: false), namespace: context.namespaceKey)
+        try await waitUntil { engine.pendingSourceID != nil }
+        let source = try XCTUnwrap(engine.pendingSourceID)
+        engine.emit(.prepared(sourceID: source, durationMillis: 60_000))
+        engine.confirmCommit()
+        try await waitUntil { progress.committedResourceIDs == ["resource-a"] }
+        let report = ErmaoShared.ReaderPositionReport(
+            locator: try ErmaoShared.PublicKt.createReaderOpaqueLocator(
+                payloadJson: #"{"href":"track.m4a","locations":{"position":1,"time":30}}"#
+            ),
+            presentation: ErmaoShared.ReaderPositionPresentation(
+                displayPercent: 50, totalProgression: 0.5, currentHref: "track.m4a", chapter: nil, page: nil,
+                playback: ErmaoShared.ReaderPlaybackPresentation(
+                    positionMillis: 30_000, durationMillis: KotlinLong(longLong: 60_000)
+                )
+            )
+        )
+        func notify(_ resource: String) {
+            progress.remoteSnapshotHandler?(ErmaoShared.ReaderProgressSnapshotV5(
+                resourceId: resource, clientId: "other-device", revision: 2,
+                mutationId: "58a3ac3c-52d0-41ed-9c85-0524b532f25b",
+                capturedAtEpochMillis: 100, receivedAtEpochMillis: 200, position: report
+            ))
+        }
+        notify("previous-book")
+        XCTAssertNil(runtime.remoteProgressSnapshot)
+        notify("resource-a")
+        XCTAssertNotNil(runtime.remoteProgressSnapshot)
+        runtime.dismissRemoteProgress()
+        XCTAssertNil(runtime.remoteProgressSnapshot)
+        XCTAssertTrue(engine.seeks.isEmpty)
+        notify("resource-a")
+        runtime.seekAbsolute(to: 12_000)
+        try await waitUntil { progress.saved.contains { $0.positionMillis == 12_000 } }
+        XCTAssertEqual(engine.seeks, [12_000])
+        notify("resource-a")
+        runtime.goToRemoteProgress()
+        try await waitUntil { progress.accepted }
+        XCTAssertEqual(engine.seeks, [12_000, 30_000])
+        XCTAssertNil(runtime.remoteProgressSnapshot)
+        runtime.stopAndClear()
+    }
+
     func testRestoreAndSaveUseKmpProgressSessionWithoutSwiftCoalescing() async throws {
         let context = makeAudioTestContext()
         let envelope = makeAudioEnvelope(resourceID: "resource-a", context: context)
@@ -952,7 +1005,27 @@ private final class RuntimeFakeBootstrapGateway: AudioBootstrapGateway {
 }
 
 @MainActor
-private final class RuntimeFakeProgressAdapter: AudioProgressAdapter {
+private final class RuntimeRemoteProgressAdapter: RuntimeFakeProgressAdapter, AudioRemoteProgressAdapter {
+    var remoteSnapshotHandler: ((ErmaoShared.ReaderProgressSnapshotV5?) -> Void)?
+    private(set) var accepted = false
+
+    func checkForRemoteProgress() async {}
+    func dismissRemoteProgress() { remoteSnapshotHandler?(nil) }
+
+    func remoteLocation(for snapshot: ErmaoShared.ReaderProgressSnapshotV5) async throws -> ErmaoShared.AudioReaderLocation {
+        let playback = try XCTUnwrap(snapshot.position.presentation.playback)
+        return ErmaoShared.AudioReaderLocation(
+            assetId: "asset-\(snapshot.resourceId)", chapterId: nil, positionMillis: playback.positionMillis
+        )
+    }
+
+    func acceptRemote(_ snapshot: ErmaoShared.ReaderProgressSnapshotV5) async throws {
+        accepted = true
+    }
+}
+
+@MainActor
+private class RuntimeFakeProgressAdapter: AudioProgressAdapter {
     let restored: ErmaoShared.AudioReaderLocation?
     let log: RuntimeAudioEventLog?
     let configureError: AudioAdapterError?

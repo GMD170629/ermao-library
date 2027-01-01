@@ -45,7 +45,12 @@ struct LibrarySourcesView: View {
             }
         }
         .navigationTitle(copy[.sourcesTitle]).navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(copy[.add]) { navigate(.librarySourceEditor(sourceID: nil)) } } }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { navigate(.librarySourceEditor(sourceID: nil)) } label: { AppToolbarIcon(symbol: "plus") }
+                    .accessibilityLabel(Text(verbatim: copy[.add]))
+            }
+        }
         .refreshable { await loadAsync() }.task { await loadAsync() }.onDisappear { store.cancelPendingRequests() }.administrativeNotice(store: store)
     }
     private func sourceRow(_ source: LibrarySource) -> some View {
@@ -140,7 +145,7 @@ struct LibrarySourceEditorView: View {
         }
         .navigationTitle(sourceID == nil ? copy[.add] : copy[.edit]).navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
+            ToolbarItem(placement: .topBarTrailing) {
                 AdministrativeToolbarAction(
                     title: copy[.save],
                     working: store.operationInFlight != nil,
@@ -390,7 +395,7 @@ struct ImportPreferencesView: View {
         .navigationTitle(copy[.importPreferencesTitle]).navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let preferences {
-                ToolbarItem(placement: .confirmationAction) {
+                ToolbarItem(placement: .topBarTrailing) {
                     AdministrativeToolbarAction(
                         title: copy[.save],
                         working: store.operationInFlight == "save-library-scan" || store.operationInFlight == "save-import-preferences",

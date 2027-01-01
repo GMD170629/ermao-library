@@ -1,5 +1,8 @@
 import Combine
 import Foundation
+import CryptoKit
+import OSLog
+import UIKit
 
 enum SettingsOperation: Equatable, Sendable {
     case loading
@@ -20,9 +23,76 @@ enum SettingsServerVersionState: Equatable, Sendable {
 }
 
 @MainActor
+final class SettingsAvatarCache: ObservableObject {
+    private struct Record: Codable {
+        let url: String
+        let content: SettingsAvatarContent
+    }
+
+    @Published private(set) var content: SettingsAvatarContent?
+    private(set) var url: String?
+    fileprivate var requestID: UUID?
+    private var file: URL?
+    private static let log = Logger(subsystem: "com.ermao.library", category: "avatar")
+
+    init() {}
+
+    init(server: String, user: String, directory: URL = .cachesDirectory) {
+        let scope = Data("\(server.utf8.count):\(server)\(user)".utf8)
+        let key = SHA256.hash(data: scope).map { String(format: "%02x", $0) }.joined()
+        let file = directory.appendingPathComponent("avatar-\(key).plist")
+        self.file = file
+        guard FileManager.default.fileExists(atPath: file.path) else { return }
+        do {
+            let record = try PropertyListDecoder().decode(Record.self, from: Data(contentsOf: file))
+            guard !record.content.notModified, UIImage(data: record.content.data) != nil else {
+                clear()
+                return
+            }
+            url = record.url
+            content = record.content
+        } catch {
+            Self.log.error("Avatar cache read failed: \(error)")
+            if error is DecodingError { clear() }
+        }
+    }
+
+    fileprivate func replace(with next: SettingsAvatarContent, url: String) {
+        guard next != content || self.url != url else { return }
+        self.url = url
+        content = next
+        guard let file else { return }
+        do {
+            let bytes = try PropertyListEncoder().encode(Record(url: url, content: next))
+            try bytes.write(to: file, options: [.atomic, .completeFileProtection])
+        } catch {
+            Self.log.error("Avatar cache write failed: \(error)")
+        }
+    }
+
+    func invalidate() {
+        clear()
+        file = nil
+    }
+
+    fileprivate func clear() {
+        requestID = nil
+        url = nil
+        content = nil
+        guard let file, FileManager.default.fileExists(atPath: file.path) else { return }
+        do {
+            try FileManager.default.removeItem(at: file)
+        } catch {
+            Self.log.error("Avatar cache removal failed: \(error)")
+        }
+    }
+}
+
+@MainActor
 final class SettingsViewModel: ObservableObject {
     @Published private(set) var snapshot: SettingsSnapshot
-    @Published private(set) var avatarData: Data?
+    let avatar: SettingsAvatarCache
+    var avatarData: Data? { avatar.content?.data }
     @Published private(set) var operation: SettingsOperation?
     @Published private(set) var refreshFailed = false
     @Published private(set) var alert: SettingsAlert?
@@ -31,19 +101,19 @@ final class SettingsViewModel: ObservableObject {
     private let client: any SettingsClient
     private let lifecycle: SettingsLifecycleHooks
     private let avatarProcessor: AvatarImageProcessor
-    private var avatarETag: String?
     private var hasLoaded = false
     private var loadRequestID: UUID?
-    private var avatarRequestID: UUID?
     private var serverVersionRequestID: UUID?
 
     init(
         initialSnapshot: SettingsSnapshot,
         client: any SettingsClient,
         lifecycle: SettingsLifecycleHooks,
+        avatar: SettingsAvatarCache = SettingsAvatarCache(),
         avatarProcessor: AvatarImageProcessor = AvatarImageProcessor()
     ) {
         snapshot = initialSnapshot
+        self.avatar = avatar
         self.client = client
         self.lifecycle = lifecycle
         self.avatarProcessor = avatarProcessor
@@ -230,9 +300,7 @@ final class SettingsViewModel: ObservableObject {
                 )
             }.value
             snapshot.account = try await client.uploadAvatar(upload)
-            avatarData = nil
-            avatarETag = nil
-            await loadAvatarIfPresent()
+            await loadAvatarIfPresent(force: true)
             await lifecycle.refreshSession()
             return true
         } catch let error as AvatarImageProcessingError {
@@ -254,8 +322,7 @@ final class SettingsViewModel: ObservableObject {
 
         do {
             snapshot.account = try await client.deleteAvatar()
-            avatarData = nil
-            avatarETag = nil
+            avatar.clear()
             await loadAvatarIfPresent()
             await lifecycle.refreshSession()
             return true
@@ -303,31 +370,25 @@ final class SettingsViewModel: ObservableObject {
         alert = nil
     }
 
-    private func loadAvatarIfPresent() async {
-        guard let avatarURL = snapshot.account.avatarImageURL ?? snapshot.account.avatarURL else {
-            avatarData = nil
-            avatarETag = nil
+    private func loadAvatarIfPresent(force: Bool = false) async {
+        let requestID = UUID()
+        avatar.requestID = requestID
+        guard let url = snapshot.account.avatarImageURL ?? snapshot.account.avatarURL else {
+            avatar.clear()
             return
         }
-        let requestID = UUID()
-        avatarRequestID = requestID
         do {
-            let content = try await client.loadAvatar(from: avatarURL, etag: avatarETag)
-            guard avatarRequestID == requestID else { return }
-            guard !content.notModified else { return }
-            avatarData = content.data
-            avatarETag = content.etag
-        } catch let error as SettingsClientError where error.kind == .notFound {
-            guard avatarRequestID == requestID else { return }
-            avatarData = nil
-            avatarETag = nil
-        } catch let error as SettingsClientError where error.kind == .unauthorized {
-            guard avatarRequestID == requestID else { return }
-            handle(error)
+            let etag = !force && avatar.url == url ? avatar.content?.etag : nil
+            let content = try await client.loadAvatar(from: url, etag: etag)
+            guard avatar.requestID == requestID, !Task.isCancelled, !content.notModified else { return }
+            avatar.replace(with: content, url: url)
         } catch {
-            guard avatarRequestID == requestID else { return }
-            avatarData = nil
-            avatarETag = nil
+            guard avatar.requestID == requestID, !Task.isCancelled else { return }
+            switch (error as? SettingsClientError)?.kind {
+            case .notFound: avatar.clear()
+            case .unauthorized: handle(error)
+            default: return // Keep the last image on transient failures.
+            }
         }
     }
 

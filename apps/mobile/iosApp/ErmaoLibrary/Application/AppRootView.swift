@@ -354,7 +354,8 @@ private struct AuthenticatedShellHost: View {
                     logout: {
                         try await store.logoutAwaitingCompletion(purgeNamespace: false)
                     }
-                )
+                ),
+                avatar: store.settingsAvatar
             )
         )
         if let administrativeSettingsRepository,

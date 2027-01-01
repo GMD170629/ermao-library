@@ -16,6 +16,7 @@ struct HomeView: View {
     let openWork: (String) -> Void
     let openCollection: (HomeCollectionKind) -> Void
 
+    @Environment(\.offlineArtwork) private var artwork
     @Environment(\.catalogRevision) private var catalogRevision
     @StateObject private var store: HomeStore
     @Environment(\.managementRevision) private var managementRevision
@@ -84,8 +85,12 @@ struct HomeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("common.refresh", systemImage: "arrow.clockwise") { refresh() }
-                    .labelStyle(.iconOnly)
+                Button(action: refresh) {
+                    AppToolbarIcon(symbol: artwork.offline ? "wifi.slash" : "arrow.clockwise")
+                }
+                .accessibilityLabel(artwork.offline ? Text("offline_banner") : Text("common.refresh"))
+                .accessibilityHint(artwork.offline ? Text("offline_reconnect") : Text(""))
+                .accessibilityIdentifier("home.refresh")
             }
         }
         .appCanvas()

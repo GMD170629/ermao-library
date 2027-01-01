@@ -67,6 +67,23 @@ final class ShelfCatalogTests: XCTestCase {
         XCTAssertEqual(store.creation, .failed)
     }
 
+    func testOnlyStandardShelfDetailsAcceptBookAdditions() async throws {
+        let client = FakeShelfCatalogClient()
+        let shelf = makeStore(client, id: "s")
+        await shelf.loadIfNeeded()
+        try await shelf.addBook("new")
+        let collection = makeStore(client, id: "collection")
+        await collection.loadIfNeeded()
+        do {
+            try await collection.addBook("new")
+            XCTFail("A collection contains shelves, not books")
+        } catch let error as ContentClientError {
+            XCTAssertEqual(error, .inaccessible)
+        }
+        let added = await client.added
+        XCTAssertEqual(added, ["s:new"])
+    }
+
     func testReturningFromAShelfEditRefreshesRetainedPagesOnlyOnce() async {
         let client = FakeShelfCatalogClient()
         let store = makeStore(client, id: "s")
@@ -175,6 +192,11 @@ private actor FakeShelfCatalogClient: ShelfCatalogClient {
     }
     private(set) var requests: [Request] = []
     private(set) var catalogCalls = 0
+    private(set) var added: [String] = []
+    func addBook(context: ContentRequestContext, shelfID: String, bookID: String) throws {
+        if let failure { throw failure }
+        added.append("\(shelfID):\(bookID)")
+    }
     private(set) var created: [ShelfCreateDraft] = []
     private var failure: ContentClientError?
     func setFailure(_ value: ContentClientError?) { failure = value }

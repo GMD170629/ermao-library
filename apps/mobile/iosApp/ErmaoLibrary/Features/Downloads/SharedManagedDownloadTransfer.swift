@@ -206,15 +206,16 @@ private final class IosDownloadFileSink: NSObject, DownloadByteSink, DownloadBun
     }
     func beginBundle(request: DownloadBundleSinkRequest) async throws -> DownloadBundleByteSinkSession {
         let record = try await catalog.record(taskID: request.taskId)
-        guard record.effectiveArtifactKind == .originalPageSet, request.resourceId == record.resourceID,
+        let audio = request.artifactKind == .audiotrackset
+        guard request.artifactKind == record.effectiveArtifactKind.shared, request.resourceId == record.resourceID,
               request.artifactId == record.assetID, record.expectedBytes == request.expectedTotalBytes,
               request.memberCount > 0,
-              Int64(request.memberCount) <= ErmaoShared.PublicKt.readerSafetyComicPageMaxCount(),
-              request.expectedTotalBytes <= ErmaoShared.PublicKt.readerSafetyComicExpandedMaxBytes() else {
+              audio || Int64(request.memberCount) <= ErmaoShared.PublicKt.readerSafetyComicPageMaxCount(),
+              audio || request.expectedTotalBytes <= ErmaoShared.PublicKt.readerSafetyComicExpandedMaxBytes() else {
             throw ManagedDownloadTransferError.invalidResponse
         }
         let destination = try await repository.destination(for: record)
-        return try SharedPageSetSinkSession(request: request, stagingDirectory: destination.partialFileURL) { [repository] bytes in
+        return try SharedBundleSinkSession(request: request, stagingDirectory: destination.partialFileURL) { [repository] bytes in
             try await repository.publishFile(record: record, destination: destination, verifiedBytes: bytes)
         }
     }
@@ -272,7 +273,7 @@ private struct SharedPageSetMember: Codable {
     let fileName: String
 }
 
-private final class SharedPageSetSinkSession: NSObject, DownloadBundleByteSinkSession, @unchecked Sendable {
+private final class SharedBundleSinkSession: NSObject, DownloadBundleByteSinkSession, @unchecked Sendable {
     private let request: DownloadBundleSinkRequest
     private let stagingDirectory: URL
     private let lock = NSLock()
@@ -297,11 +298,11 @@ private final class SharedPageSetSinkSession: NSObject, DownloadBundleByteSinkSe
         guard index >= 0, index < Int(self.request.memberCount),
               !request.assetId.isEmpty,
               request.expectedBytes > 0,
-              request.expectedBytes <= ErmaoShared.PublicKt.readerSafetyComicPageMaxBytes()
+              self.request.artifactKind == .audiotrackset || request.expectedBytes <= ErmaoShared.PublicKt.readerSafetyComicPageMaxBytes()
         else { throw ManagedDownloadTransferError.invalidResponse }
         let duplicate = lock.withLock { committedMembers[index] != nil || closed }
         guard !duplicate else { throw ManagedDownloadTransferError.invalidResponse }
-        let fileName = String(format: "%06d-%@.%@", index, stableMemberName(request.assetId), try extensionForMime(request.mimeType))
+        let fileName = self.request.artifactKind == .audiotrackset ? request.audioFileName : String(format: "%06d-%@.%@", index, stableMemberName(request.assetId), try extensionForMime(request.mimeType))
         let partURL = stagingDirectory.appendingPathComponent(".\(fileName).part")
         let finalURL = stagingDirectory.appendingPathComponent(fileName)
         return try SharedPartialFileSession(fileURL: partURL, resumeFromBytes: 0) { [weak self] bytes in
@@ -335,9 +336,14 @@ private final class SharedPageSetSinkSession: NSObject, DownloadBundleByteSinkSe
             for member in ordered {
                 let fileURL = stagingDirectory.appendingPathComponent(member.fileName)
                 guard fileSize(fileURL) == member.sizeBytes,
-                      detectImageMime(fileURL) != nil else {
+                      request.artifactKind == .audiotrackset || detectImageMime(fileURL) != nil else {
                     throw ManagedDownloadTransferError.invalidResponse
                 }
+            }
+            // The catalog already holds the ordered audio members and their deterministic file names.
+            if request.artifactKind == .audiotrackset {
+                closed = true
+                return
             }
             let manifest = SharedPageSetManifest(
                 contractVersion: 4,

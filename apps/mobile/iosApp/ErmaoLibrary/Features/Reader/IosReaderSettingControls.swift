@@ -179,7 +179,6 @@ struct ReaderSettingPicker: View {
     let title: LocalizedStringKey
     let symbol: String
     let palette: ReaderPalette
-    let parent: LocalizedStringKey
     let selected: String
     let options: [ReaderSettingChoice]
     let compact: Bool
@@ -219,7 +218,7 @@ struct ReaderSettingPicker: View {
                     }
                 }
             }
-            .readerActionSheet(title, parent: parent, palette: palette)
+            .readerActionSheet(title, palette: palette)
             .presentationDetents([.medium, .large])
         }
     }

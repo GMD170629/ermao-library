@@ -85,7 +85,7 @@ struct OPDSSettingsView: View {
         }
         .interactiveDismissDisabled(finishingAddress)
         .background(PanelDismissGuard(blocked: finishingAddress, onAttempt: requestClose))
-        .appActionSheet(Text(verbatim: copy[.opds]), parent: Text("tab.me"), onClose: requestClose)
+        .appActionSheet(Text(verbatim: copy[.opds]), onClose: requestClose)
         .presentationDetents([.large])
         .task { if editor == nil { await loadAsync() } }
         .onDisappear {
@@ -194,7 +194,7 @@ struct WorkDetailOrderView: View {
             }.administrativeNotice(store: store)
         }.navigationTitle(copy[.workOrderTitle]).navigationBarTitleDisplayMode(.inline).task { await loadAsync() }.onDisappear { store.cancelPendingRequests() }
         .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
+            ToolbarItem(placement: .topBarTrailing) {
                 AdministrativeToolbarAction(
                     title: copy[.saveOrder],
                     working: store.operationInFlight == "save-work-order",
@@ -240,10 +240,8 @@ struct SystemLogsView: View {
             HStack(spacing: .space1) {
                 PanelSearchField(prompt: Text(verbatim: copy[.searchLogs]), text: $filter.query, submit: load)
                 Button { levelsShown = true } label: {
-                    Label("settings.logs.levels", systemImage: "line.3.horizontal.decrease.circle")
-                        .labelStyle(.iconOnly)
-                        .font(.system(size: CGFloat(PanelMetrics.settingIconSize)))
-                        .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                    AppToolbarIcon(symbol: "line.3.horizontal.decrease.circle")
+                        .accessibilityLabel(Text("settings.logs.levels"))
                 }
             }
             .padding(.horizontal, .space2).padding(.top, .space1)
@@ -291,7 +289,7 @@ struct SystemLogsView: View {
             }
         }
         .sheet(isPresented: $manageShown) { manageSheet }
-        .appActionSheet(Text(verbatim: copy[.logsTitle]), parent: Text("tab.me"))
+        .appActionSheet(Text(verbatim: copy[.logsTitle]))
         .presentationDetents([.large])
         .task { if case .idle = state { await loadAll() } }
         .onDisappear { if !manageShown && !levelsShown { store.cancelPendingRequests() } }
@@ -456,7 +454,7 @@ struct AdministrativeAboutView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .appActionSheet(Text(verbatim: copy[.aboutTitle]), parent: Text("tab.me"))
+        .appActionSheet(Text(verbatim: copy[.aboutTitle]))
         .presentationDetents([.large])
         .task { await loadAsync() }
         .onDisappear { store.cancelPendingRequests() }

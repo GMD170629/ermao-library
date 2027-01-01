@@ -147,7 +147,7 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun LibraryResults(
+internal fun LibraryResults(
     state: LibraryUiState,
     repository: ContentRepository,
     context: ContentRequestContext,

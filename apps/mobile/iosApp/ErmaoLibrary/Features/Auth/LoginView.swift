@@ -115,9 +115,7 @@ struct LoginView: View {
         HStack(spacing: 0) {
             if canCancel {
                 Button { store.cancelServerSelection() } label: {
-                    Image(systemName: "chevron.backward")
-                        .frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget)
-                        .contentShape(Rectangle())
+                    AppToolbarIcon(symbol: "chevron.backward")
                 }
                 .accessibilityLabel(Text("common.cancel"))
                 .accessibilityIdentifier("login-entry-close")
@@ -138,10 +136,7 @@ struct LoginView: View {
                         .accessibilityIdentifier("login-delete-server")
                     }
                 } label: {
-                    Image(systemName: "gearshape")
-                        .appTextStyle(.sectionTitle)
-                        .frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget)
-                        .contentShape(Rectangle())
+                    AppToolbarIcon(symbol: "gearshape")
                 }
                 .accessibilityLabel(Text("mobile_manage_servers"))
                 .accessibilityIdentifier("login-servers")
@@ -437,8 +432,9 @@ private struct ServerSwitcherSheet: View {
             .navigationTitle("server.switch.sheet.title")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("common.done") { isPresented = false }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { isPresented = false } label: { AppToolbarIcon(symbol: "checkmark") }
+                        .accessibilityLabel(Text("common.done"))
                 }
             }
         }

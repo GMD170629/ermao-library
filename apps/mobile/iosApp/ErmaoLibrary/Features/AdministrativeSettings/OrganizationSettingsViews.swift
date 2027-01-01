@@ -35,8 +35,9 @@ struct OrganizeQueueView: View {
                     Button(copy[.categoryGovernanceTitle]) { navigate(.categoryGovernance) }
                     Button(copy[.metadataProviders]) { navigate(.metadataProviders) }
                 } label: {
-                    Image(systemName: "ellipsis")
+                    AppToolbarIcon(symbol: "ellipsis")
                 }
+                .accessibilityLabel(Text("common.more"))
             }
         }
         .task { await loadAsync() }.onDisappear { store.cancelPendingRequests() }.administrativeNotice(store: store)
@@ -156,7 +157,7 @@ struct RecognitionPolicyView: View {
         }.navigationTitle(copy[.recognitionPolicyTitle]).navigationBarTitleDisplayMode(.inline).task { await loadAsync() }.onDisappear { store.cancelPendingRequests() }
         .toolbar {
             if let policy {
-                ToolbarItem(placement: .confirmationAction) {
+                ToolbarItem(placement: .topBarTrailing) {
                     AdministrativeToolbarAction(
                         title: copy[.save],
                         working: store.operationInFlight == "save-recognition-policy"
@@ -283,8 +284,14 @@ struct CategoryGovernanceView: View {
             .navigationTitle(copy[.mergeCategoriesTitle])
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(copy[.cancel]) { mergeShown = false } }
-                ToolbarItem(placement: .confirmationAction) { Button(copy[.confirmMerge], action: merge).disabled(targetID == nil) }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { mergeShown = false } label: { AppToolbarIcon(symbol: "xmark") }
+                        .accessibilityLabel(Text(verbatim: copy[.cancel]))
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { merge() } label: { AppToolbarIcon(symbol: "checkmark") }
+                        .accessibilityLabel(Text(verbatim: copy[.confirmMerge])).disabled(targetID == nil)
+                }
             }
         }
         .environment(\.administrativeCopy, copy)
@@ -301,8 +308,14 @@ struct CategoryGovernanceView: View {
             .navigationTitle(copy[.renameCategory])
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(copy[.cancel]) { renameCategory = nil } }
-                ToolbarItem(placement: .confirmationAction) { Button(copy[.confirmRename]) { rename(category) }.disabled(renamedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { renameCategory = nil } label: { AppToolbarIcon(symbol: "xmark") }
+                        .accessibilityLabel(Text(verbatim: copy[.cancel]))
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { rename(category) } label: { AppToolbarIcon(symbol: "checkmark") }
+                        .accessibilityLabel(Text(verbatim: copy[.confirmRename])).disabled(renamedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
             }
         }
         .environment(\.administrativeCopy, copy)

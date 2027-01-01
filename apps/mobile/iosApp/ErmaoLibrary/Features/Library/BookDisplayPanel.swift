@@ -47,25 +47,14 @@ struct BookDisplayButton: View {
     let applyStatus: (LibraryReadingStatus?) -> Void
     var isShelf = false
     var downloadedOnly: Binding<Bool>? = nil
-    @Environment(\.appTheme) private var theme
     @State private var presented = false
     @AccessibilityFocusState private var focused: Bool
 
     var body: some View {
         Button { presented = true } label: {
-            Label {
-                Text("books.display").appTextStyle(.callout)
-            } icon: {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: CGFloat(PanelMetrics.settingIconSize)))
-            }
-            .labelStyle(.titleAndIcon)
-            .foregroundStyle(theme.actionAccent)
-            .padding(.horizontal, .space1Half)
-            .frame(minHeight: CGFloat(PanelMetrics.settingSegmentHeight))
-            .background(theme.accentSoft, in: RoundedRectangle(cornerRadius: .space1Half))
-            .frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget)
+            AppToolbarIcon(symbol: "slider.horizontal.3")
         }
+        .accessibilityLabel(Text("books.display"))
         .accessibilityIdentifier(isShelf ? "shelves.display" : "library.more")
         .accessibilityFocused($focused)
         .sheet(isPresented: $presented, onDismiss: { focused = true }) {
@@ -128,7 +117,7 @@ private struct BookDisplayPanel: View {
             }
         }
         .sheet(isPresented: $sorting, onDismiss: { focusedRow = .sort }) {
-            CompactActionSheet(title: Text("library.sort.section"), parent: Text("books.display.title")) {
+            CompactActionSheet(title: Text("library.sort.section")) {
                 PanelGroup {
                     if isShelf {
                         sortOption(nil)
@@ -189,7 +178,7 @@ private struct ReadingStatusPanel: View {
     }
 
     var body: some View {
-        CompactActionSheet(title: Text("library.filter.reading.section"), parent: Text("books.display.title")) {
+        CompactActionSheet(title: Text("library.filter.reading.section")) {
             PanelGroup {
                 option(nil)
                 Divider()

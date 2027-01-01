@@ -178,6 +178,38 @@ class KtorDownloadsGatewayTest {
     }
 
     @Test
+    fun audioDirectoryTransfersOrderedTracksAndPersistsLocalPlaylist() = runBlocking {
+        val resource = """{"ok":true,"data":{"resource":{"id":"resource","bookId":"book","sourceNodeId":"node",
+            "title":"Radio","format":"audiobook_dir","readerType":"audio","assets":[
+            {"id":"b","title":"Last","resourceId":"resource","role":"TRACK","sourceFormat":"audiobook_dir",
+            "mimeType":"audio/mp4","sizeBytes":4,"durationMs":2500,"sortOrder":2,"url":"/api/assets/b"},
+            {"id":"a","title":"First","resourceId":"resource","role":"TRACK","sourceFormat":"audiobook_dir",
+            "mimeType":"audio/mpeg","sizeBytes":3,"durationMs":1200,"sortOrder":1,"url":"/api/assets/a"}]}}}"""
+        val gateway = gateway { request ->
+            when (request.url.encodedPath) {
+                "/base/api/resources/resource" -> respond(resource, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                "/base/api/assets/a" -> respond("abc", HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, "3"))
+                "/base/api/assets/b" -> respond("defg", HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, "4"))
+                else -> respondError(HttpStatusCode.NotFound)
+            }
+        }
+        val descriptor = assertIs<DownloadBootstrapResult.Success>(gateway.load(context, "resource")).bootstrap.descriptor
+        val sink = RecordingBundleSink(DownloadArtifactKind.AudioTrackSet)
+        val result = gateway.transfer(context, DownloadTransferRequest("audio", descriptor), sink)
+        assertEquals(7L, assertIs<DownloadTransferResult.Success>(result).transfer.verifiedBytes)
+        assertEquals(listOf("a", "b"), sink.members.map { it.first.assetId })
+        assertEquals(1, sink.commitCount)
+        val task = com.ermao.library.shared.modules.downloads.DownloadTask("task", descriptor)
+        val restored = DownloadCatalogCodec.decode(DownloadCatalogCodec.encode(task))
+        val audio = com.ermao.library.shared.modules.audio.LocalAudioPublicationFactory().fromDownload(
+            com.ermao.library.shared.modules.reader.ReaderSyncNamespace("server", "user", 1), restored.descriptor, 0,
+        )
+        assertEquals(listOf("First", "Last"), audio.assets.map { it.title })
+        assertEquals(3700L, audio.resource.durationMillis)
+        assertEquals(listOf("track-0.mp3", "track-1.m4a"), restored.descriptor.members.map { it.audioFileName })
+    }
+
+    @Test
     fun imageDirectoryTransfersEveryOriginalPageBeforeAtomicallyCommittingBundle() = runBlocking {
         val firstAsset = """{"id":"page-a","title":"Page 1","resourceId":"resource","sourceNodeId":"node","role":"PAGE","sourceFormat":"image_dir","mimeType":"image/png","sizeBytes":3,"sortOrder":0,"url":"/api/assets/page-a"}"""
         val secondAsset = """{"id":"page-b","title":"Page 2","resourceId":"resource","sourceNodeId":"node","role":"PAGE","sourceFormat":"image_dir","mimeType":"image/jpeg","sizeBytes":4,"sortOrder":1,"url":"/api/assets/page-b"}"""
@@ -449,7 +481,7 @@ class KtorDownloadsGatewayTest {
         }
     }
 
-    private class RecordingBundleSink : DownloadByteSink, DownloadBundleByteSink {
+    private class RecordingBundleSink(val expectedKind: DownloadArtifactKind = DownloadArtifactKind.OriginalPageSet) : DownloadByteSink, DownloadBundleByteSink {
         val members = mutableListOf<Pair<DownloadBundleMemberSinkRequest, ByteArray>>()
         var commitCount = 0
         var abortCount = 0
@@ -458,7 +490,7 @@ class KtorDownloadsGatewayTest {
             error("A page-set transfer must begin a bundle")
 
         override suspend fun beginBundle(request: DownloadBundleSinkRequest): DownloadBundleByteSinkSession {
-            assertEquals(DownloadArtifactKind.OriginalPageSet, request.artifactKind)
+            assertEquals(expectedKind, request.artifactKind)
             assertEquals(2, request.memberCount)
             assertEquals(7, request.expectedTotalBytes)
             return BundleSession()

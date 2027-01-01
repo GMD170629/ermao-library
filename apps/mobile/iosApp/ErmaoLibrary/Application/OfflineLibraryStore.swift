@@ -36,17 +36,9 @@ final class OfflineLibraryStore: ObservableObject {
     @Published private(set) var snapshot: ErmaoShared.OfflineLibraryState?
     var offline: Bool { snapshot?.offline == true }
     var downloadMode: ErmaoShared.OfflineDownloadMode { snapshot?.downloadMode ?? .ondemand }
-    var syncFailed: Bool { snapshot?.server == .syncfailed }
-    var progressFailed: Bool { snapshot?.progressFailed == true }
-    var conflict: ErmaoShared.OfflinePositionConflict? { snapshot?.positionConflict }
-    var notice: LocalizedStringKey {
-        if pendingMemberships > 0 { return "offline_shelves_waiting" }
-        return offline ? "offline_banner" : "offline_sync_problem"
-    }
     var revision: Int64 { snapshot?.revision ?? 0 }
     var shelfOptionsRevision: Int64 { snapshot?.shelfOptionsRevision ?? 0 }
     @Published private(set) var sessionChange = 0
-    var pendingMemberships: Int { Int(snapshot?.pendingMemberships ?? 0) }
     private var observation: (any ErmaoShared.Observation)?
     private var sessionInvalid = false
     private var bindingID = UUID()
@@ -96,13 +88,8 @@ final class OfflineLibraryStore: ObservableObject {
     var audioActive = false { didSet { library?.mediaActive(active: readerPresented || audioActive) } }
 
     func foreground(_ active: Bool) { library?.foreground(started: active) }
-    func refresh() { library?.refresh() }
     func syncNow() { library?.syncNow() }
     func downloadsChanged() { library?.localChanged() }
-
-    func resolve(_ item: ErmaoShared.OfflinePositionConflict, local: Bool) async throws {
-        try await library?.resolvePosition(conflict: item, keepLocal: local)
-    }
 }
 
 private final class IosShelfTransfers: NSObject, ErmaoShared.ShelfDownloadTarget, @unchecked Sendable {
@@ -149,68 +136,5 @@ extension EnvironmentValues {
     var catalogRevision: Int64 {
         get { self[CatalogRevisionKey.self] }
         set { self[CatalogRevisionKey.self] = newValue }
-    }
-}
-
-
-struct OfflineReadingNotice: View {
-    @ObservedObject var store: OfflineLibraryStore
-    @Environment(\.appTheme) private var theme
-    @Environment(\.locale) private var locale
-    @State private var presented = false
-    @State private var saving = false
-    @State private var failed = false
-
-    var body: some View {
-        Button {
-            if store.conflict == nil {
-                store.refresh()
-            } else {
-                failed = false
-                presented = true
-            }
-        } label: {
-            Text(LocalizedStringKey(store.conflict == nil ? "offline_position_delayed" : "offline_position_diff"))
-                .appTextStyle(.label).foregroundStyle(theme.actionAccent)
-                .frame(maxWidth: .infinity, minHeight: .iosMinimumTouchTarget)
-        }
-        .accessibilityIdentifier("offline-positions")
-        .sheet(isPresented: $presented) {
-            if let conflict = store.conflict {
-                CompactActionSheet(title: Text("offline_position_choose")) {
-                    Text(verbatim: conflict.title).appTextStyle(.callout).fontWeight(.semibold)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    PanelGroup {
-                        SettingsNavigationRow(
-                            "offline_position_local", status: conflict.local, systemImage: "iphone"
-                        ) { choose(conflict, local: true) }
-                        Divider()
-                        SettingsNavigationRow(
-                            "offline_position_remote",
-                            status: conflict.other ?? localizedAppString("offline_position_start", locale: locale),
-                            systemImage: "icloud"
-                        ) { choose(conflict, local: false) }
-                    }.disabled(saving)
-                    Text(LocalizedStringKey(failed ? "offline_choice_failed" : "offline_position_explain"))
-                        .appTextStyle(.label).foregroundStyle(theme.textSecondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-        }
-        .onChange(of: store.conflict == nil) { _, cleared in if cleared { presented = false } }
-    }
-
-    private func choose(_ item: ErmaoShared.OfflinePositionConflict, local: Bool) {
-        guard !saving else { return }
-        saving = true
-        Task { @MainActor in
-            defer { saving = false }
-            do {
-                try await store.resolve(item, local: local)
-                presented = false
-            } catch {
-                failed = true
-            }
-        }
     }
 }

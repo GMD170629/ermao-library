@@ -131,29 +131,6 @@ class ReaderPositionSyncCoordinator(
         }
     }
 
-    private suspend fun submit(
-        target: ReaderProgressSyncTarget, state: ReaderPositionDurableState,
-    ): ReaderPositionPushResult {
-        val pending = requireNotNull(state.pending)
-        val upload = ReaderPositionUpload(target, pending, state.confirmedRevision, state.confirmedMutationId)
-        val result = server.push(upload)
-        if (result !is ReaderPositionPushResult.Rejected || result.failureCode != POSITION_CHANGED) return result
-
-        // Lost acknowledgement or capture while the previous request was in flight. Only the same
-        // device may rebase automatically, and the second PUT still checks what we just observed.
-        val current = server.load(target, null) as? ReaderPositionQueryResult.Current
-            ?: return ReaderPositionPushResult.RetryableFailure(POSITION_CHANGED)
-        val remote = current.snapshot ?: return result
-        if (remote.clientId != pending.clientId) {
-            observeRemotePosition(remote, pending.clientId)
-            return result
-        }
-        if (stateStore.loadPositionSyncState().pending?.mutationId != pending.mutationId) {
-            return ReaderPositionPushResult.RetryableFailure(POSITION_CHANGED)
-        }
-        return server.push(upload.copy(expectedRevision = remote.revision, expectedMutationId = remote.mutationId))
-    }
-
     private suspend fun drain(target: ReaderProgressSyncTarget) {
         val ownedWorker = checkNotNull(currentCoroutineContext()[Job])
         try {
@@ -166,7 +143,7 @@ class ReaderPositionSyncCoordinator(
                     continue
                 }
                 val result = try {
-                    submit(target, state)
+                    server.push(ReaderPositionUpload(target, next))
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Throwable) {
@@ -187,9 +164,6 @@ class ReaderPositionSyncCoordinator(
                         } else {
                             baselineRevision = maxOf(baselineRevision, response.acceptedRevision)
                             stateStore.acknowledgePosition(response.acceptedMutationId, response)
-                            if (response.currentSnapshot.revision > response.acceptedRevision) {
-                                observeRemotePosition(response.currentSnapshot, next.clientId)
-                            }
                         }
                     }
                     is ReaderPositionPushResult.RetryableFailure -> {

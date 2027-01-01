@@ -138,7 +138,8 @@ private struct OfflineStorageView: View {
         .overlay { if busy { ProgressView() } }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { revision += 1 } label: { Label("common.refresh", systemImage: "arrow.clockwise") }
+                Button { revision += 1 } label: { AppToolbarIcon(symbol: "arrow.clockwise") }
+                    .accessibilityLabel(Text("common.refresh"))
                     .disabled(busy)
             }
         }

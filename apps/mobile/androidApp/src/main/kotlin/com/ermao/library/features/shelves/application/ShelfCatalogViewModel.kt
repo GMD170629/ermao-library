@@ -17,6 +17,7 @@ import com.ermao.library.shared.modules.shelf.ShelfCatalogScope
 import com.ermao.library.shared.modules.shelf.ShelfError
 import com.ermao.library.shared.modules.shelf.ShelfErrorKind
 import com.ermao.library.shared.modules.shelf.ShelfKind
+import com.ermao.library.shared.modules.shelf.ShelfRepository
 import com.ermao.library.shared.modules.shelf.ShelfRequestContext
 import com.ermao.library.shared.modules.shelf.catalogEntries
 import com.ermao.library.shared.modules.shelf.domain.ShelfResult
@@ -195,14 +196,26 @@ class ShelfCatalogViewModel(
     }
 
     fun create(input: CreateShelfInput, onCreated: (String) -> Unit) {
+        save({ repository.createShelf(context, input) }) { id ->
+            refresh()
+            onCreated(id)
+        }
+    }
+
+    fun addBook(memberships: ShelfRepository, bookId: String, onAdded: () -> Unit) {
+        val id = shelfId ?: return
+        if ((state.value.content as? ShelfLoadState.Ready)?.detail?.shelf?.kind != ShelfKind.Static) return
+        save({ memberships.addBook(context, id, bookId) }) { onAdded() }
+    }
+
+    private fun <T> save(operation: suspend () -> ShelfResult<T>, onSaved: (T) -> Unit) {
         if (mutableState.value.saveState == ShelfSaveState.Saving) return
         mutableState.update { it.copy(saveState = ShelfSaveState.Saving) }
         viewModelScope.launch {
-            when (val result = repository.createShelf(context, input)) {
+            when (val result = operation()) {
                 is ShelfResult.Content -> {
                     mutableState.update { it.copy(saveState = ShelfSaveState.Idle) }
-                    refresh()
-                    onCreated(result.value)
+                    onSaved(result.value)
                 }
                 is ShelfResult.Failure -> {
                     mutableState.update { it.copy(saveState = ShelfSaveState.Failed(result.error)) }

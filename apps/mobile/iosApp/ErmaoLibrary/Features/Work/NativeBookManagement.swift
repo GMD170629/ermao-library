@@ -917,15 +917,17 @@ private struct NativeManagementSheet: View {
             )
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("common.cancel") {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
                         if session.isDirty { discard = true } else { store.close() }
-                    }
+                    } label: { AppToolbarIcon(symbol: "xmark") }
+                    .accessibilityLabel(Text("common.cancel"))
                     .disabled(store.running)
                 }
                 if state.phase.name == "Editing" {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("management.save") { store.run { try await session.save() } }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { store.run { try await session.save() } } label: { AppToolbarIcon(symbol: "checkmark") }
+                            .accessibilityLabel(Text("management.save"))
                             .disabled(store.running)
                     }
                 }

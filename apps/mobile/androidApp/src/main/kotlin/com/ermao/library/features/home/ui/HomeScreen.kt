@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
@@ -58,6 +59,7 @@ import com.ermao.library.ui.components.WarmPageLoadingState
 import com.ermao.library.ui.components.WarmPagePrimaryAction
 import com.ermao.library.ui.components.WarmPageScaffold
 import com.ermao.library.ui.components.WarmPageSectionHeader
+import com.ermao.library.ui.components.WarmPageTopBarAction
 import com.ermao.library.ui.components.WarmPageTopBarRole
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import java.text.NumberFormat
@@ -79,12 +81,16 @@ fun HomeScreen(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
     lastReadClock: Clock = Clock.systemDefaultZone(),
+    offline: Boolean = false,
 ) {
     val theme = WarmPageThemeValues
     val update = homeUpdate(context)
     WarmPageScaffold(
         role = WarmPageTopBarRole.Root,
         title = stringResource(R.string.app_name),
+        actions = if (offline) {
+            listOf(WarmPageTopBarAction(Icons.Outlined.CloudOff, stringResource(R.string.offline_reconnect), onClick = onRefresh))
+        } else emptyList(),
         topBarContainerColor = if (!state.isLoading && state.content?.continueReading != null) bookPaperColor() else null,
         titleMark = { BrandImage(Modifier.size(theme.components.page.brandMarkSize)) },
         modifier = modifier.testTag("tab-home"),

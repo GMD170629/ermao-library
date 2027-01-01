@@ -215,7 +215,6 @@ final class IosReaderSpeech: IosReaderSpeechPlayback {
 
 struct ReaderSpeechButton<Speech: IosReaderSpeechPlayback>: View {
     @ObservedObject var speech: Speech
-    let palette: ReaderPalette
     let toggle: () -> Void
 
     private var action: (symbol: String, title: LocalizedStringKey) {
@@ -227,13 +226,7 @@ struct ReaderSpeechButton<Speech: IosReaderSpeechPlayback>: View {
 
     var body: some View {
         Button(action: toggle) {
-            PanelIcon(symbol: action.symbol)
-                .foregroundStyle(speech.active ? palette.accent : palette.foreground)
-                .background {
-                    if speech.active {
-                        Circle().fill(palette.accent.opacity(0.12)).padding(.spaceHalf)
-                    }
-                }
+            AppToolbarIcon(symbol: action.symbol)
         }
         .accessibilityLabel(Text(action.title))
         .accessibilityIdentifier("reader.speech.toggle")
@@ -248,7 +241,6 @@ struct ReaderSpeechButton<Speech: IosReaderSpeechPlayback>: View {
 struct ReaderSpeechVoicePicker: View {
     @Binding var selected: IosReaderPreferences.SpeechVoice?
     let palette: ReaderPalette
-    let parent: LocalizedStringKey
     @State private var voices: [TTSVoice] = []
     @State private var showing = false
 
@@ -272,7 +264,7 @@ struct ReaderSpeechVoicePicker: View {
                                     name: Text(verbatim: "\(voice.name) · \(code)"))
                     }
                 }
-                .readerActionSheet("reader.catalog.speechVoice", parent: parent, palette: palette)
+                .readerActionSheet("reader.catalog.speechVoice", palette: palette)
                 .presentationDetents([.medium, .large])
             }
             .onAppear { voices = AVTTSEngine().availableVoices }

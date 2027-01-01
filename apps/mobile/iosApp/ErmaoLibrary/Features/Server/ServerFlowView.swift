@@ -170,8 +170,9 @@ private struct ServerProfilesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if canCancel {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("common.cancel") { store.cancelServerSelection() }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { store.cancelServerSelection() } label: { AppToolbarIcon(symbol: "xmark") }
+                        .accessibilityLabel(Text("common.cancel"))
                 }
             }
         }

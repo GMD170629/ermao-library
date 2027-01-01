@@ -46,11 +46,11 @@ struct FnosWebLogin: View {
                         }
                     }
                 }
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(action: cancel) { Image(systemName: "xmark") }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: cancel) { AppToolbarIcon(symbol: "xmark") }
                         .accessibilityLabel(Text("common.cancel"))
                 }
-                ToolbarItemGroup(placement: .confirmationAction) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
                         Button("mobile_fnos_done") { browser.finish(address, complete: complete) }
                             .disabled(browser.completing)
@@ -60,7 +60,7 @@ struct FnosWebLogin: View {
                             browser.open(address)
                         }
                     } label: {
-                        Image(systemName: "ellipsis.circle")
+                        AppToolbarIcon(symbol: "ellipsis")
                     }
                     .accessibilityLabel(Text("mobile_fnos_browser"))
                 }

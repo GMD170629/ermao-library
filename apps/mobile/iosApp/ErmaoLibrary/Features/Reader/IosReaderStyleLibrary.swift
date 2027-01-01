@@ -211,7 +211,7 @@ private struct ReaderPaperOptions: View {
                     .padding(.space2)
                 }
                 .readerActionSheet("reader.style.paper.background",
-                                   parent: chooseImage == nil ? "reader.catalog.theme" : "reader.appearance", palette: palette)
+                                   palette: palette)
                 .presentationDetents([.medium, .large])
             }
     }
@@ -321,7 +321,7 @@ struct IosReaderThemeStrip: View {
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }
         )) {
             ReaderConfirmation(title: "reader.style.delete", message: Text("reader.style.remove"),
-                               parent: "reader.appearance", palette: palette, cancel: { deleting = nil }) {
+                               palette: palette, cancel: { deleting = nil }) {
                 guard let id = deleting else { return }
                 deleting = nil
                 editor.changeLibrary { ReaderStyleLibrary.shared.deleteTheme(preferences: $0, id: id) }
@@ -415,7 +415,7 @@ struct IosReaderStyleEditor: View {
         .disabled(saving)
         .scrollContentBackground(.hidden)
         .readerActionSheet(LocalizedStringKey(fonts ? "reader.catalog.fontFamily" : "reader.catalog.theme"),
-                           parent: "reader.appearance", palette: palette, onClose: { if !saving { dismiss() } })
+                           palette: palette, onClose: { if !saving { dismiss() } })
         .interactiveDismissDisabled(saving)
         .fileImporter(isPresented: $importing, allowedContentTypes: fonts ? [.font, .data] : [.image]) { result in
             guard case let .success(url) = result else { failed = true; return }
@@ -461,7 +461,7 @@ struct IosReaderStyleEditor: View {
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }
         )) {
             ReaderConfirmation(title: "reader.style.delete", message: Text("reader.style.remove"),
-                               parent: "reader.catalog.fontFamily", palette: palette, cancel: { deleting = nil }) {
+                               palette: palette, cancel: { deleting = nil }) {
                 guard let id = deleting else { return }
                 deleting = nil
                 editor.changeLibrary { library.deleteFont(preferences: $0, id: id) }

@@ -38,6 +38,31 @@ class AtomicDownloadFileSinkTest {
     }
 
     @Test
+    fun missingAudioTrackInvalidatesTheEntireDownload() = runTest {
+        val root = Files.createTempDirectory("download-audio").toFile()
+        try {
+            val sink = AtomicDownloadFileSink(root)
+            val namespace = DownloadNamespace("server", "user", 1)
+            val kind = DownloadArtifactKind.AudioTrackSet
+            val bundle = sink.beginBundle(DownloadBundleSinkRequest(namespace, "task", "book", "first", kind, 2, 6))
+            for ((index, id) in listOf("first", "last").withIndex()) {
+                val request = DownloadBundleMemberSinkRequest(id, index, "audio/mp4", 3)
+                val member = bundle.beginMember(request)
+                member.write(byteArrayOf(1, 2, 3))
+                member.commit(3)
+            }
+            val reference = bundle.commit()
+            val request = DownloadSinkRequest(namespace, "task", "book", "first", 6, 0, kind)
+            assertTrue(sink.inspect(request).completedReference == reference)
+            val directory = checkNotNull(sink.resolveLocalReference(reference))
+            assertTrue(directory.resolve("track-1.m4a").delete())
+            assertTrue(sink.inspect(request).completedReference == null)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun originalPageSetPublishesOnlyAfterEveryOriginalPageIsVerified() = runTest {
         val root = Files.createTempDirectory("download-page-set-test").toFile()
         try {

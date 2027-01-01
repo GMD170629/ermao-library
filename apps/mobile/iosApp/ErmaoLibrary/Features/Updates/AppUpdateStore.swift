@@ -259,7 +259,7 @@ final class AppUpdateStore: ObservableObject {
         recheck = nil
         let action = preferences.action(manual: manual, wifi: wifi)
         if action == .offer { phase = .available; return }
-        if action == .waitForWifi { phase = .waitingForWifi; return }
+        if action == .waitforwifi { phase = .waitingForWifi; return }
         operation?.cancel()
         retryTask?.cancel()
         phase = .preparing
@@ -286,7 +286,7 @@ final class AppUpdateStore: ObservableObject {
                     let approved = await confirmMobileData(bytes: pending.downloadSize)
                     guard !Task.isCancelled, self.owner == owner else { return }
                     guard approved else {
-                        phase = preferences.action(manual: false, wifi: wifi) == .waitForWifi ? .waitingForWifi : .available
+                        phase = preferences.action(manual: false, wifi: wifi) == .waitforwifi ? .waitingForWifi : .available
                         return
                     }
                 }
@@ -313,7 +313,7 @@ final class AppUpdateStore: ObservableObject {
     }
 
     private func transferPhase(for job: IpaJob) -> AppUpdatePhase {
-        preferences.action(manual: job.manual, wifi: wifi) == .waitForWifi ? .waitingForWifi : .downloading
+        preferences.action(manual: job.manual, wifi: wifi) == .waitforwifi ? .waitingForWifi : .downloading
     }
 
     private func run(_ task: URLSessionDownloadTask, for job: IpaJob) {
@@ -476,7 +476,7 @@ final class AppUpdateStore: ObservableObject {
             operation?.cancel()
             recheck = nil
             cancelDownload()
-            phase = action == .waitForWifi ? .waitingForWifi : .available
+            phase = action == .waitforwifi ? .waitingForWifi : .available
         }
     }
 

@@ -51,7 +51,9 @@ class ReaderPositionSyncStateJson(
             else -> throw ReaderServerWireException("Reader v5 terminal failure is invalid")
         }
         return ReaderPositionDurableState(
-            root.requiredLong("confirmedRevision"), pending, terminal,
+            root.requiredLong("confirmedRevision"), pending,
+            // Pending uploads blocked by older clients are eligible for delivery again.
+            terminal?.takeUnless { it == "READER_PROGRESS_CHANGED" },
             if (hasIdentity) root.requiredString("confirmedMutationId") else null,
         )
     }

@@ -7,12 +7,12 @@ extension ReaderPalette: PanelPalette {
 }
 
 extension View {
-    func readerActionSheet(_ title: LocalizedStringKey, parent: LocalizedStringKey? = nil, palette: ReaderPalette,
+    func readerActionSheet(_ title: LocalizedStringKey, palette: ReaderPalette,
                            closeLabel: LocalizedStringKey = "common.close", closeIdentifier: String = "reader.action.close",
                            onClose: (() -> Void)? = nil) -> some View {
-        modifier(AppActionSheet(title: Text(title), parent: parent.map { Text($0) }, palette: palette,
+        modifier(AppActionSheet(title: Text(title), palette: palette,
                                 closeLabel: Text(closeLabel), closeIdentifier: closeIdentifier,
-                                backIdentifier: "reader.action.back", onClose: onClose))
+                                onClose: onClose))
     }
 }
 
@@ -35,7 +35,6 @@ struct ReaderActionRow<Content: View>: View {
 struct ReaderConfirmation: View {
     let title: LocalizedStringKey
     let message: Text
-    let parent: LocalizedStringKey
     let palette: ReaderPalette
     let cancel: () -> Void
     let confirm: () -> Void
@@ -51,7 +50,7 @@ struct ReaderConfirmation: View {
             }.padding()
         }
         .scrollBounceBehavior(.basedOnSize)
-        .readerActionSheet(title, parent: parent, palette: palette, onClose: cancel)
+        .readerActionSheet(title, palette: palette, onClose: cancel)
         .presentationDetents([.height(244), .large])
     }
 }
@@ -538,7 +537,7 @@ struct ReaderBookmarkNameSheet: View {
         }
         .padding()
         .readerActionSheet(comic ? "reader.comic.bookmark.rename" : "reader.notes.bookmark_rename",
-                           parent: comic ? "reader.bookmarks" : "reader.notes.title", palette: palette)
+                           palette: palette)
         .presentationDetents([.height(260), .large])
     }
 }
@@ -646,6 +645,7 @@ struct IosReaderSettingGroup: Identifiable {
         let grouped = Dictionary(grouping: rows) { $0.definition.section }
         var links = Set<String>()
         var groups: [Self] = []
+        var previousOnlyLinks = false
         for section in sections {
             let visible = (grouped[section.id] ?? []).filter { row in
                 let destination = row.definition.sheet
@@ -654,12 +654,12 @@ struct IosReaderSettingGroup: Identifiable {
             }
             guard !visible.isEmpty else { continue }
             let onlyLinks = sheet.isEmpty && visible.allSatisfy { !$0.definition.sheet.isEmpty }
-            let id = onlyLinks ? "details" : section.id
-            if onlyLinks && groups.last?.id == id {
+            if onlyLinks && previousOnlyLinks {
                 groups[groups.count - 1].rows.append(contentsOf: visible)
             } else {
-                groups.append(Self(id: id, heading: sheet == "advanced" ? section.key : nil, rows: visible))
+                groups.append(Self(id: section.id, heading: sheet == "advanced" ? section.key : nil, rows: visible))
             }
+            previousOnlyLinks = onlyLinks
         }
         return groups
     }
@@ -884,7 +884,7 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
         .task {
             if settingsRoot { offline = await reader?.offlineReady() }
         }
-        .readerActionSheet(title, parent: sheet.isEmpty ? nil : rootTitle, palette: palette,
+        .readerActionSheet(title, palette: palette,
                            closeIdentifier: sheet.isEmpty ? "reader.panel.done" : "reader.action.close")
         .sheet(item: $destination) { detail in
             ReaderPreferenceSheet(session: session, editor: editor, palette: palette, panel: panel,
@@ -961,7 +961,7 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
         let label = Text(LocalizedStringKey(setting.key))
         let symbol = settingSymbol(setting.id)
         if setting.id == "comicDoubleTap", let comic = session as? IosComicReaderSession {
-            ReaderSettingPicker(title: LocalizedStringKey(setting.key), symbol: symbol, palette: palette, parent: title,
+            ReaderSettingPicker(title: LocalizedStringKey(setting.key), symbol: symbol, palette: palette,
                                 selected: comic.doubleTapAction.wireValue, options: row.options.map {
                 ReaderSettingChoice(id: $0.value, title: Text(LocalizedStringKey($0.key)))
             }, compact: true) { value in
@@ -993,7 +993,7 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
                         .presentationDetents([.medium, .large])
                 }
         } else if setting.id == "speechVoice" {
-            ReaderSpeechVoicePicker(selected: editor.binding(\.speechVoice), palette: palette, parent: title)
+            ReaderSpeechVoicePicker(selected: editor.binding(\.speechVoice), palette: palette)
                 .accessibilityIdentifier(row.identifier)
         } else if setting.id == "speechSpeed" {
             let rate = editor.draft.speechSpeed
@@ -1081,7 +1081,7 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
         if !options.contains(where: { $0.id == row.selected }) {
             options.append(ReaderSettingChoice(id: row.selected, title: row.optionTitle))
         }
-        return ReaderSettingPicker(title: LocalizedStringKey(setting.key), symbol: symbol, palette: palette, parent: title,
+        return ReaderSettingPicker(title: LocalizedStringKey(setting.key), symbol: symbol, palette: palette,
                                    selected: row.selected, options: options, compact: !sheet.isEmpty) { value in
             editor.changeSetting(setting, value: value)
         }

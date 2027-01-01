@@ -18,7 +18,7 @@ import com.ermao.library.shared.modules.reader.ReaderPositionSyncStateJson
 import com.ermao.library.shared.modules.reader.ReaderPositionSyncStateStore
 import com.ermao.library.shared.modules.reader.ReaderPendingAccess
 import com.ermao.library.shared.modules.reader.ReaderPendingSlot
-import com.ermao.library.shared.modules.reader.ReaderPositionChoice
+import com.ermao.library.shared.modules.reader.ReaderPositionCacheUpdate
 import com.ermao.library.shared.modules.reader.ReaderPositionSyncingStore
 import com.ermao.library.shared.modules.reader.ReaderPositionWriteResponse
 import com.ermao.library.shared.modules.reader.ReaderProgressMutationV5
@@ -146,15 +146,13 @@ internal class AndroidReaderV5Database private constructor(
         }
     }
 
-    override suspend fun resolvePending(choice: ReaderPositionChoice): Unit = io {
+    override suspend fun cachePosition(update: ReaderPositionCacheUpdate): Unit = io {
         database.writableDatabase.transaction {
             val db = database.writableDatabase
-            val next = choice.replacement(readPositionSyncState(db)) ?: return@transaction
-            if (!choice.keepLocal) {
-                val position = choice.position(identity.clientId)
-                if (position == null) delete(POSITION_TABLE, "$POSITION_OWNER_KEY = ?", arrayOf(positionStorageKey()))
-                else writePosition(db, position)
-            }
+            val next = update.replacement(readPositionSyncState(db)) ?: return@transaction
+            val position = update.position(identity.clientId)
+            if (position == null) delete(POSITION_TABLE, "$POSITION_OWNER_KEY = ?", arrayOf(positionStorageKey()))
+            else writePosition(db, position)
             writePositionSyncState(db, next)
         }
     }

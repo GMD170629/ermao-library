@@ -87,7 +87,7 @@ struct IosReaderNotebookView<Session: IosReaderTextHost>: View {
             editing = false
         }
         .sheet(item: $tools.editor) { draft in
-            IosReaderAnnotationEditor(tools: tools, draft: draft, palette: palette, parent: "reader.notes.title")
+            IosReaderAnnotationEditor(tools: tools, draft: draft, palette: palette)
         }
         .sheet(item: $rename) { mark in
             ReaderBookmarkNameSheet(mark: mark, palette: palette, comic: false) { name in
@@ -112,15 +112,16 @@ struct IosReaderNotebookView<Session: IosReaderTextHost>: View {
             Button {
                 selected = all ? [] : Set(marks.map(\.id))
             } label: {
-                ReaderPanelToolLabel(title: all ? "reader.notes.deselect" : "reader.notes.select_all",
-                                     symbol: all ? "square" : "checkmark.square")
+                AppToolbarIcon(symbol: all ? "square" : "checkmark.square")
+                    .accessibilityLabel(Text(all ? "reader.notes.deselect" : "reader.notes.select_all"))
             }
             Spacer()
             Text(String(localized: "reader.notes.picked").replacingOccurrences(of: "{count}", with: selection.count.formatted()))
                 .monospacedDigit().foregroundStyle(palette.foreground)
             Spacer()
             Button { managing = false; selected = [] } label: {
-                ReaderPanelToolLabel(title: "reader.notes.done", symbol: "checkmark")
+                AppToolbarIcon(symbol: "checkmark")
+                    .accessibilityLabel(Text("reader.notes.done"))
             }
         }
         .font(.footnote).tint(palette.accent).frame(minHeight: .iosMinimumTouchTarget).padding(.horizontal)
@@ -151,7 +152,8 @@ struct IosReaderNotebookView<Session: IosReaderTextHost>: View {
                 if !tools.state.notes.isEmpty || syncStatus != nil {
                     NoteToolbar(palette: palette, count: visible.count, status: syncStatus, export: export(markdown:)) {
                         Button { editing = false; managing = true; selected = [] } label: {
-                            ReaderPanelToolLabel(title: "reader.notes.manage", symbol: "checklist")
+                            AppToolbarIcon(symbol: "checklist")
+                                .accessibilityLabel(Text("reader.notes.manage"))
                         }.disabled(visible.isEmpty)
                     }
                 }
@@ -183,7 +185,7 @@ struct IosReaderNotebookView<Session: IosReaderTextHost>: View {
         .sheet(isPresented: $deleting) {
             let message = String(localized: "reader.notes.confirm_batch").replacingOccurrences(of: "{count}", with: selection.count.formatted())
             ReaderConfirmation(title: "reader.notes.delete", message: Text(verbatim: message),
-                               parent: "reader.notes.title", palette: palette, cancel: { deleting = false }) {
+                               palette: palette, cancel: { deleting = false }) {
                 deleting = false
                 if tools.remove(selection.map(\.id)) { selected = []; managing = false }
             }
@@ -354,7 +356,8 @@ private struct NoteSearchBar: View {
                 editing.wrappedValue = false
                 filtering.toggle()
             } label: {
-                ReaderPanelToolLabel(title: "reader.notes.filters", symbol: "slider.horizontal.3")
+                AppToolbarIcon(symbol: "slider.horizontal.3")
+                    .accessibilityLabel(Text("reader.notes.filters"))
                     .overlay(alignment: .topTrailing) {
                         if count > 0 { Circle().fill(palette.accent).frame(width: 6, height: 6).padding(.top, 5) }
                     }
@@ -399,7 +402,8 @@ private struct NoteToolbar<Action: View>: View {
                     Text(status.label).accessibilityLabel(Text(status.detail))
                     if let retry = status.retry {
                         Button(action: retry) {
-                            ReaderPanelToolLabel(title: "reader.notes.retry", symbol: "arrow.clockwise")
+                            AppToolbarIcon(symbol: "arrow.clockwise")
+                                .accessibilityLabel(Text("reader.notes.retry"))
                         }.foregroundStyle(palette.accent)
                     }
                 }
@@ -410,7 +414,8 @@ private struct NoteToolbar<Action: View>: View {
                 Button("reader.notes.export_md", systemImage: "doc.richtext") { export(true) }
                 Button("reader.notes.export_txt", systemImage: "doc.plaintext") { export(false) }
             } label: {
-                ReaderPanelToolLabel(title: "reader.notes.export_file", symbol: "square.and.arrow.up")
+                AppToolbarIcon(symbol: "square.and.arrow.up")
+                    .accessibilityLabel(Text("reader.notes.export_file"))
             }
             .disabled(count == 0)
         }
@@ -443,10 +448,9 @@ private struct IosReaderLibraryList: View {
                 Text("reader.notes.topics").tag("topics")
             }
         } label: {
-            HStack(spacing: 4) {
-                Text(LocalizedStringKey("reader.notes." + mode))
-                Image(systemName: "chevron.down").font(.caption)
-            }.frame(minHeight: .iosMinimumTouchTarget)
+            AppToolbarIcon(symbol: "rectangle.3.group")
+                .accessibilityLabel(Text("reader.notes.group"))
+                .accessibilityValue(Text(LocalizedStringKey("reader.notes." + mode)))
         }
     }
 

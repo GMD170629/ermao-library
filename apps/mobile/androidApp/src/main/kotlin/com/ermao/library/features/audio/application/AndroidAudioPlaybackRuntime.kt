@@ -32,6 +32,7 @@ import com.ermao.library.shared.modules.audio.AudioBootstrapContent
 import com.ermao.library.shared.modules.audio.AudioBootstrapFailure
 import com.ermao.library.shared.modules.audio.AudioPublication
 import com.ermao.library.shared.modules.audio.LocalAudioPublicationFactory
+import com.ermao.library.shared.modules.downloads.DownloadDescriptor
 import com.ermao.library.shared.modules.audio.AudioProgressSaveReason
 import com.ermao.library.shared.modules.audio.AudioProgressSession
 import com.ermao.library.shared.modules.audio.AudioProgressWriter
@@ -209,16 +210,20 @@ class AndroidAudioPlaybackRuntime private constructor(
         profile: ServerProfile,
         artworkApiPath: String? = null,
         positionMillis: Long? = null,
+        descriptor: DownloadDescriptor? = null,
     ) {
         requireNotNull(appContext) { "AUDIO_ANDROID_CONTEXT_REQUIRED" }
-        require(localFile.isFile && localFile.length() > 0) { "AUDIO_LOCAL_ARTIFACT_UNAVAILABLE" }
+        val tracks = descriptor?.members.orEmpty()
+        require(if (tracks.isEmpty()) localFile.isFile && localFile.length() > 0 else localFile.isDirectory) { "AUDIO_LOCAL_ARTIFACT_UNAVAILABLE" }
         require(profile.serverIdentity == namespace.serverIdentity) {
             "AUDIO_PROFILE_NAMESPACE_MISMATCH"
         }
         require(sourceApiPath.startsWith("/api/") && '#' !in sourceApiPath && '?' !in sourceApiPath) {
             "AUDIO_SOURCE_API_PATH_INVALID"
         }
-        val publication = LocalAudioPublicationFactory().create(
+        val factory = LocalAudioPublicationFactory()
+        val publication = if (descriptor != null) factory.fromDownload(namespace.toReaderSyncNamespace(), descriptor, 0)
+        else factory.create(
             namespace = namespace.toReaderSyncNamespace(),
             bookId = bookId,
             bookTitle = title,
@@ -238,16 +243,17 @@ class AndroidAudioPlaybackRuntime private constructor(
             title = title,
             author = author,
             artworkUri = artworkApiPath,
-            tracks = listOf(
+            tracks = publication.assets.mapIndexed { index, asset ->
+                val file = if (tracks.isEmpty()) localFile else File(localFile, tracks[index].audioFileName)
                 AndroidAudioTrack(
-                    assetId = assetId,
-                    title = title,
-                    sourceUri = localFile.toURI().toString(),
-                    apiPath = sourceApiPath,
-                    mimeType = mimeType,
-                    durationMillis = null,
-                ),
-            ),
+                    assetId = asset.assetId,
+                    title = asset.title,
+                    sourceUri = file.toURI().toString(),
+                    apiPath = asset.apiPath,
+                    mimeType = asset.mimeType,
+                    durationMillis = asset.durationMillis?.takeIf { it > 0 },
+                )
+            },
             assetId = assetId,
             positionMillis = positionMillis ?: 0,
             autoplay = true,

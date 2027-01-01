@@ -1,20 +1,8 @@
 <resources>
     <string name="offline_downloaded">Downloaded</string>
-    <string name="offline_banner">Server unavailable. Downloaded books are ready.</string>
-    <string name="offline_missing">This volume isn’t downloaded. Reconnect to open it.</string>
     <string name="offline_reconnect">Reconnect</string>
-    <string name="offline_sync_problem">Library sync paused. Showing saved books.</string>
     <string name="offline_filter">Downloaded only</string>
     <string name="offline_count">%1$d of %2$d downloaded</string>
-    <string name="offline_shelves_waiting">Shelf changes saved on this device. They’ll sync when connected.</string>
-    <string name="offline_position_diff">Reading positions differ. Choose a position</string>
-    <string name="offline_position_choose">Choose a reading position</string>
-    <string name="offline_position_explain">Your choice will sync across devices. You can also decide later.</string>
-    <string name="offline_position_local">Keep this device’s position</string>
-    <string name="offline_position_remote">Use the other device’s position</string>
-    <string name="offline_position_start">Beginning</string>
-    <string name="offline_position_delayed">Position saved on this device. Tap to retry syncing.</string>
-    <string name="offline_choice_failed">Couldn’t save your choice. Please try again.</string>
     <string name="offline_downloads">Auto-download</string>
     <string name="offline_on_demand">On demand</string>
     <string name="offline_current">Current volume</string>
@@ -33,8 +21,8 @@
     <string name="offline_shelf_title">Offline downloads</string>
     <string name="offline_shelf_keep">Keep available offline</string>
     <string name="offline_shelf_once">Download all</string>
-    <string name="offline_shelf_rules">Download missing books and new volumes after syncing. Existing downloads stay on this device when you remove a book from the shelf or turn this off.</string>
-    <string name="offline_shelf_once_hint">Download missing files once, including files you removed. Manage paused and failed downloads in Download Center.</string>
+    <string name="offline_shelf_rules">Download missing books and new volumes after syncing.</string>
+    <string name="offline_shelf_once_hint">Download missing files once, including files you removed.</string>
     <string name="offline_shelf_removed">%1$d manually removed</string>
     <string name="offline_shelf_problems">%1$d paused · %2$d need attention</string>
     <string name="offline_shelf_wait">Downloads will start when the server reconnects.</string>
@@ -52,7 +40,6 @@
     <string name="offline_sync_never">Library not yet synced</string>
     <string name="offline_sync_date">Last library sync %1$s</string>
     <string name="offline_sync_pending">Changes pending</string>
-    <string name="offline_sync_conflict">Choose a reading position</string>
     <string name="offline_storage_title">Storage</string>
     <string name="offline_storage_total">Downloads and caches</string>
     <string name="offline_storage_ebooks">Ebooks</string>

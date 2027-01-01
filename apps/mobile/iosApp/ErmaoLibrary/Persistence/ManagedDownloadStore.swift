@@ -79,16 +79,18 @@ actor ManagedDownloadStore: CompletedDownloadProviding {
         }
     }
 
-    func offlineUsage(namespace: String) throws -> [ErmaoShared.OfflineFileUsage] {
-        return try loadManifest(namespace: namespace).records.map { record in
+    func offlineUsage(namespace: String) throws -> sending [ErmaoShared.OfflineFileUsage] {
+        var usage: [ErmaoShared.OfflineFileUsage] = []
+        for record in try loadManifest(namespace: namespace).records {
             let url = record.localRelativePath.flatMap { resolvedContentURL($0, namespace: namespace) }
             let saved = try url.map { try offlineStoredBytes(at: $0) } ?? 0
             let partial = try stagingFiles(for: record).reduce(Int64(0)) { try $0 + offlineStoredBytes(at: $1) }
-            return ErmaoShared.OfflineFileUsage(
+            usage.append(ErmaoShared.OfflineFileUsage(
                 taskId: record.id, bookId: record.bookID, bookTitle: record.bookTitle,
                 readerType: record.readerType.rawValue, savedBytes: saved, partialBytes: partial
-            )
+            ))
         }
+        return usage
     }
 
     func update(_ record: ManagedDownloadRecord) throws {
@@ -104,7 +106,7 @@ actor ManagedDownloadStore: CompletedDownloadProviding {
         let contentDirectory = namespaceURL.appendingPathComponent("content", isDirectory: true).appendingPathComponent(stableFileName(record.assetID) + "-" + stableFileName(record.id), isDirectory: true)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: contentDirectory, withIntermediateDirectories: true)
-        let isBundle = record.effectiveArtifactKind == .originalPageSet
+        let isBundle = record.effectiveArtifactKind != .singleOriginalAsset
         let fileName = isBundle ? "bundle" : "asset.\(safeExtension(record.format))"
         let finalURL = contentDirectory.appendingPathComponent(fileName, isDirectory: isBundle)
         return ManagedDownloadDestination(
@@ -249,6 +251,19 @@ actor ManagedDownloadStore: CompletedDownloadProviding {
         switch record.effectiveArtifactKind {
         case .singleOriginalAsset:
             return fileSize(at: url)
+        case .audioTrackSet:
+            guard let encoded = record.sharedTaskJSON,
+                  let task = try? DownloadCatalogCodec.shared.decode(serialized: encoded),
+                  task.id == record.id, task.descriptor.artifactKind == .audiotrackset,
+                  task.descriptor.identity.resourceId == record.resourceID,
+                  task.descriptor.identity.assetId == record.assetID,
+                  (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { return nil }
+            for track in task.descriptor.members {
+                let file = url.appendingPathComponent(track.audioFileName)
+                guard (try? file.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false,
+                      fileSize(at: file) == track.source.totalBytes else { return nil }
+            }
+            return task.descriptor.totalBytes
         case .originalPageSet:
             return verifiedPageSetBytes(at: url, expectedResourceID: record.resourceID)
         }

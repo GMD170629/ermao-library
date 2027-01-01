@@ -131,7 +131,7 @@ class DownloadActionsViewModel(
                         } else if (
                             record.status == com.ermao.library.features.downloads.model.AndroidDownloadStatus.Completed &&
                             record.verified &&
-                            !sink.hasLocalArtifact(record.localReference, record.expectedBytes)
+                            !sink.hasLocalArtifact(record)
                         ) {
                             // Preserve a durable completed row when its file has
                             // disappeared; the shared policy will project it as
@@ -223,7 +223,7 @@ class DownloadActionsViewModel(
                             if (
                                 record.status == com.ermao.library.features.downloads.model.AndroidDownloadStatus.Completed &&
                                 record.verified &&
-                                !sink.hasLocalArtifact(record.localReference, record.expectedBytes)
+                                !sink.hasLocalArtifact(record)
                             ) {
                                 record.copy(
                                     verified = false,
@@ -465,7 +465,7 @@ class DownloadActionsViewModel(
     }
 
     private fun hasVerifiedLocalArtifact(record: AndroidDownloadRecord): Boolean =
-        record.verified && sink.hasLocalArtifact(record.localReference, record.expectedBytes) &&
+        record.verified && sink.hasLocalArtifact(record) &&
             offline?.currentState?.copies?.outdatedTask(record.taskId) != true
 
     private suspend fun latestRecord(resourceId: String): AndroidDownloadRecord? = withContext(transferDispatcher) {

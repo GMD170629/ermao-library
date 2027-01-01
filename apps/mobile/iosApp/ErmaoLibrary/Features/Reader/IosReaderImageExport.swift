@@ -79,10 +79,15 @@ private final class ReaderWeChatActivity: UIActivity {
     override var activityTitle: String? { String(localized: "reader.photos.wechat") }
     override var activityImage: UIImage? { UIImage(systemName: "message") }
     override func canPerform(withActivityItems activityItems: [Any]) -> Bool {
-        UIApplication.shared.canOpenURL(url)
+        // Only registered when the image is ready and WeChat is available.
+        true
     }
 
     override func perform() {
+        performSelector(onMainThread: #selector(openWeChat), with: nil, waitUntilDone: false)
+    }
+
+    @MainActor @objc private func openWeChat() {
         UIPasteboard.general.setItems([[image.type.identifier: image.data]], options: [
             .localOnly: true, .expirationDate: Date().addingTimeInterval(300)
         ])

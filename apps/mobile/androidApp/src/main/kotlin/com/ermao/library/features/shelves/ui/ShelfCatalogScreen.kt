@@ -18,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.CircularProgressIndicator
@@ -98,6 +97,7 @@ fun ShelfCatalogScreen(
     onSelectViewMode: (LibraryViewMode) -> Unit,
     onApplyFilter: (ReadingStatus?) -> Unit,
     onScrollAnchorChanged: (String?, Int) -> Unit,
+    onAddBook: () -> Unit,
 ) {
     val theme = WarmPageThemeValues
     val ready = state.content as? ShelfLoadState.Ready
@@ -113,9 +113,15 @@ fun ShelfCatalogScreen(
         role = if (isRoot) WarmPageTopBarRole.Root else WarmPageTopBarRole.Detail,
         title = detail?.name ?: stringResource(R.string.tab_shelves),
         navigation = if (isRoot) null else WarmPageNavigationAction(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.shelves_back), onBack),
-        actions = listOf(if (isRoot) {
-            WarmPageTopBarAction(Icons.Default.Add, stringResource(R.string.shelves_create), enabled = ready != null, onClick = openCreate)
-        } else WarmPageTopBarAction(Icons.Default.Refresh, stringResource(R.string.shelves_refresh), onClick = onRefresh)),
+        actions = when {
+            isRoot -> listOf(WarmPageTopBarAction(
+                Icons.Default.Add, stringResource(R.string.shelves_create), enabled = ready != null, onClick = openCreate,
+            ))
+            detail?.kind == ShelfKind.Static -> listOf(WarmPageTopBarAction(
+                Icons.Default.Add, stringResource(R.string.shelves_add_book), onClick = onAddBook,
+            ))
+            else -> emptyList()
+        },
         actionContent = {
             if (!isRoot) {
                 BookDisplayAction(

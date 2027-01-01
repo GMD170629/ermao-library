@@ -82,11 +82,8 @@ final class DownloadCenterStore: ObservableObject {
                 guard !Task.isCancelled, isCurrent(context) else { return }
                 runtime.launchVerifiedLocalArtifact(
                     namespace: context.namespaceKey, userID: context.userID,
-                    bookID: item.bookID, bookTitle: item.bookTitle, author: item.bookAuthor,
-                    resourceID: item.resourceID, resourceTitle: item.resourceTitle,
-                    assetID: item.assetID, fileURL: file, sourceApiPath: artifact.descriptor.source.apiPath,
-                    mimeType: artifact.descriptor.source.mimeType,
-                    sizeBytes: artifact.verifiedBytes, positionMillis: intent.positionMillis,
+                    descriptor: artifact.descriptor, fileURL: file,
+                    assetID: intent.assetID, positionMillis: intent.positionMillis,
                     durationMillis: durationMillis, autoplay: intent.autoplay
                 )
             } else if !Task.isCancelled, isCurrent(context) {

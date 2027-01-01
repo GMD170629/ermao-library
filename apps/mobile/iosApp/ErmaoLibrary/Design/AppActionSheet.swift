@@ -19,10 +19,6 @@ extension AppTheme: PanelPalette {
     var accent: Color { actionAccent }
 }
 
-private struct PanelTitleKey: EnvironmentKey {
-    static var defaultValue: Text? { nil }
-}
-
 private struct CurrentSettingsLayerKey: EnvironmentKey {
     static let defaultValue = true
 }
@@ -31,11 +27,6 @@ extension EnvironmentValues {
     var isCurrentSettingsLayer: Bool {
         get { self[CurrentSettingsLayerKey.self] }
         set { self[CurrentSettingsLayerKey.self] = newValue }
-    }
-
-    var panelTitle: Text? {
-        get { self[PanelTitleKey.self] }
-        set { self[PanelTitleKey.self] = newValue }
     }
 }
 
@@ -48,11 +39,9 @@ private struct PanelHeaderHeight: PreferenceKey {
 struct AppActionSheet: ViewModifier {
     @Environment(\.dismiss) private var dismiss
     let title: Text
-    let parent: Text?
     let palette: any PanelPalette
     let closeLabel: Text
     let closeIdentifier: String
-    let backIdentifier: String
     let onClose: (() -> Void)?
 
     @ScaledMetric(relativeTo: .headline) private var titleSize = CGFloat(PanelMetrics.settingTitleSize)
@@ -64,42 +53,17 @@ struct AppActionSheet: ViewModifier {
     func body(content: Content) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: .space1) {
-                HStack(spacing: 0) {
-                    if let parent {
-                        Button(action: close) {
-                            ViewThatFits(in: .horizontal) {
-                                HStack(spacing: 3) {
-                                    Image(systemName: "chevron.backward")
-                                    parent
-                                }.fixedSize()
-                                HStack(spacing: 3) {
-                                    Image(systemName: "chevron.backward")
-                                    Text("common.back")
-                                }.fixedSize()
-                                Image(systemName: "chevron.backward")
-                            }
-                            .appTextStyle(.label)
-                            .frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget)
-                            .foregroundStyle(palette.accent)
-                            .contentShape(Rectangle())
-                        }
-                        .accessibilityLabel(Text("common.back") + Text(" ") + parent)
-                        .accessibilityIdentifier(backIdentifier)
-                    }
-                }.frame(minWidth: .iosMinimumTouchTarget, maxWidth: .infinity, alignment: .leading)
+                Color.clear.frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                    .accessibilityHidden(true)
                 title.font(.system(size: titleSize, weight: .semibold)).multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
+                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
                     .accessibilityAddTraits(.isHeader)
                 Button(action: close) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: CGFloat(PanelMetrics.settingIconSize)))
-                        .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
-                        .contentShape(Rectangle())
+                    AppToolbarIcon(symbol: "xmark")
                 }
                 .accessibilityLabel(closeLabel)
                 .accessibilityIdentifier(closeIdentifier)
                 .keyboardShortcut(.cancelAction)
-                .frame(minWidth: .iosMinimumTouchTarget, maxWidth: .infinity, alignment: .trailing)
             }
             .buttonStyle(.plain)
             .padding(.horizontal, .space1Half)
@@ -110,7 +74,7 @@ struct AppActionSheet: ViewModifier {
                 }
             }
             Divider().overlay(palette.divider)
-            content.environment(\.panelTitle, title)
+            content
         }
         .foregroundStyle(palette.foreground, palette.secondary)
         .tint(palette.accent)
@@ -122,16 +86,14 @@ struct AppActionSheet: ViewModifier {
 
 private struct ThemedActionSheet: ViewModifier {
     @Environment(\.appTheme) private var theme
-    @Environment(\.panelTitle) private var inheritedTitle
     let title: Text
-    let parent: Text?
     let onClose: (() -> Void)?
 
     func body(content: Content) -> some View {
         content
-            .modifier(AppActionSheet(title: title, parent: parent ?? inheritedTitle, palette: theme,
+            .modifier(AppActionSheet(title: title, palette: theme,
                                      closeLabel: Text("common.close"), closeIdentifier: "panel.close",
-                                     backIdentifier: "panel.back", onClose: onClose))
+                                     onClose: onClose))
             .background(theme.navigation.ignoresSafeArea())
             .presentationCompactAdaptation(.none)
             .toggleStyle(PanelToggleStyle(rowHeight: .iosMinimumTouchTarget, palette: theme))
@@ -139,15 +101,14 @@ private struct ThemedActionSheet: ViewModifier {
 }
 
 extension View {
-    func appActionSheet(_ title: Text, parent: Text? = nil, onClose: (() -> Void)? = nil) -> some View {
-        modifier(ThemedActionSheet(title: title, parent: parent, onClose: onClose))
+    func appActionSheet(_ title: Text, onClose: (() -> Void)? = nil) -> some View {
+        modifier(ThemedActionSheet(title: title, onClose: onClose))
     }
 }
 
 /// A short choice or confirmation follows its actual content, including wrapping at larger text sizes.
 struct CompactActionSheet<Content: View>: View {
     let title: Text
-    var parent: Text?
     var onClose: (() -> Void)? = nil
     @ViewBuilder let content: Content
     @State private var contentHeight = CGFloat(PanelMetrics.settingRowHeight) * 3
@@ -173,7 +134,7 @@ struct CompactActionSheet<Content: View>: View {
         .onPreferenceChange(BodyHeight.self) { value in
             if value > 0 { contentHeight = value.rounded(.up) }
         }
-        .appActionSheet(title, parent: parent, onClose: onClose)
+        .appActionSheet(title, onClose: onClose)
         .onPreferenceChange(PanelHeaderHeight.self) { value in
             if value > 0 { headerHeight = value.rounded(.up) }
         }
@@ -192,14 +153,13 @@ struct CompactActionSheet<Content: View>: View {
 struct AppConfirmationSheet: View {
     @Environment(\.dismiss) private var dismiss
     let title: Text
-    var parent: Text?
     var message: Text?
     let confirm: Text
     var destructive = true
     let action: () -> Void
 
     var body: some View {
-        CompactActionSheet(title: title, parent: parent) {
+        CompactActionSheet(title: title) {
             if let message {
                 message.appTextStyle(.callout).multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)

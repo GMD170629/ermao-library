@@ -38,7 +38,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
     }
 
     private func autoButton(open: @escaping () -> Void) -> some View {
-        Button(action: open) { PanelIcon(symbol: "timer") }
+        Button(action: open) { AppToolbarIcon(symbol: "timer") }
             .accessibilityLabel(Text("reader.comfort.auto"))
             .accessibilityIdentifier("reader.auto.open")
     }
@@ -119,7 +119,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                 }
             }
         } label: {
-            PanelIcon(symbol: "arrow.left.arrow.right")
+            AppToolbarIcon(symbol: "arrow.left.arrow.right")
         }
         .accessibilityLabel(Text("reader.comic.guide.defaultDirection"))
         .accessibilityValue(direction.wrappedValue == .rtl
@@ -161,7 +161,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                     trigger = (.search, keyboardPanel == .search)
                     tools.openSearch()
                 } label: {
-                    PanelIcon(symbol: "magnifyingglass")
+                    AppToolbarIcon(symbol: "magnifyingglass")
                 }.accessibilityLabel(Text("reader.notes.search"))
                     .accessibilityIdentifier("reader.search")
                     .accessibilityFocused($focusedPanel, equals: .search)
@@ -173,8 +173,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                 Button {
                     if guide == nil { comic.beginGuide() } else { comic.endGuide() }
                 } label: {
-                    PanelIcon(symbol: "viewfinder")
-                        .foregroundStyle(guide == nil ? palette.foreground : palette.accent)
+                    AppToolbarIcon(symbol: guide == nil ? "viewfinder" : "viewfinder.circle.fill")
                 }
                 .accessibilityLabel(guide == nil ? Text("reader.comic.guide") : Text("reader.comic.guide.exit"))
                 .accessibilityAddTraits(guide == nil ? [] : .isSelected)
@@ -197,8 +196,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                !comic.scrolling, comic.preferences.comicSpread == .double {
                 let format = comic.singlePageMarked ? String(localized: "reader.comic.pair.undo") : String(localized: "reader.comic.pair.single")
                 Button { comic.toggleSinglePage() } label: {
-                    PanelIcon(symbol: comic.singlePageMarked ? "rectangle.portrait" : "book")
-                        .foregroundStyle(comic.singlePageMarked ? palette.accent : palette.foreground)
+                    AppToolbarIcon(symbol: comic.singlePageMarked ? "rectangle.portrait" : "book")
                 }
                 .accessibilityLabel(Text(verbatim: String(format: format, locale: .current, comic.pageIndex + 1)))
                 .accessibilityAddTraits(comic.singlePageMarked ? .isSelected : [])
@@ -207,20 +205,20 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
         case .tools:
             if let comic = session as? IosComicReaderSession {
                 Button { comic.openTools() } label: {
-                    PanelIcon(symbol: "ellipsis").rotationEffect(.degrees(90))
+                    AppToolbarIcon(symbol: "ellipsis")
                 }.accessibilityLabel(Text("reader.comic.tools"))
                     .disabled(guide != nil && guide?.image == nil)
             }
         case .speech:
             if let reader = session as? IosReflowableReaderSession, !reader.visit.consulting, let speech = reader.speech {
-                ReaderSpeechButton(speech: speech, palette: palette, toggle: reader.toggleSpeech)
+                ReaderSpeechButton(speech: speech, toggle: reader.toggleSpeech)
             }
         case .recognize:
             if let pdf = session as? IosPdfReaderSession {
                 Button {
                     pdf.interruptReading()
                     pdf.textSheet = IosPdfTextSheet(page: pdf.pageIndex)
-                } label: { PanelIcon(symbol: "text.viewfinder") }
+                } label: { AppToolbarIcon(symbol: "text.viewfinder") }
                 .accessibilityLabel(Text("reader.comic.text"))
                 .accessibilityIdentifier("reader.pdf.ocr")
             }
@@ -243,7 +241,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
                         onClose()
                     }
                 } label: {
-                    PanelIcon(symbol: "arrow.backward")
+                    AppToolbarIcon(symbol: "arrow.backward")
                 }.accessibilityLabel(guide == nil ? Text("reader.close") : Text("reader.comic.guide.exit"))
                     .accessibilityIdentifier("reader.close")
                 VStack(alignment: .leading, spacing: 2) {

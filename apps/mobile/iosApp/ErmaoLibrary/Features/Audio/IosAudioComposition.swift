@@ -250,6 +250,7 @@ final class KmpAudioProgressAdapter: AudioRemoteProgressAdapter, AudioSessionCon
               preparedContext.namespace == namespace else { return }
         if let activeContext, activeContext !== preparedContext {
             activeContext.runtime.close()
+            remoteSnapshotHandler?(nil)
         }
         activeContext = preparedContext
         self.preparedContext = nil
@@ -362,7 +363,9 @@ final class KmpAudioProgressAdapter: AudioRemoteProgressAdapter, AudioSessionCon
         // audio adapter. Reconstructing the call from a subset would reduce
         // every multi-track book to per-track progress.
         try await context.progressSession.save(effect: effect)
-        remoteSnapshotHandler?(context.runtime.coordinator.remotePositionNotice()?.snapshot)
+        if activeContext === context {
+            remoteSnapshotHandler?(context.runtime.coordinator.remotePositionNotice()?.snapshot)
+        }
         if let local = try await context.runtime.store.load(resourceId: resourceID) {
             ReaderProgressPresentationCenter.shared.publish(
                 namespaceKey: namespace,
@@ -396,6 +399,7 @@ final class KmpAudioProgressAdapter: AudioRemoteProgressAdapter, AudioSessionCon
         } catch {
             return
         }
+        guard activeContext === context, !Task.isCancelled else { return }
         if let current = result as? ErmaoShared.ReaderPositionQueryResultCurrent {
             context.etag = current.etag
             guard let snapshot = current.snapshot else { return }
@@ -403,6 +407,7 @@ final class KmpAudioProgressAdapter: AudioRemoteProgressAdapter, AudioSessionCon
                 snapshot: snapshot,
                 currentClientId: context.clientID
             )
+            guard activeContext === context, !Task.isCancelled else { return }
             remoteSnapshotHandler?(context.runtime.coordinator.remotePositionNotice()?.snapshot)
         } else if let unchanged = result as? ErmaoShared.ReaderPositionQueryResultUnchanged {
             context.etag = unchanged.etag ?? context.etag
@@ -427,7 +432,7 @@ final class KmpAudioProgressAdapter: AudioRemoteProgressAdapter, AudioSessionCon
     func acceptRemote(_ snapshot: ErmaoShared.ReaderProgressSnapshotV5) async throws {
         guard let context = activeContext else { throw AudioCompositionError.unauthenticated }
         try await context.progressSession.acceptRemote(snapshot: snapshot, clientId: context.clientID)
-        remoteSnapshotHandler?(nil)
+        if activeContext === context { remoteSnapshotHandler?(nil) }
     }
 
     private func matchingContext(namespace: String, resourceID: String) -> ProgressContext? {

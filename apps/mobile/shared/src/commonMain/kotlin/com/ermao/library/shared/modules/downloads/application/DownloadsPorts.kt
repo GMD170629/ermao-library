@@ -94,7 +94,7 @@ data class DownloadBundleSinkRequest(
         require(taskId.isNotBlank())
         require(resourceId.isNotBlank())
         require(artifactId.isNotBlank())
-        require(artifactKind == DownloadArtifactKind.OriginalPageSet)
+        require(artifactKind != DownloadArtifactKind.SingleOriginalAsset)
         require(memberCount > 0)
         require(expectedTotalBytes > 0)
     }
@@ -106,6 +106,8 @@ data class DownloadBundleMemberSinkRequest(
     val mimeType: String,
     val expectedBytes: Long,
 ) {
+    val audioFileName: String get() = com.ermao.library.shared.modules.downloads.domain.audioTrackFileName(sequenceIndex, mimeType)
+
     init {
         require(assetId.isNotBlank())
         require(sequenceIndex >= 0)

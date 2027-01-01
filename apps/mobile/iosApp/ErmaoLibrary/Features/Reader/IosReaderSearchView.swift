@@ -5,7 +5,6 @@ import SwiftUI
 struct IosReaderSearchView: View {
     @ObservedObject var tools: IosReaderTextTools
     let palette: ReaderPalette
-    var parent: LocalizedStringKey? = nil
     @FocusState private var focused: Bool
     @State private var failed = false
 
@@ -121,7 +120,7 @@ struct IosReaderSearchView: View {
         .background(palette.background.ignoresSafeArea())
         .onAppear { tools.showResults(true); focused = tools.query.text.isEmpty }
         .onDisappear { tools.showResults(false); if tools.pdf != nil { tools.cancelSearch() } }
-        .readerActionSheet("reader.notes.search", parent: parent, palette: palette)
+        .readerActionSheet("reader.notes.search", palette: palette)
     }
 
     private var history: some View {

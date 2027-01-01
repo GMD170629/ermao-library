@@ -149,7 +149,7 @@ private struct ReaderInputForm: View {
         }
         return ReaderSettingPicker(title: book ? "reader.input.book_layout" : "reader.input.preset",
                                    symbol: "square.grid.3x3", palette: palette,
-                                   parent: "reader.comfort.bindings", selected: value, options: options,
+                                   selected: value, options: options,
                                    compact: false) { choice in
             if book { editor.change { $0.comicTapLayout = choice == "standard" ? "edges" : choice } }
             else { apply(profile.withPreset(value: choice)) }
@@ -417,7 +417,7 @@ private struct ReaderInputForm: View {
         .padding(.top, .space1Half)
         .background(palette.background.ignoresSafeArea())
         .foregroundStyle(palette.foreground)
-        .readerActionSheet("reader.comfort.bindings", parent: "reader.catalog.section.turning", palette: palette, closeLabel: "reader.bindings.close")
+        .readerActionSheet("reader.comfort.bindings", palette: palette, closeLabel: "reader.bindings.close")
         .presentationDetents([.height(640), .large])
     }
 
@@ -503,7 +503,7 @@ struct ReaderAutoLink<Owner: ReaderAutoOwner>: View {
             showingAuto = true
         }
         .sheet(isPresented: $showingAuto) {
-            ReaderAutoForm(owner: owner, palette: palette, fromSettings: true)
+            ReaderAutoForm(owner: owner, palette: palette)
         }
     }
 }
@@ -519,10 +519,7 @@ struct ReaderAutoForm<Owner: ReaderAutoOwner>: View {
     @State private var applying = false
     @State private var failed = false
 
-    let fromSettings: Bool
-
-    init(owner: Owner, palette: ReaderPalette, fromSettings: Bool = false) {
-        self.fromSettings = fromSettings
+    init(owner: Owner, palette: ReaderPalette) {
         self.owner = owner
         self.palette = palette
         _scrolling = State(initialValue: owner.scrolling)
@@ -609,7 +606,7 @@ struct ReaderAutoForm<Owner: ReaderAutoOwner>: View {
         .background(palette.background.ignoresSafeArea())
         .foregroundStyle(palette.foreground)
         .tint(palette.accent)
-        .readerActionSheet("reader.comfort.auto", parent: fromSettings ? "reader.settings" : nil,
+        .readerActionSheet("reader.comfort.auto",
                            palette: palette, closeLabel: "reader.auto.close")
         .presentationDetents([.height(360), .large])
         .task(id: applying) {
@@ -710,14 +707,14 @@ private struct ReaderImageView: View {
             VStack {
                 HStack {
                     Button { dismiss() } label: {
-                        Image(systemName: "xmark").frame(width: 44, height: 44)
+                        AppToolbarIcon(symbol: "xmark")
                     }.accessibilityLabel(Text("reader.comfort.close"))
                     Spacer()
                     Button { notice = nil; save = true } label: {
-                        Image(systemName: "arrow.down.to.line").frame(width: 44, height: 44)
+                        AppToolbarIcon(symbol: "arrow.down.to.line")
                     }.accessibilityLabel(Text("reader.comfort.save")).disabled(save)
                     Button { share = true } label: {
-                        Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
+                        AppToolbarIcon(symbol: "square.and.arrow.up")
                     }.accessibilityLabel(Text("reader.comfort.share")).disabled(save)
                 }.padding(.horizontal, 8).background(.black.opacity(0.65))
                 Spacer()
@@ -886,7 +883,7 @@ struct ReaderDeviceForm: View {
                 }
             }
         }
-        .readerActionSheet("reader.comfort.sync", parent: "reader.settings", palette: palette, closeLabel: "reader.device.close")
+        .readerActionSheet("reader.comfort.sync", palette: palette, closeLabel: "reader.device.close")
         .presentationDetents([.height(390), .large])
         .task(id: retry) {
             guard sources == nil, !failed else { return }
@@ -904,7 +901,7 @@ struct ReaderDeviceForm: View {
         }) {
             if let source {
                 settings(source)
-                    .readerActionSheet("reader.device.content", parent: "reader.comfort.sync", palette: palette)
+                    .readerActionSheet("reader.device.content", palette: palette)
                     .presentationDetents([.height(640), .large])
             }
         }

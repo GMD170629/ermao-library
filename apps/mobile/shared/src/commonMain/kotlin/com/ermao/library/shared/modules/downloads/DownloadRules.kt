@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
@@ -54,8 +56,17 @@ object DownloadRules {
         settings.value = Settings(needsWifi(wifiOnly, wifi), limitGB.coerceIn(0, Long.MAX_VALUE / BYTES_PER_GB) * BYTES_PER_GB)
     }
 
+    internal fun isNetworkFailure(kind: AppErrorKind): Boolean =
+        kind == AppErrorKind.NetworkUnavailable || kind == AppErrorKind.Timeout
+
     internal fun lostWifi(automatic: Boolean, kind: AppErrorKind): Boolean =
-        automatic && waitingForWifi && (kind == AppErrorKind.NetworkUnavailable || kind == AppErrorKind.Timeout)
+        automatic && waitingForWifi && isNetworkFailure(kind)
+
+    // A satisfied path can precede a usable route. Stop the backoff as soon as Wi-Fi drops.
+    internal suspend fun awaitHandoverRetry(attempt: Int): Boolean {
+        if (attempt >= 2 || waitingForWifi) return false
+        return withTimeoutOrNull(1_000L shl attempt) { networkReady.first { !it } } ?: !waitingForWifi
+    }
 
     fun shouldResume(reason: String?): Boolean = reason == WIFI && !waitingForWifi
 

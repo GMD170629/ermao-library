@@ -28,11 +28,8 @@ struct UsersSettingsView: View {
             HStack(spacing: .space1) {
                 PanelSearchField(prompt: Text(verbatim: copy[.search]), text: $search.text, submit: load)
                 Button { navigate(.userEditor(userID: nil)) } label: {
-                    Label(copy[.newUser], systemImage: "plus")
-                        .labelStyle(.iconOnly)
-                        .font(.system(size: CGFloat(PanelMetrics.settingIconSize)))
-                        .frame(minWidth: .iosMinimumTouchTarget, minHeight: .iosMinimumTouchTarget)
-                        .contentShape(Rectangle())
+                    AppToolbarIcon(symbol: "plus")
+                        .accessibilityLabel(Text(verbatim: copy[.newUser]))
                 }
                 .accessibilityIdentifier("settings.users.new")
             }
@@ -77,7 +74,7 @@ struct UsersSettingsView: View {
         .sheet(item: $userToDelete) { user in
             UserDeletionSheet(store: store, user: user, onDeleted: load)
         }
-        .appActionSheet(Text(verbatim: copy[.usersTitle]), parent: Text("tab.me"))
+        .appActionSheet(Text(verbatim: copy[.usersTitle]))
         .presentationDetents([.large])
         .onAppear { if case .idle = state { load() } }
         .onDisappear {
@@ -273,7 +270,7 @@ struct UserEditorView: View {
             }
         }
         .appActionSheet(Text(verbatim: userID == nil ? copy[.newUser] : copy[.editUser]),
-                        parent: Text(verbatim: copy[.usersTitle]), onClose: requestClose)
+                        onClose: requestClose)
         .presentationDetents([.large])
         .task(id: reload) { if !loaded { await load() } }
         .onDisappear { operationTask?.cancel() }

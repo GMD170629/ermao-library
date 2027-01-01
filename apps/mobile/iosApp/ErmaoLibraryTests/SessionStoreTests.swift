@@ -540,9 +540,11 @@ final class SessionStoreTests: XCTestCase {
             preparePrivateNamespaceTransition: { prepared = true }
         )
 
+        let previousAvatar = store.settingsAvatar
         try await store.logoutAwaitingCompletion()
         for _ in 0..<5 { await Task.yield() }
         XCTAssertTrue(prepared)
+        XCTAssertFalse(previousAvatar === store.settingsAvatar)
 
         let removedNamespaces = await cache.removedNamespaces()
         XCTAssertEqual(removedNamespaces, [])
@@ -581,8 +583,10 @@ final class SessionStoreTests: XCTestCase {
             }
         )
 
+        let previousAvatar = store.settingsAvatar
         store.switchServer(profileID: second.id)
         await waitUntilIdle(store)
+        XCTAssertFalse(previousAvatar === store.settingsAvatar)
 
         let recordedEvents = await events.values()
         XCTAssertEqual(

@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 @preconcurrency import ErmaoShared
 
 actor SharedSettingsClient: SettingsClient {
@@ -55,8 +56,12 @@ actor SharedSettingsClient: SettingsClient {
             etag: etag
         )
         let value: ErmaoShared.PersonalAvatar = try settingsValue(result)
+        let data = value.bytes.foundationData()
+        guard value.notModified || UIImage(data: data) != nil else {
+            throw SettingsClientError(kind: .protocolViolation, code: "INVALID_AVATAR")
+        }
         return SettingsAvatarContent(
-            data: value.bytes.foundationData(),
+            data: data,
             contentType: value.contentType,
             etag: value.etag,
             notModified: value.notModified

@@ -198,7 +198,7 @@ struct MainTabView: View {
     @ObservedObject var downloads: DownloadCenterStore
     let contentClient: any ContentClient
     let shelfClient: any ShelfClient
-    var shelfCatalogClient: any ShelfCatalogClient = ShelfCatalogComposition.makeClient()
+    @State private var shelfCatalogClient: any ShelfCatalogClient = ShelfCatalogComposition.makeClient()
     let cache: AuthenticatedCoverCache
     var settingsViewModel: SettingsViewModel? = nil
     var administrativeSettingsStore: AdministrativeSettingsStore? = nil
@@ -380,21 +380,6 @@ struct MainTabView: View {
         Group {
             if let context = contentContext {
                 managedTabs(context).id(context.namespaceKey)
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if offline.conflict != nil || (offline.progressFailed && !offline.offline) {
-                            OfflineReadingNotice(store: offline)
-                        } else if offline.offline || offline.syncFailed {
-                            Button(action: offline.refresh) {
-                                Text(offline.notice).appTextStyle(.label)
-                                    .foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity).padding(.vertical, .space1)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityHint(Text("offline_reconnect"))
-                            .accessibilityIdentifier("offline-status")
-                        }
-                    }
             } else {
                 ProgressView().accessibilityLabel(Text("common.loading"))
             }
@@ -571,6 +556,7 @@ struct MainTabView: View {
                         ShelfCatalogView(
                             context: context, client: shelfCatalogClient, contentClient: contentClient, cache: cache,
                             membershipRevision: shelfMembershipRevision + Int(offline.revision),
+                            onBookAdded: { shelfMembershipRevision += 1 },
                             onUnauthorized: store.refreshForForeground,
                             openShelf: { open(.shelf(shelfID: $0), in: .shelves) },
                             openBook: { open(.work(bookID: $0), in: .shelves) }
@@ -681,6 +667,7 @@ struct MainTabView: View {
             ShelfCatalogView(
                 context: context, client: shelfCatalogClient, contentClient: contentClient, cache: cache, shelfID: shelfID,
                 membershipRevision: shelfMembershipRevision + Int(offline.revision),
+                onBookAdded: { shelfMembershipRevision += 1 },
                 onUnauthorized: store.refreshForForeground,
                 openShelf: { open(.shelf(shelfID: $0), in: presentation) },
                 openBook: { open(.work(bookID: $0), in: presentation) }
@@ -804,7 +791,7 @@ struct MainTabView: View {
         guard record.namespace == context.namespaceKey, record.readerType == .audio,
               let audioPlaybackRuntime else { return }
         downloads.play(
-            AudioLaunchIntent(resourceID: record.resourceID, assetID: record.assetID, autoplay: true),
+            AudioLaunchIntent(resourceID: record.resourceID, assetID: nil, autoplay: true),
             context: context, runtime: audioPlaybackRuntime, localOnly: true
         )
     }
