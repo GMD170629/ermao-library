@@ -53,6 +53,7 @@ fun HomeSnapshot.toUiContent(): HomeContent {
         },
         recentReading = readingItems.map(BookSummary::toCard),
         recentAdded = addedItems.map(BookSummary::toCard),
+        downloaded = downloaded.map(BookSummary::toCard),
     )
 }
 

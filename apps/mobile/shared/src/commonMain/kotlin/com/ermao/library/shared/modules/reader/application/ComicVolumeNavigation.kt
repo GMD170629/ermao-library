@@ -44,6 +44,13 @@ class ComicVolumeNavigation private constructor(
     ) : this(namespace, bookId, resourceId, available == null,
         orderedVolumes(namespace, bookId, available, artifacts), false, false)
 
+    /** A synced directory can still describe a missing volume while the server is unreachable. */
+    internal constructor(
+        namespace: DownloadNamespace, bookId: String, resourceId: String,
+        available: List<ReaderBootstrapResource>, artifacts: List<CompletedDownloadArtifact>, disconnected: Boolean,
+    ) : this(namespace, bookId, resourceId, disconnected,
+        orderedVolumes(namespace, bookId, available, artifacts), false, false)
+
     /** Cache only the catalog. Never persist copies, progress or a filtered sequence in it. */
     val snapshotKey: String get() = "comic-order\u0000$bookId"
 

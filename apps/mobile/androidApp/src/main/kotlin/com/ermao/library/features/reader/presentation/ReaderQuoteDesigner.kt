@@ -70,7 +70,7 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun ReaderQuoteDesigner(
-    tools: ReaderTextTools, note: ReaderAnnotation, page: ReaderPagePaper, parent: Int?, close: () -> Unit,
+    tools: ReaderTextTools, note: ReaderAnnotation, page: ReaderPagePaper, close: () -> Unit,
 ) {
     val resources = LocalResources.current
     val notes by tools.notes.collectAsStateWithLifecycle()
@@ -102,7 +102,7 @@ internal fun ReaderQuoteDesigner(
             catch (_: Exception) { result = R.string.reader_notes_render_error }
         }.value
     }
-    ReaderActionSheet(stringResource(R.string.reader_notes_image), close, parent, closeTag = "reader-quote-close") {
+    ReaderActionSheet(stringResource(R.string.reader_notes_image), close, closeTag = "reader-quote-close") {
         Column(Modifier.fillMaxWidth().heightIn(max = 800.dp).testTag("reader-quote-designer")) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val controlsHeight = maxHeight * 0.62f

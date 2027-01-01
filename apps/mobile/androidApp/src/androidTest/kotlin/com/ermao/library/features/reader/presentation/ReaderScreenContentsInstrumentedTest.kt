@@ -1082,7 +1082,7 @@ class ReaderScreenContentsInstrumentedTest {
             .assertIsDisplayed()
             .assertIsNotEnabled()
         assertTrue(compose.onAllNodesWithText(notImplemented).fetchSemanticsNodes().isEmpty())
-        compose.onNodeWithTag("reader-action-back").performClick()
+        compose.onNodeWithTag("reader-action-close").performClick()
         compose.onNodeWithTag("reader-setting-sheet-turning").performScrollTo().performClick()
         compose.onNodeWithTag("reader-setting-control-tapZones")
             .performScrollTo()
@@ -1155,13 +1155,13 @@ class ReaderScreenContentsInstrumentedTest {
         optimization.performScrollTo().assertIsEnabled().assertIsOn().performClick()
         compose.waitUntil { !controller.preferences.value.epub.optimization.enabled }
         optimization.assertIsOff()
-        compose.onNodeWithTag("reader-action-back").performClick()
+        compose.onNodeWithTag("reader-action-close").performClick()
         compose.onNodeWithTag("reader-advanced-settings").performScrollTo().performClick()
         val ruby = compose.onNodeWithTag("reader-setting-control-ruby")
         ruby.performScrollTo().assertIsOn().performClick()
         compose.waitUntil { !controller.preferences.value.epub.design.ruby }
         ruby.assertIsOff()
-        compose.onNodeWithTag("reader-action-back").performClick()
+        compose.onNodeWithTag("reader-action-close").performClick()
         compose.onNodeWithTag("reader-setting-control-showClock").performScrollTo().performClick()
         compose.waitUntil { controller.preferences.value.display.showClock }
         compose.onNodeWithTag("reader-setting-control-showClock").assertIsOn()
@@ -1208,7 +1208,7 @@ class ReaderScreenContentsInstrumentedTest {
         compose.onNodeWithTag("reader-sheet-toggle").assertDoesNotExist()
         compose.onNodeWithTag("reader-comfort-fontFamily").performScrollTo().performClick()
         compose.onNodeWithText(context.getString(R.string.reader_style_chinese)).assertIsDisplayed()
-        compose.onNodeWithTag("reader-action-back").performClick()
+        compose.onNodeWithTag("reader-action-close").performClick()
         val paper = compose.onNodeWithTag("reader-paper")
         paper.performScrollTo().performClick()
         compose.onNodeWithText(context.getString(R.string.reader_paper_grid)).performScrollTo().performClick()
@@ -1270,7 +1270,7 @@ class ReaderScreenContentsInstrumentedTest {
                 hasAnyAncestor(hasTestTag("reader-setting-control-quickFontSize")),
         ).performScrollTo().performClick()
         compose.waitUntil { controller.preferences.value.epub.fontSize == 22 }
-        compose.onNodeWithTag("reader-action-back").performClick()
+        compose.onNodeWithTag("reader-action-close").performClick()
         val slider = settings.single { it.id == "fontSize" }
         compose.onNodeWithText("22px").performScrollTo().performClick()
         compose.onNodeWithContentDescription(localized(slider.chinese, slider.english))

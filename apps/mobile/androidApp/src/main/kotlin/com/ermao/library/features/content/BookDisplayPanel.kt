@@ -64,6 +64,8 @@ import com.ermao.library.ui.components.WarmSettingsDivider
 import com.ermao.library.ui.components.WarmSettingsGroup
 import com.ermao.library.ui.components.WarmSettingsNavigationRow
 import com.ermao.library.ui.components.WarmSettingsRadioRow
+import com.ermao.library.ui.components.WarmSettingsSwitchRow
+import androidx.compose.material.icons.outlined.Download
 import com.ermao.library.ui.theme.WarmPageTheme
 import com.ermao.library.ui.theme.WarmPageThemeValues
 
@@ -81,6 +83,8 @@ fun BookDisplayAction(
     shelf: Boolean,
     enabled: Boolean = true,
     visible: Boolean = true,
+    downloadedOnly: Boolean = false,
+    onDownloadedOnly: ((Boolean) -> Unit)? = null,
 ) {
     val theme = WarmPageThemeValues
     val trigger = remember { FocusRequester() }
@@ -132,7 +136,7 @@ fun BookDisplayAction(
             sort, viewMode, status, onSelectViewMode,
             onSort = { child = DisplayChild.Sort },
             onFilter = { child = DisplayChild.Filter },
-            sortFocus, filterFocus,
+            sortFocus, filterFocus, downloadedOnly, onDownloadedOnly,
         )
         LaunchedEffect(returnTo) {
             val target = returnTo ?: return@LaunchedEffect
@@ -143,8 +147,8 @@ fun BookDisplayAction(
     }
     when (child) {
         DisplayChild.Sort -> WarmPageActionSheet(
-            title = stringResource(R.string.library_sort_heading), parentLabel = title, onDismiss = closeChild,
-            backTag = "book-sort-back", closeTag = "book-sort-close",
+            title = stringResource(R.string.library_sort_heading), onDismiss = closeChild,
+            closeTag = "book-sort-close",
         ) {
             val dismiss = checkNotNull(LocalWarmPageModalSheetDismiss.current)
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -186,6 +190,8 @@ private fun DisplayOptions(
     onFilter: () -> Unit,
     sortFocus: FocusRequester,
     filterFocus: FocusRequester,
+    downloadedOnly: Boolean,
+    onDownloadedOnly: ((Boolean) -> Unit)?,
 ) {
     val theme = WarmPageThemeValues
     val metrics = theme.components.settings
@@ -235,6 +241,14 @@ private fun DisplayOptions(
                 status = stringResource(status.statusLabel()), icon = Icons.Outlined.FilterList,
                 modifier = Modifier.focusRequester(filterFocus).testTag("book-display-filter"),
             )
+            if (onDownloadedOnly != null) {
+                WarmSettingsDivider(afterIcon = true)
+                WarmSettingsSwitchRow(
+                    label = stringResource(R.string.offline_filter), checked = downloadedOnly,
+                    onCheckedChange = onDownloadedOnly, icon = Icons.Outlined.Download,
+                    modifier = Modifier.testTag("book-display-downloaded"),
+                )
+            }
         }
     }
 }
@@ -246,9 +260,8 @@ internal fun BookReadingFilterSheet(
     var applyAfterHide by remember { mutableStateOf<(() -> Unit)?>(null) }
     WarmPageActionSheet(
         title = stringResource(R.string.library_filter_reading),
-        parentLabel = stringResource(R.string.book_display_options),
         onDismiss = { (applyAfterHide ?: onDismiss)() }, modifier = Modifier.testTag("library-filter-sheet"),
-        backTag = "book-filter-back", closeTag = "book-filter-close",
+        closeTag = "book-filter-close",
     ) {
         val dismiss = checkNotNull(LocalWarmPageModalSheetDismiss.current)
         ReadingFilterOptions(status) { selected ->
@@ -321,7 +334,7 @@ private fun DisplayOptionsPreview() {
     WarmPageTheme {
         DisplayOptions(
             LibrarySort.RecentlyRead, LibraryViewMode.List, ReadingStatus.Unread,
-            {}, {}, {}, remember { FocusRequester() }, remember { FocusRequester() },
+            {}, {}, {}, remember { FocusRequester() }, remember { FocusRequester() }, false, {},
         )
     }
 }

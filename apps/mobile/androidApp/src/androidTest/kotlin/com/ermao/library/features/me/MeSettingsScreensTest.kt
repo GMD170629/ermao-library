@@ -96,6 +96,7 @@ class MeSettingsScreensTest {
                     onOpenOpds = { opened.value = "opds" },
                     onOpenSmtp = { opened.value = "smtp" },
                     onOpenLogs = { opened.value = "logs" },
+                    onSync = { opened.value = "sync" },
                 )
             }
         }
@@ -119,6 +120,7 @@ class MeSettingsScreensTest {
             "settings-row-smtp",
             "settings-row-logs",
             "settings-row-downloads",
+            "settings-row-sync",
             "settings-row-value-server",
             "settings-row-about",
         )
@@ -134,6 +136,7 @@ class MeSettingsScreensTest {
             "settings-row-opds" to "opds",
             "settings-row-smtp" to "smtp",
             "settings-row-logs" to "logs",
+            "settings-row-sync" to "sync",
         ).forEach { (tag, destination) ->
             compose.onNodeWithTag(tag).performScrollTo().assertHasClickAction().performClick()
             compose.runOnIdle { assertEquals(destination, opened.value) }
@@ -345,7 +348,7 @@ class MeSettingsScreensTest {
     }
 
     @Test
-    fun aboutExposesReadOnlyValuesAcrossLoadingAndErrorStates() {
+    fun aboutRetriesOnlyTheServerVersionFromTheFailedRow() {
         val state = mutableStateOf(AboutViewState(isLoading = true, appVersion = "1.2.3"))
         var retryCount = 0
         lateinit var context: Context
@@ -375,8 +378,17 @@ class MeSettingsScreensTest {
             )
         }
         compose.waitForIdle()
-        compose.onNodeWithTag("settings-error").assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.retry_action)).performClick()
-        compose.runOnIdle { assertTrue("About retry action must be wired", retryCount >= 2) }
+        compose.onNodeWithTag("settings-action-back").assertDoesNotExist()
+        compose.onNodeWithTag("settings-action-close").assertIsDisplayed()
+        compose.onNodeWithTag("settings-error").assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.me_operation_failed)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.me_server_version_failed)).assertIsDisplayed()
+        compose.onNodeWithTag("settings-row-value-server-version").assertHasClickAction().performClick()
+        compose.runOnIdle {
+            assertEquals(2, retryCount)
+            state.value = AboutViewState(appVersion = "1.2.3", serverVersion = "2.0.0", isLoading = false)
+        }
+        compose.onNodeWithText("2.0.0").assertIsDisplayed()
+        compose.onNode(hasContentDescription(context.getString(R.string.me_retry_server_version))).assertDoesNotExist()
     }
 }

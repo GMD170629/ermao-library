@@ -554,7 +554,7 @@ class ReaderTtsInstrumentedTest {
         assertNull(runtime.candidate)
         assertEquals(page, reader.currentLocation.value)
         composeRule.onNodeWithTag("reader-tts-voice").assertIsDisplayed()
-        composeRule.onNodeWithTag("reader-action-back").performClick()
+        composeRule.onNodeWithTag("reader-action-close").performClick()
         composeRule.onNodeWithTag("reader-setting-control-reset").performScrollTo().performClick()
         composeRule.waitUntil(10_000) { reader.preferences.value.speech == ReaderSpeechPreferences() }
     }

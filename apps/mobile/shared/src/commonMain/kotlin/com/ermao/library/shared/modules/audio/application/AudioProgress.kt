@@ -162,6 +162,13 @@ class AudioProgressSession(
         require((syncRuntime == null) == (syncTarget == null))
     }
 
+    /** A verified download has no bootstrap. Its local locator survives upload acknowledgement. */
+    @Throws(Exception::class)
+    suspend fun restoreLocal(publication: AudioPublication): AudioReaderLocation? = mutex.withLock {
+        writer.restore()?.let { location(it, publication) }
+    }
+
+    @Throws(Exception::class)
     suspend fun restore(
         publication: AudioPublication,
         remoteSnapshot: ReaderProgressSnapshotV5?,
@@ -174,20 +181,18 @@ class AudioProgressSession(
             remoteSnapshot?.position
         } ?: return@withLock null
 
-        val location = writer.toAudioLocation(candidate)
-            ?: throw ReaderLocationRestoreException()
-        location.normalizeFor(publication)
-            ?: throw ReaderLocationRestoreException()
+        location(candidate, publication)
     }
+
+    private fun location(report: ReaderPositionReport, publication: AudioPublication): AudioReaderLocation =
+        writer.toAudioLocation(report)?.normalizeFor(publication) ?: throw ReaderLocationRestoreException()
 
     /** Decodes one selected server snapshot without consulting or replacing the local outbox. */
     suspend fun remoteLocation(
         publication: AudioPublication,
         snapshot: ReaderProgressSnapshotV5,
     ): AudioReaderLocation = mutex.withLock {
-        writer.toAudioLocation(snapshot.position)
-            ?.normalizeFor(publication)
-            ?: throw ReaderLocationRestoreException()
+        location(snapshot.position, publication)
     }
 
     /** Accepts the exact server report only after the audio engine accepted the requested seek. */
@@ -226,8 +231,11 @@ private fun AudioReaderLocation.isValidFor(publication: AudioPublication): Boole
     publication.assets.any { it.assetId == assetId } && positionMillis >= 0
 
 private fun AudioReaderLocation.normalizeFor(publication: AudioPublication): AudioReaderLocation? {
-    val asset = publication.assets.firstOrNull { asset ->
-        asset.assetId == assetId || asset.apiPath == assetId
+    // Prior iOS downloads used a placeholder for a single verified audio asset.
+    val asset = if (assetId == "/api/local-audio/artifact") {
+        publication.assets.singleOrNull()
+    } else {
+        publication.assets.firstOrNull { it.assetId == assetId || it.apiPath == assetId }
     } ?: return null
     return copy(assetId = asset.assetId).takeIf { it.isValidFor(publication) }
 }

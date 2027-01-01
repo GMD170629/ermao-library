@@ -4,12 +4,14 @@ import OSLog
 
 @MainActor
 final class DownloadCenterStore: ObservableObject {
+    @Published private(set) var missingAudioNotice = 0
     private static let readerMaterializationLogger = Logger(
         subsystem: "com.ermao.library",
         category: "Downloads"
     )
 
     @Published private(set) var records: [ManagedDownloadRecord] = []
+    @Published var copies: ErmaoShared.OfflineCopies?
     @Published private(set) var storageErrorCode: String?
     @Published private(set) var readerFailures: [String: String] = [:]
     @Published private(set) var activeManagementResourceIDs: Set<String> = []
@@ -21,6 +23,7 @@ final class DownloadCenterStore: ObservableObject {
     private let repository: ManagedDownloadStore
     private let transfer: any ManagedDownloadTransferring
     private var context: ContentRequestContext?
+    private var audioLaunch: Task<Void, Never>?
     private var runningTasks: [String: Task<Void, Never>] = [:]
     /// Descriptors owned by Reader-started transfers. A resource key alone
     /// is not enough: a changed asset version must never be joined silently.
@@ -42,6 +45,83 @@ final class DownloadCenterStore: ObservableObject {
         return ManagedDownloadGrouping.books(records: projectedRecords, query: search)
     }
     var usedBytes: Int64 { records.filter(\.isVerifiedOfflineCopy).reduce(0) { $0 + $1.receivedBytes } }
+
+    func play(
+        _ intent: AudioLaunchIntent,
+        context: ContentRequestContext,
+        runtime: AudioPlaybackRuntime,
+        localOnly: Bool = false,
+        durationMillis: Int64 = 0
+    ) {
+        audioLaunch?.cancel()
+        if !localOnly, intent.chapterID == nil, intent.positionMillis == nil,
+           runtime.presentCurrentSession(resourceID: intent.resourceID, namespace: context.namespaceKey) { return }
+        audioLaunch = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let artifact = try? await OfflineServices.shared.library.localAudio(
+                context: context.sharedContentContext, resourceId: intent.resourceID, assetId: intent.assetID
+            )
+            if let artifact,
+               let item = record(for: intent.resourceID, assetID: artifact.identity.assetId),
+               item.namespace == context.namespaceKey, item.verifiedSharedArtifact != nil,
+               let file = await localFileURL(for: item) {
+                guard !Task.isCancelled, isCurrent(context) else { return }
+                runtime.launchVerifiedLocalArtifact(
+                    namespace: context.namespaceKey, userID: context.userID,
+                    bookID: item.bookID, bookTitle: item.bookTitle, author: item.bookAuthor,
+                    resourceID: item.resourceID, resourceTitle: item.resourceTitle,
+                    assetID: item.assetID, fileURL: file, sourceApiPath: artifact.descriptor.source.apiPath,
+                    mimeType: artifact.descriptor.source.mimeType,
+                    sizeBytes: artifact.verifiedBytes, positionMillis: intent.positionMillis,
+                    durationMillis: durationMillis, autoplay: intent.autoplay
+                )
+            } else if !Task.isCancelled, isCurrent(context) {
+                if localOnly || OfflineServices.shared.library.currentState.offline {
+                    missingAudioNotice += 1
+                    OfflineServices.shared.library.refresh()
+                } else {
+                    runtime.openForListening(intent, namespace: context.namespaceKey)
+                }
+            }
+        }
+    }
+
+    func offlineCatalog(context: ContentRequestContext) -> IosDownloadCatalog {
+        IosDownloadCatalog(context: context, repository: repository, changed: { _ in })
+    }
+
+    func storage(context: ContentRequestContext, cache: AuthenticatedCoverCache) async throws -> ErmaoShared.OfflineStorage {
+        guard isCurrent(context) else { throw ManagedDownloadTransferError.unauthorized }
+        let files = try await repository.offlineUsage(namespace: context.namespaceKey)
+        let coverBytes = try await cache.storedBytes(namespace: context.namespaceKey)
+        return try await OfflineServices.shared.library.storage(
+            namespace: context.sharedContentContext.namespace_, files: files, nativeCoverBytes: coverBytes
+        )
+    }
+
+    func clearCache(_ kind: ErmaoShared.OfflineCache, context: ContentRequestContext, cache: AuthenticatedCoverCache) async throws {
+        guard isCurrent(context) else { throw ManagedDownloadTransferError.unauthorized }
+        try await OfflineServices.shared.library.clearCache(namespace: context.sharedContentContext.namespace_, cache: kind)
+        if kind == .covers { try await cache.removeNamespace(context.namespaceKey) }
+    }
+
+    func removeStored(_ group: ErmaoShared.OfflineStorageGroup, context: ContentRequestContext) async throws -> Bool {
+        guard isCurrent(context) else { throw ManagedDownloadTransferError.unauthorized }
+        let selected = Set(group.taskIds)
+        let current = try await repository.records(namespace: context.namespaceKey)
+        var complete = true
+        for record in current where selected.contains(record.id) && record.localRelativePath != nil {
+            try Task.checkCancellation()
+            guard isCurrent(context) else { throw ManagedDownloadTransferError.unauthorized }
+            if runningTasks[record.resourceID] != nil {
+                complete = false
+                continue
+            }
+            let result = await removeAndAwait(record)
+            if result.outcome == .failed { complete = false }
+        }
+        return complete
+    }
 
     func activate(context: ContentRequestContext) {
         guard !isCurrent(context) else { return }
@@ -93,7 +173,7 @@ final class DownloadCenterStore: ObservableObject {
     func managementResource(for resource: BookResource) -> DownloadManagementResource {
         DownloadManagementAdapter.project(
             resource: resource,
-            record: record(for: resource.id),
+            record: record(for: resource.id).map(catalogRecord),
             active: activeManagementResourceIDs.contains(resource.id)
         )
     }
@@ -101,9 +181,17 @@ final class DownloadCenterStore: ObservableObject {
     func managementResource(for record: ManagedDownloadRecord) -> DownloadManagementResource {
         DownloadManagementAdapter.project(
             resource: DownloadManagementAdapter.catalogResource(record, available: true),
-            record: record,
+            record: catalogRecord(record),
             active: !record.isVerifiedOfflineCopy && activeManagementResourceIDs.contains(record.resourceID)
         )
+    }
+
+    func catalogRecord(_ record: ManagedDownloadRecord) -> ManagedDownloadRecord {
+        guard record.isVerifiedOfflineCopy, copies?.outdatedTask(id: record.id) == true else { return record }
+        var presented = record
+        presented.verification = .invalid
+        presented.stableErrorCode = "OFFLINE_UPDATE_NEEDED"
+        return presented
     }
 
     func managementResources(for resources: [BookResource]) -> [DownloadManagementResource] {
@@ -206,9 +294,32 @@ final class DownloadCenterStore: ObservableObject {
 
     func enqueue(book: BookCard, resource: BookResource) { start(resourceID: resource.id) }
 
+    func setDownloadMode(_ mode: ErmaoShared.OfflineDownloadMode) async throws {
+        guard let context else { throw ManagedDownloadTransferError.unauthorized }
+        try await OfflineServices.shared.library.setDownloadMode(
+            namespace: context.sharedContentContext.namespace_, mode: mode
+        )
+    }
+
+    func prepareOffline(_ resourceID: String, context: ContentRequestContext) {
+        guard isCurrent(context), !ContentUITestFixture.isEnabled else { return }
+        Task { @MainActor [weak self] in
+            guard let ids = try? await OfflineServices.shared.library.downloadPlan(
+                namespace: context.sharedContentContext.namespace_, resourceId: resourceID
+            ), let self, isCurrent(context) else { return }
+            let new = ids.filter { runningTasks[$0] == nil && record(for: $0) == nil }
+            if !new.isEmpty { _ = enqueueVolumes(new, context: context) }
+        }
+    }
+
     func prepareVolume(_ resourceID: String, in context: ContentRequestContext) {
         guard isCurrent(context) else { return }
         start(resourceID: resourceID)
+    }
+
+    func downloadMissing(_ resourceID: String, context: ContentRequestContext) async {
+        guard isCurrent(context), runningTasks[resourceID] == nil, record(for: resourceID) == nil else { return }
+        await start(resourceID: resourceID)?.value
     }
 
     /// Reader bootstrap has already resolved accessible resources in reading order.
@@ -566,6 +677,12 @@ final class DownloadCenterStore: ObservableObject {
             throw ManagedDownloadTransferError.unauthorized
         }
         records.removeAll { removedIDs.contains($0.id) }
+        if !removedIDs.isEmpty, self.record(for: resourceID) == nil, !ContentUITestFixture.isEnabled,
+           OfflineServices.shared.library.currentState.namespace_ == context.sharedContentContext.namespace_ {
+            try await OfflineServices.shared.library.removedDownload(
+                namespace: context.sharedContentContext.namespace_, resourceId: resourceID
+            )
+        }
         guard let failureCode else { return (.completed, nil) }
         storageErrorCode = failureCode
         return (.failed, failureCode)

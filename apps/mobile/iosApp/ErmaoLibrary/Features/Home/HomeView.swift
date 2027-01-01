@@ -3,6 +3,7 @@ import SwiftUI
 enum HomeCollectionKind: String, Hashable, Codable, Sendable {
     case recentReading
     case recentAdded
+    case downloaded
 }
 
 struct HomeView: View {
@@ -15,6 +16,7 @@ struct HomeView: View {
     let openWork: (String) -> Void
     let openCollection: (HomeCollectionKind) -> Void
 
+    @Environment(\.catalogRevision) private var catalogRevision
     @StateObject private var store: HomeStore
     @Environment(\.managementRevision) private var managementRevision
     @Environment(\.appTheme) private var theme
@@ -48,7 +50,7 @@ struct HomeView: View {
             LazyVStack(alignment: .leading, spacing: .space3) {
                 HomeUpdateCard()
                 if case .empty = store.continueReading {
-                    if case .empty = store.recentReading, case .empty = store.recentAdded {
+                    if case .empty = store.recentReading, case .empty = store.recentAdded, case .empty = store.downloaded {
                         continueSection
                     }
                 } else {
@@ -61,6 +63,12 @@ struct HomeView: View {
                     retry: store.retryRecentReading
                 )
                 horizontalSection(
+                    title: "offline_downloaded",
+                    state: store.downloaded,
+                    collection: .downloaded,
+                    retry: store.reloadDownloads
+                )
+                horizontalSection(
                     title: "home.recentAdded.title",
                     state: store.recentAdded,
                     collection: .recentAdded,
@@ -71,19 +79,24 @@ struct HomeView: View {
             .padding(.top, .space1)
             .padding(.bottom, .space4)
         }
-        .refreshable { store.load() }
+        .refreshable { refresh() }
         .navigationTitle("tab.home")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("common.refresh", systemImage: "arrow.clockwise") { store.load() }
+                Button("common.refresh", systemImage: "arrow.clockwise") { refresh() }
                     .labelStyle(.iconOnly)
             }
         }
         .appCanvas()
         .onChange(of: managementRevision, initial: true) { _, _ in guard managementRevision > 0 else { return }; store.load() }
-        .task { store.load() }
+        .task(id: catalogRevision) { store.load() }
         .task(id: context) { AppUpdateStore.shared.home(context, locale: locale) }
+    }
+
+    private func refresh() {
+        if !ContentUITestFixture.isEnabled { OfflineServices.shared.library.refresh() }
+        store.load()
     }
 
     @ViewBuilder

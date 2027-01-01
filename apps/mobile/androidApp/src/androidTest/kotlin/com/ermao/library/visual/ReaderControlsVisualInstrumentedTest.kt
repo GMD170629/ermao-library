@@ -793,10 +793,10 @@ class ReaderControlsVisualInstrumentedTest {
                     if (request.panel == ReaderPanelCapture.AppearancePageWidth) {
                         instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
                     } else {
-                        composeRule.onNodeWithTag("reader-action-back").performClick()
+                        composeRule.onNodeWithTag("reader-action-close").performClick()
                     }
                     composeRule.waitUntil(READER_READY_TIMEOUT_MILLIS) {
-                        composeRule.onAllNodesWithTag("reader-action-back").fetchSemanticsNodes().isEmpty()
+                        composeRule.onAllNodesWithTag("reader-action-close").fetchSemanticsNodes().isEmpty()
                     }
                     composeRule.onNodeWithTag(READER_PANEL_WORKSPACE_TEST_TAG).assertIsDisplayed()
                 }

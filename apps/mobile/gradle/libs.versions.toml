@@ -29,6 +29,7 @@ android-min-sdk = "26"
 android-target-sdk = "37"
 
 [libraries]
+androidx-sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version = "2.6.2" }
 mlkit-latin = { module = "com.google.mlkit:text-recognition", version.ref = "mlkit-text" }
 mlkit-chinese = { module = "com.google.mlkit:text-recognition-chinese", version.ref = "mlkit-text" }
 mlkit-japanese = { module = "com.google.mlkit:text-recognition-japanese", version.ref = "mlkit-text" }

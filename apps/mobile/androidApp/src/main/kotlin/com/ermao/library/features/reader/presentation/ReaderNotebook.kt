@@ -221,7 +221,7 @@ internal fun ReaderBookmarkList(
         var name by remember(bookmark) { mutableStateOf(if (comic) bookmark.comicName.orEmpty() else bookmark.label) }
         var failed by remember { mutableStateOf(false) }
         ReaderActionSheet(stringResource(if (comic) R.string.reader_comic_bookmark_rename else R.string.reader_notes_bookmark_rename),
-            { editing = null }, if (tools == null) R.string.reader_bookmarks else R.string.reader_notes) {
+            { editing = null }) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
                 OutlinedTextField(name, { name = it; failed = false }, Modifier.fillMaxWidth(), singleLine = true, isError = failed,
                     label = { Text(stringResource(if (comic) R.string.reader_comic_bookmark_name else R.string.reader_notes_bookmark_label)) },
@@ -485,7 +485,7 @@ internal fun ColumnScope.ReaderAnnotationList(
     }
     if (deleting) ReaderConfirm(
         stringResource(R.string.reader_notes_confirm_batch).replace("{count}", selection.size.toString()),
-        R.string.reader_notes_delete, { deleting = false }, R.string.reader_notes,
+        R.string.reader_notes_delete, { deleting = false },
     ) {
         deleting = false
         if (tools.remove(selection.map { it.id })) chosen = null

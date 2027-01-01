@@ -9,10 +9,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Settings
@@ -36,7 +34,6 @@ import com.ermao.library.ui.theme.WarmPageThemeValues
 internal fun KindleSendSheetContent(
     controller: BookManagementController,
     state: ManagementSessionState,
-    onClose: () -> Unit,
     onSettings: () -> Unit,
     onQueue: () -> Unit,
     errorText: String?,
@@ -49,17 +46,6 @@ internal fun KindleSendSheetContent(
     val selectedSurface = Color(GeneratedDesignTokens.App.AccentSofter.toColorInt())
     val warningSurface = Color(GeneratedDesignTokens.App.Warning.toColorInt()).copy(alpha = 0.10f)
     Column(Modifier.fillMaxWidth().fillMaxHeight()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = spacing.half),
-            verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose, enabled = !busy) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.cancel_action))
-            }
-            Text(stringResource(R.string.work_control_send_kindle), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            IconButton(onClick = onClose, enabled = !busy) {
-                Icon(Icons.Outlined.Close, stringResource(R.string.cancel_action))
-            }
-        }
-        HorizontalDivider(color = colors.divider)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(spacing.two),
             verticalArrangement = Arrangement.spacedBy(spacing.oneAndHalf)) {
             Text(stringResource(R.string.management_kindle_book_context, state.target?.title.orEmpty()), style = MaterialTheme.typography.bodyMedium,

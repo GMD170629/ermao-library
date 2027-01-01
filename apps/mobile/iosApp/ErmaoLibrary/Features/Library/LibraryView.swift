@@ -8,6 +8,7 @@ struct LibraryView: View {
     let openFacet: (FacetKind, String) -> Void
 
     @StateObject private var store: LibraryStore
+    @Environment(\.catalogRevision) private var catalogRevision
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
     @Environment(\.managementRevision) private var managementRevision
@@ -46,7 +47,13 @@ struct LibraryView: View {
             .padding(.horizontal, .space2)
             .padding(.bottom, .space4)
         }
-        .refreshable { await store.refresh() }
+        .refreshable {
+            OfflineServices.shared.library.refresh()
+            await store.refresh()
+        }
+        .task(id: catalogRevision) {
+            if catalogRevision != 0 { await store.catalogChanged() }
+        }
         .navigationTitle("tab.library")
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("library.screen")
@@ -127,10 +134,19 @@ struct LibraryView: View {
                 Spacer()
             }
 
+            if store.selectedScope == .books, store.current.filters.downloadedOnly {
+                ReadingStatusFilter(status: nil) { setDownloadedOnly(false) }
+            }
             if store.selectedScope == .books, let status = store.current.filters.readingStatus {
                 ReadingStatusFilter(status: status) { store.removeReadingFilter(status) }
             }
         }
+    }
+
+    private func setDownloadedOnly(_ value: Bool) {
+        var filters = store.current.filters
+        filters.downloadedOnly = value
+        store.applyFilters(filters)
     }
 
     private var countFormat: String.LocalizationValue {
@@ -332,9 +348,13 @@ struct LibraryView: View {
                                   chooseMode: store.setViewMode,
                                   applyStatus: { status in
                     if store.current.filters.readingStatus != status {
-                        store.applyFilters(LibraryFilters(readingStatus: status))
+                        var filters = store.current.filters
+                        filters.readingStatus = status
+                        store.applyFilters(filters)
                     }
-                })
+                }, downloadedOnly: Binding(
+                    get: { store.current.filters.downloadedOnly }, set: setDownloadedOnly
+                ))
             }
         }
     }
@@ -348,6 +368,7 @@ struct WorkCollectionView: View {
     let openWork: (String) -> Void
 
     @StateObject private var store: LibraryStore
+    @Environment(\.catalogRevision) private var catalogRevision
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(
@@ -385,13 +406,29 @@ struct WorkCollectionView: View {
             .padding(.horizontal, .space2)
             .padding(.bottom, .space4)
         }
-        .navigationTitle(kind == .recentReading ? "home.recentReading.title" : "home.recentAdded.title")
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await store.refreshContent() }
+        .refreshable {
+            if !ContentUITestFixture.isEnabled { OfflineServices.shared.library.refresh() }
+            await store.refreshContent()
+        }
         .appCanvas()
-        .task {
-            store.setSort(kind == .recentReading ? .recentRead : .recentAdded)
-            store.reloadIfNeeded()
+        .task(id: catalogRevision) {
+            if kind == .downloaded && !store.current.filters.downloadedOnly {
+                store.applyFilters(LibraryFilters(downloadedOnly: true))
+            } else {
+                store.setSort(kind == .recentReading ? .recentRead : .recentAdded)
+                if store.current.loadedPage > 0 { store.refreshAfterManagement() }
+                else { store.reloadIfNeeded() }
+            }
+        }
+    }
+
+    private var title: LocalizedStringKey {
+        switch kind {
+        case .recentReading: "home.recentReading.title"
+        case .recentAdded: "home.recentAdded.title"
+        case .downloaded: "offline_downloaded"
         }
     }
 

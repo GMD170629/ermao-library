@@ -75,30 +75,28 @@ sealed interface ReaderLaunch {
     ) : ReaderLaunch
 }
 
-/** Resolves fresh authorization and exact asset identity when reachable.
- * Only non-authoritative connectivity failures may reuse a verified artifact from the active namespace.
- */
+/** The current authorized replica can invalidate a stale local edition without a network round trip. */
+fun interface ReaderLocalVersionQuery {
+    @Throws(Exception::class)
+    suspend fun accepts(artifact: CompletedDownloadArtifact): Boolean
+}
+
 class ReaderLaunchCoordinator(
     private val catalog: DownloadCatalogRepository,
     private val gateway: DownloadBootstrapGateway,
+    private val versions: ReaderLocalVersionQuery? = null,
 ) {
     @Throws(Exception::class)
     suspend fun prepare(context: DownloadRequestContext, resourceId: String): ReaderLaunch {
         val localArtifacts = catalog.listArtifacts(context.namespace)
-            .filter { it.identity.resourceId == resourceId }
+            .filter { it.identity.namespace == context.namespace && it.identity.resourceId == resourceId }
+            .sortedByDescending { it.completedAtEpochMillis }
+        val verified = localArtifacts.firstOrNull { versions?.accepts(it) != false }
+        if (verified != null) return local(verified)
         return when (val result = gateway.load(context, resourceId)) {
-            is DownloadBootstrapFailure -> {
-                val local = localArtifacts
-                    .filter { it.descriptor.deliveryMode() == ReaderDeliveryMode.DownloadOriginal }
-                    .maxByOrNull { it.completedAtEpochMillis }
-                if (result.error.kind.allowsVerifiedOfflineReaderFallback() && local != null) {
-                    local(local)
-                } else {
-                    ReaderLaunch.Unavailable(
-                        readerErrorCodeForFailure(result.error.code, false),
-                    )
-                }
-            }
+            is DownloadBootstrapFailure -> ReaderLaunch.Unavailable(
+                readerErrorCodeForFailure(result.error.code, false),
+            )
             is DownloadBootstrapSuccess -> {
                 val descriptor = result.bootstrap.descriptor
                 val localFailure = ReaderAdmission.localFailure(descriptor.format, descriptor.totalBytes)

@@ -174,8 +174,8 @@ internal fun ShelfCreateSheet(
         val options = remember(catalog, query) { catalogEntries(catalog, ShelfCatalogScope.Shelves, query) }
         val finish = { picking = false; restoreFocus = true }
         WarmPageActionSheet(
-            title = stringResource(R.string.shelves_choose_members), parentLabel = title,
-            onDismiss = finish, backTag = "shelves-members-back", closeTag = "shelves-members-close",
+            title = stringResource(R.string.shelves_choose_members),
+            onDismiss = finish, closeTag = "shelves-members-close",
         ) {
             val dismiss = checkNotNull(LocalWarmPageModalSheetDismiss.current)
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf)) {

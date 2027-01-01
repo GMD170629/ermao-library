@@ -289,6 +289,12 @@ final class IosReaderComposition: ObservableObject {
             ), artifact.resourceID == request.resourceID else {
                 throw IosReaderFailure(code: .resourceMissing)
             }
+            if let copy = downloads?.records.first(where: {
+                $0.namespace == request.context.namespaceKey && $0.id == recordID
+            })?.verifiedSharedArtifact {
+                let accepted = try await OfflineServices.shared.library.accepts(artifact: copy)
+                guard accepted.boolValue else { throw IosReaderFailure(code: .resourceMissing) }
+            }
             if let failure = ReaderAdmission.shared.localFailure(format: artifact.sourceFormat, bytes: artifact.byteCount) {
                 throw IosReaderFailure(code: IosReaderFailureCode(sharedCode: failure))
             }
@@ -325,11 +331,8 @@ final class IosReaderComposition: ObservableObject {
         let result: ErmaoShared.ReaderBootstrapResult?
         let bootstrapFailure: IosReaderFailure?
         if opensVerifiedLocalArtifact {
-            // Publication bytes remain local, but a reachable v5 bootstrap is
-            // still the authoritative confirmed snapshot for the next open.
-            // Failure is non-fatal because verified local content and a durable
-            // pending v5 mutation must remain usable offline.
-            result = try? await gateway.load(request: bootstrapRequest)
+            // Restore from the local v5 store. Remote position checks start after the first frame.
+            result = nil
             bootstrapFailure = nil
             Self.logger.notice(
                 "reader_start platform=ios format=local entry=download stage=bootstrap_optional code=READER_LOCAL_CONTENT"
@@ -460,7 +463,8 @@ final class IosReaderComposition: ObservableObject {
                 server: serverPort,
                 clientID: localIdentity.clientId,
                 bootstrapSnapshot: remoteSnapshot,
-                bootstrapFailure: result as? ErmaoShared.ReaderBootstrapResultFailure
+                bootstrapFailure: result as? ErmaoShared.ReaderBootstrapResultFailure,
+                localArtifact: opensVerifiedLocalArtifact
             )
         } catch {
             progressStore = IosNonBlockingReaderProgressStore()
@@ -588,7 +592,12 @@ final class IosReaderComposition: ObservableObject {
                 resourceId: request.resourceID, available: denied ? [] : onlineBootstrap?.availableResources,
                 artifacts: copies
             )
-            if volumes.offline {
+            if volumes.offline, let directory = try? await OfflineServices.shared.library.comicDirectory(
+                namespace: request.context.sharedContentContext.namespace_, bookId: request.bookID,
+                resourceId: request.resourceID, artifacts: copies
+            ) {
+                volumes = directory
+            } else if volumes.offline {
                 volumes = volumes.withOfflineOrder(snapshot: navigationCache.volumeSnapshot(request.context, key: volumes.snapshotKey))
             } else {
                 navigationCache.saveVolumeSnapshot(volumes.snapshot(), context: request.context, key: volumes.snapshotKey)
@@ -997,7 +1006,10 @@ final class IosReaderBootstrapHost: ObservableObject {
                 throw IosReaderFailure(code: code)
             }
         }
-        if !preparingVolume { attachNavigation(to: session) }
+        if !preparingVolume {
+            attachNavigation(to: session)
+            composition.downloads?.prepareOffline(request.resourceID, context: request.context)
+        }
         state = .ready(session)
     }
 
@@ -1137,6 +1149,7 @@ final class IosReaderBootstrapHost: ObservableObject {
                 candidate.closed = true
                 attachNavigation(to: next)
                 state = .ready(next)
+                composition.downloads?.prepareOffline(target.resourceID, context: target.context)
                 if case .comic(let ready) = next {
                     ready.recordVolumeArrival()
                     if automatic { ready.start() }

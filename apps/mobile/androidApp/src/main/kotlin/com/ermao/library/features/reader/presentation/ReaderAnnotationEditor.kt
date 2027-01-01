@@ -109,7 +109,7 @@ internal fun ReaderQuotedText(quote: String, color: String, style: String, maxLi
     )
 }
 
-internal val ReaderExcerptRequest.editorTitle: Int
+private val ReaderExcerptRequest.editorTitle: Int
     get() = if (action == ReaderExcerptAction.Write) R.string.reader_notes_write else R.string.reader_notes_edit
 
 @Composable
@@ -118,7 +118,6 @@ internal fun ReaderExcerptHost(
     editor: ReaderExcerptRequest?,
     snackbar: SnackbarHostState,
     pagePaper: ReaderPagePaper,
-    parent: Int?,
     onEditor: (ReaderExcerptRequest?) -> Unit,
     onSearch: (String) -> Unit,
     onLocate: () -> Unit,
@@ -150,10 +149,10 @@ internal fun ReaderExcerptHost(
     if (editor?.action == ReaderExcerptAction.Mark && editor.id != null) {
         ReaderMarkSheet(tools, editor.id, onEditor)
     } else if (editor != null) {
-        AnnotationEditor(tools, editor, parent, onEditor, onSearch, onLocate, ::perform, ::feedback)
+        AnnotationEditor(tools, editor, onEditor, onSearch, onLocate, ::perform, ::feedback)
     }
     picture?.let { request ->
-        ReaderQuoteDesigner(tools, request.value, pagePaper, editor?.editorTitle ?: parent) { picture = null }
+        ReaderQuoteDesigner(tools, request.value, pagePaper) { picture = null }
     }
 }
 
@@ -233,7 +232,6 @@ internal fun ReaderMarkChoices(
 private fun AnnotationEditor(
     tools: ReaderTextTools,
     editor: ReaderExcerptRequest,
-    parent: Int?,
     onEditor: (ReaderExcerptRequest?) -> Unit,
     onSearch: (String) -> Unit,
     onLocate: () -> Unit,
@@ -267,7 +265,7 @@ private fun AnnotationEditor(
     val title = editor.editorTitle
     ReaderActionSheet(
         title = stringResource(title),
-        parent = parent, dismiss = ::close,
+        dismiss = ::close,
         canHide = { if (dirty) discard = true; !dirty },
         actions = {
             Box {
@@ -341,10 +339,10 @@ private fun AnnotationEditor(
         }
         LaunchedEffect(editor) { if (editor.action == ReaderExcerptAction.Write) focus.requestFocus() }
     }
-    if (discard) ReaderConfirm(stringResource(R.string.reader_notes_confirm_discard), R.string.reader_notes_discard, { discard = false }, title) {
+    if (discard) ReaderConfirm(stringResource(R.string.reader_notes_confirm_discard), R.string.reader_notes_discard, { discard = false }) {
         onEditor(null)
     }
-    if (delete && editor.id != null) ReaderConfirm(stringResource(R.string.reader_notes_confirm_delete), R.string.reader_notes_delete, { delete = false }, title) {
+    if (delete && editor.id != null) ReaderConfirm(stringResource(R.string.reader_notes_confirm_delete), R.string.reader_notes_delete, { delete = false }) {
         delete = false
         if (tools.remove(listOf(editor.id))) {
             onEditor(null)

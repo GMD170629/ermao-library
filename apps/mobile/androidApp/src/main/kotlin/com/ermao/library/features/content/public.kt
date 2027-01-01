@@ -21,6 +21,7 @@ fun CatalogBookCover(
         val artwork: @Composable () -> Unit = { com.ermao.library.features.content.ui.ContentCover(
             contentId = id, title = title, coverUrl = coverUrl, repository = repository,
             context = context, role = com.ermao.library.features.content.ui.CoverRole.Compact, modifier = if (managementEnabled) Modifier else modifier,
+            markBook = managementEnabled,
         ) }
         if (managementEnabled) com.ermao.library.features.workmanagement.ManageableBookCover(id, title, modifier, content = artwork) else artwork()
     }

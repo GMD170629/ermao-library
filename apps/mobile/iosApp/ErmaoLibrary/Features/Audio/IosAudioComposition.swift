@@ -236,10 +236,7 @@ final class KmpAudioProgressAdapter: AudioRemoteProgressAdapter, AudioSessionCon
         ) else { return nil }
         let restored: ErmaoShared.AudioReaderLocation?
         do {
-            restored = try await context.progressSession.restore(
-                publication: publication,
-                remoteSnapshot: nil
-            )
+            restored = try await context.progressSession.restoreLocal(publication: publication)
         } catch {
             throw AudioAdapterError.locationRestoreFailed
         }

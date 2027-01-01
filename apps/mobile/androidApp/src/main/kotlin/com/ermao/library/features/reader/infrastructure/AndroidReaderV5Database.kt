@@ -4,6 +4,8 @@ package com.ermao.library.features.reader.infrastructure
 
 import android.content.ContentValues
 import android.content.Context
+import com.ermao.library.shared.modules.reader.domain.decodeOwnerSuffix
+import com.ermao.library.shared.modules.reader.infrastructure.ReaderPresentationProjection
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.core.database.sqlite.transaction
@@ -14,6 +16,9 @@ import com.ermao.library.shared.modules.reader.ReaderPositionLocalState
 import com.ermao.library.shared.modules.reader.ReaderPositionPresentationSnapshot
 import com.ermao.library.shared.modules.reader.ReaderPositionSyncStateJson
 import com.ermao.library.shared.modules.reader.ReaderPositionSyncStateStore
+import com.ermao.library.shared.modules.reader.ReaderPendingAccess
+import com.ermao.library.shared.modules.reader.ReaderPendingSlot
+import com.ermao.library.shared.modules.reader.ReaderPositionChoice
 import com.ermao.library.shared.modules.reader.ReaderPositionSyncingStore
 import com.ermao.library.shared.modules.reader.ReaderPositionWriteResponse
 import com.ermao.library.shared.modules.reader.ReaderProgressMutationV5
@@ -35,7 +40,7 @@ import kotlinx.coroutines.withContext
 internal class AndroidReaderV5Database private constructor(
     private val identity: ReaderLocalProgressIdentity,
     private val database: ReaderV5DatabaseHelper,
-) : ReaderPositionSyncStateStore {
+) : ReaderPendingSlot {
     constructor(
         context: Context,
         identity: ReaderLocalProgressIdentity,
@@ -125,7 +130,7 @@ internal class AndroidReaderV5Database private constructor(
             val current = readPositionSyncState(database.writableDatabase)
             writePositionSyncState(
                 database.writableDatabase,
-                current.copy(pending = pending, terminalFailureCode = null),
+                current.replacing(pending),
             )
         }
     }
@@ -136,19 +141,21 @@ internal class AndroidReaderV5Database private constructor(
     ): Unit = io {
         database.writableDatabase.transaction {
             val current = readPositionSyncState(database.writableDatabase)
-            if (current.pending?.mutationId != mutationId) return@transaction
-            writePositionSyncState(
-                database.writableDatabase,
-                current.copy(
-                    confirmedRevision = maxOf(
-                        current.confirmedRevision,
-                        response.acceptedRevision,
-                        response.currentSnapshot.revision,
-                    ),
-                    pending = null,
-                    terminalFailureCode = null,
-                ),
-            )
+            val next = current.acknowledged(mutationId, response)
+            if (next != current) writePositionSyncState(database.writableDatabase, next)
+        }
+    }
+
+    override suspend fun resolvePending(choice: ReaderPositionChoice): Unit = io {
+        database.writableDatabase.transaction {
+            val db = database.writableDatabase
+            val next = choice.replacement(readPositionSyncState(db)) ?: return@transaction
+            if (!choice.keepLocal) {
+                val position = choice.position(identity.clientId)
+                if (position == null) delete(POSITION_TABLE, "$POSITION_OWNER_KEY = ?", arrayOf(positionStorageKey()))
+                else writePosition(db, position)
+            }
+            writePositionSyncState(db, next)
         }
     }
 
@@ -161,7 +168,7 @@ internal class AndroidReaderV5Database private constructor(
             writePosition(database.writableDatabase, position)
             writePositionSyncState(
                 database.writableDatabase,
-                ReaderPositionDurableState(confirmedRevision = snapshot.revision),
+                ReaderPositionDurableState(confirmedRevision = snapshot.revision, confirmedMutationId = snapshot.mutationId),
             )
         }
     }
@@ -270,9 +277,8 @@ internal class AndroidReaderV5Database private constructor(
         internal const val POSITION_SYNC_DOCUMENT = "document_json"
 
         /**
-         * Returns only the presentation sibling of each current-device v5
-         * pending mutation. The opaque Locator is decoded only to validate the
-         * v5 sync document and is never returned to library surfaces.
+         * Project presentation metadata only. By default, read the pending outbox.
+         * Offline upgrades can also read saved positions for existing downloads.
          */
         internal suspend fun loadPresentationSnapshots(
             context: Context,
@@ -280,48 +286,32 @@ internal class AndroidReaderV5Database private constructor(
             clientId: String,
             bookIds: Set<String> = emptySet(),
             databaseName: String = DATABASE_NAME,
+            local: Boolean = false,
         ): List<ReaderPositionPresentationSnapshot> {
             require(clientId.isNotBlank()) { "Reader presentation client id is blank" }
             require(bookIds.all(String::isNotBlank)) { "Reader presentation book id is blank" }
             val helper = ReaderV5DatabaseHelper(context.applicationContext, databaseName)
-            val codec = ReaderPositionSyncStateJson()
-            val prefix = "${readerAccountStorageKey(namespace)}:${lengthPrefixed(
-                namespace.serverIdentity,
-                namespace.userId,
-                clientId,
-            )}"
+            val projection = ReaderPresentationProjection(namespace, clientId, bookIds)
+            val prefix = "${readerAccountStorageKey(namespace)}:"
             return try {
                 withContext(Dispatchers.IO) {
-                    helper.readableDatabase.query(
-                        POSITION_SYNC_TABLE,
-                        arrayOf(POSITION_SYNC_OWNER_KEY, POSITION_SYNC_DOCUMENT),
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                    ).use { cursor ->
+                    val sql = if (local) {
+                        """SELECT p.$POSITION_OWNER_KEY,p.$POSITION_DOCUMENT,s.$POSITION_SYNC_DOCUMENT
+                           FROM $POSITION_TABLE p LEFT JOIN $POSITION_SYNC_TABLE s
+                           ON s.$POSITION_SYNC_OWNER_KEY=p.$POSITION_OWNER_KEY
+                           WHERE substr(p.$POSITION_OWNER_KEY,1,length(?1))=?1"""
+                    } else {
+                        """SELECT $POSITION_SYNC_OWNER_KEY,$POSITION_SYNC_DOCUMENT,NULL
+                           FROM $POSITION_SYNC_TABLE WHERE substr($POSITION_SYNC_OWNER_KEY,1,length(?1))=?1"""
+                    }
+                    helper.readableDatabase.rawQuery(sql, arrayOf(prefix + projection.prefix)).use { cursor ->
                         buildList {
                             while (cursor.moveToNext()) {
                                 val ownerKey = cursor.getString(0)
                                 if (!ownerKey.startsWith(prefix)) continue
-                                val owner = decodeOwnerSuffix(ownerKey.removePrefix(prefix)) ?: continue
-                                if (bookIds.isNotEmpty() && owner.first !in bookIds) continue
-                                runCatching { codec.decode(cursor.getString(1)) }
-                                    .getOrNull()
-                                    ?.pending
-                                    ?.takeIf { it.clientId == clientId && it.resourceId == owner.second }
-                                    ?.let { pending ->
-                                        add(
-                                            ReaderPositionPresentationSnapshot(
-                                                bookId = owner.first,
-                                                resourceId = pending.resourceId,
-                                                capturedAtEpochMillis = pending.capturedAtEpochMillis,
-                                                presentation = pending.position.presentation,
-                                            ),
-                                        )
-                                    }
+                                projection.project(
+                                    ownerKey.removePrefix(prefix), cursor.getString(1), local, cursor.getString(2),
+                                )?.let(::add)
                             }
                         }.sortedWith(
                             compareByDescending<ReaderPositionPresentationSnapshot> {
@@ -341,23 +331,6 @@ internal class AndroidReaderV5Database private constructor(
                 append(':')
                 append(value)
             }
-        }
-
-        private fun decodeOwnerSuffix(value: String): Pair<String, String>? {
-            val book = readLengthPrefixed(value, 0) ?: return null
-            val resource = readLengthPrefixed(value, book.second) ?: return null
-            return (book.first to resource.first).takeIf { resource.second == value.length }
-        }
-
-        private fun readLengthPrefixed(value: String, start: Int): Pair<String, Int>? {
-            if (start !in 0..value.length) return null
-            val separator = value.indexOf(':', start)
-            if (separator <= start) return null
-            val length = value.substring(start, separator).toIntOrNull() ?: return null
-            if (length < 0) return null
-            val end = separator + 1 + length
-            if (end > value.length) return null
-            return value.substring(separator + 1, end) to end
         }
 
         /** Deletes only v5 rows for this account; the retired database is untouched. */
@@ -476,7 +449,18 @@ internal class AndroidReaderV5Database private constructor(
 
 /** Public Reader-module query for durable presentation-only projections. */
 class AndroidReaderV5PresentationQuery(private val context: Context) :
-    com.ermao.library.shared.modules.reader.ReaderPositionPresentationQuery {
+    ReaderPendingAccess {
+    override fun openIdentity(identity: ReaderLocalProgressIdentity): ReaderPendingSlot =
+        (context.applicationContext as com.ermao.library.ErmaoLibraryApplication).readerPositions.forIdentity(identity)
+
+    override suspend fun loadLocal(
+        namespace: com.ermao.library.shared.modules.reader.ReaderSyncNamespace,
+        clientId: String,
+        bookIds: Set<String>,
+    ): List<ReaderPositionPresentationSnapshot> = AndroidReaderV5Database.loadPresentationSnapshots(
+        context, namespace, clientId, bookIds, local = true,
+    )
+
     override suspend fun load(
         namespace: com.ermao.library.shared.modules.reader.ReaderSyncNamespace,
         clientId: String,

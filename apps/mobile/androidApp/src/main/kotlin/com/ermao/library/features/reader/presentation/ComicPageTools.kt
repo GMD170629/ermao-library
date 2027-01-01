@@ -173,7 +173,7 @@ internal fun ComicPageTools(
     }
     val theme = WarmPageThemeValues
     if (cover) {
-        ReaderActionSheet(stringResource(R.string.reader_comic_volume_cover), { cover = false }, R.string.reader_comic_tools) {
+        ReaderActionSheet(stringResource(R.string.reader_comic_volume_cover), { cover = false }) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(theme.spacing.two)) {
                 Text(stringResource(R.string.reader_comic_cover_confirm, title), style = theme.typography.callout)
                 ReaderActionRow {

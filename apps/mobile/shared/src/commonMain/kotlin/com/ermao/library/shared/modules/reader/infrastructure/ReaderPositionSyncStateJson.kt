@@ -4,6 +4,10 @@ import com.ermao.library.shared.modules.reader.application.ReaderPositionDurable
 import com.ermao.library.shared.modules.reader.domain.ReaderProgressMutationV5
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import com.ermao.library.shared.modules.reader.domain.ReaderPositionPresentationSnapshot
+import com.ermao.library.shared.modules.reader.domain.ReaderSyncNamespace
+import com.ermao.library.shared.modules.reader.domain.clientProgressPrefix
+import com.ermao.library.shared.modules.reader.domain.decodeOwnerSuffix
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
@@ -17,6 +21,7 @@ class ReaderPositionSyncStateJson(
         put("schema", SCHEMA)
         put("version", VERSION)
         put("confirmedRevision", state.confirmedRevision)
+        state.confirmedMutationId?.let { put("confirmedMutationId", it) }
         // JsonObjectBuilder.put returns the value previously stored under the
         // key.  Using it as the result of a nullable `let`/Elvis expression
         // would therefore overwrite a newly inserted pending mutation (whose
@@ -32,7 +37,9 @@ class ReaderPositionSyncStateJson(
     fun decode(payload: String): ReaderPositionDurableState {
         val root = runCatching { readerV5ServerWireJson.parseToJsonElement(payload) as? JsonObject }
             .getOrNull() ?: throw ReaderServerWireException("Reader v5 sync state is malformed")
-        requireKeys(root, setOf("schema", "version", "confirmedRevision", "pending", "terminalFailureCode"))
+        val fields = setOf("schema", "version", "confirmedRevision", "pending", "terminalFailureCode")
+        val hasIdentity = "confirmedMutationId" in root
+        requireKeys(root, if (hasIdentity) fields + "confirmedMutationId" else fields)
         if (root.requiredString("schema") != SCHEMA || root.requiredLong("version") != VERSION.toLong()) {
             throw ReaderServerWireException("Reader v5 sync state schema is unsupported")
         }
@@ -43,7 +50,10 @@ class ReaderPositionSyncStateJson(
                 ?: throw ReaderServerWireException("Reader v5 terminal failure is invalid")
             else -> throw ReaderServerWireException("Reader v5 terminal failure is invalid")
         }
-        return ReaderPositionDurableState(root.requiredLong("confirmedRevision"), pending, terminal)
+        return ReaderPositionDurableState(
+            root.requiredLong("confirmedRevision"), pending, terminal,
+            if (hasIdentity) root.requiredString("confirmedMutationId") else null,
+        )
     }
 
     private fun ReaderProgressMutationV5.toJson(): JsonObject = buildJsonObject {
@@ -87,4 +97,37 @@ private fun JsonObject.requiredObject(name: String): JsonObject = this[name] as?
 
 private fun requireKeys(root: JsonObject, expected: Set<String>) {
     if (root.keys != expected) throw ReaderServerWireException("Reader v5 sync state fields are unsupported")
+}
+
+/** Both native SQLite stores use this decoder. The catalog never receives a Locator. */
+class ReaderPresentationProjection(
+    namespace: ReaderSyncNamespace,
+    private val clientId: String,
+    private val bookIds: Set<String>,
+) {
+    val prefix: String = clientProgressPrefix(namespace, clientId)
+    private val syncCodec = ReaderPositionSyncStateJson()
+    private val localCodec = ReaderPositionJson()
+
+    fun project(
+        key: String, document: String, local: Boolean, syncDocument: String?,
+    ): ReaderPositionPresentationSnapshot? {
+        if (!key.startsWith(prefix)) return null
+        val (book, resource) = decodeOwnerSuffix(key.removePrefix(prefix)) ?: return null
+        if (bookIds.isNotEmpty() && book !in bookIds) return null
+        if (local) {
+            val stamp = syncDocument?.let { runCatching { syncCodec.decode(it) }.getOrNull() }
+            if (stamp?.pending != null) return null
+            val saved = runCatching { localCodec.decode(document) }.getOrNull() ?: return null
+            if (saved.clientId != clientId || saved.resourceId != resource) return null
+            return ReaderPositionPresentationSnapshot(
+                book, resource, saved.capturedAtEpochMillis, saved.position.presentation, stamp?.confirmedRevision ?: 0L,
+            )
+        }
+        val pending = runCatching { syncCodec.decode(document) }.getOrNull()?.pending ?: return null
+        if (pending.clientId != clientId || pending.resourceId != resource) return null
+        return ReaderPositionPresentationSnapshot(
+            book, resource, pending.capturedAtEpochMillis, pending.position.presentation,
+        )
+    }
 }

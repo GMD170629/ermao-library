@@ -74,6 +74,7 @@ fun LibraryScreen(
     onLoadNextPage: () -> Unit,
     onScrollAnchorChanged: (String?, Int) -> Unit,
     modifier: Modifier = Modifier,
+    onDownloadedOnly: ((Boolean) -> Unit)? = null,
 ) {
     val interactionsEnabled = state.current.errorCode != "PERMISSION_REVALIDATING"
     WarmPageScaffold(
@@ -93,6 +94,7 @@ fun LibraryScreen(
                     onSelectSort = { sort -> sort?.let(onSelectSort) },
                     onSelectViewMode = onSelectViewMode, onApplyFilter = onApplyFilter,
                     shelf = false, enabled = interactionsEnabled,
+                    downloadedOnly = state.current.filters.downloadedOnly, onDownloadedOnly = onDownloadedOnly,
                 )
             }
         },
@@ -113,6 +115,14 @@ fun LibraryScreen(
                 onSelectTab = onSelectLibrary,
             )
             if (state.selectedScope == LibraryScope.Books) {
+                if (state.current.filters.downloadedOnly && onDownloadedOnly != null) {
+                    com.ermao.library.ui.components.WarmPageInlineFilter(
+                        label = stringResource(R.string.offline_filter),
+                        removeLabel = stringResource(R.string.library_remove_filter),
+                        onRemove = { onDownloadedOnly(false) },
+                        modifier = Modifier.padding(horizontal = WarmPageThemeValues.components.page.compactGutter),
+                    )
+                }
                 state.current.filters.readingStatus?.let { status ->
                     AppliedReadingFilter(status) { onApplyFilter(null) }
                 }

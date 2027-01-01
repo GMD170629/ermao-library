@@ -405,6 +405,8 @@
     <string name="me_about_versions">Versions</string>
     <string name="me_app_version">App version</string>
     <string name="me_server_version">Server version</string>
+    <string name="me_server_version_failed">Couldn’t load</string>
+    <string name="me_retry_server_version">Retry loading server version</string>
     <string name="me_loading">Loading…</string>
     <string name="me_not_available">Unavailable</string>
     <string name="me_operation_failed">This change could not be completed. Your current settings were kept.</string>

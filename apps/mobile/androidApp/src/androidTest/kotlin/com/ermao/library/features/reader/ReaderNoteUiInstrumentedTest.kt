@@ -274,7 +274,7 @@ class ReaderNoteUiInstrumentedTest {
                 compose.onNodeWithTag("reader-toc-search").assertIsDisplayed()
                 capture("contents")
                 compose.onNodeWithTag("reader-search").performClick()
-                compose.onNodeWithTag("reader-action-back").assertIsDisplayed()
+                compose.onNodeWithTag("reader-action-back").assertDoesNotExist()
                 val field = compose.onNodeWithTag("reader-search-field")
                 field.performClick().performTextInput("短笛")
                 field.performImeAction()

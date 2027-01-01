@@ -148,6 +148,7 @@ class ShelfCatalogScreenInstrumentedTest {
     fun bookDetailRoundTripRetainsFilterAndPositionButNewVisitRestoresOnlyDisplayChoices() {
         val library = List(24) { index -> ShelfBookPreview("visit-$index", "图书 $index", "林青", "", 32.0) }
         val pageRequests = mutableListOf<Pair<LibrarySort?, ReadingStatus?>>()
+        var refreshes = 0
         val shelf = travel.copy(id = "visit-shelf", books = library, count = library.size)
         val fake = object : ShelfCatalogRepository {
             override suspend fun loadCatalog(context: ShelfRequestContext) = ShelfResult.Content(listOf(shelf))
@@ -176,6 +177,7 @@ class ShelfCatalogScreenInstrumentedTest {
                                 onUnauthorized = { error("Unexpected authentication") },
                                 onBack = { stack.removeLastOrNull() }, onOpenShelf = {},
                                 onOpenBook = { stack.add(BookDetailRoute(it)) },
+                                onRefreshCatalog = { refreshes++ },
                             )
                         }
                         entry<BookDetailRoute> { route ->
@@ -186,6 +188,8 @@ class ShelfCatalogScreenInstrumentedTest {
             }
         }
         compose.onNodeWithTag("visit-shelf").performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.shelves_refresh)).performClick()
+        compose.runOnIdle { assertEquals(1, refreshes) }
         compose.onNodeWithTag("book-display").performClick()
         compose.onNodeWithText(context.getString(R.string.library_view_list)).performClick()
         compose.onNodeWithTag("book-display-sort").performClick()
@@ -269,7 +273,7 @@ class ShelfCatalogScreenInstrumentedTest {
         compose.onNodeWithTag("shelves-member-travel").assertIsOn()
         compose.waitForIdle()
         saveFixtureDisplay("shelf-catalog", "choose-shelves")
-        compose.onNodeWithTag("shelves-members-back").performClick()
+        compose.onNodeWithTag("shelves-members-close").performClick()
         compose.runOnIdle { assertEquals(emptyList<CreateShelfInput>(), attempts) }
         picker.assertTextContains(context.getString(R.string.shelves_selected, "2")).performClick()
         compose.onNodeWithTag("shelves-member-travel").assertIsOn()

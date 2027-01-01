@@ -69,6 +69,11 @@ object AndroidCoverCache {
         }
     }
 
+    suspend fun storedBytes(appContext: Context, requestContext: ContentRequestContext): Long = withContext(Dispatchers.IO) {
+        File(appContext.cacheDir, "authenticated-covers/${namespaceKey(requestContext)}")
+            .listFiles().orEmpty().filter(File::isFile).sumOf(File::length)
+    }
+
     suspend fun clearNamespace(appContext: Context, requestContext: ContentRequestContext) = withContext(Dispatchers.IO) {
         val namespace = namespaceKey(requestContext)
         mutex.withLock {

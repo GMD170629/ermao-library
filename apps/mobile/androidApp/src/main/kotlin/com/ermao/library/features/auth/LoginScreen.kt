@@ -42,7 +42,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -76,6 +75,7 @@ import com.ermao.library.bootstrap.LoginFormState
 import com.ermao.library.shared.modules.servers.domain.ServerProfileSnapshot
 import com.ermao.library.ui.components.BrandImage
 import com.ermao.library.ui.components.WarmPageActionMenu
+import com.ermao.library.ui.components.WarmPageActionSheet
 import com.ermao.library.ui.components.WarmPageIconAction
 import com.ermao.library.ui.components.WarmPageMenuAction
 import com.ermao.library.ui.components.WarmPagePrimaryAction
@@ -218,15 +218,12 @@ fun LoginScreen(
     }
 
     if (showServerSheet) {
-        ModalBottomSheet(onDismissRequest = { showServerSheet = false }) {
+        WarmPageActionSheet(
+            title = stringResource(R.string.login_switch_sheet_title),
+            onDismiss = { showServerSheet = false },
+            contentInset = theme.spacing.none,
+        ) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(
-                    text = stringResource(R.string.login_switch_sheet_title),
-                    modifier = Modifier.padding(horizontal = theme.spacing.three).semantics { heading() },
-                    color = theme.colors.textPrimary,
-                    style = theme.typography.title,
-                )
-                Spacer(Modifier.height(theme.spacing.two))
                 profiles.forEach { profile ->
                     val account = savedLoginAccounts[profile.id] ?: profile.baseUrl
                     val label = stringResource(R.string.login_server_option_description, profile.displayName, account)

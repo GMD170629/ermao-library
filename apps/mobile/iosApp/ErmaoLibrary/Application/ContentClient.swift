@@ -94,9 +94,21 @@ enum FacetKind: String, Codable, Hashable, Sendable {
 
 struct LibraryFilters: Codable, Equatable, Hashable, Sendable {
     var readingStatus: LibraryReadingStatus?
+    var downloadedOnly: Bool
 
-    var isEmpty: Bool { readingStatus == nil }
-    var count: Int { readingStatus == nil ? 0 : 1 }
+    init(readingStatus: LibraryReadingStatus? = nil, downloadedOnly: Bool = false) {
+        self.readingStatus = readingStatus
+        self.downloadedOnly = downloadedOnly
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        readingStatus = try values.decodeIfPresent(LibraryReadingStatus.self, forKey: .readingStatus)
+        downloadedOnly = try values.decodeIfPresent(Bool.self, forKey: .downloadedOnly) ?? false
+    }
+
+    var isEmpty: Bool { count == 0 }
+    var count: Int { (readingStatus == nil ? 0 : 1) + (downloadedOnly ? 1 : 0) }
 }
 
 struct BooksQuery: Equatable, Hashable, Sendable {
@@ -509,6 +521,7 @@ struct BookResourceDetailUnit: Identifiable, Equatable, Sendable {
     let discNumber: Int?
     let trackNumber: Int?
     let chapterState: ChapterReadingState?
+    var startMillis: Int64? = nil
 }
 
 struct BookResourceDetailPage: Equatable, Sendable {
@@ -605,6 +618,7 @@ protocol ReaderVolumeProviding: Sendable {
 }
 
 protocol ContentClient: Sendable {
+    func fetchDownloaded(context: ContentRequestContext, limit: Int) async throws -> [BookCard]
     func fetchContinueReading(context: ContentRequestContext) async throws -> ContinueReadingItem?
     func fetchRecentReading(context: ContentRequestContext, limit: Int) async throws -> [BookCard]
     func fetchRecentAdded(context: ContentRequestContext, limit: Int) async throws -> [BookCard]
@@ -650,6 +664,8 @@ protocol ContentClient: Sendable {
 }
 
 extension ContentClient {
+    func fetchDownloaded(context: ContentRequestContext, limit: Int) async throws -> [BookCard] { [] }
+
     func fetchLibraryOptions(context: ContentRequestContext) async throws -> [LibrarySourceOption] { [] }
     func fetchTagSuggestions(
         context: ContentRequestContext,
@@ -734,18 +750,13 @@ struct UnavailableContentClient: ContentClient {
 }
 
 enum ContentCompositionRoot {
-    static func makeClient(
-        cookieStore: KeychainCookiePayloadStore = KeychainCookiePayloadStore()
-    ) -> any ContentClient {
-        let repository = IosCompositionKt.createIosContentRepository(cookieStore: cookieStore)
-        return SharedContentClient(repository: repository)
+    static func makeClient() -> any ContentClient {
+        SharedContentClient(repository: OfflineServices.shared.library.content)
     }
 }
 
 enum ShelfCompositionRoot {
-    static func makeClient(
-        cookieStore: KeychainCookiePayloadStore = KeychainCookiePayloadStore()
-    ) -> any ShelfClient {
-        SharedShelfClient(repository: IosCompositionKt.createIosShelfRepository(cookieStore: cookieStore))
+    static func makeClient() -> any ShelfClient {
+        SharedShelfClient(repository: OfflineServices.shared.library.shelves)
     }
 }

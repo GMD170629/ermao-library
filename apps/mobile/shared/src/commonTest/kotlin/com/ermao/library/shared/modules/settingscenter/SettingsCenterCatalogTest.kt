@@ -11,7 +11,7 @@ class SettingsCenterCatalogTest {
         SettingsItemId.EMAIL_KINDLE,
         SettingsItemId.KINDLE_QUEUE,
     )
-    private val device = listOf(SettingsItemId.DOWNLOADS, SettingsItemId.CURRENT_SERVER)
+    private val device = listOf(SettingsItemId.DOWNLOADS, SettingsItemId.SYNC, SettingsItemId.CURRENT_SERVER)
     private val about = listOf(SettingsItemId.ABOUT)
 
     @Test

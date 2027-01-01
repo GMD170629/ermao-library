@@ -218,16 +218,18 @@ class AndroidAudioPlaybackRuntime private constructor(
         require(sourceApiPath.startsWith("/api/") && '#' !in sourceApiPath && '?' !in sourceApiPath) {
             "AUDIO_SOURCE_API_PATH_INVALID"
         }
-        val publication = localAudioPublication(
-            namespace = namespace,
+        val publication = LocalAudioPublicationFactory().create(
+            namespace = namespace.toReaderSyncNamespace(),
             bookId = bookId,
-            resourceId = resourceId,
-            title = title,
+            bookTitle = title,
             author = author,
+            resourceId = resourceId,
+            resourceTitle = title,
             assetId = assetId,
-            mimeType = mimeType,
             sourceApiPath = sourceApiPath,
+            mimeType = mimeType,
             sizeBytes = localFile.length(),
+            durationMillis = 0,
         )
         val intent = AndroidAudioLaunchIntent(
             namespace = namespace,
@@ -266,10 +268,7 @@ class AndroidAudioPlaybackRuntime private constructor(
                 val prepared = prepareProgress(publication, profile, bootstrapSnapshot = null)
                 preparedProgress = prepared
                 val restored = if (positionMillis == null) {
-                    prepared.session.restore(
-                        publication,
-                        remoteSnapshot = null,
-                    )
+                    prepared.session.restoreLocal(publication)
                 } else {
                     null
                 }
@@ -917,37 +916,6 @@ class AndroidAudioPlaybackRuntime private constructor(
             is PositionQueryResult.Unchanged -> progressEtag = result.etag ?: progressEtag
             is PositionQueryResult.Failure -> Unit
         }
-    }
-
-    private fun localAudioPublication(
-        namespace: AndroidAudioNamespace,
-        bookId: String,
-        resourceId: String,
-        title: String,
-        author: String?,
-        assetId: String,
-        mimeType: String,
-        sourceApiPath: String,
-        sizeBytes: Long,
-    ): AudioPublication {
-        val publication = LocalAudioPublicationFactory().create(
-            namespace = namespace.toReaderSyncNamespace(),
-            bookId = bookId,
-            bookTitle = title,
-            author = author,
-            resourceId = resourceId,
-            resourceTitle = title,
-            assetId = assetId,
-            mimeType = mimeType,
-            sizeBytes = sizeBytes,
-            durationMillis = 0,
-        )
-        // The shared local factory supplies a valid placeholder href. Replace only that
-        // transport identity with the catalog's stable source path so remote and downloaded
-        // captures resolve to the same asset without changing Locator semantics.
-        return publication.copy(
-            assets = publication.assets.map { asset -> asset.copy(apiPath = sourceApiPath) },
-        )
     }
 
     private fun captureProgress(

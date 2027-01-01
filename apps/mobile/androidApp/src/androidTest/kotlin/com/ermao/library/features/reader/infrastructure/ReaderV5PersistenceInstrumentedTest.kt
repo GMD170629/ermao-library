@@ -142,6 +142,13 @@ class ReaderV5PersistenceInstrumentedTest {
             ).size,
         )
         assertEquals(latest, database.loadPosition(identity.resourceId))
+        val saved = AndroidReaderV5Database.loadPresentationSnapshots(
+            context, namespace, identity.clientId, setOf(identity.bookId), databaseName, local = true,
+        ).single()
+        assertEquals(2L, saved.confirmedRevision)
+        assertEquals(latest.position.presentation, saved.presentation)
+        assertEquals(latest.capturedAtEpochMillis, saved.capturedAtEpochMillis)
+        assertEquals(identity.resourceId, saved.resourceId)
     }
 
     @Test

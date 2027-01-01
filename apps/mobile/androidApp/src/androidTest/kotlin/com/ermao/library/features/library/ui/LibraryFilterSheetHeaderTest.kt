@@ -45,7 +45,7 @@ class LibraryFilterSheetHeaderTest {
 
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         compose.onNodeWithText(context.getString(R.string.library_filter_reading)).assertIsDisplayed()
-        compose.onNodeWithTag("book-filter-back").assertIsDisplayed()
+        compose.onNodeWithTag("book-filter-back").assertDoesNotExist()
         compose.onNodeWithTag("book-filter-close").assertIsDisplayed()
         compose.onNodeWithTag("library-filter-cancel").assertDoesNotExist()
         compose.onNodeWithTag("library-filter-clear").assertDoesNotExist()

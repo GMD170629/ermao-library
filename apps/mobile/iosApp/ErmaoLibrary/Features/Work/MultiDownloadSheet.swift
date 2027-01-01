@@ -688,7 +688,7 @@ struct MultiDownloadSheet: View {
                 title: DownloadManagementPolicy.shared.displayTitle(bookTitle: detail.book.title, resourceTitle: resource.title),
                 metadata: [resource.format, resource.sizeLabel].compactMap { $0 }.joined(separator: " · "),
                 status: projected.status, progress: downloads.record(for: resource.id)?.progress,
-                errorCode: downloads.record(for: resource.id)?.stableErrorCode,
+                errorCode: downloads.record(for: resource.id).map(downloads.catalogRecord)?.stableErrorCode,
                 statusIdentifier: "work.downloadManagement.status.\(resource.id)", accessibilityTitle: resource.title
             )
             .contentShape(Rectangle())

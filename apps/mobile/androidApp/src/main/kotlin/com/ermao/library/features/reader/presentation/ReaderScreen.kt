@@ -98,7 +98,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -226,6 +225,7 @@ import com.ermao.library.shared.modules.reader.ReaderCustomTheme
 import com.ermao.library.shared.modules.reader.ReaderTocEntry
 import com.ermao.library.shared.modules.reader.ReflowReaderLocation
 import com.ermao.library.shared.core.feedback.OperationFeedbackKind
+import com.ermao.library.ui.components.WarmPageSheetHandle
 import com.ermao.library.ui.components.showFeedback
 import com.ermao.library.ui.components.WarmPageSnackbarHost
 import com.ermao.library.ui.components.WarmSettingsInlineMessage
@@ -731,13 +731,6 @@ internal fun ReaderScreen(
                     }
                 }
             }
-            val parentTitle = when (panel) {
-                ReaderPanel.Settings -> R.string.reader_settings_title
-                ReaderPanel.Appearance -> R.string.reader_appearance
-                ReaderPanel.Contents -> R.string.reader_contents_title
-                ReaderPanel.Bookmarks -> R.string.reader_notes
-                else -> null
-            }
             if (detail == ReaderDetail.Auto && (pageAuto != null || comfortState != null)) {
                 val active = playback != AutoReading.Off
                 ReaderAutoSheet(
@@ -753,7 +746,6 @@ internal fun ReaderScreen(
                             pageAuto.start()
                         } else comfort?.start(nextScrolling, seconds, speed.toFloat())
                     },
-                    parent = parentTitle,
                 ) { detail = null }
             } else if (detail == ReaderDetail.Input && inputs != null) {
                 ReaderBindingsSheet(preferences, comfortState?.failedSave == true || preferencesFailure != null, morphology = morphology,
@@ -949,7 +941,7 @@ internal fun ReaderScreen(
             }
             if (tools is ReaderPdfTextTools) ReaderPdfTextPanel(tools, controller)
             if (tools != null) ReaderExcerptHost(
-                tools, editor, snackbarHostState, pagePaper, parentTitle, onEditor = { editor = it },
+                tools, editor, snackbarHostState, pagePaper, onEditor = { editor = it },
                 onSearch = { openSearch(it) }, onLocate = { showPassage() },
             )
             if (detail == ReaderDetail.Search && tools != null) {
@@ -957,7 +949,6 @@ internal fun ReaderScreen(
                     onResult = {
                         if (tools.previewResult(it)) { editor = null; showPassage() } else reportFailure(missingText)
                     },
-                    parent = editor?.editorTitle ?: parentTitle,
                     close = { detail = null })
             }
             resumeNotice?.takeUnless { consulting }?.let { notice ->
@@ -1415,9 +1406,10 @@ private fun ReaderBottomConsole(
         modifier.windowInsetsPadding(navigation.only(WindowInsetsSides.Horizontal))
             .then(if (textPanel) Modifier.imePadding() else Modifier),
     ) {
-        val compactHeight = READER_HOME_CONTENT_HEIGHT + 1.dp + READER_ANDROID_TOUCH_TARGET + bottomInset
+        val handleHeight = WarmPageThemeValues.spacing.one + WarmPageThemeValues.spacing.half
+        val compactHeight = READER_HOME_CONTENT_HEIGHT + 1.dp + handleHeight + bottomInset
         // Give the workspace half the space below the handle, keeping the same anchor across tabs.
-        val peekHeight = if (panel == null) compactHeight else (maxHeight + READER_ANDROID_TOUCH_TARGET + bottomInset) / 2
+        val peekHeight = if (panel == null) compactHeight else (maxHeight + handleHeight + bottomInset) / 2
         BottomSheetScaffold(
             modifier = Modifier.fillMaxSize(),
             scaffoldState = scaffoldState,
@@ -1427,7 +1419,7 @@ private fun ReaderBottomConsole(
             sheetContentColor = colors.textPrimary,
             containerColor = Color.Transparent,
             sheetDragHandle = {
-                BottomSheetDefaults.DragHandle(Modifier.height(READER_ANDROID_TOUCH_TARGET).testTag("reader-sheet-handle"))
+                WarmPageSheetHandle(Modifier.testTag("reader-sheet-handle"))
             },
             sheetContent = { Spacer(Modifier.fillMaxSize()) },
         ) { }
@@ -1511,7 +1503,7 @@ private fun ReaderBottomConsole(
             val top = if (sheetState.hasPartiallyExpandedState) sheetState.requireOffset().roundToInt()
                 else constraints.maxHeight + footer.roundToPx() - peekHeight.roundToPx()
             val height = if (panel == null) READER_HOME_PROGRESS_HEIGHT.roundToPx()
-                else constraints.maxHeight - top - READER_ANDROID_TOUCH_TARGET.roundToPx()
+                else constraints.maxHeight - top - handleHeight.roundToPx()
             val visible = height.coerceIn(0, constraints.maxHeight)
             val content = measurables.single().measure(constraints.copy(minHeight = visible, maxHeight = visible))
             layout(constraints.maxWidth, visible) { content.placeRelative(0, 0) }
@@ -1981,7 +1973,6 @@ private fun ReaderPreferencePanel(
         val render: @Composable (ReaderSettingDefinition) -> Unit = { setting ->
             val label = if (chinese) setting.chinese else setting.english
             val state = settingState(setting)
-            val parent = titles[setting.sheet]
             when {
                 setting.id == "comicDoubleTap" && controller is ComicPageActions -> {
                     val action by controller.doubleTapAction.collectAsStateWithLifecycle()
@@ -1999,11 +1990,11 @@ private fun ReaderPreferencePanel(
                     (setting.id == "tapZones" && preferences.epub.comfort.zones.isNotEmpty())) -> {
                     var bindings by remember { mutableStateOf(false) }
                     ComfortSetting(setting.id, label, inputs, morphology, preferences, onUpdate) { target ->
-                        if (target == ReaderDetail.Input && parent != null) bindings = true else open(target)
+                        if (target == ReaderDetail.Input && setting.sheet in titles) bindings = true else open(target)
                     }
                     if (bindings) {
                         val status = comfort?.state?.collectAsStateWithLifecycle()?.value
-                        ReaderBindingsSheet(preferences, status?.failedSave == true || failure != null, onUpdate, parent, morphology) {
+                        ReaderBindingsSheet(preferences, status?.failedSave == true || failure != null, onUpdate, morphology) {
                             bindings = false
                         }
                     }
@@ -2016,7 +2007,7 @@ private fun ReaderPreferencePanel(
                 setting.kind == "voice" && speech != null -> {
                     var choosingVoice by remember(speech) { mutableStateOf(false) }
                     ReaderVoiceSetting(label, preferences.speech.voice) { choosingVoice = true }
-                    if (choosingVoice) ReaderActionSheet(label, { choosingVoice = false }, parentLabel = parent) {
+                    if (choosingVoice) ReaderActionSheet(label, { choosingVoice = false }) {
                         ReaderVoiceOptions(speech, preferences.speech.voice) { voice ->
                             choosingVoice = false
                             if (voice != preferences.speech.voice) {
@@ -2091,7 +2082,7 @@ private fun ReaderPreferencePanel(
             }
         }
         selectedSheet?.takeIf { it in emitted }?.let { sheet ->
-            ReaderActionSheet(titles.getValue(sheet), { selectedSheet = null }, title) {
+            ReaderActionSheet(titles.getValue(sheet), { selectedSheet = null }) {
                 Column(
                     Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                         .testTag("reader-preference-detail-$sheet"),
@@ -2253,7 +2244,6 @@ private fun ReaderCatalogSetting(
                     }
                     if (choosing) ReaderActionSheet(
                         label, { choosing = false },
-                        if (setting.section == "interface") R.string.reader_settings_title else R.string.reader_appearance,
                     ) {
                         ReaderSettingGroup(Modifier.verticalScroll(rememberScrollState())) {
                             setting.options.forEachIndexed { index, option ->
@@ -2692,7 +2682,7 @@ private fun ReaderNumberSetting(
                 }
             }
         }
-        if (fontSize && adjusting) ReaderActionSheet(label, { adjusting = false }, R.string.reader_appearance) {
+        if (fontSize && adjusting) ReaderActionSheet(label, { adjusting = false }) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf)) {
                 slider(Modifier.weight(1f))
@@ -2910,7 +2900,7 @@ private fun ReaderContentsPanel(
                     ReaderSettingLink("comicVolumes", label, comicVolumes.ordered[comicVolumes.index].title) {
                         choosing = true
                     }
-                    if (choosing) ReaderActionSheet(label, { choosing = false }, R.string.reader_contents_title) {
+                    if (choosing) ReaderActionSheet(label, { choosing = false }) {
                         LazyColumn(state = rememberLazyListState(initialFirstVisibleItemIndex = comicVolumes.index)) {
                             itemsIndexed(comicVolumes.ordered, key = { _, volume -> volume.resourceId }) { index, volume ->
                                 ReaderSettingOption("comicVolumes", volume.title, index == comicVolumes.index,

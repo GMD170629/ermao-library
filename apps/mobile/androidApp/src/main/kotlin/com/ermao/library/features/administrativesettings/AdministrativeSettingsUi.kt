@@ -42,10 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
-import com.ermao.library.R
 import com.ermao.library.shared.core.feedback.OperationFeedbackKind
-import com.ermao.library.ui.components.LocalWarmPageSheetTitle
 import com.ermao.library.ui.components.SettingsSaveAction
 import com.ermao.library.ui.components.WarmPageConfirmationSheet
 import com.ermao.library.ui.components.WarmPageErrorState
@@ -115,20 +112,14 @@ fun AdministrativeSettingsDestination(
     }
     // Effects are collected once for this stack. Each layer keeps its own form
     // and list position; only the top window receives input and presents feedback.
-    visible.forEachIndexed { index, route ->
+    visible.forEach { route ->
         key(route) {
             val state = states[route] ?: AdministrativeScreenState()
             val current = route == top
             LaunchedEffect(current, state.phase == AdministrativePagePhase.Idle) {
                 if (current) viewModel.load(route)
             }
-            val parent = when (val previous = visible.getOrNull(index - 1)) {
-                null -> null
-                AdministrativeSettingsRoute.Users -> AdministrativeCopy.Users.text(locale)
-                else -> previous.title().text(locale)
-            }
             CompositionLocalProvider(
-                LocalAdministrativeParent provides parent,
                 LocalAdministrativeFeedback provides feedbackHost.takeIf { current },
             ) {
                 AdministrativeLayer(
@@ -141,7 +132,6 @@ fun AdministrativeSettingsDestination(
     }
 }
 
-private val LocalAdministrativeParent = compositionLocalOf<String?> { null }
 private val LocalAdministrativeFeedback = compositionLocalOf<SnackbarHostState?> { null }
 
 @Composable
@@ -304,7 +294,6 @@ internal fun AdministrativePage(
     CompositionLocalProvider(LocalResources provides resources, LocalConfiguration provides resources.configuration) {
         WarmSettingsSheet(
             title = title.text(locale),
-            parentLabel = LocalAdministrativeParent.current ?: stringResource(R.string.me_title),
             onBack = onBack,
             expanded = when (title) {
                 AdministrativeCopy.OutgoingMail, AdministrativeCopy.NewUser, AdministrativeCopy.EditUser,
@@ -535,11 +524,9 @@ internal fun AdministrativeConfirmDialog(
     locale: AdministrativeLocale,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    parent: String? = LocalWarmPageSheetTitle.current,
 ) {
     WarmPageConfirmationSheet(
         title = title.text(locale),
-        parentLabel = parent,
         confirmLabel = confirm.text(locale),
         cancelLabel = AdministrativeCopy.Cancel.text(locale),
         onConfirm = onConfirm, onDismiss = onDismiss,

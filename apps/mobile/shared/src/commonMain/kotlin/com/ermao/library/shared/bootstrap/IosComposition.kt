@@ -70,6 +70,13 @@ fun createIosPackageClient(
     ApiClientFactory(SerializedCookieVault(cookieStore)).create(profile),
 )
 
+fun createIosOfflineLibrary(
+    path: String,
+    cookieStore: SecureCookiePayloadStore,
+) = com.ermao.library.shared.modules.offline.OfflineLibrary(
+    path, ApiClientFactory(SerializedCookieVault(cookieStore)),
+)
+
 /** Independent content composition; it shares the persisted authenticated Cookie vault. */
 fun createIosContentRepository(
     cookieStore: SecureCookiePayloadStore,

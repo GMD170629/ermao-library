@@ -105,6 +105,11 @@ data class ResourceWire(
     val resourceCompleted: Boolean = false,
     val assets: List<AssetWire> = emptyList(),
     val externalEntries: List<ExternalEntryWire> = emptyList(),
+    // Optional compact file identity from /mobile/catalog. No original paths.
+    val key: String? = null,
+    val assetId: String? = null,
+    val assetCount: Int? = null,
+    val modifiedMs: Long? = null,
 )
 
 @Serializable

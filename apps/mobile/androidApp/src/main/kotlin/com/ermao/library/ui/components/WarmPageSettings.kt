@@ -159,7 +159,6 @@ fun WarmSettingsSheet(
     title: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    parentLabel: String? = stringResource(R.string.me_title),
     expanded: Boolean = false,
     canHide: () -> Boolean = { true },
     dismissEnabled: Boolean = true,
@@ -171,7 +170,7 @@ fun WarmSettingsSheet(
 ) {
     val theme = WarmPageThemeValues
     WarmPageActionSheet(
-        title = title, onDismiss = onBack, parentLabel = parentLabel, modifier = modifier,
+        title = title, onDismiss = onBack, modifier = modifier,
         canHide = canHide, dismissEnabled = dismissEnabled, expanded = expanded, contentInset = theme.spacing.none,
     ) {
         Box(Modifier.fillMaxWidth().testTag("settings-page")) {
@@ -304,6 +303,8 @@ fun WarmSettingsValueRow(
     supporting: String? = null,
     icon: ImageVector? = null,
     enabled: Boolean = true,
+    trailingIcon: ImageVector? = null,
+    trailingLabel: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val theme = WarmPageThemeValues
@@ -315,6 +316,10 @@ fun WarmSettingsValueRow(
     ) {
         icon?.let { SettingsLeadingIcon(it, enabled) }
         SettingsRowDetails(label, supporting, value, enabled)
+        if (trailingIcon != null) {
+            Icon(trailingIcon, trailingLabel, tint = theme.colors.actionAccent,
+                modifier = Modifier.padding(start = theme.spacing.one).size(theme.components.settings.iconSize))
+        }
     }
 }
 
@@ -489,10 +494,9 @@ fun <T> WarmSettingsChoiceSheet(
     onSelect: (T) -> Unit,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
-    parentLabel: String? = LocalWarmPageSheetTitle.current,
 ) {
     WarmPageActionSheet(
-        title = title, onDismiss = onDismissRequest, parentLabel = parentLabel,
+        title = title, onDismiss = onDismissRequest,
         modifier = modifier.testTag("settings-choice-sheet"),
     ) {
         val close = LocalWarmPageModalSheetDismiss.current ?: onDismissRequest

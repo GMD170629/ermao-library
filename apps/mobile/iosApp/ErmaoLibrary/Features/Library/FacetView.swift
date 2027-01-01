@@ -11,6 +11,7 @@ struct FacetView: View {
     @StateObject private var store: FacetStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.managementRevision) private var managementRevision
+    @Environment(\.catalogRevision) private var catalogRevision
     @Environment(\.appTheme) private var theme
 
     init(
@@ -50,18 +51,24 @@ struct FacetView: View {
         .accessibilityIdentifier("facet.screen")
         .navigationTitle(kind == .series ? "facet.series.title" : "facet.author.title")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { store.load() }
+        .refreshable { refreshCatalog() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button("common.refresh", systemImage: "arrow.clockwise") { store.load() }
+                    Button("common.refresh", systemImage: "arrow.clockwise") { refreshCatalog() }
                 } label: { Image(systemName: "ellipsis") }
                 .accessibilityLabel(Text("common.more"))
             }
         }
         .appCanvas()
         .onChange(of: managementRevision, initial: true) { _, _ in guard managementRevision > 0 else { return }; store.refreshAfterManagement() }
+        .onChange(of: catalogRevision) { _, _ in store.refreshAfterManagement() }
         .task { store.load() }
+    }
+
+    private func refreshCatalog() {
+        if !ContentUITestFixture.isEnabled { OfflineServices.shared.library.refresh() }
+        store.load()
     }
 
     @ViewBuilder

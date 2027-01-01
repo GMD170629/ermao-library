@@ -1,6 +1,11 @@
 package com.ermao.library.features.shell
 
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.Headphones
+import com.ermao.library.features.me.model.MeOperation
+import com.ermao.library.shared.modules.offline.ServerReachability
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import com.ermao.library.shared.modules.reader.ReaderFormatSupport
 import com.ermao.library.shared.modules.reader.ReaderDeliveryMode
 
@@ -103,6 +108,9 @@ import com.ermao.library.features.downloads.infrastructure.AndroidDownloadCatalo
 import com.ermao.library.features.downloads.infrastructure.AtomicDownloadFileSink
 import com.ermao.library.features.downloads.model.AndroidDownloadNamespace
 import com.ermao.library.features.downloads.ui.DownloadCenterScreen
+import com.ermao.library.features.downloads.ui.StorageScreen
+import com.ermao.library.platform.persistence.AndroidCoverCache
+import com.ermao.library.shared.modules.offline.OfflineCache
 import com.ermao.library.features.downloads.ui.DownloadedBookScreen
 import com.ermao.library.shared.modules.downloads.DownloadCatalogRepository
 import com.ermao.library.shared.modules.downloads.toDownloadNamespace
@@ -179,6 +187,9 @@ data class FacetRoute(
 data object DownloadsCenterRoute : NavKey
 
 @Serializable
+data object OfflineStorageRoute : NavKey
+
+@Serializable
 data class DownloadedBookRoute(val bookId: String) : NavKey
 
 @Serializable
@@ -248,10 +259,20 @@ fun MainShell(
     )
     val appContext = LocalContext.current.applicationContext
     val application = appContext as com.ermao.library.ErmaoLibraryApplication
+    val offline = application.offlineLibrary
+    val catalog by offline.state.collectAsStateWithLifecycle()
+    LaunchedEffect(catalog.server) {
+        if (catalog.server == ServerReachability.SessionChanged) {
+            onRefreshSession()
+        }
+    }
     val audioRuntime = application.audioPlaybackRuntime
     val speech by application.readerPlayback.current.collectAsStateWithLifecycle()
     val activity = LocalActivity.current
     val audioSnapshot by audioRuntime.snapshot.collectAsStateWithLifecycle()
+    LaunchedEffect(contentContext.namespace, audioSnapshot.hasSession, speech != null) {
+        offline.mediaActive(audioSnapshot.hasSession || speech != null)
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, audioRuntime) {
         val observer = LifecycleEventObserver { _, event ->
@@ -269,8 +290,8 @@ fun MainShell(
     ) {
         createAndroidAudioMediaTransport(appContext, session.profile)
     }
-    val shelfRepository = remember(appContext) { com.ermao.library.shared.createAndroidShelfRepository(appContext) }
-    val shelfCatalogRepository = remember(appContext) { com.ermao.library.shared.createAndroidShelfCatalogRepository(appContext) }
+    val shelfRepository = offline.shelves
+    val shelfCatalogRepository = offline.shelfCatalog
     val sharedDownloadsRuntime = remember(sharedDownloadCatalog) { DownloadsRuntime(sharedDownloadCatalog) }
     val sharedDownloadNamespace = session.identity.namespace.toDownloadNamespace()
     val contentKey = listOf(
@@ -311,6 +332,46 @@ fun MainShell(
     ) {
         dispatchAudioChrome(AudioChromeEvent.PlaybackChanged)
     }
+    val launchScope = rememberCoroutineScope()
+    var unavailableNotice by remember(contentKey, catalog.offline) { mutableStateOf(0) }
+    LaunchedEffect(unavailableNotice) {
+        if (unavailableNotice > 0) {
+            kotlinx.coroutines.delay(4_000)
+            unavailableNotice = 0
+        }
+    }
+    fun openReading(resourceId: String, open: () -> Unit) {
+        if (!catalog.offline) {
+            open()
+            return
+        }
+        launchScope.launch {
+            val missing = offline.missingOffline(contentContext, resourceId)
+            if (application.mobileRuntime.currentSession != session) return@launch
+            if (missing) unavailableNotice++ else open()
+        }
+    }
+    var audioLaunch by remember(contentKey) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    suspend fun localAudio(resourceId: String, assetId: String?, position: Long?): Boolean {
+        val artifact = offline.localAudio(contentContext, resourceId, assetId) ?: return false
+        val file = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            downloadFiles.resolveLocalReference(artifact.localReference)?.takeIf {
+                it.isFile && it.length() == artifact.verifiedBytes
+            }
+        } ?: return false
+        if (application.mobileRuntime.currentSession != session) return false
+        val descriptor = artifact.descriptor
+        audioRuntime.launchLocal(
+            namespace = com.ermao.library.features.audio.model.AndroidAudioNamespace(
+                downloadNamespace.serverIdentity, downloadNamespace.userId, downloadNamespace.authorizationVersion,
+            ),
+            bookId = artifact.identity.bookId, resourceId = artifact.identity.resourceId,
+            title = descriptor.bookTitle, author = descriptor.bookAuthor, assetId = artifact.identity.assetId,
+            localFile = file, mimeType = descriptor.source.mimeType, sourceApiPath = descriptor.source.apiPath,
+            profile = session.profile, artworkApiPath = descriptor.coverApiPath, positionMillis = position,
+        )
+        return true
+    }
     LaunchedEffect(audioSnapshot.error?.code, audioSnapshot.namespace?.key) {
         val errorCode = audioSnapshot.error?.code
         if (errorCode in setOf("UNAUTHORIZED", "AUTHENTICATION_REQUIRED")) {
@@ -321,33 +382,8 @@ fun MainShell(
         ) {
             val resourceId = audioSnapshot.resourceId
             val assetId = audioSnapshot.assetId
-            val record = if (resourceId != null && assetId != null) {
-                downloadCatalog.records(downloadNamespace).singleOrNull {
-                    it.resourceId == resourceId && it.assetId == assetId && it.isReadable
-                }
-            } else {
-                null
-            }
-            val localFile = record?.localReference?.let(downloadFiles::resolveLocalReference)
-            if (record != null && localFile?.isFile == true && localFile.length() == record.expectedBytes) {
-                audioRuntime.launchLocal(
-                    namespace = com.ermao.library.features.audio.model.AndroidAudioNamespace(
-                        record.namespace.serverIdentity,
-                        record.namespace.userId,
-                        record.namespace.authorizationVersion,
-                    ),
-                    bookId = record.bookId,
-                    resourceId = record.resourceId,
-                    title = record.bookTitle,
-                    author = record.author.takeIf(String::isNotBlank),
-                    assetId = record.assetId,
-                    localFile = localFile,
-                    mimeType = record.sourceMimeType,
-                    sourceApiPath = record.sourceApiPath,
-                    profile = session.profile,
-                    artworkApiPath = record.coverUrl.takeIf(String::isNotBlank),
-                    positionMillis = audioSnapshot.positionMillis,
-                )
+            if (resourceId != null && assetId != null) {
+                localAudio(resourceId, assetId, audioSnapshot.positionMillis)
             }
         }
     }
@@ -362,6 +398,21 @@ fun MainShell(
         (appContext.applicationContext as com.ermao.library.ErmaoLibraryApplication).accountDownloads(session)
     }
     val downloadRecordsByResource by downloadActionsViewModel.recordsByResource.collectAsStateWithLifecycle()
+    val fileStates = downloadRecordsByResource.values.map { Triple(it.resourceId, it.status, it.localReference) }
+    LaunchedEffect(contentKey, fileStates) { offline.localChanged() }
+    var preparedTrack by remember(contentKey) { mutableStateOf<String?>(null) }
+    LaunchedEffect(audioSnapshot.resourceId, audioSnapshot.phase, audioSnapshot.namespace) {
+        val id = audioSnapshot.resourceId
+        if (id == null) preparedTrack = null
+        if (id != null && id != preparedTrack && audioSnapshot.phase == AndroidAudioPhase.Playing &&
+            audioSnapshot.namespace == com.ermao.library.features.audio.model.AndroidAudioNamespace(
+                downloadNamespace.serverIdentity, downloadNamespace.userId, downloadNamespace.authorizationVersion,
+            )
+        ) {
+            preparedTrack = id
+            downloadActionsViewModel.prepareOffline(offline, contentContext.namespace, id)
+        }
+    }
     val downloadFailuresByResource by downloadActionsViewModel.failureByResource.collectAsStateWithLifecycle()
     val meViewModel: com.ermao.library.features.me.application.MeViewModel = viewModel(
         key = "me-$contentKey",
@@ -394,6 +445,11 @@ fun MainShell(
         ),
     )
     val meRootState by meViewModel.rootState.collectAsStateWithLifecycle()
+    LaunchedEffect(catalog.server) {
+        if ((catalog.server == ServerReachability.Online || catalog.server == ServerReachability.Legacy) &&
+            meRootState.failure?.operation == MeOperation.Load
+        ) meViewModel.retryLoad()
+    }
     val meProfileState by meViewModel.profileState.collectAsStateWithLifecycle()
     val meSecurityState by meViewModel.securityState.collectAsStateWithLifecycle()
     val meAboutState by meViewModel.aboutState.collectAsStateWithLifecycle()
@@ -475,6 +531,9 @@ fun MainShell(
         factory = LibraryViewModel.factory(contentRepository, contentContext, bookDisplayStore, onSessionUnauthorized),
     )
     val libraryState by libraryViewModel.uiState.collectAsState()
+    LaunchedEffect(catalog.revision, catalog.offline, libraryViewModel) {
+        if (catalog.revision != 0L || catalog.offline) libraryViewModel.refreshCatalog()
+    }
     val openBook: (String) -> Unit = { bookId ->
         val route = BookDetailRoute(bookId)
         val existing = libraryBackStack.indexOf(route)
@@ -495,6 +554,7 @@ fun MainShell(
             onSelectSort = libraryViewModel::selectSort,
             onSelectViewMode = libraryViewModel::selectViewMode,
             onApplyFilter = libraryViewModel::applyFilter,
+            onDownloadedOnly = libraryViewModel::downloadedOnly,
             onOpenWork = openBook,
             onOpenFacet = { kind, id ->
                 val route = FacetRoute(kind.name, id)
@@ -505,35 +565,54 @@ fun MainShell(
                     libraryBackStack.add(route)
                 }
             },
-            onRetry = libraryViewModel::retry,
+            onRetry = { offline.refresh(); libraryViewModel.retry() },
             onLoadNextPage = libraryViewModel::loadNextPage,
             onScrollAnchorChanged = libraryViewModel::updateScrollAnchor,
             modifier = libraryModifier,
         )
     }
-    fun openAudio(resourceId: String, title: String, coverUrl: String, unit: ReadingUnit? = null) {
-        val artworkUri = coverUrl.takeIf(String::isNotBlank)
-        audioRuntime.launchRemote(
-            profile = session.profile,
-            namespace = ReaderSyncNamespace(
-                session.identity.namespace.serverIdentity,
-                session.identity.namespace.userId,
-                session.identity.namespace.authorizationVersion,
-            ),
-            resourceId = resourceId,
-            chapterId = unit?.id,
-            titleHint = title,
-            artworkUri = artworkUri,
-            bootstrapGateway = audioBootstrapGateway,
-            mediaTransport = audioMediaTransport,
-        )
-        dispatchAudioChrome(
-            event = AudioChromeEvent.RequestNowPlaying,
-            hasSessionOverride = true,
-            playbackStageOverride = AudioPlaybackStage.Preparing,
-        )
+    fun openAudio(
+        resourceId: String,
+        title: String,
+        coverUrl: String,
+        unit: ReadingUnit? = null,
+        downloadedAsset: String? = null,
+    ) {
+        audioLaunch?.cancel()
+        audioLaunch = launchScope.launch {
+            val position = unit?.startMillis ?: 0L.takeIf { unit?.unitType.equals("track", true) }
+            if (!localAudio(resourceId, downloadedAsset ?: unit?.assetId, position)) {
+                if (catalog.offline) {
+                    unavailableNotice++
+                    offline.refresh()
+                    return@launch
+                }
+                if (downloadedAsset != null) {
+                    meBackStack.add(ReaderUnavailableRoute(resourceId, "audio"))
+                    return@launch
+                }
+                audioRuntime.launchRemote(
+                    profile = session.profile,
+                    namespace = ReaderSyncNamespace(
+                        session.identity.namespace.serverIdentity,
+                        session.identity.namespace.userId,
+                        session.identity.namespace.authorizationVersion,
+                    ),
+                    resourceId = resourceId, chapterId = unit?.id, titleHint = title,
+                    artworkUri = coverUrl.takeIf(String::isNotBlank), bootstrapGateway = audioBootstrapGateway,
+                    mediaTransport = audioMediaTransport,
+                )
+            }
+            dispatchAudioChrome(
+                event = AudioChromeEvent.RequestNowPlaying, hasSessionOverride = true,
+                playbackStageOverride = AudioPlaybackStage.Preparing,
+            )
+        }
     }
     val navigationItems = MobileNavigation.orderedRootTabs.map { it.presentation }
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.ermao.library.features.content.ui.LocalOfflineCatalog provides catalog,
+    ) {
     com.ermao.library.features.workmanagement.BookManagementHost(
         repository = workManagementRepository, context = contentContext,
         loadTagOptions = remember(contentRepository, contentContext) { { query -> contentRepository.loadTagOptions(contentContext, query) } },
@@ -566,26 +645,50 @@ fun MainShell(
         modifier = modifier,
         showNavigationChrome = selectedTab != TabId.Me || pageBackStack.lastOrNull() == MeRoot,
         bottomAccessory = {
-            val book: com.ermao.library.features.reader.ReadAloud? = speech
-            if (book != null) {
-                SpeechMiniPlayer(book)
-            } else if (audioMiniPlayerVisible) {
-                AudioMiniPlayer(
-                    snapshot = audioSnapshot,
-                    repository = contentRepository,
-                    context = contentContext,
-                    onOpen = {
-                        dispatchAudioChrome(AudioChromeEvent.RequestNowPlaying)
-                    },
-                    onPlayPause = {
-                        if (audioSnapshot.phase == AndroidAudioPhase.Playing) {
-                            dispatchAudioChrome(AudioChromeEvent.PauseFromMini)
-                            audioRuntime.pause()
-                        } else {
-                            audioRuntime.play()
-                        }
-                    },
-                )
+            Column {
+                if (catalog.positionConflict != null || (catalog.progressFailed && !catalog.offline)) {
+                    OfflineReadingNotice(offline, catalog.positionConflict)
+                } else if (catalog.offline || catalog.server == ServerReachability.SyncFailed) {
+                    val theme = WarmPageThemeValues
+                    Text(
+                        text = stringResource(when {
+                            unavailableNotice > 0 -> R.string.offline_missing
+                            catalog.pendingMemberships > 0 -> R.string.offline_shelves_waiting
+                            catalog.offline -> R.string.offline_banner
+                            else -> R.string.offline_sync_problem
+                        }),
+                        color = theme.colors.textSecondary, style = theme.typography.label,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().testTag("offline-status")
+                            .clickable(
+                                role = androidx.compose.ui.semantics.Role.Button,
+                                onClickLabel = stringResource(R.string.offline_reconnect),
+                                onClick = offline::refresh,
+                            )
+                            .padding(horizontal = theme.spacing.two, vertical = theme.spacing.one),
+                    )
+                }
+                val book: com.ermao.library.features.reader.ReadAloud? = speech
+                if (book != null) {
+                    SpeechMiniPlayer(book)
+                } else if (audioMiniPlayerVisible) {
+                    AudioMiniPlayer(
+                        snapshot = audioSnapshot,
+                        repository = contentRepository,
+                        context = contentContext,
+                        onOpen = {
+                            dispatchAudioChrome(AudioChromeEvent.RequestNowPlaying)
+                        },
+                        onPlayPause = {
+                            if (audioSnapshot.phase == AndroidAudioPhase.Playing) {
+                                dispatchAudioChrome(AudioChromeEvent.PauseFromMini)
+                                audioRuntime.pause()
+                            } else {
+                                audioRuntime.play()
+                            }
+                        },
+                    )
+                }
             }
         },
     ) {
@@ -599,9 +702,16 @@ fun MainShell(
                         factory = HomeViewModel.factory(contentRepository, contentContext, appContext, onSessionUnauthorized),
                     )
                     val managementRevision = com.ermao.library.features.workmanagement.managementRevision()
-    val managementChange = com.ermao.library.features.workmanagement.managementChange()
-    androidx.compose.runtime.LaunchedEffect(managementRevision) { if (managementRevision > 0 && managementChange != null) homeViewModel.refreshAfterManagement(managementChange.bookId, managementChange.readingStatusChanged) }
-    val homeState by homeViewModel.uiState.collectAsState()
+                    val managementChange = com.ermao.library.features.workmanagement.managementChange()
+                    LaunchedEffect(managementRevision) {
+                        if (managementRevision > 0 && managementChange != null) {
+                            homeViewModel.refreshAfterManagement(managementChange.bookId, managementChange.readingStatusChanged)
+                        }
+                    }
+                    LaunchedEffect(catalog.revision, catalog.server) {
+                        if (catalog.revision != 0L || catalog.offline) homeViewModel.refresh()
+                    }
+                    val homeState by homeViewModel.uiState.collectAsState()
                     HomeScreen(
                         state = homeState,
                         repository = contentRepository,
@@ -618,9 +728,11 @@ fun MainShell(
                                     if (homeBackStack.lastOrNull() != route) homeBackStack.add(route)
                                 },
                                 openReader = { resourceId ->
-                                    appContext.startActivity(
-                                        ReaderActivity.createServerIntent(appContext, session.profile.id, resourceId),
-                                    )
+                                    openReading(resourceId) {
+                                        appContext.startActivity(
+                                            ReaderActivity.createServerIntent(appContext, session.profile.id, resourceId),
+                                        )
+                                    }
                                 },
                                 openAudio = { resourceId, title, coverUrl ->
                                     openAudio(resourceId, title, coverUrl)
@@ -628,8 +740,8 @@ fun MainShell(
                             )
                         },
                         onOpenLibrary = { selectedTabValue = TabId.Library.stableValue },
-                        onRetry = homeViewModel::retry,
-                        onRefresh = homeViewModel::refresh,
+                        onRetry = { offline.refresh(); homeViewModel.retry() },
+                        onRefresh = { offline.refresh(); homeViewModel.refresh() },
                     )
                 }
                 entry<LibraryRoot> {
@@ -638,7 +750,8 @@ fun MainShell(
                 entry<ShelvesRoot> {
                     com.ermao.library.features.shelves.ShelfCatalogRoute(
                         repository = shelfCatalogRepository, contentRepository = contentRepository, context = contentContext,
-                        membershipRevision = shelfMembershipRevision,
+                        membershipRevision = shelfMembershipRevision + catalog.revision,
+                        onRefreshCatalog = offline::refresh,
                         onUnauthorized = onSessionUnauthorized, onBack = {},
                         onOpenShelf = { id -> shelvesBackStack.add(ShelfDetailRoute(id)) },
                         onOpenBook = { id -> shelvesBackStack.add(BookDetailRoute(id)) },
@@ -647,7 +760,8 @@ fun MainShell(
                 entry<ShelfDetailRoute> { route ->
                     com.ermao.library.features.shelves.ShelfCatalogRoute(
                         repository = shelfCatalogRepository, contentRepository = contentRepository, context = contentContext,
-                        membershipRevision = shelfMembershipRevision,
+                        membershipRevision = shelfMembershipRevision + catalog.revision,
+                        onRefreshCatalog = offline::refresh,
                         shelfId = route.shelfId, onUnauthorized = onSessionUnauthorized,
                         onBack = { shelvesBackStack.removeLastOrNull() },
                         onOpenShelf = { id ->
@@ -663,6 +777,8 @@ fun MainShell(
                 entry<MeRoot> {
                     MeRootScreen(
                         state = meRootState,
+                        offline = catalog.offline,
+                        onSync = offline::syncNow,
                         onLogout = meViewModel::logout,
                         isLoggingOut = meSecurityState.isSaving,
                         onOpenProfile = { openSettings(MeRoute.Profile) },
@@ -703,9 +819,28 @@ fun MainShell(
                         onClearQuery = downloadsViewModel::clearQuery,
                         onOpenBook = { bookId -> meBackStack.add(DownloadedBookRoute(bookId)) },
                         onRetry = downloadsViewModel::retry,
+                        downloadMode = catalog.downloadMode,
+                        onSetDownloadMode = { offline.setDownloadMode(contentContext.namespace, it) },
+                        onOpenStorage = { meBackStack.add(OfflineStorageRoute) },
                         cover = { book ->
                             ContentCover(book.bookId, book.title, book.coverUrl, contentRepository, contentContext, CoverRole.Compact)
                         },
+                    )
+                }
+                entry<OfflineStorageRoute> {
+                    StorageScreen(
+                        onBack = { meBackStack.removeLastOrNull() },
+                        load = {
+                            offline.storage(
+                                contentContext.namespace, downloadActionsViewModel.fileUsage(),
+                                AndroidCoverCache.storedBytes(appContext, contentContext),
+                            )
+                        },
+                        clear = { kind ->
+                            offline.clearCache(contentContext.namespace, kind)
+                            if (kind == OfflineCache.Covers) AndroidCoverCache.clearNamespace(appContext, contentContext)
+                        },
+                        remove = downloadActionsViewModel::removeStored,
                     )
                 }
                 entry<DownloadedBookRoute> { route ->
@@ -726,38 +861,7 @@ fun MainShell(
                         onBack = { meBackStack.removeLastOrNull() },
                         onOpenResource = { record ->
                             if (record.readerType.equals("audio", ignoreCase = true)) {
-                                val localFile = record.localReference?.let(downloadFiles::resolveLocalReference)
-                                val exactNamespace = record.namespace.serverIdentity == session.identity.namespace.serverIdentity &&
-                                    record.namespace.userId == session.identity.namespace.userId &&
-                                    record.namespace.authorizationVersion == session.identity.namespace.authorizationVersion
-                                if (record.isReadable && exactNamespace && localFile?.isFile == true &&
-                                    localFile.length() == record.expectedBytes
-                                ) {
-                                    audioRuntime.launchLocal(
-                                        namespace = com.ermao.library.features.audio.model.AndroidAudioNamespace(
-                                            record.namespace.serverIdentity,
-                                            record.namespace.userId,
-                                            record.namespace.authorizationVersion,
-                                        ),
-                                        bookId = record.bookId,
-                                        resourceId = record.resourceId,
-                                        title = record.bookTitle,
-                                        author = record.author.takeIf(String::isNotBlank),
-                                        assetId = record.assetId,
-                                        localFile = localFile,
-                                        mimeType = record.sourceMimeType,
-                                        sourceApiPath = record.sourceApiPath,
-                                        profile = session.profile,
-                                        artworkApiPath = record.coverUrl.takeIf(String::isNotBlank),
-                                    )
-                                    dispatchAudioChrome(
-                                        event = AudioChromeEvent.RequestNowPlaying,
-                                        hasSessionOverride = true,
-                                        playbackStageOverride = AudioPlaybackStage.Preparing,
-                                    )
-                                } else {
-                                    meBackStack.add(ReaderUnavailableRoute(record.resourceId, record.readerType))
-                                }
+                                openAudio(record.resourceId, record.bookTitle, record.coverUrl, downloadedAsset = record.assetId)
                             } else if (ReaderFormatSupport.canReadOriginal(record.readerType, record.format)) {
                                 appContext.startActivity(
                                     ReaderActivity.createManagedDownloadIntent(
@@ -803,19 +907,25 @@ fun MainShell(
                                         if (resource.readerType.equals("audio", ignoreCase = true)) {
                                             openAudio(resource.id, resource.title, resource.coverUrl)
                                         } else {
-                                            openResource(appContext, session.profile.id, resource) { currentBackStack.add(it) }
+                                            openReading(resource.id) {
+                                                openResource(appContext, session.profile.id, resource) { currentBackStack.add(it) }
+                                            }
                                         }
                                     },
                                     onListen = { resource ->
-                                        openResource(appContext, session.profile.id, resource, mode = ReaderLaunchMode.Listen) {
-                                            currentBackStack.add(it)
+                                        openReading(resource.id) {
+                                            openResource(appContext, session.profile.id, resource, mode = ReaderLaunchMode.Listen) {
+                                                currentBackStack.add(it)
+                                            }
                                         }
                                     },
                                     onOpenReadingUnit = { resource, unit ->
                                         if (resource.readerType.equals("audio", ignoreCase = true)) {
                                             openAudio(resource.id, resource.title, resource.coverUrl, unit)
                                         } else {
-                                            openResource(appContext, session.profile.id, resource, unit) { currentBackStack.add(it) }
+                                            openReading(resource.id) {
+                                                openResource(appContext, session.profile.id, resource, unit) { currentBackStack.add(it) }
+                                            }
                                         }
                                     },
                                     onOpenDownload = { record ->
@@ -833,8 +943,10 @@ fun MainShell(
                         factory = FacetViewModel.factory(contentRepository, contentContext, kind, route.facetId, onSessionUnauthorized),
                     )
                     val managementRevision = com.ermao.library.features.workmanagement.managementRevision()
-    androidx.compose.runtime.LaunchedEffect(managementRevision) { if (managementRevision > 0) facetViewModel.refreshAfterManagement() }
-    val facetState by facetViewModel.uiState.collectAsState()
+                    LaunchedEffect(managementRevision, catalog.revision) {
+                        if (managementRevision > 0 || catalog.revision > 0) facetViewModel.refreshAfterManagement()
+                    }
+                    val facetState by facetViewModel.uiState.collectAsState()
                     FacetScreen(
                         kind = kind,
                         state = facetState,
@@ -850,7 +962,7 @@ fun MainShell(
                                 currentBackStack.add(route)
                             }
                         },
-                        onRetry = facetViewModel::retry,
+                        onRetry = { offline.refresh(); facetViewModel.retry() },
                         onLoadNextPage = facetViewModel::loadNextPage,
                     )
                 }
@@ -930,6 +1042,7 @@ fun MainShell(
             },
         )
     }
+}
 }
 }
 

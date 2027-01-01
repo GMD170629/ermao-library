@@ -42,6 +42,7 @@ enum class ReadingStatus(val wireValue: String) {
 
 data class LibraryFilters(
     val readingStatus: ReadingStatus? = null,
+    val downloadedOnly: Boolean = false,
 )
 
 data class BooksQuery(
@@ -60,6 +61,7 @@ data class BooksQuery(
         libraryId.orEmpty(),
         sort.name,
         filters.readingStatus?.wireValue.orEmpty(),
+        filters.downloadedOnly.toString(),
     ).joinToString("|")
 }
 
@@ -256,6 +258,7 @@ data class ResourceReadingUnitsQuery(
     }
 }
 
+@Serializable
 data class ResourceReadingUnitsPage(
     val bookId: String,
     val resourceId: String,
@@ -315,6 +318,7 @@ data class HomeSnapshot(
     val continueReading: HomeSection<ContinueReadingItem?>,
     val recentReading: HomeSection<List<BookSummary>>,
     val recentAdded: HomeSection<List<BookSummary>>,
+    val downloaded: List<BookSummary> = emptyList(),
 )
 
 sealed interface HomeSection<out T> {
@@ -341,6 +345,8 @@ interface ContentRepository {
     suspend fun loadRecentReading(context: ContentRequestContext, limit: Int = 10): ContentResult<List<BookSummary>>
     suspend fun loadRecentAdded(context: ContentRequestContext, limit: Int = 10): ContentResult<List<BookSummary>>
     suspend fun loadBooks(context: ContentRequestContext, query: BooksQuery): ContentResult<LibraryPage<BookSummary>>
+    suspend fun loadDownloaded(context: ContentRequestContext, limit: Int = 10): ContentResult<List<BookSummary>> =
+        ContentResult.Content(emptyList())
     suspend fun loadLibraryOptions(context: ContentRequestContext): ContentResult<List<LibraryOption>> =
         ContentResult.Content(emptyList())
     suspend fun loadTagOptions(

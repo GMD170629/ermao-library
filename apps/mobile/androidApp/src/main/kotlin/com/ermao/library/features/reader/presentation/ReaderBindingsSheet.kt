@@ -111,7 +111,6 @@ private fun BindingChoice(
 @Composable
 internal fun ReaderBindingsSheet(
     preferences: ReaderPreferences, failed: Boolean, onChange: (ReaderPreferences) -> Unit,
-    parentLabel: String? = null,
     morphology: com.ermao.library.shared.modules.reader.ReaderMorphology = com.ermao.library.shared.modules.reader.ReaderMorphology.Reflowable,
     dismiss: () -> Unit,
 ) {
@@ -148,8 +147,8 @@ internal fun ReaderBindingsSheet(
         if (update != current) onChange(preferences.copy(epub = preferences.epub.copy(comfort = update)))
     }
 
-    ReaderActionSheet(stringResource(R.string.reader_comfort_bindings), dismiss, R.string.reader_settings_title,
-        R.string.reader_bindings_close, "reader-bindings-close", parentLabel = parentLabel) {
+    ReaderActionSheet(stringResource(R.string.reader_comfort_bindings), dismiss,
+        R.string.reader_bindings_close, "reader-bindings-close") {
         BackHandler(recording) { recording = false }
         // A touch-activated button may not take hardware keyboard focus. Capture on
         // the sheet so the first key is also handled when no button is focused.

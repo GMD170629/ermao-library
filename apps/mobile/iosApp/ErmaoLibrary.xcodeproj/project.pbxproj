@@ -51,6 +51,7 @@
 		BD073B0F246E4DBB9011C003 /* UpdateViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5073B0F246E4DBB9011C003 /* UpdateViews.swift */; };
 		BD073B0F246E4DBB9011C004 /* UpdateArchivesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5073B0F246E4DBB9011C004 /* UpdateArchivesTests.swift */; };
 		B00500000000000000000005 /* AppRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00500000000000000000005 /* AppRootView.swift */; };
+		B81572A62D23E144BB414B72 /* OfflineLibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F81572A62D23E144BB414B72 /* OfflineLibraryStore.swift */; };
 		B00600000000000000000006 /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00600000000000000000006 /* AppTheme.swift */; };
 		B00700000000000000000007 /* BrandedControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00700000000000000000007 /* BrandedControls.swift */; };
 		CB1000000000000000002001 /* AppActionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF1000000000000000002001 /* AppActionSheet.swift */; };
@@ -303,6 +304,7 @@
 		C5073B0F246E4DBB9011C003 /* UpdateViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateViews.swift; sourceTree = "<group>"; };
 		C5073B0F246E4DBB9011C004 /* UpdateArchivesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateArchivesTests.swift; sourceTree = "<group>"; };
 		F00500000000000000000005 /* AppRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRootView.swift; sourceTree = "<group>"; };
+		F81572A62D23E144BB414B72 /* OfflineLibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineLibraryStore.swift; sourceTree = "<group>"; };
 		F00600000000000000000006 /* AppTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTheme.swift; sourceTree = "<group>"; };
 		F00700000000000000000007 /* BrandedControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrandedControls.swift; sourceTree = "<group>"; };
 		CF1000000000000000002001 /* AppActionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppActionSheet.swift; sourceTree = "<group>"; };
@@ -644,6 +646,7 @@
 				F00300000000000000000003 /* SessionStore.swift */,
 				F00400000000000000000004 /* PreviewMobileRuntime.swift */,
 				F00500000000000000000005 /* AppRootView.swift */,
+				F81572A62D23E144BB414B72 /* OfflineLibraryStore.swift */,
 				F01700000000000000000017 /* SharedRuntimeAdapter.swift */,
 				F04000000000000000000040 /* ContentClient.swift */,
 				F04100000000000000000041 /* ContentStores.swift */,
@@ -1173,6 +1176,7 @@
 				BD073B0F246E4DBB9011C002 /* AppUpdateStore.swift in Sources */,
 				BD073B0F246E4DBB9011C003 /* UpdateViews.swift in Sources */,
 				B00500000000000000000005 /* AppRootView.swift in Sources */,
+				B81572A62D23E144BB414B72 /* OfflineLibraryStore.swift in Sources */,
 				B00600000000000000000006 /* AppTheme.swift in Sources */,
 				B00700000000000000000007 /* BrandedControls.swift in Sources */,
 				CB1000000000000000002001 /* AppActionSheet.swift in Sources */,

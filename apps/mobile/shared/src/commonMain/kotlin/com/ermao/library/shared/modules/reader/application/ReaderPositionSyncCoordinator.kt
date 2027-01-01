@@ -12,6 +12,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -123,8 +125,33 @@ class ReaderPositionSyncCoordinator(
     private suspend fun launchDrain(target: ReaderProgressSyncTarget) {
         mutex.withLock {
             wakeGeneration += 1
-            if (worker?.isActive != true) worker = scope.launch { drain(target) }
+            if (worker?.isActive != true) worker = scope.launch {
+                PositionDelivery.exclusive(target.slotKey) { drain(target) }
+            }
         }
+    }
+
+    private suspend fun submit(
+        target: ReaderProgressSyncTarget, state: ReaderPositionDurableState,
+    ): ReaderPositionPushResult {
+        val pending = requireNotNull(state.pending)
+        val upload = ReaderPositionUpload(target, pending, state.confirmedRevision, state.confirmedMutationId)
+        val result = server.push(upload)
+        if (result !is ReaderPositionPushResult.Rejected || result.failureCode != POSITION_CHANGED) return result
+
+        // Lost acknowledgement or capture while the previous request was in flight. Only the same
+        // device may rebase automatically, and the second PUT still checks what we just observed.
+        val current = server.load(target, null) as? ReaderPositionQueryResult.Current
+            ?: return ReaderPositionPushResult.RetryableFailure(POSITION_CHANGED)
+        val remote = current.snapshot ?: return result
+        if (remote.clientId != pending.clientId) {
+            observeRemotePosition(remote, pending.clientId)
+            return result
+        }
+        if (stateStore.loadPositionSyncState().pending?.mutationId != pending.mutationId) {
+            return ReaderPositionPushResult.RetryableFailure(POSITION_CHANGED)
+        }
+        return server.push(upload.copy(expectedRevision = remote.revision, expectedMutationId = remote.mutationId))
     }
 
     private suspend fun drain(target: ReaderProgressSyncTarget) {
@@ -139,7 +166,7 @@ class ReaderPositionSyncCoordinator(
                     continue
                 }
                 val result = try {
-                    server.push(ReaderPositionUpload(target, next))
+                    submit(target, state)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Throwable) {
@@ -160,6 +187,9 @@ class ReaderPositionSyncCoordinator(
                         } else {
                             baselineRevision = maxOf(baselineRevision, response.acceptedRevision)
                             stateStore.acknowledgePosition(response.acceptedMutationId, response)
+                            if (response.currentSnapshot.revision > response.acceptedRevision) {
+                                observeRemotePosition(response.currentSnapshot, next.clientId)
+                            }
                         }
                     }
                     is ReaderPositionPushResult.RetryableFailure -> {
@@ -240,3 +270,21 @@ private fun randomUuidV4(): String {
 }
 
 private const val HEX = "0123456789abcdef"
+
+
+/** A reader, the audio player and foreground catch-up may be awake for the same slot. */
+private object PositionDelivery {
+    private val running = MutableStateFlow<Set<String>>(emptySet())
+
+    suspend fun exclusive(key: String, work: suspend () -> Unit) {
+        while (true) {
+            val idle = running.first { key !in it }
+            if (running.compareAndSet(idle, idle + key)) break
+        }
+        try {
+            work()
+        } finally {
+            running.update { it - key }
+        }
+    }
+}

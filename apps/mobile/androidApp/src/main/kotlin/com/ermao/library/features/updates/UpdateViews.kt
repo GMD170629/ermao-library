@@ -109,7 +109,7 @@ internal fun AndroidUpdateRow() {
 }
 
 @Composable
-internal fun UpdateSettingsSheet(fromNotification: Boolean = false, dismiss: () -> Unit) {
+internal fun UpdateSettingsSheet(dismiss: () -> Unit) {
     val updates = backgroundUpdates() ?: return
     val state by updates.state.collectAsStateWithLifecycle()
     val chinese = LocalConfiguration.current.locales[0].language == "zh"
@@ -121,8 +121,7 @@ internal fun UpdateSettingsSheet(fromNotification: Boolean = false, dismiss: () 
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         notifications = canNotify()
     }
-    WarmSettingsSheet(stringResource(R.string.packages_base), onBack = dismiss,
-        parentLabel = if (fromNotification) null else stringResource(R.string.me_about_title)) {
+    WarmSettingsSheet(stringResource(R.string.packages_base), onBack = dismiss) {
         WarmSettingsSection(null) {
             val checkable = state.offer == null || state.phase in listOf(
                 UpdatePhase.Available, UpdatePhase.Waiting, UpdatePhase.Ready, UpdatePhase.Failed, UpdatePhase.InstallFailed,

@@ -4,6 +4,10 @@ import SwiftUI
 struct DownloadCenterView: View {
     var cover: (String?, String) -> AnyView = { _, _ in AnyView(Image(systemName: "book.closed").foregroundStyle(.secondary)) }
     @ObservedObject var store: DownloadCenterStore
+    @EnvironmentObject private var offline: OfflineLibraryStore
+    @State private var showDownloadMode = false
+    let context: ContentRequestContext
+    let cache: AuthenticatedCoverCache
     let openAudio: (ManagedDownloadRecord) -> Void
     let openReader: (ReaderHandoff) -> Void
     @Environment(\.appTheme) private var theme
@@ -12,9 +16,16 @@ struct DownloadCenterView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("downloads.storage.used")
-                Text(store.usedBytes.formatted(.byteCount(style: .file).locale(locale)))
+                NavigationLink {
+                    OfflineStorageView(store: store, context: context, cache: cache)
+                } label: {
+                    Label("offline_storage_title", systemImage: "internaldrive")
+                    Image(systemName: "chevron.forward").accessibilityHidden(true)
+                }
+                .accessibilityIdentifier("downloads.openStorage")
                 Spacer()
+                Button("offline_downloads") { showDownloadMode = true }
+                    .foregroundStyle(theme.actionAccent)
             }
             .appTextStyle(.label).foregroundStyle(theme.textSecondary)
             .padding(.space2).accessibilityIdentifier("downloads.storage")
@@ -56,9 +67,15 @@ struct DownloadCenterView: View {
         .appSearch(text: $store.search, prompt: Text("downloads.search.prompt"))
         .accessibilityIdentifier("downloads.screen")
         .task { _ = await store.reloadAndAwait() }
+        .sheet(isPresented: $showDownloadMode) {
+            AutoDownloadSheet(store: store, mode: offline.downloadMode)
+        }
     }
 
     private func bookSummary(_ book: ManagedDownloadBookGroup) -> String {
+        if store.copies?.book(id: book.bookID)?.status == .outdated {
+            return localizedAppString("offline_outdated", locale: locale)
+        }
         let resources = book.resources.compactMap { $0.records.max { $0.updatedAt < $1.updatedAt } }
         let counts = Dictionary(grouping: resources) { record in
             store.managementResource(for: record).status
@@ -67,6 +84,209 @@ struct DownloadCenterView: View {
             "\(records.count.formatted(.number.locale(locale))) \(downloadStatusText(status: status, progress: nil, locale: locale))"
         }.joined(separator: " · ")
         return "\(String(format: localizedAppString("downloads.resourceCount", locale: locale), locale: locale, book.resources.count)) · \(summary)"
+    }
+}
+
+private struct OfflineStorageView: View {
+    private enum Grouping { case books, shelves, libraries }
+    private enum Removal {
+        case cache(ErmaoShared.OfflineCache, Int64)
+        case downloads(ErmaoShared.OfflineStorageGroup)
+
+        var isCache: Bool {
+            if case .cache = self { return true }
+            return false
+        }
+    }
+    @ObservedObject var store: DownloadCenterStore
+    let context: ContentRequestContext
+    let cache: AuthenticatedCoverCache
+    @Environment(\.locale) private var locale
+    @Environment(\.appTheme) private var theme
+    @State private var data: ErmaoShared.OfflineStorage?
+    @State private var grouping = Grouping.books
+    @State private var pending: Removal?
+    @State private var busy = false
+    @State private var incomplete = false
+    @State private var failed = false
+    @State private var revision = 0
+
+    var body: some View {
+        SettingsScreen("offline_storage_title") {
+            if failed {
+                SettingsErrorState(title: Text("downloads.error.storage"), message: nil, retryTitle: Text("common.retry")) {
+                    revision += 1
+                }
+            } else if let data {
+                SettingsSection {
+                    SettingsValueRow("offline_storage_total", value: size(data.total))
+                    SettingsValueRow("offline_storage_ebooks", value: size(data.ebooks))
+                    SettingsValueRow("offline_storage_comics", value: size(data.comics))
+                    SettingsValueRow("offline_storage_audio", value: size(data.audio))
+                    if data.partial > 0 { SettingsValueRow("offline_storage_incomplete", value: size(data.partial)) }
+                }
+                SettingsSection("offline_storage_caches") {
+                    cacheRow("offline_storage_covers", .covers, data.covers)
+                    cacheRow("offline_storage_navigation", .navigation, data.navigation)
+                }
+                downloadSection(data)
+            } else {
+                SettingsLoadingState(title: "common.loading")
+            }
+        }
+        .disabled(busy)
+        .overlay { if busy { ProgressView() } }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { revision += 1 } label: { Label("common.refresh", systemImage: "arrow.clockwise") }
+                    .disabled(busy)
+            }
+        }
+        .task(id: revision) { await reload() }
+        .onChange(of: store.copies) { _, _ in if !busy { revision += 1 } }
+        .confirmationDialog(pending?.isCache == true ? Text("offline_storage_clear") : Text("downloads.remove.confirm.title"),
+                            isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+                            titleVisibility: .visible, presenting: pending) { action in
+            Button(role: .destructive) {
+                busy = true
+                Task { await perform(action) }
+            } label: {
+                if action.isCache { Text("offline_storage_clear") } else { Text("downloads.remove.action") }
+            }
+            Button("common.cancel", role: .cancel) {}
+        } message: { action in Text(verbatim: message(action)) }
+        .alert("offline_storage_incomplete_result", isPresented: $incomplete) { Button("common.ok") {} }
+        .accessibilityIdentifier("offline.storage")
+    }
+
+    private func size(_ bytes: Int64) -> String {
+        bytes.formatted(.byteCount(style: .file).locale(locale))
+    }
+
+    private func name(_ group: ErmaoShared.OfflineStorageGroup) -> String {
+        group.name.isEmpty ? localizedAppString("offline_storage_unknown", locale: locale) : group.name
+    }
+
+    private func cacheRow(_ title: LocalizedStringKey, _ kind: ErmaoShared.OfflineCache, _ bytes: Int64) -> some View {
+        Button {
+            pending = .cache(kind, bytes)
+        } label: {
+            HStack {
+                SettingsValueRow(title, value: size(bytes))
+                Image(systemName: "trash").foregroundStyle(theme.actionAccent)
+            }
+        }
+        .accessibilityHint(Text("offline_storage_clear"))
+        .disabled(bytes == 0)
+        .buttonStyle(.plain)
+    }
+
+    private func downloadSection(_ data: ErmaoShared.OfflineStorage) -> some View {
+        let groups: [ErmaoShared.OfflineStorageGroup] = switch grouping {
+        case .books: data.books
+        case .shelves: data.shelves
+        case .libraries: data.libraries
+        }
+        return SettingsSection("offline_storage_manage") {
+            Picker("offline_storage_manage", selection: $grouping) {
+                Text("offline_storage_books").tag(Grouping.books)
+                Text("offline_storage_shelves").tag(Grouping.shelves)
+                Text("offline_storage_libraries").tag(Grouping.libraries)
+            }
+            .pickerStyle(.segmented)
+            Group {
+                if groups.isEmpty { Text("offline_storage_empty") } else { Text("offline_storage_description") }
+            }
+            .appTextStyle(.caption).foregroundStyle(theme.textSecondary)
+            ForEach(groups, id: \.key) { entry in
+                Button {
+                    pending = .downloads(entry)
+                } label: {
+                    HStack {
+                        SettingsValueRow(verbatim: name(entry), value: size(entry.bytes))
+                        Image(systemName: "trash").foregroundStyle(theme.actionAccent)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(Text("downloads.remove.action"))
+            }
+        }
+    }
+
+    private func message(_ action: Removal) -> String {
+        switch action {
+        case let .cache(kind, bytes):
+            let key = kind == .covers ? "offline_storage_clear_covers" : "offline_storage_clear_navigation"
+            return String(format: localizedAppString(key, locale: locale), locale: locale, size(bytes))
+        case let .downloads(group):
+            return String(format: localizedAppString("offline_storage_remove", locale: locale), locale: locale,
+                          name(group), Int(group.count), size(group.bytes))
+        }
+    }
+
+    private func reload() async {
+        do {
+            let updated = try await store.storage(context: context, cache: cache)
+            guard !Task.isCancelled, store.isCurrent(context) else { return }
+            data = updated
+            failed = false
+        } catch {
+            if !Task.isCancelled { failed = true }
+        }
+    }
+
+    private func perform(_ action: Removal) async {
+        do {
+            switch action {
+            case let .cache(kind, _):
+                try await store.clearCache(kind, context: context, cache: cache)
+            case let .downloads(group):
+                let complete = try await store.removeStored(group, context: context)
+                incomplete = !complete
+            }
+        } catch { incomplete = true }
+        busy = false
+        revision += 1
+    }
+}
+
+private struct AutoDownloadSheet: View {
+    let store: DownloadCenterStore
+    let mode: ErmaoShared.OfflineDownloadMode
+    @Environment(\.appTheme) private var theme
+    @Environment(\.dismiss) private var dismiss
+    @State private var saving = false
+    @State private var failed = false
+
+    var body: some View {
+        CompactActionSheet(title: Text("offline_downloads")) {
+            PanelGroup {
+                option("offline_on_demand", .ondemand, "arrow.down.circle")
+                Divider()
+                option("offline_current", .current, "book.closed")
+                Divider()
+                option("offline_current_next", .currentandnext, "books.vertical")
+            }
+            Text(LocalizedStringKey(failed ? "offline_download_save_failed" : "offline_download_explanation"))
+                .appTextStyle(.label).foregroundStyle(theme.textSecondary)
+        }
+    }
+
+    private func option(_ title: LocalizedStringKey, _ value: ErmaoShared.OfflineDownloadMode, _ icon: String) -> some View {
+        AppSelectionRow(Text(title), systemImage: icon, selected: mode == value) {
+            saving = true
+            Task { @MainActor in
+                defer { saving = false }
+                do {
+                    try await store.setDownloadMode(value)
+                    dismiss()
+                } catch {
+                    failed = true
+                }
+            }
+        }
+        .padding(.vertical, .spaceHalf)
+        .disabled(saving)
     }
 }
 
@@ -125,7 +345,7 @@ private struct DownloadedBookView: View {
             Button { perform(.open, record) } label: {
                 DownloadResourceContent(title: DownloadManagementPolicy.shared.displayTitle(bookTitle: record.bookTitle, resourceTitle: record.resourceTitle),
                     metadata: [record.format, resource.sizeLabel].compactMap { $0 }.joined(separator: " · "),
-                    status: projected.status, progress: record.progress, errorCode: record.stableErrorCode,
+                    status: projected.status, progress: record.progress, errorCode: store.catalogRecord(record).stableErrorCode,
                     statusIdentifier: "downloads.status.\(record.id)", accessibilityTitle: record.resourceTitle)
             }
             .buttonStyle(.plain).disabled(isActing || !projected.actions.contains(.open))
@@ -281,6 +501,7 @@ func downloadFailureMessage(_ code: String?) -> LocalizedStringKey {
     case "DOWNLOAD_CONTENT_UNAVAILABLE": "downloads.error.inaccessible"
     case "DOWNLOAD_INSUFFICIENT_SPACE": "downloads.error.space"
     case "ASSET_VERSION_CHANGED": "reader.error.PUBLICATION_CHANGED"
+    case "OFFLINE_UPDATE_NEEDED": "offline_update_hint"
     case "DOWNLOAD_INVALID_RESPONSE", "DOWNLOAD_LOCAL_FILE_INVALID": "downloads.error.invalid"
     case "DOWNLOAD_TRANSPORT_UNAVAILABLE": "downloads.error.transportUnavailable"
     case "DOWNLOAD_MANIFEST_READ_FAILED", "DOWNLOAD_MANIFEST_WRITE_FAILED", "DOWNLOAD_REMOVE_FAILED": "downloads.error.storage"

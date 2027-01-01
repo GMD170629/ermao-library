@@ -905,6 +905,7 @@ private func makeAudioEnvelope(
         resourceId: resourceID,
         resourceTitle: "Volume \(resourceID)",
         assetId: "asset-\(resourceID)",
+        sourceApiPath: "/api/assets/asset-\(resourceID)",
         mimeType: "audio/mp4",
         sizeBytes: 1_000,
         durationMillis: 60_000

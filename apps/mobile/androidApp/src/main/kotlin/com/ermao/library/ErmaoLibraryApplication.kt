@@ -1,11 +1,12 @@
 package com.ermao.library
 
+import kotlinx.coroutines.launch
+
 import android.app.Application
 import androidx.media3.common.util.UnstableApi
 import com.ermao.library.platform.persistence.AndroidServerProfileStore
 import com.ermao.library.platform.persistence.AndroidLoginCredentialStore
 import com.ermao.library.platform.persistence.LoginCredentialStore
-import com.ermao.library.shared.createAndroidContentRepository
 import com.ermao.library.shared.modules.library.ContentRepository
 import com.ermao.library.shared.createAndroidMobileRuntime
 import com.ermao.library.shared.modules.auth.MobileRuntime
@@ -79,6 +80,7 @@ class ErmaoLibraryApplication : Application() {
                 session.profile,
                 com.ermao.library.shared.modules.downloads.DownloadNamespace(namespace.serverIdentity, namespace.userId, namespace.authorizationVersion),
             ),
+            offlineLibrary,
         )
         return androidx.lifecycle.ViewModelProvider(downloadsViewModelStore, factory)[com.ermao.library.features.downloads.AccountDownloads::class.java]
             .also { downloadsInstance = it }
@@ -93,6 +95,8 @@ class ErmaoLibraryApplication : Application() {
     lateinit var mobileRuntime: MobileRuntime
         private set
     lateinit var loginCredentialStore: LoginCredentialStore
+        private set
+    lateinit var offlineLibrary: com.ermao.library.shared.modules.offline.OfflineLibrary
         private set
     lateinit var contentRepository: ContentRepository
         private set
@@ -140,7 +144,8 @@ class ErmaoLibraryApplication : Application() {
         AndroidMobileStorageContract.initialize(this)
         val mobileStore = AndroidServerProfileStore(this)
         loginCredentialStore = AndroidLoginCredentialStore(this)
-        contentRepository = createAndroidContentRepository(this)
+        offlineLibrary = com.ermao.library.shared.createAndroidOfflineLibrary(this)
+        contentRepository = offlineLibrary.content
         personalSettingsRepository = createAndroidPersonalSettingsRepository(this)
         administrativeSettingsRepository = createAndroidAdministrativeSettingsRepository(this)
         workManagementRepository = createAndroidWorkManagementRepository(this)
@@ -164,6 +169,26 @@ class ErmaoLibraryApplication : Application() {
         downloadsObservation = mobileRuntime.observeSession {
             lifecycleHandler.post {
                 val current = mobileRuntime.currentSession as? com.ermao.library.shared.modules.auth.domain.AppSession.Authenticated
+                if (current == null) {
+                    offlineLibrary.detach()
+                } else {
+                    offlineLibrary.attach(
+                        com.ermao.library.shared.modules.library.ContentRequestContext(
+                            current.profile, current.identity.namespace,
+                        ),
+                        sharedDownloadCatalog,
+                        com.ermao.library.features.reader.infrastructure.AndroidReaderV5PresentationQuery(this),
+                        com.ermao.library.features.reader.infrastructure.AndroidReaderDeviceIdentity(this).stableDeviceId(),
+                        transfers = { id ->
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                                val latest = mobileRuntime.currentSession as? com.ermao.library.shared.modules.auth.domain.AppSession.Authenticated
+                                if (latest != null && latest.downloadConnection() == current.downloadConnection()) {
+                                    accountDownloads(latest).downloadMissing(id)
+                                }
+                            }
+                        },
+                    )
+                }
                 if (packageUpdates.installer.managed) backgroundUpdates.sessionChanged(mobileRuntime.currentSession)
                 readerPlayback.sessionChanged(current?.identity?.namespace?.let {
                     com.ermao.library.shared.modules.reader.ReaderSyncNamespace(it.serverIdentity, it.userId, it.authorizationVersion)
@@ -180,6 +205,7 @@ class ErmaoLibraryApplication : Application() {
         readerPlayback.close()
         audioPlaybackRuntime.close()
         audioTransportRegistry.clear()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { offlineLibrary.close() }
         mobileRuntime.close()
         super.onTerminate()
     }

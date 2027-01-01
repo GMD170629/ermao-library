@@ -14,6 +14,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performImeAction
@@ -31,6 +34,9 @@ import com.ermao.library.features.downloads.model.DownloadedResourceGroup
 import com.ermao.library.shared.modules.downloads.DownloadManagementAction
 import com.ermao.library.shared.modules.downloads.DownloadManagementOutcome
 import com.ermao.library.shared.modules.downloads.DownloadManagementResult
+import com.ermao.library.shared.modules.offline.OfflineCache
+import com.ermao.library.shared.modules.offline.OfflineStorage
+import com.ermao.library.shared.modules.offline.OfflineStorageGroup
 import com.ermao.library.ui.theme.AppLightColors
 import com.ermao.library.ui.theme.WarmPageTheme
 import com.ermao.library.visual.saveFixtureDisplay
@@ -184,6 +190,7 @@ class DownloadScreensTest {
     fun populatedDownloadCenterUsesNavigationRowsAndBookCallback() {
         val book = sampleBook()
         var openedBook: String? = null
+        var storageOpened = false
 
         compose.setContent {
             WarmPageTheme {
@@ -198,18 +205,55 @@ class DownloadScreensTest {
                     onClearQuery = {},
                     onOpenBook = { openedBook = it },
                     onRetry = {},
-
-
-
+                    onOpenStorage = { storageOpened = true },
                 )
             }
         }
 
+        compose.onNodeWithTag("downloads-storage").performClick()
+        compose.runOnIdle { assertTrue(storageOpened) }
         compose.onNodeWithTag("settings-row-book-book-1")
             .assertIsDisplayed()
             .assertHasClickAction()
             .performClick()
         compose.runOnIdle { assertEquals("book-1", openedBook) }
+    }
+
+    @Test
+    fun storageRequiresConfirmationAndSeparatesSharedDownloadsFromCaches() {
+        val book = OfflineStorageGroup("b", "Offline book", 1500, listOf("one", "two"))
+        val shelf = book.copy(key = "s", name = "Shared shelf")
+        val library = book.copy(key = "l", name = "My library")
+        var data = OfflineStorage(1500, 0, 0, 200, 400, 100, listOf(library), listOf(shelf), listOf(book))
+        val cleared = mutableListOf<OfflineCache>()
+        val removed = mutableListOf<OfflineStorageGroup>()
+        compose.setContent {
+            WarmPageTheme {
+                StorageScreen(
+                    onBack = {}, load = { data },
+                    clear = { cleared.add(it); data = data.copy(covers = 0) },
+                    remove = { removed.add(it); true },
+                )
+            }
+        }
+        fun clickRow(name: String) {
+            compose.onNodeWithTag("offline-storage-list").performScrollToNode(hasText(name))
+            compose.onNodeWithText(name).performClick()
+        }
+        clickRow(string(R.string.offline_storage_covers))
+        compose.onNodeWithText(string(R.string.cancel_action)).performClick()
+        compose.runOnIdle { assertTrue(cleared.isEmpty()) }
+        clickRow(string(R.string.offline_storage_covers))
+        compose.onNode(hasText(string(R.string.offline_storage_clear)) and hasClickAction()).performClick()
+        compose.runOnIdle { assertEquals(listOf(OfflineCache.Covers), cleared) }
+        clickRow(string(R.string.offline_storage_libraries))
+        clickRow(library.name)
+        compose.onNodeWithText(string(R.string.cancel_action)).performClick()
+        compose.runOnIdle { assertTrue(removed.isEmpty()) }
+        clickRow(string(R.string.offline_storage_shelves))
+        clickRow(shelf.name)
+        compose.onNodeWithText(string(R.string.downloads_remove_action)).performClick()
+        compose.runOnIdle { assertEquals(listOf(shelf), removed) }
     }
 
     @Test

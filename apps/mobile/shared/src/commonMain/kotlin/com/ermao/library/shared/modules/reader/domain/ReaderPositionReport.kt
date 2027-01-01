@@ -128,7 +128,7 @@ data class ReaderProgressSnapshotV5(
     }
 }
 
-/** Latest-only durable outbox entry. There is intentionally no base revision. */
+/** Latest-only durable body. The confirmed revision travels separately in the HTTP precondition. */
 data class ReaderProgressMutationV5(
     val resourceId: String,
     val clientId: String,
@@ -171,6 +171,8 @@ data class ReaderPositionPresentationSnapshot(
     val resourceId: String,
     val capturedAtEpochMillis: Long,
     val presentation: ReaderPositionPresentation,
+    /** Present only when projecting an already saved position outside the pending outbox. */
+    val confirmedRevision: Long? = null,
 ) {
     init {
         require(bookId.isNotBlank()) { "Reader presentation book id is blank" }

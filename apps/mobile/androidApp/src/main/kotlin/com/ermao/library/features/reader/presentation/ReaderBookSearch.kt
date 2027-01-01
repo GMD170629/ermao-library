@@ -157,13 +157,13 @@ internal fun ReaderBookSearch(
     tools: ReaderTextTools,
     snackbar: SnackbarHostState,
     onResult: (Int) -> Unit,
-    parent: Int?, close: () -> Unit,
+    close: () -> Unit,
 ) {
     DisposableEffect(tools) {
         tools.showResults(true)
         onDispose { tools.showResults(false) }
     }
-    ReaderActionSheet(stringResource(R.string.reader_notes_search), close, parent) {
+    ReaderActionSheet(stringResource(R.string.reader_notes_search), close) {
         Box(Modifier.fillMaxWidth().heightIn(max = GeneratedDesignTokens.ReaderControls.SettingsPanelHeight.dp)) {
             ReaderSearchResults(tools, onResult)
             WarmPageSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))

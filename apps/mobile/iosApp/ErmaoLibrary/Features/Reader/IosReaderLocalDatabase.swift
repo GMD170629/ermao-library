@@ -7,7 +7,7 @@ import SQLite3
 /// The owner key deliberately excludes authorizationVersion so a successful
 /// reauthentication cannot hide the position stored on this installation.
 /// The current report and latest pending mutation share one fresh v5 DB.
-final class IosReaderLocalDatabase: ErmaoShared.ReaderPositionSyncStateStore, @unchecked Sendable {
+final class IosReaderLocalDatabase: ErmaoShared.ReaderPendingSlot, @unchecked Sendable {
     private let worker: IosReaderLocalDatabaseWorker
 
     init(
@@ -56,6 +56,10 @@ final class IosReaderLocalDatabase: ErmaoShared.ReaderPositionSyncStateStore, @u
             mutationID: mutationId,
             response: SendablePositionWriteResponse(value: response)
         )
+    }
+
+    func resolvePending(choice: ErmaoShared.ReaderPositionChoice) async throws {
+        try await worker.resolvePending(SendablePositionChoice(value: choice))
     }
 
     func acceptRemotePosition(
@@ -242,6 +246,9 @@ private struct SendableOptionalReaderPosition: @unchecked Sendable {
 private struct SendablePositionSyncState: @unchecked Sendable {
     let value: ErmaoShared.ReaderPositionDurableState
 }
+private struct SendablePositionChoice: @unchecked Sendable {
+    let value: ErmaoShared.ReaderPositionChoice
+}
 private struct SendablePositionMutation: @unchecked Sendable {
     let value: ErmaoShared.ReaderProgressMutationV5
 }
@@ -364,11 +371,7 @@ private actor IosReaderLocalDatabaseWorker {
         try withTransaction {
             try savePosition(position, ownerKey: ownerKey)
             let current = try readSyncState()
-            try writeSyncState(ErmaoShared.ReaderPositionDurableState(
-                confirmedRevision: current.confirmedRevision,
-                pending: pending.value,
-                terminalFailureCode: nil
-            ))
+            try writeSyncState(current.replacing(next: pending.value))
         }
     }
 
@@ -376,18 +379,28 @@ private actor IosReaderLocalDatabaseWorker {
         try initializeIfNeeded()
         try withTransaction {
             let current = try readSyncState()
-            let acknowledgedCurrentPending = current.pending?.mutationId == mutationID
-            let pending = acknowledgedCurrentPending ? nil : current.pending
-            try writeSyncState(ErmaoShared.ReaderPositionDurableState(
-                confirmedRevision: max(
-                    current.confirmedRevision,
-                    max(response.value.acceptedRevision, response.value.currentSnapshot.revision)
-                ),
-                pending: pending,
-                terminalFailureCode: acknowledgedCurrentPending
-                    ? nil
-                    : current.terminalFailureCode
-            ))
+            let next = current.acknowledged(id: mutationID, response: response.value)
+            if next !== current { try writeSyncState(next) }
+        }
+    }
+
+    func resolvePending(_ transfer: SendablePositionChoice) throws {
+        try initializeIfNeeded()
+        try withTransaction {
+            let choice = transfer.value
+            guard let next = choice.replacement(previous: try readSyncState()) else { return }
+            if !choice.keepLocal {
+                if let position = choice.position(clientId: clientID) {
+                    try requireIdentity(position)
+                    try savePosition(position, ownerKey: ownerKey)
+                } else {
+                    try run(
+                        "DELETE FROM reader_local_v5 WHERE owner_key = ? AND source_id = ?",
+                        bindings: [.text(ownerKey), .text(resourceID)]
+                    )
+                }
+            }
+            try writeSyncState(next)
         }
     }
 
@@ -403,7 +416,8 @@ private actor IosReaderLocalDatabaseWorker {
             try writeSyncState(ErmaoShared.ReaderPositionDurableState(
                 confirmedRevision: snapshot.value.revision,
                 pending: nil,
-                terminalFailureCode: nil
+                terminalFailureCode: nil,
+                confirmedMutationId: snapshot.value.mutationId
             ))
         }
     }
@@ -416,7 +430,8 @@ private actor IosReaderLocalDatabaseWorker {
             try writeSyncState(ErmaoShared.ReaderPositionDurableState(
                 confirmedRevision: current.confirmedRevision,
                 pending: current.pending,
-                terminalFailureCode: code
+                terminalFailureCode: code,
+                confirmedMutationId: current.confirmedMutationId
             ))
         }
     }
@@ -532,7 +547,8 @@ private actor IosReaderLocalDatabaseWorker {
             return ErmaoShared.ReaderPositionDurableState(
                 confirmedRevision: 0,
                 pending: nil,
-                terminalFailureCode: nil
+                terminalFailureCode: nil,
+                confirmedMutationId: nil
             )
         }
         // A malformed v5 sync document is a persistence failure, not an
@@ -667,5 +683,77 @@ final class IosReadingStatusResetPort: ErmaoShared.ReadingStatusResetPort, @unch
             bookId: bookID, resourceId: resourceID ?? bookID
         )
         try IosReaderLocalDatabase.clearReadingPosition(identity: identity, wholeBook: resourceID == nil)
+    }
+}
+
+/// Project saved positions and the pending outbox without returning locators to the catalog.
+final class IosLibraryPositions: ErmaoShared.ReaderPendingAccess, @unchecked Sendable {
+    func openIdentity(identity: ErmaoShared.ReaderLocalProgressIdentity) -> (any ErmaoShared.ReaderPendingSlot)? {
+        try? IosReaderLocalDatabase(identity: identity)
+    }
+
+    func load(
+        namespace: ErmaoShared.ReaderSyncNamespace,
+        clientId: String,
+        bookIds: Set<String>
+    ) async throws -> [ErmaoShared.ReaderPositionPresentationSnapshot] {
+        try snapshots(namespace: namespace, clientId: clientId, bookIds: bookIds, local: false)
+    }
+
+    func loadLocal(
+        namespace: ErmaoShared.ReaderSyncNamespace,
+        clientId: String,
+        bookIds: Set<String>
+    ) async throws -> [ErmaoShared.ReaderPositionPresentationSnapshot] {
+        try snapshots(namespace: namespace, clientId: clientId, bookIds: bookIds, local: true)
+    }
+
+    private func snapshots(
+        namespace: ErmaoShared.ReaderSyncNamespace, clientId: String, bookIds: Set<String>, local: Bool
+    ) throws -> [ErmaoShared.ReaderPositionPresentationSnapshot] {
+        let manager = FileManager.default
+        let url = try manager.url(
+            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false
+        ).appendingPathComponent("Reader/ReaderV5.sqlite3")
+        guard manager.fileExists(atPath: url.path) else { return [] }
+        var db: OpaquePointer?
+        defer { if let db { sqlite3_close(db) } }
+        guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK else {
+            throw IosReaderFailure(code: .persistenceFailed)
+        }
+        let projection = ErmaoShared.ReaderPresentationProjection(
+            namespace: namespace, clientId: clientId, bookIds: bookIds
+        )
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        let query = local ? """
+            SELECT p.owner_key,p.progress_document,s.state_document
+            FROM reader_local_v5 p LEFT JOIN reader_progress_sync_v5 s ON s.owner_key=p.owner_key
+            WHERE substr(p.owner_key,1,length(?1))=?1
+            """ : """
+            SELECT owner_key,state_document,NULL FROM reader_progress_sync_v5
+            WHERE substr(owner_key,1,length(?1))=?1
+            """
+        guard sqlite3_prepare_v2(db, query, -1, &statement, nil) == SQLITE_OK,
+              sqlite3_bind_text(statement, 1, projection.prefix, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self)) == SQLITE_OK else {
+            throw IosReaderFailure(code: .persistenceFailed)
+        }
+        var result: [ErmaoShared.ReaderPositionPresentationSnapshot] = []
+        while true {
+            switch sqlite3_step(statement) {
+            case SQLITE_ROW:
+                if let key = sqlite3_column_text(statement, 0), let payload = sqlite3_column_text(statement, 1),
+                   let item = projection.project(
+                       key: String(cString: key), document: String(cString: payload), local: local,
+                       syncDocument: sqlite3_column_text(statement, 2).map { String(cString: $0) }
+                   ) {
+                    result.append(item)
+                }
+            case SQLITE_DONE:
+                return result
+            default:
+                throw IosReaderFailure(code: .persistenceFailed)
+            }
+        }
     }
 }

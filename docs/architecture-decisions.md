@@ -77,7 +77,7 @@ ADR 0006、0015、0020 · [登录与切网](design/mobile-login.md) · [移动�
 
 - 后端 compatibility 提供 serverIdentity，协议及最低客户端为 3，Reader schema 为 5，Library schema 为 1。能力标记不替代授权。KMP 持有服务器、Cookie 和验证记录。Android 用 Keystore/AES-GCM，iOS 用 Keychain AfterFirstUnlockThisDeviceOnly。普通快照不存密码或 Cookie。系统 TLS 默认开启，仅原生端用户确认风险后可对单一 profile 例外处理。
 - 成功 /me 后原子保存 profileId、serverIdentity、用户、授权快照及版本、lastValidatedAt。首次无记录需在线验证。冷启动匹配时先恢复 Shell 再后台核验，不另设离线期限。网络、超时、TLS、5xx 或解析失败保留已恢复界面。401、账号停用或确认实例变更清除对应 Cookie、验证记录和私有界面。退出、删除服务器、改地址、恢复系统 TLS 清验证记录。
-- 私有缓存按 serverIdentity、userId、authzVersion 隔离。首页、书库、筛选与详情不持久化 GET 页面。下载中心展示本地资源，不用本地事实重建服务端页面。精确阅读位置另按 Reader v5 隔离。
+- 私有数据按 serverIdentity、userId、authzVersion 隔离。[移动端离线阅读](design/mobile-offline.md)在 KMP 持久化授权实体，从本地书目、有效下载和阅读进度生成首页、书库、筛选、书架与详情，不持久化整页 GET 响应。精确阅读位置另按 Reader v5 隔离。
 
 ## 服务端账户头像
 
@@ -114,8 +114,8 @@ ADR 0027
 ADR 0028 · [客户端位置与书签](mobile-reader-architecture.md#位置与书签)
 
 1. `ReaderPositionReport` 分开保存引擎 Locator 和 presentation。前者是完整不透明 JSON 对象，紧凑 UTF-8 至多 64 KiB，保留空值、未知字段。后者独立提供百分比、章节、页和播放信息。服务端不解读锚点，书库不反推位置。进度日志不含 Locator 或正文。
-2. 先原子保存完整报告与最新待发 mutation，再上传。重试用相同 UUID 和内容，确认只清对应项。服务端按事务提交顺序分配递增 revision，最后成功提交生效，无 baseRevision。重复请求返回原 revision，同 ID 不同内容报 `READER_PROGRESS_MUTATION_REUSE`。
-3. 启动依次取显式目标、本地待同步 v5、服务器 v5、开头。SDK 无法恢复时报 `LOCATION_RESTORE_FAILED`，不修补或覆盖原值。远端更新不移动已打开的会话，进度保存失败不阻断打开和关闭。
+2. 先原子保存完整报告与最新待发 mutation，再上传。重试用相同 UUID 和内容，确认只清对应项。服务端在事务内分配 revision。同一操作重试先查回执，返回原 revision，同 ID 不同内容报 `READER_PROGRESS_MUTATION_REUSE`。移动端用 `If-Match` 携带已确认的 revision 和已知的 mutationId，防止进度重置后重复使用相同版本号。另一设备已经修改时返回 412，保留两份位置供用户选择。不带条件的旧客户端仍按提交顺序写入。
+3. 显式目标、本机待同步位置优先。打开已验证的本地文件时直接使用本机最近确认的完整位置，无记录从开头开始。远程打开使用 bootstrap 返回的位置。对已下载且没有待发进度的资源，同步服务在远程修订变化后补齐准确位置。SDK 无法恢复时报 `LOCATION_RESTORE_FAILED`，不修补或覆盖原值。远端更新不移动已打开的会话，进度保存失败不阻断打开和关闭。
 
 ## 发布与版本
 

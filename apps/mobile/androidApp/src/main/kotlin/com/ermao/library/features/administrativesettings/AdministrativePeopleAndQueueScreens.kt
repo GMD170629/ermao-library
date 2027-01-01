@@ -91,7 +91,6 @@ fun KindleQueueScreen(
                 AdministrativeCopy.DeleteTaskTitle, AdministrativeCopy.DeleteTaskBody, AdministrativeCopy.Delete,
                 locale, onConfirm = { deleteTask = null; onCommand(AdministrativeCommand.DeleteKindleTask(task.id)) },
                 onDismiss = { deleteTask = null },
-                parent = AdministrativeCopy.KindleQueue.text(locale),
             )
         }
     }
@@ -324,7 +323,6 @@ fun UserEditScreen(
         }
         if (showDiscard) WarmPageConfirmationSheet(
             title = AdministrativeCopy.DiscardUserChanges.text(locale),
-            parentLabel = editorTitle.text(locale),
             confirmLabel = AdministrativeCopy.DiscardChanges.text(locale),
             cancelLabel = AdministrativeCopy.Cancel.text(locale),
             onDismiss = { showDiscard = false }, onConfirm = { showDiscard = false; onBack() },
@@ -342,7 +340,6 @@ private fun ResetPasswordDialog(
     var password by remember { mutableStateOf("") }
     WarmPageConfirmationSheet(
         title = AdministrativeCopy.ResetPassword.text(locale),
-        parentLabel = AdministrativeCopy.EditUser.text(locale),
         confirmLabel = AdministrativeCopy.ResetAndRequireLogin.text(locale),
         cancelLabel = AdministrativeCopy.Cancel.text(locale),
         confirmIcon = Icons.Outlined.LockReset, busy = busy,
@@ -365,7 +362,6 @@ private fun UserDeletionDialog(
     var confirmation by remember(user.id) { mutableStateOf("") }
     WarmPageConfirmationSheet(
         title = AdministrativeCopy.DeleteUserTitle.text(locale),
-        parentLabel = AdministrativeCopy.EditUser.text(locale),
         confirmLabel = AdministrativeCopy.DeleteUser.text(locale),
         cancelLabel = AdministrativeCopy.Cancel.text(locale),
         confirmIcon = Icons.Outlined.Delete, busy = busy,

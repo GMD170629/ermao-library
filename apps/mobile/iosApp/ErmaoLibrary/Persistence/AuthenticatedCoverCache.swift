@@ -65,6 +65,10 @@ actor AuthenticatedCoverCache {
         try saveIndex(index, namespace: namespace)
     }
 
+    func storedBytes(namespace: String) throws -> Int64 {
+        try offlineStoredBytes(at: cacheURL(namespace: namespace, key: nil))
+    }
+
     func removeNamespace(_ namespace: String) throws {
         let url = cacheURL(namespace: namespace, key: nil)
         guard FileManager.default.fileExists(atPath: url.path) else { return }

@@ -50,6 +50,7 @@ kotlin {
     sourceSets {
         commonMain { kotlin.srcDir(generateFnosMetadata) }
         commonMain.dependencies {
+            implementation(libs.androidx.sqlite.bundled)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.ktor.client.core)

@@ -1,6 +1,19 @@
 import Foundation
 @preconcurrency import ErmaoShared
 
+func offlineStoredBytes(at url: URL) throws -> Int64 {
+    var isDirectory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else { return 0 }
+    if !isDirectory.boolValue {
+        return Int64(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
+    }
+    let children = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.fileSizeKey, .isSymbolicLinkKey])
+    return try children.reduce(Int64(0)) { total, child in
+        if try child.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == true { return total }
+        return try total + offlineStoredBytes(at: child)
+    }
+}
+
 actor ManagedDownloadStore: CompletedDownloadProviding {
     private struct Manifest: Codable {
         let contractVersion: Int
@@ -54,6 +67,18 @@ actor ManagedDownloadStore: CompletedDownloadProviding {
         }
         if changed { try saveManifest(manifest, namespace: namespace) }
         return manifest.records.sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    func offlineUsage(namespace: String) throws -> [ErmaoShared.OfflineFileUsage] {
+        return try loadManifest(namespace: namespace).records.map { record in
+            let url = record.localRelativePath.flatMap { resolvedContentURL($0, namespace: namespace) }
+            let saved = try url.map { try offlineStoredBytes(at: $0) } ?? 0
+            let partial = try stagingFiles(for: record).reduce(Int64(0)) { try $0 + offlineStoredBytes(at: $1) }
+            return ErmaoShared.OfflineFileUsage(
+                taskId: record.id, bookId: record.bookID, bookTitle: record.bookTitle,
+                readerType: record.readerType.rawValue, savedBytes: saved, partialBytes: partial
+            )
+        }
     }
 
     func update(_ record: ManagedDownloadRecord) throws {
@@ -121,7 +146,13 @@ actor ManagedDownloadStore: CompletedDownloadProviding {
     func remove(_ record: ManagedDownloadRecord) throws {
         var manifest = try loadManifest(namespace: record.namespace)
         manifest.records.removeAll { $0.id == record.id }
-        try removeFiles(for: record, namespace: record.namespace)
+        var files = stagingFiles(for: record)
+        if let path = record.localRelativePath, let file = resolvedContentURL(path, namespace: record.namespace) {
+            files.append(file)
+        }
+        for file in files where FileManager.default.fileExists(atPath: file.path) {
+            try FileManager.default.removeItem(at: file)
+        }
         try saveManifest(manifest, namespace: record.namespace)
     }
 
@@ -191,11 +222,12 @@ actor ManagedDownloadStore: CompletedDownloadProviding {
         return candidate.path.hasPrefix(root.path + "/") ? candidate : nil
     }
 
-    private func removeFiles(for record: ManagedDownloadRecord, namespace: String) throws {
-        if let path = record.localRelativePath, let fileURL = resolvedContentURL(path, namespace: namespace) { try? FileManager.default.removeItem(at: fileURL) }
-        let staging = namespaceDirectory(namespace).appendingPathComponent("staging", isDirectory: true)
-        try? FileManager.default.removeItem(at: staging.appendingPathComponent(record.id + ".part"))
-        try? FileManager.default.removeItem(at: staging.appendingPathComponent(record.id + ".bundle.part", isDirectory: true))
+    private func stagingFiles(for record: ManagedDownloadRecord) -> [URL] {
+        let staging = namespaceDirectory(record.namespace).appendingPathComponent("staging", isDirectory: true)
+        return [
+            staging.appendingPathComponent(record.id + ".part"),
+            staging.appendingPathComponent(record.id + ".bundle.part", isDirectory: true)
+        ]
     }
 
     private func fileSize(at url: URL) -> Int64? {

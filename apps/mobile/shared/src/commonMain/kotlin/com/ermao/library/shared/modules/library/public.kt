@@ -70,8 +70,10 @@ fun createContentRequestContext(
 
 fun createLibraryFilters(
     readingStatus: ReadingStatus?,
+    downloadedOnly: Boolean = false,
 ): LibraryFilters = LibraryFilters(
     readingStatus = readingStatus,
+    downloadedOnly = downloadedOnly,
 )
 
 /** Swift-friendly server-node navigation boundary. */

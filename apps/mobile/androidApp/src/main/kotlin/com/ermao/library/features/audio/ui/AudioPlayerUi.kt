@@ -52,7 +52,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -104,6 +103,7 @@ import com.ermao.library.features.audio.model.SUPPORTED_PLAYBACK_RATES
 import com.ermao.library.features.content.AuthenticatedBookArtwork
 import com.ermao.library.shared.modules.library.ContentRepository
 import com.ermao.library.shared.modules.library.ContentRequestContext
+import com.ermao.library.ui.components.WarmPageActionSheet
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import com.ermao.library.ui.components.useDarkSystemBarForeground
 import java.text.DateFormat
@@ -1010,13 +1010,9 @@ private fun AudioQueueSheet(
             }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Text(
-            text = stringResource(R.string.audio_queue_title),
-            style = theme.typography.sectionTitle,
-            color = theme.colors.textPrimary,
-            modifier = Modifier.padding(horizontal = theme.spacing.two, vertical = theme.spacing.one),
-        )
+    WarmPageActionSheet(
+        title = stringResource(R.string.audio_queue_title), onDismiss = onDismiss, contentInset = theme.spacing.none,
+    ) {
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -1099,13 +1095,9 @@ private fun AudioChapterSheet(
     val emptyChaptersLabel = stringResource(R.string.audio_chapters_empty)
     val entries = remember(intentTracks) { audioChapterEntries(intentTracks) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Text(
-            text = stringResource(R.string.audio_chapters_title),
-            style = theme.typography.sectionTitle,
-            color = theme.colors.textPrimary,
-            modifier = Modifier.padding(horizontal = theme.spacing.two, vertical = theme.spacing.one),
-        )
+    WarmPageActionSheet(
+        title = stringResource(R.string.audio_chapters_title), onDismiss = onDismiss, contentInset = theme.spacing.none,
+    ) {
         if (entries.isEmpty()) {
             Text(
                 text = emptyChaptersLabel,

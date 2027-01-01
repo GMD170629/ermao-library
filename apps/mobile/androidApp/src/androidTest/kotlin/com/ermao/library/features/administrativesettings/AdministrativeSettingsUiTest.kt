@@ -161,7 +161,7 @@ class AdministrativeSettingsUiTest {
             }
         }
         compose.onNodeWithText("Outgoing mail (SMTP)").assertIsDisplayed()
-        compose.onNodeWithText("Me").assertIsDisplayed()
+        compose.onNodeWithText("Me").assertDoesNotExist()
         compose.onNodeWithTag("administrative-email-tabs").assertDoesNotExist()
         compose.onNodeWithText("Kindle email address").assertDoesNotExist()
         compose.onNodeWithText("SMTP host").assertIsDisplayed()
@@ -172,7 +172,7 @@ class AdministrativeSettingsUiTest {
         encryption.performScrollTo().performClick()
         compose.onNodeWithTag("settings-choice-Encryption-1").assertIsSelected()
         saveFixtureDisplay("settings-ui", "smtp-encryption")
-        compose.onNode(hasTestTag("settings-action-back") and hasAnyAncestor(hasTestTag("settings-choice-sheet")))
+        compose.onNode(hasTestTag("settings-action-close") and hasAnyAncestor(hasTestTag("settings-choice-sheet")))
             .performClick()
         compose.onNodeWithTag("settings-choice-sheet").assertDoesNotExist()
         encryption.performScrollTo().performClick()
@@ -481,7 +481,7 @@ class AdministrativeSettingsUiTest {
         compose.onNodeWithText(AdministrativeCopy.Cancel.text(locale)).performClick()
         compose.onNodeWithText("Reader draft").assertExists()
         saveFixtureDisplay("settings-ui", "user-draft")
-        compose.onNode(editing and hasTestTag("settings-action-back")).performClick()
+        compose.onNode(editing and hasTestTag("settings-action-close")).performClick()
         compose.onNodeWithText(AdministrativeCopy.DiscardChanges.text(locale)).performClick()
         compose.onNodeWithTag("administrative-page-EditUser").assertDoesNotExist()
         last.assertIsDisplayed()

@@ -43,6 +43,7 @@ data class HomeContent(
     val continueReading: ContinueReadingCard?,
     val recentReading: List<BookCard>,
     val recentAdded: List<BookCard>,
+    val downloaded: List<BookCard> = emptyList(),
 )
 
 @Immutable

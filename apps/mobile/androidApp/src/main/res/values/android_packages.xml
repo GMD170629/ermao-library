@@ -3,6 +3,8 @@
     <string name="packages_components">Optional components</string>
     <string name="packages_ocr">Text recognition</string>
     <string name="packages_translate">On-device translation</string>
+    <string name="packages_ocr_summary">Recognize text in comics and scanned PDFs.</string>
+    <string name="packages_translate_summary">Download language packs to translate offline.</string>
     <string name="packages_base">App update</string>
     <string name="packages_check">Check for updates</string>
     <string name="packages_checking">Checking for updates…</string>

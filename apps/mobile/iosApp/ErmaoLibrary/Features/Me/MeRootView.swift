@@ -13,6 +13,7 @@ struct MeRootView: View {
 
     @State private var confirmsLogout = false
     @State private var refreshAttempt = 0
+    @EnvironmentObject private var offline: OfflineLibraryStore
 
     @Environment(\.appTheme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -51,6 +52,9 @@ struct MeRootView: View {
             }
         }
         .settingsAlert(viewModel: viewModel)
+        .onChange(of: offline.offline) { _, disconnected in
+            if !disconnected && viewModel.refreshFailed { refreshAttempt += 1 }
+        }
         .task(id: refreshAttempt) {
             administrativeStore.updateLocale(administrativeLocale)
             await viewModel.loadIfNeeded()
@@ -111,6 +115,57 @@ struct MeRootView: View {
                 Task { await viewModel.signOut() }
             }
         }
+    }
+
+    private var syncDescription: String {
+        let snapshot = offline.snapshot
+        let key: String = switch snapshot?.server ?? .checking {
+        case .online: "offline_sync_online"
+        case .offline, .sessionchanged: "offline_sync_offline"
+        case .syncfailed: "offline_sync_failed"
+        case .legacy: "offline_sync_old"
+        default: "offline_sync_check"
+        }
+        var labels = [localizedAppString(key, locale: activeLocale)]
+        if snapshot?.server != .legacy {
+            if let time = snapshot?.lastCatalogSync, time > 0 {
+                let formatter = DateFormatter()
+                formatter.locale = activeLocale
+                formatter.dateStyle = .short
+                formatter.timeStyle = .short
+                let last = formatter.string(from: Date(timeIntervalSince1970: Double(time) / 1000))
+                labels.append(String(format: localizedAppString("offline_sync_date", locale: activeLocale), locale: activeLocale, last))
+            } else {
+                labels.append(localizedAppString("offline_sync_never", locale: activeLocale))
+            }
+        }
+        if offline.conflict != nil {
+            labels.append(localizedAppString("offline_sync_conflict", locale: activeLocale))
+        } else if snapshot?.hasPendingChanges == true {
+            labels.append(localizedAppString("offline_sync_pending", locale: activeLocale))
+        }
+        return labels.joined(separator: " · ")
+    }
+
+    private var syncRow: some View {
+        Button(action: offline.syncNow) {
+            HStack(spacing: SettingsMetrics.iconTitleSpacing) {
+                AppRowIcon(systemImage: "arrow.clockwise")
+                VStack(alignment: .leading, spacing: .spaceHalf) {
+                    Text("offline_sync_title").appTextStyle(.callout).foregroundStyle(theme.textPrimary)
+                    Text(verbatim: syncDescription).appTextStyle(.label).foregroundStyle(theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: .spaceHalf)
+                Text(LocalizedStringKey(offline.snapshot?.syncing == true ? "offline_sync_updating" : "offline_sync_now"))
+                    .appTextStyle(.label).foregroundStyle(theme.actionAccent)
+            }
+            .frame(minHeight: SettingsMetrics.rowContentMinimumHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowInsets(SettingsMetrics.rowInsets)
+        .accessibilityIdentifier("settings.sync")
     }
 
     private var serverIdentityRow: some View {
@@ -205,7 +260,7 @@ struct MeRootView: View {
         switch itemID {
         case SettingsItemId.profile.wireValue:
             profileRow
-            if viewModel.refreshFailed {
+            if viewModel.refreshFailed && !offline.offline {
                 HStack(spacing: .space2) {
                     Text("settings.profile.refreshFailed")
                         .appTextStyle(.caption)
@@ -260,6 +315,8 @@ struct MeRootView: View {
                 statusKey: LocalizedStringKey(viewModel.snapshot.locale.titleKey),
                 systemImage: "globe"
             ) { onOpenRoute(.language) }
+        case SettingsItemId.sync.wireValue:
+            syncRow
         case SettingsItemId.currentServer.wireValue:
             serverIdentityRow
         case SettingsItemId.about.wireValue:

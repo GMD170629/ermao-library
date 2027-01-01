@@ -181,6 +181,8 @@ struct WorkDetailView: View {
     let openContent: (BookContentDestination) -> Void
 
     @StateObject private var store: BookDetailStore
+    @Environment(\.catalogRevision) private var catalogRevision
+    @State private var availability: ErmaoShared.OfflineBookAvailability?
     @State private var activeSheet: WorkDetailSheet?
     @State private var shelfOptions: BookShelfOptions?
     @State private var selectedShelfIDs: Set<String> = []
@@ -380,6 +382,13 @@ struct WorkDetailView: View {
             store.loadIfNeeded()
         }
         .onAppear { store.refreshIfLoaded() }
+        .task(id: catalogRevision) {
+            guard !ContentUITestFixture.isEnabled else { return }
+            availability = try? await OfflineServices.shared.library.availability(
+                namespace: context.sharedContentContext.namespace_, bookId: store.bookIDValue
+            )
+            if catalogRevision != 0 && !Task.isCancelled { store.refreshIfLoaded() }
+        }
         .task(id: metadataRefreshPending && scenePhase == .active) {
             guard metadataRefreshPending, scenePhase == .active else { return }
             while !Task.isCancelled {
@@ -746,7 +755,12 @@ struct WorkDetailView: View {
         let downloadResource = selected.map { downloads.managementResource(for: $0) }
         let downloadTitle: LocalizedStringKey
         let downloadImage: String
-        if store.isBookRoot {
+        let status = store.isBookRoot ? downloads.copies?.book(id: detail.book.id)?.status
+            : selected.flatMap { downloads.copies?.resource(id: $0.id) }
+        if status == .outdated || status == .invalid {
+            downloadTitle = status == .outdated ? "offline_outdated" : "offline_invalid"
+            downloadImage = "arrow.clockwise"
+        } else if store.isBookRoot {
             let summary = bookDownloadSummary(detail)
             downloadTitle = bookDownloadTitle(summary)
             downloadImage = bookDownloadImage(summary)
@@ -809,7 +823,13 @@ struct WorkDetailView: View {
     }
 
     private func bookDownloadTitle(_ summary: ErmaoShared.BookDetailDownloadSummary) -> LocalizedStringKey {
-        switch summary.state {
+        if let availability, availability.total > 1, availability.downloaded > 0 {
+            return LocalizedStringKey(String(
+                format: localizedAppString("offline_count", locale: locale), locale: locale,
+                Int(availability.downloaded), Int(availability.total)
+            ))
+        }
+        return switch summary.state {
         case .downloading: "work.multiDownload.downloading"
         case .paused: "work.multiDownload.paused"
         case .failed: "work.download.retry"
@@ -1158,6 +1178,9 @@ struct WorkDetailView: View {
                             .foregroundStyle(theme.textPrimary)
                             .lineLimit(2)
                         Spacer(minLength: 0)
+                        if let id = item.entry.resourceID, availability?.contains(resourceId: id) == true {
+                            downloadMark
+                        }
                         if item.kind == .sourceDirectory {
                             Image(systemName: "chevron.right")
                                 .font(.system(size: CGFloat(PanelMetrics.settingChevronSize), weight: .medium))
@@ -1227,6 +1250,11 @@ struct WorkDetailView: View {
             .frame(minHeight: .iosMinimumTouchTarget)
         }
         .accessibilityLabel(Text("work.contents.breadcrumbs"))
+    }
+
+    private var downloadMark: some View {
+        Image(systemName: "checkmark.circle").foregroundStyle(theme.actionAccent)
+            .accessibilityLabel(Text("offline_downloaded"))
     }
 
     private func sourceDirectoryRow(_ item: WorkContentItemPresentation) -> some View {
@@ -1329,6 +1357,7 @@ struct WorkDetailView: View {
                         managementTarget: NativeManagementTarget(kind: .resource, bookID: resource.bookID, id: resource.id, title: resource.title, kindleEligible: resource.kindleSendAvailable)
                     )
                     .frame(width: 40)
+                    if availability?.contains(resourceId: resource.id) == true { downloadMark }
                     .overlay(alignment: .bottom) {
                         if let progress = resource.progress, progress > 0 {
                             ResourceCoverProgressView(progress: progress)
@@ -2089,15 +2118,15 @@ struct WorkDetailView: View {
                 readerAccessErrorCode = "AUDIO_ENGINE_UNAVAILABLE"
                 return
             }
-            audioPlaybackRuntime.openForListening(
+            downloads.play(
                 AudioLaunchIntent(
                     resourceID: resource.id,
                     assetID: unit?.assetID,
                     chapterID: unit?.unitType.lowercased() == "chapter" ? unit?.id : nil,
-                    positionMillis: unit?.unitType.lowercased() == "track" ? 0 : nil,
+                    positionMillis: unit?.startMillis ?? (unit?.unitType.lowercased() == "track" ? 0 : nil),
                     autoplay: true
                 ),
-                namespace: context.namespaceKey
+                context: context, runtime: audioPlaybackRuntime
             )
             return
         }

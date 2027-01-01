@@ -19,6 +19,8 @@ struct BookCoverView: View {
     var progress: Double? = nil
     var aspectRatio = BookCoverLayout.aspectRatio
     var isAudio = false
+    var offlineBookID: String?
+    @Environment(\.offlineArtwork) private var offlineArtwork
     @Environment(\.managementRevision) private var managementRevision
 
     @Environment(\.appTheme) private var theme
@@ -91,6 +93,11 @@ struct BookCoverView: View {
             }
         }
         .accessibilityLabel(Text(title))
+        .overlay(alignment: .topTrailing) {
+            if let id = offlineBookID ?? (managementTarget?.kind == .book ? managementTarget?.bookID : nil) {
+                OfflineCoverMark(copy: offlineArtwork.copies?.book(id: id), offline: offlineArtwork.offline)
+            }
+        }
         .modifier(OptionalManagementCover(target: managementTarget))
         .task(id: requestIdentity) {
             image = nil
@@ -122,6 +129,52 @@ struct BookCoverView: View {
             guard !Task.isCancelled, let decoded = UIImage(data: data) else { return }
             image = decoded
             if cacheable { try? await cache.save(data, namespace: context.namespaceKey, key: key) }
+        }
+    }
+}
+
+private struct OfflineCoverMark: View {
+    let copy: ErmaoShared.OfflineBookCopies?
+    let offline: Bool
+    @Environment(\.appTheme) private var theme
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let status = copy?.status ?? .onlineonly
+        if status != .onlineonly || offline {
+            Group {
+                if let copy, status == .partial {
+                    Text(verbatim: "\(copy.downloaded)/\(copy.total)")
+                        .monospacedDigit()
+                        .accessibilityLabel(Text(verbatim: String(
+                            format: localizedAppString("offline_count", locale: locale), locale: locale,
+                            Int(copy.downloaded), Int(copy.total)
+                        )))
+                } else {
+                    let icon = symbol(status)
+                    Image(systemName: icon.0).accessibilityLabel(Text(icon.1))
+                }
+            }
+            .font(.caption.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .foregroundStyle(status == .partial ? theme.textPrimary : theme.actionAccent)
+            .padding(.spaceHalf)
+            .background(theme.surfaceRaised.opacity(0.96), in: Capsule())
+            .padding(.spaceHalf)
+            .allowsHitTesting(false)
+        }
+    }
+
+    private func symbol(_ status: ErmaoShared.OfflineCopyStatus) -> (String, LocalizedStringKey) {
+        switch status {
+        case .ready: ("checkmark", "offline_ready")
+        case .downloading: ("arrow.down", "offline_preparing")
+        case .paused: ("pause.fill", "offline_paused")
+        case .failed: ("exclamationmark.circle", "offline_failed")
+        case .invalid: ("exclamationmark.circle", "offline_invalid")
+        case .outdated: ("arrow.triangle.2.circlepath", "offline_outdated")
+        default: ("icloud.slash", "offline_online_only")
         }
     }
 }

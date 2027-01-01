@@ -111,7 +111,7 @@ internal fun ComfortSetting(
             )
             val summary = if (fields.isEmpty()) stringResource(R.string.reader_status_hidden) else fields.joinToString(" · ")
             ComfortLink(label, summary, tag = id) { showing = true }
-            if (showing) ReaderActionSheet(label, { showing = false }, R.string.reader_settings_title) {
+            if (showing) ReaderActionSheet(label, { showing = false }) {
                 ReaderSettingGroup {
                     ReaderCompactToggle("showTitle", stringResource(R.string.reader_comfort_title), values.showTitle,
                         { save(values.copy(showTitle = it)) })

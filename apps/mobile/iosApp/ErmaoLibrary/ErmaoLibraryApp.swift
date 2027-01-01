@@ -36,11 +36,11 @@ struct ErmaoLibraryApp: App {
         let downloadCenter = DownloadCenterStore(repository: managedDownloads, transfer: downloadTransfer)
         let readerContentClient: any ContentClient = usesContentFixture
             ? ContentUITestFixture.makeContentClient()
-            : ContentCompositionRoot.makeClient(cookieStore: cookieStore)
+            : ContentCompositionRoot.makeClient()
         contentClient = readerContentClient
         shelfClient = usesContentFixture
             ? ContentUITestFixture.makeShelfClient()
-            : ShelfCompositionRoot.makeClient(cookieStore: cookieStore)
+            : ShelfCompositionRoot.makeClient()
         settingsRepository = usesContentFixture
             ? nil
             : IosCompositionKt.createIosPersonalSettingsRepository(cookieStore: cookieStore)

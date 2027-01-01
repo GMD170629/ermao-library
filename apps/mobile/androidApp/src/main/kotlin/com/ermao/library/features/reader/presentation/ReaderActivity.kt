@@ -58,14 +58,12 @@ import com.ermao.library.shared.modules.reader.ReaderSourceFormat
 import com.ermao.library.shared.modules.reader.BootstrapReaderPublication
 import com.ermao.library.shared.modules.reader.LocalFirstReaderPositionStore
 import com.ermao.library.shared.modules.reader.ReaderBootstrapRequest
-import com.ermao.library.shared.modules.reader.ReaderBootstrapContent
 import com.ermao.library.shared.modules.reader.ComicVolumeNavigation
 import com.ermao.library.shared.modules.reader.ComicVolumeOpening
 import com.ermao.library.shared.modules.reader.ComicReaderLocation
 import com.ermao.library.shared.modules.reader.ComicVolume
 import com.ermao.library.shared.modules.reader.ReaderNavigationTargetVolumeEdge
 import com.ermao.library.features.reader.application.AutoReading
-import com.ermao.library.shared.modules.reader.ReaderBootstrapFailure
 import com.ermao.library.shared.modules.reader.ReaderComicPage
 import com.ermao.library.shared.modules.reader.ReaderPdfPage
 import com.ermao.library.shared.modules.reader.ReaderBookmarkSyncPort
@@ -695,7 +693,7 @@ class ReaderActivity : AppCompatActivity() {
         launchNamespace = authenticated.identity.namespace
         val downloads = (application as ErmaoLibraryApplication).accountDownloads(authenticated)
         launchDownloads = downloads
-        val coordinator = downloads.readerLaunchCoordinator()
+        val coordinator = downloads.readerLaunchCoordinator((application as ErmaoLibraryApplication).offlineLibrary)
         launchCoordinator = coordinator
         val streamDescriptor = when (val launch = coordinator.prepare(downloads.requestContext, request.resourceId)) {
             is com.ermao.library.shared.modules.reader.ReaderLaunchLocal -> {
@@ -869,7 +867,7 @@ class ReaderActivity : AppCompatActivity() {
                         )
                     },
                 )
-                prepareSession(checkNotNull(session))
+                if (prepareSession(checkNotNull(session))) prepareOffline(request.resourceId)
             }
         }
     }
@@ -969,7 +967,7 @@ class ReaderActivity : AppCompatActivity() {
         )
         val artifact = artifacts.firstOrNull { it.identity.resourceId == request.resourceId && it.identity.assetId == request.assetId &&
             it.localReference == request.localReference }
-        if (artifact == null) {
+        if (artifact == null || !application.offlineLibrary.accepts(artifact)) {
             if (!rebuildMissingManagedArtifact(request)) showOpenError(ReaderErrorCode.ResourceMissing)
             return
         }
@@ -1037,15 +1035,17 @@ class ReaderActivity : AppCompatActivity() {
         if (exactSourceFormat.isComic) {
             comicBookTitle = artifact.descriptor.bookTitle
             comicResource = request.bookId to request.resourceId
-            comicVolumes = ComicVolumeNavigation(
-                artifact.identity.namespace, request.bookId, request.resourceId, progressSetup.availableComics, artifacts,
+            comicVolumes = application.offlineLibrary.comicDirectory(
+                readerNamespace, request.bookId, request.resourceId, artifacts,
+            ) ?: ComicVolumeNavigation(
+                artifact.identity.namespace, request.bookId, request.resourceId, null, artifacts,
             ).withCatalog(ReaderSyncNamespace(readerNamespace.serverIdentity, readerNamespace.userId, readerNamespace.authorizationVersion))
         }
         readerTitle = source.displayTitle
         session = createSession(
             source,
             progressSetup.store,
-            progressSetup.remoteSnapshot,
+            null,
             progressCoordinator,
             preferencesStore,
             AndroidReaderBookmarkStore(
@@ -1066,7 +1066,6 @@ class ReaderActivity : AppCompatActivity() {
             initialTarget = request.initialTarget,
             startupPositionSource = progressSetup.startupPositionSource,
             comicPages = comicPages,
-            comicAccess = progressSetup.comicAccess,
             pdfPages = pdfPages,
             pdfText = if (exactSourceFormat == ReaderSourceFormat.Pdf)
                 createAndroidPdfTextPort(applicationContext, activeSession.profile) else null,
@@ -1080,7 +1079,7 @@ class ReaderActivity : AppCompatActivity() {
                 readerNamespace.authorizationVersion,
             ),
         )
-        prepareSession(checkNotNull(session))
+        if (prepareSession(checkNotNull(session))) prepareOffline(request.resourceId)
     }
 
     private var textTurn: Job? = null
@@ -1219,9 +1218,6 @@ class ReaderActivity : AppCompatActivity() {
     private data class ManagedProgressStoreSetup(
         val store: ReaderPositionSyncingStore,
         val startupPositionSource: ReaderStartupPositionSource,
-        val remoteSnapshot: ReaderProgressSnapshotV5?,
-        val availableComics: List<com.ermao.library.shared.modules.reader.ReaderBootstrapResource>? = null,
-        val comicAccess: com.ermao.library.shared.modules.reader.ReaderComicAccess? = null,
     )
 
     private suspend fun createOfflineManagedProgressStore(
@@ -1252,74 +1248,24 @@ class ReaderActivity : AppCompatActivity() {
         val durableState = database.loadPositionSyncState()
         progressEtag = readerProgressEtag(durableState.confirmedRevision)
 
-        var serverUnavailable = false
-        var availableComics: List<com.ermao.library.shared.modules.reader.ReaderBootstrapResource>? = null
-        var comicAccess: com.ermao.library.shared.modules.reader.ReaderComicAccess? = null
-        val remoteSnapshot = try {
-            // Comic bootstrap carries both the current snapshot and the authorized volume list.
-            if (sourceFormat.isComic) {
-                when (val result = createAndroidReaderBootstrapGateway(applicationContext).load(
-                    ReaderBootstrapRequest(activeSession.profile, namespace, request.resourceId),
-                )) {
-                    is ReaderBootstrapContent -> {
-                        availableComics = result.value.availableResources
-                        comicAccess = result.value.comicAccess
-                        result.value.remoteSnapshot?.also { progressEtag = readerProgressEtag(it.revision) }
-                    }
-                    is ReaderBootstrapFailure -> {
-                        serverUnavailable = result.recoverable
-                        if (!result.recoverable) availableComics = emptyList()
-                        null
-                    }
-                }
-            } else {
-                // A managed local artifact does not have a bootstrap snapshot. Ask
-                // for the body unconditionally so an unchanged response cannot
-                // accidentally look like the empty/start state.
-                when (val result = progressServer.load(target, null)) {
-                    is PositionQueryResult.Current -> {
-                        progressEtag = result.etag ?: progressEtag
-                        result.snapshot
-                    }
-                    is PositionQueryResult.Unchanged -> {
-                        progressEtag = result.etag ?: progressEtag
-                        null
-                    }
-                    is PositionQueryResult.Failure -> {
-                        serverUnavailable = result.recoverable
-                        null
-                    }
-                }
-            }
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            serverUnavailable = true
-            null
-        }
-        coordinator.beginSession(snapshot = remoteSnapshot)
+        // Never await a bootstrap on a verified local file. prepareSession starts the
+        // existing remote position observer after the native reader has opened.
+        coordinator.beginSession(snapshot = null)
         progressCoordinator = coordinator
         progressQueryPort = progressServer
         progressSyncTarget = target
         progressClientId = clientId
         syncingProgressStore = syncingStore
 
-        val startupPositionSource = selectReaderStartupPositionSource(
-            hasExplicitTarget = request.initialTarget != null,
-            hasLocalPending = durableState.pending != null,
-            hasServerSnapshot = remoteSnapshot != null,
-            localOnlySource = false,
-            serverUnavailable = serverUnavailable,
-        )
-        if (durableState.pending != null) coordinator.retryPending(target)
         return ManagedProgressStoreSetup(
             store = syncingStore,
-            availableComics = availableComics,
-            comicAccess = comicAccess,
-            startupPositionSource = startupPositionSource,
-            remoteSnapshot = remoteSnapshot.takeIf {
-                startupPositionSource != ReaderStartupPositionSource.LocalPending
-            },
+            startupPositionSource = selectReaderStartupPositionSource(
+                hasExplicitTarget = request.initialTarget != null,
+                hasLocalPending = durableState.pending != null,
+                hasServerSnapshot = false,
+                localOnlySource = false,
+                serverUnavailable = true,
+            ),
         )
     }
 
@@ -1343,7 +1289,6 @@ class ReaderActivity : AppCompatActivity() {
                 hasServerSnapshot = false,
                 localOnlySource = false,
             ),
-            remoteSnapshot = null,
         )
     }
 
@@ -1366,6 +1311,14 @@ class ReaderActivity : AppCompatActivity() {
         progressSyncTarget = null
         progressClientId = null
         progressEtag = null
+    }
+
+    private fun prepareOffline(resourceId: String) {
+        val app = application as ErmaoLibraryApplication
+        val current = app.mobileRuntime.currentSession as? AppSession.Authenticated ?: return
+        if (isLaunchCurrent()) {
+            app.accountDownloads(current).prepareOffline(app.offlineLibrary, current.identity.namespace, resourceId)
+        }
     }
 
     private suspend fun prepareSession(readerSession: AndroidReaderNavigatorSession): Boolean {

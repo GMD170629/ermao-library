@@ -17,6 +17,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.ermao.library.features.reader.infrastructure.androidReaderNoteShelf
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.ermao.library.shared.modules.auth.domain.AppSession
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -38,6 +40,7 @@ class MainActivity : AppCompatActivity() {
                 val local = prefersLocalRoute()
                 if (previousLocal != null && (network != previousNetwork || local != previousLocal)) {
                     mainViewModel.onNetworkChanged(local)
+                    (application as ErmaoLibraryApplication).offlineLibrary.refresh()
                 }
                 previousLocal = local
                 previousNetwork = network
@@ -81,7 +84,9 @@ class MainActivity : AppCompatActivity() {
                     if (account == null) return@LaunchedEffect
                     // The open Reader owns its resource while the shelf is in the background.
                     repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                        androidReaderNoteShelf(applicationContext, account).flush()
+                        val library = (application as ErmaoLibraryApplication).offlineLibrary
+                        val notes = androidReaderNoteShelf(applicationContext, account)
+                        library.state.map { it.noteRetry }.distinctUntilChanged().collect { notes.flush() }
                     }
                 }
                 ErmaoLibraryRoot(
@@ -122,7 +127,7 @@ class MainActivity : AppCompatActivity() {
                     onAudioPlayerRequestConsumed = { audioPlayerRequested = false },
                 )
                 if (updateRequested && account != null) {
-                    UpdateSettingsSheet(fromNotification = true) { updateRequested = false }
+                    UpdateSettingsSheet { updateRequested = false }
                 }
             }
         }
@@ -142,7 +147,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        (application as ErmaoLibraryApplication).offlineLibrary.foreground(true)
         if (hasStarted) mainViewModel.onForegrounded() else hasStarted = true
+    }
+
+    override fun onStop() {
+        (application as ErmaoLibraryApplication).offlineLibrary.foreground(false)
+        super.onStop()
     }
 
     companion object {

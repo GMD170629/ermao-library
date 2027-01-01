@@ -2,6 +2,8 @@ import SwiftUI
 @preconcurrency import ErmaoShared
 
 struct AppRootView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var offline = OfflineLibraryStore()
     @ObservedObject var store: SessionStore
     @ObservedObject var audioRuntime: AudioPlaybackRuntime
     let contentClient: any ContentClient
@@ -15,6 +17,7 @@ struct AppRootView: View {
     let readerComposition: IosReaderComposition?
     @StateObject private var feedbackPresenter = OperationFeedbackPresenter()
     @State private var showUpdate = false
+    @State private var preparedAudioID: String?
 
     init(
         store: SessionStore,
@@ -51,11 +54,43 @@ struct AppRootView: View {
         }
             .modifier(MobileAccessPresenter(store: store))
             .environmentObject(feedbackPresenter)
+            .environmentObject(offline)
+            .environment(\.catalogRevision, offline.revision)
+            .environment(\.offlineArtwork, OfflineArtwork(
+                copies: downloads.copies, offline: offline.offline,
+                shelfOptions: offline.shelfOptionsRevision, revision: offline.revision
+            ))
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                offline.foreground(phase == .active)
+            }
+            .onChange(of: offline.sessionChange) { _, _ in
+                Task { await store.refreshCurrentSession() }
+            }
+            .onChange(of: downloads.records) { before, after in
+                // Byte counters alone cannot change whether a resource is available.
+                let unchanged = before.elementsEqual(after) { lhs, rhs in
+                    lhs.id == rhs.id && lhs.state == rhs.state && lhs.verification == rhs.verification &&
+                        lhs.localRelativePath == rhs.localRelativePath && lhs.stableErrorCode == rhs.stableErrorCode
+                }
+                if !unchanged { offline.downloadsChanged() }
+            }
+            .onChange(of: audioRuntime.snapshot.hasSession, initial: true) { _, active in
+                offline.audioActive = active
+            }
+            .onChange(of: audioRuntime.snapshot.isPlaying ? audioRuntime.snapshot.resourceID : nil) { _, id in
+                if audioRuntime.snapshot.resourceID == nil { preparedAudioID = nil }
+                guard let context = authenticatedContext, let id, preparedAudioID != id,
+                      audioRuntime.snapshot.namespace == context.namespaceKey else { return }
+                preparedAudioID = id
+                downloads.prepareOffline(id, context: context)
+            }
             .environment(\.appTheme, AppTheme.app)
             .environment(\.locale, activeLocale)
             .tint(AppTheme.app.actionAccent)
             .appCanvas()
             .onChange(of: authenticatedContext, initial: true) { _, context in
+                preparedAudioID = nil
+                offline.bind(context: context, downloads: downloads)
                 AppUpdateStore.shared.bind(context)
                 if context != nil && AppUpdateStore.shared.openFromNotification {
                     showUpdate = true
@@ -223,35 +258,16 @@ struct AppRootView: View {
     }
 
     private func fallbackToVerifiedLocalAudio() {
-        guard let session = audioSessionContext,
-              let resourceID = audioRuntime.snapshot.resourceID,
-              let assetID = audioRuntime.snapshot.track?.assetID,
-              let record = downloads.record(for: resourceID, assetID: assetID),
-              record.namespace == session.namespaceKey,
-              record.verifiedSharedArtifact != nil,
-              let expectedBytes = record.expectedBytes,
-              expectedBytes == record.receivedBytes,
-              let mimeType = record.mimeType else { return }
-        let positionMillis = audioRuntime.snapshot.positionMillis
-        let durationMillis = audioRuntime.snapshot.durationMillis
-        Task { @MainActor in
-            guard let fileURL = await downloads.localFileURL(for: record) else { return }
-            audioRuntime.launchVerifiedLocalArtifact(
-                namespace: session.namespaceKey,
-                userID: session.userID,
-                bookID: record.bookID,
-                bookTitle: record.bookTitle,
-                author: record.bookAuthor,
-                resourceID: record.resourceID,
-                resourceTitle: record.resourceTitle,
-                assetID: record.assetID,
-                fileURL: fileURL,
-                mimeType: mimeType,
-                sizeBytes: expectedBytes,
-                positionMillis: positionMillis,
-                durationMillis: durationMillis
-            )
-        }
+        guard let context = authenticatedContext, let resource = audioRuntime.snapshot.resourceID,
+              let asset = audioRuntime.snapshot.track?.assetID else { return }
+        downloads.play(
+            AudioLaunchIntent(
+                resourceID: resource, assetID: asset, positionMillis: audioRuntime.snapshot.positionMillis,
+                autoplay: true
+            ),
+            context: context, runtime: audioRuntime, localOnly: true,
+            durationMillis: audioRuntime.snapshot.durationMillis
+        )
     }
 }
 

@@ -13,6 +13,7 @@ enum HomeSectionState<Value: Sendable>: Sendable {
 final class HomeStore: ObservableObject {
     @Published private(set) var continueReading: HomeSectionState<ContinueReadingItem> = .loading
     @Published private(set) var recentReading: HomeSectionState<[BookCard]> = .loading
+    @Published private(set) var downloaded: HomeSectionState<[BookCard]> = .empty
     @Published private(set) var recentAdded: HomeSectionState<[BookCard]> = .loading
 
     // Only the Home preview excludes the featured book. History and new arrivals stay intact.
@@ -37,6 +38,7 @@ final class HomeStore: ObservableObject {
     private let onUnauthorized: @MainActor () -> Void
     private var continueGeneration = UUID()
     private var recentReadingGeneration = UUID()
+    private var downloadedGeneration = UUID()
     private var recentAddedGeneration = UUID()
 
     init(
@@ -50,6 +52,7 @@ final class HomeStore: ObservableObject {
     }
 
     func load() {
+        reloadDownloads()
         let continueGeneration = UUID()
         let recentReadingGeneration = UUID()
         let recentAddedGeneration = UUID()
@@ -62,6 +65,20 @@ final class HomeStore: ObservableObject {
             async let recentTask: Void = loadRecentReading(generation: recentReadingGeneration)
             async let addedTask: Void = loadRecentAdded(generation: recentAddedGeneration)
             _ = await (continueTask, recentTask, addedTask)
+        }
+    }
+
+    func reloadDownloads() {
+        let token = UUID()
+        downloadedGeneration = token
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let items = try await client.fetchDownloaded(context: context, limit: 10)
+                if downloadedGeneration == token { downloaded = items.isEmpty ? .empty : .content(items) }
+            } catch {
+                if downloadedGeneration == token { downloaded = .failure }
+            }
         }
     }
 
@@ -347,6 +364,12 @@ final class LibraryStore: ObservableObject {
         _ = await (options, content)
     }
 
+    func catalogChanged() async {
+        await loadLibraryOptions()
+        if current.loadedPage == 0 { await refreshContent() }
+        else { refreshAfterManagement() }
+    }
+
     func refreshAfterManagement() {
         for (scope, snapshot) in scopeStates where snapshot.loadedPage > 0 {
             let token = discoveryRuntime.beginInitialRequest(scope: sharedScope(scope))
@@ -588,7 +611,9 @@ final class LibraryStore: ObservableObject {
     }
 
     private func sharedFilters(_ filters: LibraryFilters) -> ErmaoShared.LibraryFilters {
-        ErmaoShared.PublicKt.createLibraryFilters(readingStatus: filters.readingStatus?.shared)
+        ErmaoShared.PublicKt.createLibraryFilters(
+            readingStatus: filters.readingStatus?.shared, downloadedOnly: filters.downloadedOnly
+        )
     }
 }
 

@@ -176,7 +176,7 @@ internal fun ReaderStyleEditor(
                     if (chinese) it.chinese else it.english
                 }
             ComfortLink(label, currentFont.orEmpty(), tag = "fontFamily") { showingFonts = true }
-            if (showingFonts) ReaderActionSheet(label, { showingFonts = false }, R.string.reader_appearance) {
+            if (showingFonts) ReaderActionSheet(label, { showingFonts = false }) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                     ReaderFonts(preferences, assets, assetRevision, { font, latin ->
                         restoring = font
@@ -216,7 +216,7 @@ internal fun ReaderStyleEditor(
             draft?.let { editing ->
                 val cancel = { paper = null; draft = null; error = false }
                 ReaderActionSheet(stringResource(R.string.reader_style_theme), { if (!saving) cancel() },
-                    R.string.reader_appearance, canHide = { !saving }) {
+                    canHide = { !saving }) {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         ReaderThemeDraft(
                             editing, assets, assetRevision, paper, saving, change = { draft = it },
@@ -250,8 +250,7 @@ internal fun ReaderStyleEditor(
         if (!fonts && draft == null && error) Text(stringResource(R.string.reader_style_invalid), color = theme.colors.textSecondary)
     }
     deleting?.let { id ->
-        ReaderConfirm(stringResource(R.string.reader_style_remove), R.string.reader_style_delete, { deleting = null },
-            if (fonts) R.string.reader_style_font else R.string.reader_appearance) {
+        ReaderConfirm(stringResource(R.string.reader_style_remove), R.string.reader_style_delete, { deleting = null }) {
             onUpdate(if (fonts) ReaderStyleLibrary.deleteFont(preferences, id) else ReaderStyleLibrary.deleteTheme(preferences, id))
             deleting = null
         }
@@ -522,8 +521,7 @@ private fun PaperChoice(
         items.firstOrNull { it.first == selected }?.second ?: stringResource(R.string.reader_style_image),
         Modifier.testTag(if (onImport == null) "reader-draft-paper" else "reader-paper")) { open = true }
     if (!open) return
-    ReaderActionSheet(label, { open = false },
-        if (onImport == null) R.string.reader_style_theme else R.string.reader_appearance) {
+    ReaderActionSheet(label, { open = false }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             val groups = listOf(listOf("theme", "image"), listOf("none", "paper", "linen", "grid", "lines", "dots"), listOf("mist", "dusk", "aurora"))
             groups.forEachIndexed { group, ids ->
@@ -596,7 +594,7 @@ private fun ReaderColorField(title: String, value: String, onChange: (String) ->
     val hueLabel = stringResource(R.string.reader_style_hue)
     val saturationLabel = stringResource(R.string.reader_style_saturation)
     val brightnessLabel = stringResource(R.string.reader_style_brightness)
-    ReaderActionSheet(title, { editing = false }, R.string.reader_style_theme) {
+    ReaderActionSheet(title, { editing = false }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
             preview(code)
             Canvas(Modifier.padding(top = 16.dp).size(208.dp).testTag("reader-color-wheel")

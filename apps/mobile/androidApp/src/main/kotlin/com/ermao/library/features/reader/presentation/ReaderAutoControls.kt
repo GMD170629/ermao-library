@@ -60,7 +60,7 @@ import kotlinx.coroutines.delay
 internal fun ReaderAutoSheet(
     preferences: ReaderPreferences, comic: Boolean, pdf: Boolean, active: Boolean, speaking: Boolean,
     initialScrolling: Boolean, initialSeconds: Int, initialSpeed: Int,
-    apply: suspend (ReaderPreferences) -> Boolean, start: (Boolean, Int, Int) -> Unit, parent: Int?, dismiss: () -> Unit,
+    apply: suspend (ReaderPreferences) -> Boolean, start: (Boolean, Int, Int) -> Unit, dismiss: () -> Unit,
 ) {
     var scrolling by remember { mutableStateOf(initialScrolling) }
     var seconds by remember { mutableStateOf(initialSeconds) }
@@ -97,7 +97,7 @@ internal fun ReaderAutoSheet(
         }
         start(scrolling, seconds, speed)
     }
-    ReaderActionSheet(stringResource(R.string.reader_comfort_auto), dismiss, parent,
+    ReaderActionSheet(stringResource(R.string.reader_comfort_auto), dismiss,
         R.string.reader_auto_close, "reader-auto-close") {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             .testTag("reader-detail-Auto"), horizontalAlignment = Alignment.CenterHorizontally) {

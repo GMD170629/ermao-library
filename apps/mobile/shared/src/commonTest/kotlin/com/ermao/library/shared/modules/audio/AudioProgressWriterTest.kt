@@ -14,6 +14,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class AudioProgressWriterTest {
     @Test
@@ -38,18 +39,7 @@ class AudioProgressWriterTest {
         val store = FakeStore()
         val writer = AudioProgressWriter(store, "resource-1", "device-1") { 3_000 }
         val session = AudioProgressSession(writer)
-        val publication = LocalAudioPublicationFactory().create(
-            namespace = ReaderSyncNamespace("server-1", "user-1", 1),
-            bookId = "book-1",
-            bookTitle = "Book",
-            author = null,
-            resourceId = "resource-1",
-            resourceTitle = "Volume",
-            assetId = "asset-1",
-            mimeType = "audio/mp4",
-            sizeBytes = 1_000,
-            durationMillis = 60_000,
-        )
+        val publication = localPublication()
         val remote = ReaderProgressSnapshotV5(
             resourceId = "resource-1",
             clientId = "remote-device",
@@ -68,18 +58,7 @@ class AudioProgressWriterTest {
         val store = FakeStore()
         val writer = AudioProgressWriter(store, "resource-1", "device-1") { 3_000 }
         val session = AudioProgressSession(writer)
-        val publication = LocalAudioPublicationFactory().create(
-            namespace = ReaderSyncNamespace("server-1", "user-1", 1),
-            bookId = "book-1",
-            bookTitle = "Book",
-            author = null,
-            resourceId = "resource-1",
-            resourceTitle = "Volume",
-            assetId = "asset-1",
-            mimeType = "audio/mp4",
-            sizeBytes = 1_000,
-            durationMillis = 60_000,
-        )
+        val publication = localPublication()
         writer.save("asset-1", null, 5_000, 60_000, AudioProgressSaveReason.Pause)
         val remote = ReaderProgressSnapshotV5(
             resourceId = "resource-1",
@@ -93,6 +72,48 @@ class AudioProgressWriterTest {
 
         assertEquals(20_000, session.remoteLocation(publication, remote).positionMillis)
     }
+
+    @Test
+    fun confirmedLocalAudioRestoresAfterUploadWithoutOverridingAnOnlineReset() = runBlocking {
+        val writer = AudioProgressWriter(FakeStore(), "resource-1", "device-1") { 3_000 }
+        val session = AudioProgressSession(writer)
+        val publication = localPublication()
+        assertNull(session.restoreLocal(publication))
+        writer.save(
+            "asset-1", null, 7_916, 24_000, AudioProgressSaveReason.Pause,
+            locatorHref = "/api/assets/asset-1",
+        )
+
+        assertEquals(7_916, session.restoreLocal(publication)?.positionMillis)
+        assertNull(session.restore(publication, remoteSnapshot = null))
+    }
+
+    @Test
+    fun previouslyDownloadedSingleTrackUsesTheVerifiedAsset() = runBlocking {
+        val writer = AudioProgressWriter(FakeStore(), "resource-1", "device-1") { 3_000 }
+        val session = AudioProgressSession(writer)
+        writer.save(
+            "asset-1", null, 4_500, 24_000, AudioProgressSaveReason.Pause,
+            locatorHref = "/api/local-audio/artifact",
+        )
+        val location = assertNotNull(session.restoreLocal(localPublication()))
+        assertEquals("asset-1", location.assetId)
+        assertEquals(4_500, location.positionMillis)
+    }
+
+    private fun localPublication() = LocalAudioPublicationFactory().create(
+            namespace = ReaderSyncNamespace("server-1", "user-1", 1),
+            bookId = "book-1",
+            bookTitle = "Book",
+            author = null,
+            resourceId = "resource-1",
+            resourceTitle = "Volume",
+            assetId = "asset-1",
+            sourceApiPath = "/api/assets/asset-1",
+            mimeType = "audio/mp4",
+            sizeBytes = 1_000,
+            durationMillis = 60_000,
+        )
 
     private fun writerReport(assetId: String, position: Long, duration: Long) =
         com.ermao.library.shared.modules.reader.ReaderPositionReport(

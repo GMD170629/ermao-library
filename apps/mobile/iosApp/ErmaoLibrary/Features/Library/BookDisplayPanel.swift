@@ -46,6 +46,7 @@ struct BookDisplayButton: View {
     let chooseMode: (LibraryViewMode) -> Void
     let applyStatus: (LibraryReadingStatus?) -> Void
     var isShelf = false
+    var downloadedOnly: Binding<Bool>? = nil
     @Environment(\.appTheme) private var theme
     @State private var presented = false
     @AccessibilityFocusState private var focused: Bool
@@ -69,7 +70,8 @@ struct BookDisplayButton: View {
         .accessibilityFocused($focused)
         .sheet(isPresented: $presented, onDismiss: { focused = true }) {
             BookDisplayPanel(sort: sort, mode: mode, status: status, chooseSort: chooseSort,
-                             chooseMode: chooseMode, applyStatus: applyStatus, isShelf: isShelf)
+                             chooseMode: chooseMode, applyStatus: applyStatus, isShelf: isShelf,
+                             downloadedOnly: downloadedOnly)
         }
     }
 }
@@ -82,6 +84,7 @@ private struct BookDisplayPanel: View {
     let chooseMode: (LibraryViewMode) -> Void
     let applyStatus: (LibraryReadingStatus?) -> Void
     let isShelf: Bool
+    let downloadedOnly: Binding<Bool>?
     private enum Row: Hashable { case sort, filter }
     @Environment(\.appTheme) private var theme
     @AccessibilityFocusState private var focusedRow: Row?
@@ -116,6 +119,12 @@ private struct BookDisplayPanel: View {
                     .padding(.vertical, .spaceHalf)
                     .accessibilityIdentifier("library.filter.action")
                     .accessibilityFocused($focusedRow, equals: .filter)
+                if let downloadedOnly {
+                    Divider()
+                    SettingsToggleRow("offline_filter", systemImage: "arrow.down.circle", isOn: downloadedOnly)
+                        .padding(.vertical, .spaceHalf)
+                        .accessibilityIdentifier("library.downloadedOnly")
+                }
             }
         }
         .sheet(isPresented: $sorting, onDismiss: { focusedRow = .sort }) {
@@ -207,14 +216,15 @@ private struct ReadingStatusPanel: View {
 }
 
 struct ReadingStatusFilter: View {
-    let status: LibraryReadingStatus
+    let status: LibraryReadingStatus?
     let remove: () -> Void
+    private var label: LocalizedStringKey { status?.displayTitle ?? "offline_filter" }
     @Environment(\.appTheme) private var theme
 
     var body: some View {
         Button(action: remove) {
             HStack(spacing: .space1) {
-                Text(status.displayTitle).appTextStyle(.label)
+                Text(label).appTextStyle(.label)
                 Image(systemName: "xmark")
                     .font(.system(size: CGFloat(PanelMetrics.settingChevronSize), weight: .medium))
                     .accessibilityHidden(true)
@@ -227,7 +237,7 @@ struct ReadingStatusFilter: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("books.status.remove")
-        .accessibilityLabel(Text("library.filter.clearApplied") + Text(" ") + Text(status.displayTitle))
+        .accessibilityIdentifier(status == nil ? "library.downloaded.remove" : "books.status.remove")
+        .accessibilityLabel(Text("library.filter.clearApplied") + Text(" ") + Text(label))
     }
 }

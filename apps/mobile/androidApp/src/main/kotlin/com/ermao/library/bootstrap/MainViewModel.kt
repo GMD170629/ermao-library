@@ -451,6 +451,8 @@ class MainViewModel(
         if (session != null && appContext != null) {
             val context = ContentRequestContext(session.profile, session.identity.namespace)
             try {
+                (appContext.applicationContext as? com.ermao.library.ErmaoLibraryApplication)
+                    ?.offlineLibrary?.purge(session.identity.namespace)
                 AndroidCoverCache.clearNamespace(appContext, context)
                 AndroidReaderPrivateStateStore.clearNamespace(
                     appContext,

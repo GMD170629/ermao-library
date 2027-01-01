@@ -22,6 +22,8 @@ import com.ermao.library.shared.modules.downloads.DownloadManagementResult
 import com.ermao.library.shared.modules.downloads.DownloadManagementResource
 import com.ermao.library.shared.modules.downloads.DownloadTaskStatus
 import com.ermao.library.shared.modules.downloads.pauseDownloadTask
+import com.ermao.library.shared.modules.offline.OfflineFileUsage
+import com.ermao.library.shared.modules.offline.OfflineStorageGroup
 import com.ermao.library.features.downloads.infrastructure.toShared
 import com.ermao.library.features.downloads.infrastructure.AndroidDownloadStorageException
 import kotlinx.coroutines.CancellationException
@@ -46,6 +48,7 @@ class DownloadActionsViewModel(
     private val context: DownloadRequestContext,
     private val nowEpochMillis: () -> Long = System::currentTimeMillis,
     private val transferDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val offline: com.ermao.library.shared.modules.offline.OfflineLibrary? = null,
 ) : ViewModel() {
     private val runtime = DownloadResourceRuntime(sharedCatalog, gateway, nowEpochMillis)
     private val namespace = AndroidDownloadNamespace(
@@ -69,9 +72,28 @@ class DownloadActionsViewModel(
      */
     private var lastObservedCatalogRecords: Map<String, AndroidDownloadRecord> = emptyMap()
 
-    fun readerLaunchCoordinator() = com.ermao.library.shared.modules.reader.ReaderLaunchCoordinator(sharedCatalog, gateway)
+    fun readerLaunchCoordinator(versions: com.ermao.library.shared.modules.reader.application.ReaderLocalVersionQuery) =
+        com.ermao.library.shared.modules.reader.ReaderLaunchCoordinator(sharedCatalog, gateway, versions)
     val requestContext: DownloadRequestContext get() = context
     fun isActive(resourceId: String): Boolean = activeTransfers[resourceId]?.isActive == true
+
+    internal suspend fun fileUsage(): List<OfflineFileUsage> = withContext(transferDispatcher) {
+        androidCatalog.records(namespace).map(sink::usage)
+    }
+
+    internal suspend fun removeStored(group: OfflineStorageGroup): Boolean {
+        val selected = group.taskIds.toSet()
+        val current = withContext(transferDispatcher) {
+            androidCatalog.records(namespace).filter { it.taskId in selected && it.localReference != null }
+        }
+        var complete = true
+        for (record in current) {
+            if (isActive(record.resourceId) ||
+                executeCatalogAction(DownloadManagementAction.Remove, record).outcome == DownloadManagementOutcome.Failed
+            ) complete = false
+        }
+        return complete
+    }
 
     init {
         viewModelScope.launch {
@@ -118,8 +140,38 @@ class DownloadActionsViewModel(
         }
     }
 
+    fun prepareOffline(
+        library: com.ermao.library.shared.modules.offline.OfflineLibrary,
+        namespace: com.ermao.library.shared.modules.auth.domain.PrivateDataNamespace,
+        resourceId: String,
+    ) {
+        viewModelScope.launch {
+            try {
+                for (id in library.downloadPlan(namespace, resourceId)) {
+                    if (!isActive(id) && latestRecord(id) == null) enqueueVolume(id)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                android.util.Log.w("OfflineLibrary", "Unable to schedule download", error)
+            }
+        }
+    }
+
     fun requestDownload(resourceId: String) {
         enqueueDownload(resourceId, null, readerOwned = false)
+    }
+
+    suspend fun downloadMissing(resourceId: String) {
+        if (isActive(resourceId) || latestRecord(resourceId) != null) return
+        if (acceptDownload(resourceId)) activeTransfers[resourceId]?.join()
+    }
+
+    private suspend fun rememberRemoval(resourceId: String) {
+        val current = offline?.currentState?.namespace ?: return
+        if (current.serverIdentity == namespace.serverIdentity && current.userId == namespace.userId &&
+            current.authorizationVersion == namespace.authorizationVersion
+        ) offline.removedDownload(current, resourceId)
     }
 
     fun requestDownload(resourceId: String, expectedDescriptor: com.ermao.library.shared.modules.downloads.DownloadDescriptor?) {
@@ -375,11 +427,13 @@ class DownloadActionsViewModel(
         withContext(transferDispatcher) {
             tasks.forEach { sharedCatalog.deleteTask(context.namespace, it.id) }
         }
+        rememberRemoval(resourceId)
         return true
     }
 
     private fun hasVerifiedLocalArtifact(record: AndroidDownloadRecord): Boolean =
-        record.verified && sink.hasLocalArtifact(record.localReference, record.expectedBytes)
+        record.verified && sink.hasLocalArtifact(record.localReference, record.expectedBytes) &&
+            offline?.currentState?.copies?.outdatedTask(record.taskId) != true
 
     private suspend fun latestRecord(resourceId: String): AndroidDownloadRecord? = withContext(transferDispatcher) {
         androidCatalog.records(namespace)
@@ -409,7 +463,7 @@ class DownloadActionsViewModel(
         if (
             record?.status == com.ermao.library.features.downloads.model.AndroidDownloadStatus.Completed &&
             record.verified &&
-            !verified
+            !verified && offline?.currentState?.copies?.outdatedTask(record.taskId) != true
         ) {
             val invalidRecord = record.copy(
                 verified = false,
@@ -472,6 +526,7 @@ class DownloadActionsViewModel(
                 // preserve its task identity contract.
                 sharedCatalog.deleteTask(context.namespace, record.taskId)
             }
+            if (latestRecord(record.resourceId) == null) rememberRemoval(record.resourceId)
             DownloadManagementResult(record.resourceId, action, DownloadManagementOutcome.Completed)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -531,8 +586,9 @@ class DownloadActionsViewModel(
             sink: AtomicDownloadFileSink,
             gateway: KtorDownloadsGateway,
             context: DownloadRequestContext,
+            offline: com.ermao.library.shared.modules.offline.OfflineLibrary? = null,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { DownloadActionsViewModel(androidCatalog, sharedCatalog, sink, gateway, context) }
+            initializer { DownloadActionsViewModel(androidCatalog, sharedCatalog, sink, gateway, context, offline = offline) }
         }
     }
 }

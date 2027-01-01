@@ -83,7 +83,7 @@ enum ShelfCatalogComposition {
             return FixtureShelfCatalogClient()
         }
         #endif
-        return SharedShelfCatalogClient(repository: IosCompositionKt.createIosShelfCatalogRepository(cookieStore: KeychainCookiePayloadStore()))
+        return SharedShelfCatalogClient(repository: OfflineServices.shared.library.shelfCatalog)
     }
 }
 

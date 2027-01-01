@@ -1,5 +1,7 @@
 package com.ermao.library.features.shell
 
+import com.ermao.library.features.downloads.forCatalog
+
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -74,6 +76,16 @@ internal fun BookContentNavigation(
     val failures by downloads.failureByResource.collectAsStateWithLifecycle()
     val activeDownloadResourceIds by downloads.activeResourceIds.collectAsStateWithLifecycle()
     val appContext = LocalContext.current.applicationContext
+    val offline = (appContext as com.ermao.library.ErmaoLibraryApplication).offlineLibrary
+    val catalog by offline.state.collectAsStateWithLifecycle()
+    val matchingRecords = androidx.compose.runtime.remember(records, catalog.copies) {
+        records.mapValues { it.value.forCatalog(catalog.copies) }
+    }
+    val available by androidx.compose.runtime.produceState<com.ermao.library.shared.modules.offline.OfflineBookAvailability?>(
+        null, context.namespace, bookId, catalog.revision,
+    ) {
+        value = offline.availability(context.namespace, bookId).takeIf { it.total > 0 }
+    }
     val back = { if (backStack.size > 1) { backStack.removeLastOrNull(); Unit } else onBack() }
     val revision = com.ermao.library.features.workmanagement.managementRevision()
     val change = com.ermao.library.features.workmanagement.managementChange()
@@ -101,6 +113,9 @@ internal fun BookContentNavigation(
                     }
                 }
                 val state by detail.uiState.collectAsStateWithLifecycle()
+                androidx.compose.runtime.LaunchedEffect(catalog.revision) {
+                    if (catalog.revision != 0L && (state.content != null || state.errorCode != null)) detail.refresh()
+                }
                 val management: WorkManagementViewModel = viewModel(factory = WorkManagementViewModel.factory(
                     managementRepository, context, route.bookId, onUnauthorized,
                 ))
@@ -132,12 +147,14 @@ internal fun BookContentNavigation(
                     onSaveShelves = { detail.saveShelves(onShelfEditFinished) },
                     onShelfSaveFeedbackShown = detail::consumeShelfSaveCompleted,
                     onViewShelves = onViewShelves, onOpenFacet = onOpenFacet,
-                    onRetry = detail::retry, onRefresh = detail::refresh,
+                    onRetry = { offline.refresh(); detail.retry() },
+                    onRefresh = { offline.refresh(); detail.refresh() },
+                    availability = available,
                     onReadingStatusChanged = { scope ->
                         if (scope.includesBookActions) detail.refreshAfterBookReadingStatusChange()
                         else detail.refreshAfterReadingStatusChange(scope.objectId)
                     },
-                    downloadRecordsByResource = records, downloadFailuresByResource = failures,
+                    downloadRecordsByResource = matchingRecords, downloadFailuresByResource = failures,
                     onOpenMultiDownload = detail::openMultiDownload,
                     onDismissMultiDownload = detail::dismissMultiDownload,
                     onRetryMultiDownload = detail::retryMultiDownload,

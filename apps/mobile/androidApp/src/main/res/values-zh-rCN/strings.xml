@@ -396,6 +396,8 @@
     <string name="me_about_versions">版本</string>
     <string name="me_app_version">App 版本</string>
     <string name="me_server_version">服务器版本</string>
+    <string name="me_server_version_failed">获取失败</string>
+    <string name="me_retry_server_version">重新获取服务器版本</string>
     <string name="me_loading">正在加载…</string>
     <string name="me_not_available">不可用</string>
     <string name="me_operation_failed">无法完成此项更改，当前设置已保留。</string>

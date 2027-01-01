@@ -56,6 +56,12 @@ fun createAndroidMobileRuntime(
     )
 }
 
+fun createAndroidOfflineLibrary(context: Context) =
+    com.ermao.library.shared.modules.offline.OfflineLibrary(
+        context.noBackupFilesDir.resolve("mobile-catalog.sqlite").absolutePath,
+        ApiClientFactory(AndroidEncryptedCookieVault(context.applicationContext)),
+    )
+
 fun createAndroidContentRepository(context: Context): ContentRepository {
     val cookieVault = AndroidEncryptedCookieVault(context.applicationContext)
     return KtorContentRepository(

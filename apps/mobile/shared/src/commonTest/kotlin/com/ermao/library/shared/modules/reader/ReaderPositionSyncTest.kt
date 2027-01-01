@@ -6,6 +6,8 @@ import com.ermao.library.shared.modules.downloads.DownloadIdentity
 import com.ermao.library.shared.modules.downloads.DownloadNamespace
 import com.ermao.library.shared.modules.downloads.DownloadReaderType
 import com.ermao.library.shared.modules.downloads.DownloadSource
+import com.ermao.library.shared.modules.offline.LocalPositionBaseline
+import com.ermao.library.shared.modules.reader.application.POSITION_CHANGED
 import com.ermao.library.shared.modules.reader.application.ReaderPositionPushResult
 import com.ermao.library.shared.modules.reader.application.ReaderPositionQueryResult
 import com.ermao.library.shared.modules.reader.application.ReaderPositionServerPort
@@ -22,6 +24,19 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class ReaderPositionSyncTest {
+    @Test
+    fun downloadedPositionBridgesOnlyTheGapBetweenAcknowledgementAndCatalogRefresh() {
+        val receipt = ReaderPositionPresentationSnapshot(
+            "book", "resource", 1000L, report().presentation, confirmedRevision = 5L,
+        )
+        assertTrue(LocalPositionBaseline("book", 4L).accepts(receipt))
+        assertTrue(!LocalPositionBaseline("book", 5L).accepts(receipt))
+        assertTrue(!LocalPositionBaseline("book", 6L).accepts(receipt))
+        assertTrue(!LocalPositionBaseline("other-book", 4L).accepts(receipt))
+        assertTrue(!LocalPositionBaseline("book", 4L).accepts(receipt.copy(confirmedRevision = null)))
+        assertTrue(LocalPositionBaseline("book", null).accepts(receipt.copy(confirmedRevision = 0L)))
+    }
+
     @Test
     fun comicVolumeLookaheadUsesOnlyAuthorizedNeighborsAndDoesNotWriteProgress() = runBlocking {
         val namespace = DownloadNamespace("server", "user", 1)
@@ -125,7 +140,7 @@ class ReaderPositionSyncTest {
         val original = snapshot("58a3ac3c-52d0-41ed-9c85-0524b532f25b", revision = 3)
         coordinator.rememberRestoredPosition(original, "android-client")
         assertEquals(local(original.capturedAtEpochMillis), store.value)
-        assertEquals(ReaderPositionDurableState(confirmedRevision = 3), store.state)
+        assertEquals(ReaderPositionDurableState(confirmedRevision = 3, confirmedMutationId = original.mutationId), store.state)
 
         coordinator.rememberRestoredPosition(original.copy(revision = 2, capturedAtEpochMillis = 0), "android-client")
         assertEquals(local(original.capturedAtEpochMillis), store.value)
@@ -245,6 +260,109 @@ class ReaderPositionSyncTest {
         position = report(),
     )
 
+    @Test
+    fun changedDeviceKeepsBothPositionsAndOnlyAppliesChoiceToTheSeenMutation() = runBlocking {
+        val store = FakeStore()
+        val old = snapshot("11111111-1111-4111-8111-111111111111", revision = 7)
+        val remote = snapshot("22222222-2222-4222-8222-222222222222", revision = 8)
+        val sent = mutableListOf<ReaderPositionUpload>()
+        val coordinator = ReaderPositionSyncCoordinator(store, object : ReaderPositionServerPort {
+            override suspend fun push(upload: ReaderPositionUpload): ReaderPositionPushResult {
+                sent.add(upload)
+                return if (upload.expectedRevision != 8L) ReaderPositionPushResult.Rejected(POSITION_CHANGED)
+                else ReaderPositionPushResult.Accepted(
+                    ReaderPositionWriteResponse(
+                        upload.mutation.mutationId, 9, remote.copy(
+                            clientId = upload.mutation.clientId, mutationId = upload.mutation.mutationId, revision = 9,
+                        ),
+                    ),
+                )
+            }
+            override suspend fun load(target: ReaderProgressSyncTarget, etag: String?) =
+                ReaderPositionQueryResult.Current(remote, null)
+        }, CoroutineScope(coroutineContext))
+        coordinator.rememberRestoredPosition(old, "android-client")
+        coordinator.saveLocalAndSubmit(target(), local(1234))
+        coordinator.awaitIdle()
+        assertEquals(7L, sent.single().expectedRevision)
+        assertEquals(POSITION_CHANGED, store.state.terminalFailureCode)
+        assertEquals(remote, coordinator.remotePositionNotice()?.snapshot)
+        val initial = requireNotNull(store.state.pending)
+        coordinator.saveLocalAndSubmit(target(), local(1600))
+        coordinator.awaitIdle()
+        assertEquals(1, sent.size)
+        assertEquals(null, ReaderPositionChoice(initial.mutationId, remote, false).replacement(store.state))
+        val next = requireNotNull(store.state.pending)
+        val chooseServer = ReaderPositionChoice(next.mutationId, remote, false)
+        assertEquals(ReaderPositionDurableState(8, confirmedMutationId = remote.mutationId), chooseServer.replacement(store.state))
+        assertEquals(remote.position, chooseServer.position("android-client")?.position)
+        store.state = requireNotNull(ReaderPositionChoice(next.mutationId, remote, true).replacement(store.state))
+        coordinator.retryPending(target())
+        coordinator.awaitIdle()
+        assertEquals(8L, sent.last().expectedRevision)
+        assertEquals(remote.mutationId, sent.last().expectedMutationId)
+        assertEquals(next, sent.last().mutation)
+        assertEquals(ReaderPositionDurableState(9, confirmedMutationId = sent.last().mutation.mutationId), store.state)
+    }
+
+    @Test
+    fun concurrentForegroundAndReaderDeliverOnceAndRebaseOnlySameDevice() = runBlocking {
+        val store = FakeStore()
+        val sent = mutableListOf<ReaderPositionUpload>()
+        val previous = snapshot("11111111-1111-4111-8111-111111111111", revision = 3).copy(clientId = "android-client")
+        val server = object : ReaderPositionServerPort {
+            override suspend fun push(upload: ReaderPositionUpload): ReaderPositionPushResult {
+                sent.add(upload)
+                kotlinx.coroutines.yield()
+                return if (upload.expectedRevision != 3L) ReaderPositionPushResult.Rejected(POSITION_CHANGED)
+                else ReaderPositionPushResult.Accepted(
+                    ReaderPositionWriteResponse(
+                        upload.mutation.mutationId, 4, previous.copy(mutationId = upload.mutation.mutationId, revision = 4),
+                    ),
+                )
+            }
+            override suspend fun load(target: ReaderProgressSyncTarget, etag: String?) =
+                ReaderPositionQueryResult.Current(previous, null)
+        }
+        val a = ReaderPositionSyncCoordinator(store, server, this)
+        val b = ReaderPositionSyncCoordinator(store, server, this)
+        a.saveLocalAndSubmit(target(), local(1234))
+        b.retryPending(target())
+        a.awaitIdle()
+        b.awaitIdle()
+        assertEquals(listOf<Long?>(0, 3), sent.map { it.expectedRevision })
+        assertEquals(1, sent.map { it.mutation }.distinct().size)
+        assertEquals(ReaderPositionDurableState(4, confirmedMutationId = sent.last().mutation.mutationId), store.state)
+    }
+
+    @Test
+    fun backgroundPositionOnlyReplacesTheObservedCleanSlotAndKeepsExistingDocumentsReadable() {
+        val codec = ReaderPositionSyncStateJson()
+        val observed = ReaderPositionDurableState(confirmedRevision = 1)
+        val old = codec.encode(observed)
+        assertTrue("confirmedMutationId" !in old)
+        assertEquals(observed, codec.decode(old))
+        val remote = snapshot("11111111-1111-4111-8111-111111111111", revision = 1)
+        val cache = ReaderPositionChoice(observed, remote)
+        val newer = requireNotNull(cache.replacement(observed))
+        assertEquals(remote.mutationId, newer.confirmedMutationId)
+        assertEquals(newer, codec.decode(codec.encode(newer)))
+        assertEquals(null, cache.replacement(newer))
+        val edit = local(1200).toMutation("22222222-2222-4222-8222-222222222222")
+        assertEquals(null, cache.replacement(observed.replacing(edit)))
+        assertEquals(ReaderPositionDurableState(), ReaderPositionChoice(newer, null).replacement(newer))
+    }
+
+    @Test
+    fun replayOfAnEarlierReceiptDoesNotConfirmTheNewerRemotePosition() {
+        val pending = local(1500).toMutation("11111111-1111-4111-8111-111111111111")
+        val server = snapshot("22222222-2222-4222-8222-222222222222", revision = 5)
+        val receipt = ReaderPositionWriteResponse(pending.mutationId, 2, server)
+        val state = ReaderPositionDurableState(1, pending)
+        assertEquals(ReaderPositionDurableState(2, confirmedMutationId = pending.mutationId), state.acknowledged(pending.mutationId, receipt))
+        assertEquals(state, state.acknowledged(server.mutationId, receipt))
+    }
+
     private class FakeStore : ReaderPositionSyncStateStore {
         var value: ReaderPositionLocalState? = null
         var state = ReaderPositionDurableState()
@@ -261,25 +379,20 @@ class ReaderPositionSyncTest {
             pending: ReaderProgressMutationV5,
         ) {
             value = position
-            state = state.copy(pending = pending, terminalFailureCode = null)
+            state = state.replacing(pending)
         }
         override suspend fun acknowledgePosition(
             mutationId: String,
             response: ReaderPositionWriteResponse,
         ) {
-            if (state.pending?.mutationId == mutationId) {
-                state = state.copy(
-                    confirmedRevision = maxOf(response.acceptedRevision, response.currentSnapshot.revision),
-                    pending = null,
-                )
-            }
+            state = state.acknowledged(mutationId, response)
         }
         override suspend fun acceptRemotePosition(
             position: ReaderPositionLocalState,
             snapshot: ReaderProgressSnapshotV5,
         ) {
             value = position
-            state = ReaderPositionDurableState(confirmedRevision = snapshot.revision)
+            state = ReaderPositionDurableState(confirmedRevision = snapshot.revision, confirmedMutationId = snapshot.mutationId)
         }
         override suspend fun recordPositionTerminalFailure(mutationId: String, failureCode: String) {
             if (state.pending?.mutationId == mutationId) state = state.copy(terminalFailureCode = failureCode)

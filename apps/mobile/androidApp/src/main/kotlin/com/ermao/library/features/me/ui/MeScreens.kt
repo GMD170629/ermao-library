@@ -50,6 +50,7 @@ import com.ermao.library.R
 import com.ermao.library.features.me.model.AboutViewState
 import com.ermao.library.features.me.model.MeAccountViewState
 import com.ermao.library.features.me.model.MeRootViewState
+import com.ermao.library.features.me.model.MeOperation
 import com.ermao.library.features.me.model.ProfileEditorState
 import com.ermao.library.features.me.model.SecurityEditorState
 import com.ermao.library.features.me.platform.AndroidAvatarSanitizer
@@ -66,8 +67,6 @@ import com.ermao.library.ui.components.SettingsTabRow
 import com.ermao.library.ui.components.SettingsTextField
 import com.ermao.library.ui.components.WarmPageConfirmationSheet
 import com.ermao.library.ui.components.WarmPageIconAction
-import com.ermao.library.ui.components.WarmSettingsContentState
-import com.ermao.library.ui.components.WarmSettingsContentStateKind
 import com.ermao.library.ui.components.WarmSettingsDivider
 import com.ermao.library.ui.components.WarmSettingsGroup
 import com.ermao.library.features.updates.AndroidUpdateRow
@@ -83,6 +82,8 @@ import com.ermao.library.ui.components.WarmSettingsSection
 import com.ermao.library.ui.components.WarmSettingsSheet
 import com.ermao.library.ui.components.WarmSettingsValueRow
 import com.ermao.library.ui.theme.WarmPageThemeValues
+import com.ermao.library.features.content.ui.LocalOfflineCatalog
+import com.ermao.library.shared.modules.offline.ServerReachability
 import kotlinx.coroutines.launch
 
 @Composable
@@ -97,6 +98,7 @@ fun MeRootScreen(
     onLogout: () -> Unit,
     modifier: Modifier = Modifier,
     isLoggingOut: Boolean = false,
+    offline: Boolean = false,
     downloadStatus: String? = null,
     appVersion: String? = null,
     kindleConfigured: Boolean = false,
@@ -109,6 +111,7 @@ fun MeRootScreen(
     onOpenOpds: () -> Unit = {},
     onOpenSmtp: () -> Unit = {},
     onOpenLogs: () -> Unit = {},
+    onSync: () -> Unit = {},
 ) {
     val theme = WarmPageThemeValues
     var confirmLogout by rememberSaveable { mutableStateOf(false) }
@@ -143,7 +146,12 @@ fun MeRootScreen(
                     }
                 },
             )
-            state.failure?.let { InlineFailure(if (it.code == "LOGOUT_FAILED") null else onRetry) }
+            state.failure?.takeUnless { offline && it.operation == MeOperation.Load }?.let {
+                InlineFailure(
+                    if (it.code == "LOGOUT_FAILED") null else onRetry,
+                    if (it.operation == MeOperation.Load) R.string.offline_profile_refresh else R.string.me_operation_failed,
+                )
+            }
             groups.forEach { group ->
                 WarmSettingsSection(
                     title = meSettingsGroupTitle(group.id),
@@ -164,6 +172,7 @@ fun MeRootScreen(
                             onOpenProfile = onOpenProfile,
                             onOpenSecurity = onOpenSecurity,
                             onOpenDownloads = onOpenDownloads,
+                            onSync = onSync,
                             onOpenEmailAndKindle = onOpenEmailAndKindle,
                             onOpenKindleQueue = onOpenKindleQueue,
                             onOpenUsers = onOpenUsers,
@@ -182,7 +191,6 @@ fun MeRootScreen(
     }
     if (confirmLogout) WarmPageConfirmationSheet(
         title = stringResource(R.string.logout_confirm_title),
-        parentLabel = stringResource(R.string.me_title),
         confirmLabel = stringResource(R.string.logout_confirm_action),
         confirmIcon = Icons.AutoMirrored.Outlined.Logout,
         confirmEnabled = !isLoggingOut,
@@ -211,6 +219,7 @@ private fun MeSettingsRow(
     onOpenProfile: () -> Unit,
     onOpenSecurity: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onSync: () -> Unit,
     onOpenEmailAndKindle: () -> Unit,
     onOpenKindleQueue: () -> Unit,
     onOpenUsers: () -> Unit,
@@ -297,6 +306,38 @@ private fun MeSettingsRow(
             icon = WarmSettingsIcons.Language
             tag = "settings-row-language"
             onClick = onOpenLanguage
+        }
+        SettingsItemId.SYNC -> {
+            val sync = LocalOfflineCatalog.current
+            val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+            val last = if (sync.lastCatalogSync > 0) {
+                val formatted = remember(sync.lastCatalogSync, locale) {
+                    java.text.DateFormat.getDateTimeInstance(
+                        java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, locale,
+                    ).format(java.util.Date(sync.lastCatalogSync))
+                }
+                stringResource(R.string.offline_sync_date, formatted)
+            } else stringResource(R.string.offline_sync_never)
+            val connection = stringResource(when (sync.server) {
+                ServerReachability.Online -> R.string.offline_sync_online
+                ServerReachability.Offline, ServerReachability.SessionChanged -> R.string.offline_sync_offline
+                ServerReachability.SyncFailed -> R.string.offline_sync_failed
+                ServerReachability.Legacy -> R.string.offline_sync_old
+                ServerReachability.Checking -> R.string.offline_sync_check
+            })
+            val pending = when {
+                sync.positionConflict != null -> stringResource(R.string.offline_sync_conflict)
+                sync.hasPendingChanges -> stringResource(R.string.offline_sync_pending)
+                else -> null
+            }
+            WarmSettingsValueRow(
+                label = stringResource(R.string.offline_sync_title),
+                supporting = listOfNotNull(connection, last.takeUnless { sync.server == ServerReachability.Legacy }, pending)
+                    .joinToString(" · "),
+                value = stringResource(if (sync.syncing) R.string.offline_sync_updating else R.string.offline_sync_now),
+                icon = Icons.Outlined.Refresh, onClick = onSync, modifier = Modifier.testTag("settings-row-sync"),
+            )
+            return
         }
         SettingsItemId.CURRENT_SERVER -> {
             WarmSettingsValueRow(
@@ -427,7 +468,6 @@ fun ProfileScreen(
     }
     if (confirmDelete) {
         ConfirmationDialog(
-            parent = R.string.me_profile_title,
             title = R.string.me_avatar_delete_confirm_title,
             message = R.string.me_avatar_delete_confirm_message,
             action = R.string.me_avatar_delete,
@@ -588,18 +628,17 @@ fun AboutScreen(
                 WarmSettingsValueRow(
                     label = stringResource(R.string.me_server_version),
                     icon = WarmSettingsIcons.Server,
-                    value = state.serverVersion ?: stringResource(if (state.isLoading) R.string.me_loading else R.string.me_not_available),
+                    value = when {
+                        state.isLoading -> stringResource(R.string.me_loading)
+                        state.failure != null -> stringResource(R.string.me_server_version_failed)
+                        else -> state.serverVersion ?: stringResource(R.string.me_not_available)
+                    },
+                    trailingIcon = if (state.failure != null) Icons.Outlined.Refresh else null,
+                    trailingLabel = stringResource(R.string.me_retry_server_version),
+                    onClick = if (state.failure != null) onRetry else null,
                     modifier = Modifier.testTag("settings-row-value-server-version"),
                 )
                 AndroidUpdateRow()
-            }
-            state.failure?.let {
-                WarmSettingsContentState(
-                    kind = WarmSettingsContentStateKind.Error,
-                    title = stringResource(R.string.me_operation_failed),
-                    actionLabel = stringResource(R.string.retry_action),
-                    onAction = onRetry,
-                )
             }
         }
     }
@@ -639,13 +678,13 @@ private fun PasswordField(
 }
 
 @Composable
-private fun InlineFailure(onRetry: (() -> Unit)? = null) {
+private fun InlineFailure(onRetry: (() -> Unit)? = null, text: Int = R.string.me_operation_failed) {
     Row(
         Modifier.fillMaxWidth().padding(WarmPageThemeValues.spacing.two).testTag("settings-error"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(stringResource(R.string.me_operation_failed), color = androidx.compose.material3.MaterialTheme.colorScheme.error)
+        Text(stringResource(text), modifier = Modifier.weight(1f), color = androidx.compose.material3.MaterialTheme.colorScheme.error)
         onRetry?.let { OutlinedButton(onClick = it) {
             Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
             Spacer(Modifier.size(ButtonDefaults.IconSpacing))
@@ -660,11 +699,9 @@ private fun ConfirmationDialog(
     action: Int,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    parent: Int = R.string.me_security_title,
 ) {
     WarmPageConfirmationSheet(
         title = stringResource(title),
-        parentLabel = stringResource(parent),
         confirmLabel = stringResource(action),
         destructive = action == R.string.me_avatar_delete,
         confirmIcon = if (action == R.string.me_avatar_delete) Icons.Outlined.Delete else Icons.Outlined.Check,

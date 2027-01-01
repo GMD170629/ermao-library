@@ -140,7 +140,7 @@ internal fun ReaderTextContents(
                 ReaderPanelTool(section.title(), settingIcon(section.name),
                     Modifier.widthIn(max = 132.dp).testTag("reader-directory"), expand = true) { menu = true }
                 if (menu) ReaderActionSheet(stringResource(R.string.reader_toc_directory),
-                    { menu = false }, R.string.reader_contents_title) {
+                    { menu = false }) {
                     ReaderSettingGroup(Modifier.verticalScroll(rememberScrollState())) {
                         options.forEachIndexed { index, choice ->
                             if (index > 0) ReaderSettingDivider()

@@ -1,6 +1,8 @@
 package com.ermao.library.features.downloads.infrastructure
 
 import com.ermao.library.features.downloads.model.AndroidDownloadNamespace
+import com.ermao.library.features.downloads.model.AndroidDownloadRecord
+import com.ermao.library.shared.modules.offline.OfflineFileUsage
 import com.ermao.library.shared.modules.downloads.DownloadByteSink
 import com.ermao.library.shared.modules.downloads.DownloadStoredBytes
 import com.ermao.library.shared.modules.downloads.DownloadArtifactKind
@@ -130,6 +132,21 @@ class AtomicDownloadFileSink(private val rootDirectory: File) : DownloadByteSink
             "$relativeDirectory/$artifactKey.bin",
             FileOutputStream(part, resumeFromBytes > 0),
             resumeFromBytes,
+        )
+    }
+
+    internal fun usage(record: AndroidDownloadRecord): OfflineFileUsage {
+        val folder = with(record.namespace) {
+            File(rootDirectory, relativeArtifactDirectory(serverIdentity, userId, authorizationVersion))
+        }
+        val key = taskArtifactKey(record.resourceId, record.assetId, record.taskId)
+        fun File.storedBytes() = if (isDirectory) {
+            walkTopDown().filter(File::isFile).sumOf(File::length)
+        } else length()
+        return OfflineFileUsage(
+            record.taskId, record.bookId, record.bookTitle, record.readerType,
+            record.localReference?.let(::resolveLocalReference)?.storedBytes() ?: 0,
+            File(folder, "$key.part").storedBytes() + File(folder, ".$key.bundle.part").storedBytes(),
         )
     }
 

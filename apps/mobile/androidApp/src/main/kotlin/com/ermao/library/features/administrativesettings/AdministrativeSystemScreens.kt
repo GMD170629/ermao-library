@@ -43,12 +43,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.ermao.library.R
 import com.ermao.library.shared.modules.administrativesettings.createOpdsEditState
 import com.ermao.library.shared.modules.administrativesettings.opdsFocusCommitDelayMilliseconds
 import com.ermao.library.ui.components.SettingsTextField
@@ -157,7 +155,6 @@ fun OpdsScreen(
             )
             if (addressShown) WarmPageActionSheet(
                 title = AdministrativeCopy.CatalogAddress.text(locale),
-                parentLabel = "OPDS",
                 onDismiss = { addressShown = false },
             ) {
                 SelectionContainer {
@@ -309,7 +306,6 @@ private fun ManageLogsDialog(
     var clearConfirm by remember { mutableStateOf(false) }
     WarmPageConfirmationSheet(
         title = AdministrativeCopy.ManageLogRetention.text(locale),
-        parentLabel = AdministrativeCopy.SystemLogs.text(locale),
         confirmLabel = AdministrativeCopy.SaveRetention.text(locale),
         cancelLabel = AdministrativeCopy.Cancel.text(locale),
         onConfirm = { onCommand(AdministrativeCommand.SaveLogRetention(capacity)); onDismiss() },
@@ -329,6 +325,5 @@ private fun ManageLogsDialog(
         AdministrativeCopy.ConfirmClearLogs, AdministrativeCopy.ConfirmClearLogsBody, AdministrativeCopy.Delete, locale,
         onConfirm = { clearConfirm = false; onDismiss(); onCommand(AdministrativeCommand.ClearInformationalLogs) },
         onDismiss = { clearConfirm = false },
-        parent = stringResource(R.string.settings_log_manage_short),
     )
 }

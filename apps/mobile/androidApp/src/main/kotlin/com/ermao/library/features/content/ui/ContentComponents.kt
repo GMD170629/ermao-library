@@ -24,6 +24,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Book
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +53,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -56,6 +63,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ermao.library.R
+import com.ermao.library.shared.modules.offline.OfflineCopyStatus
+import com.ermao.library.shared.modules.offline.OfflineLibraryState
 import com.ermao.library.design.GeneratedDesignTokens
 import com.ermao.library.features.content.model.BookCard
 import com.ermao.library.platform.persistence.AndroidCoverCache
@@ -114,6 +123,57 @@ private class LoadedCover(val bitmap: ImageBitmap?)
 
 private const val COMPACT_COVER_LARGE_TEXT_SCALE = 1.3f
 
+internal val LocalOfflineCatalog = androidx.compose.runtime.compositionLocalOf { OfflineLibraryState() }
+
+@Composable
+internal fun offlineCopyLabel(status: OfflineCopyStatus): String = stringResource(
+    when (status) {
+        OfflineCopyStatus.OnlineOnly -> R.string.offline_online_only
+        OfflineCopyStatus.Ready, OfflineCopyStatus.Partial -> R.string.offline_ready
+        OfflineCopyStatus.Downloading -> R.string.offline_preparing
+        OfflineCopyStatus.Paused -> R.string.offline_paused
+        OfflineCopyStatus.Failed -> R.string.offline_failed
+        OfflineCopyStatus.Outdated -> R.string.offline_outdated
+        OfflineCopyStatus.Invalid -> R.string.offline_invalid
+    },
+)
+
+@Composable
+private fun OfflineCoverMark(bookId: String, modifier: Modifier) {
+    val catalog = LocalOfflineCatalog.current
+    val copy = catalog.copies.book(bookId)
+    val status = copy?.status ?: OfflineCopyStatus.OnlineOnly
+    if (status == OfflineCopyStatus.OnlineOnly && !catalog.offline) return
+    val theme = WarmPageThemeValues
+    val symbol = when (status) {
+        OfflineCopyStatus.Ready -> Icons.Filled.Check
+        OfflineCopyStatus.Downloading, OfflineCopyStatus.Partial -> Icons.Outlined.Download
+        OfflineCopyStatus.Paused -> Icons.Outlined.Pause
+        OfflineCopyStatus.Failed, OfflineCopyStatus.Invalid -> Icons.Outlined.ErrorOutline
+        OfflineCopyStatus.Outdated -> Icons.Outlined.Sync
+        OfflineCopyStatus.OnlineOnly -> Icons.Outlined.CloudOff
+    }
+    val description = if (copy != null && status == OfflineCopyStatus.Partial) {
+        stringResource(R.string.offline_count, copy.downloaded, copy.total)
+    } else offlineCopyLabel(status)
+    Box(
+        modifier.padding(theme.spacing.half)
+            .background(theme.colors.surfaceRaised.copy(alpha = 0.96f), CircleShape)
+            .padding(theme.spacing.half),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (status == OfflineCopyStatus.Partial && copy != null) {
+            Text(
+                "${copy.downloaded}/${copy.total}", maxLines = 1, style = theme.typography.caption,
+                color = theme.colors.textPrimary,
+                modifier = Modifier.clearAndSetSemantics { contentDescription = description },
+            )
+        } else {
+            Icon(symbol, description, Modifier.size(theme.spacing.two), tint = theme.colors.actionAccent)
+        }
+    }
+}
+
 @Composable
 fun BookCover(
     book: BookCard,
@@ -138,6 +198,7 @@ fun BookCover(
             cacheRevision = cacheRevision,
             progressPercent = book.progressPercent.takeIf { showProgress },
             progressStateDescription = progressStateDescription,
+            markBook = managementEnabled,
         )
     }
     if (managementEnabled) com.ermao.library.features.workmanagement.ManageableBookCover(book.id, book.title, modifier, completed = book.completed, content = cover) else cover()
@@ -174,6 +235,7 @@ fun ContentCover(
     cacheRevision: Int = 0,
     progressPercent: Int? = null,
     progressStateDescription: String? = null,
+    markBook: Boolean = false,
 ) {
     val theme = WarmPageThemeValues
     val hero = role == CoverRole.Hero
@@ -200,6 +262,7 @@ fun ContentCover(
             progressPercent = progressPercent,
             progressStateDescription = progressStateDescription,
         )
+        if (markBook) OfflineCoverMark(contentId, Modifier.align(Alignment.TopEnd))
     }
 }
 

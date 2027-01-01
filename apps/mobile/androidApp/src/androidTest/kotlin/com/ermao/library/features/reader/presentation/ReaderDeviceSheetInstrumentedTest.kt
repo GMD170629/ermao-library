@@ -65,7 +65,7 @@ class ReaderDeviceSheetInstrumentedTest {
     }
 
     @Test
-    fun englishSyncScopeKeepsBackLabelAndDeviceVisibleOnNarrowScreens() {
+    fun englishSyncScopeKeepsCloseButtonAndDeviceVisibleOnNarrowScreens() {
         val configuration = Configuration(context.resources.configuration).apply { setLocale(Locale.US) }
         val resources = context.createConfigurationContext(configuration).resources
         val device = "Windows · Chrome"
@@ -86,18 +86,14 @@ class ReaderDeviceSheetInstrumentedTest {
             }
         }
         compose.onNodeWithText(device).assertIsDisplayed().performClick()
-        val back = resources.getString(R.string.reader_device_sync_short)
         val title = resources.getString(R.string.reader_device_selection)
-        listOf(back, title).forEach { label ->
-            val results = mutableListOf<TextLayoutResult>()
-            compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
-                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
-            val layout = results.single()
-            assertTrue("$label was truncated", (0 until layout.lineCount).none { layout.isLineEllipsized(it) })
-        }
-        val button = compose.onNode(hasTestTag("reader-action-back") and hasText(back))
         val heading = compose.onNodeWithText(title, useUnmergedTree = true)
-        assertTrue(button.fetchSemanticsNode().boundsInRoot.right <= heading.fetchSemanticsNode().boundsInRoot.left)
+        val results = mutableListOf<TextLayoutResult>()
+        heading.assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        val layout = results.single()
+        assertTrue("$title was truncated", (0 until layout.lineCount).none { layout.isLineEllipsized(it) })
+        val button = compose.onNodeWithTag("reader-device-selection-close").assertIsDisplayed()
+        assertTrue(heading.fetchSemanticsNode().boundsInRoot.right <= button.fetchSemanticsNode().boundsInRoot.left)
         compose.onNodeWithText(resources.getString(R.string.reader_device_change)).assertIsDisplayed()
         val updated = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.US).format(Date(date))
         capture("sync-en")

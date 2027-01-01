@@ -246,12 +246,17 @@ class ApiClient internal constructor(
                 continue
             }
             if (optionalEndpoint && exchange.status == 404) return null
-            return decoder.decode(
+            val decoded = decoder.decode(
                 statusCode = exchange.status,
                 body = exchange.body ?: return redirectFailure("JSON_RESPONSE_LIMIT_OR_LENGTH_INVALID"),
                 dataDeserializer = request.responseDeserializer,
                 headers = exchange.headers,
             )
+            // A reverse proxy can fail before an optional API is reached and return its own HTML error page.
+            if (optionalEndpoint && exchange.status in 500..599 && decoded is ApiResult.Failure &&
+                decoded.error.kind == AppErrorKind.ProtocolViolation
+            ) return ApiResult.Failure(ApiErrorMapper.fromHttp(exchange.status, ApiErrorWire()))
+            return decoded
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

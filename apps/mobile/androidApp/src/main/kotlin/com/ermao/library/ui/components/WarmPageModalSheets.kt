@@ -1,7 +1,19 @@
 package com.ermao.library.ui.components
 
 import android.view.ViewTreeObserver
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
@@ -20,13 +32,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import kotlinx.coroutines.launch
+
+private const val MinSheetHeightFraction = 0.40f
+private const val SheetTopClearanceFraction = 0.10f
+
+@Composable
+internal fun WarmPageSheetHandle(modifier: Modifier = Modifier) {
+    val theme = WarmPageThemeValues
+    Box(
+        modifier.padding(top = theme.spacing.one)
+            .size(theme.spacing.four, theme.spacing.half)
+            .background(theme.colors.textSecondary, RoundedCornerShape(theme.radii.pill)),
+    )
+}
 
 /**
  * Native Material sheet with the Warm Page surface and an explicit system-bar
@@ -76,12 +103,20 @@ fun WarmPageModalBottomSheet(
             }
         }
     }
+    val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    // Material anchors the sheet to the bottom of its constraints. Reserve space above
+    // those constraints so the height cap never moves the bottom edge up the screen.
+    val topClearance = WindowInsets(top = windowHeight * SheetTopClearanceFraction)
+        .union(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
     ModalBottomSheet(
         // Material has already finished its hide animation before this callback.
         // Starting another hide here races with a second back/scrim dismissal.
         onDismissRequest = { if (currentCanDismiss()) completeDismiss() },
-        modifier = modifier,
+        modifier = Modifier.windowInsetsPadding(topClearance)
+            .heightIn(min = windowHeight * MinSheetHeightFraction)
+            .then(modifier),
         sheetState = sheetState,
+        dragHandle = { WarmPageSheetHandle() },
         containerColor = theme.colors.surface,
         contentColor = theme.colors.textPrimary,
         properties = ModalBottomSheetProperties(

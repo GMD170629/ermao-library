@@ -77,7 +77,7 @@ internal fun ReaderDeviceSheet(
             else { failed = true; applying = false }
         }
     }
-    ReaderActionSheet(stringResource(R.string.reader_comfort_sync), dismiss, R.string.reader_settings_title) {
+    ReaderActionSheet(stringResource(R.string.reader_comfort_sync), dismiss) {
         Column(Modifier.fillMaxWidth().testTag("reader-detail-Devices").verticalScroll(rememberScrollState())) {
             if (waiting) Text(stringResource(R.string.reader_comfort_waiting))
             if (saveFailed) Text(stringResource(R.string.reader_preferences_save_failed))
@@ -115,8 +115,8 @@ internal fun ReaderDeviceSheet(
         }
         if (device != null) {
             val back = { source = null; applying = false; failed = false }
-            ReaderActionSheet(stringResource(R.string.reader_device_selection), back, R.string.reader_comfort_sync,
-                closeTag = "reader-device-selection-close", parentLabel = stringResource(R.string.reader_device_sync_short)) {
+            ReaderActionSheet(stringResource(R.string.reader_device_selection), back,
+                closeTag = "reader-device-selection-close") {
                 Column(Modifier.fillMaxWidth().testTag("reader-device-selection")) {
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                         ReaderSettingGroup {

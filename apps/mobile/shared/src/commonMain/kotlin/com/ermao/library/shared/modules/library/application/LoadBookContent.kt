@@ -13,6 +13,11 @@ import com.ermao.library.shared.modules.library.ContentRequestContext
 import com.ermao.library.shared.modules.library.ContentResult
 import com.ermao.library.shared.modules.library.bookContentTarget
 import com.ermao.library.shared.modules.library.domain.BookDetailSummary
+import com.ermao.library.shared.modules.library.domain.Resource
+
+internal interface BookResourceSelection {
+    suspend fun selectResources(context: ContentRequestContext, bookId: String, ids: Set<String>): List<Resource>?
+}
 
 data class BookContentSnapshot(
     val book: BookDetailSummary,
@@ -56,8 +61,12 @@ suspend fun loadBookContent(
         }
     }
     val resources = book.resources.associateByTo(linkedMapOf()) { it.id }
+    val missing = requiredIds - resources.keys
+    val selection = if (missing.isEmpty()) emptyList() else
+        (repository as? BookResourceSelection)?.selectResources(context, bookId, missing)
+    selection?.forEach { resources[it.id] = it }
     var resourcePage = 1
-    while (!resources.keys.containsAll(requiredIds)) {
+    while (selection == null && !resources.keys.containsAll(requiredIds)) {
         when (val result = repository.loadBookResources(context, BookResourcePageQuery(bookId, resourcePage))) {
             is ContentResult.Failure -> return result
             is ContentResult.Content -> {

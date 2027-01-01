@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
-import com.ermao.library.ui.components.LocalWarmPageSheetTitle
 import com.ermao.library.ui.components.SettingsTextField
 import com.ermao.library.ui.components.WarmSettingsChoice
 import com.ermao.library.ui.components.WarmSettingsChoiceSheet
@@ -329,7 +328,7 @@ private fun ColumnScope.SmtpSettingsForm(
         SmtpEncryption.entries,
         form.encryption,
         { onFormChanged(form.copy(encryption = it)) },
-        locale, parent = AdministrativeCopy.Smtp.text(locale),
+        locale,
     ) {
         when (it) {
             SmtpEncryption.None -> if (locale == AdministrativeLocale.ZhCn) "无" else "None"
@@ -418,7 +417,6 @@ internal fun <T> EnumChoiceRow(
     onSelect: (T) -> Unit,
     locale: AdministrativeLocale,
     enabled: Boolean = true,
-    parent: String? = LocalWarmPageSheetTitle.current,
     valueText: (T) -> String,
 ) {
     val title = label.text(locale)
@@ -443,6 +441,5 @@ internal fun <T> EnumChoiceRow(
         },
         selected = selected, onSelect = onSelect,
         onDismissRequest = { choosing = false },
-        parentLabel = parent,
     )
 }

@@ -96,14 +96,14 @@ class ReaderLaunchCoordinatorTest {
         }
     }
 
-    @Test fun verifiedLocalArtifactOpensOnlyAfterFreshDescriptorValidation() = runBlocking {
+    @Test fun verifiedLocalArtifactOpensWithoutContactingTheServer() = runBlocking {
         val catalog = InMemoryDownloadCatalogRepository()
         val descriptor = descriptor()
         val artifact = CompletedDownloadArtifact(descriptor, "managed/original", 10, 42)
         catalog.saveTask(DownloadTask("task", descriptor, DownloadTaskStatus.Completed, 10, artifact = artifact))
         val metadata = Metadata(descriptor)
         assertEquals(artifact, assertIs<ReaderLaunchLocal>(ReaderLaunchCoordinator(catalog, metadata).prepare(context, "resource")).artifact)
-        assertEquals(1, metadata.calls)
+        assertEquals(0, metadata.calls)
     }
 
     @Test fun verifiedReflowableArtifactOpensWhenTheServerProvidesNoAuthoritativeResponse() = runBlocking {
@@ -126,7 +126,7 @@ class ReaderLaunchCoordinatorTest {
         }
     }
 
-    @Test fun authoritativeFailuresNeverFallBackToACompletedArtifact() = runBlocking {
+    @Test fun invalidatedLocalEditionsCannotOverrideAnAuthoritativeFailure() = runBlocking {
         val catalog = InMemoryDownloadCatalogRepository()
         val descriptor = descriptor()
         val artifact = CompletedDownloadArtifact(descriptor, "managed/original", 10, 42)
@@ -141,12 +141,12 @@ class ReaderLaunchCoordinatorTest {
             AppErrorKind.ProtocolViolation,
         )) {
             assertIs<ReaderLaunchUnavailable>(
-                ReaderLaunchCoordinator(catalog, FailingMetadata(kind)).prepare(context, "resource"),
+                ReaderLaunchCoordinator(catalog, FailingMetadata(kind)) { false }.prepare(context, "resource"),
             )
         }
     }
 
-    @Test fun offlineFallbackIsResourceScopedAndReflowableOnly() = runBlocking {
+    @Test fun localEditionsSupportPdfAndComicButRespectResourceAndAudioBoundaries() = runBlocking {
         suspend fun decision(stored: DownloadDescriptor, requestedResourceId: String = "resource"): ReaderLaunch {
             val catalog = InMemoryDownloadCatalogRepository()
             val artifact = CompletedDownloadArtifact(stored, "managed/original", stored.totalBytes, 42)
@@ -168,7 +168,8 @@ class ReaderLaunchCoordinatorTest {
             descriptor(format = "mp3").copy(readerType = DownloadReaderType.Audio,
                 source = DownloadSource("/api/assets/asset", "audio/mpeg", 10)),
         )) {
-            assertIs<ReaderLaunchUnavailable>(decision(candidate))
+            if (candidate.readerType == DownloadReaderType.Audio) assertIs<ReaderLaunchUnavailable>(decision(candidate))
+            else assertIs<ReaderLaunchLocal>(decision(candidate))
         }
     }
 
@@ -180,7 +181,7 @@ class ReaderLaunchCoordinatorTest {
         catalog.saveTask(DownloadTask("stale", stale, DownloadTaskStatus.Completed, 10, artifact = artifact))
 
         assertIs<ReaderLaunchDownload>(
-            ReaderLaunchCoordinator(catalog, Metadata(current)).prepare(context, "resource"),
+            ReaderLaunchCoordinator(catalog, Metadata(current)) { false }.prepare(context, "resource"),
         )
     }
 
@@ -236,7 +237,7 @@ class ReaderLaunchCoordinatorTest {
         val artifact = CompletedDownloadArtifact(changed, "managed/original", 10, 42)
         val catalog = InMemoryDownloadCatalogRepository()
         catalog.saveTask(DownloadTask("task", changed, DownloadTaskStatus.Completed, 10, artifact = artifact))
-        val coordinator = ReaderLaunchCoordinator(catalog, Metadata(expected))
+        val coordinator = ReaderLaunchCoordinator(catalog, Metadata(expected)) { false }
         assertIs<ReaderLaunchDownload>(coordinator.prepare(context, "resource"))
         assertEquals(ReaderErrorCode.PublicationChanged, assertIs<ReaderLaunchUnavailable>(coordinator.complete(expected)).code)
         assertEquals(artifact, assertIs<ReaderLaunchLocal>(coordinator.complete(changed)).artifact)

@@ -112,6 +112,7 @@ struct ShelfCatalogView: View {
                                 .appTextStyle(.label).foregroundStyle(theme.textSecondary)
                         }
                         Spacer(minLength: .spaceHalf)
+                        ShelfOfflineAction(context: context, id: detail.shelf.id)
                         if let status = store.status, detail.shelf.kind != .collection {
                             ReadingStatusFilter(status: status) { applyStatus(nil) }
                         }
@@ -125,7 +126,7 @@ struct ShelfCatalogView: View {
             .padding(.horizontal, .space2)
             .padding(.bottom, .space4)
         }
-        .refreshable { await store.refresh() }
+        .refreshable { await refreshCatalog() }
     }
 
     @ViewBuilder private var resultContent: some View {
@@ -246,7 +247,15 @@ struct ShelfCatalogView: View {
         action = Task { await store.applyStatus(status) }
     }
 
-    private func refresh() { action?.cancel(); action = Task { await store.refresh() } }
+    private func refresh() {
+        action?.cancel()
+        action = Task { await refreshCatalog() }
+    }
+
+    private func refreshCatalog() async {
+        if !ContentUITestFixture.isEnabled { OfflineServices.shared.library.refresh() }
+        await store.refresh()
+    }
 }
 
 private struct ShelfCountLabel: View {
@@ -398,5 +407,114 @@ private struct ShelfMembersView: View {
         }
         .appActionSheet(Text("shelves.chooseMembers"), parent: Text("shelves.new.collection"))
         .presentationDetents([.medium, .large])
+    }
+}
+
+private struct ShelfOfflineAction: View {
+    let context: ContentRequestContext
+    let id: String
+    @Environment(\.offlineArtwork) private var artwork
+    @Environment(\.locale) private var locale
+    @Environment(\.appTheme) private var theme
+    @State private var summary: ErmaoShared.OfflineShelfSummary?
+    @State private var showing = false
+    @State private var saving = false
+    @State private var notice: LocalizedStringKey?
+
+    var body: some View {
+        Group {
+            if let summary {
+                Button {
+                    notice = nil
+                    showing = true
+                } label: {
+                    HStack(spacing: .spaceHalf) {
+                        Image(systemName: summary.enabled ? "arrow.triangle.2.circlepath" : "arrow.down.circle")
+                        Text("offline_shelf_title")
+                        if summary.enabled || summary.downloaded > 0 {
+                            Text(verbatim: "\(summary.downloaded)/\(summary.total)").monospacedDigit()
+                        }
+                    }
+                    .appTextStyle(.label)
+                    .foregroundStyle(theme.actionAccent)
+                    .frame(minHeight: .iosMinimumTouchTarget)
+                }
+                .accessibilityIdentifier("shelf.offline")
+                .sheet(isPresented: $showing) {
+                    CompactActionSheet(title: Text("offline_shelf_title")) {
+                        if let current = self.summary { sheet(current) }
+                    }
+                }
+            } else {
+                Color.clear.frame(width: 0, height: 0)
+            }
+        }
+        .task(id: artwork) {
+            guard !ContentUITestFixture.isEnabled else { return }
+            do {
+                let current = try await OfflineServices.shared.library.shelfSummary(
+                    namespace: context.sharedContentContext.namespace_, id: id
+                )
+                if !Task.isCancelled { summary = current }
+            } catch {
+                if !Task.isCancelled { notice = "offline_shelf_switch_error" }
+            }
+        }
+    }
+
+    @ViewBuilder private func sheet(_ info: ErmaoShared.OfflineShelfSummary) -> some View {
+        Text(verbatim: String(
+            format: localizedAppString("offline_shelf_progress", locale: locale), locale: locale,
+            Int(info.downloaded), Int(info.total)
+        )).appTextStyle(.headline)
+        PanelGroup {
+            SettingsToggleRow(
+                verbatim: localizedAppString("offline_shelf_keep", locale: locale),
+                subtitle: localizedAppString("offline_shelf_rules", locale: locale),
+                systemImage: "arrow.triangle.2.circlepath", isOn: Binding(
+                    get: { info.enabled }, set: { submit(keep: $0) }
+                )
+            ).accessibilityIdentifier("shelf.keep")
+            Divider()
+            SettingsActionRow("offline_shelf_once", systemImage: "arrow.down.circle") {
+                submit(keep: nil)
+            }.disabled(!info.canRequest).accessibilityIdentifier("shelf.once")
+        }
+        .disabled(saving)
+        Text("offline_shelf_once_hint").appTextStyle(.label).foregroundStyle(theme.textSecondary)
+        if info.excluded > 0 {
+            Text(verbatim: String(format: localizedAppString("offline_shelf_removed", locale: locale),
+                                  locale: locale, Int(info.excluded))).appTextStyle(.label)
+        }
+        if info.paused + info.failed > 0 {
+            Text(verbatim: String(format: localizedAppString("offline_shelf_problems", locale: locale),
+                                  locale: locale, Int(info.paused), Int(info.failed))).appTextStyle(.label)
+        }
+        if artwork.offline && info.awaitingDownload {
+            Text("offline_shelf_wait").appTextStyle(.label)
+        }
+        if let notice { Text(notice).appTextStyle(.label) }
+    }
+
+    private func submit(keep: Bool?) {
+        guard !saving else { return }
+        saving = true
+        notice = nil
+        Task { @MainActor in
+            defer { saving = false }
+            do {
+                let library = OfflineServices.shared.library
+                let namespace = context.sharedContentContext.namespace_
+                if let keep {
+                    try await library.keepShelf(namespace: namespace, id: id, enabled: keep)
+                } else {
+                    try await library.downloadShelfOnce(namespace: namespace, id: id)
+                    if !artwork.offline { notice = "offline_shelf_saved" }
+                }
+                summary = try await library.shelfSummary(namespace: namespace, id: id)
+            } catch {
+                notice = "offline_shelf_switch_error"
+            }
+        }
     }
 }

@@ -193,6 +193,7 @@ private struct MainTabBottomChromeHeightKey: PreferenceKey {
 }
 
 struct MainTabView: View {
+    @EnvironmentObject private var offline: OfflineLibraryStore
     @ObservedObject var store: SessionStore
     @ObservedObject var downloads: DownloadCenterStore
     let contentClient: any ContentClient
@@ -379,10 +380,26 @@ struct MainTabView: View {
         Group {
             if let context = contentContext {
                 managedTabs(context).id(context.namespaceKey)
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if offline.conflict != nil || (offline.progressFailed && !offline.offline) {
+                            OfflineReadingNotice(store: offline)
+                        } else if offline.offline || offline.syncFailed {
+                            Button(action: offline.refresh) {
+                                Text(offline.notice).appTextStyle(.label)
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity).padding(.vertical, .space1)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint(Text("offline_reconnect"))
+                            .accessibilityIdentifier("offline-status")
+                        }
+                    }
             } else {
                 ProgressView().accessibilityLabel(Text("common.loading"))
             }
         }
+        .onChange(of: downloads.missingAudioNotice) { _, _ in showMissingDownload() }
         .alert("reader.handoff.error.title", isPresented: Binding(
             get: { readerLaunchFailure != nil },
             set: { if !$0 { readerLaunchFailure = nil } }
@@ -391,6 +408,7 @@ struct MainTabView: View {
         } message: {
             if let readerLaunchFailure { Text(readerLaunchFailure) }
         }
+        .onChange(of: readerLaunch != nil, initial: true) { _, active in offline.readerPresented = active }
         .fullScreenCover(item: $readerLaunch) { request in
             if let readerComposition {
                 IosReaderBootstrapView(request: request, composition: readerComposition)
@@ -445,7 +463,7 @@ struct MainTabView: View {
 
     private var noteSyncKey: String? {
         guard scenePhase == .active, readerLaunch == nil, let contentContext else { return nil }
-        return "\(contentContext.namespaceKey)|\(store.networkRevision)"
+        return "\(contentContext.namespaceKey)|\(store.networkRevision)|\(offline.snapshot?.noteRetry ?? 0)"
     }
 
     private var contentContext: ContentRequestContext? {
@@ -552,7 +570,7 @@ struct MainTabView: View {
                     case .shelves:
                         ShelfCatalogView(
                             context: context, client: shelfCatalogClient, contentClient: contentClient, cache: cache,
-                            membershipRevision: shelfMembershipRevision,
+                            membershipRevision: shelfMembershipRevision + Int(offline.revision),
                             onUnauthorized: store.refreshForForeground,
                             openShelf: { open(.shelf(shelfID: $0), in: .shelves) },
                             openBook: { open(.work(bookID: $0), in: .shelves) }
@@ -636,7 +654,7 @@ struct MainTabView: View {
             DownloadCenterView(
                 cover: { path, title in AnyView(BookCoverView(reference: path.map { CoverReference(path: $0) },
                     title: title, context: context, client: contentClient, cache: cache)) },
-                store: downloads,
+                store: downloads, context: context, cache: cache,
                 openAudio: { openAudioDownload($0, context: context) },
                 openReader: { openReader($0, context: context) }
             )
@@ -662,7 +680,7 @@ struct MainTabView: View {
         case .shelf(let shelfID):
             ShelfCatalogView(
                 context: context, client: shelfCatalogClient, contentClient: contentClient, cache: cache, shelfID: shelfID,
-                membershipRevision: shelfMembershipRevision,
+                membershipRevision: shelfMembershipRevision + Int(offline.revision),
                 onUnauthorized: store.refreshForForeground,
                 openShelf: { open(.shelf(shelfID: $0), in: presentation) },
                 openBook: { open(.work(bookID: $0), in: presentation) }
@@ -735,7 +753,7 @@ struct MainTabView: View {
         startSpeech: Bool = false
     ) {
         guard readerComposition != nil else { return }
-        readerLaunch = IosReaderLaunchRequest(
+        let request = IosReaderLaunchRequest(
             context: context,
             bookID: selection.bookID,
             resourceID: selection.resourceID,
@@ -744,6 +762,23 @@ struct MainTabView: View {
             initialTargetPayload: initialTargetPayload,
             startSpeech: startSpeech
         )
+        guard offline.offline, managedDownloadRecordID == nil else {
+            readerLaunch = request
+            return
+        }
+        Task { @MainActor in
+            let service = OfflineServices.shared.library
+            let missing = try? await service.missingOffline(
+                context: context.sharedContentContext, resourceId: selection.resourceID
+            )
+            guard service.currentState.namespace_ == context.sharedContentContext.namespace_ else { return }
+            if missing?.boolValue == true { showMissingDownload() }
+            else { readerLaunch = request }
+        }
+    }
+
+    private func showMissingDownload() {
+        feedbackPresenter.present(message: localizedAppString("offline_missing", locale: locale), kind: .failure)
     }
 
     private func resumeReading(_ item: ContinueReadingItem, context: ContentRequestContext) {
@@ -752,8 +787,8 @@ struct MainTabView: View {
             return
         }
         if item.isAudio, let audioPlaybackRuntime {
-            audioPlaybackRuntime.openForListening(
-                AudioLaunchIntent(resourceID: id, autoplay: true), namespace: context.namespaceKey
+            downloads.play(
+                AudioLaunchIntent(resourceID: id, autoplay: true), context: context, runtime: audioPlaybackRuntime
             )
         } else if !item.isAudio, readerComposition != nil {
             openReader(WorkReaderSelection(bookID: item.book.id, resourceID: id, displayTitle: item.book.title), context: context)
@@ -766,29 +801,12 @@ struct MainTabView: View {
         _ record: ManagedDownloadRecord,
         context: ContentRequestContext
     ) {
-        guard record.namespace == context.namespaceKey,
-              record.readerType == .audio,
-              record.verifiedSharedArtifact != nil,
-              let expectedBytes = record.expectedBytes,
-              expectedBytes == record.receivedBytes,
-              let mimeType = record.mimeType,
+        guard record.namespace == context.namespaceKey, record.readerType == .audio,
               let audioPlaybackRuntime else { return }
-        Task { @MainActor in
-            guard let fileURL = await downloads.localFileURL(for: record) else { return }
-            audioPlaybackRuntime.launchVerifiedLocalArtifact(
-                namespace: context.namespaceKey,
-                userID: context.userID,
-                bookID: record.bookID,
-                bookTitle: record.bookTitle,
-                author: record.bookAuthor,
-                resourceID: record.resourceID,
-                resourceTitle: record.resourceTitle,
-                assetID: record.assetID,
-                fileURL: fileURL,
-                mimeType: mimeType,
-                sizeBytes: expectedBytes
-            )
-        }
+        downloads.play(
+            AudioLaunchIntent(resourceID: record.resourceID, assetID: record.assetID, autoplay: true),
+            context: context, runtime: audioPlaybackRuntime, localOnly: true
+        )
     }
 
     private func openReader(

@@ -29,7 +29,7 @@ data class ReaderLocalProgressIdentity(
     }
 
     val clientStoragePrefix: String
-        get() = lengthPrefixed(namespace.serverIdentity, namespace.userId, clientId)
+        get() = clientProgressPrefix(namespace, clientId)
 
     val bookStoragePrefix: String
         get() = clientStoragePrefix + lengthPrefixed(bookId)
@@ -52,6 +52,23 @@ data class ReaderProgressSyncTarget(
 
     val slotKey: String
         get() = lengthPrefixed(namespace.stableKey, resourceId)
+}
+
+internal fun clientProgressPrefix(namespace: ReaderSyncNamespace, clientId: String): String =
+    lengthPrefixed(namespace.serverIdentity, namespace.userId, clientId)
+
+fun decodeOwnerSuffix(value: String): Pair<String, String>? {
+    fun read(start: Int): Pair<String, Int>? {
+        val separator = value.indexOf(':', start)
+        if (separator <= start) return null
+        val length = value.substring(start, separator).toIntOrNull() ?: return null
+        if (length !in 1..(value.length - separator - 1)) return null
+        val end = separator + 1 + length
+        return value.substring(separator + 1, end) to end
+    }
+    val book = read(0) ?: return null
+    val resource = read(book.second) ?: return null
+    return (book.first to resource.first).takeIf { resource.second == value.length }
 }
 
 private fun lengthPrefixed(vararg values: String): String = buildString {

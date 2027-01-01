@@ -69,6 +69,7 @@ data class ReadingUnitsPage(
     val chapterCount: Int? = null,
 )
 
+@kotlinx.serialization.Serializable
 data class ReadingUnit(
     val id: String,
     val resourceId: String,
@@ -92,6 +93,7 @@ data class ReadingUnit(
     val trackNumber: Int? = null,
 )
 
+@kotlinx.serialization.Serializable
 data class ReadingUnitMetadata(
     val exactNavigation: Boolean?,
     val level: Int?,

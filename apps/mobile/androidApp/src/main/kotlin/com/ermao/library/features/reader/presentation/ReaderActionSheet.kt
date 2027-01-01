@@ -17,18 +17,15 @@ import com.ermao.library.ui.components.WarmPageActionSheet
 internal fun ReaderActionSheet(
     title: String,
     dismiss: () -> Unit,
-    parent: Int? = null,
     closeLabel: Int = R.string.reader_device_close,
     closeTag: String = "reader-action-close",
     canHide: () -> Boolean = { true },
     actions: @Composable () -> Unit = {},
-    parentLabel: String? = null,
     content: @Composable () -> Unit,
 ) {
     WarmPageActionSheet(
-        title = title, onDismiss = dismiss, parentLabel = parentLabel ?: parent?.let { stringResource(it) },
+        title = title, onDismiss = dismiss,
         closeLabel = stringResource(closeLabel), closeTag = closeTag,
-        backLabel = stringResource(R.string.reader_comfort_back), backTag = "reader-action-back",
         canHide = canHide, showSystemBars = false, actions = actions, content = content,
     )
 }
@@ -48,9 +45,9 @@ internal fun RowScope.ReaderActionButton(
 
 @Composable
 internal fun ReaderConfirm(
-    message: String, confirmLabel: Int, dismiss: () -> Unit, parent: Int? = null, confirm: () -> Unit,
+    message: String, confirmLabel: Int, dismiss: () -> Unit, confirm: () -> Unit,
 ) {
-    ReaderActionSheet(message, dismiss, parent) {
+    ReaderActionSheet(message, dismiss) {
         ReaderActionRow {
             ReaderActionButton(stringResource(R.string.reader_notes_cancel), Icons.Default.Close, onClick = dismiss)
             ReaderActionButton(stringResource(confirmLabel), Icons.Default.Check, destructive = true, onClick = confirm)

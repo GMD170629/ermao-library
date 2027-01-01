@@ -8,7 +8,6 @@ import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.absoluteOffset
@@ -29,18 +28,15 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -104,6 +100,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import com.ermao.library.shared.core.feedback.OperationFeedbackKind
 import com.ermao.library.ui.components.LocalWarmPageFeedbackState
+import com.ermao.library.ui.components.WarmPageActionSheet
 import com.ermao.library.ui.components.showFeedback
 import com.ermao.library.ui.components.WarmPageMenuItem
 import com.ermao.library.ui.components.WarmPagePopup
@@ -351,7 +348,17 @@ private fun ManagementPresentation(controller: BookManagementController, state: 
             }
         }
     }
-    val close = { if (state.operation == null || state.phase == ManagementPhase.Loading) { if (session.isDirty || TagInput.parse(tagQuery.text).isNotEmpty()) discard = true else session.close() } }
+    fun canClose(): Boolean {
+        if (state.operation != null && state.phase != ManagementPhase.Loading) return false
+        if (session.isDirty || TagInput.parse(tagQuery.text).isNotEmpty()) {
+            discard = true
+            return false
+        }
+        return true
+    }
+    fun close() {
+        if (canClose()) session.close()
+    }
     if (state.presentation == ManagementPresentation.DeleteConfirmation) {
         val target = state.target ?: return
         val resource = state.snapshot?.resources?.find { it.id == target.id }
@@ -374,37 +381,20 @@ private fun ManagementPresentation(controller: BookManagementController, state: 
             Text(stringResource(R.string.cancel_action)) } })
     }
     if (state.presentation == ManagementPresentation.Sheet) {
-        ModalBottomSheet(onDismissRequest = { close() }, modifier = Modifier.testTag("management-modal"),
-            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = state.phase == ManagementPhase.Kindle),
-            containerColor = if (state.phase == ManagementPhase.Kindle) WarmPageThemeValues.colors.canvas else MaterialTheme.colorScheme.surfaceContainerLow) {
+        val editing = state.phase == ManagementPhase.Editing
+        WarmPageActionSheet(
+            title = actionLabel(checkNotNull(state.pendingAction), state),
+            modifier = Modifier.testTag("management-modal"),
+            onDismiss = ::close,
+            dismissEnabled = state.operation == null,
+            canHide = ::canClose,
+            contentInset = WarmPageThemeValues.spacing.none,
+        ) {
             if (state.phase == ManagementPhase.Kindle) {
-                KindleSendSheetContent(controller, state, onClose = { close() }, onSettings = onSettings, onQueue = onQueue,
+                KindleSendSheetContent(controller, state, onSettings = onSettings, onQueue = onQueue,
                     errorText = state.error?.let { stringResource(stageError(state)) })
-            } else {
-            Column(Modifier.fillMaxWidth()) {
-                if (state.phase == ManagementPhase.Editing) {
-                    CenterAlignedTopAppBar(
-                        title = { Text(actionLabel(ManagementAction.Edit, state)) },
-                        navigationIcon = {
-                            TextButton(onClick = { close() }, enabled = state.operation == null,
-                                colors = ButtonDefaults.textButtonColors(contentColor = WarmPageThemeValues.colors.textSecondary)) {
-                                Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                                Text(stringResource(R.string.cancel_action))
-                            }
-                        },
-                        actions = {
-                            TextButton(onClick = { commitTags(tagQuery.text); controller.perform { save() } }, enabled = state.operation == null,
-                                colors = ButtonDefaults.textButtonColors(contentColor = WarmPageThemeValues.colors.textSecondary)) {
-                                Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                                Text(stringResource(R.string.management_save))
-                            }
-                        },
-                        windowInsets = WindowInsets(0, 0, 0, 0),
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    )
-                }
+                return@WarmPageActionSheet
+            }
             val editorFlingBoundary = remember {
                 object : NestedScrollConnection {
                     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
@@ -413,87 +403,94 @@ private fun ManagementPresentation(controller: BookManagementController, state: 
             }
             // Keep unused upward inertia from springing the expanded sheet past its anchor.
             // Downward sheet gestures and the form's own fling remain native.
-            Column(Modifier.weight(1f, fill = false).fillMaxWidth().testTag("management-form")
-                .then(if (state.phase == ManagementPhase.Editing) Modifier.nestedScroll(editorFlingBoundary) else Modifier)
-                .verticalScroll(rememberScrollState(), overscrollEffect = if (state.phase == ManagementPhase.Editing) null else rememberOverscrollEffect())
-                .padding(WarmPageThemeValues.spacing.two),
-                verticalArrangement = Arrangement.spacedBy(WarmPageThemeValues.spacing.two)) {
-                Text(state.target?.title.orEmpty(), style = MaterialTheme.typography.titleLarge)
-                if (state.operation != null) CircularProgressIndicator()
-                if (state.error != null) Text(stringResource(stageError(state)), color = MaterialTheme.colorScheme.error)
-                when (state.phase) {
-                    ManagementPhase.Result -> {
-                        state.metadataOutcome?.let { outcome ->
-                            Text(stringResource(R.string.management_applied_fields))
-                            outcome.appliedFields.forEach { wire ->
-                                ManagementField.entries.find { it.wireName == wire.substringAfter('.') }?.let { Text(fieldLabel(it)) }
-                            }
-                            Text(stringResource(R.string.management_skipped_fields))
-                            outcome.skippedFields.forEach { wire ->
-                                ManagementField.entries.find { it.wireName == wire.substringAfter('.') }?.let { Text(fieldLabel(it)) }
-                            }
-                            Text(stringResource(when (outcome.coverStatus) {
-                                "applied" -> R.string.management_result_cover_applied
-                                "failed" -> R.string.management_result_cover_failed
-                                else -> R.string.management_result_cover_not_selected
-                            }))
-                        }
-                    }
-                    ManagementPhase.Editing -> {
-                        state.draft.forEach { field ->
-                            if (field.field == ManagementField.Tags) ManagementTagEditor(
-                                value = field.value, query = tagQuery, onQueryChange = { tagQuery = it },
-                                onChange = { session.setField(ManagementField.Tags, it) }, commitInput = commitTags,
-                                enabled = state.operation == null, loadOptions = loadTagOptions,
-                            ) else OutlinedTextField(field.value, { session.setField(field.field, it) },
-                            label = { Text(fieldLabel(field.field)) }, modifier = Modifier.fillMaxWidth(), enabled = state.operation == null,
-                            minLines = if (field.field == ManagementField.Description) 3 else 1) }
-                    }
-                    ManagementPhase.CoverUpload -> {
-                        Text(stringResource(R.string.management_cover_upload_hint))
-                        OutlinedButton(onClick = { pickerInteraction = session.interactionId; picker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }, enabled = state.operation == null) {
-                            Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                            Text(stringResource(R.string.management_choose_cover_file)) }
-                    }
-                    ManagementPhase.Recognizing -> {
-                        state.providers.forEach { provider ->
-                            Row { Checkbox(state.providerId == provider.id, { session.setProvider(provider.id) }, enabled = provider.enabled && state.operation == null); Text(provider.name) }
-                        }
-                        if (state.providers.none { it.enabled }) OutlinedButton(onClick = { controller.perform { loadProviders() } }) {
-                            Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                            Text(stringResource(R.string.management_providers_retry)) }
-                        OutlinedTextField(state.query, session::setQuery, label = { Text(stringResource(R.string.management_query)) }, modifier = Modifier.fillMaxWidth(), enabled = state.operation == null)
-                        Button(onClick = { controller.perform { search() } }, enabled = state.operation == null && state.query.isNotBlank() && state.providerId.isNotBlank()) { Text(stringResource(R.string.management_search)) }
-                        state.candidates.forEach { candidate ->
-                            Row { Checkbox(candidate == state.selectedCandidate, { session.selectCandidate(candidate) }, enabled = state.operation == null); Text(candidate.title.orEmpty()) }
-                        }
-                        if (state.candidates.isEmpty()) Text(stringResource(R.string.management_no_candidates))
-                        state.selectedCandidate?.let { candidate ->
-                            if (state.target?.kind != ManagementObject.Directory) session.recognitionFields.forEach { field ->
-                                Row { Checkbox(field in state.selectedFields, { session.setRecognizedField(field, it) }, enabled = state.operation == null)
-                                    Column { Text(fieldLabel(field.field)); Text(stringResource(R.string.management_field_current, session.currentValue(field))); Text(stringResource(R.string.management_field_candidate, managementCandidateValue(candidate, field.field))) } }
-                            } else Text(candidate.description.orEmpty())
-                            Button(
-                                onClick = { controller.perform { applyRecognition() } },
-                                enabled = state.operation == null && state.canApplyRecognition,
-                            ) {
-                                Text(stringResource(if (state.linkOnly) R.string.management_link_only else R.string.management_apply))
+            Column(Modifier.fillMaxWidth()) {
+                Column(Modifier.weight(1f, fill = false).fillMaxWidth().testTag("management-form")
+                    .then(if (editing) Modifier.nestedScroll(editorFlingBoundary) else Modifier)
+                    .verticalScroll(rememberScrollState(), overscrollEffect = if (editing) null else rememberOverscrollEffect())
+                    .padding(WarmPageThemeValues.spacing.two),
+                    verticalArrangement = Arrangement.spacedBy(WarmPageThemeValues.spacing.two)) {
+                    Text(state.target?.title.orEmpty(), style = MaterialTheme.typography.titleLarge)
+                    if (state.operation != null) CircularProgressIndicator()
+                    if (state.error != null) Text(stringResource(stageError(state)), color = MaterialTheme.colorScheme.error)
+                    when (state.phase) {
+                        ManagementPhase.Result -> {
+                            state.metadataOutcome?.let { outcome ->
+                                Text(stringResource(R.string.management_applied_fields))
+                                outcome.appliedFields.forEach { wire ->
+                                    ManagementField.entries.find { it.wireName == wire.substringAfter('.') }?.let { Text(fieldLabel(it)) }
+                                }
+                                Text(stringResource(R.string.management_skipped_fields))
+                                outcome.skippedFields.forEach { wire ->
+                                    ManagementField.entries.find { it.wireName == wire.substringAfter('.') }?.let { Text(fieldLabel(it)) }
+                                }
+                                Text(stringResource(when (outcome.coverStatus) {
+                                    "applied" -> R.string.management_result_cover_applied
+                                    "failed" -> R.string.management_result_cover_failed
+                                    else -> R.string.management_result_cover_not_selected
+                                }))
                             }
                         }
+                        ManagementPhase.Editing -> {
+                            state.draft.forEach { field ->
+                                if (field.field == ManagementField.Tags) ManagementTagEditor(
+                                    value = field.value, query = tagQuery, onQueryChange = { tagQuery = it },
+                                    onChange = { session.setField(ManagementField.Tags, it) }, commitInput = commitTags,
+                                    enabled = state.operation == null, loadOptions = loadTagOptions,
+                                ) else OutlinedTextField(field.value, { session.setField(field.field, it) },
+                                label = { Text(fieldLabel(field.field)) }, modifier = Modifier.fillMaxWidth(), enabled = state.operation == null,
+                                minLines = if (field.field == ManagementField.Description) 3 else 1) }
+                        }
+                        ManagementPhase.CoverUpload -> {
+                            Text(stringResource(R.string.management_cover_upload_hint))
+                            OutlinedButton(onClick = { pickerInteraction = session.interactionId; picker.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }, enabled = state.operation == null) {
+                                Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                                Text(stringResource(R.string.management_choose_cover_file)) }
+                        }
+                        ManagementPhase.Recognizing -> {
+                            state.providers.forEach { provider ->
+                                Row { Checkbox(state.providerId == provider.id, { session.setProvider(provider.id) }, enabled = provider.enabled && state.operation == null); Text(provider.name) }
+                            }
+                            if (state.providers.none { it.enabled }) OutlinedButton(onClick = { controller.perform { loadProviders() } }) {
+                                Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                                Text(stringResource(R.string.management_providers_retry)) }
+                            OutlinedTextField(state.query, session::setQuery, label = { Text(stringResource(R.string.management_query)) }, modifier = Modifier.fillMaxWidth(), enabled = state.operation == null)
+                            Button(onClick = { controller.perform { search() } }, enabled = state.operation == null && state.query.isNotBlank() && state.providerId.isNotBlank()) { Text(stringResource(R.string.management_search)) }
+                            state.candidates.forEach { candidate ->
+                                Row { Checkbox(candidate == state.selectedCandidate, { session.selectCandidate(candidate) }, enabled = state.operation == null); Text(candidate.title.orEmpty()) }
+                            }
+                            if (state.candidates.isEmpty()) Text(stringResource(R.string.management_no_candidates))
+                            state.selectedCandidate?.let { candidate ->
+                                if (state.target?.kind != ManagementObject.Directory) session.recognitionFields.forEach { field ->
+                                    Row { Checkbox(field in state.selectedFields, { session.setRecognizedField(field, it) }, enabled = state.operation == null)
+                                        Column { Text(fieldLabel(field.field)); Text(stringResource(R.string.management_field_current, session.currentValue(field))); Text(stringResource(R.string.management_field_candidate, managementCandidateValue(candidate, field.field))) } }
+                                } else Text(candidate.description.orEmpty())
+                                Button(
+                                    onClick = { controller.perform { applyRecognition() } },
+                                    enabled = state.operation == null && state.canApplyRecognition,
+                                ) {
+                                    Text(stringResource(if (state.linkOnly) R.string.management_link_only else R.string.management_apply))
+                                }
+                            }
+                        }
+                        else -> Unit
                     }
-                    else -> Unit
+                    if (selectionFailed) Text(stringResource(R.string.management_cover_read_failed), color = MaterialTheme.colorScheme.error)
                 }
-                if (selectionFailed) Text(stringResource(R.string.management_cover_read_failed), color = MaterialTheme.colorScheme.error)
-                if (state.phase != ManagementPhase.Editing) OutlinedButton(onClick = { close() }, enabled = state.operation == null || state.phase == ManagementPhase.Loading) {
-                    Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                    Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                    Text(stringResource(R.string.cancel_action)) }
+                if (editing) {
+                    TextButton(
+                        onClick = { commitTags(tagQuery.text); controller.perform { save() } },
+                        enabled = state.operation == null,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                        Text(stringResource(R.string.management_save))
+                    }
+                }
             }
         }
-    }
-    }
     }
     if (discard) AlertDialog(onDismissRequest = { discard = false }, title = { Text(stringResource(R.string.management_discard_title)) },
         confirmButton = { OutlinedButton(onClick = { discard = false; session.close() }) {

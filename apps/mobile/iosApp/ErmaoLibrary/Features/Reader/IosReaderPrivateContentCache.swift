@@ -1,4 +1,5 @@
 import Foundation
+@preconcurrency import ErmaoShared
 
 /// Coordinates destructive Reader-local cleanup for one authenticated
 /// namespace. Every store below is either account-prefixed or explicitly
@@ -11,12 +12,16 @@ struct IosReaderPrivateContentCache: PrivateContentCacheClearing, Sendable {
     }
 
     func removeNamespace(_ namespace: String) async throws {
-        try await managedPublications?.removeNamespace(namespace)
-        try IosReaderLocalDatabase.purgeNamespace(namespace)
-
-        guard let (serverIdentity, userID) = accountComponents(namespace) else {
+        guard let (serverIdentity, userID, version) = accountComponents(namespace) else {
             throw IosReaderFailure(code: .persistenceFailed)
         }
+        if let version {
+            try await OfflineServices.shared.library.purge(namespace: ErmaoShared.PrivateDataNamespace(
+                serverIdentity: serverIdentity, userId: userID, authorizationVersion: version
+            ))
+        }
+        try await managedPublications?.removeNamespace(namespace)
+        try IosReaderLocalDatabase.purgeNamespace(namespace)
         IosReaderNavigationCache().clear(
             serverIdentity: serverIdentity,
             userID: userID
@@ -31,11 +36,11 @@ struct IosReaderPrivateContentCache: PrivateContentCacheClearing, Sendable {
         )
     }
 
-    private func accountComponents(_ namespace: String) -> (String, String)? {
+    private func accountComponents(_ namespace: String) -> (String, String, Int64?)? {
         let parts = namespace.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false)
         guard parts.count >= 2,
               !parts[0].isEmpty,
               !parts[1].isEmpty else { return nil }
-        return (String(parts[0]), String(parts[1]))
+        return (String(parts[0]), String(parts[1]), parts.count == 3 ? Int64(parts[2]) : nil)
     }
 }

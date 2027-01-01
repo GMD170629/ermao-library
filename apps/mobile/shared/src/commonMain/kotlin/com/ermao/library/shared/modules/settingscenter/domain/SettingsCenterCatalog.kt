@@ -14,6 +14,7 @@ enum class SettingsItemId(val wireValue: String) {
     PROFILE("profile"),
     SECURITY("security"),
     DOWNLOADS("downloads"),
+    SYNC("sync"),
     EMAIL_KINDLE("emailKindle"),
     KINDLE_QUEUE("kindleQueue"),
     USERS("users"),
@@ -71,7 +72,7 @@ object SettingsCenterCatalog {
         ),
         SettingsCatalogGroup(
             id = SettingsGroupId.DEVICE,
-            itemIds = listOf(SettingsItemId.DOWNLOADS, SettingsItemId.CURRENT_SERVER),
+            itemIds = listOf(SettingsItemId.DOWNLOADS, SettingsItemId.SYNC, SettingsItemId.CURRENT_SERVER),
         ),
         SettingsCatalogGroup(
             id = SettingsGroupId.PRODUCT,

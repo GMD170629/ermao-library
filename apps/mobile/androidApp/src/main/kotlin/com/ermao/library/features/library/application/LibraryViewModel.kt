@@ -148,10 +148,13 @@ class LibraryViewModel(
         displayStore.save(BookDisplayPreference(state.current.sort, viewMode))
     }
 
-    fun applyFilter(status: ReadingStatus?) {
+    fun applyFilter(status: ReadingStatus?) = applyFilters(mutableUiState.value.current.filters.copy(readingStatus = status))
+
+    fun downloadedOnly(enabled: Boolean) = applyFilters(mutableUiState.value.current.filters.copy(downloadedOnly = enabled))
+
+    private fun applyFilters(filters: LibraryFilters) {
         val state = mutableUiState.value
-        if (state.selectedScope != LibraryScope.Books || state.current.filters.readingStatus == status) return
-        val filters = LibraryFilters(status)
+        if (state.selectedScope != LibraryScope.Books || state.current.filters == filters) return
         discoveryRuntime.applyFilters(filters)
         updateCurrent { it.copy(filters = filters) }
         searchJob?.cancel()
@@ -159,6 +162,11 @@ class LibraryViewModel(
     }
 
     fun retry() = loadScope(mutableUiState.value.selectedScope, reset = true)
+
+    fun refreshCatalog() {
+        loadLibraryOptions()
+        if (mutableUiState.value.current.loadedPage == 0) retry() else refreshAfterManagement()
+    }
 
     fun refreshAfterManagement() {
         mutableUiState.value.scopes.filterValues { it.loadedPage > 0 }.forEach { (scope, snapshot) ->

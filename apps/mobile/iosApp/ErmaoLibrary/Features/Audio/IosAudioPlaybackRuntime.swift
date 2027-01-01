@@ -206,9 +206,10 @@ final class AudioPlaybackRuntime: ObservableObject, AudioSystemMediaDelegate {
         resourceTitle: String,
         assetID: String,
         fileURL: URL,
+        sourceApiPath: String,
         mimeType: String,
         sizeBytes: Int64,
-        positionMillis: Int64 = 0,
+        positionMillis: Int64? = nil,
         durationMillis: Int64 = 0,
         autoplay: Bool = true
     ) {
@@ -227,6 +228,7 @@ final class AudioPlaybackRuntime: ObservableObject, AudioSystemMediaDelegate {
             resourceId: resourceID,
             resourceTitle: resourceTitle,
             assetId: assetID,
+            sourceApiPath: sourceApiPath,
             mimeType: mimeType,
             sizeBytes: sizeBytes,
             durationMillis: max(0, durationMillis)
@@ -235,7 +237,7 @@ final class AudioPlaybackRuntime: ObservableObject, AudioSystemMediaDelegate {
         let intent = AudioLaunchIntent(
             resourceID: resourceID,
             assetID: assetID,
-            positionMillis: max(0, positionMillis),
+            positionMillis: positionMillis.map { max(0, $0) },
             autoplay: autoplay
         )
         lastLaunch = nil

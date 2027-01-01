@@ -1,6 +1,11 @@
 package com.ermao.library.features.downloads.ui
 
+import com.ermao.library.features.downloads.forCatalog
+import com.ermao.library.features.content.ui.LocalOfflineCatalog
+
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -45,6 +50,7 @@ import com.ermao.library.shared.modules.downloads.DownloadManagementPolicy
 import com.ermao.library.shared.modules.downloads.DownloadManagementResult
 import com.ermao.library.shared.modules.downloads.DownloadManagementStatus
 import com.ermao.library.shared.modules.library.AuthorDisplay
+import com.ermao.library.shared.modules.offline.OfflineDownloadMode
 import com.ermao.library.ui.components.*
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import kotlinx.coroutines.launch
@@ -56,6 +62,9 @@ fun DownloadCenterScreen(
     onQueryChanged: (String) -> Unit, onClearQuery: () -> Unit,
     onOpenBook: (String) -> Unit, onRetry: () -> Unit,
     modifier: Modifier = Modifier, showBackNavigation: Boolean = true,
+    downloadMode: OfflineDownloadMode = OfflineDownloadMode.OnDemand,
+    onSetDownloadMode: (suspend (OfflineDownloadMode) -> Unit)? = null,
+    onOpenStorage: (() -> Unit)? = null,
     cover: @Composable (DownloadedBookGroup) -> Unit = { ContentListCoverPlaceholder() },
 ) {
     val theme = WarmPageThemeValues
@@ -82,12 +91,23 @@ fun DownloadCenterScreen(
                     horizontalArrangement = Arrangement.spacedBy(theme.spacing.one),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Outlined.Storage, null, Modifier.size(theme.components.settings.iconSize), tint = theme.colors.textSecondary)
-                    Text(
-                        stringResource(R.string.downloads_used_space, downloadBytes(state.totalCompletedBytes)),
-                        style = theme.typography.label, color = theme.colors.textSecondary,
-                        modifier = Modifier.testTag("downloads-storage"),
-                    )
+                    Row(
+                        Modifier.weight(1f).testTag("downloads-storage").then(
+                            if (onOpenStorage == null) Modifier else Modifier.clickable(onClick = onOpenStorage, role = Role.Button)
+                                .heightIn(min = theme.components.controls.minimumTouchTarget)
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(theme.spacing.one),
+                    ) {
+                        Icon(Icons.Outlined.Storage, null, Modifier.size(theme.components.settings.iconSize), tint = theme.colors.textSecondary)
+                        Text(
+                            if (onOpenStorage == null) stringResource(R.string.downloads_used_space, downloadBytes(state.totalCompletedBytes))
+                            else stringResource(R.string.offline_storage_title),
+                            style = theme.typography.label, color = theme.colors.textSecondary,
+                        )
+                        if (onOpenStorage != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = theme.colors.textSecondary)
+                    }
+                    if (onSetDownloadMode != null) AutoDownloadButton(downloadMode, onSetDownloadMode)
                 }
                 LazyColumn(
                     modifier = Modifier.weight(1f).testTag("settings-page-scroll"),
@@ -114,14 +134,69 @@ fun DownloadCenterScreen(
 }
 
 @Composable
+private fun AutoDownloadButton(mode: OfflineDownloadMode, setMode: suspend (OfflineDownloadMode) -> Unit) {
+    val theme = WarmPageThemeValues
+    val scope = rememberCoroutineScope()
+    var visible by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    TextButton(onClick = { visible = true; failed = false }) {
+        Text(stringResource(R.string.offline_downloads), style = theme.typography.label)
+    }
+    if (visible) WarmPageActionSheet(
+        title = stringResource(R.string.offline_downloads),
+        onDismiss = { visible = false },
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            WarmSettingsGroup {
+                OfflineDownloadMode.entries.forEachIndexed { index, value ->
+                    if (index != 0) WarmSettingsDivider()
+                    val label = when (value) {
+                        OfflineDownloadMode.OnDemand -> R.string.offline_on_demand
+                        OfflineDownloadMode.Current -> R.string.offline_current
+                        OfflineDownloadMode.CurrentAndNext -> R.string.offline_current_next
+                    }
+                    WarmSettingsRadioRow(
+                        label = stringResource(label), selected = mode == value, enabled = !saving,
+                        onClick = {
+                            saving = true
+                            scope.launch {
+                                try {
+                                    setMode(value)
+                                    visible = false
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    failed = true
+                                } finally {
+                                    saving = false
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+            Text(
+                stringResource(if (failed) R.string.offline_download_save_failed else R.string.offline_download_explanation),
+                style = theme.typography.label, color = theme.colors.textSecondary,
+                modifier = Modifier.padding(top = theme.spacing.oneAndHalf),
+            )
+        }
+    }
+}
+
+@Composable
 private fun DownloadBookRow(book: DownloadedBookGroup, cover: @Composable () -> Unit, onClick: () -> Unit) {
     val theme = WarmPageThemeValues
+    val copies = LocalOfflineCatalog.current.copies
     val counts = book.resources.map { resource ->
-        val record = resource.artifacts.maxBy { it.updatedAtEpochMillis }
+        val record = resource.artifacts.maxBy { it.updatedAtEpochMillis }.forCatalog(copies)
         DownloadManagementPolicy.project(downloadManagementItem(record.resourceId, record, false, true)).status
     }.groupingBy { it }.eachCount()
     val onlyStatus = counts.keys.singleOrNull()
-    val summary = if (onlyStatus != null) {
+    val summary = if (copies.book(book.bookId)?.status == com.ermao.library.shared.modules.offline.OfflineCopyStatus.Outdated) {
+        stringResource(R.string.offline_outdated)
+    } else if (onlyStatus != null) {
         downloadManagementStatusLabel(onlyStatus)
     } else {
         val numbers = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0])
@@ -177,6 +252,8 @@ fun DownloadedBookScreen(
     state: DownloadedBookUiState, onBack: () -> Unit, onOpenResource: (AndroidDownloadRecord) -> Unit,
     onAction: suspend (DownloadManagementAction, AndroidDownloadRecord) -> DownloadManagementResult,
     onRetry: () -> Unit, modifier: Modifier = Modifier,
+    downloadMode: OfflineDownloadMode = OfflineDownloadMode.OnDemand,
+    onSetDownloadMode: (suspend (OfflineDownloadMode) -> Unit)? = null,
     cover: @Composable (DownloadedBookGroup) -> Unit = { ContentListCoverPlaceholder() },
 ) {
     val theme = WarmPageThemeValues
@@ -238,7 +315,8 @@ fun DownloadedBookScreen(
                 } }
                 val files = book.artifacts
                 val layout = if (files.size == 1) DownloadResourceLayout.SingleFile else DownloadResourceLayout.FileList
-                items(files, key = AndroidDownloadRecord::taskId) { record ->
+                items(files, key = AndroidDownloadRecord::taskId) { stored ->
+                    val record = stored.forCatalog(LocalOfflineCatalog.current.copies)
                     val management = DownloadManagementPolicy.project(downloadManagementItem(record.resourceId, record, false, true))
                     DownloadDivider()
                     DownloadResourceRow(
@@ -277,12 +355,12 @@ fun DownloadedBookScreen(
 }
 
 @Composable
-private fun DownloadLoading(modifier: Modifier) = WarmSettingsContentState(
+internal fun DownloadLoading(modifier: Modifier) = WarmSettingsContentState(
     kind = WarmSettingsContentStateKind.Loading, title = stringResource(R.string.content_loading_title),
     message = stringResource(R.string.downloads_loading), modifier = modifier,
 )
 @Composable
-private fun DownloadError(onRetry: () -> Unit, modifier: Modifier) = WarmSettingsContentState(
+internal fun DownloadError(onRetry: () -> Unit, modifier: Modifier) = WarmSettingsContentState(
     kind = WarmSettingsContentStateKind.Error, title = stringResource(R.string.content_error_title),
     message = stringResource(R.string.downloads_error), actionLabel = stringResource(R.string.retry_action),
     onAction = onRetry, modifier = modifier,
@@ -293,6 +371,7 @@ internal fun downloadFailureSummary(errorCode: String?): String = stringResource
         "DOWNLOAD_INTERRUPTED" -> R.string.downloads_failed_interrupted
         "INSUFFICIENT_SPACE", "DOWNLOAD_INSUFFICIENT_SPACE", "DOWNLOAD_STORAGE_FAILURE" -> R.string.downloads_failed_storage
         "ASSET_VERSION_CHANGED" -> R.string.reader_error_publication_changed
+        "OFFLINE_UPDATE_NEEDED" -> R.string.offline_update_hint
         "NETWORK_UNAVAILABLE", "TIMEOUT", "SERVICE_UNAVAILABLE", "SERVER_FAILURE" -> R.string.downloads_failed_network
         else -> R.string.downloads_failed_generic
     },

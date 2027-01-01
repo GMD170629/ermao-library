@@ -3,6 +3,8 @@
     <string name="packages_components">功能组件</string>
     <string name="packages_ocr">文字识别</string>
     <string name="packages_translate">本地翻译</string>
+    <string name="packages_ocr_summary">识别漫画和扫描版 PDF 中的文字</string>
+    <string name="packages_translate_summary">下载语言包后，可离线翻译文字</string>
     <string name="packages_base">客户端更新</string>
     <string name="packages_check">检查更新</string>
     <string name="packages_checking">正在检查版本…</string>

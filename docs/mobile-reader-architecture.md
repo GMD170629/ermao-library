@@ -5,6 +5,7 @@ Web 使用 Readium TS，Android 使用 Readium Kotlin Toolkit 3.4.0。iOS pins o
 ## 打开资源
 
 - EPUB、FB2、TXT、MOBI、AZW、AZW3、PRC 先取得完整原件。原生 `ReaderLaunchCoordinator` 选择已验证本地文件或观察同一下载任务。缺原件时展示排队、下载和解析状态，允许返回。下载完按原章节目标或最新进度打开。
+- [离线书库](design/mobile-offline.md)由 KMP 通过服务端 API 增量更新手机 SQLite。正文和音频沿用下载中心的文件。已验证的本机文件可直接打开，无需等待 bootstrap 或进度查询。首选相同身份、资源和已知文件版本的本机副本。
 - 可重排资源的 bootstrap 只取元数据与进度。本地解析独立进行，阅读顺序、目录与 positions 均来自本地。FB2 保留混合内容、嵌套、图片和内链。MOBI 家族保留确切格式，使用 `ermao_mobi_*` ABI v1 串行访问，资源按索引定位。
 - PDF 与漫画可流式打开，原生 PDF 的切源条件见 [ADR 0027](architecture-decisions.md#pdf-原件物化与串行执行)。下载和安全分别见 [ADR 0025](architecture-decisions.md#reader-原件与章节) 和 [ADR 0026](architecture-decisions.md#reader-安全)。
 - 实际解析器判断可读性，不按指纹、页数、NUL 或猜测的文件签名拒绝。保留引擎、I/O、安全和完整性错误的区别，HTTP 映射见[错误契约](../packages/reader-contracts/reader-http-error-statuses.json)。失败不切回旧解析器、转码或绕过防护。
@@ -26,8 +27,9 @@ Web 使用 Readium TS，Android 使用 Readium Kotlin Toolkit 3.4.0。iOS pins o
 1. SDK 直接序列化完整 Locator，不加平台包装。PDF 和漫画单独上报页码，音频上报文件、章节和毫秒。初始化、偏好重排不产生用户进度。
 2. 精确位置按 `serverIdentity + userId + clientId + bookId + resourceId` 隔离。授权版本、asset、解析器、规范化版本及 SDK 指纹不改变位置身份。持续移动按[保存时限](../packages/reader-contracts/reader-progress-timing.json)落盘，不无限推迟。
 3. 本地提交后发送 `ReaderProgressPresentationUpdate`。详情仅应用同一身份与资源的展示事件，重新激活时异步刷新，旧响应不覆盖较新的本地值。
-4. 每次只发送一个 PUT，期间保留最新待发报告。退出、回前台、网络恢复时尝试同步，待发记录跨进程保留。打开后、回前台和网络恢复时可用 revision ETag 查询进度，未变化返回 304，不轮询。
-5. 书签复用完整报告，按服务器、用户、资源、asset 和内容指纹隔离。集合与最新待传快照原子替换，整组串行 PUT。有待传时本地优先，否则按 ID 与创建时间合并。[手动已读或未读](mobile-app-development-global-guidelines.md#手动阅读状态)单独处理。
+4. 同一资源的进度发送期间保留最新待发报告。退出、回前台和网络恢复时尝试同步，待发记录跨进程保留。移动端在 PUT 时用 `If-Match` 核对已确认的进度版本。重放同一操作可取回回执，版本冲突保留双方位置，等用户选择后再处理。
+5. 阅读器可用 revision ETag 查询进度，未变化返回 304。书目增量只携带进度展示信息和版本标识。已下载的资源若版本变化，后台同步单独拉取准确位置。写入前在本地事务中复核已确认版本和待发状态。后台更新不改变正在阅读的页面或正在播放的位置。
+6. 书签复用完整报告，按服务器、用户、资源、asset 和内容指纹隔离。集合与最新待传快照原子替换，整组串行 PUT。有待传时本地优先，否则按 ID 与创建时间合并。[手动已读或未读](mobile-app-development-global-guidelines.md#手动阅读状态)单独处理。
 
 ### 划线与笔记
 

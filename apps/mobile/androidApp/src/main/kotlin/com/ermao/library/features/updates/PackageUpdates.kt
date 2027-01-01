@@ -58,6 +58,9 @@ internal fun ReaderComponentsRow() {
                 if (index != 0) WarmSettingsDivider(afterIcon = true)
                 WarmSettingsNavigationRow(
                     title = part.title(), onClick = { selected = part },
+                    summary = stringResource(
+                        if (part == AndroidPart.Ocr) R.string.packages_ocr_summary else R.string.packages_translate_summary,
+                    ),
                     icon = if (part == AndroidPart.Ocr) Icons.Outlined.DocumentScanner else Icons.Outlined.Translate,
                     status = stringResource(if (part in installed) R.string.packages_installed else R.string.packages_absent),
                     modifier = Modifier.testTag("android-component-${part.key}"),

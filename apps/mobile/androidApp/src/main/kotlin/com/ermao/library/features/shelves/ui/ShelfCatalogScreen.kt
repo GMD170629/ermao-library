@@ -161,6 +161,7 @@ fun ShelfCatalogScreen(
                                 horizontal = theme.components.page.compactGutter, vertical = theme.spacing.oneAndHalf,
                             ),
                         )
+                        ShelfOfflineAction(detail.id, context)
                     }
                     if (!showsShelves) state.status?.let { status ->
                         AppliedReadingFilter(status) { onApplyFilter(null) }

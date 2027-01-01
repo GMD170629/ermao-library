@@ -341,7 +341,7 @@ class VisualFixtureActivityTest {
             VisualFixtureScenario.LibraryFilter -> {
                 val filterTitle = scenario.localizedString(variant, R.string.library_filter_reading)
                 awaitTagDisplayed("library-filter-sheet")
-                awaitTagDisplayed("book-filter-back")
+                awaitTagDisplayed("book-filter-close")
                 composeRule.onNodeWithText(filterTitle).assertIsDisplayed()
             }
             VisualFixtureScenario.BookActions -> {

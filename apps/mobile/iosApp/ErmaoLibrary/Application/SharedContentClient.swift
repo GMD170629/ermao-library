@@ -32,6 +32,12 @@ actor SharedContentClient: ContentClient, ReaderVolumeProviding {
         )
     }
 
+    func fetchDownloaded(context: ContentRequestContext, limit: Int) async throws -> [BookCard] {
+        let result = try await repository.loadDownloaded(context: context.sharedContentContext, limit: Int32(limit))
+        let values: [ErmaoShared.BookSummary] = try contentValue(result)
+        return values.map(mapBook)
+    }
+
     func fetchRecentReading(context: ContentRequestContext, limit: Int) async throws -> [BookCard] {
         let result = try await repository.loadRecentReading(context: sharedContext(context), limit: Int32(limit))
         let values: [ErmaoShared.BookSummary] = try contentValue(result)
@@ -314,7 +320,8 @@ actor SharedContentClient: ContentClient, ReaderVolumeProviding {
                 durationMillis: unit.durationMillis?.int64Value,
                 discNumber: unit.discNumber?.intValue,
                 trackNumber: unit.trackNumber?.intValue,
-                chapterState: chapterState
+                chapterState: chapterState,
+                startMillis: unit.startMillis?.int64Value
             )
         }
         return BookResourceDetailPage(
@@ -339,18 +346,14 @@ actor SharedContentClient: ContentClient, ReaderVolumeProviding {
     }
 
     private func sharedContext(_ value: ContentRequestContext) -> ErmaoShared.ContentRequestContext {
-        ErmaoShared.PublicKt.createContentRequestContext(
-            profileId: value.profileID, displayName: value.profileDisplayName, baseUrl: value.baseURL,
-            serverIdentity: value.serverIdentity, acceptsInsecureTls: value.acceptsInsecureTLS,
-            userId: value.userID, authorizationVersion: value.authorizationVersion
-        )
+        value.sharedContentContext
     }
 
     private func sharedBooksQuery(_ query: BooksQuery) -> ErmaoShared.BooksQuery {
         ErmaoShared.BooksQuery(
             query: query.query, libraryId: query.libraryID, sort: query.sort.shared, viewMode: .grid,
             filters: ErmaoShared.PublicKt.createLibraryFilters(
-                readingStatus: query.filters.readingStatus?.shared
+                readingStatus: query.filters.readingStatus?.shared, downloadedOnly: query.filters.downloadedOnly
             ), page: Int32(query.page), pageSize: Int32(query.pageSize)
         )
     }
@@ -468,4 +471,14 @@ actor SharedContentClient: ContentClient, ReaderVolumeProviding {
         switch value { case .seriesIndex: .seriesindex; case .recentRead: .recentlyread }
     }
 
+}
+
+extension ContentRequestContext {
+    var sharedContentContext: ErmaoShared.ContentRequestContext {
+        ErmaoShared.PublicKt.createContentRequestContext(
+            profileId: profileID, displayName: profileDisplayName, baseUrl: baseURL,
+            serverIdentity: serverIdentity, acceptsInsecureTls: acceptsInsecureTLS,
+            userId: userID, authorizationVersion: authorizationVersion
+        )
+    }
 }

@@ -93,14 +93,15 @@ final class IosReaderProgressSessionCoordination: ObservableObject {
         server: ErmaoShared.ReaderPositionServerPort,
         clientID: String,
         bootstrapSnapshot: ErmaoShared.ReaderProgressSnapshotV5?,
-        bootstrapFailure: ErmaoShared.ReaderBootstrapResultFailure? = nil
+        bootstrapFailure: ErmaoShared.ReaderBootstrapResultFailure? = nil,
+        localArtifact: Bool = false
     ) {
         self.runtime = runtime
         self.database = database
         self.target = target
         self.server = server
         self.clientID = clientID
-        allowsConfirmedLocalRestore = bootstrapFailure?.recoverable == true
+        allowsConfirmedLocalRestore = localArtifact || bootstrapFailure?.recoverable == true
         runtime.coordinator.beginSession(snapshot: bootstrapSnapshot)
         networkMonitor.pathUpdateHandler = { [weak self] path in
             guard path.status == .satisfied else { return }
@@ -226,7 +227,8 @@ final class IosNonBlockingReaderProgressStore: ErmaoShared.ReaderPositionSyncing
         ErmaoShared.ReaderPositionDurableState(
             confirmedRevision: 0,
             pending: nil,
-            terminalFailureCode: nil
+            terminalFailureCode: nil,
+            confirmedMutationId: nil
         )
     }
 }

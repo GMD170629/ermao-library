@@ -22,7 +22,7 @@ import java.util.UUID
 fun ShelfCatalogRoute(
     repository: ShelfCatalogRepository, contentRepository: ContentRepository, context: ContentRequestContext,
     shelfId: String? = null, onUnauthorized: () -> Unit, onBack: () -> Unit,
-    onOpenShelf: (String) -> Unit, onOpenBook: (String) -> Unit,
+    onOpenShelf: (String) -> Unit, onOpenBook: (String) -> Unit, onRefreshCatalog: () -> Unit,
     membershipRevision: Long = 0L,
 ) {
     val visitId = rememberSaveable(context.namespace, shelfId) { UUID.randomUUID().toString() }
@@ -41,7 +41,7 @@ fun ShelfCatalogRoute(
     // Do not initialize a new LazyListState from the prior visit's anchor before enter runs.
     val current = if (state.visitId == visitId) state else ShelfCatalogUiState()
     ShelfCatalogScreen(current, shelfId == null, contentRepository, context, model::search, model::selectScope,
-        model::refresh, model::loadMore, onBack, onOpenShelf, onOpenBook, model::create, model::clearSaveError,
+        { onRefreshCatalog(); model.refresh() }, model::loadMore, onBack, onOpenShelf, onOpenBook, model::create, model::clearSaveError,
         model::selectSort, model::selectViewMode, model::applyFilter, model::updateScrollAnchor,
     )
 }

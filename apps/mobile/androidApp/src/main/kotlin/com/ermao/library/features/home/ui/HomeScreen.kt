@@ -140,7 +140,7 @@ fun HomeScreen(
                         if (
                             content.continueReading == null &&
                             recent.isEmpty() &&
-                            content.recentAdded.isEmpty()
+                            content.recentAdded.isEmpty() && content.downloaded.isEmpty()
                         ) {
                             item {
                                 WarmPageEmptyState(
@@ -171,6 +171,18 @@ fun HomeScreen(
                                             onOpenBook = onOpenBook,
                                         )
                                     }
+                                }
+                            }
+                            if (content.downloaded.isNotEmpty()) {
+                                item {
+                                    HomeShelf(
+                                        title = stringResource(R.string.offline_downloaded),
+                                        listTag = "home-downloads-list",
+                                        books = content.downloaded,
+                                        repository = repository,
+                                        context = context,
+                                        onOpenBook = onOpenBook,
+                                    )
                                 }
                             }
                             if (content.recentAdded.isNotEmpty()) {

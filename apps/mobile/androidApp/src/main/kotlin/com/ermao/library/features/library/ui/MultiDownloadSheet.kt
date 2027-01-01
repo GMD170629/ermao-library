@@ -6,7 +6,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
@@ -42,6 +41,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalResources
 import com.ermao.library.shared.core.feedback.OperationFeedbackKind
+import com.ermao.library.ui.components.WarmPageSheetHeader
 import com.ermao.library.ui.components.WarmPageSnackbarHost
 import com.ermao.library.ui.components.showFeedback
 import kotlinx.coroutines.launch
@@ -59,7 +59,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import com.ermao.library.features.downloads.downloadManagementActionIcon
@@ -342,59 +341,44 @@ internal fun MultiDownloadSheet(
             }
         }
         Column(Modifier.fillMaxWidth().fillMaxHeight()) {
-            Row(
-                modifier = Modifier.fillMaxWidth()
-                    .heightIn(min = theme.components.controls.minimumTouchTarget + theme.spacing.one)
-                    .padding(horizontal = theme.spacing.one),
-                verticalAlignment = Alignment.CenterVertically,
+            WarmPageSheetHeader(
+                title = if (selectionMode) pluralStringResource(
+                    R.plurals.multi_download_selected_count, scopedSelectedIds.size, scopedSelectedIds.size,
+                ) else stringResource(R.string.book_download_title),
+                onClose = dismissSheet,
+                closeTag = "download-panel-close",
+                enabled = !isSubmitting,
             ) {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (selectionMode) {
-                        TextButton(
-                            onClick = { selectionMode = false; selectedIdsList = emptyList() },
-                            enabled = !isSubmitting,
-                            colors = ButtonDefaults.textButtonColors(contentColor = theme.colors.textSecondary),
-                            contentPadding = PaddingValues(horizontal = theme.spacing.one),
-                            modifier = Modifier.testTag("download-selection-cancel"),
-                        ) {
-                            Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                            Spacer(Modifier.size(theme.spacing.half))
-                            Text(stringResource(R.string.cancel_action))
-                        }
-                    } else {
-                        WarmPageIconAction(
-                            icon = Icons.Outlined.Close, label = stringResource(R.string.close_action),
-                            onClick = dismissSheet, enabled = !isSubmitting,
-                            modifier = Modifier.testTag("download-panel-close"),
-                        )
-                    }
+                if (!selectionMode) {
+                    WarmPageIconAction(
+                        icon = Icons.Outlined.Checklist,
+                        label = stringResource(R.string.download_selection_action),
+                        onClick = { selectionMode = true },
+                        enabled = !isSubmitting && selectableIds.isNotEmpty(),
+                        modifier = Modifier.testTag("download-selection-enter"),
+                    )
                 }
-                Text(
-                    if (selectionMode) pluralStringResource(R.plurals.multi_download_selected_count, scopedSelectedIds.size, scopedSelectedIds.size)
-                    else stringResource(R.string.book_download_title),
-                    style = theme.typography.sectionTitle, textAlign = TextAlign.Center, maxLines = 2,
-                    modifier = Modifier.weight(1.3f),
-                )
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            }
+            if (selectionMode) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(
+                        onClick = { selectionMode = false; selectedIdsList = emptyList() },
+                        enabled = !isSubmitting,
+                        modifier = Modifier.testTag("download-selection-cancel"),
+                    ) { Text(stringResource(R.string.cancel_action)) }
                     TextButton(
                         onClick = {
-                            if (selectionMode) {
-                                selectedIdsList = DownloadManagementPolicy.toggleSelection(
-                                    scopedSelectedIds, selectableIds, scopeManagement,
-                                ).sorted()
-                            } else selectionMode = true
+                            selectedIdsList = DownloadManagementPolicy.toggleSelection(
+                                scopedSelectedIds, selectableIds, scopeManagement,
+                            ).sorted()
                         },
-                        enabled = !isSubmitting && (selectionMode || selectableIds.isNotEmpty()),
-                        colors = ButtonDefaults.textButtonColors(contentColor = theme.colors.textSecondary),
-                        contentPadding = PaddingValues(horizontal = theme.spacing.one),
-                        modifier = Modifier.testTag(if (selectionMode) "download-selection-all" else "download-selection-enter"),
+                        enabled = !isSubmitting,
+                        modifier = Modifier.testTag("download-selection-all"),
                     ) {
-                        Icon(if (selectionMode) Icons.Outlined.SelectAll else Icons.Outlined.Checklist,
-                            contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                        Icon(Icons.Outlined.SelectAll, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
                         Spacer(Modifier.size(theme.spacing.half))
                         Text(stringResource(
-                            if (!selectionMode) R.string.download_selection_action
-                            else if (DownloadManagementPolicy.selectionMark(scopedSelectedIds, selectableIds, scopeManagement) == MultiDownloadSelectionMark.Selected)
+                            if (DownloadManagementPolicy.selectionMark(scopedSelectedIds, selectableIds, scopeManagement) == MultiDownloadSelectionMark.Selected)
                                 R.string.download_selection_clear_all else R.string.download_selection_select_all,
                         ))
                     }

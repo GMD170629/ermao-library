@@ -38,7 +38,7 @@ final class SharedManagedDownloadTransfer: ManagedDownloadTransferring {
         try await activate(context: context, repository: repository, changed: changed)
         guard activeConnection == context.connectionKey else { throw CancellationError() }
         guard let catalog, let gateway else { throw ManagedDownloadTransferError.invalidResponse }
-        return ReaderLaunchCoordinator(catalog: catalog, gateway: gateway)
+        return ReaderLaunchCoordinator(catalog: catalog, gateway: gateway, versions: OfflineServices.shared.library)
     }
 
     func download(context: ContentRequestContext, resourceID: String, repository: ManagedDownloadStore,
@@ -75,7 +75,7 @@ final class SharedManagedDownloadTransfer: ManagedDownloadTransferring {
     }
 }
 
-private final class IosDownloadCatalog: NSObject, DownloadCatalogRepository, @unchecked Sendable {
+final class IosDownloadCatalog: NSObject, DownloadCatalogRepository, @unchecked Sendable {
     private let context: ContentRequestContext
     private let repository: ManagedDownloadStore
     private let changed: @Sendable (ManagedDownloadRecord) async -> Void

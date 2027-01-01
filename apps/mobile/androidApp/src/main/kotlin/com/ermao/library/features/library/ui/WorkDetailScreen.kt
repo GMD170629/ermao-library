@@ -156,6 +156,7 @@ import com.ermao.library.shared.modules.library.BookContentsPage
 import com.ermao.library.shared.modules.library.BookDetailActionScope
 import com.ermao.library.shared.modules.library.BookDetailDownloadState
 import com.ermao.library.shared.modules.library.BookDetailDownloadSummary
+import com.ermao.library.shared.modules.offline.OfflineBookAvailability
 import com.ermao.library.shared.modules.library.BookDetailObjectKind
 import com.ermao.library.shared.modules.library.BookDetailPresentation
 import com.ermao.library.shared.modules.library.ContentRepository
@@ -173,6 +174,7 @@ import com.ermao.library.shared.modules.workmanagement.ManagementObject
 import com.ermao.library.shared.modules.workmanagement.ManagementTarget
 import com.ermao.library.shared.modules.workmanagement.domain.ManagedReadingStatus
 import com.ermao.library.ui.components.WarmPageActionMenu
+import com.ermao.library.ui.components.WarmPageActionSheet
 import com.ermao.library.ui.components.WarmPageChoice
 import com.ermao.library.ui.components.WarmSettingsCheckboxRow
 import com.ermao.library.ui.components.WarmSettingsRadioRow
@@ -183,12 +185,10 @@ import com.ermao.library.ui.components.WarmPageLoadingState
 import com.ermao.library.ui.components.WarmPageMenuAction
 import com.ermao.library.ui.components.WarmPageMenuItem
 import com.ermao.library.ui.components.WarmPageMenuOption
-import com.ermao.library.ui.components.WarmPageModalBottomSheet
 import com.ermao.library.ui.components.WarmPageNavigationAction
 import com.ermao.library.ui.components.WarmPagePrimaryAction
 import com.ermao.library.ui.components.WarmPageScaffold
 import com.ermao.library.ui.components.WarmPageSecondaryAction
-import com.ermao.library.ui.components.WarmPageSectionHeader
 import com.ermao.library.ui.components.WarmPageSegmentedControl
 import com.ermao.library.ui.components.WarmPageSingleChoiceMenu
 import com.ermao.library.shared.core.feedback.OperationFeedbackKind
@@ -230,6 +230,7 @@ fun WorkDetailScreen(
     onRetry: () -> Unit,
     onRefresh: () -> Unit = {},
     downloadRecordsByResource: Map<String, AndroidDownloadRecord> = emptyMap(),
+    availability: OfflineBookAvailability? = null,
     downloadFailuresByResource: Map<String, String> = emptyMap(),
     onDownloadResource: (String) -> Unit = {},
     onCancelDownload: (String) -> Unit = {},
@@ -455,6 +456,7 @@ fun WorkDetailScreen(
                     },
                     onOpenFacet = onOpenFacet,
                     downloadRecordsByResource = downloadRecordsByResource,
+                    availability = availability,
                     activeDownloadResourceIds = activeDownloadResourceIds,
                     onOpenSelectedResource = openResource,
                     onListen = onListen,
@@ -556,6 +558,7 @@ private fun WorkDetailBody(
     onToggleReadingStatus: () -> Unit,
     onOpenFacet: (LibraryScope, String) -> Unit,
     downloadRecordsByResource: Map<String, AndroidDownloadRecord>,
+    availability: OfflineBookAvailability?,
     activeDownloadResourceIds: Set<String>,
     onOpenSelectedResource: (ResourceContent) -> Unit,
     onListen: (ResourceContent) -> Unit,
@@ -659,6 +662,7 @@ private fun WorkDetailBody(
                 showBookActions = actionScope.includesBookActions,
                 selectedDownload = readingResource?.let { downloadRecordsByResource[it.id] },
                 bookDownloads = managedBookDownloads,
+                availability = availability,
                 activeDownloadResourceIds = activeDownloadResourceIds,
                 onOpenBookDownloads = onOpenMultiDownload,
                 onOpenShelfPicker = onOpenShelfPicker,
@@ -699,6 +703,7 @@ private fun WorkDetailBody(
                     bookId = content.book.id,
                     bookTitle = content.book.title,
                     resources = content.resources,
+                    availability = availability,
                     emptyImportMessage = workDetailEmptyImportMessage(content, state.isBookRoot),
                     sort = state.contentsSort,
                     loading = state.isSurfaceLoading,
@@ -759,6 +764,7 @@ private fun WorkDetailActionRow(
     showBookActions: Boolean,
     selectedDownload: AndroidDownloadRecord?,
     bookDownloads: BookDetailDownloadSummary?,
+    availability: OfflineBookAvailability?,
     activeDownloadResourceIds: Set<String>,
     onOpenBookDownloads: () -> Unit,
     onOpenShelfPicker: () -> Unit,
@@ -794,7 +800,16 @@ private fun WorkDetailActionRow(
             entryStatus == DownloadManagementStatus.Completed -> Icons.Outlined.CheckCircle
         else -> Icons.Outlined.Download
     }
-    val downloadLabel = if (showBookActions && bookDownloads?.downloadedResources ?: 0 > 0) {
+    val local = com.ermao.library.features.content.ui.LocalOfflineCatalog.current
+    val copyStatus = if (showBookActions) managementTarget?.bookId?.let { local.copies.book(it)?.status }
+        else selectedResource?.let { local.copies.resource(it.id) }
+    val downloadLabel = if (copyStatus == com.ermao.library.shared.modules.offline.OfflineCopyStatus.Outdated ||
+        copyStatus == com.ermao.library.shared.modules.offline.OfflineCopyStatus.Invalid
+    ) {
+        com.ermao.library.features.content.ui.offlineCopyLabel(copyStatus)
+    } else if (showBookActions && availability != null && availability.total > 1 && availability.downloaded > 0) {
+        stringResource(R.string.offline_count, availability.downloaded, availability.total)
+    } else if (showBookActions && bookDownloads?.downloadedResources ?: 0 > 0) {
         stringResource(R.string.work_book_download_count, bookDownloads?.downloadedResources ?: 0)
     } else {
         stringResource(
@@ -1403,6 +1418,7 @@ private fun WorkContentBrowser(
     bookTitle: String,
     page: BookContentsPage?,
     resources: List<ResourceContent>,
+    availability: OfflineBookAvailability?,
     emptyImportMessage: Int?,
     sort: BookContentSort,
     loading: Boolean,
@@ -1500,6 +1516,7 @@ private fun WorkContentBrowser(
                                     repository = repository,
                                     context = context,
                                     grid = true,
+                                    available = item.entry.resourceId?.let { availability?.contains(it) } == true,
                                     onBrowseChildren = { onOpenSourceNode(item.entry.sourceNodeId) },
                                     onOpen = {
                                         if (item.kind == WorkContentItemKind.SourceDirectory) {
@@ -1525,6 +1542,7 @@ private fun WorkContentBrowser(
                     repository = repository,
                     context = context,
                     grid = false,
+                    available = item.entry.resourceId?.let { availability?.contains(it) } == true,
                     onBrowseChildren = { onOpenSourceNode(item.entry.sourceNodeId) },
                     onOpen = {
                         if (item.kind == WorkContentItemKind.SourceDirectory) {
@@ -1576,12 +1594,22 @@ private fun WorkContentToolbarIconButton(
 }
 
 @Composable
+private fun DownloadedMark() {
+    val theme = WarmPageThemeValues
+    Icon(
+        Icons.Outlined.CheckCircle, stringResource(R.string.offline_downloaded),
+        Modifier.size(theme.components.settings.iconSize), tint = theme.colors.actionAccent,
+    )
+}
+
+@Composable
 private fun WorkContentEntryCard(
     bookId: String,
     item: WorkContentItemPresentation,
     repository: ContentRepository,
     context: ContentRequestContext,
     grid: Boolean,
+    available: Boolean,
     onBrowseChildren: () -> Unit,
     onOpen: () -> Unit,
     modifier: Modifier,
@@ -1634,6 +1662,7 @@ private fun WorkContentEntryCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (available) DownloadedMark()
                     if (item.kind == WorkContentItemKind.SourceDirectory) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowForward,
@@ -1685,6 +1714,7 @@ private fun WorkContentEntryCard(
                         )
                     }
                 }
+                if (available) DownloadedMark()
                 if (item.kind == WorkContentItemKind.ReadableResource) {
                     item.resource?.progressPercent?.let {
                         Text(detailProgressLabel(it), style = theme.typography.caption, color = theme.colors.textSecondary)
@@ -2586,24 +2616,18 @@ private fun ShelfPickerSheet(
     onSave: () -> Unit,
 ) {
     val theme = WarmPageThemeValues
-    WarmPageModalBottomSheet(
-        onDismissRequest = onDismiss,
-        canDismiss = { !state.isSavingShelves },
+    WarmPageActionSheet(
+        title = strings.title,
+        titleModifier = Modifier.testTag("work-shelf-picker-title"),
+        onDismiss = onDismiss,
+        dismissEnabled = !state.isSavingShelves,
+        contentInset = theme.components.page.compactGutter,
         modifier = Modifier.testTag("work-shelf-picker-sheet"),
     ) {
         Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(
-                    horizontal = theme.components.page.compactGutter,
-                    vertical = theme.spacing.two,
-                ),
+            Modifier.fillMaxWidth().padding(bottom = theme.spacing.one),
             verticalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf),
         ) {
-            WarmPageSectionHeader(
-                title = strings.title,
-                modifier = Modifier.testTag("work-shelf-picker-title"),
-            )
             when {
                 state.isLoadingShelves -> WarmPageLoadingState(
                     modifier = Modifier.fillMaxWidth(),

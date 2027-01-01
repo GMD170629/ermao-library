@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="reader_device_sync_short">Sync</string>
     <string name="reader_device_selection">Choose settings</string>
     <string name="reader_comfort_sync">Sync reading settings</string>
     <string name="reader_comfort_waiting">Saved on this device. Waiting to sync.</string>
@@ -41,7 +40,6 @@
     <string name="reader_comfort_zoom_in">Zoom in</string>
     <string name="reader_comfort_zoom_out">Zoom out</string>
     <string name="reader_comfort_reset_zoom">Reset zoom</string>
-    <string name="reader_comfort_back">Go back</string>
     <string name="reader_comfort_row">Row %1$d, column %2$d</string>
     <string name="reader_comfort_custom">Custom</string>
     <string name="reader_device_hint">Choose a device to see which settings you can copy.</string>
