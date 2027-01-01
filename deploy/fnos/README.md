@@ -61,7 +61,7 @@ http://192.168.1.10:3000/
 
 ### 统一网关
 
-第二个入口 `ermao-books.gateway` 在 `app/ui/config` 中注册，隐藏额外的桌面图标。经飞牛登录后，客户端使用实际的 fnOS 访问域名加 `/app/ermao-books` 作为服务根地址。不要附加独立端口，也不要把 FN ID 导航页当作 API 根地址。
+桌面和应用入口设置只显示「二毛图书」。`app/ui/config` 中的 `ermao-books.gateway` 仅用于注册网关，通过 `noDisplay: true` 隐藏桌面图标，通过 `control.accessPerm: hidden` 隐藏入口设置，不注册文件打开方式。经飞牛登录后，客户端使用实际的 fnOS 访问域名加 `/app/ermao-books` 作为服务根地址。不要附加独立端口，也不要把 FN ID 导航页当作 API 根地址。
 
 | 使用场景 | 地址示例 |
 | --- | --- |
