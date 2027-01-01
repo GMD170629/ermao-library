@@ -15,13 +15,14 @@ import com.ermao.library.features.library.application.LibraryViewModel
 import com.ermao.library.features.library.ui.LibraryResults
 import com.ermao.library.shared.modules.library.ContentRepository
 import com.ermao.library.shared.modules.library.ContentRequestContext
+import com.ermao.library.shared.modules.library.LibraryViewMode
 import com.ermao.library.ui.components.WarmPageSearchField
 import com.ermao.library.ui.theme.WarmPageThemeValues
 
 @Composable
 fun LibraryBookPicker(
     repository: ContentRepository, context: ContentRequestContext,
-    onUnauthorized: () -> Unit, onSelect: (String) -> Unit,
+    onUnauthorized: () -> Unit, enabled: Boolean, onSelect: (String) -> Unit,
 ) {
     val model: LibraryViewModel = viewModel(
         key = "book-picker-${context.namespace}",
@@ -33,10 +34,12 @@ fun LibraryBookPicker(
             value = state.current.query, placeholder = stringResource(R.string.library_search_works_placeholder),
             onValueChange = model::updateQuery, onClear = model::clearQuery,
             clearLabel = stringResource(R.string.clear_action),
+            enabled = enabled,
             modifier = Modifier.padding(horizontal = WarmPageThemeValues.components.page.compactGutter),
         )
         LibraryResults(
             state = state, repository = repository, context = context,
+            viewMode = LibraryViewMode.List, enabled = enabled,
             onOpenWork = onSelect, onOpenFacet = { _, _ -> }, onClearQuery = model::clearQuery,
             onRetry = model::retry, onLoadNextPage = model::loadNextPage,
             onScrollAnchorChanged = model::updateScrollAnchor,

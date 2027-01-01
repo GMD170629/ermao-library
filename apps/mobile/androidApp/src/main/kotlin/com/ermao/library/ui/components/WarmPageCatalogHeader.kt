@@ -58,6 +58,7 @@ fun <T> WarmPageCatalogHeader(
             modifier = searchModifier.padding(horizontal = theme.components.page.compactGutter)
                 .focusProperties { if (tabs.isNotEmpty()) down = activeTab },
         )
+        if (tabs.isEmpty()) return@Column
         PrimaryScrollableTabRow(
             selectedTabIndex = selectedIndex,
             indicator = {

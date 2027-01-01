@@ -17,6 +17,7 @@ import androidx.compose.foundation.progressSemantics
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
@@ -88,9 +89,13 @@ fun HomeScreen(
     WarmPageScaffold(
         role = WarmPageTopBarRole.Root,
         title = stringResource(R.string.app_name),
-        actions = if (offline) {
-            listOf(WarmPageTopBarAction(Icons.Outlined.CloudOff, stringResource(R.string.offline_reconnect), onClick = onRefresh))
-        } else emptyList(),
+        actions = listOf(
+            WarmPageTopBarAction(
+                icon = if (offline) Icons.Outlined.CloudOff else Icons.Outlined.Refresh,
+                label = stringResource(if (offline) R.string.offline_reconnect else R.string.home_refresh),
+                onClick = onRefresh,
+            ),
+        ),
         topBarContainerColor = if (!state.isLoading && state.content?.continueReading != null) bookPaperColor() else null,
         titleMark = { BrandImage(Modifier.size(theme.components.page.brandMarkSize)) },
         modifier = modifier.testTag("tab-home"),

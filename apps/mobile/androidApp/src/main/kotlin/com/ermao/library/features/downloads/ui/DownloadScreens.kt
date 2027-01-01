@@ -15,6 +15,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -76,6 +77,15 @@ fun DownloadCenterScreen(
         onBack = onBack.takeIf { showBackNavigation },
         navigationContentDescription = stringResource(R.string.navigate_back),
         modifier = modifier.testTag("downloads-center"),
+        actions = {
+            if (!state.isLoading && state.errorCode == null) {
+                if (onOpenStorage != null) WarmPageToolbarIcon(
+                    Icons.Outlined.Storage, stringResource(R.string.offline_storage_title), onOpenStorage,
+                    modifier = Modifier.testTag("downloads-storage"),
+                )
+                if (onSetDownloadMode != null) AutoDownloadButton(downloadMode, onSetDownloadMode)
+            }
+        },
     ) { padding ->
         when {
             state.isLoading -> DownloadLoading(Modifier.padding(padding))
@@ -87,29 +97,12 @@ fun DownloadCenterScreen(
                     onClear = onClearQuery, clearLabel = stringResource(R.string.clear_action),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = theme.components.page.compactGutter).testTag("downloads-search"),
                 )
-                Row(
-                    modifier = Modifier.padding(horizontal = theme.components.page.compactGutter, vertical = theme.spacing.oneAndHalf),
-                    horizontalArrangement = Arrangement.spacedBy(theme.spacing.one),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        Modifier.weight(1f).testTag("downloads-storage").then(
-                            if (onOpenStorage == null) Modifier else Modifier.clickable(onClick = onOpenStorage, role = Role.Button)
-                                .heightIn(min = theme.components.controls.minimumTouchTarget)
-                        ),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(theme.spacing.one),
-                    ) {
-                        Icon(Icons.Outlined.Storage, null, Modifier.size(theme.components.settings.iconSize), tint = theme.colors.textSecondary)
-                        Text(
-                            if (onOpenStorage == null) stringResource(R.string.downloads_used_space, downloadBytes(state.totalCompletedBytes))
-                            else stringResource(R.string.offline_storage_title),
-                            style = theme.typography.label, color = theme.colors.textSecondary,
-                        )
-                        if (onOpenStorage != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = theme.colors.textSecondary)
-                    }
-                    if (onSetDownloadMode != null) AutoDownloadButton(downloadMode, onSetDownloadMode)
-                }
+                if (onOpenStorage == null) Text(
+                    stringResource(R.string.downloads_used_space, downloadBytes(state.totalCompletedBytes)),
+                    modifier = Modifier.testTag("downloads-storage")
+                        .padding(horizontal = theme.components.page.compactGutter, vertical = theme.spacing.oneAndHalf),
+                    style = theme.typography.label, color = theme.colors.textSecondary,
+                )
                 LazyColumn(
                     modifier = Modifier.weight(1f).testTag("settings-page-scroll"),
                     contentPadding = PaddingValues(bottom = theme.components.page.contentBottomInset),
@@ -136,14 +129,12 @@ fun DownloadCenterScreen(
 
 @Composable
 private fun AutoDownloadButton(mode: OfflineDownloadMode, setMode: suspend (OfflineDownloadMode) -> Unit) {
-    val theme = WarmPageThemeValues
     val scope = rememberCoroutineScope()
     var visible by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    TextButton(onClick = { visible = true; failed = false }) {
-        Text(stringResource(R.string.download_settings), style = theme.typography.label)
-    }
+    WarmPageToolbarIcon(Icons.Outlined.Settings, stringResource(R.string.download_settings),
+        onClick = { visible = true; failed = false })
     if (visible) WarmPageActionSheet(
         title = stringResource(R.string.download_settings),
         onDismiss = { visible = false },

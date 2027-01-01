@@ -471,8 +471,8 @@ class ReaderCbzInstrumentedTest {
             compose.onNodeWithContentDescription(add).assertDoesNotExist()
             compose.onNodeWithContentDescription(remove).assertDoesNotExist()
             compose.onNodeWithTag("reader-notes").assertIsDisplayed().performClick()
-            compose.onNodeWithText(context.getString(R.string.reader_add_current_location)).performClick()
-            compose.onNodeWithText(context.getString(R.string.reader_remove_current_location)).assertIsDisplayed()
+            compose.onNodeWithContentDescription(context.getString(R.string.reader_add_current_location)).performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.reader_remove_current_location)).assertIsDisplayed()
             val pageBookmark = compose.onNodeWithText(page, substring = true)
             pageBookmark.assertIsDisplayed().assertIsSelected()
             compose.onNodeWithContentDescription(context.getString(R.string.reader_bookmark_remove)).performClick()
@@ -498,7 +498,7 @@ class ReaderCbzInstrumentedTest {
             waitForPage(scenario, 0)
             scenario.onActivity { it.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_G)) }
             val input = compose.onNodeWithTag("comic-page-number")
-            val jump = compose.onNodeWithText(context.getString(R.string.reader_comic_jump))
+            val jump = compose.onNodeWithContentDescription(context.getString(R.string.reader_comic_jump))
             input.performTextReplacement("45")
             jump.performClick()
             compose.onNodeWithText(context.getString(R.string.reader_comic_jump_error, 42)).assertIsDisplayed()
@@ -516,7 +516,7 @@ class ReaderCbzInstrumentedTest {
             showControls(scenario)
             compose.onNodeWithContentDescription(context.getString(R.string.reader_comic_tools)).performClick()
             compose.onNodeWithTag("comic-page-number").assertDoesNotExist()
-            compose.onNodeWithText(context.getString(R.string.reader_comic_jump)).assertDoesNotExist()
+            compose.onNodeWithContentDescription(context.getString(R.string.reader_comic_jump)).assertDoesNotExist()
             compose.onNodeWithText(context.getString(R.string.reader_comic_text)).assertIsDisplayed()
             for (removed in listOf("逐格阅读", "框选局部画面", "Panel view", "Select an area")) {
                 compose.onNodeWithText(removed).assertDoesNotExist()

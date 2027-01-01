@@ -51,6 +51,7 @@ import com.ermao.library.bootstrap.SetupFormState
 import com.ermao.library.features.servers.PrimaryActionButton
 import com.ermao.library.shared.modules.servers.domain.ServerProfile
 import com.ermao.library.ui.theme.WarmPageThemeValues
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,9 +77,7 @@ fun SetupScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.setup_title)) },
                 navigationIcon = {
-                    IconButton(onClick = onSwitchServer, enabled = !isSubmitting) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.navigate_back))
-                    }
+                    WarmPageToolbarIcon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.navigate_back), onSwitchServer, enabled = !isSubmitting)
                 },
             )
         },

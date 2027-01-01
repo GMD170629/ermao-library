@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -63,6 +62,7 @@ import com.ermao.library.shared.modules.reader.ReaderTocEntry
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 
 private fun ReaderDirectory.title() = when (this) {
     ReaderDirectory.Chapters -> R.string.reader_toc_chapters
@@ -137,8 +137,8 @@ internal fun ReaderTextContents(
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (navigation != null && options.size > 1) {
-                ReaderPanelTool(section.title(), settingIcon(section.name),
-                    Modifier.widthIn(max = 132.dp).testTag("reader-directory"), expand = true) { menu = true }
+                WarmPageToolbarIcon(settingIcon(section.name), stringResource(section.title()),
+                    onClick = { menu = true }, modifier = Modifier.testTag("reader-directory"))
                 if (menu) ReaderActionSheet(stringResource(R.string.reader_toc_directory),
                     { menu = false }) {
                     ReaderSettingGroup(Modifier.verticalScroll(rememberScrollState())) {
@@ -166,20 +166,22 @@ internal fun ReaderTextContents(
                 }
                 if (outline.branches.isNotEmpty() && query.isEmpty()) {
                     val collapsed = folded.size == outline.branches.size
-                    ReaderPanelIconButton(
-                        stringResource(if (collapsed) R.string.reader_toc_expand_all else R.string.reader_toc_collapse_all),
+                    WarmPageToolbarIcon(
                         if (collapsed) Icons.Filled.UnfoldMore else Icons.Filled.UnfoldLess,
-                    ) { folded = if (collapsed) emptySet() else outline.branches.toSet() }
+                        stringResource(if (collapsed) R.string.reader_toc_expand_all else R.string.reader_toc_collapse_all),
+                        onClick = { folded = if (collapsed) emptySet() else outline.branches.toSet() },
+                    )
                 }
-                if (current >= 0) ReaderPanelIconButton(
-                    stringResource(R.string.reader_toc_current), Icons.Filled.MyLocation,
-                ) {
-                    focus.clearFocus()
-                    folded = folded - outline.ancestors(current).toSet()
-                    query = ""
-                    positioned = false
-                    request++
-                }
+                if (current >= 0) WarmPageToolbarIcon(
+                    Icons.Filled.MyLocation, stringResource(R.string.reader_toc_current),
+                    onClick = {
+                        focus.clearFocus()
+                        folded = folded - outline.ancestors(current).toSet()
+                        query = ""
+                        positioned = false
+                        request++
+                    },
+                )
             }
         }
         if (volumeSection) {

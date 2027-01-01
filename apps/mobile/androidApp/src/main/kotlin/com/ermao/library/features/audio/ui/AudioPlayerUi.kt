@@ -106,6 +106,7 @@ import com.ermao.library.shared.modules.library.ContentRequestContext
 import com.ermao.library.ui.components.WarmPageActionSheet
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import com.ermao.library.ui.components.useDarkSystemBarForeground
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 import java.text.DateFormat
 import java.text.NumberFormat
 import java.util.Date
@@ -308,23 +309,12 @@ fun AudioNowPlayingScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(
-                        onClick = onClose,
-                        modifier = Modifier.size(theme.components.controls.minimumTouchTarget),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.ExpandMore,
-                            contentDescription = stringResource(R.string.audio_collapse),
-                            tint = theme.colors.textPrimary,
-                        )
-                    }
+                    WarmPageToolbarIcon(Icons.Filled.ExpandMore, stringResource(R.string.audio_collapse), onClose)
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = theme.colors.surfaceRaised,
                     scrolledContainerColor = theme.colors.surfaceRaised,
                     titleContentColor = theme.colors.textPrimary,
-                    navigationIconContentColor = theme.colors.textPrimary,
-                    actionIconContentColor = theme.colors.textPrimary,
                 ),
             )
         },
@@ -666,7 +656,7 @@ fun AudioNowPlayingScreen(
                                     style = theme.typography.body,
                                     color = theme.colors.textPrimary,
                                 )
-                                IconButton(onClick = runtime::dismissRemoteProgressNotice) {
+                                IconButton(onClick = { runtime.dismissRemoteProgressNotice(notice) }) {
                                     Icon(Icons.Filled.Close, stringResource(R.string.reader_resume_dismiss))
                                 }
                             }
@@ -677,7 +667,7 @@ fun AudioNowPlayingScreen(
                                     style = theme.typography.caption,
                                 )
                             }
-                            OutlinedButton(onClick = runtime::goToRemoteProgress) {
+                            OutlinedButton(onClick = { runtime.goToRemoteProgress(notice) }) {
                                 Icon(Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
                                 Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                                 Text(stringResource(R.string.reader_resume_return))

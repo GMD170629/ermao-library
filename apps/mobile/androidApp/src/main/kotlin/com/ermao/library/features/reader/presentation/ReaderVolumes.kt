@@ -55,6 +55,7 @@ import java.text.NumberFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 
 internal class ReaderVolumes(
     val currentId: String,
@@ -190,11 +191,13 @@ internal fun ReaderVolumeListPanel(
     val total = list.percent(volumes.currentId, currentPercent)
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            ReaderPanelTool(R.string.reader_toc_previous, Icons.AutoMirrored.Filled.ArrowBack, Modifier.weight(1f),
-                enabled = volumes.previous != null && !volumes.switching) { volumes.previous?.let { volumes.select(it.id) } }
+            WarmPageToolbarIcon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.reader_toc_previous),
+                onClick = { volumes.previous?.let { volumes.select(it.id) } },
+                enabled = volumes.previous != null && !volumes.switching)
             Text(stringResource(R.string.reader_toc_work) + " " + volumeProgress(total), style = theme.typography.caption, color = colors.textSecondary)
-            ReaderPanelTool(R.string.reader_toc_next, Icons.AutoMirrored.Filled.ArrowForward, Modifier.weight(1f),
-                enabled = volumes.next != null && !volumes.switching) { volumes.next?.let { volumes.select(it.id) } }
+            WarmPageToolbarIcon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.reader_toc_next),
+                onClick = { volumes.next?.let { volumes.select(it.id) } },
+                enabled = volumes.next != null && !volumes.switching)
         }
         LazyColumn(Modifier.fillMaxWidth().weight(1f), state = state) {
             list.entries.forEachIndexed { index, volume ->

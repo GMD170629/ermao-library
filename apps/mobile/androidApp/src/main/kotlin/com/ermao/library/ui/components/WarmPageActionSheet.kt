@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -121,9 +120,10 @@ internal fun WarmPageSheetHeader(
             fontSize = GeneratedDesignTokens.ReaderControls.SettingTitleSize.sp,
             textAlign = TextAlign.Center,
         )
-        IconButton(onClose, Modifier.align(Alignment.CenterEnd).size(slot).testTag(closeTag), enabled = enabled) {
-            Icon(Icons.Default.Close, closeLabel, Modifier.size(GeneratedDesignTokens.ReaderControls.SettingIconSize.dp))
-        }
+        WarmPageToolbarIcon(
+            Icons.Default.Close, closeLabel, onClose,
+            modifier = Modifier.align(Alignment.CenterEnd).testTag(closeTag), enabled = enabled,
+        )
     }
     HorizontalDivider(color = theme.colors.divider)
 }

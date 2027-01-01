@@ -4,15 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,9 +31,12 @@ import com.ermao.library.ui.components.WarmSettingsDivider
 import com.ermao.library.ui.components.WarmSettingsGroup
 import com.ermao.library.ui.components.WarmSettingsSwitchRow
 import com.ermao.library.ui.components.WarmSettingsValueRow
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 
 @Composable
 internal fun ShelfOfflineAction(id: String, context: ContentRequestContext) {
@@ -61,17 +61,14 @@ internal fun ShelfOfflineAction(id: String, context: ContentRequestContext) {
     }
     val info = summary ?: return
     val title = stringResource(R.string.offline_shelf_title)
-    TextButton(
+    val progress = stringResource(R.string.offline_shelf_progress, info.downloaded, info.total)
+    WarmPageToolbarIcon(
+        icon = if (info.enabled) Icons.Outlined.Sync else Icons.Outlined.Download,
+        label = title,
         onClick = { visible = true; notice = null },
-        modifier = Modifier.padding(horizontal = theme.spacing.one).testTag("shelf-offline"),
-    ) {
-        Icon(if (info.enabled) Icons.Outlined.Sync else Icons.Outlined.Download, null, Modifier.size(theme.spacing.two))
-        Text(
-            if (info.enabled || info.downloaded > 0) "$title · ${info.downloaded}/${info.total}" else title,
-            modifier = Modifier.padding(start = theme.spacing.half), style = theme.typography.label,
-            color = theme.colors.actionAccent,
-        )
-    }
+        modifier = Modifier.padding(horizontal = theme.spacing.one).testTag("shelf-offline")
+            .semantics { stateDescription = progress },
+    )
     fun submit(keep: Boolean?) {
         if (saving) return
         saving = true
@@ -97,7 +94,7 @@ internal fun ShelfOfflineAction(id: String, context: ContentRequestContext) {
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(theme.spacing.oneAndHalf),
         ) {
-            Text(stringResource(R.string.offline_shelf_progress, info.downloaded, info.total), style = theme.typography.headline)
+            Text(progress, style = theme.typography.headline)
             WarmSettingsGroup {
                 WarmSettingsSwitchRow(
                     label = stringResource(R.string.offline_shelf_keep), checked = info.enabled,

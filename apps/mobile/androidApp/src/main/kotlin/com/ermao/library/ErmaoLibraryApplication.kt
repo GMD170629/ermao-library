@@ -21,6 +21,7 @@ import com.ermao.library.shared.modules.personalsettings.PersonalSettingsReposit
 import com.ermao.library.features.downloads.infrastructure.AndroidDownloadCatalog
 import com.ermao.library.features.downloads.infrastructure.AtomicDownloadFileSink
 import com.ermao.library.features.downloads.infrastructure.SharedDownloadCatalogAdapter
+import com.ermao.library.features.me.platform.AndroidAvatarCache
 import com.ermao.library.shared.modules.downloads.DownloadCatalogRepository
 import com.ermao.library.application.ReaderProgressPresentationCenter
 import com.ermao.library.shared.modules.workmanagement.application.WorkManagementRepository
@@ -61,6 +62,14 @@ class ErmaoLibraryApplication : Application() {
     private var downloadsInstance: com.ermao.library.features.downloads.AccountDownloads? = null
     private var downloadsObservation: com.ermao.library.shared.modules.auth.Observation? = null
     private val lifecycleHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private var avatarCache: AndroidAvatarCache? = null
+
+    internal fun accountAvatar(namespace: PrivateDataNamespace): AndroidAvatarCache {
+        avatarCache?.takeIf { it.namespace == namespace }?.let { return it }
+        avatarCache?.invalidate()
+        return AndroidAvatarCache(cacheDir, namespace).also { avatarCache = it }
+    }
 
     fun accountDownloads(session: com.ermao.library.shared.modules.auth.domain.AppSession.Authenticated):
         com.ermao.library.features.downloads.AccountDownloads {
@@ -171,6 +180,10 @@ class ErmaoLibraryApplication : Application() {
         downloadsObservation = mobileRuntime.observeSession {
             lifecycleHandler.post {
                 val current = mobileRuntime.currentSession as? com.ermao.library.shared.modules.auth.domain.AppSession.Authenticated
+                if (avatarCache?.namespace != current?.identity?.namespace) {
+                    avatarCache?.invalidate()
+                    avatarCache = null
+                }
                 if (current == null) {
                     offlineLibrary.detach()
                 } else {

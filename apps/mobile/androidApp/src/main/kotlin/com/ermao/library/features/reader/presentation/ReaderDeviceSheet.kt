@@ -40,6 +40,7 @@ import com.ermao.library.shared.modules.reader.ReaderPreferenceFields
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import java.text.DateFormat
 import java.util.Date
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 
 @Composable
 internal fun ReaderDeviceSheet(
@@ -76,12 +77,15 @@ internal fun ReaderDeviceSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.reader_device_source), Modifier.weight(1f),
                     style = WarmPageThemeValues.typography.label, color = colors.textSecondary)
-                ReaderPanelTool(if (failed) R.string.reader_comfort_retry else R.string.reader_device_refresh,
-                    Icons.Outlined.Refresh, enabled = failed || devices != null) {
-                    failed = false
-                    devices = null
-                    retry++
-                }
+                WarmPageToolbarIcon(
+                    Icons.Outlined.Refresh, stringResource(if (failed) R.string.reader_comfort_retry else R.string.reader_device_refresh),
+                    enabled = failed || devices != null,
+                    onClick = {
+                        failed = false
+                        devices = null
+                        retry++
+                    },
+                )
             }
             if (devices.isNullOrEmpty()) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -118,11 +122,15 @@ internal fun ReaderDeviceSheet(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(stringResource(R.string.reader_device_selected, selected.size), Modifier.weight(1f),
                                 style = WarmPageThemeValues.typography.label, color = colors.textSecondary)
-                            ReaderPanelTool(if (all) R.string.reader_device_none else R.string.reader_device_all,
-                                if (all) Icons.Outlined.Deselect else Icons.Outlined.SelectAll, enabled = !applying) {
-                                failed = false
-                                selected = if (all) emptySet() else deviceCategories.keys
-                            }
+                            WarmPageToolbarIcon(
+                                if (all) Icons.Outlined.Deselect else Icons.Outlined.SelectAll,
+                                stringResource(if (all) R.string.reader_device_none else R.string.reader_device_all),
+                                enabled = !applying,
+                                onClick = {
+                                    failed = false
+                                    selected = if (all) emptySet() else deviceCategories.keys
+                                },
+                            )
                         }
                         ReaderSettingGroup {
                             deviceCategories.entries.forEachIndexed { index, (id, label) ->

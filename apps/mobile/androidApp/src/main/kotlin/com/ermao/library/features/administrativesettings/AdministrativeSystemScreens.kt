@@ -60,6 +60,7 @@ import com.ermao.library.ui.components.WarmSettingsGroup
 import com.ermao.library.ui.components.WarmSettingsIcons
 import com.ermao.library.ui.components.WarmSettingsInlineMessage
 import com.ermao.library.ui.components.WarmSettingsNavigationRow
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -225,7 +226,7 @@ fun LogsScreen(
     AdministrativePage(
         AdministrativeCopy.SystemLogs, locale, onBack, modifier,
         toolbarActions = {
-            com.ermao.library.ui.components.WarmPageIconAction(
+            WarmPageToolbarIcon(
                 icon = Icons.Outlined.Settings,
                 label = AdministrativeCopy.ManageLogRetention.text(locale),
                 onClick = { manageOpen = true },

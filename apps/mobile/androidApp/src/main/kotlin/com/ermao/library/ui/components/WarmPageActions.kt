@@ -1,11 +1,18 @@
 package com.ermao.library.ui.components
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -15,16 +22,48 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import com.ermao.library.ui.theme.WarmPageSpacing
 import com.ermao.library.ui.theme.WarmPageThemeValues
+
+/** Draw feedback on the visible control, even when a larger parent handles input. */
+@Composable
+internal fun Modifier.controlFeedback(shape: Shape, interactions: InteractionSource): Modifier =
+    clip(shape).indication(interactions, LocalIndication.current)
+
+@Composable
+internal fun WarmPageInsetAction(
+    onClick: () -> Unit,
+    shape: Shape,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding,
+    content: @Composable (feedback: Modifier) -> Unit,
+) {
+    val interactions = remember { MutableInteractionSource() }
+    Box(
+        modifier.sizeIn(minWidth = ButtonDefaults.MinWidth, minHeight = WarmPageThemeValues.components.controls.minimumTouchTarget)
+            .clickable(
+                interactionSource = interactions, indication = null,
+                enabled = enabled, role = Role.Button, onClick = onClick,
+            )
+            .padding(contentPadding),
+        contentAlignment = Alignment.Center,
+    ) {
+        content(Modifier.controlFeedback(shape, interactions))
+    }
+}
 
 @Composable
 fun WarmPagePrimaryAction(

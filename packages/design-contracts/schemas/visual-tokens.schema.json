@@ -42,8 +42,9 @@
         "colors": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["actionAccent", "accentSoft", "textSecondary", "divider"],
+          "required": ["toolbarIcon", "actionAccent", "accentSoft", "textSecondary", "divider"],
           "properties": {
+            "toolbarIcon": { "$ref": "#/$defs/hexColor" },
             "actionAccent": { "$ref": "#/$defs/hexColor" },
             "accentSoft": { "$ref": "#/$defs/hexColor" },
             "textSecondary": { "$ref": "#/$defs/hexColor" },

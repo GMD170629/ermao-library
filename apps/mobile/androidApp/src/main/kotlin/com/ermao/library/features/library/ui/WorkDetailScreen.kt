@@ -1,10 +1,8 @@
 package com.ermao.library.features.library.ui
 
 import android.text.Html
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -180,7 +178,6 @@ import com.ermao.library.ui.components.WarmSettingsCheckboxRow
 import com.ermao.library.ui.components.WarmSettingsRadioRow
 import com.ermao.library.ui.components.WarmPageEmptyState
 import com.ermao.library.ui.components.WarmPageErrorState
-import com.ermao.library.ui.components.WarmPageIconAction
 import com.ermao.library.ui.components.WarmPageLoadingState
 import com.ermao.library.ui.components.WarmPageMenuAction
 import com.ermao.library.ui.components.WarmPageMenuItem
@@ -197,6 +194,7 @@ import com.ermao.library.ui.components.showFeedback
 import com.ermao.library.ui.components.WarmPageSnackbarHost
 import com.ermao.library.ui.components.WarmPageTopBarRole
 import com.ermao.library.ui.components.warmPageActionHorizontalPadding
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -1444,11 +1442,11 @@ private fun WorkContentBrowser(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box {
-                WorkContentToolbarIconButton(
+                WarmPageToolbarIcon(
                     icon = Icons.AutoMirrored.Outlined.Sort,
                     label = stringResource(R.string.work_contents_sort),
                     onClick = { sortMenuExpanded = true },
-                    testTag = "work-contents-sort",
+                    modifier = Modifier.testTag("work-contents-sort"),
                 )
                 WarmPageSingleChoiceMenu(
                     title = stringResource(R.string.work_contents_sort),
@@ -1464,13 +1462,13 @@ private fun WorkContentBrowser(
                     onDismiss = { sortMenuExpanded = false },
                 )
             }
-            WorkContentToolbarIconButton(
+            WarmPageToolbarIcon(
                 icon = if (gridLayout) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
                 label = stringResource(
                     if (gridLayout) R.string.work_contents_list else R.string.work_contents_grid,
                 ),
                 onClick = { gridLayout = !gridLayout },
-                testTag = "work-contents-view-toggle",
+                modifier = Modifier.testTag("work-contents-view-toggle"),
             )
         }
         when {
@@ -1557,38 +1555,6 @@ private fun WorkContentBrowser(
         }
         page?.takeIf { it.totalPages > 1 }?.let { contents ->
             PaginationRow(contents.page, contents.totalPages, loading, onSelectPage)
-        }
-    }
-}
-
-@Composable
-private fun WorkContentToolbarIconButton(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    testTag: String,
-) {
-    val theme = WarmPageThemeValues
-    Surface(
-        onClick = onClick,
-        modifier = Modifier
-            .size(theme.components.controls.minimumTouchTarget)
-            .testTag(testTag),
-        shape = RoundedCornerShape(theme.radii.control),
-        color = theme.colors.surface,
-        contentColor = theme.colors.textSecondary,
-        border = BorderStroke(theme.components.dividerThickness, theme.colors.divider),
-    ) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = theme.colors.textSecondary,
-                modifier = Modifier.size(theme.components.controls.iconSize),
-            )
         }
     }
 }
@@ -2448,14 +2414,14 @@ internal fun DirectoryControlMenu(
                 hasLeadingSlot = true,
                 onClick = { close(); onDownload() }, modifier = Modifier.testTag("work-directory-download"))
         }) { open ->
-            WarmPageIconAction(icon = Icons.Outlined.MoreVert, label = stringResource(R.string.work_quick_more),
+            WarmPageToolbarIcon(icon = Icons.Outlined.MoreVert, label = stringResource(R.string.work_quick_more),
                 onClick = open, modifier = Modifier.testTag("work-directory-more"))
         }
         return
     }
     var expanded by remember { mutableStateOf(false) }
     Box {
-        WarmPageIconAction(
+        WarmPageToolbarIcon(
             icon = Icons.Outlined.MoreVert,
             label = stringResource(R.string.work_quick_more),
             onClick = { expanded = true },

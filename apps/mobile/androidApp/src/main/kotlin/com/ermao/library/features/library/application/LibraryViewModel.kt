@@ -92,24 +92,16 @@ class LibraryViewModel(
     }
 
     fun selectScope(scope: LibraryScope) {
-        if (scope == mutableUiState.value.selectedScope) return
-        discoveryRuntime.selectScope(scope.toDiscoveryScope())
-        mutableUiState.update { state ->
-            val target = state.scopes.getValue(scope)
-            state.copy(
-                selectedScope = scope,
-                scopes = state.scopes + (
-                    scope to if (target.loadedPage == 0) {
-                        target.copy(
-                            isLoading = true,
-                            errorCode = null,
-                            paginationErrorCode = null,
-                        )
-                    } else target
-                ),
-            )
+        val previous = mutableUiState.value.selectedScope
+        if (scope == previous) return
+        if (searchJob?.isActive == true) {
+            searchJob?.cancel()
+            loadScope(previous, reset = true)
         }
-        loadScope(scope, reset = true)
+        discoveryRuntime.selectScope(scope.toDiscoveryScope())
+        mutableUiState.update { it.copy(selectedScope = scope) }
+        val target = mutableUiState.value.current
+        if (target.loadedPage == 0) loadScope(scope, reset = true)
     }
 
     fun updateQuery(value: String) {

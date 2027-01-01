@@ -2,13 +2,9 @@ package com.ermao.library.ui.components
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -84,22 +80,10 @@ fun WarmPageSearchField(
                 style = theme.typography.callout,
             )
         },
-        leadingIcon = {
-            Icon(
-                imageVector = Icons.Outlined.Search,
-                contentDescription = null,
-                modifier = Modifier.size(theme.components.controls.iconSize),
-            )
-        },
+        leadingIcon = { WarmPageSearchIcon() },
         trailingIcon = if (value.isNotEmpty()) {
             {
-                IconButton(onClick = onClear, enabled = enabled) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = clearLabel,
-                        modifier = Modifier.size(theme.components.controls.iconSize),
-                    )
-                }
+                WarmPageToolbarIcon(Icons.Filled.Close, clearLabel, onClear, enabled = enabled)
             }
         } else {
             null

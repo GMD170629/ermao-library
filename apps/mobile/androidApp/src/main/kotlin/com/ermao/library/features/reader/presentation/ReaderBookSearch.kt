@@ -29,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.History
@@ -37,7 +36,6 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -75,6 +73,8 @@ import com.ermao.library.features.reader.application.ReaderSearchPhase
 import com.ermao.library.features.reader.application.ReaderTextTools
 import com.ermao.library.features.reader.application.ReaderPdfTextTools
 import com.ermao.library.ui.components.WarmPageSnackbarHost
+import com.ermao.library.ui.components.WarmPageToolbarIcon
+import com.ermao.library.ui.components.WarmPageSearchIcon
 import com.ermao.library.ui.theme.LocalReaderEInk
 import com.ermao.library.ui.theme.WarmPageThemeValues
 
@@ -115,16 +115,16 @@ internal fun ReaderFindField(
                         .then(stroke))
                     Row(Modifier.fillMaxWidth().heightIn(min = READER_ANDROID_TOUCH_TARGET)
                         .padding(start = theme.spacing.oneAndHalf), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Search, null, Modifier.size(Metrics.SettingIconSize.dp), tint = colors.textSecondary)
+                        WarmPageSearchIcon()
                         Box(Modifier.weight(1f).padding(horizontal = theme.spacing.one, vertical = theme.spacing.one),
                             contentAlignment = Alignment.CenterStart) {
                             if (query.isEmpty()) Text(stringResource(hint), maxLines = 1,
                                 style = theme.typography.callout, overflow = TextOverflow.Ellipsis, color = colors.textSecondary)
                             field()
                         }
-                        if (query.isNotEmpty()) ReaderPanelIconButton(stringResource(clearLabel), Icons.Outlined.Close) {
-                            onChange("")
-                        }
+                        if (query.isNotEmpty()) WarmPageToolbarIcon(
+                            Icons.Outlined.Close, stringResource(clearLabel), onClick = { onChange("") },
+                        )
                         trailingAction?.invoke()
                     }
                 }
@@ -139,12 +139,12 @@ internal fun ReaderFindField(
         placeholder = {
             Text(stringResource(hint), maxLines = 1, overflow = TextOverflow.Ellipsis, style = theme.typography.callout)
         },
-        leadingIcon = { Icon(Icons.Default.Search, null, tint = theme.colors.textSecondary) },
+        leadingIcon = { WarmPageSearchIcon() },
         trailingIcon = if (query.isNotEmpty() || trailingAction != null) ({
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (query.isNotEmpty()) IconButton({ onChange("") }) {
-                    Icon(Icons.Default.Close, stringResource(R.string.reader_notes_clear), tint = theme.colors.textSecondary)
-                }
+                if (query.isNotEmpty()) WarmPageToolbarIcon(
+                    Icons.Default.Close, stringResource(clearLabel), onClick = { onChange("") },
+                )
                 trailingAction?.invoke()
             }
         }) else null,
@@ -228,7 +228,7 @@ private fun ReaderSearchResults(tools: ReaderTextTools, onResult: (Int) -> Unit)
                     item {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(stringResource(R.string.reader_notes_history), Modifier.weight(1f), style = theme.typography.label)
-                            ReaderPanelTool(R.string.reader_notes_clear_history, Icons.Outlined.DeleteOutline, onClick = tools::clearHistory)
+                            WarmPageToolbarIcon(Icons.Outlined.DeleteOutline, stringResource(R.string.reader_notes_clear_history), tools::clearHistory)
                         }
                     }
                     itemsIndexed(notes.book.history) { index, word ->
@@ -259,11 +259,13 @@ private fun ReaderSearchResults(tools: ReaderTextTools, onResult: (Int) -> Unit)
                         Text(stringResource(status).replace("{count}", java.text.NumberFormat.getIntegerInstance().format(page.hits.size)), Modifier.weight(1f),
                             style = theme.typography.caption, color = colors.textSecondary)
                         when (page.phase) {
-                            ReaderSearchPhase.Searching -> ReaderPanelTool(R.string.reader_notes_stop_search,
-                                Icons.Outlined.Stop, onClick = tools::cancelSearch)
-                            ReaderSearchPhase.Failed, ReaderSearchPhase.Cancelled -> ReaderPanelTool(
-                                R.string.reader_notes_retry_search, Icons.Outlined.Refresh,
-                            ) { tools.search(query, true) }
+                            ReaderSearchPhase.Searching -> WarmPageToolbarIcon(
+                                Icons.Outlined.Stop, stringResource(R.string.reader_notes_stop_search), tools::cancelSearch,
+                            )
+                            ReaderSearchPhase.Failed, ReaderSearchPhase.Cancelled -> WarmPageToolbarIcon(
+                                Icons.Outlined.Refresh, stringResource(R.string.reader_notes_retry_search),
+                                onClick = { tools.search(query, true) },
+                            )
                             else -> Unit
                         }
                     }

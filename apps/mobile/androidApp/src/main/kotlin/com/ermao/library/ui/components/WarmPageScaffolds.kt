@@ -1,29 +1,42 @@
 package com.ermao.library.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
+import com.ermao.library.design.GeneratedDesignTokens
+import com.ermao.library.ui.theme.SharedLightColors
 import com.ermao.library.ui.theme.WarmPageThemeValues
+import com.ermao.library.ui.theme.colorOf
+
+private val toolbarInk = colorOf(GeneratedDesignTokens.AndroidAppColors.ToolbarIcon)
 
 enum class WarmPageTopBarRole {
     Root,
@@ -98,7 +111,6 @@ fun WarmPageScaffold(
                     WarmPageToolbarIcon(
                         action.icon,
                         action.label,
-                        true,
                         action.onClick,
                         Modifier.testTag("warm-page-navigation"),
                     )
@@ -118,9 +130,9 @@ fun WarmPageScaffold(
             val topBarColors = TopAppBarDefaults.topAppBarColors(
                 containerColor = resolvedTopBarContainerColor,
                 scrolledContainerColor = theme.colors.surface,
-                navigationIconContentColor = theme.colors.textPrimary,
+                navigationIconContentColor = toolbarInk,
                 titleContentColor = theme.colors.textPrimary,
-                actionIconContentColor = theme.colors.textPrimary,
+                actionIconContentColor = toolbarInk,
             )
             Column(Modifier.fillMaxWidth()) {
                 if (role == WarmPageTopBarRole.Detail) {
@@ -151,28 +163,53 @@ fun WarmPageScaffold(
 @Composable
 private fun RowScope.WarmPageTopBarActions(actions: List<WarmPageTopBarAction>) {
     actions.forEach { action ->
-        WarmPageToolbarIcon(action.icon, action.label, action.enabled, action.onClick)
+        WarmPageToolbarIcon(action.icon, action.label, action.onClick, enabled = action.enabled)
     }
 }
 
 @Composable
-private fun WarmPageToolbarIcon(
+private fun toolbarBackground(selected: Boolean, overImage: Boolean): Color = when {
+    selected -> SharedLightColors.divider
+    overImage || WarmPageThemeValues.colors.surfaceRaised.luminance() < 0.179f -> SharedLightColors.surfaceRaised
+    else -> Color.Transparent
+}
+
+@Composable
+internal fun WarmPageSearchIcon() {
+    val theme = WarmPageThemeValues
+    Icon(
+        Icons.Outlined.Search, contentDescription = null,
+        modifier = Modifier.size(theme.components.controls.toolbarIconSize)
+            .background(toolbarBackground(selected = false, overImage = false), CircleShape),
+        tint = toolbarInk,
+    )
+}
+
+@Composable
+internal fun WarmPageToolbarIcon(
     icon: ImageVector,
     label: String,
-    enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    selected: Boolean = false,
+    overImage: Boolean = false,
 ) {
     val theme = WarmPageThemeValues
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.size(theme.components.controls.minimumTouchTarget),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            modifier = Modifier.size(theme.components.controls.toolbarIconSize),
-        )
+    val background = toolbarBackground(selected, overImage)
+    CompositionLocalProvider(LocalContentColor provides toolbarInk) {
+        WarmPageInsetAction(
+            onClick = onClick, enabled = enabled, shape = CircleShape,
+            modifier = modifier.size(theme.components.controls.minimumTouchTarget),
+            contentPadding = PaddingValues(theme.spacing.half),
+        ) { feedback ->
+            Box(feedback.fillMaxSize().background(background), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon, contentDescription = label,
+                    modifier = Modifier.size(theme.components.controls.toolbarIconSize),
+                    tint = if (enabled) toolbarInk else toolbarInk.copy(alpha = 0.38f),
+                )
+            }
+        }
     }
 }

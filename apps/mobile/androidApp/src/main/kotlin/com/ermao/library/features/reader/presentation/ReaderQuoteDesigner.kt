@@ -5,10 +5,12 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,7 +47,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -62,6 +63,8 @@ import com.ermao.library.R
 import com.ermao.library.features.reader.application.ReaderTextTools
 import com.ermao.library.shared.modules.reader.ReaderAnnotation
 import com.ermao.library.shared.modules.reader.ReaderQuoteCards
+import com.ermao.library.ui.components.controlFeedback
+import com.ermao.library.ui.components.selectableSegment
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -153,7 +156,7 @@ internal fun ReaderQuoteDesigner(
 @Composable
 private fun QuoteControls(page: ReaderPagePaper, art: List<Bitmap>, design: QuoteDesign, update: (QuoteDesign) -> Unit) {
     val theme = WarmPageThemeValues
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(theme.radii.coverCompact)
     val names = listOf(
         R.string.reader_notes_current, R.string.reader_notes_mist, R.string.reader_notes_dusk,
         R.string.reader_notes_night, R.string.reader_notes_bough,
@@ -162,14 +165,19 @@ private fun QuoteControls(page: ReaderPagePaper, art: List<Bitmap>, design: Quot
         names.forEachIndexed { position, name ->
             val index = (position - 1).takeIf { it >= 0 }
             val selected = index == design.paper
+            val interactions = remember(name) { MutableInteractionSource() }
             Column(
-                Modifier.weight(1f).selectable(selected, role = Role.RadioButton) { update(design.copy(paper = index)) }
+                Modifier.weight(1f).selectable(
+                    selected = selected, role = Role.RadioButton,
+                    interactionSource = interactions, indication = null,
+                    onClick = { update(design.copy(paper = index)) },
+                )
                     .padding(vertical = theme.spacing.half),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.fillMaxWidth().aspectRatio(2.14f)
                     .then(if (selected) Modifier.border(2.dp, theme.colors.textPrimary, shape) else Modifier)
-                    .padding(3.dp).clip(shape).background(page.background)) {
+                    .padding(3.dp).controlFeedback(shape, interactions).background(page.background)) {
                     if (index == null) {
                         ReaderPaperBackdrop(page, Modifier.fillMaxSize().background(page.background))
                         Text("Aa", Modifier.align(Alignment.Center), color = page.ink, fontSize = 12.sp, maxLines = 1)
@@ -192,8 +200,12 @@ private fun QuoteControls(page: ReaderPagePaper, art: List<Bitmap>, design: Quot
                 val active = design.size == index
                 val description = stringResource(R.string.reader_notes_size) + " · " + stringResource(label)
                 Box(Modifier.size(READER_ANDROID_TOUCH_TARGET)
-                    .background(theme.colors.actionAccent.copy(alpha = if (active) 0.14f else 0f), shape)
-                    .selectable(active, role = Role.RadioButton) { update(design.copy(size = index)) }
+                    .selectableSegment(
+                        value = index, selected = active, enabled = true, role = Role.RadioButton,
+                        insets = PaddingValues(theme.spacing.none), shape = shape,
+                        color = theme.colors.actionAccent.copy(alpha = if (active) 0.14f else 0f),
+                        onSelect = { update(design.copy(size = it)) },
+                    )
                     .semantics { contentDescription = description },
                     contentAlignment = Alignment.Center) {
                     Text("A", fontSize = (13 + index * 3).sp, maxLines = 1)

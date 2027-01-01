@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.LinearProgressIndicator
 import com.ermao.library.ui.components.BrandImage
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebResourceError
@@ -42,8 +43,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -115,9 +114,7 @@ class FnosLoginActivity : AppCompatActivity() {
                 Surface(modifier = Modifier.fillMaxWidth(), color = theme.colors.canvas) {
                     Column(Modifier.padding(top = theme.spacing.one)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { finish() }) {
-                                Icon(Icons.Outlined.Close, stringResource(R.string.cancel))
-                            }
+                            WarmPageToolbarIcon(Icons.Outlined.Close, stringResource(R.string.cancel), { finish() })
                             Row(
                                 modifier = Modifier.weight(1f).padding(vertical = theme.spacing.one),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -134,9 +131,7 @@ class FnosLoginActivity : AppCompatActivity() {
                             }
                             Box {
                                 var expanded by remember { mutableStateOf(false) }
-                                IconButton(onClick = { expanded = true }) {
-                                    Icon(Icons.Outlined.MoreVert, stringResource(R.string.mobile_fnos_browser))
-                                }
+                                WarmPageToolbarIcon(Icons.Outlined.MoreVert, stringResource(R.string.mobile_fnos_browser), { expanded = true })
                                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.mobile_fnos_done)) },

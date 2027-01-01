@@ -29,7 +29,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,7 +65,6 @@ import com.ermao.library.ui.components.SettingsSaveAction
 import com.ermao.library.ui.components.SettingsTabRow
 import com.ermao.library.ui.components.SettingsTextField
 import com.ermao.library.ui.components.WarmPageConfirmationSheet
-import com.ermao.library.ui.components.WarmPageIconAction
 import com.ermao.library.ui.components.WarmSettingsDivider
 import com.ermao.library.ui.components.WarmSettingsGroup
 import com.ermao.library.features.updates.AndroidUpdateRow
@@ -81,6 +79,7 @@ import com.ermao.library.ui.components.WarmSettingsScaffoldRole
 import com.ermao.library.ui.components.WarmSettingsSection
 import com.ermao.library.ui.components.WarmSettingsSheet
 import com.ermao.library.ui.components.WarmSettingsValueRow
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import com.ermao.library.features.content.ui.LocalOfflineCatalog
 import com.ermao.library.shared.modules.offline.ServerReachability
@@ -133,17 +132,11 @@ fun MeRootScreen(
                 avatar = { Avatar(state.avatarBytes) },
                 modifier = Modifier.testTag("settings-identity"),
                 actions = {
-                    TextButton(
-                        onClick = { confirmLogout = true },
-                        enabled = !isLoggingOut,
-                        colors = ButtonDefaults.textButtonColors(contentColor = theme.colors.textSecondary),
-                        modifier = Modifier.heightIn(min = theme.components.controls.minimumTouchTarget)
-                            .testTag("settings-danger-logout"),
-                    ) {
-                        Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, modifier = Modifier.size(theme.components.settings.iconSize))
-                        Spacer(Modifier.size(theme.spacing.one))
-                        Text(stringResource(R.string.logout_action), style = theme.typography.callout)
-                    }
+                    WarmPageToolbarIcon(
+                        Icons.AutoMirrored.Outlined.Logout, stringResource(R.string.logout_action),
+                        onClick = { confirmLogout = true }, enabled = !isLoggingOut,
+                        modifier = Modifier.testTag("settings-danger-logout"),
+                    )
                 },
             )
             state.failure?.takeUnless { offline && it.operation == MeOperation.Load }?.let {
@@ -422,7 +415,7 @@ fun ProfileScreen(
                 avatar = { Avatar(avatarBytes) },
                 horizontalInset = theme.spacing.none,
                 actions = {
-                    WarmPageIconAction(
+                    WarmPageToolbarIcon(
                         icon = Icons.Outlined.PhotoCamera,
                         label = stringResource(R.string.me_avatar_choose),
                         onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -430,7 +423,7 @@ fun ProfileScreen(
                         modifier = Modifier.heightIn(min = theme.components.controls.minimumTouchTarget),
                     )
                     if (account.avatarUrl != null) {
-                        WarmPageIconAction(
+                        WarmPageToolbarIcon(
                             icon = Icons.Outlined.Delete,
                             label = stringResource(R.string.me_avatar_delete),
                             onClick = { confirmDelete = true },

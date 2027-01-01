@@ -86,6 +86,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 
 internal val ComicOriginal.extension: String
     get() = MimeTypeMap.getSingleton().getExtensionFromMimeType(mediaType) ?: "img"
@@ -204,7 +205,7 @@ internal fun ComicPageTools(
                         label = { Text(stringResource(R.string.reader_comic_jump_page, actions.pageCount)) }, isError = invalid,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(onGo = { jump() }))
-                    ReaderPanelTool(R.string.reader_comic_jump, Icons.AutoMirrored.Filled.ArrowForward, enabled = !busy, onClick = ::jump)
+                    WarmPageToolbarIcon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.reader_comic_jump), onClick = ::jump, enabled = !busy)
                 }
                 LaunchedEffect(Unit) { focus.requestFocus() }
                 if (invalid) Text(stringResource(R.string.reader_comic_jump_error, actions.pageCount),

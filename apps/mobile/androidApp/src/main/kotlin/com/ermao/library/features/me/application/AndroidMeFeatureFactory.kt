@@ -10,6 +10,7 @@ import com.ermao.library.shared.modules.servers.domain.TlsMode
 
 object AndroidMeFeatureFactory {
     fun viewModelFactory(
+        avatarCache: AvatarCache,
         repository: PersonalSettingsRepository,
         session: AppSession.Authenticated,
         sideEffects: SettingsSideEffects,
@@ -24,6 +25,7 @@ object AndroidMeFeatureFactory {
         )
         return MeViewModel.factory(
             client = RepositorySettingsClient(repository, context),
+            avatarCache = avatarCache,
             sideEffects = sideEffects,
             serverName = session.profile.displayName,
             serverBaseUrl = session.profile.baseUrl.value,

@@ -18,10 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -41,8 +38,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -51,6 +48,8 @@ import com.ermao.library.ui.theme.WarmPageThemeValues
 import java.text.NumberFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.material.icons.outlined.ZoomOutMap
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 
 @Composable
 internal fun ReaderIllustration(data: String, close: () -> Unit) {
@@ -84,16 +83,16 @@ internal fun ReaderIllustration(data: String, close: () -> Unit) {
         Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().testTag("reader-illustration"),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ zoom(0.8f) }) { Icon(Icons.Default.Remove, stringResource(R.string.reader_comfort_zoom_out), tint = Color.White) }
-                val reset = stringResource(R.string.reader_comfort_reset_zoom)
-                TextButton({ zoom(1 / scale) }, Modifier.semantics { contentDescription = reset }) {
-                    Text(NumberFormat.getPercentInstance().format(scale), color = Color.White)
-                }
-                IconButton({ zoom(1.25f) }) { Icon(Icons.Default.Add, stringResource(R.string.reader_comfort_zoom_in), tint = Color.White) }
+                WarmPageToolbarIcon(Icons.Default.Remove, stringResource(R.string.reader_comfort_zoom_out),
+                    onClick = { zoom(0.8f) }, overImage = true)
+                WarmPageToolbarIcon(Icons.Outlined.ZoomOutMap, stringResource(R.string.reader_comfort_reset_zoom),
+                    onClick = { zoom(1 / scale) }, overImage = true,
+                    modifier = Modifier.semantics { stateDescription = NumberFormat.getPercentInstance().format(scale) })
+                WarmPageToolbarIcon(Icons.Default.Add, stringResource(R.string.reader_comfort_zoom_in),
+                    onClick = { zoom(1.25f) }, overImage = true)
                 Box(Modifier.weight(1f))
-                IconButton(close, Modifier.testTag("reader-illustration-close")) {
-                    Icon(Icons.Default.Close, stringResource(R.string.reader_comfort_close), tint = Color.White)
-                }
+                WarmPageToolbarIcon(Icons.Default.Close, stringResource(R.string.reader_comfort_close), close,
+                    modifier = Modifier.testTag("reader-illustration-close"), overImage = true)
             }
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().onSizeChanged { view = it; translation = Offset.Zero }
                 .pointerInput(Unit) { detectTapGestures(onDoubleTap = { zoom(if (scale > 1f) 1 / scale else 2f, point = it) }) }

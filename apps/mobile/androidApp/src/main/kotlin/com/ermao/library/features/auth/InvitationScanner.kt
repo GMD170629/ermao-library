@@ -64,6 +64,7 @@ import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 
 @Composable
 internal fun rememberScanLauncher(open: () -> Unit): () -> Unit {
@@ -129,12 +130,10 @@ internal fun InvitationScanner(
             else -> Text(stringResource(R.string.mobile_camera_denied), color = Color.White)
         }
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(theme.spacing.two)) {
-            IconButton(
-                onClick = onClose,
-                modifier = Modifier.align(Alignment.TopStart).then(control).testTag("login-camera-back"),
-            ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.navigate_back), tint = Color.White)
-            }
+            WarmPageToolbarIcon(
+                Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.navigate_back), onClose,
+                modifier = Modifier.align(Alignment.TopStart).testTag("login-camera-back"), overImage = true,
+            )
             problem?.let { message ->
                 Text(
                     stringResource(message), color = Color.White, style = theme.typography.callout,

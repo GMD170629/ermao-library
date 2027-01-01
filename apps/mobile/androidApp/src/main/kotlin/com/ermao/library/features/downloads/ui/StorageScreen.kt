@@ -58,9 +58,8 @@ internal fun StorageScreen(
         role = WarmSettingsScaffoldRole.Detail, title = stringResource(R.string.offline_storage_title),
         onBack = onBack, modifier = Modifier.testTag("offline-storage"),
         actions = {
-            IconButton(onClick = { revision++ }, enabled = !busy) {
-                Icon(Icons.Outlined.Refresh, stringResource(R.string.shelves_refresh))
-            }
+            WarmPageToolbarIcon(Icons.Outlined.Refresh, stringResource(R.string.shelves_refresh),
+                onClick = { revision++ }, enabled = !busy)
         },
     ) { padding ->
         val data = snapshot

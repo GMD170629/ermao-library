@@ -582,7 +582,8 @@ class AndroidAudioPlaybackRuntime private constructor(
         ))
     }
 
-    fun dismissRemoteProgressNotice() {
+    fun dismissRemoteProgressNotice(notice: ReaderRemotePositionNoticeV5) {
+        if (!isCurrentNotice(notice.snapshot)) return
         activeProgress?.runtime?.coordinator?.dismissRemotePositionNotice()
         _remoteProgressNotice.value = null
         _remoteProgressActionFailed.value = false
@@ -592,20 +593,30 @@ class AndroidAudioPlaybackRuntime private constructor(
         scope.launch { checkRemoteProgress() }
     }
 
-    fun goToRemoteProgress() {
-        val notice = _remoteProgressNotice.value ?: return
+    private fun isCurrentNotice(snapshot: ReaderProgressSnapshotV5): Boolean =
+        _remoteProgressNotice.value?.snapshot === snapshot &&
+            activeProgress?.runtime?.coordinator?.remotePositionNotice()?.snapshot === snapshot &&
+            activeIntent?.resourceId == snapshot.resourceId && _snapshot.value.resourceId == snapshot.resourceId
+
+    fun goToRemoteProgress(notice: ReaderRemotePositionNoticeV5) {
+        if (!isCurrentNotice(notice.snapshot)) return
         val publication = activePublication ?: return
         val context = activeProgress ?: return
         val intent = activeIntent ?: return
         val controller = controller ?: return
+        val token = generation.get()
+        fun stillCurrent() = generation.get() == token && activeProgress === context && activeIntent === intent &&
+            isCurrentNotice(notice.snapshot)
         scope.launch {
             val location = try {
                 context.session.remoteLocation(publication, notice.snapshot)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
-                if (activeProgress === context) _remoteProgressActionFailed.value = true
+                if (stillCurrent()) _remoteProgressActionFailed.value = true
                 return@launch
             }
-            if (activeProgress !== context || activeIntent !== intent) return@launch
+            if (!isActive || !stillCurrent()) return@launch
             val trackIndex = intent.tracks.indexOfFirst { it.assetId == location.assetId }
             if (trackIndex < 0 || activeSeek != null) {
                 _remoteProgressActionFailed.value = true
@@ -898,8 +909,10 @@ class AndroidAudioPlaybackRuntime private constructor(
         if (prepared == null) return
         remoteProgressNoticeJob = scope.launch {
             prepared.runtime.coordinator.remotePositionNotices.collectLatest { notice ->
+                if (activeProgress !== prepared) return@collectLatest
+                if (notice != null && notice.snapshot.resourceId != prepared.target.resourceId) return@collectLatest
+                if (_remoteProgressNotice.value !== notice) _remoteProgressActionFailed.value = false
                 _remoteProgressNotice.value = notice
-                if (notice == null) _remoteProgressActionFailed.value = false
             }
         }
     }
@@ -916,8 +929,8 @@ class AndroidAudioPlaybackRuntime private constructor(
             is PositionQueryResult.Current -> {
                 progressEtag = result.etag
                 val snapshot = result.snapshot ?: return
+                if (snapshot.resourceId != context.target.resourceId) return
                 context.runtime.coordinator.observeRemotePosition(snapshot, context.clientId)
-                _remoteProgressNotice.value = context.runtime.coordinator.remotePositionNotice()
             }
             is PositionQueryResult.Unchanged -> progressEtag = result.etag ?: progressEtag
             is PositionQueryResult.Failure -> Unit
@@ -1055,15 +1068,13 @@ class AndroidAudioPlaybackRuntime private constructor(
             captureProgress(immediate = true, reason = AudioProgressSaveReason.Seek)
         } else {
             val context = activeProgress
-            scope.launch {
+            if (context != null && isCurrentNotice(remoteSnapshot)) scope.launch {
                 try {
-                    requireNotNull(context).session.acceptRemote(remoteSnapshot, context.clientId)
-                    if (activeProgress === context) {
-                        _remoteProgressNotice.value = null
-                        _remoteProgressActionFailed.value = false
-                    }
+                    context.session.acceptRemote(remoteSnapshot, context.clientId)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
                 } catch (_: Exception) {
-                    if (activeProgress === context) _remoteProgressActionFailed.value = true
+                    if (isCurrentNotice(remoteSnapshot)) _remoteProgressActionFailed.value = true
                 }
             }
         }
@@ -1078,7 +1089,7 @@ class AndroidAudioPlaybackRuntime private constructor(
             val pending = activeSeek
             if (pending?.waitingForEngine != true || pending.requestId != requestId) return@launch
             seekTimeoutJob = null
-            if (pending.remoteSnapshot != null) _remoteProgressActionFailed.value = true
+            if (pending.remoteSnapshot?.let(::isCurrentNotice) == true) _remoteProgressActionFailed.value = true
             activeSeek = null
             transportExpectation = null
             lastError = AndroidAudioError(
@@ -1263,7 +1274,7 @@ class AndroidAudioPlaybackRuntime private constructor(
             )
             cancelSeekTimeout()
             activeSeek = null
-            if (pendingSeek?.remoteSnapshot != null) _remoteProgressActionFailed.value = true
+            if (pendingSeek?.remoteSnapshot?.let(::isCurrentNotice) == true) _remoteProgressActionFailed.value = true
             transportExpectation = null
             lastError = error
             publishFromController(captureLifecycleProgress = false)

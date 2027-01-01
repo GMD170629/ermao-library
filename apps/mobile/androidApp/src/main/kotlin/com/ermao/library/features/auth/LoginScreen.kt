@@ -79,6 +79,7 @@ import com.ermao.library.ui.components.WarmPageActionSheet
 import com.ermao.library.ui.components.WarmPageIconAction
 import com.ermao.library.ui.components.WarmPageMenuAction
 import com.ermao.library.ui.components.WarmPagePrimaryAction
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 import com.ermao.library.ui.theme.WarmPageThemeValues
 
 enum class LoginEntryAlert { ServerUnavailable, IncompatibleServer, UnsafeSsl }
@@ -334,7 +335,7 @@ private fun LoginToolbar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (canClose) {
-            WarmPageIconAction(
+            WarmPageToolbarIcon(
                 Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.navigate_back),
                 onClose, modifier = Modifier.testTag("login-entry-close"),
             )
@@ -342,7 +343,7 @@ private fun LoginToolbar(
         Spacer(Modifier.weight(1f))
         if (current != null || gateway != null) {
             Box {
-                WarmPageIconAction(
+                WarmPageToolbarIcon(
                     Icons.Outlined.Settings, stringResource(R.string.mobile_manage_servers),
                     onClick = { menuOpen = true }, enabled = enabled, modifier = Modifier.testTag("login-servers"),
                 )

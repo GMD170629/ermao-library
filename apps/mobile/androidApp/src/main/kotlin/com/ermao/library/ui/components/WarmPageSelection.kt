@@ -2,9 +2,11 @@ package com.ermao.library.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,11 +25,12 @@ import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -45,7 +48,29 @@ data class WarmPageChoice<T>(
     val icon: ImageVector? = null,
 )
 
-/** The whole segment remains interactive; only the visible track is inset. */
+/** Keep the whole target interactive, but draw feedback inside the visible segment. */
+@Composable
+internal fun <T> Modifier.selectableSegment(
+    value: T,
+    selected: Boolean,
+    enabled: Boolean,
+    role: Role,
+    insets: PaddingValues,
+    shape: Shape,
+    color: Color,
+    onSelect: (T) -> Unit,
+): Modifier {
+    val interactions = remember(value) { MutableInteractionSource() }
+    return selectable(
+        selected = selected, enabled = enabled, role = role,
+        interactionSource = interactions, indication = null,
+        onClick = { onSelect(value) },
+    )
+        .padding(insets)
+        .controlFeedback(shape, interactions)
+        .background(color)
+}
+
 @Composable
 fun <T> WarmPageSegmentedControl(
     options: List<WarmPageChoice<T>>,
@@ -77,14 +102,17 @@ fun <T> WarmPageSegmentedControl(
                 }
                 Box(
                     Modifier.weight(1f).fillMaxHeight().heightIn(min = minHeight)
-                        .clip(group)
-                        .selectable(active, enabled = available, role = role, onClick = { onSelect(option.value) })
-                        .padding(horizontal = theme.spacing.half, vertical = inset),
+                        .selectableSegment(
+                            value = option.value, selected = active, enabled = available, role = role,
+                            insets = PaddingValues(horizontal = theme.spacing.half, vertical = inset),
+                            shape = segment,
+                            color = if (active) theme.colors.accentSoft else Color.Transparent,
+                            onSelect = onSelect,
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Row(
                         Modifier.fillMaxWidth().fillMaxHeight()
-                            .background(if (active) theme.colors.accentSoft else Color.Transparent, segment)
                             .padding(vertical = theme.spacing.half),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(theme.spacing.half, Alignment.CenterHorizontally),

@@ -123,6 +123,7 @@ import com.ermao.library.shared.modules.administrativesettings.createAdministrat
 import com.ermao.library.ui.components.WarmPageNavigationSuite
 import com.ermao.library.ui.components.WarmPageScaffold
 import com.ermao.library.ui.components.WarmPageTopBarRole
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import com.ermao.library.shared.modules.reader.ReaderSyncNamespace
 import com.ermao.library.shared.createAndroidAudioMediaTransport
@@ -409,9 +410,11 @@ fun MainShell(
         }
     }
     val downloadFailuresByResource by downloadActionsViewModel.failureByResource.collectAsStateWithLifecycle()
+    val avatarCache = application.accountAvatar(session.identity.namespace)
     val meViewModel: com.ermao.library.features.me.application.MeViewModel = viewModel(
-        key = "me-$contentKey",
+        key = "me-$contentKey-${avatarCache.sessionKey}",
         factory = AndroidMeFeatureFactory.viewModelFactory(
+            avatarCache = avatarCache,
             repository = personalSettingsRepository,
             session = session,
             sideEffects = object : SettingsSideEffects {
@@ -544,6 +547,7 @@ fun MainShell(
             repository = contentRepository,
             context = contentContext,
             onSelectLibrary = libraryViewModel::selectLibrary,
+            onSelectScope = libraryViewModel::selectScope,
             onQueryChanged = libraryViewModel::updateQuery,
             onClearQuery = libraryViewModel::clearQuery,
             onSelectSort = libraryViewModel::selectSort,
@@ -1074,12 +1078,7 @@ private fun ReaderUnavailableScreen(
             androidx.compose.material3.TopAppBar(
                 title = { Text(stringResource(R.string.reader_not_implemented_title)) },
                 navigationIcon = {
-                    androidx.compose.material3.IconButton(onClick = onBack) {
-                        androidx.compose.material3.Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            stringResource(R.string.navigate_back),
-                        )
-                    }
+                    WarmPageToolbarIcon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.navigate_back), onBack)
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = theme.colors.canvas),
             )

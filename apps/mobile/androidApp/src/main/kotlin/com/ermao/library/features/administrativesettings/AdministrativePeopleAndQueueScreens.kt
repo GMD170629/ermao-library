@@ -33,6 +33,7 @@ import com.ermao.library.ui.components.WarmSettingsFilterOption
 import com.ermao.library.ui.components.WarmSettingsIcons
 import com.ermao.library.ui.components.WarmSettingsNavigationRow
 import com.ermao.library.ui.components.rememberForwardProgress
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 import com.ermao.library.ui.theme.WarmPageThemeValues
 
 private enum class QueueFilter { All, Running, Failed }
@@ -176,7 +177,7 @@ fun UsersScreen(
         AdministrativeCopy.UsersAndPermissions, locale, onBack, modifier,
         scrollState = if (state.snapshot == null) rememberScrollState() else listScroll,
         toolbarActions = {
-            WarmPageIconAction(Icons.Outlined.PersonAdd, AdministrativeCopy.AddUser.text(locale),
+            WarmPageToolbarIcon(Icons.Outlined.PersonAdd, AdministrativeCopy.AddUser.text(locale),
                 onClick = { onNavigate(AdministrativeSettingsRoute.UserEdit()) })
         },
         tabs = {

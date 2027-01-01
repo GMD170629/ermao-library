@@ -33,6 +33,7 @@
   },
   "androidApp": {
     "colors": {
+      "toolbarIcon": "#000000",
       "actionAccent": "#C5462D",
       "accentSoft": "#FEF3EF",
       "textSecondary": "#686563",

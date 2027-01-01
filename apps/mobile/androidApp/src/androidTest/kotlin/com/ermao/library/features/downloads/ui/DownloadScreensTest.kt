@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -237,7 +238,7 @@ class DownloadScreensTest {
                     )
                 }
             }
-            compose.onNodeWithText(string(R.string.download_settings)).performClick()
+            compose.onNodeWithContentDescription(string(R.string.download_settings)).performClick()
             compose.onNodeWithText(string(R.string.download_wifi)).assertIsDisplayed().assertHasClickAction()
             compose.onNodeWithText(string(R.string.offline_on_demand)).assertIsDisplayed()
             compose.onNodeWithText(string(R.string.offline_current_next)).assertDoesNotExist()

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Deselect
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -81,6 +82,7 @@ import com.ermao.library.ui.components.WarmPageErrorState
 import com.ermao.library.ui.components.WarmPageIconAction
 import com.ermao.library.ui.components.WarmPageLoadingState
 import com.ermao.library.ui.components.WarmPageModalBottomSheet
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 import com.ermao.library.ui.theme.WarmPageThemeValues
 
 private data class MultiDownloadTreeRow(
@@ -350,7 +352,7 @@ internal fun MultiDownloadSheet(
                 enabled = !isSubmitting,
             ) {
                 if (!selectionMode) {
-                    WarmPageIconAction(
+                    WarmPageToolbarIcon(
                         icon = Icons.Outlined.Checklist,
                         label = stringResource(R.string.download_selection_action),
                         onClick = { selectionMode = true },
@@ -361,12 +363,18 @@ internal fun MultiDownloadSheet(
             }
             if (selectionMode) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(
+                    WarmPageToolbarIcon(
+                        Icons.Outlined.Close, stringResource(R.string.cancel_action),
                         onClick = { selectionMode = false; selectedIdsList = emptyList() },
                         enabled = !isSubmitting,
                         modifier = Modifier.testTag("download-selection-cancel"),
-                    ) { Text(stringResource(R.string.cancel_action)) }
-                    TextButton(
+                    )
+                    val allSelected = DownloadManagementPolicy.selectionMark(
+                        scopedSelectedIds, selectableIds, scopeManagement,
+                    ) == MultiDownloadSelectionMark.Selected
+                    WarmPageToolbarIcon(
+                        icon = if (allSelected) Icons.Outlined.Deselect else Icons.Outlined.SelectAll,
+                        label = stringResource(if (allSelected) R.string.download_selection_clear_all else R.string.download_selection_select_all),
                         onClick = {
                             selectedIdsList = DownloadManagementPolicy.toggleSelection(
                                 scopedSelectedIds, selectableIds, scopeManagement,
@@ -374,14 +382,7 @@ internal fun MultiDownloadSheet(
                         },
                         enabled = !isSubmitting,
                         modifier = Modifier.testTag("download-selection-all"),
-                    ) {
-                        Icon(Icons.Outlined.SelectAll, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                        Spacer(Modifier.size(theme.spacing.half))
-                        Text(stringResource(
-                            if (DownloadManagementPolicy.selectionMark(scopedSelectedIds, selectableIds, scopeManagement) == MultiDownloadSelectionMark.Selected)
-                                R.string.download_selection_clear_all else R.string.download_selection_select_all,
-                        ))
-                    }
+                    )
                 }
             }
 

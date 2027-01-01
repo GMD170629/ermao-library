@@ -26,7 +26,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -84,6 +84,7 @@ import com.ermao.library.shared.modules.reader.ReaderLocalFont
 import com.ermao.library.shared.modules.reader.ReaderPreferences
 import com.ermao.library.shared.modules.reader.ReaderStyleLibrary
 import com.ermao.library.shared.modules.reader.ReaderTheme
+import com.ermao.library.ui.components.WarmPageInsetAction
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import com.ermao.library.ui.theme.readerColors
 import java.util.UUID
@@ -580,13 +581,16 @@ private fun ReaderThemeSample(draft: ReaderCustomTheme, image: androidx.compose.
 private fun ReaderColorField(title: String, value: String, onChange: (String) -> Unit, preview: @Composable (String) -> Unit) {
     val theme = WarmPageThemeValues
     var editing by remember { mutableStateOf(false) }
-    Row(
-        Modifier.heightIn(min = 48.dp).clickable { editing = true }.padding(horizontal = theme.spacing.half),
-        horizontalArrangement = Arrangement.spacedBy(theme.spacing.half), verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(28.dp).background(Color(value.toColorInt()), CircleShape)
-            .border(1.dp, theme.colors.divider, CircleShape))
-        Text(title, style = theme.typography.callout)
+    WarmPageInsetAction(
+        onClick = { editing = true },
+        shape = CircleShape,
+        contentPadding = PaddingValues(horizontal = theme.spacing.half),
+    ) { feedback ->
+        Row(horizontalArrangement = Arrangement.spacedBy(theme.spacing.half), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(28.dp).then(feedback).background(Color(value.toColorInt()))
+                .border(1.dp, theme.colors.divider, CircleShape))
+            Text(title, style = theme.typography.callout)
+        }
     }
     if (!editing) return
     var hsv by remember(value) { mutableStateOf(parseHsv(value)) }

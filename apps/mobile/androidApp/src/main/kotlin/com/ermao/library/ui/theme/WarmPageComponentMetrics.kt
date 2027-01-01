@@ -121,7 +121,7 @@ internal val SharedComponentMetrics = WarmPageComponentMetrics(
         segmentedMinimumHeight = WarmPageMetricTokens.androidMinimumTouchTarget,
         actionMinimumHeight = WarmPageMetricTokens.androidMinimumTouchTarget,
         iconSize = WarmPageSpacingTokens.three,
-        toolbarIconSize = WarmPageSpacingTokens.three,
+        toolbarIconSize = GeneratedDesignTokens.ReaderControls.SettingIconSize.dp,
         loadingIndicatorSize = WarmPageSpacingTokens.three,
     ),
     menu = WarmPageMenuMetrics(
@@ -187,7 +187,7 @@ val WarmPageComponentMetricTokens = with(SharedComponentMetrics) {
             elevation = GeneratedDesignTokens.AndroidAppMetrics.CoverElevation.dp,
             showSpine = false,
         ),
-        controls = controls.copy(iconSize = icon, toolbarIconSize = icon, loadingIndicatorSize = icon),
+        controls = controls.copy(iconSize = icon, loadingIndicatorSize = icon),
         menu = menu.copy(iconSlotSize = icon),
         settings = settings.copy(
             rowMinimumHeight = metrics.SettingRowHeight.dp,

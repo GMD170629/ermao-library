@@ -1,18 +1,14 @@
 package com.ermao.library.features.content
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Sort
@@ -29,9 +25,7 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SortByAlpha
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,6 +59,7 @@ import com.ermao.library.ui.components.WarmSettingsGroup
 import com.ermao.library.ui.components.WarmSettingsNavigationRow
 import com.ermao.library.ui.components.WarmSettingsRadioRow
 import com.ermao.library.ui.components.WarmSettingsSwitchRow
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 import androidx.compose.material.icons.outlined.Download
 import com.ermao.library.ui.theme.WarmPageTheme
 import com.ermao.library.ui.theme.WarmPageThemeValues
@@ -91,24 +86,11 @@ fun BookDisplayAction(
     var expanded by rememberSaveable { mutableStateOf(false) }
     var restoreTrigger by remember { mutableStateOf(false) }
     if (visible) {
-        TextButton(
-            onClick = { expanded = true },
-            modifier = Modifier.focusRequester(trigger).testTag("book-display")
-                .heightIn(min = theme.components.controls.minimumTouchTarget),
-            enabled = enabled,
-            contentPadding = PaddingValues(horizontal = theme.spacing.one),
-        ) {
-            val tint = if (enabled) theme.colors.actionAccent else theme.colors.textTertiary
-            Row(
-                Modifier.background(theme.colors.accentSoft, RoundedCornerShape(theme.radii.control))
-                    .padding(horizontal = theme.spacing.oneAndHalf, vertical = theme.spacing.one),
-                horizontalArrangement = Arrangement.spacedBy(theme.spacing.half),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Outlined.Tune, null, Modifier.size(theme.components.settings.iconSize), tint)
-                Text(stringResource(R.string.book_display), style = theme.typography.label, color = tint)
-            }
-        }
+        WarmPageToolbarIcon(
+            icon = Icons.Outlined.Tune, label = stringResource(R.string.book_display),
+            onClick = { expanded = true }, enabled = enabled,
+            modifier = Modifier.focusRequester(trigger).testTag("book-display"),
+        )
     }
     LaunchedEffect(restoreTrigger, visible, enabled) {
         if (restoreTrigger && visible && enabled) {

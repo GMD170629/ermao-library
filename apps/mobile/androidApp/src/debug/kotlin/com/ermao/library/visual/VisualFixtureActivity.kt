@@ -402,6 +402,7 @@ private fun FixtureLibrary(showFilter: Boolean) {
         repository = fixtureRepository,
         context = fixtureRequestContext,
         onSelectLibrary = {},
+        onSelectScope = {},
         onQueryChanged = {},
         onClearQuery = {},
         onSelectSort = {},

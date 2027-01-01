@@ -13,7 +13,6 @@ import androidx.core.graphics.toColorInt
 import com.ermao.library.shared.modules.tts.TtsPlaybackState
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,7 +22,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
-import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -64,7 +62,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -225,10 +222,14 @@ import com.ermao.library.shared.modules.reader.ReaderCustomTheme
 import com.ermao.library.shared.modules.reader.ReaderTocEntry
 import com.ermao.library.shared.modules.reader.ReflowReaderLocation
 import com.ermao.library.shared.core.feedback.OperationFeedbackKind
+import com.ermao.library.ui.components.WarmPageInsetAction
 import com.ermao.library.ui.components.WarmPageSheetHandle
+import com.ermao.library.ui.components.controlFeedback
+import com.ermao.library.ui.components.selectableSegment
 import com.ermao.library.ui.components.showFeedback
 import com.ermao.library.ui.components.WarmPageSnackbarHost
 import com.ermao.library.ui.components.WarmSettingsInlineMessage
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 import com.ermao.library.ui.theme.LocalReaderEInk
 import com.ermao.library.ui.theme.ReaderWarmPageTheme
 import com.ermao.library.ui.theme.WarmPageThemeValues
@@ -726,10 +727,11 @@ internal fun ReaderScreen(
             comfortState?.image?.let { ReaderIllustration(it) { comfort.image(null) } }
             if (inputs != null && guide == null) {
                 if (!controlsVisible && "menu" !in controller.inputBindings(preferences).grid(false)) {
-                    IconButton({ onControlsVisibleChange(true) }, Modifier.align(Alignment.TopEnd)
-                        .windowInsetsPadding(WindowInsets.statusBars).testTag("reader-comfort-menu")) {
-                        Icon(Icons.Default.Menu, stringResource(R.string.reader_comfort_menu))
-                    }
+                    WarmPageToolbarIcon(
+                        Icons.Default.Menu, stringResource(R.string.reader_comfort_menu),
+                        onClick = { onControlsVisibleChange(true) }, overImage = true,
+                        modifier = Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.statusBars).testTag("reader-comfort-menu"),
+                    )
                 }
             }
             if (detail == ReaderDetail.Auto && (pageAuto != null || comfortState != null)) {
@@ -1045,10 +1047,10 @@ private fun ComicDirectionMenu(comic: ComicPageActions, direction: ReaderComicDi
     val context = androidx.compose.ui.platform.LocalContext.current
     val label = stringResource(R.string.reader_comic_guide_direction)
     Box {
-        ReaderPanelIconButton(
-            label, settingIcon("comicDirection"), Modifier.testTag("reader-comic-guide-direction"),
-            tint = WarmPageThemeValues.colors.textPrimary,
-        ) { expanded = true }
+        WarmPageToolbarIcon(
+            settingIcon("comicDirection"), label, onClick = { expanded = true },
+            modifier = Modifier.testTag("reader-comic-guide-direction"),
+        )
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
             Text(label, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = WarmPageThemeValues.typography.caption)
             ReaderComicDirection.entries.forEach { value ->
@@ -1128,11 +1130,11 @@ private fun ReaderControlOverlay(
                 Modifier.heightIn(min = 52.dp).padding(horizontal = WarmPageThemeValues.spacing.half),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onClose) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(
-                        if (guide != null) R.string.reader_comic_guide_exit else R.string.reader_close,
-                    ))
-                }
+                WarmPageToolbarIcon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    stringResource(if (guide != null) R.string.reader_comic_guide_exit else R.string.reader_close),
+                    onClose,
+                )
                 Column(Modifier.weight(1f)) {
                     Text(
                         title,
@@ -1159,31 +1161,27 @@ private fun ReaderControlOverlay(
                 for (action in ReaderNavigationPolicy.toolbarActions(morphology, guide != null)) {
                     when (action) {
                         ReaderToolbarAction.Search -> if (controller?.textTools != null) {
-                            IconButton(
+                            WarmPageToolbarIcon(
+                                Icons.Filled.Search, stringResource(R.string.reader_notes_search),
                                 onClick = { onPanel(ReaderPanel.Search) },
                                 modifier = Modifier.focusRequester(panelFocus.getValue(ReaderPanel.Search)).testTag("reader-search"),
-                            ) {
-                                Icon(Icons.Filled.Search, stringResource(R.string.reader_notes_search))
-                            }
+                            )
                         }
                         ReaderToolbarAction.Guide -> if (controller is ComicPageActions) {
-                            ReaderPanelIconButton(
-                                stringResource(if (guide == null) R.string.reader_comic_guide else R.string.reader_comic_guide_exit),
+                            WarmPageToolbarIcon(
                                 Icons.Filled.CenterFocusStrong,
-                                Modifier.testTag("reader-comic-guide").semantics { selected = guide != null },
-                                tint = if (guide != null) colors.actionAccent else colors.textPrimary,
-                            ) {
-                                controller.setGuided(guide == null)
-                                onHide()
-                            }
+                                stringResource(if (guide == null) R.string.reader_comic_guide else R.string.reader_comic_guide_exit),
+                                onClick = { controller.setGuided(guide == null); onHide() },
+                                modifier = Modifier.testTag("reader-comic-guide").semantics { selected = guide != null },
+                                selected = guide != null,
+                            )
                         }
                         ReaderToolbarAction.Direction -> if (controller is ComicPageActions && controller.canSetDefaultDirection) {
                             ComicDirectionMenu(controller, preferences.comic.direction)
                         }
                         ReaderToolbarAction.AutoRead -> if (controller?.comfort != null || controller?.pdfAutomatic != null || controller is ComicPageActions) {
-                            IconButton(onAuto, Modifier.testTag("reader-auto-open")) {
-                                Icon(Icons.Default.Timer, stringResource(R.string.reader_comfort_auto))
-                            }
+                            WarmPageToolbarIcon(Icons.Default.Timer, stringResource(R.string.reader_comfort_auto),
+                                onAuto, Modifier.testTag("reader-auto-open"))
                         }
                         ReaderToolbarAction.Pairing -> if (location is ComicReaderLocation && controller != null &&
                             preferences.comic.flow == ReaderReadingMode.Paged &&
@@ -1192,12 +1190,13 @@ private fun ReaderControlOverlay(
                             val singles = controller.comicSingles?.collectAsStateWithLifecycle()?.value.orEmpty()
                             val marked = location.pageIndex in singles
                             var failed by remember(location.pageIndex) { mutableStateOf(false) }
-                            ReaderPanelIconButton(
-                                stringResource(if (marked) R.string.reader_comic_pair_undo else R.string.reader_comic_pair_single, location.pageIndex + 1),
+                            WarmPageToolbarIcon(
                                 settingIcon(if (marked) "comicSpread" else "Pages"),
-                                Modifier.testTag("reader-comic-pairing").semantics { selected = marked },
-                                tint = if (marked) colors.actionAccent else colors.textPrimary,
-                            ) { failed = !controller.toggleComicSingle(location.pageIndex) }
+                                stringResource(if (marked) R.string.reader_comic_pair_undo else R.string.reader_comic_pair_single, location.pageIndex + 1),
+                                onClick = { failed = !controller.toggleComicSingle(location.pageIndex) },
+                                modifier = Modifier.testTag("reader-comic-pairing").semantics { selected = marked },
+                                selected = marked,
+                            )
                             if (failed) {
                                 val context = androidx.compose.ui.platform.LocalContext.current
                                 LaunchedEffect(Unit) {
@@ -1210,36 +1209,35 @@ private fun ReaderControlOverlay(
                             val preparing = speechPhase == TtsPlaybackState.Ready || speechPhase == TtsPlaybackState.Starting
                             val playing = speechPhase == TtsPlaybackState.Playing
                             val paused = speechPhase == TtsPlaybackState.Paused
-                            IconButton(
-                                onClick = onToggleSpeech,
+                            val (icon, label) = when {
+                                preparing -> Icons.Filled.Close to R.string.reader_speech_cancel
+                                playing -> Icons.Filled.Stop to R.string.reader_speech_stop
+                                paused -> Icons.Filled.PlayArrow to R.string.reader_speech_resume
+                                else -> Icons.Filled.Headphones to R.string.reader_speech_start
+                            }
+                            WarmPageToolbarIcon(
+                                icon, stringResource(label), onToggleSpeech,
                                 enabled = preparing || playing || location != null,
                                 modifier = Modifier.testTag(when {
                                     preparing -> "reader-tts-cancel"
                                     playing -> "reader-tts-stop"
                                     else -> "reader-tts-open"
                                 }),
-                            ) {
-                                when {
-                                    preparing -> Icon(Icons.Filled.Close, stringResource(R.string.reader_speech_cancel))
-                                    playing -> Icon(Icons.Filled.Stop, stringResource(R.string.reader_speech_stop))
-                                    paused -> Icon(Icons.Filled.PlayArrow, stringResource(R.string.reader_speech_resume))
-                                    else -> Icon(Icons.Filled.Headphones, stringResource(R.string.reader_speech_start))
-                                }
-                            }
+                            )
                         }
                         ReaderToolbarAction.Recognize -> {
                             val pdf = controller?.textTools as? ReaderPdfTextTools
                             if (pdf != null) {
-                                IconButton({ controller.stopTts(); controller.pdfAutomatic?.pause(); pdf.recognize() },
-                                    Modifier.testTag("reader-pdf-scan")) {
-                                    Icon(Icons.Outlined.DocumentScanner, stringResource(R.string.reader_comic_text))
-                                }
+                                WarmPageToolbarIcon(
+                                    Icons.Outlined.DocumentScanner, stringResource(R.string.reader_comic_text),
+                                    onClick = { controller.stopTts(); controller.pdfAutomatic?.pause(); pdf.recognize() },
+                                    modifier = Modifier.testTag("reader-pdf-scan"),
+                                )
                             }
                         }
                         ReaderToolbarAction.Tools -> if (controller is ComicPageActions) {
-                            IconButton({ controller.openPageTools() }) {
-                                Icon(Icons.Filled.MoreVert, stringResource(R.string.reader_comic_tools))
-                            }
+                            WarmPageToolbarIcon(Icons.Filled.MoreVert, stringResource(R.string.reader_comic_tools),
+                                onClick = { controller.openPageTools() })
                         }
                     }
                 }
@@ -1746,36 +1744,35 @@ private fun RowScope.ReaderNavAction(
     val colors = theme.colors
     val eInk = LocalReaderEInk.current
     val resolvedContentDescription = contentDescriptionResource?.let { stringResource(it) }
-    TextButton(
-        onClick,
-        Modifier
+    val tint = when {
+        !enabled -> colors.textTertiary
+        selected -> colors.actionAccent
+        else -> colors.textPrimary
+    }
+    WarmPageInsetAction(
+        onClick = onClick,
+        shape = CircleShape,
+        modifier = Modifier
             .weight(1f)
             .fillMaxHeight()
-            .heightIn(min = READER_ANDROID_TOUCH_TARGET)
             .testTag(tag)
             .focusRequester(focusRequester)
             .semantics { this.selected = selected },
         enabled = enabled,
-        shape = RoundedCornerShape(theme.radii.control),
         contentPadding = PaddingValues(horizontal = theme.spacing.half),
-        colors = ButtonDefaults.textButtonColors(
-            contentColor = if (selected) colors.actionAccent else colors.textPrimary,
-            disabledContentColor = colors.textTertiary,
-        ),
-    ) {
+    ) { feedback ->
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(theme.spacing.half),
         ) {
             Box(
-                modifier = Modifier
+                modifier = feedback
                     .background(
                         when {
                             !selected -> Color.Transparent
                             eInk -> colors.actionAccent
                             else -> colors.accentSoft
                         },
-                        CircleShape,
                     )
                     .padding(horizontal = theme.spacing.two, vertical = theme.spacing.half),
                 contentAlignment = Alignment.Center,
@@ -1783,12 +1780,13 @@ private fun RowScope.ReaderNavAction(
                 Icon(
                     icon, contentDescription = null,
                     modifier = Modifier.size(theme.components.settings.iconSize),
-                    tint = if (selected && eInk) colors.onAction else androidx.compose.material3.LocalContentColor.current,
+                    tint = if (selected && eInk) colors.onAction else tint,
                 )
             }
             Text(
                 stringResource(label),
                 style = theme.typography.readerAuxiliary,
+                color = tint,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = if (resolvedContentDescription == null) Modifier else Modifier.semantics {
                     contentDescription = resolvedContentDescription
@@ -2099,8 +2097,9 @@ private fun ReaderPreferencePanel(
                     if (sheet == "speech" && morphology == ReaderMorphology.Pdf && speech != null) {
                         val phase = speech.display.collectAsStateWithLifecycle().value.state.playbackState
                         if (phase !in listOf(TtsPlaybackState.Playing, TtsPlaybackState.Starting, TtsPlaybackState.Ready, TtsPlaybackState.Paused)) {
-                            ReaderPanelTool(R.string.reader_speech_start, Icons.Filled.Headphones,
-                                Modifier.fillMaxWidth().testTag("reader-pdf-speech-start"), onClick = onStartPdfSpeech)
+                            WarmPageToolbarIcon(Icons.Filled.Headphones, stringResource(R.string.reader_speech_start),
+                                onClick = onStartPdfSpeech,
+                                modifier = Modifier.align(Alignment.CenterHorizontally).testTag("reader-pdf-speech-start"))
                         }
                     }
                     populatedSections.forEach { (section, definitions) ->
@@ -2369,27 +2368,21 @@ internal fun ReaderChoiceRow(
             options.forEach { option ->
                 val active = option.value == value
                 val available = enabled && option.enabled
-                val interactions = remember(option.value) { MutableInteractionSource() }
                 Box(
                     Modifier.weight(1f)
                         .then(if (option.tag == null) Modifier else Modifier.testTag(option.tag))
-                        // Keep the whole target interactive, but draw feedback only inside the visible segment.
-                        .selectable(
-                            selected = active, enabled = available, role = role,
-                            interactionSource = interactions, indication = null,
-                            onClick = { onChange(option.value) },
-                        )
                         .heightIn(min = READER_ANDROID_TOUCH_TARGET)
-                        .padding(vertical = if (compact) inset + padding else 0.dp)
-                        .clip(segmentShape)
-                        .background(
-                            when {
+                        .selectableSegment(
+                            value = option.value, selected = active, enabled = available, role = role,
+                            insets = PaddingValues(vertical = if (compact) inset + padding else 0.dp),
+                            shape = segmentShape,
+                            color = when {
                                 !active -> Color.Transparent
                                 eInk -> theme.colors.actionAccent
                                 else -> theme.colors.surfaceRaised
                             },
-                        )
-                        .indication(interactions, LocalIndication.current),
+                            onSelect = onChange,
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     val tint = when {
@@ -2458,10 +2451,12 @@ internal fun ReaderThemeChoices(
                         val item = choices[index]
                         val selected = item.id == value
                         val userTheme = index >= setting.options.size
+                        val interactions = remember(item.id) { MutableInteractionSource() }
                         Box(contentAlignment = Alignment.Center) {
                             Box(
                                 Modifier.size(READER_THEME_SWATCH_TOUCH_TARGET)
                                     .combinedClickable(
+                                        interactionSource = interactions, indication = null,
                                         enabled = available, role = Role.RadioButton,
                                         onClick = { onChange(item.id) },
                                         onLongClick = if (onEdit == null) null else ({ menu = item.id }),
@@ -2470,7 +2465,8 @@ internal fun ReaderThemeChoices(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Surface(
-                                    Modifier.size(READER_THEME_SWATCH_SIZE), shape = CircleShape,
+                                    Modifier.size(READER_THEME_SWATCH_SIZE).controlFeedback(CircleShape, interactions),
+                                    shape = CircleShape,
                                     color = Color(item.background.toColorInt()),
                                     border = if (selected) BorderStroke(1.5.dp, theme.colors.actionAccent)
                                         else BorderStroke(1.dp, theme.colors.divider),
@@ -2721,21 +2717,23 @@ private fun ReaderNotesPanel(
                         else R.string.reader_add_current_location
                     if (syncPending) Text(stringResource(R.string.reader_bookmarks_pending),
                         color = WarmPageThemeValues.colors.textSecondary, style = WarmPageThemeValues.typography.caption)
+                    val bookmarkAction: @Composable () -> Unit = {
+                        WarmPageToolbarIcon(
+                            if (bookmarkActive) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                            stringResource(bookmarkLabel), onToggleBookmark, enabled = capabilities.supportsBookmarks,
+                        )
+                    }
                     if (bookmarks.isEmpty()) {
-                        ReaderSettingGroup {
-                            ReaderSettingAction("bookmark", stringResource(bookmarkLabel),
-                                enabled = capabilities.supportsBookmarks, onClick = onToggleBookmark)
-                        }
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { bookmarkAction() }
                         ReaderPanelEmpty(Icons.Outlined.Bookmark, R.string.reader_bookmarks_empty,
                             R.string.reader_bookmarks_empty_hint)
                     } else {
                         ReaderBookmarkList(tools, bookmarks, onJump, onRename, onRemove,
                             pdfPages = pdfBookmarkPages,
                             pdfPage = (currentLocation as? PdfReaderLocation)?.pageIndex,
-                            comicPage = (currentLocation as? ComicReaderLocation)?.pageIndex) {
-                            ReaderPanelTool(bookmarkLabel, if (bookmarkActive) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                                enabled = capabilities.supportsBookmarks, onClick = onToggleBookmark)
-                        }
+                            comicPage = (currentLocation as? ComicReaderLocation)?.pageIndex,
+                            action = bookmarkAction,
+                        )
                     }
                 } else if (tools != null && noteState != null) {
                     Column(Modifier.fillMaxWidth().weight(1f)) {
@@ -2980,7 +2978,7 @@ private fun ReaderSheetHeader(
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        ReaderPanelIconButton(stringResource(R.string.reader_done), Icons.Default.Close, onClick = onDismiss)
+        WarmPageToolbarIcon(Icons.Default.Close, stringResource(R.string.reader_done), onDismiss)
     }
 }
 

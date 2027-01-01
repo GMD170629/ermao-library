@@ -37,7 +37,6 @@ class ReaderPositionSyncCoordinator(
     private var worker: Job? = null
     private var wakeGeneration = 0L
     private var baselineRevision = 0L
-    private var remoteNotice: ReaderRemotePositionNoticeV5? = null
     private val _remotePositionNotices = MutableStateFlow<ReaderRemotePositionNoticeV5?>(null)
     val remotePositionNotices: StateFlow<ReaderRemotePositionNoticeV5?> = _remotePositionNotices.asStateFlow()
 
@@ -65,23 +64,20 @@ class ReaderPositionSyncCoordinator(
         dismissRemotePositionNotice()
     }
 
-    fun remotePositionNotice(): ReaderRemotePositionNoticeV5? = remoteNotice
+    fun remotePositionNotice(): ReaderRemotePositionNoticeV5? = _remotePositionNotices.value
 
     /** GET/bootstrapped state is presentation only until the user chooses it. */
     suspend fun observeRemotePosition(
         snapshot: ReaderProgressSnapshotV5,
         currentClientId: String,
     ): ReaderRemotePositionNoticeV5? {
-        if (snapshot.revision <= baselineRevision) return remoteNotice
+        if (snapshot.revision <= baselineRevision) return remotePositionNotice()
         baselineRevision = snapshot.revision
-        if (snapshot.clientId == currentClientId) return remoteNotice
-        remoteNotice = ReaderRemotePositionNoticeV5(snapshot)
-        _remotePositionNotices.value = remoteNotice
-        return remoteNotice
+        if (snapshot.clientId != currentClientId) _remotePositionNotices.value = ReaderRemotePositionNoticeV5(snapshot)
+        return remotePositionNotice()
     }
 
     fun dismissRemotePositionNotice() {
-        remoteNotice = null
         _remotePositionNotices.value = null
     }
 
@@ -108,7 +104,8 @@ class ReaderPositionSyncCoordinator(
         require(position.resourceId == snapshot.resourceId)
         stateStore.acceptRemotePosition(position, snapshot)
         baselineRevision = maxOf(baselineRevision, snapshot.revision)
-        dismissRemotePositionNotice()
+        // A newer notice may have arrived while the selected position was being saved.
+        _remotePositionNotices.update { notice -> notice?.takeIf { it.snapshot.revision > snapshot.revision } }
     }
 
     suspend fun awaitIdle() {

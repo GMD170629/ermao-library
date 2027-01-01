@@ -23,6 +23,7 @@ import com.ermao.library.shared.modules.personalsettings.PersonalSettingsLocale
 import com.ermao.library.shared.modules.personalsettings.PersonalSettingsResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,6 +32,7 @@ import kotlinx.coroutines.launch
 
 class MeViewModel(
     private val client: SettingsClient,
+    private val avatarCache: AvatarCache,
     private val sideEffects: SettingsSideEffects,
     serverName: String,
     serverBaseUrl: String,
@@ -65,6 +67,8 @@ class MeViewModel(
     val aboutState: StateFlow<AboutViewState> = mutableAboutState.asStateFlow()
 
     private var loadJob: Job? = null
+    private var avatarJob: Job? = null
+    private var avatar: CachedAvatar? = null
     private var profileJob: Job? = null
     private var securityJob: Job? = null
     private var localeJob: Job? = null
@@ -138,6 +142,8 @@ class MeViewModel(
         securityJob = viewModelScope.launch {
             try {
                 sideEffects.purgeCurrentNamespace()
+                avatarJob?.cancel()
+                clearAvatar()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -230,16 +236,23 @@ class MeViewModel(
     private fun load() {
         mutableRootState.update { it.copy(isLoading = true, failure = null) }
         loadJob?.cancel()
+        avatarJob?.cancel()
         loadJob = viewModelScope.launch {
             try {
-                when (val result = client.load()) {
+                if (avatar == null) {
+                    val cached = avatarCache.read()
+                    ensureActive()
+                    if (cached != null) showAvatar(cached)
+                }
+                val result = client.load()
+                ensureActive()
+                when (result) {
                     is PersonalSettingsContent -> {
                         val account = result.value.account.toViewState()
-                        val avatarBytes = loadAccountAvatar(account)
                         mutableRootState.update {
                             it.copy(isLoading = false, account = account, locale = result.value.preferences.locale)
-                                .copy(avatarBytes = avatarBytes)
                         }
+                        refreshAvatar(account)
                         mutableProfileState.update {
                             it.copy(displayName = account.displayName, savedDisplayName = account.displayName)
                         }
@@ -283,15 +296,9 @@ class MeViewModel(
                         mutableSecurityState.update {
                             it.copy(account = account.account, savedAccount = account.account)
                         }
-                        val avatarBytes = if (
-                            operation == MeOperation.UploadAvatar || operation == MeOperation.DeleteAvatar ||
-                            account.avatarImageUrl != mutableRootState.value.account?.avatarImageUrl
-                        ) {
-                            loadAccountAvatar(account)
-                        } else {
-                            mutableRootState.value.avatarBytes
-                        }
-                        mutableRootState.update { it.copy(account = account, avatarBytes = avatarBytes, failure = null) }
+                        loadJob?.cancel()
+                        mutableRootState.update { it.copy(isLoading = false, account = account, failure = null) }
+                        refreshAvatar(account, operation)
                         mutableProfileState.update { it.copy(isSaving = false) }
                         sideEffects.refreshSession()
                     }
@@ -307,15 +314,50 @@ class MeViewModel(
         }
     }
 
-    private suspend fun loadAccountAvatar(account: MeAccountViewState): ByteArray? {
-        val avatarUrl = account.avatarImageUrl ?: return null
-        return when (val avatar = client.loadAvatar(avatarUrl)) {
-            is PersonalSettingsContent -> avatar.value.bytes.takeUnless { avatar.value.notModified }
-            is PersonalSettingsFailure -> {
-                if (avatar.error.kind == PersonalSettingsErrorKind.Unauthorized) {
-                    sideEffects.requireReauthentication()
+    private fun showAvatar(value: CachedAvatar?) {
+        avatar = value
+        mutableRootState.update { it.copy(avatarBytes = value?.bytes) }
+    }
+
+    private suspend fun clearAvatar(): Boolean {
+        showAvatar(null)
+        return avatarCache.replace(null)
+    }
+
+    private fun refreshAvatar(account: MeAccountViewState, operation: MeOperation = MeOperation.Load) {
+        val url = account.avatarImageUrl ?: account.avatarUrl
+        if (operation == MeOperation.SaveName && avatar?.url == url) return
+        avatarJob?.cancel()
+        avatarJob = viewModelScope.launch {
+            if (operation == MeOperation.DeleteAvatar || url == null) {
+                if (!clearAvatar()) return@launch
+            }
+            if (url == null) return@launch
+            val etag = avatar?.takeIf { it.url == url && operation != MeOperation.UploadAvatar }?.etag
+            val result = try {
+                client.loadAvatar(url, etag)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@launch
+            }
+            ensureActive()
+            when (result) {
+                is PersonalSettingsContent -> {
+                    if (result.value.notModified) return@launch
+                    val next = CachedAvatar(url, result.value.etag, result.value.bytes)
+                    if (avatarCache.replace(next)) {
+                        ensureActive()
+                        showAvatar(next)
+                    }
                 }
-                null
+                is PersonalSettingsFailure -> when (result.error.kind) {
+                    PersonalSettingsErrorKind.NotFound -> { clearAvatar() }
+                    PersonalSettingsErrorKind.Unauthorized -> {
+                        if (clearAvatar()) sideEffects.requireReauthentication()
+                    }
+                    else -> Unit
+                }
             }
         }
     }
@@ -338,6 +380,7 @@ class MeViewModel(
     companion object {
         fun factory(
             client: SettingsClient,
+            avatarCache: AvatarCache,
             sideEffects: SettingsSideEffects,
             serverName: String,
             serverBaseUrl: String,
@@ -348,6 +391,7 @@ class MeViewModel(
             initializer {
                 MeViewModel(
                     client,
+                    avatarCache,
                     sideEffects,
                     serverName,
                     serverBaseUrl,

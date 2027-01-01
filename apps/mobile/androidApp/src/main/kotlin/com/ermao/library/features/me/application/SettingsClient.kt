@@ -15,6 +15,14 @@ import com.ermao.library.shared.modules.personalsettings.PersonalSettingsSnapsho
 import com.ermao.library.features.me.model.SanitizedAvatar
 import com.ermao.library.features.me.model.SanitizedAvatarMimeType
 
+class CachedAvatar(val url: String, val etag: String?, val bytes: ByteArray)
+
+interface AvatarCache {
+    suspend fun read(): CachedAvatar?
+    /** Reject undecodable images without replacing the last usable one. Null removes it. */
+    suspend fun replace(value: CachedAvatar?): Boolean
+}
+
 interface SettingsClient {
     suspend fun load(): PersonalSettingsResult<PersonalSettingsSnapshot>
     suspend fun loadAvatar(avatarUrl: String, etag: String? = null): PersonalSettingsResult<PersonalAvatar>

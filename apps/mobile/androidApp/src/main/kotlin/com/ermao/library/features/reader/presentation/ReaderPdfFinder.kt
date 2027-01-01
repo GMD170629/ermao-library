@@ -40,6 +40,7 @@ import com.ermao.library.features.reader.application.ReaderTocNode
 import com.ermao.library.shared.modules.reader.PdfReaderLocation
 import com.ermao.library.shared.modules.reader.ReaderTocEntry
 import com.ermao.library.ui.theme.WarmPageThemeValues
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 
 @Composable
 internal fun PdfReturnAction(controller: ReaderScreenController, modifier: Modifier, onReturn: () -> Unit = {}) {
@@ -85,10 +86,9 @@ internal fun ReaderPdfFinder(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { if (enabled && number != null) go(number - 1) }),
             )
-            ReaderPanelTool(R.string.reader_pdf_jump, Icons.AutoMirrored.Outlined.ArrowForward,
-                Modifier.testTag("reader-pdf-jump"), enabled = enabled && number != null) {
-                number?.let { go(it - 1) }
-            }
+            WarmPageToolbarIcon(Icons.AutoMirrored.Outlined.ArrowForward, stringResource(R.string.reader_pdf_jump),
+                onClick = { number?.let { go(it - 1) } },
+                modifier = Modifier.testTag("reader-pdf-jump"), enabled = enabled && number != null)
         }
         PdfReturnAction(controller, Modifier.align(Alignment.CenterHorizontally), onDismiss)
         if (outline.isNotEmpty()) ReaderChoiceRow(

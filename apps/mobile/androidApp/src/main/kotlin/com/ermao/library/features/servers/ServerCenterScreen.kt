@@ -27,7 +27,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -46,6 +45,7 @@ import com.ermao.library.R
 import com.ermao.library.shared.modules.servers.domain.ServerProfileSnapshot
 import com.ermao.library.shared.modules.servers.domain.TlsMode
 import com.ermao.library.ui.theme.WarmPageThemeValues
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,15 +90,11 @@ fun ServerCenterScreen(
                 title = { Text(stringResource(R.string.server_center_title)) },
                 navigationIcon = {
                     if (canClose) {
-                        IconButton(onClick = onClose) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.navigate_back))
-                        }
+                        WarmPageToolbarIcon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.navigate_back), onClose)
                     }
                 },
                 actions = {
-                    IconButton(onClick = onAdd, enabled = !operationInProgress) {
-                        Icon(Icons.Filled.Add, stringResource(R.string.server_add_title))
-                    }
+                    WarmPageToolbarIcon(Icons.Filled.Add, stringResource(R.string.server_add_title), onAdd, enabled = !operationInProgress)
                 },
             )
         },
@@ -174,9 +170,7 @@ private fun ServerDetailScreen(
             TopAppBar(
                 title = { Text(profile.displayName) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.navigate_back))
-                    }
+                    WarmPageToolbarIcon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.navigate_back), onBack)
                 },
             )
         },

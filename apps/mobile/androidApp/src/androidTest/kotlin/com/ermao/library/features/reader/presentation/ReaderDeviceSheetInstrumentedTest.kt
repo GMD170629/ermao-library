@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -136,20 +137,20 @@ class ReaderDeviceSheetInstrumentedTest {
         }
         row(R.string.reader_device_empty).assertIsDisplayed()
         capture("sync-empty")
-        row(R.string.reader_device_refresh).performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.reader_device_refresh)).performClick()
         compose.onNodeWithText("iPad Air").assertIsDisplayed()
         compose.onNodeWithText(reported.substringBeforeLast(" · ")).assertIsDisplayed()
         capture("sync-source")
         compose.onNodeWithText("iPad Air").performClick()
         row(R.string.reader_device_apply).assertIsNotEnabled()
-        row(R.string.reader_device_all).performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.reader_device_all)).performClick()
         category("status").assertIsOn()
         category("screen").assertIsOn()
         capture("sync-all")
         compose.onNodeWithTag("reader-device-selection-close").performClick()
         compose.onNodeWithText("iPad Air").assertIsDisplayed().performClick()
         category("status").assertIsOn()
-        row(R.string.reader_device_none).performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.reader_device_none)).performClick()
         row(R.string.reader_device_apply).assertIsNotEnabled()
         category("text").performScrollTo().performClick()
         row(R.string.reader_device_change).performScrollTo().performClick()

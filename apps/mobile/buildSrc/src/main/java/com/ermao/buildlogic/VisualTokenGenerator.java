@@ -80,7 +80,7 @@ final class VisualTokenGenerator {
         Map<String, Object> android = map(root, "androidApp");
         requireExactKeys(android, "androidApp", Set.of("colors", "metrics"));
         Map<String, Object> androidColors = map(android, "colors");
-        requireExactKeys(androidColors, "androidApp.colors", Set.of("actionAccent", "accentSoft", "textSecondary", "divider"));
+        requireExactKeys(androidColors, "androidApp.colors", Set.of("toolbarIcon", "actionAccent", "accentSoft", "textSecondary", "divider"));
         validateColors(androidColors, "androidApp.colors", Set.of());
         Map<String, Object> androidMetrics = map(android, "metrics");
         requireExactKeys(androidMetrics, "androidApp.metrics", Set.of("horizontalInset", "coverElevation"));

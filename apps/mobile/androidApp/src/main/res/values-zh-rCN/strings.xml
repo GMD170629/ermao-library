@@ -157,6 +157,11 @@
     <string name="library_search_works_placeholder">搜索书名、作者或系列</string>
     <string name="library_search_series_placeholder">搜索系列</string>
     <string name="library_search_authors_placeholder">搜索作者</string>
+    <string name="home_refresh">刷新首页</string>
+    <string name="library_browse">按%1$s浏览</string>
+    <string name="library_scope_books">图书</string>
+    <string name="library_scope_series">系列</string>
+    <string name="library_scope_authors">作者</string>
     <string name="library_scope_works">全部</string>
     <plurals name="library_result_count">
         <item quantity="other">%1$d 个结果</item>

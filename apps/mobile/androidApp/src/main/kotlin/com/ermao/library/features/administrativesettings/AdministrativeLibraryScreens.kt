@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import com.ermao.library.ui.components.WarmSettingsFilterBar
 import com.ermao.library.ui.components.WarmSettingsFilterOption
 import com.ermao.library.ui.components.rememberForwardProgress
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 
 @Composable
 fun LibrarySourcesScreen(
@@ -53,7 +54,10 @@ fun LibrarySourcesScreen(
 ) {
     AdministrativePage(
         AdministrativeCopy.LibrarySources, locale, onBack, modifier,
-        toolbarActions = { IconButton({ onNavigate(AdministrativeSettingsRoute.LibrarySourceEdit()) }) { Icon(Icons.Outlined.CreateNewFolder, AdministrativeCopy.AddSource.text(locale)) } },
+        toolbarActions = {
+            WarmPageToolbarIcon(Icons.Outlined.CreateNewFolder, AdministrativeCopy.AddSource.text(locale),
+                onClick = { onNavigate(AdministrativeSettingsRoute.LibrarySourceEdit()) })
+        },
     ) {
         PageStateContent(state, locale, onRetry) { snapshot ->
             AdministrativeSection(AdministrativeCopy.LibraryRoots, locale)

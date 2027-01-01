@@ -201,6 +201,7 @@ class AudioProgressSession(
         clientId: String,
     ) = mutex.withLock {
         val runtime = requireNotNull(syncRuntime)
+        if (runtime.coordinator.remotePositionNotice()?.snapshot != snapshot) return@withLock
         runtime.coordinator.acceptRemotePosition(
             ReaderPositionLocalState(
                 resourceId = snapshot.resourceId,

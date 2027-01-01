@@ -29,7 +29,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -54,6 +53,7 @@ import com.ermao.library.R
 import com.ermao.library.bootstrap.ServerFormError
 import com.ermao.library.bootstrap.ServerFormState
 import com.ermao.library.ui.theme.WarmPageThemeValues
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,12 +80,7 @@ fun ServerEditorScreen(
                     Text(stringResource(if (isEditing) R.string.server_edit_title else R.string.server_add_title))
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.navigate_back),
-                        )
-                    }
+                    WarmPageToolbarIcon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.navigate_back), onBack)
                 },
             )
         },
@@ -196,12 +191,7 @@ fun TlsRiskScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.tls_risk_title)) },
                 navigationIcon = {
-                    IconButton(onClick = onBackToEdit) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.navigate_back),
-                        )
-                    }
+                    WarmPageToolbarIcon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.navigate_back), onBackToEdit)
                 },
             )
         },

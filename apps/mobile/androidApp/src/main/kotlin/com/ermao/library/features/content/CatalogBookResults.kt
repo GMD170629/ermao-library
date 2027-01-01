@@ -51,6 +51,7 @@ fun CatalogBookResults(
     onLoadNextPage: () -> Unit,
     onScrollAnchorChanged: (String?, Int) -> Unit,
     tagPrefix: String = "library",
+    enabled: Boolean = true,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val fontScale = LocalDensity.current.fontScale
@@ -61,6 +62,7 @@ fun CatalogBookResults(
             ObserveListState(listState, works, onScrollAnchorChanged, onLoadNextPage, BookCard::id)
             LazyColumn(
                 state = listState,
+                userScrollEnabled = enabled,
                 modifier = Modifier.testTag("$tagPrefix-works-list"),
                 contentPadding = PaddingValues(bottom = WarmPageThemeValues.components.page.contentBottomInset),
             ) {
@@ -71,14 +73,14 @@ fun CatalogBookResults(
                         context = context,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onOpenWork(work.id) }
+                            .clickable(enabled = enabled) { onOpenWork(work.id) }
                             .padding(
                                 horizontal = WarmPageThemeValues.components.page.compactGutter,
                                 vertical = WarmPageThemeValues.spacing.one,
                             ),
                     )
                 }
-                paginationFooter(isLoadingMore, paginationError, onLoadNextPage)
+                if (enabled) paginationFooter(isLoadingMore, paginationError, onLoadNextPage)
             }
         } else {
             val columns = responsiveCoverColumnCount(maxWidth, fontScale)
@@ -87,6 +89,7 @@ fun CatalogBookResults(
             LazyVerticalGrid(
                 columns = BookGridColumns(columns),
                 state = gridState,
+                userScrollEnabled = enabled,
                 modifier = Modifier.testTag("$tagPrefix-works-grid"),
                 contentPadding = PaddingValues(
                     top = WarmPageThemeValues.spacing.two,
@@ -102,11 +105,11 @@ fun CatalogBookResults(
                         work,
                         repository,
                         context,
-                        Modifier.clickable { onOpenWork(work.id) },
+                        Modifier.clickable(enabled = enabled) { onOpenWork(work.id) },
                     )
                 }
                 item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                    PaginationFooter(isLoadingMore, paginationError, onLoadNextPage)
+                    if (enabled) PaginationFooter(isLoadingMore, paginationError, onLoadNextPage)
                 }
             }
         }

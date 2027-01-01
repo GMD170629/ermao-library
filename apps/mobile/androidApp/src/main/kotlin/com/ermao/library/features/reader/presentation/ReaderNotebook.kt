@@ -4,11 +4,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,9 +29,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Deselect
@@ -42,8 +40,10 @@ import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.automirrored.outlined.ViewList
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material3.Badge
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -51,7 +51,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -94,7 +93,6 @@ import com.ermao.library.shared.modules.reader.ReaderNoteEntry
 import com.ermao.library.shared.modules.reader.ReaderNoteLibrary
 import com.ermao.library.shared.modules.reader.ReaderNoteShelf
 import com.ermao.library.ui.components.WarmPageActionMenu
-import com.ermao.library.ui.components.WarmPageIconAction
 import com.ermao.library.ui.components.WarmPageMenuAction
 import com.ermao.library.ui.components.WarmPageMenuItem
 import com.ermao.library.ui.components.WarmPageMenuOption
@@ -103,7 +101,9 @@ import com.ermao.library.ui.components.WarmPageSingleChoiceMenu
 import com.ermao.library.ui.components.WarmPageSnackbarHost
 import com.ermao.library.ui.components.WarmSettingsScaffold
 import com.ermao.library.ui.components.WarmSettingsScaffoldRole
+import com.ermao.library.ui.components.controlFeedback
 import com.ermao.library.ui.components.showFeedback
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import java.text.DateFormat
 import java.time.Instant
@@ -255,9 +255,7 @@ private fun NoteSearch(
                     expanded = !expanded
                 }
                 val button = Modifier.testTag("note-filters").semantics { selected = expanded }
-                val tint = if (expanded || count > 0) theme.colors.actionAccent else theme.colors.textSecondary
-                if (readerPanel) ReaderPanelIconButton(label, Icons.Outlined.Tune, button, tint = tint, onClick = toggle)
-                else WarmPageIconAction(Icons.Default.Tune, label, toggle, modifier = button, tint = tint)
+                WarmPageToolbarIcon(Icons.Outlined.Tune, label, toggle, modifier = button, selected = expanded || count > 0)
                 if (count > 0) Badge(
                     Modifier.align(Alignment.TopEnd).padding(top = theme.spacing.one, end = theme.spacing.one),
                     containerColor = theme.colors.actionAccent,
@@ -267,19 +265,8 @@ private fun NoteSearch(
         if (expanded) ReaderMarkChoices(color, style, true, setColor, setStyle, compact = readerPanel) {
             val label = stringResource(R.string.reader_notes_reset)
             val reset = { setColor(""); setStyle("") }
-            if (readerPanel) ReaderPanelIconButton(label, Icons.Default.RestartAlt, enabled = count > 0, onClick = reset)
-            else WarmPageIconAction(Icons.Default.RestartAlt, label, reset, enabled = count > 0, tint = theme.colors.textSecondary)
+            WarmPageToolbarIcon(Icons.Default.RestartAlt, label, reset, enabled = count > 0)
         }
-    }
-}
-
-@Composable
-private fun NoteAction(label: Int, onClick: () -> Unit, enabled: Boolean = true, expand: Boolean = false) {
-    val theme = WarmPageThemeValues
-    TextButton(onClick, enabled = enabled,
-        colors = ButtonDefaults.textButtonColors(contentColor = theme.colors.textSecondary)) {
-        Text(stringResource(label), style = theme.typography.callout)
-        if (expand) Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(theme.components.controls.iconSize))
     }
 }
 
@@ -304,17 +291,12 @@ private fun NoteToolbar(
             Text(message, Modifier.weight(1f, fill = false).semantics {
                 if (detail != null) stateDescription = detail
             }, style = theme.typography.caption, color = theme.colors.textSecondary)
-            if (retry != null && readerPanel) ReaderPanelTool(R.string.reader_notes_retry, Icons.Outlined.Refresh, onClick = retry)
-            else if (retry != null) TextButton(retry, contentPadding = PaddingValues(horizontal = theme.spacing.one),
-                colors = ButtonDefaults.textButtonColors(contentColor = theme.colors.actionAccent)) {
-                Text(stringResource(R.string.reader_notes_retry), style = theme.typography.caption)
-            }
+            if (retry != null) WarmPageToolbarIcon(Icons.Outlined.Refresh, stringResource(R.string.reader_notes_retry), retry)
         }
         action()
         Box {
-            if (readerPanel) ReaderPanelTool(R.string.reader_notes_export_file, Icons.Outlined.Download,
-                enabled = count > 0) { menu = true }
-            else NoteAction(R.string.reader_notes_export_file, { menu = true }, enabled = count > 0)
+            WarmPageToolbarIcon(Icons.Outlined.Download, stringResource(R.string.reader_notes_export_file),
+                onClick = { menu = true }, enabled = count > 0)
             WarmPageActionMenu(
                 expanded = menu,
                 actions = listOf(
@@ -348,15 +330,22 @@ private fun NoteRow(
 ) {
     val theme = WarmPageThemeValues
     var menu by remember { mutableStateOf(false) }
+    val action = if (selected == null) {
+        Modifier.combinedClickable(
+            onClick = open, onLongClick = { menu = true },
+            onLongClickLabel = stringResource(R.string.reader_notes_more),
+        )
+    } else {
+        val interactions = remember { MutableInteractionSource() }
+        Modifier.padding(vertical = theme.spacing.half)
+            .clickable(interactionSource = interactions, indication = null, onClick = open)
+            .semantics { this.selected = selected }
+            .controlFeedback(RoundedCornerShape(theme.radii.control), interactions)
+            .background(if (selected) theme.colors.accentSoft else Color.Transparent)
+    }
     Box(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth()
-                .padding(vertical = if (selected == null) theme.spacing.none else theme.spacing.half)
-                .background(if (selected == true) theme.colors.accentSoft else Color.Transparent,
-                    RoundedCornerShape(theme.radii.control))
-                .combinedClickable(onClick = open, onLongClick = if (selected == null) ({ menu = true }) else null,
-                    onLongClickLabel = stringResource(R.string.reader_notes_more))
-                .semantics { if (selected != null) this.selected = selected }
+            Modifier.fillMaxWidth().then(action)
                 .then(if (readerPanel) Modifier.heightIn(min = Metrics.SettingRowHeight.dp).padding(theme.spacing.oneAndHalf)
                     else Modifier.padding(vertical = if (selected == null) theme.spacing.two else theme.spacing.oneAndHalf)),
             verticalAlignment = Alignment.CenterVertically,
@@ -458,13 +447,14 @@ internal fun ColumnScope.ReaderAnnotationList(
         val all = filtered.isNotEmpty() && filtered.size == selection.size
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
-            ReaderPanelTool(if (all) R.string.reader_notes_deselect else R.string.reader_notes_select_all,
-                if (all) Icons.Outlined.Deselect else Icons.Outlined.SelectAll) {
-                chosen = if (all) emptySet() else filtered.map { it.id }.toSet()
-            }
+            WarmPageToolbarIcon(
+                if (all) Icons.Outlined.Deselect else Icons.Outlined.SelectAll,
+                stringResource(if (all) R.string.reader_notes_deselect else R.string.reader_notes_select_all),
+                onClick = { chosen = if (all) emptySet() else filtered.map { it.id }.toSet() },
+            )
             Text(stringResource(R.string.reader_notes_picked).replace("{count}", selection.size.toString()),
                 style = theme.typography.label)
-            ReaderPanelTool(R.string.reader_notes_done, Icons.Outlined.Check) { chosen = null }
+            WarmPageToolbarIcon(Icons.Outlined.Check, stringResource(R.string.reader_notes_done), onClick = { chosen = null })
         }
     } else {
         Column(Modifier.fillMaxWidth()) {
@@ -478,8 +468,8 @@ internal fun ColumnScope.ReaderAnnotationList(
                 retry = if (snapshot.failed) tools::synchronize else null,
                 export = ::exportSelection, readerPanel = true,
             ) {
-                ReaderPanelTool(R.string.reader_notes_manage, Icons.Outlined.SelectAll,
-                    enabled = filtered.isNotEmpty()) { chosen = emptySet() }
+                WarmPageToolbarIcon(Icons.Outlined.SelectAll, stringResource(R.string.reader_notes_manage),
+                    onClick = { chosen = emptySet() }, enabled = filtered.isNotEmpty())
             }
         }
     }
@@ -607,7 +597,12 @@ private fun LibraryNotes(
                     "books" to R.string.reader_notes_books, "topics" to R.string.reader_notes_topics)
                 var grouping by remember { mutableStateOf(false) }
                 Box {
-                    NoteAction(modes.getValue(mode), { grouping = true }, expand = true)
+                    val icon = when (mode) {
+                        "books" -> Icons.AutoMirrored.Outlined.ViewList
+                        "topics" -> Icons.AutoMirrored.Outlined.Label
+                        else -> Icons.Outlined.Schedule
+                    }
+                    WarmPageToolbarIcon(icon, stringResource(modes.getValue(mode)), onClick = { grouping = true })
                     WarmPageSingleChoiceMenu(
                         expanded = grouping,
                         options = modes.map { (key, label) -> WarmPageMenuOption(key, stringResource(label)) },

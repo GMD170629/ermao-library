@@ -1,5 +1,7 @@
 package com.ermao.library.features.me
 
+import com.ermao.library.features.me.application.AvatarCache
+import com.ermao.library.features.me.application.CachedAvatar
 import com.ermao.library.features.me.application.MeViewModel
 import com.ermao.library.features.me.application.SettingsClient
 import com.ermao.library.features.me.application.SettingsSideEffects
@@ -174,6 +176,10 @@ class MeViewModelTest {
 
     private fun viewModel(client: SettingsClient, sideEffects: SettingsSideEffects) = MeViewModel(
         client = client,
+        avatarCache = object : AvatarCache {
+            override suspend fun read(): CachedAvatar? = null
+            override suspend fun replace(value: CachedAvatar?) = true
+        },
         sideEffects = sideEffects,
         serverName = "Home Library",
         serverBaseUrl = "https://books.example.com",

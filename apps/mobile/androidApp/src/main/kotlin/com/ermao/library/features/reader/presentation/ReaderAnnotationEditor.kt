@@ -3,6 +3,7 @@ package com.ermao.library.features.reader.presentation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,14 +22,13 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.ui.platform.LocalResources
 import com.ermao.library.ui.components.WarmPageActionMenu
 import com.ermao.library.ui.components.WarmPageMenuAction
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import com.ermao.library.ui.components.WarmPageIconAction
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -69,7 +69,9 @@ import com.ermao.library.features.reader.application.ReaderExcerptRequest
 import com.ermao.library.features.reader.application.ReaderTextTools
 import com.ermao.library.shared.core.feedback.OperationFeedbackKind
 import com.ermao.library.shared.modules.reader.ReaderMarks
+import com.ermao.library.ui.components.controlFeedback
 import com.ermao.library.ui.components.showFeedback
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import kotlinx.coroutines.launch
 
@@ -196,16 +198,22 @@ internal fun ReaderMarkChoices(
             ReaderMarks.colors.forEach { name ->
                 val active = name == color
                 val label = stringResource(noteLabel(name))
+                val interactions = remember(name) { MutableInteractionSource() }
                 Box(
                     Modifier.size(READER_ANDROID_TOUCH_TARGET)
-                        .selectable(active, role = if (filter) Role.Checkbox else Role.RadioButton) {
+                        .selectable(
+                            selected = active, role = if (filter) Role.Checkbox else Role.RadioButton,
+                            interactionSource = interactions, indication = null,
+                        ) {
                             setColor(if (filter && active) "" else name)
                         }
                         .semantics { contentDescription = label }
                         .padding(if (compact) (READER_ANDROID_TOUCH_TARGET -
                             com.ermao.library.design.GeneratedDesignTokens.ReaderControls.ThemeSwatchSize.dp) / 2 else theme.spacing.half)
                         .then(if (active) Modifier.border(2.dp, theme.colors.textPrimary, CircleShape) else Modifier)
-                        .padding(if (compact) 0.dp else theme.spacing.half).background(noteColor(name), CircleShape),
+                        .padding(if (compact) 0.dp else theme.spacing.half)
+                        .controlFeedback(CircleShape, interactions)
+                        .background(noteColor(name)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (active) Icon(Icons.Default.Check, null, tint = Color.Black,
@@ -269,7 +277,7 @@ private fun AnnotationEditor(
         canHide = { if (dirty) discard = true; !dirty },
         actions = {
             Box {
-                WarmPageIconAction(Icons.Default.MoreHoriz, stringResource(R.string.reader_notes_more),
+                WarmPageToolbarIcon(Icons.Default.MoreVert, stringResource(R.string.reader_notes_more),
                     { menu = true }, modifier = Modifier.testTag("reader-note-editor-actions"))
                 WarmPageActionMenu(
                     expanded = menu,

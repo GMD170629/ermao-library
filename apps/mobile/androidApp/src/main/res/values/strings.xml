@@ -157,6 +157,11 @@
     <string name="library_search_works_placeholder">Search title, author, or series</string>
     <string name="library_search_series_placeholder">Search series</string>
     <string name="library_search_authors_placeholder">Search authors</string>
+    <string name="home_refresh">Refresh home</string>
+    <string name="library_browse">Browse by %1$s</string>
+    <string name="library_scope_books">Books</string>
+    <string name="library_scope_series">Series</string>
+    <string name="library_scope_authors">Authors</string>
     <string name="library_scope_works">All</string>
     <plurals name="library_result_count">
         <item quantity="one">%1$d result</item>

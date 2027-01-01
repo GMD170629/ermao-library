@@ -9,7 +9,7 @@ class LocalLoginDefaultsTest {
     fun debugDefaultsUseTheWebOriginAndFillTheTestCredentials() {
         val defaults = localLoginDefaults()
 
-        assertEquals("http://192.168.50.179:3000", defaults.serverAddress)
+        assertEquals("http://192.168.50.4:3000", defaults.serverAddress)
         assertFalse(defaults.serverAddress.contains("10.0.2.2"))
         assertFalse(defaults.serverAddress.endsWith(":8000"))
         assertEquals("1821483963@qq.com", defaults.account)

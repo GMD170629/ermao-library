@@ -46,6 +46,8 @@ import com.ermao.library.design.GeneratedDesignTokens
 import com.ermao.library.features.reader.application.ReaderScreenController
 import com.ermao.library.features.reader.application.ReaderTextNavigation
 import com.ermao.library.shared.modules.reader.ReaderJump
+import com.ermao.library.ui.components.WarmPageInsetAction
+import com.ermao.library.ui.components.WarmPageToolbarIcon
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import kotlinx.coroutines.launch
 
@@ -76,10 +78,11 @@ internal fun ReaderJourneyControls(
         val scroll = rememberScrollState()
         ReaderActionSheet(stringResource(R.string.reader_toc_note), navigation::closeFootnote,
             closeLabel = R.string.reader_toc_close_note, actions = {
-                if (expanded || scroll.canScrollForward || scroll.canScrollBackward) IconButton(onClick = { expanded = !expanded }) {
-                    Icon(if (expanded) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
-                        stringResource(if (expanded) R.string.reader_toc_collapse_note else R.string.reader_toc_expand_note))
-                }
+                if (expanded || scroll.canScrollForward || scroll.canScrollBackward) WarmPageToolbarIcon(
+                    if (expanded) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
+                    stringResource(if (expanded) R.string.reader_toc_collapse_note else R.string.reader_toc_expand_note),
+                    onClick = { expanded = !expanded },
+                )
             }) {
             BoxWithConstraints {
                 Column(Modifier.heightIn(max = maxHeight * if (expanded) 0.92f else 0.52f)) {
@@ -105,11 +108,12 @@ internal fun ReaderJourneyControls(
     val bottom = if (controlsVisible) GeneratedDesignTokens.ReaderControls.HomeContentHeight.dp + theme.spacing.two else theme.spacing.one
     var minimized by remember(visit.recovery) { mutableStateOf(false) }
     if (minimized) {
-        TextButton(
+        WarmPageInsetAction(
             onClick = { minimized = false },
+            shape = shape,
             modifier = modifier.navigationBarsPadding().padding(bottom = if (controlsVisible) bottom else 0.dp),
-        ) {
-            Surface(shape = shape, color = colors.surfaceRaised, border = BorderStroke(theme.components.dividerThickness, colors.divider)) {
+        ) { feedback ->
+            Surface(modifier = feedback, shape = shape, color = colors.surfaceRaised, border = BorderStroke(theme.components.dividerThickness, colors.divider)) {
                 Row(Modifier.padding(horizontal = 10.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.reader_toc_mini), style = theme.typography.caption, color = colors.textPrimary)
                     Icon(Icons.Default.ExpandLess, stringResource(R.string.reader_toc_maximize), tint = colors.textPrimary)

@@ -1,5 +1,6 @@
 package com.ermao.library.features.shelves
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -10,6 +11,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -68,12 +71,14 @@ fun ShelfCatalogRoute(
                 if (current.saveState is ShelfSaveState.Failed) {
                     Text(stringResource(R.string.work_shelf_save_failed), color = MaterialTheme.colorScheme.error)
                 }
-                if (saving) CircularProgressIndicator()
-                LibraryBookPicker(contentRepository, context, onUnauthorized) { bookId ->
-                    model.addBook(memberships, bookId) {
-                        pickingBook = false
-                        onBookAdded()
+                Box {
+                    LibraryBookPicker(contentRepository, context, onUnauthorized, enabled = !saving) { bookId ->
+                        model.addBook(memberships, bookId) {
+                            pickingBook = false
+                            onBookAdded()
+                        }
                     }
+                    if (saving) CircularProgressIndicator(Modifier.align(Alignment.Center))
                 }
             }
         }
